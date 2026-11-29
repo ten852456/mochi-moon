@@ -275,8 +275,7 @@ export const BUILDINGS_EN: Record<string, { name: string; desc: string; future?:
   },
   tower: {
     name: 'Magic Tower',
-    desc: "The town's mages research new things from the resources you gather",
-    future: 'Research unlocks buildings and conveniences, never combat power',
+    desc: 'Climb 20 floors with 3 heroes from your Hero Book · Seals, Kit and supplies work only here, never in the Arena',
   },
   hall: {
     name: 'Hero Hall',

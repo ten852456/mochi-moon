@@ -173,7 +173,7 @@ export const floorHpP = (n: number) => P(FLOOR_SCALE.hp0) + P(FLOOR_SCALE.hpStep
 export const floorAtkP = (n: number) => P(FLOOR_SCALE.atk0) + P(FLOOR_SCALE.atkStep) * (n - 1);
 
 /** the daily modifier draw: F11-20 get 1 each, from a public seed; within a 5-floor block every modifier differs and no two punish the same archetype */
-export function drawMods(season: number, day: number): ModId[][] {
+export function drawMods(season: number | string, day: number): ModId[][] {
   const rng = new Rng(hashSeed('tower-mods', season, day));
   const out: ModId[][] = [];
   for (let n = 1; n <= TOWER_FLOORS; n++) out.push([]);
@@ -196,7 +196,7 @@ export function drawMods(season: number, day: number): ModId[][] {
  * the same floors. F1-10 use one-line ghosts first (the line wheel); F10 is the Gatekeeper (a Knight, Armored);
  * F20 the Hydra (heals 8% every time you tag).
  */
-export function floorsFor(season: number, day: number, pool: Ghost[]): Floor[] {
+export function floorsFor(season: number | string, day: number, pool: Ghost[]): Floor[] {
   if (!pool.length) throw new Error('tower: empty ghost pool');
   const rng = new Rng(hashSeed('tower-floors', season, day));
   const mods = drawMods(season, day);

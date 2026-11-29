@@ -1,0 +1,86 @@
+export {};
+// Tower API checks (src/server/routes/tower.ts), against a fresh server with an admin token:
+//   ADMIN_TOKEN=t DATA_DIR=<fresh dir> PORT=18xxx npm start   then   ADMIN_TOKEN=t BASE=http://localhost:18xxx npm run tower-api
+const BASE = process.env.BASE ?? 'http://localhost:8787';
+const TOKEN = process.env.ADMIN_TOKEN;
+if (!TOKEN) {
+  console.error('tower-api needs ADMIN_TOKEN (the same one the server has)');
+  process.exit(1);
+}
+const post = async (u: string, b: unknown, admin = false) => {
+  const r = await fetch(BASE + u, { method: 'POST', headers: { 'content-type': 'application/json', ...(admin ? { authorization: 'Bearer ' + TOKEN } : {}) }, body: JSON.stringify(b) });
+  return [r.status, await r.json()] as const;
+};
+const get = async (u: string) => {
+  const r = await fetch(BASE + u);
+  return [r.status, await r.json()] as const;
+};
+let fails = 0;
+const check = (name: string, ok: boolean, info = '') => {
+  if (!ok) fails++;
+  console.log(`${ok ? '✔' : '✘'} ${name} ${info}`);
+};
+const P = 'tower-' + Date.now();
+const TEAM = ['knight', 'pyro', 'assassin'];
+const climb = (b: Record<string, unknown> = {}) => post('/api/tower/climb', { playerId: P, heroes: TEAM, ...b });
+
+{
+  const [s, j] = await get('/api/tower?playerId=' + P);
+  check('GET: 20 floors, a Ruler, 1 counted climb and 30 practice', s === 200 && j.floors.length === 20 && !!j.ruler.weak && j.left.counted === 1 && j.left.practice === 30, JSON.stringify(j.left));
+  check('GET: F10 is the Gatekeeper, F20 the Hydra, F11+ have a modifier', j.floors[9].boss === 'gatekeeper' && j.floors[19].boss === 'hydra' && j.floors.slice(10).every((f: { mods: string[] }) => f.mods.length >= 1));
+  const [, j2] = await get('/api/tower?playerId=someone-else');
+  check('GET: everyone sees the same floors today', JSON.stringify(j2.floors) === JSON.stringify(j.floors));
+  check('GET creates nothing', (await climb())[0] === 409);
+}
+// a tester's Hero Book from the admin grant, plus a Seal, a Kit and supplies
+{
+  const [s, j] = await post('/api/admin/vault/grant', {
+    playerId: P,
+    grants: [
+      ...TEAM.map((hero, i) => ({ kind: 'save', hero, seed: 10 + i })),
+      { kind: 'seal', line: 'shield', grade: 'C', roll: 7, timing: 'early' },
+      { kind: 'kit', tier: 2 },
+      { kind: 'supply', id: 'ration', n: 2 },
+      { kind: 'supply', id: 'spareHeart', n: 1 },
+    ],
+  }, true);
+  check('admin grant: 3 Saves, a Seal, a Kit and supplies', s === 200, JSON.stringify(j.error ?? ''));
+  const seal = j.vault?.seals?.[0]?.id;
+  const kit = j.vault?.kit?.[0]?.id;
+  const [se] = await post('/api/vault', { playerId: P, ops: [{ op: 'equip', id: seal, hero: 'knight' }, { op: 'equip', id: kit, hero: 'pyro' }] });
+  check('equip the Seal on the Knight and the Kit on the Pyro', se === 200);
+  check('a Save grant needs the token', (await post('/api/admin/vault/grant', { playerId: P, grants: [{ kind: 'save', hero: 'witch' }] }))[0] !== 200);
+}
+// bad teams
+check('3 different heroes', (await climb({ heroes: ['knight', 'knight', 'pyro'] }))[0] === 400);
+check('only owned heroes', (await climb({ heroes: ['knight', 'pyro', 'witch'] }))[1].error?.includes('own') === true);
+check('finisherAt is 0-90', (await climb({ finisherAt: 95 }))[0] === 400);
+check('at most 2 of each supply', (await climb({ supplies: { ration: 3 } }))[0] === 400);
+check('not more supplies than you have', (await climb({ supplies: { spareHeart: 2 } }))[1].error === 'not enough supplies');
+check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
+// practice
+{
+  const [s, j] = await climb({ supplies: { ration: 2, spareHeart: 1 } });
+  check('practice: a climb log, no rewards, nothing used', s === 200 && j.counted === false && j.climb.floors.length >= 1 && j.rewards.ore === 0 && j.rewards.moonstone === 0 && j.supplies.ration === 2 && j.left.practice === 29 && j.left.counted === 1, JSON.stringify({ s, left: j.left, err: j.error }));
+  const p = j.climb.floors[0].parts[0];
+  check('practice: the log has tokens and a replayable part', Array.isArray(p.tokens) && typeof p.seed === 'number' && Array.isArray(p.start));
+}
+// counted
+{
+  const [s, j] = await climb({ counted: true, supplies: { ration: 2, spareHeart: 1 } });
+  check('counted: runs, fills the 3 columns, uses the bank', s === 200 && j.counted && j.left.counted === 0 && j.columns.full > 0 && j.columns.pure >= 0 && j.columns.fair >= 0, JSON.stringify({ s, columns: j.columns, err: j.error }));
+  const reached = j.climb.reached;
+  check('counted: supplies the climb used are gone', j.supplies.ration === 2 - j.climb.used.ration && j.supplies.spareHeart === 1 - j.climb.used.spareHeart);
+  check('counted: first clears at F5 / F10 / F15 / F20', JSON.stringify(j.rewards.firstClear) === JSON.stringify([5, 10, 15, 20].filter((n) => reached >= n)), `F${reached}`);
+  const [, v] = await get('/api/vault?playerId=' + P);
+  check('counted: the Seal wore 1 use and the Kit 2', v.seals[0].uses === 44 && v.kit[0].uses === 18, `${v.seals[0]?.uses} ${v.kit[0]?.uses}`);
+  check('counted: no second counted climb today', (await climb({ counted: true }))[1].error === 'no counted climb left today');
+  const [, g] = await get('/api/tower?playerId=' + P);
+  check('the board shows me in all three columns', g.board.mine?.climbs === 1 && g.board.fair.some((r: { me: boolean }) => r.me) && g.board.full.some((r: { me: boolean }) => r.me), JSON.stringify(g.board.mine));
+}
+
+if (fails) {
+  console.error(`${fails} tower API check(s) failed`);
+  process.exit(1);
+}
+console.log('all tower API checks passed');

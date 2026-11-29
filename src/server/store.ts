@@ -146,12 +146,39 @@ export interface Db {
   vaults: Record<string, Vault>;
   /** playerId → the Ranked offer seed the server issued, kept until a Ranked run starts with it (routes/ranked.ts) */
   rankedOffers: Record<string, { seed: number; t: number }>;
+  /** playerId → Tower climbs left and first clears (routes/tower.ts) */
+  tower: Record<string, TowerRec>;
+  /** season → playerId → Tower board row (Pure / Fair / Full columns) */
+  towerBoard: Record<string, Record<string, TowerRow>>;
+  /** "season:week" → hero line → heroes of that line in counted climbs (the next week's Ruler resists the top one) */
+  towerUse: Record<string, Partial<Record<Line, number>>>;
   /** season → monument totals */
   monuments: Record<string, MonumentRec>;
   /** town feed: rare finds and moonlit heroes, newest last (capped) */
   feed: FeedItem[];
   /** mint/burn ledger: Bangkok day → "<resource>:mint|burn" → amount (ledger.ts) */
   ledger: Record<string, Record<string, number>>;
+}
+export interface TowerRec {
+  season: string;
+  /** game day the bank was last topped up; counted climbs banked (1 a day, at most 3) */
+  day: number;
+  bank: number;
+  /** practice climbs used on `day` */
+  practice: number;
+  /** first-clear milestones reached this season (F5, F10, F15, F20) */
+  firstClears: number[];
+  t: number;
+}
+/** one player's Tower board row: scores are floor × 1e6 + HP left (ppm of the team's max) */
+export interface TowerRow {
+  name: string;
+  pure: number;
+  fair: number;
+  /** Full scores of counted climbs, best first (the column shows the average of the best 7) */
+  full: number[];
+  team: string[];
+  t: number;
 }
 export interface FeedItem {
   t: number;
@@ -189,6 +216,9 @@ function loadDb(): Db {
     farms: Object.assign(Object.create(null), isObj(d.farms) ? d.farms : {}),
     vaults: Object.assign(Object.create(null), isObj(d.vaults) ? d.vaults : {}),
     rankedOffers: Object.assign(Object.create(null), isObj(d.rankedOffers) ? d.rankedOffers : {}),
+    tower: Object.assign(Object.create(null), isObj(d.tower) ? d.tower : {}),
+    towerBoard: Object.assign(Object.create(null), isObj(d.towerBoard) ? d.towerBoard : {}),
+    towerUse: Object.assign(Object.create(null), isObj(d.towerUse) ? d.towerUse : {}),
     monuments: Object.assign(Object.create(null), isObj(d.monuments) ? d.monuments : {}),
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
@@ -259,6 +289,10 @@ export function enforceCaps() {
   capFarms();
   capVaults();
   capRankedOffers(); // after capFarms: an evicted town's offer is loose
+  capRecord(db.tower, PLAYER_CAP, (x) => x.t);
+  for (const b of Object.values(db.towerBoard)) capRecord(b, PLAYER_CAP, (x) => x.t);
+  const useKeys = Object.keys(db.towerUse);
+  if (useKeys.length > 60) for (const k of useKeys.slice(0, useKeys.length - 60)) delete db.towerUse[k];
   if (db.feed.length > FEED_CAP) db.feed.splice(0, db.feed.length - FEED_CAP);
 }
 

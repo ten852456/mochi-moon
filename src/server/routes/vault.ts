@@ -9,7 +9,8 @@
 import { randomInt } from 'node:crypto';
 import * as F from '../../sim/farm';
 import { HEROES_BY_ID } from '../../sim/heroes';
-import type { Line } from '../../sim/types';
+import { LINES, type Line } from '../../sim/types';
+import { aiBuild } from '../../sim/bot';
 import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
@@ -144,6 +145,20 @@ export function adminVaultGrant(raw: unknown): Res {
           break;
         }
         r = V.offerSeal(v, { line, grade: g.grade, hero, runId: 'admin', wins: 0 }, [(roll - 0.5) / 10, g.timing === 'early' ? 0 : 0.9], now, TEST_CLOCK_SCALE);
+        break;
+      }
+      case 'save': {
+        // a bot build as a hero's Hero Book Save (testers and bots: the Tower needs 3 Saves)
+        const hero = String(g.hero ?? '');
+        const h = HEROES_BY_ID[hero];
+        if (!h) {
+          r = 'bad hero';
+          break;
+        }
+        const second = LINES.find((l) => l !== h.line && l === g.second) ?? LINES.find((l) => l !== h.line)!;
+        const build = aiBuild(hero, 9, [h.line, second], Number.isInteger(g.seed) ? (g.seed as number) : 1, 'hard');
+        v.saves[hero] = { hero, runId: 'admin', build, wins: 10, losses: 0, mode: 'casual', at: now };
+        r = { save: hero };
         break;
       }
       case 'balance':

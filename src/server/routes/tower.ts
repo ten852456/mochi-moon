@@ -1,0 +1,271 @@
+// Tower API (v5.1 build plan tasks 8, 12 and 13, server side). Engine and rules: src/sim/tower.ts.
+//   GET  /api/tower?playerId=…   today's floors, the weekly Ruler, my climbs left and first clears, the board
+//   POST /api/tower/climb {playerId, heroes: [lead, second, finisher], finisherAt?, supplyRule?, supplies?, counted?}
+// A team is 3 different owned heroes with a Hero Book Save; each brings the Seal and Kit equipped on it.
+// Counted climbs: 1 a day, banked up to 3. The server draws the climb seed only after the team is locked (this
+// request), so a counted climb cannot be re-rolled; it counts as soon as it runs. Practice: 30 a day, pays nothing,
+// wears nothing, uses no supplies.
+// One counted climb runs the same seed three times for the board: Pure (no Kit, no Seals), Fair (gear ≤ ×1.18) and
+// Full (gear ≤ ×1.30, what the player has). Rewards and the log come from Full.
+// Floors come from players' Ranked 7+ win builds of this season (finished before today started) plus bot builds.
+import { randomInt } from 'node:crypto';
+import { aiBuild } from '../../sim/bot';
+import { HEROES, HEROES_BY_ID } from '../../sim/heroes';
+import { hashSeed } from '../../sim/rng';
+import * as TW from '../../sim/tower';
+import { LINES, type Line } from '../../sim/types';
+import * as V from '../../shared/vault';
+import { ledgerAdd } from '../game/ledger';
+import { cleanId } from '../game/validate';
+import { bad, type Res } from '../http/http';
+import { SEASON, db, save, type TowerRec, type TowerRow } from '../store';
+import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf } from './vault';
+import * as F from '../../sim/farm';
+
+export const BANK_MAX = 3;
+export const PRACTICE_PER_DAY = 30;
+/** a counted climb pays 2 ore per floor F1-15 (max 30) */
+export const ORE_PER_FLOOR = 2;
+export const ORE_FLOORS = 15;
+/** weekly Moonstone: clearing F20 in a counted climb (the weekly cap is in vault.ts) */
+export const MOON_FLOOR = 20;
+/** first clears this season: these floors give 1 bound Moonstone each, outside the weekly cap [I] */
+export const FIRST_CLEAR_MOON = [10, 20];
+export const FIRST_CLEARS = [5, 10, 15, 20];
+/** Kit wears 2 uses a counted climb, a Seal 1 */
+export const KIT_WEAR = 2;
+export const SEAL_WEAR = 1;
+export const SUPPLY_TAKE_MAX = 2;
+const GHOSTS_MAX = 60;
+const BOT_GHOSTS = 20;
+const FULL_KEEP = 7;
+
+const today = (now: number) => V.dayOf(now, TEST_CLOCK_SCALE);
+const weekNow = (now: number) => V.weekOf(now, TEST_CLOCK_SCALE);
+const dayStart = (day: number) => V.CLOCK_EPOCH + (day * V.DAY_MS) / TEST_CLOCK_SCALE;
+
+// ---------- floors ----------
+let bots: { season: string; list: TW.Ghost[] } | null = null;
+function botGhosts(): TW.Ghost[] {
+  if (bots?.season === SEASON) return bots.list;
+  const list: TW.Ghost[] = [];
+  for (let i = 0; i < BOT_GHOSTS; i++) {
+    const h = HEROES[i % HEROES.length];
+    const second = LINES.filter((l) => l !== h.line)[hashSeed('towerbot2', SEASON, i) % (LINES.length - 1)];
+    list.push({ build: aiBuild(h.id, 9, [h.line, second], hashSeed('towerbot', SEASON, i), 'hard'), by: 'Mochi bot' });
+  }
+  bots = { season: SEASON, list };
+  return list;
+}
+const floorCache = new Map<string, TW.Floor[]>();
+/** today's floors: the same for everyone all day (the ghost pool is frozen at the start of the day) */
+export function floorsToday(now: number): TW.Floor[] {
+  const day = today(now);
+  const key = `${SEASON}:${day}`;
+  const hit = floorCache.get(key);
+  if (hit) return hit;
+  const start = dayStart(day);
+  const players = db.runs
+    .filter((r) => r.season === SEASON && r.mode === 'ranked' && r.wins >= 7 && r.finishedAt < start && HEROES_BY_ID[r.build?.hero])
+    .sort((a, b) => b.finishedAt - a.finishedAt || (a.runId < b.runId ? -1 : 1))
+    .slice(0, GHOSTS_MAX)
+    .map((r) => ({ build: r.build, by: r.name || 'player' }));
+  const floors = TW.floorsFor(SEASON, day, [...players, ...botGhosts()]);
+  floorCache.set(key, floors);
+  if (floorCache.size > 4) floorCache.delete(floorCache.keys().next().value!);
+  return floors;
+}
+
+/** this week's Ruler: a weak line from the public seed; last week's most-used line resists */
+export function rulerNow(now: number): TW.Ruler {
+  const w = weekNow(now);
+  const weak = LINES[hashSeed('ruler', SEASON, w) % LINES.length];
+  const used = db.towerUse[`${SEASON}:${w - 1}`] ?? {};
+  let resist: Line | undefined;
+  for (const l of LINES) if ((used[l] ?? 0) > 0 && (!resist || used[l]! > used[resist]!)) resist = l;
+  return { weak, ...(resist && resist !== weak ? { resist } : {}) };
+}
+
+// ---------- per-player state ----------
+function recOf(playerId: string, now: number, create: boolean): TowerRec | null {
+  const day = today(now);
+  let r = Object.hasOwn(db.tower, playerId) ? db.tower[playerId] : undefined;
+  if (r && r.season !== SEASON) r = undefined;
+  if (!r) {
+    if (!create) return null;
+    r = db.tower[playerId] = { season: SEASON, day, bank: 1, practice: 0, firstClears: [], t: now };
+    return r;
+  }
+  if (r.day !== day) {
+    r.bank = Math.min(BANK_MAX, r.bank + Math.max(0, day - r.day));
+    r.practice = 0;
+    r.day = day;
+  }
+  return r;
+}
+const leftOf = (r: TowerRec | null) => ({ counted: r ? r.bank : 1, practice: r ? PRACTICE_PER_DAY - r.practice : PRACTICE_PER_DAY, bankMax: BANK_MAX });
+
+function boardOf(): Record<string, TowerRow> {
+  return (db.towerBoard[SEASON] ??= Object.create(null) as Record<string, TowerRow>);
+}
+const fullScore = (row: TowerRow) => (row.full.length ? Math.round(row.full.slice(0, FULL_KEEP).reduce((a, b) => a + b, 0) / Math.min(FULL_KEEP, row.full.length)) : 0);
+function boardView(playerId: string) {
+  const rows = Object.entries(boardOf());
+  const col = (score: (r: TowerRow) => number) =>
+    rows
+      .map(([id, r]) => ({ id, r, s: score(r) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || a.r.t - b.r.t)
+      .slice(0, 20)
+      .map((x) => ({ name: x.r.name, team: x.r.team, floor: Math.floor(x.s / 1e6), score: x.s, me: x.id === playerId }));
+  const mine = Object.hasOwn(boardOf(), playerId) ? boardOf()[playerId] : undefined;
+  return {
+    pure: col((r) => r.pure),
+    fair: col((r) => r.fair),
+    full: col(fullScore),
+    mine: mine ? { pure: mine.pure, fair: mine.fair, full: fullScore(mine), climbs: mine.full.length } : null,
+  };
+}
+
+const floorView = (f: TW.Floor) => ({ n: f.n, mods: f.mods, ...(f.boss ? { boss: f.boss } : {}), enemy: f.enemy.hero, by: f.by });
+
+export function handleTowerGet(q: URLSearchParams): Res {
+  const playerId = cleanId(q.get('playerId'));
+  if (!playerId) return bad('bad request');
+  const now = Date.now();
+  const r = recOf(playerId, now, false);
+  return {
+    status: 200,
+    json: {
+      season: SEASON, day: today(now), floors: floorsToday(now).map(floorView), ruler: rulerNow(now), left: leftOf(r),
+      firstClears: r?.firstClears ?? [], board: boardView(playerId),
+      rules: { floors: TW.TOWER_FLOORS, finisherAt: TW.FINISHER_AT, restEvery: TW.REST_EVERY, supplyMax: SUPPLY_TAKE_MAX, kitWear: KIT_WEAR, sealWear: SEAL_WEAR, oreFloors: ORE_FLOORS, orePerFloor: ORE_PER_FLOOR, moonFloor: MOON_FLOOR, firstClearMoon: FIRST_CLEAR_MOON },
+    },
+  };
+}
+
+/**
+ * Board score: floor cleared × 1e6, then the tie-break: how close the team came on the floor that stopped it (enemy
+ * HP taken, ppm of its max), or, on a full clear, the team's HP left (ppm of its max).
+ */
+const score = (c: TW.Climb) => {
+  const last = c.floors.at(-1);
+  if (!last) return 0;
+  let tie = 0;
+  if (!last.cleared) {
+    const p = last.parts.at(-1);
+    if (p && p.foeMax > 0) tie = Math.round(((p.foeMax - p.foe[1]) * 999_999) / p.foeMax);
+  } else {
+    const max = new Map<string, number>();
+    for (const f of c.floors) for (const p of f.parts) max.set(p.hero, p.maxHp);
+    const total = [...max.values()].reduce((a, b) => a + b, 0);
+    tie = Math.round((c.hp.reduce((a, b) => a + b, 0) * 999_999) / Math.max(1, total));
+  }
+  return c.reached * 1e6 + Math.max(0, Math.min(999_999, tie));
+};
+
+export function handleTowerClimb(raw: unknown): Res {
+  const body = (raw ?? {}) as Record<string, unknown>;
+  const playerId = cleanId(body.playerId);
+  if (!playerId) return bad('bad request');
+  const counted = body.counted === true;
+  const ids = body.heroes;
+  if (!Array.isArray(ids) || ids.length !== 3 || !ids.every((h) => typeof h === 'string') || new Set(ids).size !== 3) return bad('pick 3 different heroes');
+  const finPct = body.finisherAt === undefined ? Math.round(TW.FINISHER_AT * 100) : body.finisherAt;
+  if (typeof finPct !== 'number' || !Number.isInteger(finPct) || finPct < 0 || finPct > 90) return bad('finisherAt is 0-90');
+  const rule = body.supplyRule === undefined ? 'auto' : body.supplyRule;
+  if (rule !== 'auto' && rule !== 'heartsOnly' && rule !== 'none') return bad('bad supplyRule');
+  const want = (body.supplies ?? {}) as Record<string, unknown>;
+  const take = { ration: want.ration ?? 0, spareHeart: want.spareHeart ?? 0 };
+  if (!Object.values(take).every((n) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= SUPPLY_TAKE_MAX)) return bad(`take 0-${SUPPLY_TAKE_MAX} of each supply`);
+  const now = Date.now();
+  const v = vaultOf(playerId, now, false);
+  if (!v) return { status: 409, json: { error: 'no Hero Book yet: finish a run first' } };
+  const owned = Object.hasOwn(db.farms, playerId) ? db.farms[playerId].owned : F.STARTERS;
+  for (const h of ids as string[]) {
+    if (!owned.includes(h)) return { status: 409, json: { error: `you do not own ${h}` } };
+    if (!v.saves[h]) return { status: 409, json: { error: `${h} has no Save in the Hero Book` } };
+  }
+  const supplies = { ration: take.ration as number, spareHeart: take.spareHeart as number };
+  if (supplies.ration > v.supplies.ration || supplies.spareHeart > v.supplies.spareHeart) return { status: 409, json: { error: 'not enough supplies' } };
+  const r = recOf(playerId, now, true)!;
+  if (counted ? r.bank < 1 : r.practice >= PRACTICE_PER_DAY) {
+    return { status: 409, json: { error: counted ? 'no counted climb left today' : 'no practice climbs left today', left: leftOf(r) } };
+  }
+  const gear = (ids as string[]).map((h) => ({ seal: v.seals.find((s) => s.on === h), kit: v.kit.find((k) => k.on === h) }));
+  const team: TW.TowerTeam = {
+    heroes: (ids as string[]).map((h, i) => ({
+      build: v.saves[h].build,
+      ...(gear[i].seal ? { seal: { line: gear[i].seal!.line, grade: gear[i].seal!.grade, roll: gear[i].seal!.roll, timing: gear[i].seal!.timing, ...(gear[i].seal!.mutated ? { mutated: true } : {}) } } : {}),
+      ...(gear[i].kit ? { kit: { tier: gear[i].kit!.tier, ...(gear[i].kit!.line ? { line: gear[i].kit!.line } : {}) } } : {}),
+    })) as TW.TowerTeam['heroes'],
+    finisherAt: finPct * 10_000,
+    supplyRule: rule,
+    supplies,
+  };
+  const floors = floorsToday(now);
+  const ruler = rulerNow(now);
+  // the seed is drawn now, after the team is locked: a counted climb cannot be re-rolled
+  const seed = randomInt(0, 2 ** 32 - 1);
+  let full: TW.Climb;
+  try {
+    full = TW.climb(team, floors, seed, { band: 'full', ruler });
+  } catch (e) {
+    return bad(String((e as Error).message ?? e));
+  }
+  const rewards = { ore: 0, moonstone: 0, firstClear: [] as number[] };
+  let columns: { pure: number; fair: number; full: number } | undefined;
+  if (counted) {
+    r.bank--;
+    const pure = TW.climb(team, floors, seed, { band: 'pure', ruler });
+    const fair = TW.climb(team, floors, seed, { band: 'fair', ruler });
+    columns = { pure: score(pure), fair: score(fair), full: score(full) };
+    // wear: supplies used, Kit 2 uses, a Seal 1 use
+    for (let i = 0; i < full.used.ration; i++) V.useSupply(v, 'ration', now);
+    for (let i = 0; i < full.used.spareHeart; i++) V.useSupply(v, 'spareHeart', now);
+    for (const g of gear) {
+      if (g.kit) V.wear(v, g.kit.id, KIT_WEAR, now);
+      if (g.seal) V.wear(v, g.seal.id, SEAL_WEAR, now);
+    }
+    // ore to the town
+    const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
+    if (farm) {
+      rewards.ore = ORE_PER_FLOOR * Math.min(ORE_FLOORS, full.reached);
+      if (rewards.ore) {
+        farm.res.ore += rewards.ore;
+        ledgerAdd('ore', 'mint', rewards.ore);
+      }
+    }
+    if (full.reached >= MOON_FLOOR) rewards.moonstone += V.grantMoonstone(v, 1, 'weekly', MARKET_OPEN, now, TEST_CLOCK_SCALE);
+    for (const n of FIRST_CLEARS) {
+      if (full.reached < n || r.firstClears.includes(n)) continue;
+      r.firstClears.push(n);
+      rewards.firstClear.push(n);
+      if (FIRST_CLEAR_MOON.includes(n)) rewards.moonstone += V.grantMoonstone(v, 1, 'firstClear', MARKET_OPEN, now, TEST_CLOCK_SCALE);
+    }
+    // the board and the line use that sets next week's Ruler
+    const board = boardOf();
+    const name = Object.hasOwn(db.players, playerId) ? db.players[playerId].name : 'player';
+    const row = Object.hasOwn(board, playerId) ? board[playerId] : (board[playerId] = { name, pure: 0, fair: 0, full: [], team: [], t: now });
+    row.name = name;
+    row.pure = Math.max(row.pure, columns.pure);
+    if (columns.fair >= row.fair) {
+      row.fair = columns.fair;
+      row.team = [...(ids as string[])];
+    }
+    row.full = [...row.full, columns.full].sort((a, b) => b - a).slice(0, FULL_KEEP);
+    row.t = now;
+    const useKey = `${SEASON}:${weekNow(now)}`;
+    const use = (db.towerUse[useKey] ??= {});
+    for (const h of ids as string[]) {
+      const l = HEROES_BY_ID[h]?.line as Line | undefined;
+      if (l) use[l] = (use[l] ?? 0) + 1;
+    }
+  } else r.practice++;
+  r.t = now;
+  save();
+  return {
+    status: 200,
+    json: { counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies },
+  };
+}

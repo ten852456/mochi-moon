@@ -187,6 +187,8 @@ check('a real week starts on a Bangkok Monday', V.weekOf(Date.parse('2026-12-07T
   v.seals.find((s) => s.id === paid.id)!.paid = 150;
   check('dissolve: gives back half the stardust paid', V.dissolveSeal(v, paid.id, T0) === 75 && !v.seals.some((s) => s.id === paid.id));
   check('dissolve: a free Seal gives nothing back', V.dissolveSeal(v, other.id, T0) === 0);
+  const tens = [10, 5, 4].map((r) => V.addSeal(v, { line: 'time', grade: 'C', roll: r, timing: 'early' }, T0) as V.Seal);
+  check('merge: a roll-10 Seal does not merge', V.mergeSeals(v, tens.map((s) => s.id), { crystal: 5 }, T0) === 'a roll-10 Seal does not merge');
 }
 
 if (fails) {

@@ -115,7 +115,7 @@ function crackHTML(s: SealView): string {
     const can = moon >= c.moonstone && v.crystal >= c.crystal;
     out += `<br><button class="small" data-a="vaultCrack" data-i="${esc(s.id)}" ${can ? '' : 'disabled'} title="${esc(L('ล้มเหลว: ค่าคงเดิม และครั้งถัดไปใช้หินจันทร์ ×2', 'A fail keeps the roll and doubles the next Moonstone'))}">${L('Crack', 'Crack')} ${s.roll}→${s.roll + 1} · ${odds}% · 🌙${c.moonstone} ${costHTML({ crystal: c.crystal }, have())}</button>`;
   }
-  if (!s.on) out += ` <button class="small ghost" data-a="vaultDissolve" data-i="${esc(s.id)}" title="${esc(L('ตราหายไป ได้ผงดาวคืนครึ่งหนึ่งของที่จ่าย', 'The Seal is gone; half the stardust it cost comes back'))}">${L('ย่อย', 'Dissolve')}${s.paid ? ` +${Math.floor(s.paid * DISSOLVE_SHARE)}` : ''}</button>`;
+  if (!s.on) out += ` <button class="small ghost" data-a="vaultDissolve" data-i="${esc(s.id)}" title="${esc(L('ตราหายไป ได้ผงดาวคืนครึ่งหนึ่งของที่จ่าย', 'The Seal is gone; half the stardust it cost comes back'))}">${L('ย่อย', 'Dissolve')} ${s.paid ? `+${Math.floor(s.paid * DISSOLVE_SHARE)}` : L('(ไม่คืนผงดาว)', '(no stardust back)')}</button>`;
   if (!s.glow) out += ` <button class="small ghost" data-a="vaultGlow" data-i="${esc(s.id)}" ${moon >= GLOW_MOON ? '' : 'disabled'}>${L('ทำให้เรืองแสง', 'Glow')} 🌙${GLOW_MOON}</button>`;
   return out;
 }
@@ -123,7 +123,7 @@ function crackHTML(s: SealView): string {
 function mergeHTML(v: VaultView): string {
   const rows: string[] = [];
   for (const line of [...new Set(v.seals.map((s) => s.line))]) {
-    const free = v.seals.filter((s) => s.line === line && !s.on && !s.bright);
+    const free = v.seals.filter((s) => s.line === line && !s.on && !s.bright && s.roll < 10);
     if (free.length < MERGE_N) continue;
     const sorted = [...free].sort((a, b) => (b.grade === 'C' ? 1 : 0) - (a.grade === 'C' ? 1 : 0) || b.roll - a.roll);
     const best = sorted[0];
@@ -212,7 +212,7 @@ const ERR_TH: Record<string, string> = {
   'stash full': 'ช่องเก็บตราเต็ม', 'no such offer': 'ข้อเสนอนี้หมดเวลาแล้ว', 'slot taken': 'ฮีโร่ตัวนี้มีตราแล้ว',
   'hero not owned': 'ยังไม่มีฮีโร่ตัวนี้', 'nothing stored yet: finish a run first': 'ยังไม่มีของ: เล่นให้จบสักรอบก่อน',
   'not enough moonstone': 'หินจันทร์ไม่พอ', 'take the Seals off first': 'ถอดตราออกก่อน', 'take the Seal off first': 'ถอดตราออกก่อน',
-  'Seals of one line only': 'รวมได้เฉพาะตราสายเดียวกัน', 'a Bright Seal does not merge': 'ตรา Bright รวมไม่ได้', 'pick 3 different Seals': 'เลือกตรา 3 ใบไม่ซ้ำกัน', 'already roll 10': 'ค่าสูงสุดแล้ว', 'already glowing': 'เรืองแสงอยู่แล้ว', 'only C Seals of roll 3+ crack': 'Crack ได้เฉพาะตรา C ค่า 3 ขึ้นไป',
+  'Seals of one line only': 'รวมได้เฉพาะตราสายเดียวกัน', 'a Bright Seal does not merge': 'ตรา Bright รวมไม่ได้', 'pick 3 different Seals': 'เลือกตรา 3 ใบไม่ซ้ำกัน', 'a roll-10 Seal does not merge': 'ตราค่า 10 รวมไม่ได้', 'already roll 10': 'ค่าสูงสุดแล้ว', 'already glowing': 'เรืองแสงอยู่แล้ว', 'only C Seals of roll 3+ crack': 'Crack ได้เฉพาะตรา C ค่า 3 ขึ้นไป',
 };
 const errText = (e: unknown) => {
   const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));

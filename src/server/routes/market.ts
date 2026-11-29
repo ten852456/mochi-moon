@@ -243,7 +243,8 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
     const l = best!;
     if (l.item.kind === 'moonstone') v.moonstone.tradable++;
     else {
-      const e = V.putItem(v, l.item.kind === 'seal' ? { kind: 'seal', item: l.item.seal } : { kind: 'kit', item: l.item.kit }, now);
+      // a bought Seal changes owner: what the seller paid to claim it is not the buyer's to get back by dissolving
+      const e = V.putItem(v, l.item.kind === 'seal' ? { kind: 'seal', item: { ...l.item.seal, paid: undefined } } : { kind: 'kit', item: l.item.kit }, now);
       if (e) return err(e);
     }
     V.moveTestBalance(v, -price, now);

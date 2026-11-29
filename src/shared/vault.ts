@@ -374,6 +374,8 @@ export function mergeSeals(v: Vault, ids: string[], wallet: { crystal: number },
   if (new Set(list.map((s) => s.line)).size !== 1) return 'Seals of one line only';
   if (list.some((s) => s.on)) return 'take the Seals off first';
   if (list.some((s) => s.bright)) return 'a Bright Seal does not merge';
+  // roll 10 belongs to Crack (Bright): a Seal already at 10 cannot feed or leave a merge
+  if (list.some((s) => s.roll >= 10)) return 'a roll-10 Seal does not merge';
   if (wallet.crystal < MERGE_CRYSTAL) return 'not enough crystal';
   const best = [...list].sort((a, b) => (b.grade === 'C' ? 1 : 0) - (a.grade === 'C' ? 1 : 0) || b.roll - a.roll)[0];
   const grade: SealGrade = list.some((s) => s.grade === 'C') ? 'C' : 'D';

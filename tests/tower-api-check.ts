@@ -79,6 +79,14 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('the board shows me in all three columns', g.board.mine?.climbs === 1 && g.board.fair.some((r: { me: boolean }) => r.me) && g.board.full.some((r: { me: boolean }) => r.me), JSON.stringify(g.board.mine));
 }
 
+// the onboarding taster: 1 floor, free, once; a hero with no Save borrows a bot build
+{
+  const [, g] = await get('/api/tower?playerId=' + P);
+  check('taster: offered once', g.left.taster === true);
+  const [s1, j1] = await post('/api/tower/climb', { playerId: P, heroes: ['knight', 'pyro', 'duelist'], taster: true });
+  check('taster: a hero with no Save (duelist) borrows a build; only F1; nothing used', s1 === 200 && j1.taster === true && j1.climb.floors.length === 1 && j1.left.taster === false && j1.rewards.ore === 0, JSON.stringify(j1.error ?? j1.left));
+  check('taster: only once', (await post('/api/tower/climb', { playerId: P, heroes: TEAM, taster: true }))[1].error === 'the taster was used');
+}
 // town crafting (needs FARM_TIME_SCALE=3600 on the server: one game hour a second)
 {
   check('craft: no town → 409', (await post('/api/tower/craft', { playerId: P, item: 'ration' }))[1].error === 'no town yet');

@@ -208,7 +208,9 @@ function resultHTML() {
     .join('');
   const why = lost
     ? `<p>${L(`หยุดที่ F${lost.n}`, `Stopped on F${lost.n}`)}${counter.length ? ` · ${L('โดนทาง', 'countered by')} ${counter.map((m) => `<b>${esc(modName(m))}</b> <small class="muted">(${esc(L(MOD_TIP[m][0], MOD_TIP[m][1]))})</small>`).join(', ')}` : ''}</p>`
-    : `<p>🏆 ${L('ผ่านครบทุกชั้น!', 'Every floor cleared!')}</p>`;
+    : c.taster
+      ? `<p>🏆 ${L('ผ่านชั้น 1! ปีนนับผลได้เมื่อมี build ในสมุดฮีโร่ 3 ตัว', 'Floor 1 cleared! Counted climbs open with 3 Hero Book Saves')}</p>`
+      : `<p>🏆 ${L('ผ่านครบทุกชั้น!', 'Every floor cleared!')}</p>`;
   const rw = c.rewards;
   const got = [rw.ore ? `⛏ ${rw.ore}` : '', rw.moonstone ? `🌙 ${rw.moonstone}` : '', rw.firstClear.length ? L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`) : '']
     .filter(Boolean)
@@ -219,7 +221,7 @@ function resultHTML() {
   const again = loser
     ? `<div class="actions"><button data-a="enterArena">${L(`ไปสนามประลอง · หา build ใหม่ให้ ${esc(name(loser))}`, `To the Arena · find ${esc(name(loser))} a better Save`)}</button></div>`
     : '';
-  return `<div class="fvault tresult"><h4>${c.counted ? L('ผลปีนนับผล', 'Counted climb') : L('ผลการฝึก', 'Practice climb')}: F${c.climb.reached}</h4>${why}${got ? `<p>${got}</p>` : ''}${cols}${again}${lines}</div>`;
+  return `<div class="fvault tresult"><h4>${c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ผลปีนนับผล', 'Counted climb') : L('ผลการฝึก', 'Practice climb')}: F${c.climb.reached}</h4>${why}${got ? `<p>${got}</p>` : ''}${cols}${again}${lines}</div>`;
 }
 
 const CRAFT_NAME: Record<CraftId, [string, string]> = {
@@ -263,19 +265,35 @@ function boardHTML(t: TowerView) {
     ${col('Full', L('ของ ≤ ×1.30 · เฉลี่ย 7 ครั้งที่ดีที่สุด', 'gear ≤ ×1.30 · average of the best 7'), t.board.full)}</div></details>`;
 }
 
+/** reveal flag: the Tower opens with the first Seal, or with 3 Hero Book Saves */
+export const towerRevealed = () => (vault?.seals.length ?? 0) > 0 || Object.keys(vault?.saves ?? {}).length >= 3;
+
+/** the onboarding taster: 1 free floor, once; heroes without a Save borrow a bot build */
+function tasterHTML(t: TowerView) {
+  if (!t.left.taster) return '';
+  return `<div class="fvault ttaster"><b>${L('🗼 ลองปีน 1 ชั้นฟรี', '🗼 Try 1 floor for free')}</b>
+    <p class="small">${L('ทีม 3 ตัวผลัดกันสู้ ฮีโร่ที่ยังไม่มี build ในสมุดฮีโร่จะยืม build ของบอทมาลอง ไม่นับผล ไม่เสียอะไร', 'Three heroes take turns. A hero with no Hero Book Save borrows a bot build. It does not count and costs nothing.')}</p>
+    <div class="actions"><button class="primary" data-a="towerTaster" ${busy || loading ? 'disabled' : ''}>${L('ลองเลย', 'Try it')}</button></div></div>`;
+}
+
 export function towerHTML(): string {
   const t = tower;
   const retry = `<button class="small" data-a="towerRetry">${L('ลองใหม่', 'Retry')}</button>`;
   if (!t) return `<p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : `${L('ต่อเซิร์ฟเวอร์ไม่ได้', 'Cannot reach the server')} ${retry}`}</p>`;
+  if (vault && !towerRevealed())
+    return `<p class="muted">🔒 ${L(
+      'หอเวทเปิดเมื่อได้ตราใบแรก: ชนะ 3 ครั้งขึ้นไปในรอบเดียว แล้วรับตราที่หอฮีโร่',
+      'The Tower opens with your first Seal: win 3+ fights in one run, then claim the Seal in the Hero Hall',
+    )}</p>`;
   reconcile();
   const warn = stale && !loading ? `<p class="small">⚠ ${L('ข้อมูลอาจไม่ล่าสุด: ปีนได้เมื่อโหลดใหม่สำเร็จ', 'This may be out of date: climbing opens after a good refresh')} ${retry}</p>` : '';
-  return warn + headHTML(t) + resultHTML() + teamHTML(t) + workshopHTML(t) + floorsHTML(t) + boardHTML(t);
+  return warn + headHTML(t) + tasterHTML(t) + resultHTML() + teamHTML(t) + workshopHTML(t) + floorsHTML(t) + boardHTML(t);
 }
 
 const ERR_TH: Record<string, string> = {
   'no counted climb left today': 'วันนี้ปีนนับผลครบแล้ว', 'no practice climbs left today': 'วันนี้ฝึกครบแล้ว', 'not enough supplies': 'ของใช้ไม่พอ',
   'no Hero Book yet: finish a run first': 'ยังไม่มีสมุดฮีโร่: เล่นให้จบสักรอบก่อน', 'pick 3 different heroes': 'เลือกฮีโร่ 3 ตัวไม่ซ้ำกัน',
-  'no crafts left today': 'วันนี้ทำของครบแล้ว', 'not enough resources': 'ทรัพยากรไม่พอ', 'no town yet': 'ยังไม่มีเมือง', 'kit full': 'ช่องเก็บ Kit เต็ม', 'supplies full': 'ของใช้เต็ม', 'slot taken': 'ฮีโร่ตัวนี้ใส่ Kit แล้ว',
+  'no crafts left today': 'วันนี้ทำของครบแล้ว', 'the taster was used': 'ลองปีนฟรีไปแล้ว', 'not enough resources': 'ทรัพยากรไม่พอ', 'no town yet': 'ยังไม่มีเมือง', 'kit full': 'ช่องเก็บ Kit เต็ม', 'supplies full': 'ของใช้เต็ม', 'slot taken': 'ฮีโร่ตัวนี้ใส่ Kit แล้ว',
 };
 const errText = (e: unknown) => {
   const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
@@ -335,6 +353,28 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
         return '';
       } catch (e) {
         return errText(e);
+      }
+    }
+    case 'towerTaster': {
+      if (busy || !tower?.left.taster) return '';
+      // the team: owned heroes with a Save first, then any owned hero (it borrows a bot build)
+      const owned = farm?.owned ?? [];
+      const team = [...roster(), ...owned.filter((h) => !roster().includes(h))].slice(0, 3);
+      if (team.length < 3) return L('ต้องมีฮีโร่ 3 ตัว', 'You need 3 heroes');
+      busy = true;
+      const pid = M.playerId();
+      try {
+        const res = await api.towerClimb({ playerId: pid, heroes: team, finisherAt: 40, supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 }, counted: false, taster: true });
+        if (pid !== M.playerId()) return '';
+        last = { ...res, pid };
+        if (tower) tower = { ...tower, left: res.left };
+        return res.climb.reached >= 1 ? L('ผ่านชั้น 1 แล้ว! ยิ่งมี build ดีในสมุดฮีโร่ ยิ่งปีนได้สูง', 'Floor 1 cleared! Better Hero Book builds climb higher') : L('ยังไม่ผ่าน: build จากสนามประลองช่วยได้', 'Not yet: builds from the Arena will help');
+      } catch (e) {
+        // already used (another tab, or a lost answer): the step is done either way
+        if (/the taster was used/.test(String(e)) && tower) tower = { ...tower, left: { ...tower.left, taster: false } };
+        return errText(e);
+      } finally {
+        busy = false;
       }
     }
     case 'towerRetry':

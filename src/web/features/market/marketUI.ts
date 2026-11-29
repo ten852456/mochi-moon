@@ -51,6 +51,12 @@ export function marketHTML(): string {
       'ตลาดเปิดเฉพาะในรอบทดสอบ: ผู้เล่นซื้อขายหินจันทร์ Kit และตราที่ขายได้กันเอง ด้วยเงินทดสอบ (ไม่ใช่เงินจริง)',
       'The market opens in the playtest only: players trade Moonstone, Kit and tradable Seals with test money (not real money)',
     )}</p>`;
+  // reveal flag: the market opens with the first thing to trade (Moonstone from the Tower, a tradable Kit or Seal)
+  if (!m.mine.moonstone && !m.mine.seals.length && !m.mine.kit.length && !m.listings.length && m.balance === 1000)
+    return `<p class="muted">🔒 ${L(
+      'ตลาดเปิดเมื่อมีของให้ซื้อขาย: หินจันทร์จากหอเวท F20, Kit T2 หรือตรา C ค่า 7+',
+      'The market opens when you have something to trade: Moonstone from Tower F20, a Kit T2 or a C Seal of roll 7+',
+    )}</p>`;
   const fee = Math.round(m.fee * 100);
   const head = `<p>${L('เงินทดสอบ', 'Test money')} <b>${money(m.balance)}</b> <small class="muted">${L(
     `ไม่ใช่เงินจริง · ผู้ขายเสียค่าธรรมเนียม ${fee}% · ของจากตลาดใช้ได้ในหอเวทเท่านั้น ไม่เข้าสนามประลอง`,

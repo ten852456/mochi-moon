@@ -17,6 +17,18 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.3',
+    date: '2026-11-29',
+    th: [
+      'หน้าแรกของเว็บใหม่: ลูปของเกมตั้งแต่สนามประลอง เมือง จนถึงหอเวท และสิ่งที่ทำได้ในแต่ละไฟต์ รอบ วัน สัปดาห์ และซีซั่น',
+      'หน้าแรกบอกชัดว่าสนามประลองเท่าเทียมเสมอ และเกมไม่ขายพลัง',
+    ],
+    en: [
+      'New home page: the game loop from the Arena through the town to the Tower, and what you do in each fight, run, day, week and season',
+      'The home page says it plainly: the Arena is always equal, and the game does not sell power',
+    ],
+  },
+  {
     v: '0.0.2',
     date: '2026-11-28',
     th: [

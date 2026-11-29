@@ -1,0 +1,116 @@
+// First steps (v5.1 build plan task 15): after the guided first fight, a small card in the town shows the next step of
+// session 1, in the design's order: send a hero to work → finish the first run → collect and raise a landmark to Lv2 →
+// a second run → claim the first Seal → the 1-floor Tower taster. Each step has a "Go" button; done steps stay done
+// (kept in this browser). The glossary (one noun, one thing) opens from the card and from the Tower and Market.
+import { GLOSSARY } from '../../../shared/glossary';
+import { L, getLang } from '../../../shared/i18n';
+import { esc } from '../../ui/html';
+import * as M from '../records/meta';
+import { farm } from '../town/farmUI';
+import { vault } from '../town/vaultUI';
+import { tower } from '../tower/towerUI';
+
+const KEY = 'mm.steps.v1';
+const HIDE_KEY = 'mm.steps.hidden';
+
+interface StepDef {
+  id: string;
+  th: string;
+  en: string;
+  done: () => boolean;
+  /** the button: an action (data-a) and its argument (data-i) */
+  go: [string, string];
+  goTh: string;
+  goEn: string;
+}
+const STEPS: StepDef[] = [
+  { id: 'work', th: 'ส่งฮีโร่ว่างไปทำงานในเมือง', en: 'Send your idle heroes to work in town', done: () => !!farm && Object.values(farm.jobs).some((j) => j.length > 0), go: ['farmFill', ''], goTh: 'ส่งไปทำงาน', goEn: 'Fill jobs' },
+  { id: 'run1', th: 'เล่นรอบแรกให้จบ', en: 'Finish your first run', done: () => M.localHistory().length >= 1, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
+  { id: 'lv2', th: 'เก็บของแล้วอัปเกรดอาคารเป็นเลเวล 2', en: 'Collect, then raise a building to Lv2', done: () => !!farm && Object.values(farm.lv).some((x) => x >= 2), go: ['goto', 'lumber'], goTh: 'ไปลานตัดไม้', goEn: 'To the lumber yard' },
+  { id: 'run2', th: 'เล่นรอบที่ 2', en: 'Play a second run', done: () => M.localHistory().length >= 2, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
+  { id: 'seal', th: 'รับตราใบแรกที่หอฮีโร่ (ชนะ 3+ ในรอบเดียว)', en: 'Claim your first Seal in the Hero Hall (3+ wins in a run)', done: () => (vault?.seals.length ?? 0) > 0, go: ['goto', 'hall'], goTh: 'ไปหอฮีโร่', goEn: 'To the Hero Hall' },
+  { id: 'taster', th: 'ลองปีนหอเวท 1 ชั้นฟรี', en: 'Try 1 free floor of the Tower', done: () => tower?.left.taster === false, go: ['goto', 'tower'], goTh: 'ไปหอเวท', goEn: 'To the Tower' },
+];
+
+function doneSet(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]);
+  } catch {
+    return new Set();
+  }
+}
+function saveDone(s: Set<string>) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify([...s]));
+  } catch {
+    /* storage blocked: steps are worked out again from the game state */
+  }
+}
+const hidden = () => {
+  try {
+    return localStorage.getItem(HIDE_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+/** the next step not done yet (steps done once stay done, even if a hero is recalled later) */
+function progress() {
+  const done = doneSet();
+  let changed = false;
+  for (const s of STEPS)
+    if (!done.has(s.id) && s.done()) {
+      done.add(s.id);
+      changed = true;
+    }
+  if (changed) saveDone(done);
+  return { done, next: STEPS.find((s) => !done.has(s.id)) ?? null };
+}
+
+/** the card in the town (empty when every step is done or the player hid it) */
+export function firstStepsHTML(): string {
+  if (!farm) return '';
+  const { done, next } = progress();
+  if (!next || hidden()) return '';
+  const n = STEPS.indexOf(next) + 1;
+  return `<div class="fsteps glass" role="status"><small>${L('ก้าวแรก', 'First steps')} ${n}/${STEPS.length}</small>
+    <b>${esc(L(next.th, next.en))}</b>
+    <span class="fsteps-b"><button class="small primary" data-a="${next.go[0]}" data-i="${esc(next.go[1])}">${esc(L(next.goTh, next.goEn))}</button>
+    <button class="small ghost" data-a="glossary">${L('📖 คำศัพท์', '📖 Words')}</button>
+    <button class="small ghost" data-a="stepsHide" title="${esc(L('ซ่อน', 'Hide'))}">✕</button></span>
+    <span class="fsteps-dots">${STEPS.map((s) => `<i class="${done.has(s.id) ? 'on' : s === next ? 'now' : ''}"></i>`).join('')}</span></div>`;
+}
+
+export function hideSteps(show = false) {
+  try {
+    if (show) localStorage.removeItem(HIDE_KEY);
+    else localStorage.setItem(HIDE_KEY, '1');
+  } catch {
+    /* storage blocked */
+  }
+}
+
+// ---------- glossary ----------
+let box: HTMLDivElement | null = null;
+export function openGlossary() {
+  box?.remove();
+  box = document.createElement('div');
+  box.className = 'modal rn-modal';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', L('คำศัพท์', 'Words'));
+  const th = getLang() === 'th';
+  const row = (t: (typeof GLOSSARY)[number]) => `<li><b>${esc(th ? t.th : t.en)}</b> ${esc(th ? t.defTh : t.defEn)}</li>`;
+  box.innerHTML = `<div class="rn-box"><div class="rn-head"><b>${L('📖 คำศัพท์', '📖 Words')}</b><small>${L('1 คำ 1 ความหมาย', 'one word, one thing')}</small><button class="rn-x small ghost">${L('ปิด ✕', 'Close ✕')}</button></div>
+    <div class="rn-body"><section><h3>${L('เริ่มต้น', 'To start')}</h3><ul>${GLOSSARY.filter((t) => t.s1).map(row).join('')}</ul></section>
+    <section><h3>${L('หอเวทและตลาด', 'Tower and market')}</h3><ul>${GLOSSARY.filter((t) => !t.s1).map(row).join('')}</ul></section></div></div>`;
+  box.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    if (t === box || t.closest('.rn-x')) {
+      box?.remove();
+      box = null;
+    }
+  });
+  document.body.appendChild(box);
+  box.querySelector<HTMLButtonElement>('.rn-x')?.focus();
+}

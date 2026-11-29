@@ -63,6 +63,12 @@ function botGhosts(): TW.Ghost[] {
   bots = { season: SEASON, list };
   return list;
 }
+/** a hero with no Save yet borrows a bot build for the taster (never kept, never counted) */
+function loaner(hero: string) {
+  const h = HEROES_BY_ID[hero];
+  const second = LINES.find((l) => l !== h?.line) ?? 'hit';
+  return aiBuild(hero, 9, [h?.line ?? 'hit', second], hashSeed('loaner', hero), 'normal');
+}
 const floorCache = new Map<string, TW.Floor[]>();
 /** today's floors: the same for everyone all day (the ghost pool is frozen at the start of the day) */
 export function floorsToday(now: number): TW.Floor[] {
@@ -120,6 +126,7 @@ function recOf(playerId: string, now: number, create: boolean): TowerRec | null 
   return r;
 }
 const leftOf = (r: TowerRec | null) => ({
+  taster: !r?.taster,
   counted: r ? r.bank : 1, practice: r ? PRACTICE_PER_DAY - r.practice : PRACTICE_PER_DAY, bankMax: BANK_MAX,
   crafts: CRAFTS_PER_DAY - (r?.crafts ?? 0),
 });
@@ -202,7 +209,9 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   const playerId = cleanId(body.playerId);
   if (!playerId) return bad('bad request');
   if (!allow('towerclimb:' + ip, CLIMBS_PER_MIN, 60_000)) return bad('too many climbs, slow down', 429);
-  const counted = body.counted === true;
+  // the onboarding taster: 1 floor, once per account, free; heroes without a Save borrow a bot build
+  const taster = body.taster === true;
+  const counted = !taster && body.counted === true;
   const ids = body.heroes;
   if (!Array.isArray(ids) || ids.length !== 3 || !ids.every((h) => typeof h === 'string') || new Set(ids).size !== 3) return bad('pick 3 different heroes');
   const finPct = body.finisherAt === undefined ? Math.round(TW.FINISHER_AT * 100) : body.finisherAt;
@@ -218,18 +227,19 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   const owned = Object.hasOwn(db.farms, playerId) ? db.farms[playerId].owned : F.STARTERS;
   for (const h of ids as string[]) {
     if (!owned.includes(h)) return { status: 409, json: { error: `you do not own ${h}` } };
-    if (!v.saves[h]) return { status: 409, json: { error: `${h} has no Save in the Hero Book` } };
+    if (!v.saves[h] && !taster) return { status: 409, json: { error: `${h} has no Save in the Hero Book` } };
   }
   const supplies = { ration: take.ration as number, spareHeart: take.spareHeart as number };
   if (supplies.ration > v.supplies.ration || supplies.spareHeart > v.supplies.spareHeart) return { status: 409, json: { error: 'not enough supplies' } };
   const r = recOf(playerId, now, true)!;
-  if (counted ? r.bank < 1 : r.practice >= PRACTICE_PER_DAY) {
+  if (taster && r.taster) return { status: 409, json: { error: 'the taster was used', left: leftOf(r) } };
+  if (!taster && (counted ? r.bank < 1 : r.practice >= PRACTICE_PER_DAY)) {
     return { status: 409, json: { error: counted ? 'no counted climb left today' : 'no practice climbs left today', left: leftOf(r) } };
   }
   const gear = (ids as string[]).map((h) => ({ seal: v.seals.find((s) => s.on === h), kit: v.kit.find((k) => k.on === h) }));
   const team: TW.TowerTeam = {
     heroes: (ids as string[]).map((h, i) => ({
-      build: v.saves[h].build,
+      build: v.saves[h]?.build ?? loaner(h),
       ...(gear[i].seal ? { seal: { line: gear[i].seal!.line, grade: gear[i].seal!.grade, roll: gear[i].seal!.roll, timing: gear[i].seal!.timing, ...(gear[i].seal!.mutated ? { mutated: true } : {}) } } : {}),
       ...(gear[i].kit ? { kit: { tier: gear[i].kit!.tier, ...(gear[i].kit!.line ? { line: gear[i].kit!.line } : {}) } } : {}),
     })) as TW.TowerTeam['heroes'],
@@ -243,7 +253,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   const seed = randomInt(0, 2 ** 32 - 1);
   let full: TW.Climb;
   try {
-    full = TW.climb(team, floors, seed, { band: 'full', ruler });
+    full = TW.climb(team, floors, seed, { band: 'full', ruler, ...(taster ? { upTo: 1 } : {}) });
   } catch (e) {
     return bad(String((e as Error).message ?? e));
   }
@@ -295,14 +305,15 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
       const l = HEROES_BY_ID[h]?.line as Line | undefined;
       if (l) use[l] = (use[l] ?? 0) + 1;
     }
-  } else r.practice++;
+  } else if (taster) r.taster = true;
+  else r.practice++;
   if (rewards.moonstone) ledgerAdd('moonstone', 'mint', rewards.moonstone);
   ev('tower_climb', playerId, { counted, reached: full.reached, team: (ids as string[]).join(','), setup: `${(ids as string[]).join(',')}|${finPct}|${rule}|${supplies.ration}${supplies.spareHeart}` });
   r.t = now;
   save();
   return {
     status: 200,
-    json: { day: today(now), counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}) },
+    json: { day: today(now), counted, ...(taster ? { taster: true } : {}), seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}) },
   };
 }
 

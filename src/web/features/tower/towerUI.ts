@@ -6,7 +6,9 @@ import { api, type TowerClimbView, type TowerView, type TowerToken } from '../..
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { lineLabel } from '../../../sim/skills';
-import { MOD_NAME, type ModId } from '../../../sim/tower';
+import { MOD_NAME, TOWER_DAY, climb as runClimb, type ModId, type TowerTeam } from '../../../sim/tower';
+import { SIM_VERSION } from '../../../sim/combat';
+import type { ReplayRecord } from '../../app/api';
 import type { Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
@@ -189,6 +191,67 @@ function tokenText(k: TowerToken): string {
   }
   return '';
 }
+/** what-if of the last climb: each Seal moved one slot (left / right), the same seed and floors */
+let whatIf: { seal: Line; other?: Line; from: string; to: string; reached: number; more: boolean }[] | null = null;
+function runWhatIf() {
+  const c = last;
+  if (!c?.team || !c.floorsFull?.length) return;
+  const out: NonNullable<typeof whatIf> = [];
+  const hs = c.team.heroes;
+  for (let i = 0; i < 3; i++) {
+    const s = hs[i].seal;
+    if (!s) continue;
+    for (const j of [i - 1, i + 1]) {
+      if (j < 0 || j > 2) continue;
+      const heroes = hs.map((h) => ({ ...h })) as TowerTeam['heroes'];
+      // swap the two heroes' Seals (a Seal moves one slot; the other one, if any, takes its place)
+      const a = heroes[i].seal;
+      const b = heroes[j].seal;
+      if (b) heroes[i] = { ...heroes[i], seal: b };
+      else {
+        const { seal: _drop, ...rest } = heroes[i];
+        heroes[i] = rest;
+      }
+      heroes[j] = { ...heroes[j], seal: a };
+      const r = runClimb({ ...c.team, heroes }, c.floorsFull, c.seed, { band: 'full', ruler: c.ruler });
+      // the floors after the one that stopped the climb were not sent: a variant that clears them all reached "at least"
+      // when both heroes had a Seal they trade places: name both, so a gain is not pinned on the wrong one
+      out.push({ seal: s.line, ...(b ? { other: b.line } : {}), from: hs[i].build.hero, to: hs[j].build.hero, reached: r.reached, more: r.reached >= c.floorsFull.length && c.floorsFull.length < 20 });
+    }
+  }
+  whatIf = out;
+}
+function whatIfHTML() {
+  const c = last;
+  if (!c?.team || !c.climb.floors.some((f) => !f.cleared) || !c.team.heroes.some((h) => h.seal)) return '';
+  if (!whatIf) return `<div class="actions"><button class="small" data-a="towerWhatIf">${L('🔀 ถ้าย้ายตรา…', '🔀 What if a Seal moved…')}</button></div>`;
+  if (!whatIf.length) return '';
+  const rows = whatIf
+    .map((w) => {
+      const d = w.reached - c.climb.reached;
+      const tag = d > 0 ? `<b class="ffit">+${d}${w.more ? '+' : ''}</b>` : d < 0 ? `<span class="muted">${d}</span>` : `<span class="muted">±0</span>`;
+      const swap = w.other ? ` ⇄ ${esc(lineLabel(w.other))}: ${esc(name(w.to))} → ${esc(name(w.from))}` : '';
+      return `<li>${esc(lineLabel(w.seal))}: ${esc(name(w.from))} → ${esc(name(w.to))}${swap} · F${w.reached}${w.more ? '+' : ''} ${tag}</li>`;
+    })
+    .join('');
+  return `<p class="small"><b>${L('ถ้าย้ายตรา 1 ช่อง (ชั้นเดิม seed เดิม):', 'If a Seal moved one slot (same floors, same seed):')}</b></p><ul class="tlog">${rows}</ul>`;
+}
+
+/** a part of the last climb as a replay (the browser re-runs it from its start state) */
+export function partReplay(fi: number, pi: number): ReplayRecord | null {
+  const c = last;
+  const fl = c?.floorsFull?.[fi];
+  const part = c?.climb.floors[fi]?.parts[pi];
+  const hero = part && c?.team.heroes.find((h) => h.build.hero === part.hero);
+  if (!c || !fl || !part || !hero) return null;
+  return {
+    id: `tower-${c.seed}-${fi}-${pi}`, day: TOWER_DAY, seed: part.seed, v: SIM_VERSION, winner: -1,
+    a: { name: name(part.hero), build: hero.build },
+    b: { name: fl.by, build: fl.enemy, ai: fl.by === 'Mochi bot' },
+    tower: { start: part.start, ...(part.stopAt ? { stopAt: part.stopAt } : {}), ...(part.fatigueAt ? { fatigueAt: part.fatigueAt } : {}), floor: fl.n, end: part.end },
+  };
+}
+
 const endWord: Record<string, [string, string]> = { clear: ['ผ่าน', 'clear'], ko: ['ล้ม', 'KO'], swap: ['สลับ', 'swap'], time: ['หมดเวลา', 'time'] };
 
 function resultHTML() {
@@ -197,9 +260,9 @@ function resultHTML() {
   const lost = c.climb.floors.find((f) => !f.cleared);
   const counter = lost ? [...new Set(lost.parts.flatMap((p) => p.tokens.filter((k) => k.k === 'countered').map((k) => (k as { mod: ModId }).mod)))] : [];
   const lines = c.climb.floors
-    .map((f) => {
+    .map((f, fi) => {
       const parts = f.parts
-        .map((p) => `<li><b>${esc(name(p.hero))}</b> ${pct(p.hp[0], p.maxHp)}→${pct(p.hp[1], p.maxHp)} · ${L('ศัตรู', 'enemy')} ${pct(p.foe[0], p.foeMax)}→${pct(p.foe[1], p.foeMax)} · ${L(endWord[p.end][0], endWord[p.end][1])}${
+        .map((p, pi) => `<li>${c.floorsFull ? `<button class="small ghost" data-a="towerWatch" data-i="${fi}:${pi}" title="${esc(L('ดูไฟต์นี้', 'Watch this fight'))}">▶</button> ` : ''}<b>${esc(name(p.hero))}</b> ${pct(p.hp[0], p.maxHp)}→${pct(p.hp[1], p.maxHp)} · ${L('ศัตรู', 'enemy')} ${pct(p.foe[0], p.foeMax)}→${pct(p.foe[1], p.foeMax)} · ${L(endWord[p.end][0], endWord[p.end][1])}${
           p.tokens.length ? `<br><small>${p.tokens.map(tokenText).join(' · ')}</small>` : ''
         }</li>`)
         .join('');
@@ -208,7 +271,9 @@ function resultHTML() {
     .join('');
   const why = lost
     ? `<p>${L(`หยุดที่ F${lost.n}`, `Stopped on F${lost.n}`)}${counter.length ? ` · ${L('โดนทาง', 'countered by')} ${counter.map((m) => `<b>${esc(modName(m))}</b> <small class="muted">(${esc(L(MOD_TIP[m][0], MOD_TIP[m][1]))})</small>`).join(', ')}` : ''}</p>`
-    : `<p>🏆 ${L('ผ่านครบทุกชั้น!', 'Every floor cleared!')}</p>`;
+    : c.taster
+      ? `<p>🏆 ${L('ผ่านชั้น 1! ปีนนับผลได้เมื่อมี build ในสมุดฮีโร่ 3 ตัว', 'Floor 1 cleared! Counted climbs open with 3 Hero Book Saves')}</p>`
+      : `<p>🏆 ${L('ผ่านครบทุกชั้น!', 'Every floor cleared!')}</p>`;
   const rw = c.rewards;
   const got = [rw.ore ? `⛏ ${rw.ore}` : '', rw.moonstone ? `🌙 ${rw.moonstone}` : '', rw.firstClear.length ? L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`) : '']
     .filter(Boolean)
@@ -219,7 +284,7 @@ function resultHTML() {
   const again = loser
     ? `<div class="actions"><button data-a="enterArena">${L(`ไปสนามประลอง · หา build ใหม่ให้ ${esc(name(loser))}`, `To the Arena · find ${esc(name(loser))} a better Save`)}</button></div>`
     : '';
-  return `<div class="fvault tresult"><h4>${c.counted ? L('ผลปีนนับผล', 'Counted climb') : L('ผลการฝึก', 'Practice climb')}: F${c.climb.reached}</h4>${why}${got ? `<p>${got}</p>` : ''}${cols}${again}${lines}</div>`;
+  return `<div class="fvault tresult"><h4>${c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ผลปีนนับผล', 'Counted climb') : L('ผลการฝึก', 'Practice climb')}: F${c.climb.reached}</h4>${why}${got ? `<p>${got}</p>` : ''}${cols}${again}${whatIfHTML()}${lines}</div>`;
 }
 
 const CRAFT_NAME: Record<CraftId, [string, string]> = {
@@ -263,19 +328,35 @@ function boardHTML(t: TowerView) {
     ${col('Full', L('ของ ≤ ×1.30 · เฉลี่ย 7 ครั้งที่ดีที่สุด', 'gear ≤ ×1.30 · average of the best 7'), t.board.full)}</div></details>`;
 }
 
+/** reveal flag: the Tower opens with the first Seal, or with 3 Hero Book Saves */
+export const towerRevealed = () => (vault?.seals.length ?? 0) > 0 || Object.keys(vault?.saves ?? {}).length >= 3;
+
+/** the onboarding taster: 1 free floor, once; heroes without a Save borrow a bot build */
+function tasterHTML(t: TowerView) {
+  if (!t.left.taster) return '';
+  return `<div class="fvault ttaster"><b>${L('🗼 ลองปีน 1 ชั้นฟรี', '🗼 Try 1 floor for free')}</b>
+    <p class="small">${L('ทีม 3 ตัวผลัดกันสู้ ฮีโร่ที่ยังไม่มี build ในสมุดฮีโร่จะยืม build ของบอทมาลอง ไม่นับผล ไม่เสียอะไร', 'Three heroes take turns. A hero with no Hero Book Save borrows a bot build. It does not count and costs nothing.')}</p>
+    <div class="actions"><button class="primary" data-a="towerTaster" ${busy || loading ? 'disabled' : ''}>${L('ลองเลย', 'Try it')}</button></div></div>`;
+}
+
 export function towerHTML(): string {
   const t = tower;
   const retry = `<button class="small" data-a="towerRetry">${L('ลองใหม่', 'Retry')}</button>`;
   if (!t) return `<p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : `${L('ต่อเซิร์ฟเวอร์ไม่ได้', 'Cannot reach the server')} ${retry}`}</p>`;
+  if (vault && !towerRevealed())
+    return `<p class="muted">🔒 ${L(
+      'หอเวทเปิดเมื่อได้ตราใบแรก: ชนะ 3 ครั้งขึ้นไปในรอบเดียว แล้วรับตราที่หอฮีโร่',
+      'The Tower opens with your first Seal: win 3+ fights in one run, then claim the Seal in the Hero Hall',
+    )}</p>`;
   reconcile();
   const warn = stale && !loading ? `<p class="small">⚠ ${L('ข้อมูลอาจไม่ล่าสุด: ปีนได้เมื่อโหลดใหม่สำเร็จ', 'This may be out of date: climbing opens after a good refresh')} ${retry}</p>` : '';
-  return warn + headHTML(t) + resultHTML() + teamHTML(t) + workshopHTML(t) + floorsHTML(t) + boardHTML(t);
+  return warn + headHTML(t) + tasterHTML(t) + resultHTML() + teamHTML(t) + workshopHTML(t) + floorsHTML(t) + boardHTML(t);
 }
 
 const ERR_TH: Record<string, string> = {
   'no counted climb left today': 'วันนี้ปีนนับผลครบแล้ว', 'no practice climbs left today': 'วันนี้ฝึกครบแล้ว', 'not enough supplies': 'ของใช้ไม่พอ',
   'no Hero Book yet: finish a run first': 'ยังไม่มีสมุดฮีโร่: เล่นให้จบสักรอบก่อน', 'pick 3 different heroes': 'เลือกฮีโร่ 3 ตัวไม่ซ้ำกัน',
-  'no crafts left today': 'วันนี้ทำของครบแล้ว', 'not enough resources': 'ทรัพยากรไม่พอ', 'no town yet': 'ยังไม่มีเมือง', 'kit full': 'ช่องเก็บ Kit เต็ม', 'supplies full': 'ของใช้เต็ม', 'slot taken': 'ฮีโร่ตัวนี้ใส่ Kit แล้ว',
+  'no crafts left today': 'วันนี้ทำของครบแล้ว', 'the taster was used': 'ลองปีนฟรีไปแล้ว', 'not enough resources': 'ทรัพยากรไม่พอ', 'no town yet': 'ยังไม่มีเมือง', 'kit full': 'ช่องเก็บ Kit เต็ม', 'supplies full': 'ของใช้เต็ม', 'slot taken': 'ฮีโร่ตัวนี้ใส่ Kit แล้ว',
 };
 const errText = (e: unknown) => {
   const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
@@ -337,6 +418,32 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
         return errText(e);
       }
     }
+    case 'towerWhatIf':
+      runWhatIf();
+      return '';
+    case 'towerTaster': {
+      if (busy || !tower?.left.taster) return '';
+      // the team: owned heroes with a Save first, then any owned hero (it borrows a bot build)
+      const owned = farm?.owned ?? [];
+      const team = [...roster(), ...owned.filter((h) => !roster().includes(h))].slice(0, 3);
+      if (team.length < 3) return L('ต้องมีฮีโร่ 3 ตัว', 'You need 3 heroes');
+      busy = true;
+      const pid = M.playerId();
+      try {
+        const res = await api.towerClimb({ playerId: pid, heroes: team, finisherAt: 40, supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 }, counted: false, taster: true });
+        if (pid !== M.playerId()) return '';
+        last = { ...res, pid };
+        whatIf = null;
+        if (tower) tower = { ...tower, left: res.left };
+        return res.climb.reached >= 1 ? L('ผ่านชั้น 1 แล้ว! ยิ่งมี build ดีในสมุดฮีโร่ ยิ่งปีนได้สูง', 'Floor 1 cleared! Better Hero Book builds climb higher') : L('ยังไม่ผ่าน: build จากสนามประลองช่วยได้', 'Not yet: builds from the Arena will help');
+      } catch (e) {
+        // already used (another tab, or a lost answer): the step is done either way
+        if (/the taster was used/.test(String(e)) && tower) tower = { ...tower, left: { ...tower.left, taster: false } };
+        return errText(e);
+      } finally {
+        busy = false;
+      }
+    }
     case 'towerRetry':
       return ''; // ui.ts reloads; climbing stays off until that refresh succeeds
     case 'towerClimb': {
@@ -347,6 +454,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
         const res = await api.towerClimb({ playerId: pid, heroes: pick, finisherAt, supplyRule: rule, supplies: { ...take }, counted: i === 'counted' });
         if (pid !== M.playerId()) return '';
         last = { ...res, pid };
+        whatIf = null;
         if (tower) tower = { ...tower, left: res.left };
         if (vault) {
           vault.supplies = last.supplies;

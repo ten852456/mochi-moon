@@ -69,6 +69,8 @@ export interface Seal {
   crackFail?: number;
   /** the cosmetic recipe: a Seal glow (looks only) */
   glow?: true;
+  /** stardust paid to claim it (dissolve gives half back) */
+  paid?: number;
   on?: string;
   madeAt: number;
 }
@@ -126,6 +128,8 @@ export interface Vault {
   freeD: number;
   /** Overtime (the one Seal town effect) was paid on this town day (Bangkok day key) */
   overtimeDay?: string;
+  /** the onboarding Tower taster was used (once per account, every season) */
+  taster?: true;
   /** the last Crack request (its id and answer): a retried request gets the same answer, not another roll */
   lastCrack?: { rid: string; res: unknown };
   nextId: number;
@@ -365,6 +369,50 @@ export function putItem(v: Vault, x: { kind: 'seal'; item: Omit<Seal, 'id'> } | 
 export const OVERTIME_HOURS_C7 = 1.2;
 export const overtimeHours = (s: Pick<Seal, 'grade' | 'roll'>) => Math.round(OVERTIME_HOURS_C7 * (s.roll / 7) * (s.grade === 'D' ? 0.6 : 1) * 10) / 10;
 
+// ---------- merge and dissolve (the stash never blocks) ----------
+/** merge 3 Seals of one line into 1: the best grade and roll, +1 roll (at most 9: roll 10 comes only from Crack) */
+export const MERGE_N = 3;
+export const MERGE_CRYSTAL = 1;
+export const MERGE_MAX_ROLL = 9;
+/** dissolve gives back this share of the stardust paid for the Seal */
+export const DISSOLVE_SHARE = 0.5;
+
+/** The caller takes MERGE_CRYSTAL from the town (wallet = what the town has). */
+export function mergeSeals(v: Vault, ids: string[], wallet: { crystal: number }, now: number): Seal | string {
+  if (!Array.isArray(ids) || ids.length !== MERGE_N || new Set(ids).size !== MERGE_N) return `pick ${MERGE_N} different Seals`;
+  const ss = ids.map((id) => v.seals.find((s) => s.id === id));
+  if (ss.some((s) => !s)) return 'no such item';
+  const list = ss as Seal[];
+  if (new Set(list.map((s) => s.line)).size !== 1) return 'Seals of one line only';
+  if (list.some((s) => s.on)) return 'take the Seals off first';
+  if (list.some((s) => s.bright)) return 'a Bright Seal does not merge';
+  // roll 10 belongs to Crack (Bright): a Seal already at 10 cannot feed or leave a merge
+  if (list.some((s) => s.roll >= 10)) return 'a roll-10 Seal does not merge';
+  if (wallet.crystal < MERGE_CRYSTAL) return 'not enough crystal';
+  const best = [...list].sort((a, b) => (b.grade === 'C' ? 1 : 0) - (a.grade === 'C' ? 1 : 0) || b.roll - a.roll)[0];
+  const grade: SealGrade = list.some((s) => s.grade === 'C') ? 'C' : 'D';
+  // +1 on the best roll of the kept grade; never above 9 by merging, and never below the best roll put in
+  const top = Math.max(...list.filter((s) => s.grade === grade).map((s) => s.roll));
+  const out: Seal = {
+    id: newId(v, 's'), line: best.line, grade, roll: Math.max(top, Math.min(MERGE_MAX_ROLL, top + 1)),
+    timing: best.timing, uses: SEAL_USES[grade], bound: grade === 'D' || list.some((s) => s.bound),
+    ...(list.some((s) => s.mutated) ? { mutated: true as const } : {}), madeAt: now,
+  };
+  v.seals = v.seals.filter((s) => !ids.includes(s.id));
+  v.seals.push(out);
+  touch(v, now);
+  return out;
+}
+/** dissolve a Seal: it is gone, half the stardust it cost comes back (returned; the caller pays it out) */
+export function dissolveSeal(v: Vault, id: string, now: number): number | string {
+  const s = v.seals.find((x) => x.id === id);
+  if (!s) return 'no such item';
+  if (s.on) return 'take the Seal off first';
+  v.seals = v.seals.filter((x) => x.id !== id);
+  touch(v, now);
+  return Math.floor((s.paid ?? 0) * DISSOLVE_SHARE);
+}
+
 /** play money for the prototype market (cents) */
 export function moveTestBalance(v: Vault, cents: number, now: number): string | null {
   if (!Number.isInteger(cents) || cents === 0) return 'bad amount';
@@ -423,6 +471,7 @@ export function claimSeal(v: Vault, id: string, wallet: { stardust: number; crys
   if (wallet.crystal < cost.crystal) return 'not enough crystal';
   const seal = addSeal(v, o, now);
   if (typeof seal === 'string') return seal;
+  if (cost.stardust) seal.paid = cost.stardust;
   if (o.grade === 'D' && cost.stardust === 0) v.freeD++;
   v.tray = v.tray.filter((x) => x.id !== id);
   v.claimDay = day;

@@ -1,4 +1,4 @@
-export {};
+import { climb as climbAgain } from '../src/sim/tower';
 // Tower API checks (src/server/routes/tower.ts), against a fresh server with an admin token:
 //   ADMIN_TOKEN=t DATA_DIR=<fresh dir> PORT=18xxx npm start   then   ADMIN_TOKEN=t BASE=http://localhost:18xxx npm run tower-api
 const BASE = process.env.BASE ?? 'http://localhost:8787';
@@ -64,6 +64,8 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('practice: a climb log, no rewards, nothing used', s === 200 && j.counted === false && j.climb.floors.length >= 1 && j.rewards.ore === 0 && j.rewards.moonstone === 0 && j.supplies.ration === 2 && j.left.practice === 29 && j.left.counted === 1, JSON.stringify({ s, left: j.left, err: j.error }));
   const p = j.climb.floors[0].parts[0];
   check('practice: the log has tokens and a replayable part', Array.isArray(p.tokens) && typeof p.seed === 'number' && Array.isArray(p.start));
+  const again = climbAgain(j.team, j.floorsFull, j.seed, { band: 'full', ruler: j.ruler });
+  check('the team, floors and seed sent back replay the climb exactly (replay and what-if)', JSON.stringify(again) === JSON.stringify(j.climb), `F${again.reached} vs F${j.climb.reached}`);
 }
 // counted
 {
@@ -79,6 +81,14 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('the board shows me in all three columns', g.board.mine?.climbs === 1 && g.board.fair.some((r: { me: boolean }) => r.me) && g.board.full.some((r: { me: boolean }) => r.me), JSON.stringify(g.board.mine));
 }
 
+// the onboarding taster: 1 floor, free, once; a hero with no Save borrows a bot build
+{
+  const [, g] = await get('/api/tower?playerId=' + P);
+  check('taster: offered once', g.left.taster === true);
+  const [s1, j1] = await post('/api/tower/climb', { playerId: P, heroes: ['knight', 'pyro', 'duelist'], taster: true });
+  check('taster: a hero with no Save (duelist) borrows a build; only F1; nothing used', s1 === 200 && j1.taster === true && j1.climb.floors.length === 1 && j1.left.taster === false && j1.rewards.ore === 0, JSON.stringify(j1.error ?? j1.left));
+  check('taster: only once', (await post('/api/tower/climb', { playerId: P, heroes: TEAM, taster: true }))[1].error === 'the taster was used');
+}
 // town crafting (needs FARM_TIME_SCALE=3600 on the server: one game hour a second)
 {
   check('craft: no town → 409', (await post('/api/tower/craft', { playerId: P, item: 'ration' }))[1].error === 'no town yet');

@@ -55,6 +55,8 @@ export interface PlayData {
   result: CombatResult;
   left: { name: string; seedName?: string; build: Build };
   right: { name: string; seedName?: string; build: Build };
+  /** the end banner instead of Victory / Defeat / Draw (a Tower part that ended in a Finisher swap or on time) */
+  endLabel?: string;
 }
 
 /** Side-view replay: our hero left, enemy right, executing skill in the center. */
@@ -342,8 +344,10 @@ export class CombatScene extends Phaser.Scene {
 
   /** winner of the fight on screen once it ended (null = not over) */
   private endWinner: number | null = null;
+  private endLabel: string | undefined;
   private bannerText() {
     const w = this.endWinner;
+    if (w !== null && this.endLabel) return this.endLabel;
     return w === null ? '' : w === 0 ? L('ชนะ!', 'Victory!') : w === 1 ? L('แพ้', 'Defeat') : L('เสมอ', 'Draw');
   }
 
@@ -366,6 +370,7 @@ export class CombatScene extends Phaser.Scene {
 
   play(data: PlayData, onEvent: (e: CombatEvent) => void, onDone: () => void) {
     this.idle(null);
+    this.endLabel = data.endLabel;
     this.fighters.forEach((f) => f.setFlipX(f === this.fighters[1]));
     this.builds = [data.left.build, data.right.build];
     this.strip.setBuilds([data.left.build, data.right.build]);

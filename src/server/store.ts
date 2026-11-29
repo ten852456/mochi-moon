@@ -178,6 +178,8 @@ export interface TowerRec {
   firstClears: number[];
   /** town crafts (Kit, supplies) made on `day` */
   crafts?: number;
+  /** the one free 1-floor taster climb was used (onboarding) */
+  taster?: true;
   t: number;
 }
 /** one board score: floor × 1e6 + the tie-break (routes/tower.ts score), the team and when it was set */

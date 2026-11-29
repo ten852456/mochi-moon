@@ -35,6 +35,10 @@ export function vaultOf(playerId: string, now: number, create = true): V.Vault |
 /** heroes this account owns (a player who never opened the town has the starters) */
 const ownedOf = (playerId: string): string[] => (Object.hasOwn(db.farms, playerId) ? db.farms[playerId].owned : F.STARTERS);
 
+/** the store as GET /api/vault answers it (with the wallet): other routes return this after changing the store */
+export function vaultViewFor(playerId: string, now: number) {
+  return view(vaultOf(playerId, now, false), playerId, now);
+}
 function view(v: V.Vault | null, playerId: string, now: number) {
   // the wallet a Seal claim pays from: the profile's stardust and the town's crystal
   const crystal = Object.hasOwn(db.farms, playerId) ? db.farms[playerId].res.crystal : 0;

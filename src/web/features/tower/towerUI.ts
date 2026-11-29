@@ -352,6 +352,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
           vault.supplies = last.supplies;
           vault.moonstone = last.moonstone;
         }
+        if (farm && res.res) farm.res = { ...farm.res, ...res.res };
         take.ration = Math.min(take.ration, last.supplies.ration);
         take.spareHeart = Math.min(take.spareHeart, last.supplies.spareHeart);
         return last.counted ? L(`ปีนถึง F${last.climb.reached}`, `Reached F${last.climb.reached}`) : '';

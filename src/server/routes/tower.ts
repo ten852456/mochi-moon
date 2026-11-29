@@ -20,7 +20,7 @@ import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { SEASON, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
-import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf } from './vault';
+import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
 import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
 
@@ -300,7 +300,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   save();
   return {
     status: 200,
-    json: { day: today(now), counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies },
+    json: { day: today(now), counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}) },
   };
 }
 
@@ -334,5 +334,5 @@ export function handleTowerCraft(raw: unknown, ip: string): Res {
   r.crafts = (r.crafts ?? 0) + 1;
   r.t = now;
   save();
-  return { status: 200, json: { item, left: leftOf(r), res: farm.res, vault: V.vaultView(v, now, TEST_CLOCK_SCALE) } };
+  return { status: 200, json: { item, left: leftOf(r), res: farm.res, vault: vaultViewFor(playerId, now) } };
 }

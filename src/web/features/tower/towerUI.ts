@@ -293,7 +293,7 @@ export function towerHTML(): string {
 const ERR_TH: Record<string, string> = {
   'no counted climb left today': 'วันนี้ปีนนับผลครบแล้ว', 'no practice climbs left today': 'วันนี้ฝึกครบแล้ว', 'not enough supplies': 'ของใช้ไม่พอ',
   'no Hero Book yet: finish a run first': 'ยังไม่มีสมุดฮีโร่: เล่นให้จบสักรอบก่อน', 'pick 3 different heroes': 'เลือกฮีโร่ 3 ตัวไม่ซ้ำกัน',
-  'no crafts left today': 'วันนี้ทำของครบแล้ว', 'not enough resources': 'ทรัพยากรไม่พอ', 'no town yet': 'ยังไม่มีเมือง', 'kit full': 'ช่องเก็บ Kit เต็ม', 'supplies full': 'ของใช้เต็ม', 'slot taken': 'ฮีโร่ตัวนี้ใส่ Kit แล้ว',
+  'no crafts left today': 'วันนี้ทำของครบแล้ว', 'the taster was used': 'ลองปีนฟรีไปแล้ว', 'not enough resources': 'ทรัพยากรไม่พอ', 'no town yet': 'ยังไม่มีเมือง', 'kit full': 'ช่องเก็บ Kit เต็ม', 'supplies full': 'ของใช้เต็ม', 'slot taken': 'ฮีโร่ตัวนี้ใส่ Kit แล้ว',
 };
 const errText = (e: unknown) => {
   const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
@@ -370,6 +370,8 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
         if (tower) tower = { ...tower, left: res.left };
         return res.climb.reached >= 1 ? L('ผ่านชั้น 1 แล้ว! ยิ่งมี build ดีในสมุดฮีโร่ ยิ่งปีนได้สูง', 'Floor 1 cleared! Better Hero Book builds climb higher') : L('ยังไม่ผ่าน: build จากสนามประลองช่วยได้', 'Not yet: builds from the Arena will help');
       } catch (e) {
+        // already used (another tab, or a lost answer): the step is done either way
+        if (/the taster was used/.test(String(e)) && tower) tower = { ...tower, left: { ...tower.left, taster: false } };
         return errText(e);
       } finally {
         busy = false;

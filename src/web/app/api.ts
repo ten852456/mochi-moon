@@ -195,6 +195,8 @@ export interface VaultView {
   crystal: number;
   stardust: number;
   kit: { id: string; tier: 1 | 2 | 3; line?: Line; uses: number; on?: string; tradable: boolean }[];
+  /** runs finished on this account */
+  runs?: number;
   supplies: { ration: number; spareHeart: number };
   moonstone: { bound: number; tradable: number; weekLeft: number };
 }

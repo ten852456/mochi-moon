@@ -10,8 +10,11 @@ import { farm } from '../town/farmUI';
 import { vault } from '../town/vaultUI';
 import { tower } from '../tower/towerUI';
 
-const KEY = 'mm.steps.v1';
-const HIDE_KEY = 'mm.steps.hidden';
+// per player: another account in the same browser starts its own path
+const KEY = () => 'mm.steps.v1:' + M.playerId();
+const HIDE_KEY = () => 'mm.steps.hidden:' + M.playerId();
+/** runs this account finished: the server's count (any device), else this browser's history */
+const runsDone = () => Math.max(vault?.runs ?? 0, M.localHistory().length);
 
 interface StepDef {
   id: string;
@@ -25,30 +28,30 @@ interface StepDef {
 }
 const STEPS: StepDef[] = [
   { id: 'work', th: 'ส่งฮีโร่ว่างไปทำงานในเมือง', en: 'Send your idle heroes to work in town', done: () => !!farm && Object.values(farm.jobs).some((j) => j.length > 0), go: ['farmFill', ''], goTh: 'ส่งไปทำงาน', goEn: 'Fill jobs' },
-  { id: 'run1', th: 'เล่นรอบแรกให้จบ', en: 'Finish your first run', done: () => M.localHistory().length >= 1, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
+  { id: 'run1', th: 'เล่นรอบแรกให้จบ', en: 'Finish your first run', done: () => runsDone() >= 1, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
   { id: 'lv2', th: 'เก็บของแล้วอัปเกรดอาคารเป็นเลเวล 2', en: 'Collect, then raise a building to Lv2', done: () => !!farm && Object.values(farm.lv).some((x) => x >= 2), go: ['goto', 'lumber'], goTh: 'ไปลานตัดไม้', goEn: 'To the lumber yard' },
-  { id: 'run2', th: 'เล่นรอบที่ 2', en: 'Play a second run', done: () => M.localHistory().length >= 2, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
+  { id: 'run2', th: 'เล่นรอบที่ 2', en: 'Play a second run', done: () => runsDone() >= 2, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
   { id: 'seal', th: 'รับตราใบแรกที่หอฮีโร่ (ชนะ 3+ ในรอบเดียว)', en: 'Claim your first Seal in the Hero Hall (3+ wins in a run)', done: () => (vault?.seals.length ?? 0) > 0, go: ['goto', 'hall'], goTh: 'ไปหอฮีโร่', goEn: 'To the Hero Hall' },
   { id: 'taster', th: 'ลองปีนหอเวท 1 ชั้นฟรี', en: 'Try 1 free floor of the Tower', done: () => tower?.left.taster === false, go: ['goto', 'tower'], goTh: 'ไปหอเวท', goEn: 'To the Tower' },
 ];
 
 function doneSet(): Set<string> {
   try {
-    return new Set(JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]);
+    return new Set(JSON.parse(localStorage.getItem(KEY()) ?? '[]') as string[]);
   } catch {
     return new Set();
   }
 }
 function saveDone(s: Set<string>) {
   try {
-    localStorage.setItem(KEY, JSON.stringify([...s]));
+    localStorage.setItem(KEY(), JSON.stringify([...s]));
   } catch {
     /* storage blocked: steps are worked out again from the game state */
   }
 }
 const hidden = () => {
   try {
-    return localStorage.getItem(HIDE_KEY) === '1';
+    return localStorage.getItem(HIDE_KEY()) === '1';
   } catch {
     return false;
   }
@@ -83,8 +86,8 @@ export function firstStepsHTML(): string {
 
 export function hideSteps(show = false) {
   try {
-    if (show) localStorage.removeItem(HIDE_KEY);
-    else localStorage.setItem(HIDE_KEY, '1');
+    if (show) localStorage.removeItem(HIDE_KEY());
+    else localStorage.setItem(HIDE_KEY(), '1');
   } catch {
     /* storage blocked */
   }

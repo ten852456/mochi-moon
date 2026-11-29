@@ -18,7 +18,7 @@ import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
-import { SEASON, db, save, type TowerRec, type TowerRow, type TowerScore } from '../store';
+import { SEASON, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
 import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf } from './vault';
 import * as F from '../../sim/farm';
@@ -40,7 +40,7 @@ export const SUPPLY_TAKE_MAX = 2;
 const GHOSTS_MAX = 60;
 /** per IP: Tower page reads a minute, climbs a minute (each counted climb runs 3 climbs) */
 const GETS_PER_MIN = 120;
-const CLIMBS_PER_MIN = 20;
+const CLIMBS_PER_MIN = 60;
 const BOT_GHOSTS = 20;
 const FULL_KEEP = 7;
 
@@ -126,9 +126,9 @@ const fullOf = (row: TowerRow): TowerScore | null =>
   row.full.length ? { s: Math.round(row.full.slice(0, FULL_KEEP).reduce((a, b) => a + b.s, 0) / Math.min(FULL_KEEP, row.full.length)), team: row.full[0].team, t: row.full[0].t } : null;
 type BoardLine = { id: string; name: string; team: string[]; floor: number; score: number };
 /** the top 20 of each column, rebuilt only after a counted climb (a GET does not sort 20,000 rows) */
-let top: { season: string; cols: Record<'pure' | 'fair' | 'full', BoardLine[]> } | null = null;
+let top: { season: string; rev: number; cols: Record<'pure' | 'fair' | 'full', BoardLine[]> } | null = null;
 function topCols() {
-  if (top?.season === SEASON) return top.cols;
+  if (top?.season === SEASON && top.rev === towerBoardRev) return top.cols;
   const rows = Object.entries(boardOf());
   const col = (get: (r: TowerRow) => TowerScore | null) =>
     rows
@@ -137,7 +137,7 @@ function topCols() {
       .sort((a, b) => b.x.s - a.x.s || a.x.t - b.x.t)
       .slice(0, 20)
       .map((v) => ({ id: v.id, name: v.r.name, team: v.x.team, floor: Math.floor(v.x.s / 1e6), score: v.x.s }));
-  top = { season: SEASON, cols: { pure: col((r) => r.pure), fair: col((r) => r.fair), full: col(fullOf) } };
+  top = { season: SEASON, rev: towerBoardRev, cols: { pure: col((r) => r.pure), fair: col((r) => r.fair), full: col(fullOf) } };
   return top.cols;
 }
 function boardView(playerId: string) {

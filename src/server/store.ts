@@ -204,6 +204,20 @@ export interface MonumentRec {
 
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
 
+/** board rows from a store file: a score saved as a bare number (an early prototype format) becomes {s, team, t} */
+function towerRows(b: Record<string, any>): Record<string, TowerRow> {
+  const out: Record<string, TowerRow> = {};
+  for (const [id, r] of Object.entries(b)) {
+    if (!isObj(r)) continue;
+    const t = Number(r.t) || 0;
+    const team: string[] = Array.isArray(r.team) ? r.team : [];
+    const one = (x: unknown): TowerScore | null => (typeof x === 'number' ? (x > 0 ? { s: x, team, t } : null) : isObj(x) && typeof x.s === 'number' ? (x as TowerScore) : null);
+    const full = Array.isArray(r.full) ? r.full.map(one).filter((x: TowerScore | null): x is TowerScore => !!x) : [];
+    out[id] = { name: String(r.name ?? 'player'), pure: one(r.pure), fair: one(r.fair), full, t };
+  }
+  return out;
+}
+
 function loadDb(): Db {
   let d: Partial<Db> = {};
   try {
@@ -227,7 +241,7 @@ function loadDb(): Db {
     // every season's board is a prototype-less map too (a player id like "__proto__" stays a plain key)
     towerBoard: Object.assign(
       Object.create(null),
-      Object.fromEntries(Object.entries(isObj(d.towerBoard) ? d.towerBoard : {}).filter(([, b]) => isObj(b)).map(([k, b]) => [k, Object.assign(Object.create(null), b)])),
+      Object.fromEntries(Object.entries(isObj(d.towerBoard) ? d.towerBoard : {}).filter(([, b]) => isObj(b)).map(([k, b]) => [k, Object.assign(Object.create(null), towerRows(b))])),
     ),
     towerUse: Object.assign(Object.create(null), isObj(d.towerUse) ? d.towerUse : {}),
     towerPool: isObj(d.towerPool) && typeof d.towerPool.key === 'string' && Array.isArray(d.towerPool.pool) ? (d.towerPool as Db['towerPool']) : null,
@@ -292,6 +306,8 @@ function capRankedOffers() {
   for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete db.rankedOffers[k];
 }
 
+/** bumped when the caps remove board rows: the Tower route's cached top 20 checks it */
+export let towerBoardRev = 0;
 const boardT = (b: Record<string, TowerRow>) => Object.values(b).reduce((m, r) => Math.max(m, r.t ?? 0), 0);
 
 export function enforceCaps() {
@@ -307,9 +323,13 @@ export function enforceCaps() {
   // would give the day's climb and the first-clear Moonstone again (Codex review)
   for (const k of Object.keys(db.tower)) if (!Object.hasOwn(db.vaults, k)) delete db.tower[k];
   // boards: this season and the last one only (the next season's F40 boss reads last season's Fair #1)
-  const seasons = Object.keys(db.towerBoard).sort((a, b) => (db.towerBoard[b] ? boardT(db.towerBoard[b]) : 0) - (db.towerBoard[a] ? boardT(db.towerBoard[a]) : 0));
-  for (const k of seasons) if (k !== SEASON && seasons.indexOf(k) > 1) delete db.towerBoard[k];
-  for (const b of Object.values(db.towerBoard)) capRecord(b, PLAYER_CAP, (x) => x.t);
+  const older = Object.keys(db.towerBoard).filter((k) => k !== SEASON).sort((a, b) => boardT(db.towerBoard[b]) - boardT(db.towerBoard[a]));
+  for (const k of older.slice(1)) delete db.towerBoard[k];
+  for (const b of Object.values(db.towerBoard)) {
+    const n = Object.keys(b).length;
+    capRecord(b, PLAYER_CAP, (x) => x.t);
+    if (Object.keys(b).length !== n) towerBoardRev++;
+  }
   const useKeys = Object.keys(db.towerUse);
   if (useKeys.length > 60) for (const k of useKeys.slice(0, useKeys.length - 60)) delete db.towerUse[k];
   if (db.feed.length > FEED_CAP) db.feed.splice(0, db.feed.length - FEED_CAP);

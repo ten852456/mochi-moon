@@ -156,6 +156,8 @@ export interface Db {
   towerPool: { key: string; pool: { build: Build; by: string }[] } | null;
   /** the prototype Moon Market (routes/market.ts): player listings (items held in escrow) and trades */
   market: { listings: MarketListing[]; trades: MarketTrade[]; seq: number };
+  /** Bangkok day → the stock of every currency that day (routes/telemetry.ts, written every hour) */
+  stock: Record<string, Record<string, number>>;
   /** season → the last Bright serial given (a Seal Cracked to roll 10) */
   brights: Record<string, number>;
   /** season → monument totals */
@@ -205,9 +207,11 @@ export interface MarketListing {
 export interface MarketTrade {
   key: string;
   price: number;
-  /** player ids, or 'bot' */
+  /** player ids ('' for the bot side) */
   seller: string;
   buyer: string;
+  /** set by the server: a trade with the bot traders (only these move the bots' reference price) */
+  bot?: true;
   t: number;
 }
 export interface FeedItem {
@@ -269,6 +273,7 @@ function loadDb(): Db {
     towerUse: Object.assign(Object.create(null), isObj(d.towerUse) ? d.towerUse : {}),
     towerPool: isObj(d.towerPool) && typeof d.towerPool.key === 'string' && Array.isArray(d.towerPool.pool) ? (d.towerPool as Db['towerPool']) : null,
     brights: Object.assign(Object.create(null), isObj(d.brights) ? d.brights : {}),
+    stock: Object.assign(Object.create(null), isObj(d.stock) ? d.stock : {}),
     market: isObj(d.market) && Array.isArray(d.market.listings) && Array.isArray(d.market.trades)
       ? { listings: d.market.listings, trades: d.market.trades, seq: Number(d.market.seq) || 0 }
       : { listings: [], trades: [], seq: 0 },
@@ -317,8 +322,10 @@ const vaultValue = (v: Vault) =>
 function capVaults() {
   const keys = Object.keys(db.vaults);
   if (keys.length <= PLAYER_CAP) return;
-  // a store whose town is kept goes last: crafted items were paid from that town (Codex review)
-  const town = (k: string) => (Object.hasOwn(db.farms, k) ? 1 : 0);
+  // a store whose town is kept goes last: crafted items were paid from that town; a seller with market listings
+  // is kept too (the escrowed item and the sale money land in it) (Codex review)
+  const sellers = new Set(db.market.listings.map((l) => l.seller));
+  const town = (k: string) => (Object.hasOwn(db.farms, k) || sellers.has(k) ? 1 : 0);
   keys.sort((a, b) => town(a) - town(b) || vaultValue(db.vaults[a]) - vaultValue(db.vaults[b]) || db.vaults[a].updatedAt - db.vaults[b].updatedAt);
   for (const k of keys.slice(0, keys.length - PLAYER_CAP)) delete db.vaults[k];
 }

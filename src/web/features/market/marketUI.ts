@@ -73,11 +73,19 @@ export function marketHTML(): string {
   ].join('');
   const buy = m.products
     .map((p) => {
-      const best = p.bestAsk !== null && (p.botAsk === undefined || p.bestAsk <= p.botAsk) ? p.bestAsk : p.botAsk;
-      if (best === undefined || best === null) return '';
-      const from = best === p.bestAsk ? L('ผู้เล่น', 'a player') : L('บอท', 'bot');
-      return `<tr><td>${productName(p.key)}</td><td>${p.ref !== undefined ? money(p.ref) : '—'}</td><td>${p.listed}</td>
-        <td><button class="small" data-a="mktBuy" data-i="${esc(p.key)}" ${busy || m.balance < best ? 'disabled' : ''}>${L('ซื้อ', 'Buy')} ${money(best)} <small>(${from})</small></button></td></tr>`;
+      const o = p.offer;
+      if (!o) return '';
+      const from = o.from === 'player' ? L('ผู้เล่น', 'a player') : L('บอท', 'bot');
+      // what exactly you get, before you pay
+      const what = [
+        o.uses !== undefined ? L(`ใช้ได้ ${o.uses}`, `${o.uses} uses`) : '',
+        o.timing ? (o.timing === 'early' ? L('ต้นตา', 'early') : L('ท้ายตา', 'late')) : '',
+        o.mutated ? L('กลายพันธุ์', 'mutated') : '',
+        o.crack ? `Crack ${o.crack}` : '',
+        o.bright ? `#${o.bright}` : '',
+      ].filter(Boolean).join(' · ');
+      return `<tr><td>${productName(p.key)}${what ? `<br><small class="muted">${esc(what)}</small>` : ''}</td><td>${p.ref !== undefined ? money(p.ref) : '—'}</td><td>${p.listed}</td>
+        <td><button class="small" data-a="mktBuy" data-i="${esc(p.key)}" data-max="${o.price}" ${o.id ? `data-id="${esc(o.id)}"` : ''} ${busy || m.balance < o.price ? 'disabled' : ''}>${L('ซื้อ', 'Buy')} ${money(o.price)} <small>(${from})</small></button></td></tr>`;
     })
     .join('');
   const listings = m.listings.length
@@ -95,7 +103,8 @@ const ERR_TH: Record<string, string> = {
   'the market is closed': 'ตลาดปิดอยู่', 'not enough balance': 'เงินทดสอบไม่พอ', 'nothing for sale': 'ไม่มีของขาย', 'no such listing': 'ไม่มีรายการนี้',
   'too many listings': 'ตั้งขายได้ไม่เกิน 10 รายการ', 'no tradable moonstone': 'ไม่มีหินจันทร์ที่ขายได้', 'no such item': 'ไม่มีของชิ้นนี้',
   'no bot buys this: list it for players': 'บอทไม่รับซื้อ: ตั้งขายให้ผู้เล่นแทน', 'stash full': 'ช่องเก็บตราเต็ม', 'kit full': 'ช่องเก็บ Kit เต็ม',
-  'nothing stored yet: finish a run first': 'ยังไม่มีของ: เล่นให้จบสักรอบก่อน',
+  'nothing stored yet: finish a run first': 'ยังไม่มีของ: เล่นให้จบสักรอบก่อน', 'the market is full, try later': 'ตลาดเต็ม ลองใหม่ภายหลัง',
+  'the offer changed: look again': 'ราคาเปลี่ยนแล้ว ดูใหม่อีกครั้ง', 'bad key': 'ไม่มีสินค้านี้', 'bad item': 'ไม่มีของชิ้นนี้',
 };
 const errText = (e: unknown) => {
   const mm = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
@@ -103,6 +112,7 @@ const errText = (e: unknown) => {
   try { why = (JSON.parse(why) as { error?: string }).error ?? why; } catch { /* plain text */ }
   if (why.startsWith('not tradable')) return L('ขายไม่ได้ (ใส่อยู่ ผูกบัญชี หรือไม่ใช่ของพลัง)', why);
   if (why.startsWith('price is')) return L('ราคาต้องเป็นจำนวนเต็ม 1-100000 เซนต์', why);
+  if (why.startsWith('too many requests')) return L('ช้าลงหน่อย ลองใหม่อีกครู่', why);
   return L(ERR_TH[why] ?? why, why);
 };
 
@@ -114,7 +124,7 @@ export async function marketAction(a: string, el: HTMLElement): Promise<string> 
   let body: Parameters<typeof api.marketOp>[1];
   switch (a) {
     case 'mktSell': body = { op: 'sellNow', item: i }; break;
-    case 'mktBuy': body = { op: 'buyNow', key: i }; break;
+    case 'mktBuy': body = { op: 'buyNow', key: i, max: Number(el.dataset.max) || 0, ...(el.dataset.id ? { id: el.dataset.id } : {}) }; break;
     case 'mktCancel': body = { op: 'cancel', id: i }; break;
     case 'mktList': {
       const input = el.closest('.mrow')?.querySelector<HTMLInputElement>('.mprice');

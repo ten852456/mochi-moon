@@ -20,6 +20,7 @@ import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { SEASON, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
+import { ev } from './telemetry';
 import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
 import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
@@ -296,6 +297,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
     }
   } else r.practice++;
   if (rewards.moonstone) ledgerAdd('moonstone', 'mint', rewards.moonstone);
+  ev('tower_climb', playerId, { counted, reached: full.reached, team: (ids as string[]).join(','), setup: `${(ids as string[]).join(',')}|${finPct}|${rule}|${supplies.ration}${supplies.spareHeart}` });
   r.t = now;
   save();
   return {
@@ -332,6 +334,7 @@ export function handleTowerCraft(raw: unknown, ip: string): Res {
     ledgerAdd(k, 'burn', n);
   }
   r.crafts = (r.crafts ?? 0) + 1;
+  ev('craft', playerId, { item });
   r.t = now;
   save();
   return { status: 200, json: { item, left: leftOf(r), res: farm.res, vault: vaultViewFor(playerId, now) } };

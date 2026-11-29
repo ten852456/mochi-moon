@@ -242,7 +242,11 @@ export interface MarketView {
   open: boolean;
   fee: number;
   balance: number;
-  products: { key: string; ref?: number; bid?: number; botAsk?: number; bestAsk: number | null; listed: number; last?: number }[];
+  products: {
+    key: string; ref?: number; bid?: number; botAsk?: number; listed: number; last?: number;
+    /** what "Buy now" takes for me: the cheapest offer that is not mine */
+    offer?: { from: 'bot' | 'player'; id?: string; price: number; uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number; crack?: number };
+  }[];
   mine: {
     moonstone: number;
     seals: { id: string; key: string; line: Line; roll: number; bright?: number; mutated?: boolean }[];
@@ -253,7 +257,7 @@ export interface MarketView {
 export type MarketOpReq =
   | { op: 'sellNow'; item: string }
   | { op: 'list'; item: string; price: number }
-  | { op: 'buyNow'; key: string }
+  | { op: 'buyNow'; key: string; max: number; id?: string }
   | { op: 'cancel'; id: string };
 export interface FeedRow { t: number; name: string; kind: 'find' | 'shiny'; id: string; first?: true }
 

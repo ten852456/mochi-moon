@@ -68,12 +68,17 @@ check('GET: what I can sell (2 Moonstone, 2 Seals, 2 Kit)', m0.mine.moonstone ==
   check('list: the Kit leaves the store into escrow', s === 200 && !j.vault.kit.some((k: { id: string }) => k.id === kitA) && j.market.listings.length === 1);
   const [, mb] = await get('/api/market?playerId=' + B);
   const kit2 = mb.products.find((p: { key: string }) => p.key === 'kit2');
-  check('the listing shows as the best ask', kit2.bestAsk === 50 && kit2.listed === 1);
-  const [sb, jb] = await op(B, { op: 'buyNow', key: 'kit2' });
+  check('the listing shows as the offer, with its uses', kit2.offer?.from === 'player' && kit2.offer.price === 50 && kit2.offer.uses === 20 && kit2.listed === 1, JSON.stringify(kit2.offer));
+  const [, ma0] = await get('/api/market?playerId=' + A);
+  check("the seller's own listing is not their offer", ma0.products.find((p: { key: string }) => p.key === 'kit2').offer?.from === 'bot');
+  check('buy needs the price you saw', (await op(B, { op: 'buyNow', key: 'kit2' }))[0] === 400);
+  check('a lower max than the offer is refused', (await op(B, { op: 'buyNow', key: 'kit2', max: 49 }))[1].error === 'the offer changed: look again');
+  check('a stale listing id is refused', (await op(B, { op: 'buyNow', key: 'kit2', max: 100_000, id: 'l999' }))[1].error === 'the offer changed: look again');
+  const [sb, jb] = await op(B, { op: 'buyNow', key: 'kit2', max: 100_000 });
   check('buy now: the cheaper player listing wins; the buyer pays 50', sb === 200 && jb.bought.from === 'player' && jb.market.balance === 16_000 - 50 && jb.vault.kit.some((k: { tier: number }) => k.tier === 2), JSON.stringify(jb.bought ?? jb.error));
   const [, ma] = await get('/api/market?playerId=' + A);
   check('the seller gets 50 minus the 10% fee', ma.listings.length === 0, `balance ${ma.balance}`);
-  const [sbs] = await op(A, { op: 'buyNow', key: 'kit2' });
+  const [sbs] = await op(A, { op: 'buyNow', key: 'kit2', max: 100_000 });
   check('with no listing, buy now comes from the bots', sbs === 200);
 }
 // Cancel returns the item
@@ -87,18 +92,18 @@ check('GET: what I can sell (2 Moonstone, 2 Seals, 2 Kit)', m0.mine.moonstone ==
 }
 // Bot side and limits
 {
-  const [s, j] = await op(B, { op: 'buyNow', key: 'moonstone' });
+  const [s, j] = await op(B, { op: 'buyNow', key: 'moonstone', max: 100_000 });
   check('buy now: Moonstone from the bots (tradable)', s === 200 && j.bought.from === 'bot' && j.vault.moonstone.tradable === 1);
-  const [s2, j2] = await op(B, { op: 'buyNow', key: 'seal:ice:9' });
+  const [s2, j2] = await op(B, { op: 'buyNow', key: 'seal:ice:9', max: 100_000 });
   check('buy now: a C9 Seal from the bots, unbound, no line rank', s2 === 200 && j2.vault.seals[0]?.roll === 9 && j2.vault.seals[0]?.bound === false && j2.vault.lineRank.ice === 0, JSON.stringify(j2.error ?? j2.vault?.lineRank?.ice));
   const C = 'mkt-c-' + Date.now();
   await post('/api/admin/vault/grant', { playerId: C, grants: [{ kind: 'balance', cents: -1000 }] }, true);
-  check('no money → refused', (await op(C, { op: 'buyNow', key: 'moonstone' }))[1].error === 'not enough balance');
-  const [s3, j3] = await op('mkt-poor-' + Date.now(), { op: 'buyNow', key: 'moonstone' });
+  check('no money → refused', (await op(C, { op: 'buyNow', key: 'moonstone', max: 100_000 }))[1].error === 'not enough balance');
+  const [s3, j3] = await op('mkt-poor-' + Date.now(), { op: 'buyNow', key: 'moonstone', max: 100_000 });
   check('no store yet → refused', s3 === 409 && /nothing stored/.test(j3.error));
-  check('Bright Seals have no bot price', (await op(B, { op: 'buyNow', key: 'bright:ice' }))[1].error === 'nothing for sale');
+  check('Bright Seals have no bot price', (await op(B, { op: 'buyNow', key: 'bright:ice', max: 100_000 }))[1].error === 'nothing for sale');
   const [s4] = await op(A, { op: 'list', item: sealIce, price: 1 });
-  const [s5, j5] = await op(A, { op: 'buyNow', key: 'seal:ice:8' });
+  const [s5, j5] = await op(A, { op: 'buyNow', key: 'seal:ice:8', max: 100_000 });
   check('my own cheap listing is skipped: buy now comes from the bots', s4 === 200 && s5 === 200 && j5.bought.from === 'bot' && j5.market.listings.length === 1);
 }
 

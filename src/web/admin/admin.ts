@@ -7,7 +7,7 @@ import { esc } from '../ui/html';
 const KEY = 'mochi.admin';
 const root = document.getElementById('admin')!;
 let token = sessionStorage.getItem(KEY) ?? '';
-let tab: 'overview' | 'economy' | 'feedback' | 'waitlist' | 'runs' | 'announce' = 'overview';
+let tab: 'overview' | 'economy' | 'v51' | 'feedback' | 'waitlist' | 'runs' | 'announce' = 'overview';
 
 const when = (t: number) => new Date(t).toLocaleString();
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '–');
@@ -35,7 +35,7 @@ function login(err = '') {
 }
 
 function shell(body: string) {
-  const tabs = ['overview', 'economy', 'feedback', 'waitlist', 'runs', 'announce'] as const;
+  const tabs = ['overview', 'economy', 'v51', 'feedback', 'waitlist', 'runs', 'announce'] as const;
   root.innerHTML = `<nav class="bar"><img src="/assets/img/logo.webp" alt="" width="110"><b>Admin</b>
     ${tabs.map((t) => `<button data-tab="${t}" aria-pressed="${t === tab}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
     <span class="sp"></span><a href="/" target="_blank">Site ↗</a><a href="/play" target="_blank">Game ↗</a><button data-out>Log out</button></nav>
@@ -135,6 +135,47 @@ async function economy() {
       .join('')}</tbody></table></section>`;
 }
 
+/** v5.1 playtest numbers (GET /api/admin/v51): Seals, Tower, crafting, Crack, market, picks, stock per currency */
+interface V51 {
+  days: number;
+  seals: Record<string, number>;
+  tower: Record<string, number | null>;
+  crafts: Record<string, number>;
+  cracks: Record<string, number>;
+  market: Record<string, number>;
+  moonstone: Record<string, number>;
+  picks: { ranked: Record<string, number>; casual: Record<string, number> };
+  stockNow?: Record<string, number>;
+  stock: ({ day: string } & Record<string, number | string>)[];
+}
+async function v51() {
+  const o = await call<V51>('/api/admin/v51?days=14');
+  const kv = (title: string, r: Record<string, number | null>, note = '') =>
+    `<div class="card"><h2>${esc(title)}</h2>${note ? `<p class="note">${esc(note)}</p>` : ''}<table><tbody>${Object.entries(r)
+      .map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x === null ? '–' : esc(String(x))}</td></tr>`)
+      .join('')}</tbody></table></div>`;
+  const share = (m: Record<string, number>) => {
+    const n = Object.values(m).reduce((a, b) => a + b, 0);
+    return Object.fromEntries(Object.entries(m).sort((a, b) => b[1] - a[1]).map(([h, c]) => [HEROES_EN[h]?.name ?? h, n ? Math.round((100 * c) / n) : 0]));
+  };
+  const cols = o.stock.length ? Object.keys(o.stock[o.stock.length - 1]).filter((k) => k !== 'day') : [];
+  return `<section class="grid2">
+    ${kv('Seals and the Hero Book', o.seals)}
+    ${kv('Tower', o.tower, 'lossesBackToArena15min: share of Tower losses followed by an Arena fight by the same player within 15 min (target 25%+). setupChangedShare: share of climbs whose team / Finisher / supplies differ from the last one (target 30%+).')}
+    ${kv('Crafts', o.crafts)}
+    ${kv('Crack', o.cracks)}
+    ${kv('Market', o.market)}
+    ${kv('Moonstone pieces', o.moonstone, 'Sold vs Cracked vs burned on glows')}
+    ${kv('Ranked pick share %', share(o.picks.ranked), 'No line under 5% (target)')}
+    ${kv('Casual pick share %', share(o.picks.casual))}
+    ${o.stockNow ? kv('Stock now', o.stockNow, 'Targets: stardust stock under 3k, crystal under 150, unsold Moonstone under 2 per player') : ''}
+    </section>
+    <section class="card"><h2>Stock per day</h2><table class="wide"><thead><tr><th>Day</th>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${[...o.stock]
+      .reverse()
+      .map((r) => `<tr><td>${esc(String(r.day))}</td>${cols.map((c) => `<td>${esc(String(r[c] ?? ''))}</td>`).join('')}</tr>`)
+      .join('')}</tbody></table></section>`;
+}
+
 async function feedback() {
   const { rows } = await call<{ rows: Fb[] }>('/api/admin/feedback');
   if (!rows.length) return '<p class="note">No feedback yet.</p>';
@@ -177,7 +218,7 @@ async function announce() {
 async function show() {
   if (!token) return login();
   try {
-    const body = await { overview, economy, feedback, waitlist, runs, announce }[tab]();
+    const body = await { overview, economy, v51, feedback, waitlist, runs, announce }[tab]();
     shell(body);
     bindTab();
   } catch (e) {

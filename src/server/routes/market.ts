@@ -13,6 +13,7 @@ import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { db, save, type MarketListing } from '../store';
 import { allow } from './site';
+import { ev } from './telemetry';
 import { MARKET_OPEN, vaultOf, vaultViewFor } from './vault';
 
 export const FEE = 0.1;
@@ -59,7 +60,7 @@ export function refOf(key: string, now: number): number | null {
   if (seed === null) return null;
   const since = now - REF_DAYS * V.DAY_MS;
   const ps = db.market.trades
-    .filter((t) => t.key === key && t.t >= since && (t.seller === 'bot' || t.buyer === 'bot'))
+    .filter((t) => t.key === key && t.t >= since && t.bot)
     .slice(-REF_TRADES)
     .map((t) => t.price)
     .sort((a, b) => a - b);
@@ -81,8 +82,8 @@ function botItem(key: string, now: number): { kind: 'seal'; item: Omit<V.Seal, '
   return null;
 }
 
-function record(key: string, price: number, seller: string, buyer: string, now: number) {
-  db.market.trades.push({ key, price, seller, buyer, t: now });
+function record(key: string, price: number, seller: string, buyer: string, bot: boolean, now: number) {
+  db.market.trades.push({ key, price, seller, buyer, ...(bot ? { bot: true as const } : {}), t: now });
   if (db.market.trades.length > TRADES_MAX) db.market.trades.splice(0, db.market.trades.length - TRADES_MAX);
 }
 
@@ -95,6 +96,24 @@ function sellable(v: V.Vault) {
   };
 }
 
+/** what an item is, for the buyer to see before paying */
+function detailsOf(item: MarketListing['item']) {
+  if (item.kind === 'seal') return { uses: item.seal.uses, timing: item.seal.timing, ...(item.seal.mutated ? { mutated: true } : {}), ...(item.seal.bright ? { bright: item.seal.bright } : {}), ...(item.seal.crack ? { crack: item.seal.crack } : {}) };
+  if (item.kind === 'kit') return { uses: item.kit.uses };
+  return {};
+}
+/** the offer "Buy now" takes for this player: the cheapest listing that is not theirs, or the bots' (whichever is less) */
+function bestOffer(key: string, playerId: string, now: number) {
+  const best = db.market.listings.filter((l) => l.key === key && l.seller !== playerId).sort((a, b) => a.price - b.price || a.t - b.t)[0];
+  const q = quote(key, now);
+  if (q && (!best || q.ask < best.price)) {
+    const it = botItem(key, now);
+    return { from: 'bot' as const, price: q.ask, ...(it ? detailsOf(it.kind === 'seal' ? { kind: 'seal', seal: { ...it.item, id: '' } } : { kind: 'kit', kit: { ...it.item, id: '' } }) : {}) };
+  }
+  if (best) return { from: 'player' as const, id: best.id, price: best.price, ...detailsOf(best.item) };
+  return null;
+}
+
 function marketView(playerId: string, now: number) {
   const v = vaultOf(playerId, now, false);
   const mine = v ? sellable(v) : { moonstone: 0, seals: [], kit: [] };
@@ -105,7 +124,8 @@ function marketView(playerId: string, now: number) {
     const q = quote(key, now);
     const asks = db.market.listings.filter((l) => l.key === key).sort((a, b) => a.price - b.price || a.t - b.t);
     const last = [...db.market.trades].reverse().find((t) => t.key === key);
-    return { key, ...(q ? { ref: q.ref, bid: q.bid, botAsk: q.ask } : {}), bestAsk: asks[0]?.price ?? null, listed: asks.length, ...(last ? { last: last.price } : {}) };
+    const o = bestOffer(key, playerId, now);
+    return { key, ...(q ? { ref: q.ref, bid: q.bid, botAsk: q.ask } : {}), listed: asks.length, ...(last ? { last: last.price } : {}), ...(o ? { offer: o } : {}) };
   });
   return {
     open: MARKET_OPEN, fee: FEE, balance: v?.testBalance ?? V.TEST_BALANCE, products, mine,
@@ -177,23 +197,29 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
     if (op === 'list') {
       const l: MarketListing = { id: `l${++db.market.seq}`, seller: playerId, key, price, item, t: now };
       db.market.listings.push(l);
+      ev('market', playerId, { op: 'list', key, price });
       return done({ listed: l.id });
     }
     const fee = feeOf(price);
     V.moveTestBalance(v, price - fee, now);
-    record(key, price, playerId, 'bot', now);
+    record(key, price, playerId, '', true, now);
     if (key === 'moonstone') ledgerAdd('moonstone', 'burn', 1); // a bot buys it out of the game
+    ev('market', playerId, { op: 'sellNow', key, price });
     return done({ sold: { key, price, fee } });
   }
 
   if (op === 'buyNow') {
     const key = body.key;
     if (typeof key !== 'string' || !validKey(key)) return bad('bad key');
-    const best = db.market.listings.filter((l) => l.key === key && l.seller !== playerId).sort((a, b) => a.price - b.price || a.t - b.t)[0];
-    const q = quote(key, now);
-    const fromBot = q && (!best || q.ask < best.price) ? q.ask : null;
-    if (fromBot === null && !best) return err('nothing for sale');
-    const price = fromBot ?? best!.price;
+    // the buyer confirms what they saw: the highest price they accept, and (for a player's listing) which one
+    const max = body.max;
+    if (!Number.isInteger(max) || (max as number) < 1) return bad('buy needs the price you saw (max)');
+    const offer = bestOffer(key, playerId, now);
+    if (!offer) return err('nothing for sale');
+    if (offer.price > (max as number) || (typeof body.id === 'string' && (offer.from !== 'player' || offer.id !== body.id))) return err('the offer changed: look again');
+    const best = offer.from === 'player' ? db.market.listings.find((l) => l.id === offer.id) : undefined;
+    const fromBot = offer.from === 'bot' ? offer.price : null;
+    const price = offer.price;
     if (v.testBalance < price) return err('not enough balance');
     // the item into the buyer's store first (a full stash refuses the buy before any money moves)
     if (fromBot !== null) {
@@ -207,7 +233,8 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
         if (e) return err(e);
       }
       V.moveTestBalance(v, -price, now);
-      record(key, price, 'bot', playerId, now);
+      record(key, price, '', playerId, true, now);
+      ev('market', playerId, { op: 'buyNow', key, price, from: 'bot' });
       return done({ bought: { key, price, from: 'bot' } });
     }
     const l = best!;
@@ -221,7 +248,8 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
     const sv = vaultOf(l.seller, now, true)!;
     const fee = feeOf(price);
     V.moveTestBalance(sv, price - fee, now);
-    record(key, price, l.seller, playerId, now);
+    record(key, price, l.seller, playerId, false, now);
+    ev('market', playerId, { op: 'buyNow', key, price, from: 'player' });
     return done({ bought: { key, price, from: 'player' } });
   }
 

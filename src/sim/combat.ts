@@ -230,6 +230,11 @@ interface Fighter {
   /** tick of this fighter's last skill fire (for SHAKE_OFF) */
   lastFire: number;
   side_: SideStat;
+  /** Tower only (SideStart): absent in Arena fights */
+  atkP?: number;
+  takeP?: Partial<Record<DamageKind, number>>;
+  healP?: number;
+  regenP?: number;
 }
 
 interface Dot {
@@ -239,8 +244,57 @@ interface Dot {
   idx: number;
 }
 
+/** A burn / poison stack carried into a fight (Tower hand-off): damage per second and ticks left */
+export interface CarryDot {
+  dps: number;
+  t: number;
+}
+
+/**
+ * Tower only (src/sim/tower.ts): the state one side starts a fight in. Arena fights never pass one, so every Arena fight
+ * runs exactly as before (and as the Rust engine): each field below is read only when it is set.
+ * Multipliers are ppm (ONE = ×1).
+ */
+export interface SideStart {
+  /** max HP ×ppm (gear, floor scaling); HP starts full at the new max unless `hp` is set */
+  hpP?: number;
+  /** HP to start at (HP carried from the last floor or hand-off), at most the max */
+  hp?: number;
+  /** all damage this side deals ×ppm (gear, floor scaling); not fatigue */
+  atkP?: number;
+  /** damage this side takes, ×ppm per kind (floor modifiers: Armored, Purifying …) */
+  takeP?: Partial<Record<DamageKind, number>>;
+  /** healing this side gets ×ppm (Venom: the enemy heals 20% less) */
+  healP?: number;
+  /** heals this share of max HP every second, ppm (Regenerating) */
+  regenP?: number;
+  shield?: number;
+  dodge?: number;
+  burns?: CarryDot[];
+  poisons?: CarryDot[];
+  /** starts frozen for this many ticks (counts against the freeze cap) */
+  frozen?: number;
+  hasteP?: number;
+  hasteT?: number;
+  /** the first hit deals ×ppm */
+  charge?: number;
+  /** the top skill starts this share of its cooldown in, ppm */
+  topP?: number;
+}
+
+/** Tower only: what is left at the end of a fight (HP and the DoT stacks on each side) */
+export interface FightLeft {
+  hp: [number, number];
+  maxHp: [number, number];
+  burns: [CarryDot[], CarryDot[]];
+  poisons: [CarryDot[], CarryDot[]];
+  /** the side whose HP share reached its `stopAt` (a Finisher swap), -1 = none */
+  stopped: Side | -1;
+}
+
 const sum = (xs: Stack[]) => xs.reduce((n, x) => n + x.v, 0);
 const dps = (xs: Dot[]) => xs.reduce((n, x) => n + x.dps, 0);
+const carry = (xs: Dot[]): CarryDot[] => xs.map((x) => ({ dps: x.dps, t: x.t }));
 /** damage still to come from a list of DoT stacks */
 const dotLeft = (xs: Dot[]) => xs.reduce((n, b) => n + b.dps * ceilDiv(b.t, TPS), 0);
 /** product of ppm factors, rounded half up at each step */
@@ -369,11 +423,16 @@ function makeFighter(b: Build, side: Side, day: number): Fighter {
  */
 export function simulate(
   a: Build, b: Build, seed: number, day = 1,
-  opts: { trace?: boolean; /** simulator only: these sides fight with their ultimate locked */ noUlt?: [boolean, boolean]; digest?: (row: number[]) => void } = {},
-): CombatResult {
+  opts: {
+    trace?: boolean; /** simulator only: these sides fight with their ultimate locked */ noUlt?: [boolean, boolean]; digest?: (row: number[]) => void;
+    /** Tower only: start states, a stop share of max HP per side (ppm, 0 = none) and an earlier fatigue tick */
+    start?: [SideStart | undefined, SideStart | undefined]; stopAt?: [number, number]; fatigueAt?: number;
+  } = {},
+): CombatResult & { left?: FightLeft } {
   const rng = new Rng(seed);
   const F: [Fighter, Fighter] = [makeFighter(a, 0, day), makeFighter(b, 1, day)];
   for (const f of F) if (opts.noUlt?.[f.side]) f.ultLv = f.side_.ultLv = 0;
+  const tower = !!opts.start;
   const events: CombatEvent[] = [];
   let t = 0;
 
@@ -443,6 +502,24 @@ export function simulate(
       foe.woundT = Math.max(foe.woundT, rdiv(P(secs) * TPS, ONE));
     },
   });
+  function applyStart(f: Fighter, s: SideStart) {
+    if (s.hpP !== undefined) f.maxHp = Math.max(1, mulP(f.maxHp, s.hpP));
+    f.hp = s.hp !== undefined ? Math.max(1, Math.min(f.maxHp, s.hp)) : f.maxHp;
+    if (s.atkP !== undefined) f.atkP = s.atkP;
+    if (s.takeP) f.takeP = s.takeP;
+    if (s.healP !== undefined) f.healP = s.healP;
+    if (s.regenP) f.regenP = s.regenP;
+    if (s.shield) f.shield += s.shield;
+    if (s.dodge) addDodge(f, s.dodge);
+    for (const d of s.burns ?? []) f.burns.push({ dps: d.dps, t: d.t, idx: -1 });
+    for (const d of s.poisons ?? []) f.poisons.push({ dps: d.dps, t: d.t, idx: -1 });
+    if (s.frozen) { f.frozen = s.frozen; f.frozenTotal += s.frozen; }
+    if (s.hasteP && s.hasteT) { f.hasteP = s.hasteP; f.hasteT = s.hasteT; }
+    if (s.charge && s.charge > ONE) { f.charge = s.charge; f.chargeHits = 1; f.chargeIdx = -1; }
+    const top = f.blocks[0];
+    if (s.topP && top) top.prog = Math.max(top.prog, mulP(top.cd, s.topP) * ONE);
+  }
+  if (opts.start) for (const f of F) { const s = opts.start[f.side]; if (s) applyStart(f, s); }
   const init = snap();
   let trace: CooldownTrace | undefined;
   if (opts.trace) {
@@ -462,7 +539,7 @@ export function simulate(
     }
   };
   const first = rng.int(2); // who acts first on even ticks
-  const fStart = fatigueStart(day);
+  const fStart = opts.fatigueAt ?? fatigueStart(day);
   const fStep = fatigueStep(day);
   // ใจเหล็ก works from the start of the fight when the build owns a skill with it (sim v15: before, only after it fired)
   for (const f of F)
@@ -477,6 +554,13 @@ export function simulate(
   /** src = skill id for hits (for the UI), 'thorns' / 'burn' / … otherwise; kind = what dealt it (the rules use kind) */
   function deal(target: Fighter, amount: number, shieldable: boolean | number, src: string, kind: DamageKind, owner = -1, bonusPart = 0) {
     if (amount <= 0 || target.hp <= 0) return;
+    if (tower) {
+      const atk = kind === 'fatigue' ? undefined : F[1 - target.side].atkP;
+      const take = target.takeP?.[kind];
+      const m = mulAll(atk ?? ONE, take ?? ONE);
+      if (m !== ONE) amount = m > 0 ? Math.max(1, mulP(amount, m)) : 0;
+      if (amount <= 0) return;
+    }
     if (kind !== 'fatigue') F[1 - target.side].dealtTotal += amount;
     let blocked = 0;
     const share = shieldable === true ? ONE : shieldable === false ? 0 : shieldable;
@@ -821,6 +905,7 @@ export function simulate(
         if (foe.thorns.length) m = mulP(m, foe.thornsHeal);
         if (f.poisons.length) m = mulP(m, P(T['poison.heal']));
         if (f.woundT > 0) m = mulP(m, ONE - f.woundP);
+        if (f.healP !== undefined) m = mulP(m, f.healP);
         if (m !== ONE) n = m > 0 ? Math.max(1, mulP(n, m)) : 0;
         const h = Math.min(n, f.maxHp - f.hp);
         if (h > 0) {
@@ -1126,6 +1211,7 @@ export function simulate(
 
   let winner: Side | -1 = -1;
   let decided = false;
+  let stopped: Side | -1 = -1;
   for (t = 1; t <= MAX_TICKS; t++) {
     const order: Side[] = (t + first) % 2 === 0 ? [0, 1] : [1, 0];
     for (const s of order) {
@@ -1153,6 +1239,19 @@ export function simulate(
 
     if (t % TPS === 0) {
       for (const f of F) if (f.hp > 0) f.hooks.onSecond?.(hookApi(f), t / TPS);
+      if (tower)
+        for (const f of F) {
+          if (!f.regenP || f.hp <= 0 || f.hp >= f.maxHp) continue;
+          let n = mulP(f.maxHp, f.regenP);
+          if (f.poisons.length) n = mulP(n, P(T['poison.heal']));
+          if (f.woundT > 0) n = mulP(n, ONE - f.woundP);
+          if (f.healP !== undefined) n = mulP(n, f.healP);
+          const h = Math.min(Math.max(0, n), f.maxHp - f.hp);
+          if (h > 0) {
+            f.hp += h;
+            emit({ type: 'heal', side: f.side, amount: h });
+          }
+        }
       // รากไม้ร้อยปี (sim v21): +1 power every N seconds
       for (const f of F) if (f.hp > 0 && f.relics.has('oldroots') && t / TPS > 0 && (t / TPS) % T['relic.oldroots'] === 0) hookApi(f).grow(1);
       for (const f of F) {
@@ -1192,6 +1291,14 @@ export function simulate(
       decided = true;
       break;
     }
+    if (opts.stopAt) {
+      const s = ([0, 1] as Side[]).find((x) => opts.stopAt![x] > 0 && F[x].hp * ONE <= opts.stopAt![x] * F[x].maxHp);
+      if (s !== undefined) {
+        stopped = s;
+        decided = true;
+        break;
+      }
+    }
   }
   if (!decided) {
     t = MAX_TICKS;
@@ -1212,6 +1319,17 @@ export function simulate(
     v: SIM_VERSION, seed, day, winner, ticks: t, maxHp: [F[0].maxHp, F[1].maxHp], init, events,
     stats: [F[0].stats, F[1].stats], sides,
     ...(trace ? { trace } : {}),
+    ...(tower
+      ? {
+          left: {
+            hp: [Math.max(0, F[0].hp), Math.max(0, F[1].hp)],
+            maxHp: [F[0].maxHp, F[1].maxHp],
+            burns: [carry(F[0].burns), carry(F[1].burns)],
+            poisons: [carry(F[0].poisons), carry(F[1].poisons)],
+            stopped,
+          } as FightLeft,
+        }
+      : {}),
   };
 }
 

@@ -2457,7 +2457,13 @@ function onClick(ev: Event) {
     if (a === 'towerClimb') (el as HTMLButtonElement).disabled = true;
     void TU.towerAction(a, el).then((msg) => {
       if (msg) toast = msg;
-      if (a === 'towerClimb') vaultAsked = false; // worn Seals and Kit
+      // after a climb: worn Seals / Kit and the board; a retry: the page again
+      if (a === 'towerClimb' || a === 'towerRetry') {
+        vaultAsked = false;
+        void TU.loadTower(() => {
+          if (view === 'town') render();
+        });
+      }
       render();
     });
     if (a !== 'towerClimb') render();

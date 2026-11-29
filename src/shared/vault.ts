@@ -65,6 +65,10 @@ export interface Seal {
   /** Crack steps taken (roll 10 = Bright, with a season serial) */
   crack?: number;
   bright?: number;
+  /** failed Crack steps in a row (each one doubles the next step's Moonstone) */
+  crackFail?: number;
+  /** the cosmetic recipe: a Seal glow (looks only) */
+  glow?: true;
   on?: string;
   madeAt: number;
 }
@@ -257,6 +261,60 @@ export function spendMoonstone(v: Vault, n: number, now: number): string | null 
   const b = Math.min(v.moonstone.bound, n);
   v.moonstone.bound -= b;
   v.moonstone.tradable -= n - b;
+  touch(v, now);
+  return null;
+}
+
+// ---------- Crack and the cosmetic recipe ----------
+/**
+ * Crack (v5.1): a C Seal tries roll +1 per step; the odds are shown before you pay. A failed step keeps the roll and
+ * doubles the next step's Moonstone; a success resets it. Roll 10 = Bright, with a season serial number.
+ * Numbers [I]: odds by the roll you step from, crystal 1-4 by height.
+ */
+export const CRACK_ODDS: Record<number, number> = { 3: 0.8, 4: 0.75, 5: 0.7, 6: 0.6, 7: 0.5, 8: 0.4, 9: 0.3 };
+export const CRACK_MIN = 3;
+export const CRACK_MOON = 1;
+export const CRACK_FAIL_MAX = 4; // the Moonstone cost stops doubling at ×16
+export const crackCrystal = (roll: number) => (roll < 6 ? 1 : roll < 8 ? 2 : roll === 8 ? 3 : 4);
+export const crackCost = (s: Pick<Seal, 'roll' | 'crackFail'>) => ({ moonstone: CRACK_MOON * 2 ** Math.min(CRACK_FAIL_MAX, s.crackFail ?? 0), crystal: crackCrystal(s.roll) });
+export const crackable = (s: Seal) => s.grade === 'C' && s.roll >= CRACK_MIN && s.roll < 10;
+/** a Seal glow costs this much Moonstone (burned) */
+export const GLOW_MOON = 2;
+
+/**
+ * One Crack step. `r` in [0, 1) is the server's roll; `serial` gives the next Bright number of the season. Moonstone is
+ * spent from the store here; the caller takes the crystal from the town (wallet = what the town has).
+ */
+export function crackSeal(v: Vault, id: string, r: number, wallet: { crystal: number }, serial: () => number, now: number):
+  { ok: boolean; from: number; to: number; odds: number; cost: { moonstone: number; crystal: number }; bright?: number } | string {
+  const s = v.seals.find((x) => x.id === id);
+  if (!s) return 'no such item';
+  if (!crackable(s)) return s.roll >= 10 ? 'already roll 10' : 'only C Seals of roll 3+ crack';
+  const cost = crackCost(s);
+  if (wallet.crystal < cost.crystal) return 'not enough crystal';
+  if (v.moonstone.bound + v.moonstone.tradable < cost.moonstone) return 'not enough moonstone';
+  const err = spendMoonstone(v, cost.moonstone, now);
+  if (err) return err;
+  const odds = CRACK_ODDS[s.roll] ?? 0;
+  const from = s.roll;
+  const ok = r < odds;
+  s.crack = (s.crack ?? 0) + 1;
+  if (ok) {
+    s.roll++;
+    s.crackFail = 0;
+    if (s.roll === 10) s.bright = serial();
+  } else s.crackFail = (s.crackFail ?? 0) + 1;
+  touch(v, now);
+  return { ok, from, to: s.roll, odds, cost, ...(s.bright && ok && s.roll === 10 ? { bright: s.bright } : {}) };
+}
+/** the cosmetic recipe: Moonstone is burned for a glow on a Seal (looks only, no power) */
+export function glowSeal(v: Vault, id: string, now: number): string | null {
+  const s = v.seals.find((x) => x.id === id);
+  if (!s) return 'no such item';
+  if (s.glow) return 'already glowing';
+  const err = spendMoonstone(v, GLOW_MOON, now);
+  if (err) return err;
+  s.glow = true;
   touch(v, now);
   return null;
 }

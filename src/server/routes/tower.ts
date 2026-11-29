@@ -295,6 +295,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
       if (l) use[l] = (use[l] ?? 0) + 1;
     }
   } else r.practice++;
+  if (rewards.moonstone) ledgerAdd('moonstone', 'mint', rewards.moonstone);
   r.t = now;
   save();
   return {

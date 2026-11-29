@@ -148,6 +148,27 @@ check('a real week starts on a Bangkok Monday', V.weekOf(Date.parse('2026-12-07T
   check('bad ops are refused', V.applyVaultOp(v, { op: 'nope' } as never, [], T0) === 'bad op' && V.applyVaultOp(v, null as never, [], T0) === 'bad op');
 }
 
+// Crack and the Seal glow
+{
+  const v = V.newVault(T0);
+  const c = V.addSeal(v, { line: 'burn', grade: 'C', roll: 8, timing: 'early' }, T0) as V.Seal;
+  const d = V.addSeal(v, { line: 'burn', grade: 'D', roll: 8, timing: 'early' }, T0) as V.Seal;
+  check('Crack: needs Moonstone', V.crackSeal(v, c.id, 0, { crystal: 10 }, () => 1, T0) === 'not enough moonstone');
+  V.grantMoonstone(v, 10, 'firstClear', false, T0);
+  check('Crack: only C Seals', V.crackSeal(v, d.id, 0, { crystal: 10 }, () => 1, T0) === 'only C Seals of roll 3+ crack');
+  check('Crack: needs crystal (3 at roll 8)', V.crackSeal(v, c.id, 0, { crystal: 2 }, () => 1, T0) === 'not enough crystal');
+  const fail = V.crackSeal(v, c.id, 0.99, { crystal: 10 }, () => 1, T0);
+  check('Crack: a failed step keeps the roll, costs 1 Moonstone, the next step costs 2', typeof fail !== 'string' && !fail.ok && fail.to === 8 && fail.cost.moonstone === 1 && V.crackCost(c).moonstone === 2 && v.moonstone.bound === 9);
+  const win = V.crackSeal(v, c.id, 0, { crystal: 10 }, () => 7, T0);
+  check('Crack: a success adds 1 roll and resets the doubling', typeof win !== 'string' && win.ok && c.roll === 9 && V.crackCost(c).moonstone === 1 && v.moonstone.bound === 7);
+  const ten = V.crackSeal(v, c.id, 0, { crystal: 10 }, () => 42, T0);
+  check('Crack: roll 10 is Bright with a serial', typeof ten !== 'string' && ten.ok && c.roll === 10 && c.bright === 42 && ten.bright === 42);
+  check('Crack: a cracked C Seal is tradable', V.sealTradable({ ...c, bound: false }));
+  check('Crack: no step past 10', V.crackSeal(v, c.id, 0, { crystal: 10 }, () => 1, T0) === 'already roll 10');
+  check('Glow: costs 2 Moonstone once', V.glowSeal(v, c.id, T0) === null && c.glow === true && v.moonstone.bound === 4 && V.glowSeal(v, c.id, T0) === 'already glowing');
+  check('the odds are shown for every step', [3, 4, 5, 6, 7, 8, 9].every((r) => V.CRACK_ODDS[r] > 0 && V.CRACK_ODDS[r] < 1));
+}
+
 if (fails) {
   console.error(`vault check: ${fails} failed`);
   process.exit(1);

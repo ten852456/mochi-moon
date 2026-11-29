@@ -15,7 +15,7 @@ import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
-import { db, save } from '../store';
+import { SEASON, db, save } from '../store';
 
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
 /** Moon Market open: weekly Moonstone is tradable (before that every piece is bound). Off for the prototype. */
@@ -66,8 +66,26 @@ export function handleVaultOps(raw: unknown): Res {
   const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
   const wallet = { stardust: player?.stardust ?? 0, crystal: farm?.res.crystal ?? 0 };
   const spent = { stardust: 0, crystal: 0 };
+  const moonBefore = copy.moonstone.bound + copy.moonstone.tradable;
+  // Bright serials handed out by this request (kept only if every op passes)
+  let serial = db.brights[SEASON] ?? 0;
+  const cracks: unknown[] = [];
   for (let i = 0; i < ops.length; i++) {
     const o = ops[i] as { op?: unknown; id?: unknown } | null;
+    if (o?.op === 'crack') {
+      if (typeof o.id !== 'string') return { status: 409, json: { error: 'bad op', at: i } };
+      const r = V.crackSeal(copy, o.id, rnd(), { crystal: wallet.crystal - spent.crystal }, () => ++serial, now);
+      if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
+      spent.crystal += r.cost.crystal;
+      cracks.push(r);
+      continue;
+    }
+    if (o?.op === 'glow') {
+      if (typeof o.id !== 'string') return { status: 409, json: { error: 'bad op', at: i } };
+      const err = V.glowSeal(copy, o.id, now);
+      if (err) return { status: 409, json: { error: err, at: i } };
+      continue;
+    }
     if (o?.op === 'claim') {
       if (typeof o.id !== 'string') return { status: 409, json: { error: 'bad op', at: i } };
       const r = V.claimSeal(copy, o.id, { stardust: wallet.stardust - spent.stardust, crystal: wallet.crystal - spent.crystal }, now, TEST_CLOCK_SCALE);
@@ -80,6 +98,9 @@ export function handleVaultOps(raw: unknown): Res {
     if (err) return { status: 409, json: { error: err, at: i } };
   }
   db.vaults[playerId] = copy;
+  if (serial !== (db.brights[SEASON] ?? 0)) db.brights[SEASON] = serial;
+  const moonSpent = moonBefore - (copy.moonstone.bound + copy.moonstone.tradable);
+  if (moonSpent > 0) ledgerAdd('moonstone', 'burn', moonSpent);
   if (player && spent.stardust) {
     player.stardust -= spent.stardust;
     ledgerAdd('stardust', 'burn', spent.stardust);
@@ -89,7 +110,7 @@ export function handleVaultOps(raw: unknown): Res {
     ledgerAdd('crystal', 'burn', spent.crystal);
   }
   save();
-  return { status: 200, json: view(copy, playerId, now) };
+  return { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}) } };
 }
 
 const rnd = () => randomInt(0, 2 ** 31) / 2 ** 31;

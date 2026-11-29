@@ -7,7 +7,7 @@ import { SIM_VERSION } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
-import type { SealOffer, Vault } from '../shared/vault';
+import type { Kit, Seal, SealOffer, Vault } from '../shared/vault';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const DATA_DIR = process.env.DATA_DIR ?? join(ROOT, 'data');
@@ -154,6 +154,8 @@ export interface Db {
   towerUse: Record<string, Partial<Record<Line, number>>>;
   /** today's Tower ghost pool, kept so a restart cannot change the day's floors ("season:day" → builds) */
   towerPool: { key: string; pool: { build: Build; by: string }[] } | null;
+  /** the prototype Moon Market (routes/market.ts): player listings (items held in escrow) and trades */
+  market: { listings: MarketListing[]; trades: MarketTrade[]; seq: number };
   /** season → the last Bright serial given (a Seal Cracked to roll 10) */
   brights: Record<string, number>;
   /** season → monument totals */
@@ -189,6 +191,23 @@ export interface TowerRow {
   fair: TowerScore | null;
   /** Full scores of counted climbs, best first (the column shows the average of the best 7) */
   full: TowerScore[];
+  t: number;
+}
+export interface MarketListing {
+  id: string;
+  seller: string;
+  key: string;
+  /** cents of play money */
+  price: number;
+  item: { kind: 'moonstone' } | { kind: 'seal'; seal: Seal } | { kind: 'kit'; kit: Kit };
+  t: number;
+}
+export interface MarketTrade {
+  key: string;
+  price: number;
+  /** player ids, or 'bot' */
+  seller: string;
+  buyer: string;
   t: number;
 }
 export interface FeedItem {
@@ -250,6 +269,9 @@ function loadDb(): Db {
     towerUse: Object.assign(Object.create(null), isObj(d.towerUse) ? d.towerUse : {}),
     towerPool: isObj(d.towerPool) && typeof d.towerPool.key === 'string' && Array.isArray(d.towerPool.pool) ? (d.towerPool as Db['towerPool']) : null,
     brights: Object.assign(Object.create(null), isObj(d.brights) ? d.brights : {}),
+    market: isObj(d.market) && Array.isArray(d.market.listings) && Array.isArray(d.market.trades)
+      ? { listings: d.market.listings, trades: d.market.trades, seq: Number(d.market.seq) || 0 }
+      : { listings: [], trades: [], seq: 0 },
     monuments: Object.assign(Object.create(null), isObj(d.monuments) ? d.monuments : {}),
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),

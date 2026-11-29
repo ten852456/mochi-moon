@@ -144,3 +144,7 @@ body[data-view='town'] .town-slot { order: 1; flex: 1 1 0; margin: 0; min-height
 .vbright { padding: 0 6px; border-radius: 999px; background: linear-gradient(90deg, #f6d365, #fda085); color: #2b1a00; font-weight: 700; font-size: 0.85em; }
 .vglow { padding: 0 6px; border-radius: 999px; background: rgba(180, 160, 255, 0.25); font-size: 0.85em; }
 .voffer.glow { box-shadow: 0 0 12px rgba(180, 160, 255, 0.45); border-radius: 10px; }
+/* v5.1 prototype market (features/market/marketUI.ts) */
+.mtable { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+.mtable th, .mtable td { padding: 4px 6px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.mprice { width: 7.5em; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--moon-line); background: rgba(0, 0, 0, 0.2); color: inherit; }

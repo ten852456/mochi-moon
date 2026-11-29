@@ -23,7 +23,8 @@ check('finish claiming fights not played → 409', lie[0] === 409, JSON.stringif
 const other = await post('/api/run/finish', { runId: 'sec-r', playerId: 'p3', name: '', hero: 'knight', wins: f1.won ? 1 : 0, losses: f1.won ? 0 : 1, day: 1, build });
 check('finish by another player → 403', other[0] === 403);
 // 6 honest full run → reward from server counts
-const s = newRun('berserker', 999, 'sec-full-' + Date.now());
+// a starter hero: always playable (a rotation hero is locked on some days, which made this check fail by date)
+const s = newRun('knight', 999, 'sec-full-' + Date.now());
 while (s.phase !== 'won' && s.phase !== 'dead') {
   if (s.phase === 'lastchance') { chooseLastChance(s, 'supply'); continue; }
   if (s.phase === 'mark') { applyMark(s, 0); continue; }

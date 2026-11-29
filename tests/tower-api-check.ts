@@ -127,6 +127,11 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('Overtime: the first collect of the day adds 1.2 h of wood (7)', f1.overtimeGot?.wood === 7 && f1.overtimeReady === false, JSON.stringify(f1.overtimeGot));
   const [, f2] = await post('/api/farm', { playerId: O, ops: [{ op: 'collect' }] });
   check('Overtime: only once a day', !f2.overtimeGot);
+  const O2 = 'ot2-' + Date.now();
+  const [, g2] = await post('/api/admin/vault/grant', { playerId: O2, grants: [{ kind: 'seal', line: 'hit', grade: 'C', roll: 7, timing: 'early' }] }, true);
+  await post('/api/vault', { playerId: O2, ops: [{ op: 'equip', id: g2.vault.seals[0].id, hero: 'assassin' }] });
+  const [, f3] = await post('/api/farm', { playerId: O2, ops: [{ op: 'send', b: 'lumber', hero: 'assassin' }, { op: 'collect' }] });
+  check('Overtime: a hero sent in the same request earns no bonus', !f3.overtimeGot);
 }
 
 // telemetry: the admin v5.1 numbers see what this test did

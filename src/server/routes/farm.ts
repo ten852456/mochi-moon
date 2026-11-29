@@ -155,7 +155,11 @@ export function handleFarmOps(body: any, ip: string): Res {
   const vlt = Object.hasOwn(db.vaults, playerId) ? db.vaults[playerId] : undefined;
   let otAt: ReturnType<typeof overtimeOf> | null = null;
   for (let i = 0; i < ops.length; i++) {
-    if (!otAt && vlt && (ops[i] as { op?: unknown })?.op === 'collect') otAt = overtimeOf(copy, vlt);
+    // only heroes who were already working before this request (a hero sent in the same request earns no morning bonus)
+    if (!otAt && vlt && (ops[i] as { op?: unknown })?.op === 'collect') {
+      const before = new Set(overtimeOf(f, vlt).map(([b, h]) => `${b}:${h.hero}`));
+      otAt = overtimeOf(copy, vlt).filter(([b, h]) => before.has(`${b}:${h.hero}`));
+    }
     const before = { ...copy.res, tickets: copy.tickets };
     const r = F.applyOp(copy, ops[i], { ...ctx, stardust });
     if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };

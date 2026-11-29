@@ -2462,7 +2462,7 @@ function onClick(ev: Event) {
         vaultAsked = false;
         void TU.loadTower(() => {
           if (view === 'town') render();
-        });
+        }, true);
       }
       render();
     });

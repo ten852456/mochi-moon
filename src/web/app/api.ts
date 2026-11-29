@@ -213,6 +213,8 @@ export interface TowerView {
   rules: { floors: number; finisherAt: number; restEvery: number; supplyMax: number; kitWear: number; sealWear: number; oreFloors: number; orePerFloor: number; moonFloor: number; firstClearMoon: number[] };
 }
 export interface TowerClimbView {
+  /** the game day the climb ran on (its floors) */
+  day: number;
   counted: boolean;
   seed: number;
   climb: import('../../sim/tower').Climb;

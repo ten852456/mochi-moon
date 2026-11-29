@@ -35,7 +35,7 @@ export interface FightResponse {
 
 export interface ReplayRecord {
   /** a Tower part: the start states the fight began from (src/sim/tower.ts Part) */
-  tower?: { start: [import('../../sim/combat').SideStart, import('../../sim/combat').SideStart]; stopAt?: [number, number]; fatigueAt?: number; floor: number };
+  tower?: { start: [import('../../sim/combat').SideStart, import('../../sim/combat').SideStart]; stopAt?: [number, number]; fatigueAt?: number; floor: number; end: 'clear' | 'ko' | 'swap' | 'time' };
   id: string;
   day: number;
   seed: number;

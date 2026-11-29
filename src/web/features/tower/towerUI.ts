@@ -192,7 +192,7 @@ function tokenText(k: TowerToken): string {
   return '';
 }
 /** what-if of the last climb: each Seal moved one slot (left / right), the same seed and floors */
-let whatIf: { seal: Line; from: string; to: string; reached: number; more: boolean }[] | null = null;
+let whatIf: { seal: Line; other?: Line; from: string; to: string; reached: number; more: boolean }[] | null = null;
 function runWhatIf() {
   const c = last;
   if (!c?.team || !c.floorsFull?.length) return;
@@ -215,7 +215,8 @@ function runWhatIf() {
       heroes[j] = { ...heroes[j], seal: a };
       const r = runClimb({ ...c.team, heroes }, c.floorsFull, c.seed, { band: 'full', ruler: c.ruler });
       // the floors after the one that stopped the climb were not sent: a variant that clears them all reached "at least"
-      out.push({ seal: s.line, from: hs[i].build.hero, to: hs[j].build.hero, reached: r.reached, more: r.reached >= c.floorsFull.length && c.floorsFull.length < 20 });
+      // when both heroes had a Seal they trade places: name both, so a gain is not pinned on the wrong one
+      out.push({ seal: s.line, ...(b ? { other: b.line } : {}), from: hs[i].build.hero, to: hs[j].build.hero, reached: r.reached, more: r.reached >= c.floorsFull.length && c.floorsFull.length < 20 });
     }
   }
   whatIf = out;
@@ -229,7 +230,8 @@ function whatIfHTML() {
     .map((w) => {
       const d = w.reached - c.climb.reached;
       const tag = d > 0 ? `<b class="ffit">+${d}${w.more ? '+' : ''}</b>` : d < 0 ? `<span class="muted">${d}</span>` : `<span class="muted">±0</span>`;
-      return `<li>${esc(lineLabel(w.seal))}: ${esc(name(w.from))} → ${esc(name(w.to))} · F${w.reached}${w.more ? '+' : ''} ${tag}</li>`;
+      const swap = w.other ? ` ⇄ ${esc(lineLabel(w.other))}: ${esc(name(w.to))} → ${esc(name(w.from))}` : '';
+      return `<li>${esc(lineLabel(w.seal))}: ${esc(name(w.from))} → ${esc(name(w.to))}${swap} · F${w.reached}${w.more ? '+' : ''} ${tag}</li>`;
     })
     .join('');
   return `<p class="small"><b>${L('ถ้าย้ายตรา 1 ช่อง (ชั้นเดิม seed เดิม):', 'If a Seal moved one slot (same floors, same seed):')}</b></p><ul class="tlog">${rows}</ul>`;
@@ -246,7 +248,7 @@ export function partReplay(fi: number, pi: number): ReplayRecord | null {
     id: `tower-${c.seed}-${fi}-${pi}`, day: TOWER_DAY, seed: part.seed, v: SIM_VERSION, winner: -1,
     a: { name: name(part.hero), build: hero.build },
     b: { name: fl.by, build: fl.enemy, ai: fl.by === 'Mochi bot' },
-    tower: { start: part.start, ...(part.stopAt ? { stopAt: part.stopAt } : {}), ...(part.fatigueAt ? { fatigueAt: part.fatigueAt } : {}), floor: fl.n },
+    tower: { start: part.start, ...(part.stopAt ? { stopAt: part.stopAt } : {}), ...(part.fatigueAt ? { fatigueAt: part.fatigueAt } : {}), floor: fl.n, end: part.end },
   };
 }
 

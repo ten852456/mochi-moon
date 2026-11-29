@@ -905,7 +905,7 @@ export function simulate(
         if (foe.thorns.length) m = mulP(m, foe.thornsHeal);
         if (f.poisons.length) m = mulP(m, P(T['poison.heal']));
         if (f.woundT > 0) m = mulP(m, ONE - f.woundP);
-        if (f.healP !== undefined) m = mulP(m, f.healP);
+        if (tower && f.healP !== undefined) m = mulP(m, f.healP);
         if (m !== ONE) n = m > 0 ? Math.max(1, mulP(n, m)) : 0;
         const h = Math.min(n, f.maxHp - f.hp);
         if (h > 0) {

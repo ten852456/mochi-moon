@@ -342,6 +342,7 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
     let nextTokens: Token[] = [];
     let finisherIn = false;
     let shieldGiven = false;
+    let shieldNext = false;
     let activeIdx = M.findIndex((m) => m.hp > 0);
     let cleared = false;
     let entries = 0;
@@ -369,10 +370,10 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
         mine.topP = mulP(SEAL_C7.tick, sealScale(seal, n));
         tokens.push({ k: 'fired', seal: 'time', n: Math.round((mine.topP * 100) / ONE) });
       }
-      // Shield: the next ally to enter (once a floor) starts with a shield
-      const sh = holder('shield');
-      if (sh >= 0 && sh !== activeIdx && !shieldGiven) {
+      // Shield: the next ally to enter after the holder leaves starts with a shield (once a floor)
+      if (shieldNext && holder('shield') !== activeIdx) {
         mine.shield = (mine.shield ?? 0) + mulP(mulP(me.maxHp, SEAL_C7.shield), k('shield'));
+        shieldNext = false;
         shieldGiven = true;
         tokens.push({ k: 'fired', seal: 'shield', n: mine.shield });
       }
@@ -429,8 +430,10 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
         const slow = m === 'crumbling' && r.events.some((e) => e.type === 'fatigue');
         if (hit || dot || dodged || regen || slow || m === 'frenzied' || m === 'juggernaut') tokens.push({ k: 'countered', mod: m });
       }
-      const end: Part['end'] = foeHp <= 0 ? 'clear' : me.hp <= 0 ? 'ko' : left.stopped === 1 ? 'swap' : 'time';
+      // a double KO is not a clear (as in the Arena): the next hero finishes the enemy at 1 HP
+      const end: Part['end'] = foeHp <= 0 && me.hp > 0 ? 'clear' : me.hp <= 0 ? 'ko' : left.stopped === 1 ? 'swap' : 'time';
       log.parts.push({ hero: me.h.build.hero, hp: [hp0, Math.max(0, me.hp)], maxHp: me.maxHp, foe: [foe0, Math.max(0, foeHp)], foeMax, end, tokens, seed: fseed, start, ...(fight.fatigueAt ? { fatigueAt: fight.fatigueAt } : {}), ...(fin ? { stopAt } : {}) });
+      if (foeHp <= 0 && end !== 'clear') foeHp = 1;
       if (end === 'clear') {
         cleared = true;
         break;
@@ -467,6 +470,9 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
             next.hasteT = SEAL_C7.tailwindTicks;
             nextTokens.push({ k: 'fired', seal: 'wind', n: Math.round((next.hasteP * 100) / ONE) });
             break;
+          case 'shield':
+            if (!shieldGiven) shieldNext = true;
+            break;
           default:
             break;
         }
@@ -485,9 +491,10 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
         usedSupply = true;
         nextTokens.push({ k: 'supply', what: 'spareHeart', hero: up.h.build.hero });
       }
-      // a timed-out hero steps back for the next one (or stays in when alone)
+      // the next hero standing in relay order; the one who just left comes last (alone after a time-out, or back up
+      // after a Spare Heart)
       const order = [0, 1, 2].map((j) => (activeIdx + 1 + j) % 3);
-      const nx = order.find((j) => M[j].hp > 0 && (j !== activeIdx || end === 'time'));
+      const nx = order.find((j) => M[j].hp > 0);
       activeIdx = nx ?? -1;
     }
     log.cleared = cleared;

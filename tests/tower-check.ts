@@ -96,8 +96,26 @@ const floors = TW.floorsFor(1, 1, pool);
   check('a climb reaches at least F1 with a hard team', a.reached >= 1);
   check('every cleared floor ends in a clear part', a.floors.filter((f) => f.cleared).every((f) => f.parts.at(-1)?.end === 'clear'));
   check('a lost floor ends the climb', a.floors.length === a.reached + (a.reached < 20 ? 1 : 0));
-  const hpCarry = a.floors.length > 1 && a.floors[1].parts[0].hp[0] <= a.floors[1].parts[0].maxHp;
-  check('HP carries from floor to floor', hpCarry);
+  // with no supplies and no Mend, a hero's HP at the start of F2 is its HP at the end of F1
+  const dry = TW.climb({ ...t, supplies: { ration: 0, spareHeart: 0 } }, floors, 42, { band: 'fair' });
+  let compared = 0;
+  let carriedOk = true;
+  for (let i = 1; i < dry.floors.length; i++) {
+    if (dry.floors[i - 1].n % TW.REST_EVERY === 0) continue; // a rest heals between these floors
+    const lastHp = new Map<string, number>();
+    for (const p of dry.floors[i - 1].parts) lastHp.set(p.hero, p.hp[1]);
+    const seen = new Set<string>();
+    for (const p of dry.floors[i].parts) {
+      if (seen.has(p.hero)) continue;
+      seen.add(p.hero);
+      const before = lastHp.get(p.hero);
+      if (before === undefined || before >= p.maxHp) continue;
+      compared++;
+      if (p.hp[0] !== before) carriedOk = false;
+    }
+  }
+  carriedOk &&= compared > 0;
+  check('HP carries from floor to floor (not reset to full)', carriedOk);
   // replay one part with simulate and its stored start
   const p = a.floors[0].parts[0];
   const re = simulate(t.heroes.find((h) => h.build.hero === p.hero)!.build, floors[0].enemy, p.seed, TW.TOWER_DAY, { start: p.start, ...(p.stopAt ? { stopAt: p.stopAt } : {}), ...(p.fatigueAt ? { fatigueAt: p.fatigueAt } : {}) });
@@ -117,13 +135,40 @@ const floors = TW.floorsFor(1, 1, pool);
     }
   }
   check('Venom / Ignite carry DoT stacks over a tag', carried > 0, `${carried} carries`);
-  check('hand-off Seals fire (Venom, Ignite, Charge)', fired.has('poison') && fired.has('burn'), [...fired].join(','));
+  check('hand-off Seals fire (Venom, Ignite)', fired.has('poison') && fired.has('burn'), [...fired].join(','));
+  // Charge on the Lead: the next hero's start has the first-hit charge; Frost: the enemy starts frozen
+  let charge = false;
+  let frost = false;
+  let tail = false;
+  let stray = false;
+  for (let s = 0; s < 8; s++) {
+    const c = TW.climb(team([seal('hit'), seal('ice'), seal('wind')], ['assassin', 'witch', 'chrono']), floors, 3000 + s, { band: 'fair' });
+    for (const f of c.floors) for (let i = 1; i < f.parts.length; i++) {
+      const prev = f.parts[i - 1].hero;
+      const st = f.parts[i].start;
+      if (prev === 'assassin' && (st[0].charge ?? 0) > ONE) charge = true;
+      if (prev === 'witch' && (st[1].frozen ?? 0) > 0) frost = true;
+      if (prev === 'chrono' && (st[0].hasteP ?? 0) > 0) tail = true;
+      if (prev !== 'assassin' && (st[0].charge ?? 0) > ONE) stray = true;
+    }
+  }
+  check('Charge, Frost and Tailwind reach only the next hero', charge && frost && tail && !stray, `${charge} ${frost} ${tail} ${stray}`);
   fired = new Set();
   for (let s = 0; s < 4; s++) {
     const c = TW.climb(team([seal('shield'), seal('time'), seal('dodge')], ['knight', 'sage', 'duelist']), floors, 2000 + s, { band: 'fair' });
     for (const f of c.floors) for (const p of f.parts) for (const k of p.tokens) if (k.k === 'fired') fired.add(k.seal);
   }
-  check('flat Seals fire (Shield, Tick, Riposte)', fired.has('shield') && fired.has('time'), [...fired].join(','));
+  check('flat Seals fire (Shield, Tick, Riposte)', fired.has('shield') && fired.has('time') && fired.has('dodge'), [...fired].join(','));
+  // Shield goes to the ally who enters after the holder leaves, never to the holder or before it
+  let early = false;
+  for (let s = 0; s < 4; s++) {
+    const c = TW.climb(team([undefined, seal('shield'), undefined], ['sage', 'knight', 'duelist']), floors, 4000 + s, { band: 'fair' });
+    for (const f of c.floors) {
+      const k = f.parts.findIndex((p) => p.hero === 'knight');
+      f.parts.forEach((p, i) => { if (p.tokens.some((x) => x.k === 'fired' && x.seal === 'shield') && (k < 0 || i <= k)) early = true; });
+    }
+  }
+  check('Shield never fires before its holder has left', !early);
 }
 {
   // bands: Pure ignores Kit and Seals; Fair clamps gear at ×1.18

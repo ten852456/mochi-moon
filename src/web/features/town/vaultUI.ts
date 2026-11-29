@@ -13,6 +13,10 @@ import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
 
 export let vault: VaultView | null = null;
+/** the Tower screen's craft and Kit buttons answer with a fresh store */
+export function setVault(v: VaultView) {
+  vault = v;
+}
 let loading: Promise<void> | null = null;
 
 const name = (h: string) => HEROES_BY_ID[h]?.name ?? h;

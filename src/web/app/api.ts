@@ -206,8 +206,9 @@ export interface TowerView {
   day: number;
   floors: { n: number; mods: import('../../sim/tower').ModId[]; boss?: 'gatekeeper' | 'hydra'; enemy: string; by: string }[];
   ruler: { weak?: Line; resist?: Line };
-  left: { counted: number; practice: number; bankMax: number };
+  left: { counted: number; practice: number; bankMax: number; crafts: number };
   firstClears: number[];
+  craft: { cost: Record<import('../../shared/craft').CraftId, { wood?: number; ore?: number; crystal?: number }>; perDay: number };
   board: { pure: TowerBoardLine[]; fair: TowerBoardLine[]; full: TowerBoardLine[]; mine: { pure: number; fair: number; full: number; climbs: number } | null };
   rules: { floors: number; finisherAt: number; restEvery: number; supplyMax: number; kitWear: number; sealWear: number; oreFloors: number; orePerFloor: number; moonFloor: number; firstClearMoon: number[] };
 }
@@ -262,6 +263,8 @@ export const api = {
   tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),
   towerClimb: (body: { playerId: string; heroes: string[]; finisherAt: number; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean }) =>
     req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
+  towerCraft: (playerId: string, item: import('../../shared/craft').CraftId) =>
+    req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),
   hatch: (playerId: string) => req<{ got: string; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),

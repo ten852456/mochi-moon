@@ -79,6 +79,24 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('the board shows me in all three columns', g.board.mine?.climbs === 1 && g.board.fair.some((r: { me: boolean }) => r.me) && g.board.full.some((r: { me: boolean }) => r.me), JSON.stringify(g.board.mine));
 }
 
+// town crafting (needs FARM_TIME_SCALE=3600 on the server: one game hour a second)
+{
+  check('craft: no town → 409', (await post('/api/tower/craft', { playerId: P, item: 'ration' }))[1].error === 'no town yet');
+  const [s0] = await post('/api/farm', { playerId: P, ops: [{ op: 'send', b: 'lumber', hero: 'duelist' }, { op: 'send', b: 'mine', hero: 'assassin' }] });
+  check('craft: a town with two workers', s0 === 200);
+  await new Promise((r) => setTimeout(r, 16_000));
+  const [s1, f] = await post('/api/farm', { playerId: P, ops: [{ op: 'collect' }] });
+  check('craft: collected wood and ore', s1 === 200 && f.res.wood >= 65 && f.res.ore >= 40, JSON.stringify(f.res));
+  check('craft: a bad item → 400', (await post('/api/tower/craft', { playerId: P, item: 'kit3' }))[0] === 400);
+  const [s2, k] = await post('/api/tower/craft', { playerId: P, item: 'kit1' });
+  check('craft: Kit T1 costs 40 ore + 20 wood and lands in the store', s2 === 200 && k.res.ore === f.res.ore - 40 && k.res.wood === f.res.wood - 20 && k.vault.kit.some((x: { tier: number }) => x.tier === 1) && k.left.crafts === 3, JSON.stringify(k.error ?? k.left));
+  for (let i = 0; i < 3; i++) await post('/api/tower/craft', { playerId: P, item: 'ration' });
+  const [s3, j3] = await post('/api/tower/craft', { playerId: P, item: 'ration' });
+  check('craft: 4 a day', s3 === 409 && j3.error === 'no crafts left today');
+  const [, v] = await get('/api/vault?playerId=' + P);
+  check('craft: 3 Rations added', v.supplies.ration >= 3, JSON.stringify(v.supplies));
+}
+
 if (fails) {
   console.error(`${fails} tower API check(s) failed`);
   process.exit(1);

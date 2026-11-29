@@ -10,8 +10,9 @@ import { MOD_NAME, type ModId } from '../../../sim/tower';
 import type { Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
-import { farm } from '../town/farmUI';
-import { vault } from '../town/vaultUI';
+import { costHTML, farm } from '../town/farmUI';
+import { setVault, vault } from '../town/vaultUI';
+import { CRAFT_IDS, type CraftId } from '../../../shared/craft';
 
 export let tower: TowerView | null = null;
 /** the last climb, for this player and game day only */
@@ -215,6 +216,38 @@ function resultHTML() {
   return `<div class="fvault tresult"><h4>${c.counted ? L('ผลปีนนับผล', 'Counted climb') : L('ผลการฝึก', 'Practice climb')}: F${c.climb.reached}</h4>${why}${got ? `<p>${got}</p>` : ''}${cols}${again}${lines}</div>`;
 }
 
+const CRAFT_NAME: Record<CraftId, [string, string]> = {
+  kit1: ['Kit T1 (ผูกบัญชี)', 'Kit T1 (bound)'],
+  kit2: ['Kit T2', 'Kit T2'],
+  ration: ['🍙 ข้าวปั้น', '🍙 Ration'],
+  spareHeart: ['💗 หัวใจสำรอง', '💗 Spare Heart'],
+};
+/** Workshop: craft Kit and supplies from town resources; put a Kit on a hero (+6% / +12% HP and damage in the Tower) */
+function workshopHTML(t: TowerView) {
+  const res = farm?.res ?? { wood: 0, ore: 0, crystal: 0 };
+  const left = t.left.crafts;
+  const btn = (id: CraftId) => {
+    const c = t.craft.cost[id];
+    const short = (['wood', 'ore', 'crystal'] as const).some((k) => (c[k] ?? 0) > res[k]);
+    return `<button class="small" data-a="towerCraft" data-i="${id}" ${left > 0 && !short && !busy ? '' : 'disabled'}>${L(CRAFT_NAME[id][0], CRAFT_NAME[id][1])} ${costHTML(c, res)}</button>`;
+  };
+  const r = roster();
+  const kits = (vault?.kit ?? [])
+    .map((k) => {
+      const where = k.on
+        ? `<span class="small">${L('ใส่ให้', 'on')} <b>${esc(name(k.on))}</b></span> <button class="small" data-a="towerKitOff" data-i="${esc(k.id)}">${L('ถอด', 'Take off')}</button>`
+        : r
+            .filter((h) => !vault?.kit.some((x) => x.on === h))
+            .map((h) => `<button class="small" data-a="towerKitOn" data-i="${esc(k.id)}" data-h="${esc(h)}">${esc(name(h))}</button>`)
+            .join('');
+      return `<div class="voffer"><span><b>Kit T${k.tier}</b> <small class="muted">${L(`ใช้ได้อีก ${k.uses}`, `${k.uses} uses`)}${k.tradable ? ` · ${L('ขายได้', 'tradable')}` : ''}</small></span><span class="vbtns">${where}</span></div>`;
+    })
+    .join('');
+  return `<details class="fvault"><summary><b>${L('โรงช่าง', 'Workshop')}</b> <small class="muted">${L(`ทำได้อีก ${left}/${t.craft.perDay} วันนี้`, `${left}/${t.craft.perDay} crafts left today`)}</small></summary>
+    <p class="small muted">${L('Kit เพิ่มเลือดและพลังโจมตีในหอเวท (T1 +6%, T2 +12%) · สึก 2 ครั้งต่อการปีนนับผล', 'Kit adds HP and damage in the Tower (T1 +6%, T2 +12%) · wears 2 uses a counted climb')}</p>
+    <div class="tbench">${CRAFT_IDS.map(btn).join('')}</div>${kits}</details>`;
+}
+
 function boardHTML(t: TowerView) {
   const col = (title: string, tip: string, rows: TowerView['board']['fair']) =>
     `<div class="tcol"><b>${title}</b> <small class="muted">${tip}</small><ol>${rows.slice(0, 10).map((r) => `<li class="${r.me ? 'me' : ''}">${esc(r.name)} · F${r.floor} <small class="muted">${r.team.map((h) => esc(name(h))).join(' ')}</small></li>`).join('') || `<li class="muted">—</li>`}</ol></div>`;
@@ -230,12 +263,13 @@ export function towerHTML(): string {
   if (!t) return `<p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : `${L('ต่อเซิร์ฟเวอร์ไม่ได้', 'Cannot reach the server')} ${retry}`}</p>`;
   reconcile();
   const warn = stale && !loading ? `<p class="small">⚠ ${L('ข้อมูลอาจไม่ล่าสุด: ปีนได้เมื่อโหลดใหม่สำเร็จ', 'This may be out of date: climbing opens after a good refresh')} ${retry}</p>` : '';
-  return warn + headHTML(t) + resultHTML() + teamHTML(t) + floorsHTML(t) + boardHTML(t);
+  return warn + headHTML(t) + resultHTML() + teamHTML(t) + workshopHTML(t) + floorsHTML(t) + boardHTML(t);
 }
 
 const ERR_TH: Record<string, string> = {
   'no counted climb left today': 'วันนี้ปีนนับผลครบแล้ว', 'no practice climbs left today': 'วันนี้ฝึกครบแล้ว', 'not enough supplies': 'ของใช้ไม่พอ',
   'no Hero Book yet: finish a run first': 'ยังไม่มีสมุดฮีโร่: เล่นให้จบสักรอบก่อน', 'pick 3 different heroes': 'เลือกฮีโร่ 3 ตัวไม่ซ้ำกัน',
+  'no crafts left today': 'วันนี้ทำของครบแล้ว', 'not enough resources': 'ทรัพยากรไม่พอ', 'no town yet': 'ยังไม่มีเมือง', 'kit full': 'ช่องเก็บ Kit เต็ม', 'supplies full': 'ของใช้เต็ม', 'slot taken': 'ฮีโร่ตัวนี้ใส่ Kit แล้ว',
 };
 const errText = (e: unknown) => {
   const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
@@ -271,6 +305,31 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       const k = i === 'ration' ? 'ration' : 'spareHeart';
       take[k] = Math.max(0, Math.min(2, take[k] + (Number(el.dataset.n) || 0)));
       return '';
+    }
+    case 'towerCraft': {
+      if (busy || !CRAFT_IDS.includes(i as CraftId)) return '';
+      busy = true;
+      try {
+        const res = await api.towerCraft(M.playerId(), i as CraftId);
+        if (farm) farm.res = { ...farm.res, ...res.res };
+        setVault(res.vault);
+        if (tower) tower = { ...tower, left: res.left };
+        return L(`ทำ ${CRAFT_NAME[i as CraftId][0]} แล้ว`, `${CRAFT_NAME[i as CraftId][1]} made`);
+      } catch (e) {
+        return errText(e);
+      } finally {
+        busy = false;
+      }
+    }
+    case 'towerKitOn':
+    case 'towerKitOff': {
+      try {
+        const op = a === 'towerKitOn' ? ({ op: 'equip', id: i, hero: el.dataset.h ?? '' } as const) : ({ op: 'unequip', id: i } as const);
+        setVault(await api.vaultOps(M.playerId(), [op]));
+        return '';
+      } catch (e) {
+        return errText(e);
+      }
     }
     case 'towerRetry':
       stale = false;

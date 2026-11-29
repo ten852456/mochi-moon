@@ -103,6 +103,13 @@ export function tickFarm(root: ParentNode) {
   });
 }
 
+/** "⏰ +1.2 h" on a worker who wears a Seal (Overtime: that many more hours of output each morning) */
+function overtimeTag(b: FarmBuilding, hero: string): string {
+  const o = farm?.overtime?.find((x) => x.b === b && x.hero === hero);
+  if (!o) return '';
+  const res = resIcon(F.RES_OF[b]);
+  return ` <span class="ffit" title="${esc(L(`ตราของฮีโร่ตัวนี้: +${o.hours} ชม. ของงานนี้ทุกเช้า (ได้ตอนเก็บครั้งแรกของวัน)`, `This hero's Seal: +${o.hours} h of this job every morning (paid at the day's first collect)`))}">⏰ +${o.hours} ${L('ชม.', 'h')} ${res}${farm?.overtimeReady ? ' ✓' : ''}</span>`;
+}
 export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): string {
   const f = farm;
   if (!f) return `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`;
@@ -115,7 +122,7 @@ export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): 
     .map((j) => {
       const fullAt = gotAt + j.fullIn;
       return `<div class="fjob${j.fill >= 1 ? ' full' : ''}">${heroArt(j.hero)}<div class="fjob-main">
-        <b>${esc(name(j.hero))}</b> <span class="fmastery" title="${L('ความชำนาญงานนี้: +1% ต่อเลเวล', 'Mastery at this job: +1% per level')}">${L('ชำนาญ', 'mastery')} ${j.mastery}</span>${j.fits ? ` <span class="ffit" title="${L('ถนัดงานนี้ +25%', 'fits this job +25%')}">★ +25%</span>` : ''}${j.fast ? ` <span class="ffit">${L('กะแรกเร็วพิเศษ!', 'speedy first shift!')}</span>` : ''}
+        <b>${esc(name(j.hero))}</b>${overtimeTag(b, j.hero)} <span class="fmastery" title="${L('ความชำนาญงานนี้: +1% ต่อเลเวล', 'Mastery at this job: +1% per level')}">${L('ชำนาญ', 'mastery')} ${j.mastery}</span>${j.fits ? ` <span class="ffit" title="${L('ถนัดงานนี้ +25%', 'fits this job +25%')}">★ +25%</span>` : ''}${j.fast ? ` <span class="ffit">${L('กะแรกเร็วพิเศษ!', 'speedy first shift!')}</span>` : ''}
         <div class="fbar"><i style="width:${Math.round(j.fill * 100)}%"></i></div>
         <small>${resIcon(res)} ${j.ready} · <span data-full-at="${fullAt}">${fmtLeft(j.fullIn)}</span></small></div>
         <button class="ghost small" data-a="farmRecall" data-i="${j.hero}">${L('เรียกกลับ', 'Recall')}</button></div>`;
@@ -270,13 +277,17 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
     const before = farm;
     farm = await api.farmOps(M.playerId(), ops);
     gotAt = Date.now();
+    const ot = farm.overtimeGot
+      ? L(`⏰ ล่วงเวลาจากตรา: `, `⏰ Seal Overtime: `) + Object.entries(farm.overtimeGot).map(([k, n]) => `${resIcon(k)}+${Math.round(n ?? 0)}`).join(' ')
+      : '';
     if (farm.found?.length) {
       void api.feed().then((fd) => (feed = fd.rows)).catch(() => {});
-      return farm.found.map((id) => {
+      return [...farm.found.map((id) => {
         const x = F.FINDS.find((y) => y.id === id);
         return x ? L(`✨ ของหายาก! ${x.th} (โอกาส 1 ใน ${Math.round(1 / x.odds)})`, `✨ Lucky find! ${x.en} (1 in ${Math.round(1 / x.odds)})`) : id;
-      }).join(' · ');
+      }), ...(ot ? [ot] : [])].join(' · ');
     }
+    if (ot) return ot;
     if (a === 'farmCollect' && before) {
       const r = F.RES_OF[i as FarmBuilding];
       return L(`ได้${resName(r)} +${farm.res[r] - before.res[r]}`, `+${farm.res[r] - before.res[r]} ${resName(r)}`);

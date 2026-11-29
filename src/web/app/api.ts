@@ -166,6 +166,11 @@ export interface FarmView {
   rollover?: { from: string; to: string; excess: number; tickets: number; head: number; damaged?: FarmBuilding };
   /** lucky finds of this action (POST answers only) */
   found?: string[];
+  /** Overtime: working heroes who wear a Seal add these hours once a day, at the day's first collect */
+  overtime?: { b: FarmBuilding; hero: string; hours: number }[];
+  overtimeReady?: boolean;
+  /** what Overtime added on this collect (POST answers only) */
+  overtimeGot?: Partial<Record<'wood' | 'ore' | 'crystal', number>>;
 }
 export type FarmOpReq =
   | { op: 'send'; b: FarmBuilding; hero: string }

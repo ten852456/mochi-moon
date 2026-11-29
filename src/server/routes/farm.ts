@@ -12,6 +12,8 @@ import { rankedStartCheck, takeRankedOffer } from './ranked';
 import { allow } from './site';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
+import * as V from '../../shared/vault';
+import { ev } from './telemetry';
 
 export const FARM_TIME_SCALE = Math.max(1, Math.min(3600, Number(process.env.FARM_TIME_SCALE ?? 1) || 1));
 /**
@@ -72,6 +74,17 @@ function heroesInRun(playerId: string): string[] {
 }
 
 /** The farm as the client sees it: stored state plus what is ready to collect right now. */
+/** working heroes who wear a Seal: their landmark and Overtime hours */
+function overtimeOf(f: F.FarmState, v: V.Vault): [F.Building, { hero: string; hours: number }][] {
+  const out: [F.Building, { hero: string; hours: number }][] = [];
+  for (const b of F.BUILDING_IDS)
+    for (const j of f.jobs[b]) {
+      const s = v.seals.find((x) => x.on === j.hero);
+      if (s) out.push([b, { hero: j.hero, hours: V.overtimeHours(s) }]);
+    }
+  return out;
+}
+
 export function farmView(f: F.FarmState, playerId: string, now: number) {
   const jobs = Object.fromEntries(
     F.BUILDING_IDS.map((b) => [
@@ -85,7 +98,11 @@ export function farmView(f: F.FarmState, playerId: string, now: number) {
     ]),
   );
   const m = monument(SEASON);
+  // Overtime: who adds morning hours, and whether today's are still to come
+  const vlt = Object.hasOwn(db.vaults, playerId) ? db.vaults[playerId] : undefined;
+  const overtime = vlt ? overtimeOf(f, vlt).map(([b, h]) => ({ b, ...h })) : [];
   return {
+    overtime, overtimeReady: !!vlt && vlt.overtimeDay !== f.day && overtime.length > 0,
     v: f.v, now, scale: FARM_TIME_SCALE, runLimit: RUN_LIMIT,
     owned: f.owned, usable: F.usableHeroes(f, now), rotation: F.todaysRotation(f, now), inRun: heroesInRun(playerId),
     res: f.res, caps: { wood: F.capOf(f, 'wood'), ore: F.capOf(f, 'ore'), crystal: F.capOf(f, 'crystal') },
@@ -134,7 +151,15 @@ export function handleFarmOps(body: any, ip: string): Res {
   const flow: Record<'wood' | 'ore' | 'crystal' | 'tickets', { mint: number; burn: number }> = {
     wood: { mint: 0, burn: 0 }, ore: { mint: 0, burn: 0 }, crystal: { mint: 0, burn: 0 }, tickets: { mint: 0, burn: 0 },
   };
+  // Overtime counts the heroes working at the batch's first collect (a hero sent or recalled after it does not change it)
+  const vlt = Object.hasOwn(db.vaults, playerId) ? db.vaults[playerId] : undefined;
+  let otAt: ReturnType<typeof overtimeOf> | null = null;
   for (let i = 0; i < ops.length; i++) {
+    // only heroes who were already working before this request (a hero sent in the same request earns no morning bonus)
+    if (!otAt && vlt && (ops[i] as { op?: unknown })?.op === 'collect') {
+      const before = new Set(overtimeOf(f, vlt).map(([b, h]) => `${b}:${h.hero}`));
+      otAt = overtimeOf(copy, vlt).filter(([b, h]) => before.has(`${b}:${h.hero}`));
+    }
     const before = { ...copy.res, tickets: copy.tickets };
     const r = F.applyOp(copy, ops[i], { ...ctx, stardust });
     if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
@@ -172,9 +197,29 @@ export function handleFarmOps(body: any, ip: string): Res {
   const found = copy.newFinds ?? [];
   delete copy.newFinds;
   for (const id of found) feedPush(playerId, 'find', id);
+  // Overtime: on the day's first collect, each working hero who wears a Seal adds its morning hours
+  let overtime: Partial<Record<'wood' | 'ore' | 'crystal', number>> | undefined;
+  const v = vlt;
+  if (otAt && v && v.overtimeDay !== copy.day) {
+    for (const [b, h] of otAt) {
+      const res = F.RES_OF[b];
+      // whole units only (resources are whole numbers): an hour of shrine work is less than 1 crystal, so the shrine
+      // gives nothing extra (crystal stays the scarce key)
+      // never past the warehouse cap
+      const n = Math.max(0, Math.min(Math.floor(h.hours * F.RATE[res] * F.outputMult(b, copy.lv[b])), F.capOf(copy, res) - copy.res[res]));
+      if (n <= 0) continue;
+      copy.res[res] += n;
+      (overtime ??= {})[res] = (overtime[res] ?? 0) + n;
+    }
+    v.overtimeDay = copy.day;
+    if (overtime) {
+      for (const [k, n] of Object.entries(overtime)) ledgerAdd(k as 'wood', 'mint', n ?? 0);
+      ev('overtime', playerId, { n: Object.values(overtime).reduce((a, b) => a + (b ?? 0), 0) });
+    }
+  }
   db.farms[playerId] = copy;
   save();
-  return { status: 200, json: { ...farmView(copy, playerId, now), ...(found.length ? { found } : {}) } };
+  return { status: 200, json: { ...farmView(copy, playerId, now), ...(found.length ? { found } : {}), ...(overtime ? { overtimeGot: overtime } : {}) } };
 }
 
 export function handleHatch(body: any): Res {

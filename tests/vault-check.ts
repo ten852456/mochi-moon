@@ -169,6 +169,8 @@ check('a real week starts on a Bangkok Monday', V.weekOf(Date.parse('2026-12-07T
   check('the odds are shown for every step', [3, 4, 5, 6, 7, 8, 9].every((r) => V.CRACK_ODDS[r] > 0 && V.CRACK_ODDS[r] < 1));
 }
 
+// Overtime
+check('Overtime: C7 = 1.2 h, roll scales it, D works at 60%', V.overtimeHours({ grade: 'C', roll: 7 }) === 1.2 && V.overtimeHours({ grade: 'C', roll: 10 }) === 1.7 && V.overtimeHours({ grade: 'D', roll: 7 }) === 0.7);
 // merge 3→1 and dissolve
 {
   const v = V.newVault(T0);

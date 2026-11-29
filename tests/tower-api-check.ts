@@ -125,6 +125,25 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('crack: a retried request gets the same answer and pays nothing more', s2 === 200 && JSON.stringify(j2r.cracks?.[0]) === JSON.stringify(c) && again === after);
 }
 
+// Overtime: a worker who wears a Seal adds its morning hours at the day's first collect, once a day
+{
+  const O = 'ot-' + Date.now();
+  const [, g] = await post('/api/admin/vault/grant', { playerId: O, grants: [{ kind: 'seal', line: 'hit', grade: 'C', roll: 7, timing: 'early' }] }, true);
+  await post('/api/vault', { playerId: O, ops: [{ op: 'equip', id: g.vault.seals[0].id, hero: 'assassin' }] });
+  const [, f0] = await post('/api/farm', { playerId: O, ops: [{ op: 'send', b: 'lumber', hero: 'assassin' }] });
+  check('Overtime: the worker shows its +1.2 h', f0.overtime?.[0]?.hours === 1.2 && f0.overtime[0].b === 'lumber' && f0.overtimeReady === true, JSON.stringify(f0.overtime));
+  await new Promise((r) => setTimeout(r, 2_000));
+  const [, f1] = await post('/api/farm', { playerId: O, ops: [{ op: 'collect' }] });
+  check('Overtime: the first collect of the day adds 1.2 h of wood (7)', f1.overtimeGot?.wood === 7 && f1.overtimeReady === false, JSON.stringify(f1.overtimeGot));
+  const [, f2] = await post('/api/farm', { playerId: O, ops: [{ op: 'collect' }] });
+  check('Overtime: only once a day', !f2.overtimeGot);
+  const O2 = 'ot2-' + Date.now();
+  const [, g2] = await post('/api/admin/vault/grant', { playerId: O2, grants: [{ kind: 'seal', line: 'hit', grade: 'C', roll: 7, timing: 'early' }] }, true);
+  await post('/api/vault', { playerId: O2, ops: [{ op: 'equip', id: g2.vault.seals[0].id, hero: 'assassin' }] });
+  const [, f3] = await post('/api/farm', { playerId: O2, ops: [{ op: 'send', b: 'lumber', hero: 'assassin' }, { op: 'collect' }] });
+  check('Overtime: a hero sent in the same request earns no bonus', !f3.overtimeGot);
+}
+
 // telemetry: the admin v5.1 numbers see what this test did
 {
   const r = await fetch(BASE + '/api/admin/v51?days=2', { headers: { authorization: 'Bearer ' + TOKEN } });

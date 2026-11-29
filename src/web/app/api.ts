@@ -178,7 +178,7 @@ export type FarmOpReq =
 /** v5.1 account store (src/shared/vault.ts, GET/POST /api/vault): what the Hero Hall and the run-end receipt show */
 export type SealGrade = 'D' | 'C';
 export interface SealOfferView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; hero: string; runId: string; wins: number; at: number; exp: number; cost: { stardust: number; crystal: number } }
-export interface SealView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; uses: number; bound: boolean; tradable: boolean; on?: string }
+export interface SealView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; uses: number; bound: boolean; tradable: boolean; on?: string; crack?: number; crackFail?: number; bright?: number; glow?: true }
 export interface SaveView { hero: string; runId: string; build: Build; wins: number; losses: number; mode: 'casual' | 'ranked'; at: number }
 export interface VaultView {
   stored: boolean;
@@ -233,7 +233,9 @@ export type VaultOpReq =
   | { op: 'keepSave'; hero: string }
   | { op: 'dropPending'; hero: string }
   | { op: 'equip'; id: string; hero: string }
-  | { op: 'unequip'; id: string };
+  | { op: 'unequip'; id: string }
+  | { op: 'crack'; id: string; rid: string }
+  | { op: 'glow'; id: string };
 
 export interface FeedRow { t: number; name: string; kind: 'find' | 'shiny'; id: string; first?: true }
 
@@ -261,7 +263,7 @@ export const api = {
   feed: () => req<{ rows: FeedRow[] }>('/api/feed'),
   vault: (playerId: string) => req<VaultView>('/api/vault?' + qs({ playerId })),
   /** v5.1 account store ops, all-or-nothing (a claim pays stardust and crystal) */
-  vaultOps: (playerId: string, ops: VaultOpReq[]) => req<VaultView>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
+  vaultOps: (playerId: string, ops: VaultOpReq[]) => req<VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[] }>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
   tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),

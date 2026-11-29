@@ -154,6 +154,8 @@ export interface Db {
   towerUse: Record<string, Partial<Record<Line, number>>>;
   /** today's Tower ghost pool, kept so a restart cannot change the day's floors ("season:day" → builds) */
   towerPool: { key: string; pool: { build: Build; by: string }[] } | null;
+  /** season → the last Bright serial given (a Seal Cracked to roll 10) */
+  brights: Record<string, number>;
   /** season → monument totals */
   monuments: Record<string, MonumentRec>;
   /** town feed: rare finds and moonlit heroes, newest last (capped) */
@@ -247,6 +249,7 @@ function loadDb(): Db {
     ),
     towerUse: Object.assign(Object.create(null), isObj(d.towerUse) ? d.towerUse : {}),
     towerPool: isObj(d.towerPool) && typeof d.towerPool.key === 'string' && Array.isArray(d.towerPool.pool) ? (d.towerPool as Db['towerPool']) : null,
+    brights: Object.assign(Object.create(null), isObj(d.brights) ? d.brights : {}),
     monuments: Object.assign(Object.create(null), isObj(d.monuments) ? d.monuments : {}),
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
@@ -387,7 +390,8 @@ export function save() {
 }
 
 /** Write now, synchronously (shutdown). */
-export function saveNow() {
+/** write the store now; false = the write failed (the caller can refuse the action) */
+export function saveNow(): boolean {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
   try {
@@ -395,7 +399,9 @@ export function saveNow() {
     const tmp = DB_FILE + '.tmp';
     writeFileSync(tmp, snapshot());
     renameSync(tmp, DB_FILE);
+    return true;
   } catch (e) {
     console.error('could not save', DB_FILE, (e as Error).message);
+    return false;
   }
 }

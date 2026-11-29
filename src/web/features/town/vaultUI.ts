@@ -4,7 +4,7 @@
 // Nothing here ever enters a run or a Ranked build (Arena equality).
 import { api, type SealOfferView, type SealView, type VaultOpReq, type VaultView } from '../../app/api';
 import { L } from '../../../shared/i18n';
-import { LINE_RANK_C, MAIL_MAX, SEAL_D_WINS, SEAL_C_WINS, TRAY_HOURS, TRAY_MAX } from '../../../shared/vault';
+import { CRACK_ODDS, GLOW_MOON, LINE_RANK_C, MAIL_MAX, SEAL_D_WINS, SEAL_C_WINS, TRAY_HOURS, TRAY_MAX, crackCost } from '../../../shared/vault';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { lineLabel } from '../../../sim/skills';
 import type { Line } from '../../../sim/types';
@@ -100,14 +100,31 @@ function stashRow(s: SealView, owned: string[], seals: SealView[]) {
     : free.length
       ? `<span class="vequip">${free.map((h) => `<button class="small" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}">${esc(name(h))}</button>`).join('')}</span>`
       : `<span class="muted small">${L('ฮีโร่ทุกตัวมีตราแล้ว', 'every hero wears one')}</span>`;
-  const tags = `${s.tradable ? `<span class="ffit">${L('ขายได้', 'tradable')}</span>` : `<span class="muted small">${L('ผูกบัญชี', 'bound')}</span>`} <small class="muted">${L(`ใช้ได้อีก ${s.uses}`, `${s.uses} uses`)}</small>`;
-  return `<div class="voffer line-${s.line}"><span>${sealLine(s)} ${tags}</span>${action}</div>`;
+  const tags = `${s.bright ? `<span class="vbright">✨ Bright #${s.bright}</span> ` : ''}${s.glow ? `<span class="vglow">${L('เรืองแสง', 'glowing')}</span> ` : ''}${s.tradable ? `<span class="ffit">${L('ขายได้', 'tradable')}</span>` : `<span class="muted small">${L('ผูกบัญชี', 'bound')}</span>`} <small class="muted">${L(`ใช้ได้อีก ${s.uses}`, `${s.uses} uses`)}</small>`;
+  return `<div class="voffer line-${s.line}${s.glow ? ' glow' : ''}"><span>${sealLine(s)} ${tags}${crackHTML(s)}</span>${action}</div>`;
+}
+/** Crack (C Seals, roll 3-9): the odds and the price before you pay; and the glow recipe */
+function crackHTML(s: SealView): string {
+  const v = vault;
+  if (!v) return '';
+  const moon = v.moonstone ? v.moonstone.bound + v.moonstone.tradable : 0;
+  let out = '';
+  if (s.grade === 'C' && s.roll >= 3 && s.roll < 10) {
+    const c = crackCost(s);
+    const odds = Math.round((CRACK_ODDS[s.roll] ?? 0) * 100);
+    const can = moon >= c.moonstone && v.crystal >= c.crystal;
+    out += `<br><button class="small" data-a="vaultCrack" data-i="${esc(s.id)}" ${can ? '' : 'disabled'} title="${esc(L('ล้มเหลว: ค่าคงเดิม และครั้งถัดไปใช้หินจันทร์ ×2', 'A fail keeps the roll and doubles the next Moonstone'))}">${L('Crack', 'Crack')} ${s.roll}→${s.roll + 1} · ${odds}% · 🌙${c.moonstone} ${costHTML({ crystal: c.crystal }, have())}</button>`;
+  }
+  if (!s.glow) out += ` <button class="small ghost" data-a="vaultGlow" data-i="${esc(s.id)}" ${moon >= GLOW_MOON ? '' : 'disabled'}>${L('ทำให้เรืองแสง', 'Glow')} 🌙${GLOW_MOON}</button>`;
+  return out;
 }
 export function stashHTML(): string {
   const v = vault;
   if (!v?.seals.length) return '';
   const owned = farm?.owned ?? [];
-  return `<div class="fvault"><h4>${L('ตราที่มี', 'Your Seals')} <small class="muted">${v.seals.length}/30 · ${L('ฮีโร่ 1 ตัวใส่ได้ 1 ตรา · ใส่แล้วผูกบัญชี · ใช้ในหอเวท ไม่เข้าสนามประลอง', '1 per hero · equipping binds it · for the Tower, never in the Arena')}</small></h4>
+  const m = v.moonstone;
+  const moon = m ? ` · 🌙 ${m.bound + m.tradable} ${L('หินจันทร์', 'Moonstone')}` : '';
+  return `<div class="fvault"><h4>${L('ตราที่มี', 'Your Seals')} <small class="muted">${v.seals.length}/30${moon} · ${L('ฮีโร่ 1 ตัวใส่ได้ 1 ตรา · ใส่แล้วผูกบัญชี · ใช้ในหอเวท ไม่เข้าสนามประลอง', '1 per hero · equipping binds it · for the Tower, never in the Arena')}</small></h4>
     ${v.seals.map((s) => stashRow(s, owned, v.seals)).join('')}</div>`;
 }
 export function bookHTML(): string {
@@ -179,6 +196,7 @@ const ERR_TH: Record<string, string> = {
   'claimed today': 'วันนี้รับตราไปแล้ว', 'tray full': 'ถาดตราเต็ม: ทิ้งข้อเสนอในถาดก่อน', 'not enough stardust': 'ผงดาวไม่พอ', 'not enough crystal': 'คริสตัลไม่พอ',
   'stash full': 'ช่องเก็บตราเต็ม', 'no such offer': 'ข้อเสนอนี้หมดเวลาแล้ว', 'slot taken': 'ฮีโร่ตัวนี้มีตราแล้ว',
   'hero not owned': 'ยังไม่มีฮีโร่ตัวนี้', 'nothing stored yet: finish a run first': 'ยังไม่มีของ: เล่นให้จบสักรอบก่อน',
+  'not enough moonstone': 'หินจันทร์ไม่พอ', 'already roll 10': 'ค่าสูงสุดแล้ว', 'already glowing': 'เรืองแสงอยู่แล้ว', 'only C Seals of roll 3+ crack': 'Crack ได้เฉพาะตรา C ค่า 3 ขึ้นไป',
 };
 const errText = (e: unknown) => {
   const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
@@ -199,11 +217,14 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     case 'vaultUnequip': op = { op: 'unequip', id: i }; break;
     case 'vaultKeep': op = { op: 'keepSave', hero: i }; break;
     case 'vaultDrop': op = { op: 'dropPending', hero: i }; break;
+    case 'vaultCrack': op = { op: 'crack', id: i, rid: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}` }; break;
+    case 'vaultGlow': op = { op: 'glow', id: i }; break;
     default: return '';
   }
   try {
     const before = vault;
-    vault = await api.vaultOps(M.playerId(), [op]);
+    const res = await api.vaultOps(M.playerId(), [op]);
+    vault = res;
     if (farm) {
       farm.stardust = vault.stardust;
       farm.res.crystal = vault.crystal;
@@ -213,6 +234,13 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
       return got ? L(`ได้ตรา ${got.grade} ${lineLabel(got.line)} แล้ว!`, `${lineLabel(got.line)} ${got.grade} Seal claimed!`) : '';
     }
     if (a === 'vaultTakeMail') return L('ย้ายจดหมายเข้าถาดแล้ว', 'Moved into the tray');
+    if (a === 'vaultCrack') {
+      const c = res.cracks?.[0];
+      if (!c) return '';
+      if (c.bright) return L(`✨ Bright #${c.bright}! ค่า 10`, `✨ Bright #${c.bright}! Roll 10`);
+      return c.ok ? L(`Crack สำเร็จ: ค่า ${c.from} → ${c.to}`, `Crack worked: roll ${c.from} → ${c.to}`) : L(`Crack ไม่สำเร็จ: ค่ายังเป็น ${c.to} (ครั้งถัดไปใช้หินจันทร์ ×2)`, `Crack failed: still roll ${c.to} (the next step costs double Moonstone)`);
+    }
+    if (a === 'vaultGlow') return L('ตราเรืองแสงแล้ว', 'The Seal glows');
     if (a === 'vaultKeep') return L(`เก็บลงสมุดฮีโร่ของ ${name(i)} แล้ว`, `Saved to ${name(i)}'s Hero Book page`);
     return '';
   } catch (e) {

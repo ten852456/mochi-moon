@@ -5,7 +5,7 @@ import { bkDay } from '../../sim/farm';
 import { db, save } from '../store';
 import type { Res } from '../http/http';
 
-export type LedgerRes = 'wood' | 'ore' | 'crystal' | 'stardust' | 'tickets';
+export type LedgerRes = 'wood' | 'ore' | 'crystal' | 'stardust' | 'tickets' | 'moonstone';
 const LEDGER_DAYS = 120;
 
 export function ledgerAdd(res: LedgerRes, kind: 'mint' | 'burn', n: number) {

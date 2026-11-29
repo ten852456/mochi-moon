@@ -390,7 +390,8 @@ export function save() {
 }
 
 /** Write now, synchronously (shutdown). */
-export function saveNow() {
+/** write the store now; false = the write failed (the caller can refuse the action) */
+export function saveNow(): boolean {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
   try {
@@ -398,7 +399,9 @@ export function saveNow() {
     const tmp = DB_FILE + '.tmp';
     writeFileSync(tmp, snapshot());
     renameSync(tmp, DB_FILE);
+    return true;
   } catch (e) {
     console.error('could not save', DB_FILE, (e as Error).message);
+    return false;
   }
 }

@@ -15,7 +15,7 @@ import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
-import { SEASON, db, save } from '../store';
+import { SEASON, db, save, saveNow } from '../store';
 
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
 /** Moon Market open: weekly Moonstone is tradable (before that every piece is bound). Off for the prototype. */
@@ -65,7 +65,12 @@ export function handleVaultOps(raw: unknown): Res {
   // all-or-nothing: apply to a copy, keep it only if every op passed
   // a Crack is random: it must be the only op of its request, or a later op that fails only after a bad roll would
   // roll the whole request back and give a free re-roll (security review)
-  if (ops.length > 1 && ops.some((o) => (o as { op?: unknown } | null)?.op === 'crack')) return { status: 409, json: { error: 'a crack goes alone', at: 0 } };
+  const isCrack = ops.some((o) => (o as { op?: unknown } | null)?.op === 'crack');
+  if (isCrack && ops.length > 1) return { status: 409, json: { error: 'a crack goes alone', at: 0 } };
+  // a Crack carries a request id: a retry (lost answer) gets the same answer instead of another paid roll
+  const rid = isCrack ? (ops[0] as { rid?: unknown }).rid : undefined;
+  if (isCrack && (typeof rid !== 'string' || !/^[\w-]{8,64}$/.test(rid))) return { status: 400, json: { error: 'a crack needs a request id', at: 0 } };
+  if (isCrack && v.lastCrack && v.lastCrack.rid === rid) return { status: 200, json: { ...view(v, playerId, now), cracks: [v.lastCrack.res] } };
   const copy = structuredClone(v);
   const owned = ownedOf(playerId);
   // a Seal claim pays from the profile's stardust and the town's crystal: counted here, taken once every op passed
@@ -85,6 +90,7 @@ export function handleVaultOps(raw: unknown): Res {
       if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
       spent.crystal += r.cost.crystal;
       cracks.push(r);
+      copy.lastCrack = { rid: rid as string, res: r };
       continue;
     }
     if (o?.op === 'glow') {
@@ -105,17 +111,23 @@ export function handleVaultOps(raw: unknown): Res {
     if (err) return { status: 409, json: { error: err, at: i } };
   }
   db.vaults[playerId] = copy;
-  if (serial !== (db.brights[SEASON] ?? 0)) db.brights[SEASON] = serial;
+  const serialBefore = db.brights[SEASON];
+  if (serial !== (serialBefore ?? 0)) db.brights[SEASON] = serial;
+  if (player && spent.stardust) player.stardust -= spent.stardust;
+  if (farm && spent.crystal) farm.res.crystal -= spent.crystal;
+  // a Crack's roll is shown only once it is on disk: a crash cannot undo a bad roll (Codex review)
+  if (isCrack && !saveNow()) {
+    db.vaults[playerId] = v;
+    if (player) player.stardust += spent.stardust;
+    if (farm) farm.res.crystal += spent.crystal;
+    if (serialBefore === undefined) delete db.brights[SEASON];
+    else db.brights[SEASON] = serialBefore;
+    return { status: 503, json: { error: 'could not save, try again', at: 0 } };
+  }
   const moonSpent = moonBefore - (copy.moonstone.bound + copy.moonstone.tradable);
   if (moonSpent > 0) ledgerAdd('moonstone', 'burn', moonSpent);
-  if (player && spent.stardust) {
-    player.stardust -= spent.stardust;
-    ledgerAdd('stardust', 'burn', spent.stardust);
-  }
-  if (farm && spent.crystal) {
-    farm.res.crystal -= spent.crystal;
-    ledgerAdd('crystal', 'burn', spent.crystal);
-  }
+  if (spent.stardust) ledgerAdd('stardust', 'burn', spent.stardust);
+  if (spent.crystal) ledgerAdd('crystal', 'burn', spent.crystal);
   save();
   return { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}) } };
 }

@@ -234,7 +234,7 @@ export type VaultOpReq =
   | { op: 'dropPending'; hero: string }
   | { op: 'equip'; id: string; hero: string }
   | { op: 'unequip'; id: string }
-  | { op: 'crack'; id: string }
+  | { op: 'crack'; id: string; rid: string }
   | { op: 'glow'; id: string };
 
 export interface FeedRow { t: number; name: string; kind: 'find' | 'shiny'; id: string; first?: true }

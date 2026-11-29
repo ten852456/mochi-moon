@@ -102,13 +102,17 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   const [gs, g] = await post('/api/admin/vault/grant', { playerId: P, grants: [{ kind: 'seal', line: 'ice', grade: 'C', roll: 3, timing: 'late' }, { kind: 'moonstone', n: 3, source: 'firstClear' }] }, true);
   const seal = g.vault?.seals?.find((x: { line: string; roll: number }) => x.line === 'ice' && x.roll === 3);
   check('crack: a C3 Seal and 3 Moonstone granted', gs === 200 && !!seal);
-  const [b2, j2] = await post('/api/vault', { playerId: P, ops: [{ op: 'crack', id: seal.id }, { op: 'crack', id: seal.id }] });
+  const [b2, j2] = await post('/api/vault', { playerId: P, ops: [{ op: 'crack', id: seal.id, rid: 'test-rid-0001' }, { op: 'crack', id: seal.id, rid: 'test-rid-0002' }] });
   check('crack: two in one request are refused (no re-roll by rollback)', b2 === 409 && j2.error === 'a crack goes alone');
   const before = g.vault.moonstone.bound + g.vault.moonstone.tradable;
-  const [s1, j1] = await post('/api/vault', { playerId: P, ops: [{ op: 'crack', id: seal.id }] });
+  check('crack: needs a request id', (await post('/api/vault', { playerId: P, ops: [{ op: 'crack', id: seal.id }] }))[0] === 400);
+  const [s1, j1] = await post('/api/vault', { playerId: P, ops: [{ op: 'crack', id: seal.id, rid: 'test-rid-0003' }] });
   const after = j1.moonstone ? j1.moonstone.bound + j1.moonstone.tradable : -1;
   const c = j1.cracks?.[0];
   check('crack: one step pays 1 Moonstone and reports the roll', s1 === 200 && !!c && after === before - 1 && c.from === 3 && (c.ok ? c.to === 4 : c.to === 3), JSON.stringify(j1.error ?? c));
+  const [s2, j2r] = await post('/api/vault', { playerId: P, ops: [{ op: 'crack', id: seal.id, rid: 'test-rid-0003' }] });
+  const again = j2r.moonstone ? j2r.moonstone.bound + j2r.moonstone.tradable : -1;
+  check('crack: a retried request gets the same answer and pays nothing more', s2 === 200 && JSON.stringify(j2r.cracks?.[0]) === JSON.stringify(c) && again === after);
 }
 
 if (fails) {

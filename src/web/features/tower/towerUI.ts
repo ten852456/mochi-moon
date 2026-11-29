@@ -14,8 +14,11 @@ import { farm } from '../town/farmUI';
 import { vault } from '../town/vaultUI';
 
 export let tower: TowerView | null = null;
-let last: TowerClimbView | null = null;
+/** the last climb, for this player and game day only */
+let last: (TowerClimbView & { pid: string; day: number }) | null = null;
 let loading: Promise<void> | null = null;
+/** the last refresh failed: climbs left may be out of date, so climbing waits for a good refresh */
+let stale = false;
 /** the team being set up: hero ids in relay order (Lead, second, Finisher) */
 let pick: string[] = [];
 let finisherAt = 40;
@@ -38,19 +41,33 @@ const MOD_TIP: Record<ModId, [string, string]> = {
 
 export function loadTower(onDone?: () => void): Promise<void> {
   if (loading) return loading;
+  const pid = M.playerId();
   loading = api
-    .tower(M.playerId())
+    .tower(pid)
     .then((t) => {
+      if (pid !== M.playerId()) return; // another player now: drop the answer
       tower = t;
+      stale = false;
     })
     .catch(() => {
-      /* server down: the panel says so */
+      stale = true; // the panel offers a retry and keeps climbing off
     })
     .finally(() => {
       loading = null;
       onDone?.();
     });
   return loading;
+}
+
+/** drop picks and supply counts the latest farm / store data no longer allows, and an old player's or day's result */
+function reconcile() {
+  const r = roster();
+  pick = pick.filter((h) => r.includes(h));
+  const have = vault?.supplies ?? { ration: 0, spareHeart: 0 };
+  const max = tower?.rules.supplyMax ?? 2;
+  take.ration = Math.max(0, Math.min(take.ration, have.ration, max));
+  take.spareHeart = Math.max(0, Math.min(take.spareHeart, have.spareHeart, max));
+  if (last && (last.pid !== M.playerId() || (tower && last.day !== tower.day))) last = null;
 }
 
 /** owned heroes with a Hero Book Save: the Tower roster */
@@ -117,7 +134,7 @@ function teamHTML(t: TowerView) {
   const have = vault?.supplies ?? { ration: 0, spareHeart: 0 };
   const sup = (k: 'ration' | 'spareHeart', label: string) =>
     `<span class="tsup">${label} <button class="small ghost" data-a="towerTake" data-i="${k}" data-n="-1" ${take[k] ? '' : 'disabled'}>−</button><b>${take[k]}</b><button class="small ghost" data-a="towerTake" data-i="${k}" data-n="1" ${take[k] < Math.min(t.rules.supplyMax, have[k]) ? '' : 'disabled'}>+</button><small class="muted">/${have[k]}</small></span>`;
-  const ready = pick.length === 3 && !busy;
+  const ready = pick.length === 3 && pick.every((h) => r.includes(h)) && !busy && !stale;
   return `<div class="fvault"><h4>${L('ทีม', 'Team')} <button class="small" data-a="towerAuto">Auto</button></h4>
     <div class="tslots">${slots}</div>
     <div class="tbench">${bench}</div>
@@ -191,8 +208,9 @@ function resultHTML() {
     .join(' · ');
   const cols = c.columns ? `<p class="small">Pure F${Math.floor(c.columns.pure / 1e6)} · Fair F${Math.floor(c.columns.fair / 1e6)} · Full F${Math.floor(c.columns.full / 1e6)}</p>` : '';
   const loser = lost?.parts.at(-1)?.hero;
+  // the Arena trains the hero: a better run there replaces its Save (the Ranked offer still decides who you get)
   const again = loser
-    ? `<div class="actions"><button data-a="enterArena">${L(`เล่นรอบใหม่กับ ${esc(name(loser))}`, `Play a run with ${esc(name(loser))}`)}</button></div>`
+    ? `<div class="actions"><button data-a="enterArena">${L(`ไปสนามประลอง · หา build ใหม่ให้ ${esc(name(loser))}`, `To the Arena · find ${esc(name(loser))} a better Save`)}</button></div>`
     : '';
   return `<div class="fvault tresult"><h4>${c.counted ? L('ผลปีนนับผล', 'Counted climb') : L('ผลการฝึก', 'Practice climb')}: F${c.climb.reached}</h4>${why}${got ? `<p>${got}</p>` : ''}${cols}${again}${lines}</div>`;
 }
@@ -208,8 +226,11 @@ function boardHTML(t: TowerView) {
 
 export function towerHTML(): string {
   const t = tower;
-  if (!t) return `<p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : L('ต่อเซิร์ฟเวอร์ไม่ได้', 'Cannot reach the server')}</p>`;
-  return headHTML(t) + resultHTML() + teamHTML(t) + floorsHTML(t) + boardHTML(t);
+  const retry = `<button class="small" data-a="towerRetry">${L('ลองใหม่', 'Retry')}</button>`;
+  if (!t) return `<p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : `${L('ต่อเซิร์ฟเวอร์ไม่ได้', 'Cannot reach the server')} ${retry}`}</p>`;
+  reconcile();
+  const warn = stale && !loading ? `<p class="small">⚠ ${L('ข้อมูลอาจไม่ล่าสุด: ปีนได้เมื่อโหลดใหม่สำเร็จ', 'This may be out of date: climbing opens after a good refresh')} ${retry}</p>` : '';
+  return warn + headHTML(t) + resultHTML() + teamHTML(t) + floorsHTML(t) + boardHTML(t);
 }
 
 const ERR_TH: Record<string, string> = {
@@ -220,6 +241,11 @@ const errText = (e: unknown) => {
   const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
   let why = m ? m[1] : String(e);
   try { why = (JSON.parse(why) as { error?: string }).error ?? why; } catch { /* plain text */ }
+  const own = /^you do not own (\w+)$/.exec(why);
+  if (own) return L(`ยังไม่มี ${name(own[1])}`, why);
+  const book = /^(\w+) has no Save in the Hero Book$/.exec(why);
+  if (book) return L(`${name(book[1])} ยังไม่มี build ในสมุดฮีโร่`, why);
+  if (why.startsWith('too many')) return L('ช้าลงหน่อย ลองใหม่อีกครู่', why);
   return L(ERR_TH[why] ?? why, why);
 };
 
@@ -246,19 +272,24 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       take[k] = Math.max(0, Math.min(2, take[k] + (Number(el.dataset.n) || 0)));
       return '';
     }
+    case 'towerRetry':
+      stale = false;
+      return '';
     case 'towerClimb': {
-      if (busy || pick.length !== 3) return '';
+      if (busy || pick.length !== 3 || stale) return '';
       busy = true;
+      const pid = M.playerId();
       try {
-        last = await api.towerClimb({ playerId: M.playerId(), heroes: pick, finisherAt, supplyRule: rule, supplies: { ...take }, counted: i === 'counted' });
-        if (tower) tower = { ...tower, left: last.left };
+        const res = await api.towerClimb({ playerId: pid, heroes: pick, finisherAt, supplyRule: rule, supplies: { ...take }, counted: i === 'counted' });
+        if (pid !== M.playerId()) return '';
+        last = { ...res, pid, day: tower?.day ?? 0 };
+        if (tower) tower = { ...tower, left: res.left };
         if (vault) {
           vault.supplies = last.supplies;
           vault.moonstone = last.moonstone;
         }
         take.ration = Math.min(take.ration, last.supplies.ration);
         take.spareHeart = Math.min(take.spareHeart, last.supplies.spareHeart);
-        if (last.counted) void loadTower(); // the board and the worn Seals / Kit
         return last.counted ? L(`ปีนถึง F${last.climb.reached}`, `Reached F${last.climb.reached}`) : '';
       } catch (e) {
         return errText(e);

@@ -257,7 +257,7 @@ export interface MarketView {
 export type MarketOpReq =
   | { op: 'sellNow'; item: string }
   | { op: 'list'; item: string; price: number }
-  | { op: 'buyNow'; key: string; max: number; id?: string }
+  | { op: 'buyNow'; key: string; max: number; from: 'bot' | 'player'; id?: string }
   | { op: 'cancel'; id: string };
 export interface FeedRow { t: number; name: string; kind: 'find' | 'shiny'; id: string; first?: true }
 

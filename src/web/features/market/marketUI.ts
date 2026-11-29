@@ -85,7 +85,7 @@ export function marketHTML(): string {
         o.bright ? `#${o.bright}` : '',
       ].filter(Boolean).join(' · ');
       return `<tr><td>${productName(p.key)}${what ? `<br><small class="muted">${esc(what)}</small>` : ''}</td><td>${p.ref !== undefined ? money(p.ref) : '—'}</td><td>${p.listed}</td>
-        <td><button class="small" data-a="mktBuy" data-i="${esc(p.key)}" data-max="${o.price}" ${o.id ? `data-id="${esc(o.id)}"` : ''} ${busy || m.balance < o.price ? 'disabled' : ''}>${L('ซื้อ', 'Buy')} ${money(o.price)} <small>(${from})</small></button></td></tr>`;
+        <td><button class="small" data-a="mktBuy" data-i="${esc(p.key)}" data-max="${o.price}" data-from="${o.from}" ${o.id ? `data-id="${esc(o.id)}"` : ''} ${busy || m.balance < o.price ? 'disabled' : ''}>${L('ซื้อ', 'Buy')} ${money(o.price)} <small>(${from})</small></button></td></tr>`;
     })
     .join('');
   const listings = m.listings.length
@@ -124,7 +124,7 @@ export async function marketAction(a: string, el: HTMLElement): Promise<string> 
   let body: Parameters<typeof api.marketOp>[1];
   switch (a) {
     case 'mktSell': body = { op: 'sellNow', item: i }; break;
-    case 'mktBuy': body = { op: 'buyNow', key: i, max: Number(el.dataset.max) || 0, ...(el.dataset.id ? { id: el.dataset.id } : {}) }; break;
+    case 'mktBuy': body = { op: 'buyNow', key: i, max: Number(el.dataset.max) || 0, from: el.dataset.from === 'player' ? 'player' : 'bot', ...(el.dataset.id ? { id: el.dataset.id } : {}) }; break;
     case 'mktCancel': body = { op: 'cancel', id: i }; break;
     case 'mktList': {
       const input = el.closest('.mrow')?.querySelector<HTMLInputElement>('.mprice');

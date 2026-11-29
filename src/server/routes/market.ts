@@ -216,7 +216,10 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
     if (!Number.isInteger(max) || (max as number) < 1) return bad('buy needs the price you saw (max)');
     const offer = bestOffer(key, playerId, now);
     if (!offer) return err('nothing for sale');
-    if (offer.price > (max as number) || (typeof body.id === 'string' && (offer.from !== 'player' || offer.id !== body.id))) return err('the offer changed: look again');
+    // the buyer saw a bot offer or a given listing: a different source or listing is a different item
+    const from = body.from === 'bot' || body.from === 'player' ? body.from : undefined;
+    if (!from) return bad('buy needs the offer you saw (from)');
+    if (offer.price > (max as number) || offer.from !== from || (offer.from === 'player' && offer.id !== body.id)) return err('the offer changed: look again');
     const best = offer.from === 'player' ? db.market.listings.find((l) => l.id === offer.id) : undefined;
     const fromBot = offer.from === 'bot' ? offer.price : null;
     const price = offer.price;

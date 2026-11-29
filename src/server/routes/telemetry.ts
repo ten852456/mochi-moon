@@ -15,7 +15,7 @@ const BACK_TO_ARENA_MS = 15 * 60_000;
 /** a server event: name, player, a few short props */
 export function ev(e: string, p: string, props: Record<string, string | number | boolean | undefined> = {}) {
   const row: EventRow = { e, t: Date.now(), p: p.slice(0, 64) };
-  for (const [k, x] of Object.entries(props)) if (x !== undefined) row[k] = typeof x === 'string' ? x.slice(0, 40) : x;
+  for (const [k, x] of Object.entries(props)) if (x !== undefined) row[k] = typeof x === 'string' ? x.slice(0, 120) : x;
   logEvent(row);
 }
 
@@ -68,7 +68,8 @@ export function adminV51(q: URLSearchParams): Res {
   const counted = climbs.filter((x) => x.counted);
   const reached = counted.map((x) => Number(x.reached) || 0).sort((a, b) => a - b);
   const fights = evs.filter((x) => x.e === 'fight' && x.p).sort((a, b) => a.t - b.t);
-  const losses = climbs.filter((x) => (Number(x.reached) || 0) < 20);
+  // a loss counts once its 15 minutes to come back have passed
+  const losses = climbs.filter((x) => (Number(x.reached) || 0) < 20 && x.t <= Date.now() - BACK_TO_ARENA_MS);
   const backToArena = losses.filter((c) => fights.some((f) => f.p === c.p && f.t > c.t && f.t - c.t <= BACK_TO_ARENA_MS)).length;
   // setup changes: a player's climb whose team, order, Finisher or supply rule differs from their climb before
   const byPlayer = new Map<string, EventRow[]>();

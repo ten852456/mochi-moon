@@ -325,9 +325,12 @@ function capVaults() {
   // a store whose town is kept goes last: crafted items were paid from that town; a seller with market listings
   // is kept too (the escrowed item and the sale money land in it) (Codex review)
   const sellers = new Set(db.market.listings.map((l) => l.seller));
-  const town = (k: string) => (Object.hasOwn(db.farms, k) || sellers.has(k) ? 1 : 0);
-  keys.sort((a, b) => town(a) - town(b) || vaultValue(db.vaults[a]) - vaultValue(db.vaults[b]) || db.vaults[a].updatedAt - db.vaults[b].updatedAt);
-  for (const k of keys.slice(0, keys.length - PLAYER_CAP)) delete db.vaults[k];
+  const town = (k: string) => (Object.hasOwn(db.farms, k) ? 1 : 0);
+  // a seller is never evicted while a listing is open (their escrowed item and the sale money land in this store)
+  const over = keys.length - PLAYER_CAP;
+  const pool = keys.filter((k) => !sellers.has(k));
+  pool.sort((a, b) => town(a) - town(b) || vaultValue(db.vaults[a]) - vaultValue(db.vaults[b]) || db.vaults[a].updatedAt - db.vaults[b].updatedAt);
+  for (const k of pool.slice(0, over)) delete db.vaults[k];
 }
 
 /**

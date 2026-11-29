@@ -72,13 +72,14 @@ check('GET: what I can sell (2 Moonstone, 2 Seals, 2 Kit)', m0.mine.moonstone ==
   const [, ma0] = await get('/api/market?playerId=' + A);
   check("the seller's own listing is not their offer", ma0.products.find((p: { key: string }) => p.key === 'kit2').offer?.from === 'bot');
   check('buy needs the price you saw', (await op(B, { op: 'buyNow', key: 'kit2' }))[0] === 400);
-  check('a lower max than the offer is refused', (await op(B, { op: 'buyNow', key: 'kit2', max: 49 }))[1].error === 'the offer changed: look again');
-  check('a stale listing id is refused', (await op(B, { op: 'buyNow', key: 'kit2', max: 100_000, id: 'l999' }))[1].error === 'the offer changed: look again');
-  const [sb, jb] = await op(B, { op: 'buyNow', key: 'kit2', max: 100_000 });
+  check('a lower max than the offer is refused', (await op(B, { op: 'buyNow', key: 'kit2', max: 49, from: 'player', id: kit2.offer?.id }))[1].error === 'the offer changed: look again');
+  check('a bot offer seen, a player listing now: refused', (await op(B, { op: 'buyNow', key: 'kit2', max: 100_000, from: 'bot' }))[1].error === 'the offer changed: look again');
+  check('a stale listing id is refused', (await op(B, { op: 'buyNow', key: 'kit2', max: 100_000, from: 'player', id: 'l999' }))[1].error === 'the offer changed: look again');
+  const [sb, jb] = await op(B, { op: 'buyNow', key: 'kit2', max: 100_000, from: 'player', id: kit2.offer?.id });
   check('buy now: the cheaper player listing wins; the buyer pays 50', sb === 200 && jb.bought.from === 'player' && jb.market.balance === 16_000 - 50 && jb.vault.kit.some((k: { tier: number }) => k.tier === 2), JSON.stringify(jb.bought ?? jb.error));
   const [, ma] = await get('/api/market?playerId=' + A);
   check('the seller gets 50 minus the 10% fee', ma.listings.length === 0, `balance ${ma.balance}`);
-  const [sbs] = await op(A, { op: 'buyNow', key: 'kit2', max: 100_000 });
+  const [sbs] = await op(A, { op: 'buyNow', key: 'kit2', max: 100_000, from: 'bot' });
   check('with no listing, buy now comes from the bots', sbs === 200);
 }
 // Cancel returns the item
@@ -92,18 +93,18 @@ check('GET: what I can sell (2 Moonstone, 2 Seals, 2 Kit)', m0.mine.moonstone ==
 }
 // Bot side and limits
 {
-  const [s, j] = await op(B, { op: 'buyNow', key: 'moonstone', max: 100_000 });
+  const [s, j] = await op(B, { op: 'buyNow', key: 'moonstone', max: 100_000, from: 'bot' });
   check('buy now: Moonstone from the bots (tradable)', s === 200 && j.bought.from === 'bot' && j.vault.moonstone.tradable === 1);
-  const [s2, j2] = await op(B, { op: 'buyNow', key: 'seal:ice:9', max: 100_000 });
+  const [s2, j2] = await op(B, { op: 'buyNow', key: 'seal:ice:9', max: 100_000, from: 'bot' });
   check('buy now: a C9 Seal from the bots, unbound, no line rank', s2 === 200 && j2.vault.seals[0]?.roll === 9 && j2.vault.seals[0]?.bound === false && j2.vault.lineRank.ice === 0, JSON.stringify(j2.error ?? j2.vault?.lineRank?.ice));
   const C = 'mkt-c-' + Date.now();
   await post('/api/admin/vault/grant', { playerId: C, grants: [{ kind: 'balance', cents: -1000 }] }, true);
-  check('no money → refused', (await op(C, { op: 'buyNow', key: 'moonstone', max: 100_000 }))[1].error === 'not enough balance');
-  const [s3, j3] = await op('mkt-poor-' + Date.now(), { op: 'buyNow', key: 'moonstone', max: 100_000 });
+  check('no money → refused', (await op(C, { op: 'buyNow', key: 'moonstone', max: 100_000, from: 'bot' }))[1].error === 'not enough balance');
+  const [s3, j3] = await op('mkt-poor-' + Date.now(), { op: 'buyNow', key: 'moonstone', max: 100_000, from: 'bot' });
   check('no store yet → refused', s3 === 409 && /nothing stored/.test(j3.error));
-  check('Bright Seals have no bot price', (await op(B, { op: 'buyNow', key: 'bright:ice', max: 100_000 }))[1].error === 'nothing for sale');
+  check('Bright Seals have no bot price', (await op(B, { op: 'buyNow', key: 'bright:ice', max: 100_000, from: 'bot' }))[1].error === 'nothing for sale');
   const [s4] = await op(A, { op: 'list', item: sealIce, price: 1 });
-  const [s5, j5] = await op(A, { op: 'buyNow', key: 'seal:ice:8', max: 100_000 });
+  const [s5, j5] = await op(A, { op: 'buyNow', key: 'seal:ice:8', max: 100_000, from: 'bot' });
   check('my own cheap listing is skipped: buy now comes from the bots', s4 === 200 && s5 === 200 && j5.bought.from === 'bot' && j5.market.listings.length === 1);
 }
 

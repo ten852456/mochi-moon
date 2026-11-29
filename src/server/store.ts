@@ -146,12 +146,46 @@ export interface Db {
   vaults: Record<string, Vault>;
   /** playerId → the Ranked offer seed the server issued, kept until a Ranked run starts with it (routes/ranked.ts) */
   rankedOffers: Record<string, { seed: number; t: number }>;
+  /** playerId → Tower climbs left and first clears (routes/tower.ts) */
+  tower: Record<string, TowerRec>;
+  /** season → playerId → Tower board row (Pure / Fair / Full columns) */
+  towerBoard: Record<string, Record<string, TowerRow>>;
+  /** "season:week" → hero line → heroes of that line in counted climbs (the next week's Ruler resists the top one) */
+  towerUse: Record<string, Partial<Record<Line, number>>>;
+  /** today's Tower ghost pool, kept so a restart cannot change the day's floors ("season:day" → builds) */
+  towerPool: { key: string; pool: { build: Build; by: string }[] } | null;
   /** season → monument totals */
   monuments: Record<string, MonumentRec>;
   /** town feed: rare finds and moonlit heroes, newest last (capped) */
   feed: FeedItem[];
   /** mint/burn ledger: Bangkok day → "<resource>:mint|burn" → amount (ledger.ts) */
   ledger: Record<string, Record<string, number>>;
+}
+export interface TowerRec {
+  season: string;
+  /** game day the bank was last topped up; counted climbs banked (1 a day, at most 3) */
+  day: number;
+  bank: number;
+  /** practice climbs used on `day` */
+  practice: number;
+  /** first-clear milestones reached this season (F5, F10, F15, F20) */
+  firstClears: number[];
+  t: number;
+}
+/** one board score: floor × 1e6 + the tie-break (routes/tower.ts score), the team and when it was set */
+export interface TowerScore {
+  s: number;
+  team: string[];
+  t: number;
+}
+/** one player's Tower board row */
+export interface TowerRow {
+  name: string;
+  pure: TowerScore | null;
+  fair: TowerScore | null;
+  /** Full scores of counted climbs, best first (the column shows the average of the best 7) */
+  full: TowerScore[];
+  t: number;
 }
 export interface FeedItem {
   t: number;
@@ -169,6 +203,20 @@ export interface MonumentRec {
 }
 
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
+
+/** board rows from a store file: a score saved as a bare number (an early prototype format) becomes {s, team, t} */
+function towerRows(b: Record<string, any>): Record<string, TowerRow> {
+  const out: Record<string, TowerRow> = {};
+  for (const [id, r] of Object.entries(b)) {
+    if (!isObj(r)) continue;
+    const t = Number(r.t) || 0;
+    const team: string[] = Array.isArray(r.team) ? r.team : [];
+    const one = (x: unknown): TowerScore | null => (typeof x === 'number' ? (x > 0 ? { s: x, team, t } : null) : isObj(x) && typeof x.s === 'number' ? (x as TowerScore) : null);
+    const full = Array.isArray(r.full) ? r.full.map(one).filter((x: TowerScore | null): x is TowerScore => !!x) : [];
+    out[id] = { name: String(r.name ?? 'player'), pure: one(r.pure), fair: one(r.fair), full, t };
+  }
+  return out;
+}
 
 function loadDb(): Db {
   let d: Partial<Db> = {};
@@ -189,6 +237,14 @@ function loadDb(): Db {
     farms: Object.assign(Object.create(null), isObj(d.farms) ? d.farms : {}),
     vaults: Object.assign(Object.create(null), isObj(d.vaults) ? d.vaults : {}),
     rankedOffers: Object.assign(Object.create(null), isObj(d.rankedOffers) ? d.rankedOffers : {}),
+    tower: Object.assign(Object.create(null), isObj(d.tower) ? d.tower : {}),
+    // every season's board is a prototype-less map too (a player id like "__proto__" stays a plain key)
+    towerBoard: Object.assign(
+      Object.create(null),
+      Object.fromEntries(Object.entries(isObj(d.towerBoard) ? d.towerBoard : {}).filter(([, b]) => isObj(b)).map(([k, b]) => [k, Object.assign(Object.create(null), towerRows(b))])),
+    ),
+    towerUse: Object.assign(Object.create(null), isObj(d.towerUse) ? d.towerUse : {}),
+    towerPool: isObj(d.towerPool) && typeof d.towerPool.key === 'string' && Array.isArray(d.towerPool.pool) ? (d.towerPool as Db['towerPool']) : null,
     monuments: Object.assign(Object.create(null), isObj(d.monuments) ? d.monuments : {}),
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
@@ -250,6 +306,10 @@ function capRankedOffers() {
   for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete db.rankedOffers[k];
 }
 
+/** bumped when the caps remove board rows: the Tower route's cached top 20 checks it */
+export let towerBoardRev = 0;
+const boardT = (b: Record<string, TowerRow>) => Object.values(b).reduce((m, r) => Math.max(m, r.t ?? 0), 0);
+
 export function enforceCaps() {
   if (db.fights.length > FIGHT_CAP) db.fights.splice(0, db.fights.length - FIGHT_CAP);
   if (db.runs.length > RUN_CAP) db.runs.splice(0, db.runs.length - RUN_CAP);
@@ -259,6 +319,19 @@ export function enforceCaps() {
   capFarms();
   capVaults();
   capRankedOffers(); // after capFarms: an evicted town's offer is loose
+  // a Tower record (climbs left, first clears) goes only with its account's store, never by age: a fresh record
+  // would give the day's climb and the first-clear Moonstone again (Codex review)
+  for (const k of Object.keys(db.tower)) if (!Object.hasOwn(db.vaults, k)) delete db.tower[k];
+  // boards: this season and the last one only (the next season's F40 boss reads last season's Fair #1)
+  const older = Object.keys(db.towerBoard).filter((k) => k !== SEASON).sort((a, b) => boardT(db.towerBoard[b]) - boardT(db.towerBoard[a]));
+  for (const k of older.slice(1)) delete db.towerBoard[k];
+  for (const b of Object.values(db.towerBoard)) {
+    const n = Object.keys(b).length;
+    capRecord(b, PLAYER_CAP, (x) => x.t);
+    if (Object.keys(b).length !== n) towerBoardRev++;
+  }
+  const useKeys = Object.keys(db.towerUse);
+  if (useKeys.length > 60) for (const k of useKeys.slice(0, useKeys.length - 60)) delete db.towerUse[k];
   if (db.feed.length > FEED_CAP) db.feed.splice(0, db.feed.length - FEED_CAP);
 }
 

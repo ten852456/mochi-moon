@@ -447,9 +447,15 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
 .depth-art .bc-card { background: linear-gradient(165deg, rgba(60, 47, 114, 0.84), rgba(34, 26, 66, 0.92)), var(--dbuild-bg) center / cover; }
 
 /* narrowest phones (≤ 380 px, e.g. 360): the logo keeps only its moon (it is still the home button) */
-@media (max-width: 380px) {
+/* the version chip (v0.0.2) made the header 54-104 px too wide on 390-440 px phones: up to 440 px the logo keeps
+   only its moon, and the chip gets smaller */
+@media (max-width: 440px) {
   header > b.logo { font-size: 0; gap: 0; }
   header > b.logo .logo-moon { font-size: 20px; }
+  header .ver-chip { font-size: 11px; padding: 1px 6px; }
+  /* the Simple / Detailed switch shows only its ⓘ (its name is in the tooltip and aria-label) */
+  header .info-btn .ib-l, header .tut-open .hb-l { display: none; }
+  header .info-btn { min-width: 36px; padding: 0 8px; }
 }
 /* phones held sideways: relic cards go compact (icon beside the name) so "Take it" is on screen */
 @media (orientation: landscape) and (max-height: 500px) {

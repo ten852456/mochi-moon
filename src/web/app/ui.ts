@@ -51,6 +51,7 @@ import * as FU from '../features/town/farmUI';
 import * as VU from '../features/town/vaultUI';
 import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
+import * as FS from '../features/tutorial/firstSteps';
 import { esc } from '../ui/html';
 
 export interface Stage {
@@ -751,7 +752,8 @@ function renderTown() {
       <button class="ghost small" data-a="townClose">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
   // the whole town on screen; one slim bar over it: resources + collect all + fill jobs + battle
-  return `<div class="town-hud glass">${FU.farmBarHTML()}${townActionsHTML()}</div>
+  if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
+  return `<div class="town-hud glass">${FU.farmBarHTML()}${townActionsHTML()}</div>${selected ? '' : FS.firstStepsHTML()}
   ${stageSlot(false, 'town-slot')}
   ${detail}`;
 }
@@ -2473,6 +2475,15 @@ function onClick(ev: Event) {
   const a = el.dataset.a!;
   // farm buttons talk to the server, then redraw with the answer
   // account store buttons (Seal tray, stash, Hero Book): same as the farm ones
+  if (a === 'glossary') {
+    FS.openGlossary();
+    return;
+  }
+  if (a === 'stepsHide') {
+    FS.hideSteps();
+    render();
+    return;
+  }
   if (a.startsWith('mkt')) {
     (el as HTMLButtonElement).disabled = true;
     void MK.marketAction(a, el).then((msg) => {

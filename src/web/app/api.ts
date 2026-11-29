@@ -180,7 +180,7 @@ export type FarmOpReq =
 /** v5.1 account store (src/shared/vault.ts, GET/POST /api/vault): what the Hero Hall and the run-end receipt show */
 export type SealGrade = 'D' | 'C';
 export interface SealOfferView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; hero: string; runId: string; wins: number; at: number; exp: number; cost: { stardust: number; crystal: number } }
-export interface SealView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; uses: number; bound: boolean; tradable: boolean; on?: string; crack?: number; crackFail?: number; bright?: number; glow?: true }
+export interface SealView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; uses: number; bound: boolean; tradable: boolean; on?: string; crack?: number; crackFail?: number; bright?: number; glow?: true; paid?: number }
 export interface SaveView { hero: string; runId: string; build: Build; wins: number; losses: number; mode: 'casual' | 'ranked'; at: number }
 export interface VaultView {
   stored: boolean;
@@ -197,6 +197,8 @@ export interface VaultView {
   crystal: number;
   stardust: number;
   kit: { id: string; tier: 1 | 2 | 3; line?: Line; uses: number; on?: string; tradable: boolean }[];
+  /** runs finished on this account */
+  runs?: number;
   supplies: { ration: number; spareHeart: number };
   moonstone: { bound: number; tradable: number; weekLeft: number };
 }
@@ -208,7 +210,7 @@ export interface TowerView {
   day: number;
   floors: { n: number; mods: import('../../sim/tower').ModId[]; boss?: 'gatekeeper' | 'hydra'; enemy: string; by: string }[];
   ruler: { weak?: Line; resist?: Line };
-  left: { counted: number; practice: number; bankMax: number; crafts: number };
+  left: { counted: number; practice: number; bankMax: number; crafts: number; taster: boolean };
   firstClears: number[];
   craft: { cost: Record<import('../../shared/craft').CraftId, { wood?: number; ore?: number; crystal?: number }>; perDay: number };
   board: { pure: TowerBoardLine[]; fair: TowerBoardLine[]; full: TowerBoardLine[]; mine: { pure: number; fair: number; full: number; climbs: number } | null };
@@ -218,6 +220,8 @@ export interface TowerClimbView {
   /** the game day the climb ran on (its floors) */
   day: number;
   counted: boolean;
+  /** the onboarding 1-floor taster */
+  taster?: boolean;
   seed: number;
   climb: import('../../sim/tower').Climb;
   /** the team as climbed and the floors met (replay and what-if run them again in the browser) */
@@ -241,7 +245,9 @@ export type VaultOpReq =
   | { op: 'equip'; id: string; hero: string }
   | { op: 'unequip'; id: string }
   | { op: 'crack'; id: string; rid: string }
-  | { op: 'glow'; id: string };
+  | { op: 'glow'; id: string }
+  | { op: 'merge'; ids: string[] }
+  | { op: 'dissolve'; id: string };
 
 /** v5.1 prototype Moon Market (GET/POST /api/market), prices in cents of test money */
 export interface MarketView {
@@ -295,7 +301,7 @@ export const api = {
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
   tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),
-  towerClimb: (body: { playerId: string; heroes: string[]; finisherAt: number; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean }) =>
+  towerClimb: (body: { playerId: string; heroes: string[]; finisherAt: number; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean; taster?: boolean }) =>
     req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
   towerCraft: (playerId: string, item: import('../../shared/craft').CraftId) =>
     req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),

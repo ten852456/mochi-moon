@@ -20,8 +20,9 @@ import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { SEASON, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
-import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf } from './vault';
+import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
+import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
 
 export const BANK_MAX = 3;
 export const PRACTICE_PER_DAY = 30;
@@ -112,11 +113,15 @@ function recOf(playerId: string, now: number, create: boolean): TowerRec | null 
   if (r.day !== day) {
     r.bank = Math.min(BANK_MAX, r.bank + Math.max(0, day - r.day));
     r.practice = 0;
+    r.crafts = 0;
     r.day = day;
   }
   return r;
 }
-const leftOf = (r: TowerRec | null) => ({ counted: r ? r.bank : 1, practice: r ? PRACTICE_PER_DAY - r.practice : PRACTICE_PER_DAY, bankMax: BANK_MAX });
+const leftOf = (r: TowerRec | null) => ({
+  counted: r ? r.bank : 1, practice: r ? PRACTICE_PER_DAY - r.practice : PRACTICE_PER_DAY, bankMax: BANK_MAX,
+  crafts: CRAFTS_PER_DAY - (r?.crafts ?? 0),
+});
 
 function boardOf(): Record<string, TowerRow> {
   return (db.towerBoard[SEASON] ??= Object.create(null) as Record<string, TowerRow>);
@@ -165,6 +170,7 @@ export function handleTowerGet(q: URLSearchParams, ip: string): Res {
     json: {
       season: SEASON, day: today(now), floors: floorsToday(now).map(floorView), ruler: rulerNow(now), left: leftOf(r),
       firstClears: r?.firstClears ?? [], board: boardView(playerId),
+      craft: { cost: CRAFT_COST, perDay: CRAFTS_PER_DAY },
       rules: { floors: TW.TOWER_FLOORS, finisherAt: TW.FINISHER_AT, restEvery: TW.REST_EVERY, supplyMax: SUPPLY_TAKE_MAX, kitWear: KIT_WEAR, sealWear: SEAL_WEAR, oreFloors: ORE_FLOORS, orePerFloor: ORE_PER_FLOOR, moonFloor: MOON_FLOOR, firstClearMoon: FIRST_CLEAR_MOON },
     },
   };
@@ -293,6 +299,39 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   save();
   return {
     status: 200,
-    json: { day: today(now), counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies },
+    json: { day: today(now), counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}) },
   };
+}
+
+/**
+ * POST /api/tower/craft {playerId, item}: make a Kit or a supply in the town. Pays wood / ore / crystal from the town
+ * (all-or-nothing), adds the item to the account store; 4 crafts a day.
+ */
+export function handleTowerCraft(raw: unknown, ip: string): Res {
+  const body = (raw ?? {}) as Record<string, unknown>;
+  const playerId = cleanId(body.playerId);
+  if (!playerId) return bad('bad request');
+  if (!allow('towercraft:' + ip, CLIMBS_PER_MIN, 60_000)) return bad('too many requests, slow down', 429);
+  const item = body.item as CraftId;
+  if (!CRAFT_IDS.includes(item)) return bad('bad item');
+  const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
+  if (!farm) return { status: 409, json: { error: 'no town yet' } };
+  const now = Date.now();
+  const r = recOf(playerId, now, true)!;
+  if ((r.crafts ?? 0) >= CRAFTS_PER_DAY) return { status: 409, json: { error: 'no crafts left today', left: leftOf(r) } };
+  const cost = CRAFT_COST[item];
+  for (const k of ['wood', 'ore', 'crystal'] as const) if ((cost[k] ?? 0) > farm.res[k]) return { status: 409, json: { error: 'not enough resources' } };
+  const v = vaultOf(playerId, now, true)!;
+  const made = item === 'kit1' || item === 'kit2' ? V.addKit(v, { tier: item === 'kit1' ? 1 : 2 }, now) : V.addSupply(v, item, 1, now);
+  if (typeof made === 'string') return { status: 409, json: { error: made } };
+  for (const k of ['wood', 'ore', 'crystal'] as const) {
+    const n = cost[k] ?? 0;
+    if (!n) continue;
+    farm.res[k] -= n;
+    ledgerAdd(k, 'burn', n);
+  }
+  r.crafts = (r.crafts ?? 0) + 1;
+  r.t = now;
+  save();
+  return { status: 200, json: { item, left: leftOf(r), res: farm.res, vault: vaultViewFor(playerId, now) } };
 }

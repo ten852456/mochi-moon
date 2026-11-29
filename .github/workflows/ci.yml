@@ -50,7 +50,7 @@ jobs:
           BASE=http://localhost:18791 npm run farm-api
       - name: Tower API checks
         run: |
-          PORT=18792 DATA_DIR=$(mktemp -d) ADMIN_TOKEN=ci-tower-check-token-0123456789abcdef npx tsx src/server/index.ts &
+          PORT=18792 DATA_DIR=$(mktemp -d) FARM_TIME_SCALE=3600 ADMIN_TOKEN=ci-tower-check-token-0123456789abcdef npx tsx src/server/index.ts &
           for i in $(seq 60); do curl -sf http://localhost:18792/api/version && break; sleep 1; done
           ADMIN_TOKEN=ci-tower-check-token-0123456789abcdef BASE=http://localhost:18792 npm run tower-api
 

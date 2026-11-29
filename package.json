@@ -17,6 +17,7 @@
     "security": "tsx tests/security-check.ts",
     "farm-api": "tsx tests/farm-api-check.ts",
     "tower-api": "tsx tests/tower-api-check.ts",
+    "market-api": "tsx tests/market-api-check.ts",
     "farm-sim": "tsx tools/farm-sim.ts",
     "bench": "tsx tools/bench-server.ts",
     "runs": "tsx tools/runs.ts",

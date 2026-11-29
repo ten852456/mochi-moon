@@ -16,6 +16,7 @@ import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
 import { SEASON, db, save, saveNow } from '../store';
+import { ev } from './telemetry';
 
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
 /** Moon Market open: weekly Moonstone is tradable (before that every piece is bound). Off for the prototype. */
@@ -82,6 +83,7 @@ export function handleVaultOps(raw: unknown): Res {
   // Bright serials handed out by this request (kept only if every op passes)
   let serial = db.brights[SEASON] ?? 0;
   const cracks: unknown[] = [];
+  const keeps: { hero: string; replaced: boolean }[] = [];
   for (let i = 0; i < ops.length; i++) {
     const o = ops[i] as { op?: unknown; id?: unknown } | null;
     if (o?.op === 'crack') {
@@ -107,6 +109,9 @@ export function handleVaultOps(raw: unknown): Res {
       spent.crystal += r.cost.crystal;
       continue;
     }
+    const kept = (ops[i] as { op?: unknown; hero?: unknown })?.op === 'keepSave' ? (ops[i] as { hero?: unknown }).hero : undefined;
+    // telemetry: whether this keep replaces a Save, as the batch stands at this op
+    if (typeof kept === 'string') keeps.push({ hero: kept, replaced: Object.hasOwn(copy.saves, kept) });
     const err = V.applyVaultOp(copy, ops[i] as V.VaultOp, owned, now);
     if (err) return { status: 409, json: { error: err, at: i } };
   }
@@ -128,6 +133,14 @@ export function handleVaultOps(raw: unknown): Res {
   if (moonSpent > 0) ledgerAdd('moonstone', 'burn', moonSpent);
   if (spent.stardust) ledgerAdd('stardust', 'burn', spent.stardust);
   if (spent.crystal) ledgerAdd('crystal', 'burn', spent.crystal);
+  // telemetry: what the player did (after it is kept)
+  for (const o of ops as { op?: string; hero?: string }[]) {
+    if (o?.op === 'claim') ev('seal_claim', playerId);
+    else if (o?.op === 'equip') ev('seal_equip', playerId);
+    else if (o?.op === 'glow') ev('glow', playerId);
+  }
+  for (const k of keeps) ev('save_keep', playerId, k);
+  for (const c of cracks as { ok: boolean; to: number; bright?: number }[]) ev('crack', playerId, { ok: c.ok, roll: c.to, ...(c.bright ? { bright: c.bright } : {}) });
   save();
   return { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}) } };
 }

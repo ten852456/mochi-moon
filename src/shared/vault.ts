@@ -321,6 +321,40 @@ export function glowSeal(v: Vault, id: string, now: number): string | null {
   return null;
 }
 
+// ---------- market hand-over (src/server/routes/market.ts) ----------
+/** take a tradable Seal or Kit out of the store (listed or sold); null = not here, worn or not tradable */
+export function takeTradable(v: Vault, id: string, now: number): { kind: 'seal'; item: Seal } | { kind: 'kit'; item: Kit } | null {
+  const s = v.seals.find((x) => x.id === id);
+  if (s) {
+    if (s.on || !sealTradable(s)) return null;
+    v.seals = v.seals.filter((x) => x.id !== id);
+    touch(v, now);
+    return { kind: 'seal', item: s };
+  }
+  const k = v.kit.find((x) => x.id === id);
+  if (k) {
+    if (!kitTradable(k)) return null;
+    v.kit = v.kit.filter((x) => x.id !== id);
+    touch(v, now);
+    return { kind: 'kit', item: k };
+  }
+  return null;
+}
+/** an item bought (or a listing taken back) comes in with a new id; a Seal keeps its roll, Crack and serial and adds no line rank */
+export function putItem(v: Vault, x: { kind: 'seal'; item: Omit<Seal, 'id'> } | { kind: 'kit'; item: Omit<Kit, 'id'> }, now: number): string | null {
+  if (x.kind === 'seal') {
+    if (v.seals.length >= STASH_MAX) return 'stash full';
+    const { on: _on, ...rest } = x.item as Seal;
+    v.seals.push({ ...rest, id: newId(v, 's'), bound: false });
+  } else {
+    if (v.kit.length >= KIT_MAX) return 'kit full';
+    const { on: _on, ...rest } = x.item as Kit;
+    v.kit.push({ ...rest, id: newId(v, 'k') });
+  }
+  touch(v, now);
+  return null;
+}
+
 /** play money for the prototype market (cents) */
 export function moveTestBalance(v: Vault, cents: number, now: number): string | null {
   if (!Number.isInteger(cents) || cents === 0) return 'bad amount';

@@ -50,6 +50,7 @@ import { saveBuildCard, type BuildCardImage } from '../features/run-end/shareCar
 import * as FU from '../features/town/farmUI';
 import * as VU from '../features/town/vaultUI';
 import * as TU from '../features/tower/towerUI';
+import * as MK from '../features/market/marketUI';
 import { esc } from '../ui/html';
 
 export interface Stage {
@@ -655,6 +656,8 @@ let farmAsked = false;
 let vaultAsked = false;
 /** v5.1 Tower page asked for (fresh floors and climbs left each visit) */
 let towerAsked = false;
+/** v5.1 prototype market asked for (fresh prices each visit) */
+let marketAsked = false;
 const askVault = (when: View[]) => {
   if (vaultAsked) return;
   vaultAsked = true;
@@ -717,6 +720,14 @@ function renderTown() {
         });
       }
       body += TU.towerHTML();
+    } else if (b.id === 'market') {
+      if (!marketAsked) {
+        marketAsked = true;
+        void MK.loadMarket(() => {
+          if (view === 'town') render();
+        });
+      }
+      body += MK.marketHTML();
     } else if (b.id === 'hall') {
       body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
       askVault(['town']);
@@ -2453,6 +2464,14 @@ function onClick(ev: Event) {
   const a = el.dataset.a!;
   // farm buttons talk to the server, then redraw with the answer
   // account store buttons (Seal tray, stash, Hero Book): same as the farm ones
+  if (a.startsWith('mkt')) {
+    (el as HTMLButtonElement).disabled = true;
+    void MK.marketAction(a, el).then((msg) => {
+      if (msg) toast = msg;
+      render();
+    });
+    return;
+  }
   if (a.startsWith('tower')) {
     if (a === 'towerClimb') (el as HTMLButtonElement).disabled = true;
     void TU.towerAction(a, el).then((msg) => {
@@ -2565,6 +2584,7 @@ function onClick(ev: Event) {
     case 'goto':
       if (arg === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
       if (arg === 'tower' && selected !== 'tower') towerAsked = vaultAsked = false; // fresh floors, climbs left and worn items
+      if (arg === 'market' && selected !== 'market') marketAsked = false; // fresh prices
       selected = arg;
       stage.town.focus(arg);
       break;
@@ -3130,6 +3150,7 @@ export function startUI(st: Stage) {
   st.town.onSelect = (id) => {
     if (id === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
     if (id === 'tower' && selected !== 'tower') towerAsked = vaultAsked = false; // fresh floors, climbs left and worn items
+    if (id === 'market' && selected !== 'market') marketAsked = false; // fresh prices
     selected = id;
     if (view === 'town') render();
   };

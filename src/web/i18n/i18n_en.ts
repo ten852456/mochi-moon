@@ -288,8 +288,7 @@ export const BUILDINGS_EN: Record<string, { name: string; desc: string; future?:
   },
   market: {
     name: 'Market',
-    desc: 'Trade tickets and items with other players',
-    future: 'List items through the market, with fees and a history, and no direct transfers between accounts',
+    desc: 'Moon Market (playtest): trade Moonstone, Kit and tradable Seals with other players for test money',
   },
   arena: { name: 'Arena', desc: 'The only way to earn rewards from the rulers: win 10 times before your HP runs out' },
 };

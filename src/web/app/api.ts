@@ -237,6 +237,28 @@ export type VaultOpReq =
   | { op: 'crack'; id: string; rid: string }
   | { op: 'glow'; id: string };
 
+/** v5.1 prototype Moon Market (GET/POST /api/market), prices in cents of test money */
+export interface MarketView {
+  open: boolean;
+  fee: number;
+  balance: number;
+  products: {
+    key: string; ref?: number; bid?: number; botAsk?: number; listed: number; last?: number;
+    /** what "Buy now" takes for me: the cheapest offer that is not mine */
+    offer?: { from: 'bot' | 'player'; id?: string; price: number; uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number; crack?: number };
+  }[];
+  mine: {
+    moonstone: number;
+    seals: { id: string; key: string; line: Line; roll: number; bright?: number; mutated?: boolean }[];
+    kit: { id: string; key: string; tier: number; uses: number; line?: Line }[];
+  };
+  listings: { id: string; key: string; price: number; t: number }[];
+}
+export type MarketOpReq =
+  | { op: 'sellNow'; item: string }
+  | { op: 'list'; item: string; price: number }
+  | { op: 'buyNow'; key: string; max: number; from: 'bot' | 'player'; id?: string }
+  | { op: 'cancel'; id: string };
 export interface FeedRow { t: number; name: string; kind: 'find' | 'shiny'; id: string; first?: true }
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -271,6 +293,10 @@ export const api = {
     req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
   towerCraft: (playerId: string, item: import('../../shared/craft').CraftId) =>
     req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),
+  market: (playerId: string) => req<MarketView>('/api/market?' + qs({ playerId })),
+  marketOp: (playerId: string, body: MarketOpReq) =>
+    req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(
+      '/api/market', { method: 'POST', body: JSON.stringify({ playerId, ...body }) }),
   hatch: (playerId: string) => req<{ got: string; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),

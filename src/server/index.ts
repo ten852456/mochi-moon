@@ -11,6 +11,8 @@ import { ROOT, db, saveNow } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
 import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
+import { handleMarketGet, handleMarketOp } from './routes/market';
+import { adminV51, recordStock } from './routes/telemetry';
 import { adminVaultGrant, handleVaultGet, handleVaultOps } from './routes/vault';
 import { adminEconomy } from './game/ledger';
 import { WIN_TARGET } from '../sim/run';
@@ -78,7 +80,7 @@ const routes: Record<string, Route> = {
     const body: any = await readBody(req);
     const r = handleFinish(body);
     const j: any = r.status === 200 ? r.json : null;
-    if (j && !j.already) logEvent({ e: 'run_end', t: Date.now(), p: String(body.playerId).slice(0, 64), hero: j.run?.hero, wins: j.run?.wins, won: (Number(j.run?.wins) || 0) >= WIN_TARGET });
+    if (j && !j.already) logEvent({ e: 'run_end', t: Date.now(), p: String(body.playerId).slice(0, 64), hero: j.run?.hero, wins: j.run?.wins, won: (Number(j.run?.wins) || 0) >= WIN_TARGET, mode: j.run?.mode === 'ranked' ? 'ranked' : 'casual' });
     return r;
   },
   'POST /api/waitlist': async (req) => handleWaitlist(await readBody(req), ipOf(req)),
@@ -99,6 +101,8 @@ const routes: Record<string, Route> = {
   'GET /api/tower': (req, q) => handleTowerGet(q, ipOf(req)),
   'POST /api/tower/climb': async (req) => handleTowerClimb(await readBody(req), ipOf(req)),
   'POST /api/tower/craft': async (req) => handleTowerCraft(await readBody(req), ipOf(req)),
+  'GET /api/market': (req, q) => handleMarketGet(q, ipOf(req)),
+  'POST /api/market': async (req) => handleMarketOp(await readBody(req), ipOf(req)),
   'GET /api/version': () => ({ status: 200, json: { version: VERSION } }),
   'GET /api/stats': () => ({
     status: 200,
@@ -109,6 +113,7 @@ const routes: Record<string, Route> = {
 /** Admin API: every route needs the ADMIN_TOKEN as a Bearer header. */
 const adminRoutes: Record<string, Route> = {
   'GET /api/admin/overview': (_req, q) => adminOverview(q),
+  'GET /api/admin/v51': (_req, q) => adminV51(q),
   'GET /api/admin/feedback': () => adminFeedback(),
   'POST /api/admin/feedback/done': async (req) => adminFeedbackDone(await readBody(req)),
   'GET /api/admin/waitlist': () => adminWaitlist(),
@@ -150,6 +155,8 @@ createServer(async (req, res) => {
     send(res, 400, { error: String((e as Error).message ?? e) });
   }
 }).listen(PORT, () => console.log(`arena server on http://localhost:${PORT}`));
+// v5.1 telemetry: the stock of every currency, once an hour (the admin v5.1 tab also writes it when opened)
+setInterval(recordStock, 3_600_000).unref();
 
 // a deploy or Ctrl+C: write the db once more before going (saves are throttled, see store.ts)
 for (const sig of ['SIGTERM', 'SIGINT'] as const)

@@ -281,6 +281,9 @@ export function adminGate(auth: string | undefined, ip: string): Res | null {
   return bad('wrong token', 401);
 }
 
+/** the event log of the last `n` days (telemetry) */
+export const readEventsFor = (n: number) => readEvents(lastDays(n));
+
 function readEvents(days: string[]): EventRow[] {
   const out: EventRow[] = [];
   for (const d of days) {

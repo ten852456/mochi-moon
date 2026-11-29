@@ -115,6 +115,14 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('crack: a retried request gets the same answer and pays nothing more', s2 === 200 && JSON.stringify(j2r.cracks?.[0]) === JSON.stringify(c) && again === after);
 }
 
+// telemetry: the admin v5.1 numbers see what this test did
+{
+  const r = await fetch(BASE + '/api/admin/v51?days=2', { headers: { authorization: 'Bearer ' + TOKEN } });
+  const j = await r.json();
+  check('telemetry: climbs, crafts, Cracks and the stock show in /api/admin/v51', r.status === 200 && j.tower.climbs >= 2 && j.tower.counted >= 1 && j.crafts.ration >= 3 && j.crafts.kit1 >= 1 && j.cracks.steps >= 1 && j.seals.equips >= 1 && typeof j.stockNow?.moonstoneBound === 'number', JSON.stringify({ t: j.tower, c: j.crafts, k: j.cracks }));
+  check('telemetry: needs the admin token', (await fetch(BASE + '/api/admin/v51')).status === 401);
+}
+
 if (fails) {
   console.error(`${fails} tower API check(s) failed`);
   process.exit(1);

@@ -48,6 +48,11 @@ jobs:
           PORT=18791 DATA_DIR=$(mktemp -d) FARM_TIME_SCALE=3600 npx tsx src/server/index.ts &
           for i in $(seq 60); do curl -sf http://localhost:18791/api/version && break; sleep 1; done
           BASE=http://localhost:18791 npm run farm-api
+      - name: market API checks (market open)
+        run: |
+          PORT=18793 DATA_DIR=$(mktemp -d) MOON_MARKET=on ADMIN_TOKEN=ci-market-check-token-0123456789abcdef npx tsx src/server/index.ts &
+          for i in $(seq 60); do curl -sf http://localhost:18793/api/version && break; sleep 1; done
+          ADMIN_TOKEN=ci-market-check-token-0123456789abcdef BASE=http://localhost:18793 npm run market-api
       - name: Tower API checks
         run: |
           PORT=18792 DATA_DIR=$(mktemp -d) FARM_TIME_SCALE=3600 ADMIN_TOKEN=ci-tower-check-token-0123456789abcdef npx tsx src/server/index.ts &

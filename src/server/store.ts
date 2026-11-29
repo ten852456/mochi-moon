@@ -7,7 +7,7 @@ import { SIM_VERSION } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
-import type { SealOffer, Vault } from '../shared/vault';
+import type { Kit, Seal, SealOffer, Vault } from '../shared/vault';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const DATA_DIR = process.env.DATA_DIR ?? join(ROOT, 'data');
@@ -154,6 +154,10 @@ export interface Db {
   towerUse: Record<string, Partial<Record<Line, number>>>;
   /** today's Tower ghost pool, kept so a restart cannot change the day's floors ("season:day" → builds) */
   towerPool: { key: string; pool: { build: Build; by: string }[] } | null;
+  /** the prototype Moon Market (routes/market.ts): player listings (items held in escrow) and trades */
+  market: { listings: MarketListing[]; trades: MarketTrade[]; seq: number };
+  /** Bangkok day → the stock of every currency that day (routes/telemetry.ts, written every hour) */
+  stock: Record<string, Record<string, number>>;
   /** season → the last Bright serial given (a Seal Cracked to roll 10) */
   brights: Record<string, number>;
   /** season → monument totals */
@@ -189,6 +193,25 @@ export interface TowerRow {
   fair: TowerScore | null;
   /** Full scores of counted climbs, best first (the column shows the average of the best 7) */
   full: TowerScore[];
+  t: number;
+}
+export interface MarketListing {
+  id: string;
+  seller: string;
+  key: string;
+  /** cents of play money */
+  price: number;
+  item: { kind: 'moonstone' } | { kind: 'seal'; seal: Seal } | { kind: 'kit'; kit: Kit };
+  t: number;
+}
+export interface MarketTrade {
+  key: string;
+  price: number;
+  /** player ids ('' for the bot side) */
+  seller: string;
+  buyer: string;
+  /** set by the server: a trade with the bot traders (only these move the bots' reference price) */
+  bot?: true;
   t: number;
 }
 export interface FeedItem {
@@ -250,6 +273,10 @@ function loadDb(): Db {
     towerUse: Object.assign(Object.create(null), isObj(d.towerUse) ? d.towerUse : {}),
     towerPool: isObj(d.towerPool) && typeof d.towerPool.key === 'string' && Array.isArray(d.towerPool.pool) ? (d.towerPool as Db['towerPool']) : null,
     brights: Object.assign(Object.create(null), isObj(d.brights) ? d.brights : {}),
+    stock: Object.assign(Object.create(null), isObj(d.stock) ? d.stock : {}),
+    market: isObj(d.market) && Array.isArray(d.market.listings) && Array.isArray(d.market.trades)
+      ? { listings: d.market.listings, trades: d.market.trades, seq: Number(d.market.seq) || 0 }
+      : { listings: [], trades: [], seq: 0 },
     monuments: Object.assign(Object.create(null), isObj(d.monuments) ? d.monuments : {}),
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
@@ -295,10 +322,15 @@ const vaultValue = (v: Vault) =>
 function capVaults() {
   const keys = Object.keys(db.vaults);
   if (keys.length <= PLAYER_CAP) return;
-  // a store whose town is kept goes last: crafted items were paid from that town (Codex review)
+  // a store whose town is kept goes last: crafted items were paid from that town; a seller with market listings
+  // is kept too (the escrowed item and the sale money land in it) (Codex review)
+  const sellers = new Set(db.market.listings.map((l) => l.seller));
   const town = (k: string) => (Object.hasOwn(db.farms, k) ? 1 : 0);
-  keys.sort((a, b) => town(a) - town(b) || vaultValue(db.vaults[a]) - vaultValue(db.vaults[b]) || db.vaults[a].updatedAt - db.vaults[b].updatedAt);
-  for (const k of keys.slice(0, keys.length - PLAYER_CAP)) delete db.vaults[k];
+  // a seller is never evicted while a listing is open (their escrowed item and the sale money land in this store)
+  const over = keys.length - PLAYER_CAP;
+  const pool = keys.filter((k) => !sellers.has(k));
+  pool.sort((a, b) => town(a) - town(b) || vaultValue(db.vaults[a]) - vaultValue(db.vaults[b]) || db.vaults[a].updatedAt - db.vaults[b].updatedAt);
+  for (const k of pool.slice(0, over)) delete db.vaults[k];
 }
 
 /**

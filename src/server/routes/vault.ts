@@ -63,6 +63,9 @@ export function handleVaultOps(raw: unknown): Res {
   const v = vaultOf(playerId, now, false);
   if (!v) return { status: 409, json: { error: 'nothing stored yet: finish a run first', at: 0 } };
   // all-or-nothing: apply to a copy, keep it only if every op passed
+  // a Crack is random: it must be the only op of its request, or a later op that fails only after a bad roll would
+  // roll the whole request back and give a free re-roll (security review)
+  if (ops.length > 1 && ops.some((o) => (o as { op?: unknown } | null)?.op === 'crack')) return { status: 409, json: { error: 'a crack goes alone', at: 0 } };
   const copy = structuredClone(v);
   const owned = ownedOf(playerId);
   // a Seal claim pays from the profile's stardust and the town's crystal: counted here, taken once every op passed

@@ -82,7 +82,7 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
 // town crafting (needs FARM_TIME_SCALE=3600 on the server: one game hour a second)
 {
   check('craft: no town → 409', (await post('/api/tower/craft', { playerId: P, item: 'ration' }))[1].error === 'no town yet');
-  const [s0] = await post('/api/farm', { playerId: P, ops: [{ op: 'send', b: 'lumber', hero: 'duelist' }, { op: 'send', b: 'mine', hero: 'assassin' }] });
+  const [s0] = await post('/api/farm', { playerId: P, ops: [{ op: 'send', b: 'lumber', hero: 'duelist' }, { op: 'send', b: 'mine', hero: 'assassin' }, { op: 'send', b: 'shrine', hero: 'knight' }] });
   check('craft: a town with two workers', s0 === 200);
   await new Promise((r) => setTimeout(r, 16_000));
   const [s1, f] = await post('/api/farm', { playerId: P, ops: [{ op: 'collect' }] });
@@ -95,6 +95,20 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('craft: 4 a day', s3 === 409 && j3.error === 'no crafts left today');
   const [, v] = await get('/api/vault?playerId=' + P);
   check('craft: 3 Rations added', v.supplies.ration >= 3, JSON.stringify(v.supplies));
+}
+
+// Crack (needs the town's crystal from the shrine above, and Moonstone)
+{
+  const [gs, g] = await post('/api/admin/vault/grant', { playerId: P, grants: [{ kind: 'seal', line: 'ice', grade: 'C', roll: 3, timing: 'late' }, { kind: 'moonstone', n: 3, source: 'firstClear' }] }, true);
+  const seal = g.vault?.seals?.find((x: { line: string; roll: number }) => x.line === 'ice' && x.roll === 3);
+  check('crack: a C3 Seal and 3 Moonstone granted', gs === 200 && !!seal);
+  const [b2, j2] = await post('/api/vault', { playerId: P, ops: [{ op: 'crack', id: seal.id }, { op: 'crack', id: seal.id }] });
+  check('crack: two in one request are refused (no re-roll by rollback)', b2 === 409 && j2.error === 'a crack goes alone');
+  const before = g.vault.moonstone.bound + g.vault.moonstone.tradable;
+  const [s1, j1] = await post('/api/vault', { playerId: P, ops: [{ op: 'crack', id: seal.id }] });
+  const after = j1.moonstone ? j1.moonstone.bound + j1.moonstone.tradable : -1;
+  const c = j1.cracks?.[0];
+  check('crack: one step pays 1 Moonstone and reports the roll', s1 === 200 && !!c && after === before - 1 && c.from === 3 && (c.ok ? c.to === 4 : c.to === 3), JSON.stringify(j1.error ?? c));
 }
 
 if (fails) {

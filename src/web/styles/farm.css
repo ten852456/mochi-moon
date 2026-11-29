@@ -141,3 +141,6 @@ body[data-view='town'] .town-slot { order: 1; flex: 1 1 0; margin: 0; min-height
 .tcol ol { margin: 4px 0; padding-left: 20px; font-size: 0.9em; }
 .tcol li.me { font-weight: 700; }
 .tresult h4 { font-size: 1.1em; }
+.vbright { padding: 0 6px; border-radius: 999px; background: linear-gradient(90deg, #f6d365, #fda085); color: #2b1a00; font-weight: 700; font-size: 0.85em; }
+.vglow { padding: 0 6px; border-radius: 999px; background: rgba(180, 160, 255, 0.25); font-size: 0.85em; }
+.voffer.glow { box-shadow: 0 0 12px rgba(180, 160, 255, 0.45); border-radius: 10px; }

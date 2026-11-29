@@ -169,6 +169,26 @@ check('a real week starts on a Bangkok Monday', V.weekOf(Date.parse('2026-12-07T
   check('the odds are shown for every step', [3, 4, 5, 6, 7, 8, 9].every((r) => V.CRACK_ODDS[r] > 0 && V.CRACK_ODDS[r] < 1));
 }
 
+// merge 3→1 and dissolve
+{
+  const v = V.newVault(T0);
+  const a = V.addSeal(v, { line: 'ice', grade: 'C', roll: 6, timing: 'late' }, T0) as V.Seal;
+  const b = V.addSeal(v, { line: 'ice', grade: 'D', roll: 9, timing: 'early' }, T0) as V.Seal;
+  const c = V.addSeal(v, { line: 'ice', grade: 'C', roll: 4, timing: 'early' }, T0) as V.Seal;
+  const other = V.addSeal(v, { line: 'burn', grade: 'C', roll: 4, timing: 'early' }, T0) as V.Seal;
+  check('merge: needs 3 Seals of one line', V.mergeSeals(v, [a.id, b.id, other.id], { crystal: 5 }, T0) === 'Seals of one line only');
+  check('merge: needs crystal', V.mergeSeals(v, [a.id, b.id, c.id], { crystal: 0 }, T0) === 'not enough crystal');
+  const m = V.mergeSeals(v, [a.id, b.id, c.id], { crystal: 5 }, T0);
+  check('merge: a C Seal at the best C roll +1, the 3 are gone', typeof m !== 'string' && m.grade === 'C' && m.roll === 7 && m.timing === 'late' && !v.seals.some((s) => [a.id, b.id, c.id].includes(s.id)) && v.seals.length === 2);
+  const hi = [9, 9, 8].map((r) => V.addSeal(v, { line: 'wind', grade: 'C', roll: r, timing: 'early' }, T0) as V.Seal);
+  const m9 = V.mergeSeals(v, hi.map((s) => s.id), { crystal: 5 }, T0);
+  check('merge: never above 9 (roll 10 comes only from Crack)', typeof m9 !== 'string' && m9.roll === 9);
+  const paid = { ...(V.addSeal(v, { line: 'heal', grade: 'C', roll: 5, timing: 'early' }, T0) as V.Seal) };
+  v.seals.find((s) => s.id === paid.id)!.paid = 150;
+  check('dissolve: gives back half the stardust paid', V.dissolveSeal(v, paid.id, T0) === 75 && !v.seals.some((s) => s.id === paid.id));
+  check('dissolve: a free Seal gives nothing back', V.dissolveSeal(v, other.id, T0) === 0);
+}
+
 if (fails) {
   console.error(`vault check: ${fails} failed`);
   process.exit(1);

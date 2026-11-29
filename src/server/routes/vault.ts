@@ -79,6 +79,7 @@ export function handleVaultOps(raw: unknown): Res {
   const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
   const wallet = { stardust: player?.stardust ?? 0, crystal: farm?.res.crystal ?? 0 };
   const spent = { stardust: 0, crystal: 0 };
+  let refund = 0;
   const moonBefore = copy.moonstone.bound + copy.moonstone.tradable;
   // Bright serials handed out by this request (kept only if every op passes)
   let serial = db.brights[SEASON] ?? 0;
@@ -101,6 +102,19 @@ export function handleVaultOps(raw: unknown): Res {
       if (err) return { status: 409, json: { error: err, at: i } };
       continue;
     }
+    if (o?.op === 'merge') {
+      const r = V.mergeSeals(copy, (o as { ids?: unknown }).ids as string[], { crystal: wallet.crystal - spent.crystal }, now);
+      if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
+      spent.crystal += V.MERGE_CRYSTAL;
+      continue;
+    }
+    if (o?.op === 'dissolve') {
+      if (typeof o.id !== 'string') return { status: 409, json: { error: 'bad op', at: i } };
+      const r = V.dissolveSeal(copy, o.id, now);
+      if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
+      refund += r;
+      continue;
+    }
     if (o?.op === 'claim') {
       if (typeof o.id !== 'string') return { status: 409, json: { error: 'bad op', at: i } };
       const r = V.claimSeal(copy, o.id, { stardust: wallet.stardust - spent.stardust, crystal: wallet.crystal - spent.crystal }, now, TEST_CLOCK_SCALE);
@@ -119,6 +133,10 @@ export function handleVaultOps(raw: unknown): Res {
   const serialBefore = db.brights[SEASON];
   if (serial !== (serialBefore ?? 0)) db.brights[SEASON] = serial;
   if (player && spent.stardust) player.stardust -= spent.stardust;
+  if (refund && player) {
+    player.stardust += refund;
+    ledgerAdd('stardust', 'mint', refund);
+  }
   if (farm && spent.crystal) farm.res.crystal -= spent.crystal;
   // a Crack's roll is shown only once it is on disk: a crash cannot undo a bad roll (Codex review)
   if (isCrack && !saveNow()) {
@@ -138,6 +156,8 @@ export function handleVaultOps(raw: unknown): Res {
     if (o?.op === 'claim') ev('seal_claim', playerId);
     else if (o?.op === 'equip') ev('seal_equip', playerId);
     else if (o?.op === 'glow') ev('glow', playerId);
+    else if (o?.op === 'merge') ev('seal_merge', playerId);
+    else if (o?.op === 'dissolve') ev('seal_dissolve', playerId);
   }
   for (const k of keeps) ev('save_keep', playerId, k);
   for (const c of cracks as { ok: boolean; to: number; bright?: number }[]) ev('crack', playerId, { ok: c.ok, roll: c.to, ...(c.bright ? { bright: c.bright } : {}) });

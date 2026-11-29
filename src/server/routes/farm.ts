@@ -151,7 +151,11 @@ export function handleFarmOps(body: any, ip: string): Res {
   const flow: Record<'wood' | 'ore' | 'crystal' | 'tickets', { mint: number; burn: number }> = {
     wood: { mint: 0, burn: 0 }, ore: { mint: 0, burn: 0 }, crystal: { mint: 0, burn: 0 }, tickets: { mint: 0, burn: 0 },
   };
+  // Overtime counts the heroes working at the batch's first collect (a hero sent or recalled after it does not change it)
+  const vlt = Object.hasOwn(db.vaults, playerId) ? db.vaults[playerId] : undefined;
+  let otAt: ReturnType<typeof overtimeOf> | null = null;
   for (let i = 0; i < ops.length; i++) {
+    if (!otAt && vlt && (ops[i] as { op?: unknown })?.op === 'collect') otAt = overtimeOf(copy, vlt);
     const before = { ...copy.res, tickets: copy.tickets };
     const r = F.applyOp(copy, ops[i], { ...ctx, stardust });
     if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
@@ -191,14 +195,14 @@ export function handleFarmOps(body: any, ip: string): Res {
   for (const id of found) feedPush(playerId, 'find', id);
   // Overtime: on the day's first collect, each working hero who wears a Seal adds its morning hours
   let overtime: Partial<Record<'wood' | 'ore' | 'crystal', number>> | undefined;
-  const v = Object.hasOwn(db.vaults, playerId) ? db.vaults[playerId] : undefined;
-  const collected = ops.some((o: { op?: unknown }) => o?.op === 'collect');
-  if (collected && v && v.overtimeDay !== copy.day) {
-    for (const [b, h] of overtimeOf(copy, v)) {
+  const v = vlt;
+  if (otAt && v && v.overtimeDay !== copy.day) {
+    for (const [b, h] of otAt) {
       const res = F.RES_OF[b];
       // whole units only (resources are whole numbers): an hour of shrine work is less than 1 crystal, so the shrine
       // gives nothing extra (crystal stays the scarce key)
-      const n = Math.floor(h.hours * F.RATE[res] * F.outputMult(b, copy.lv[b]));
+      // never past the warehouse cap
+      const n = Math.max(0, Math.min(Math.floor(h.hours * F.RATE[res] * F.outputMult(b, copy.lv[b])), F.capOf(copy, res) - copy.res[res]));
       if (n <= 0) continue;
       copy.res[res] += n;
       (overtime ??= {})[res] = (overtime[res] ?? 0) + n;

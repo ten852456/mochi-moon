@@ -277,17 +277,17 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
     const before = farm;
     farm = await api.farmOps(M.playerId(), ops);
     gotAt = Date.now();
+    const ot = farm.overtimeGot
+      ? L(`⏰ ล่วงเวลาจากตรา: `, `⏰ Seal Overtime: `) + Object.entries(farm.overtimeGot).map(([k, n]) => `${resIcon(k)}+${Math.round(n ?? 0)}`).join(' ')
+      : '';
     if (farm.found?.length) {
       void api.feed().then((fd) => (feed = fd.rows)).catch(() => {});
-      return farm.found.map((id) => {
+      return [...farm.found.map((id) => {
         const x = F.FINDS.find((y) => y.id === id);
         return x ? L(`✨ ของหายาก! ${x.th} (โอกาส 1 ใน ${Math.round(1 / x.odds)})`, `✨ Lucky find! ${x.en} (1 in ${Math.round(1 / x.odds)})`) : id;
-      }).join(' · ');
+      }), ...(ot ? [ot] : [])].join(' · ');
     }
-    if (farm.overtimeGot) {
-      const got = Object.entries(farm.overtimeGot).map(([k, n]) => `${resIcon(k)}+${Math.round(n ?? 0)}`).join(' ');
-      return L(`⏰ ล่วงเวลาจากตรา: ${got}`, `⏰ Seal Overtime: ${got}`);
-    }
+    if (ot) return ot;
     if (a === 'farmCollect' && before) {
       const r = F.RES_OF[i as FarmBuilding];
       return L(`ได้${resName(r)} +${farm.res[r] - before.res[r]}`, `+${farm.res[r] - before.res[r]} ${resName(r)}`);

@@ -238,7 +238,9 @@ export type Token =
   | { k: 'fired'; seal: Line; n: number }
   | { k: 'countered'; mod: ModId }
   | { k: 'supply'; what: 'ration' | 'spareHeart'; hero: string }
-  | { k: 'boss'; boss: BossId; n: number };
+  | { k: 'boss'; boss: BossId; n: number }
+  /** a double KO: the enemy fell with your hero, so it stands again at 1 HP for the next one */
+  | { k: 'standing' };
 export interface Part {
   hero: string;
   /** HP and enemy HP at the start and the end, and their max (for the line "Pyro led, 72%→0") */
@@ -348,7 +350,8 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
     let entries = 0;
     let foeFrozen = 0;
 
-    for (let part = 0; part < MAX_PARTS && activeIdx >= 0; part++) {
+    let maxParts = MAX_PARTS;
+    for (let part = 0; part < maxParts && activeIdx >= 0; part++) {
       const me = M[activeIdx];
       const seal = seals[activeIdx];
       const k = (line: Line) => {
@@ -393,13 +396,14 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
       if (foeHp >= 0 && foeMax > 0) {
         let hp = foeHp;
         if (seal?.line === 'dodge') {
-          const cut = mulP(mulP(foeMax, SEAL_C7.riposte), sealScale(seal, n));
-          hp = Math.max(1, hp - cut);
-          tokens.push({ k: 'fired', seal: 'dodge', n: cut });
+          const was = hp;
+          hp = Math.max(1, hp - mulP(mulP(foeMax, SEAL_C7.riposte), sealScale(seal, n)));
+          tokens.push({ k: 'fired', seal: 'dodge', n: was - hp });
         }
         if (fl.boss === 'hydra' && entries > 0) {
+          const was = hp;
           hp = Math.min(foeMax, hp + mulP(foeMax, HYDRA_HEAL));
-          tokens.push({ k: 'boss', boss: 'hydra', n: mulP(foeMax, HYDRA_HEAL) });
+          if (hp > was) tokens.push({ k: 'boss', boss: 'hydra', n: hp - was });
         }
         enemy.hp = hp;
       }
@@ -433,7 +437,10 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
       // a double KO is not a clear (as in the Arena): the next hero finishes the enemy at 1 HP
       const end: Part['end'] = foeHp <= 0 && me.hp > 0 ? 'clear' : me.hp <= 0 ? 'ko' : left.stopped === 1 ? 'swap' : 'time';
       log.parts.push({ hero: me.h.build.hero, hp: [hp0, Math.max(0, me.hp)], maxHp: me.maxHp, foe: [foe0, Math.max(0, foeHp)], foeMax, end, tokens, seed: fseed, start, ...(fight.fatigueAt ? { fatigueAt: fight.fatigueAt } : {}), ...(fin ? { stopAt } : {}) });
-      if (foeHp <= 0 && end !== 'clear') foeHp = 1;
+      if (foeHp <= 0 && end !== 'clear') {
+        foeHp = 1;
+        nextTokens.push({ k: 'standing' });
+      }
       if (end === 'clear') {
         cleared = true;
         break;
@@ -490,6 +497,7 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
         used.spareHeart++;
         usedSupply = true;
         nextTokens.push({ k: 'supply', what: 'spareHeart', hero: up.h.build.hero });
+        maxParts = Math.max(maxParts, part + 2); // the revived hero always gets its fight
       }
       // the next hero standing in relay order; the one who just left comes last (alone after a time-out, or back up
       // after a Spare Heart)

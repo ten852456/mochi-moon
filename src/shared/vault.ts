@@ -124,6 +124,8 @@ export interface Vault {
   mail: SealOffer[];
   claimDay: number;
   freeD: number;
+  /** the last Crack request (its id and answer): a retried request gets the same answer, not another roll */
+  lastCrack?: { rid: string; res: unknown };
   nextId: number;
   createdAt: number;
   updatedAt: number;

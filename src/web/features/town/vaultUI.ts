@@ -217,7 +217,7 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     case 'vaultUnequip': op = { op: 'unequip', id: i }; break;
     case 'vaultKeep': op = { op: 'keepSave', hero: i }; break;
     case 'vaultDrop': op = { op: 'dropPending', hero: i }; break;
-    case 'vaultCrack': op = { op: 'crack', id: i }; break;
+    case 'vaultCrack': op = { op: 'crack', id: i, rid: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}` }; break;
     case 'vaultGlow': op = { op: 'glow', id: i }; break;
     default: return '';
   }

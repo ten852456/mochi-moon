@@ -10,7 +10,7 @@ import { handleFinish, handleLeaderboard, handleProfile, handleRename } from './
 import { ROOT, db, saveNow } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
-import { handleTowerClimb, handleTowerGet } from './routes/tower';
+import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
 import { adminVaultGrant, handleVaultGet, handleVaultOps } from './routes/vault';
 import { adminEconomy } from './game/ledger';
 import { WIN_TARGET } from '../sim/run';
@@ -98,6 +98,7 @@ const routes: Record<string, Route> = {
   'POST /api/ranked/offer': async (req) => handleRankedOffer(await readBody(req), ipOf(req)),
   'GET /api/tower': (req, q) => handleTowerGet(q, ipOf(req)),
   'POST /api/tower/climb': async (req) => handleTowerClimb(await readBody(req), ipOf(req)),
+  'POST /api/tower/craft': async (req) => handleTowerCraft(await readBody(req), ipOf(req)),
   'GET /api/version': () => ({ status: 200, json: { version: VERSION } }),
   'GET /api/stats': () => ({
     status: 200,

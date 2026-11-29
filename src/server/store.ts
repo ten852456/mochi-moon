@@ -170,6 +170,8 @@ export interface TowerRec {
   practice: number;
   /** first-clear milestones reached this season (F5, F10, F15, F20) */
   firstClears: number[];
+  /** town crafts (Kit, supplies) made on `day` */
+  crafts?: number;
   t: number;
 }
 /** one board score: floor × 1e6 + the tie-break (routes/tower.ts score), the team and when it was set */

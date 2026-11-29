@@ -302,7 +302,8 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   save();
   return {
     status: 200,
-    json: { day: today(now), counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}) },
+    // the team and the floors it met, so the browser can replay any part and try "what if" (deterministic)
+    json: { day: today(now), counted, seed, climb: full, team, floorsFull: floors.slice(0, full.floors.length), ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}) },
   };
 }
 

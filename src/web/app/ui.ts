@@ -2082,9 +2082,9 @@ function renderReplayDone() {
   return `<div class="resv">
   <div class="rv-side">
   ${stageSlot(false, 'rv-slot')}
-  <div class="mm-result"><h2>${L('Replay วันที่', 'Replay: day')} ${f.day}${x?.close ? ` <span class="mm-tag close">${L('สูสี!', 'Close!')}</span>` : ''}</h2>
+  <div class="mm-result"><h2>${f.tower ? L(`หอเวท F${f.tower.floor}`, `Tower F${f.tower.floor}`) : `${L('Replay วันที่', 'Replay: day')} ${f.day}`}${x?.close ? ` <span class="mm-tag close">${L('สูสี!', 'Close!')}</span>` : ''}</h2>
   <p><span class="who s0">${esc(names[0])}</span> <span class="muted">vs</span> <span class="who s1">${esc(names[1])}</span></p></div>
-  <div class="actions rv-actions"><button data-a="replayAgain">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="leaveReplay">${L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
+  <div class="actions rv-actions"><button data-a="replayAgain">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="leaveReplay">${f.tower ? L('กลับหอเวท', 'Back to the Tower') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
   </div>
   <div class="rv-main glass">
   ${x ? P.fightHighlights(x) : ''}
@@ -2429,7 +2429,9 @@ function playReplay() {
     render();
     return;
   }
-  const result = simulate(f.a.build, f.b.build, f.seed, f.day, { trace: true }); // recomputed locally from the seed
+  // recomputed locally from the seed (a Tower part also from its start state)
+  const t = f.tower;
+  const result = simulate(f.a.build, f.b.build, f.seed, f.day, { trace: true, ...(t ? { start: t.start, ...(t.stopAt ? { stopAt: t.stopAt } : {}), ...(t.fatigueAt ? { fatigueAt: t.fatigueAt } : {}) } : {}) });
   replayResult = result;
   namesFn = () => replayNames(f);
   names = namesFn();
@@ -2470,6 +2472,15 @@ function onClick(ev: Event) {
       if (msg) toast = msg;
       render();
     });
+    return;
+  }
+  if (a === 'towerWatch') {
+    const [fi, pi] = (el.dataset.i ?? '').split(':').map(Number);
+    const rec = TU.partReplay(fi, pi);
+    if (rec && view === 'town') {
+      replay = rec;
+      playReplay();
+    }
     return;
   }
   if (a.startsWith('tower')) {

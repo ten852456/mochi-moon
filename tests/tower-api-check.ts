@@ -1,4 +1,4 @@
-export {};
+import { climb as climbAgain } from '../src/sim/tower';
 // Tower API checks (src/server/routes/tower.ts), against a fresh server with an admin token:
 //   ADMIN_TOKEN=t DATA_DIR=<fresh dir> PORT=18xxx npm start   then   ADMIN_TOKEN=t BASE=http://localhost:18xxx npm run tower-api
 const BASE = process.env.BASE ?? 'http://localhost:8787';
@@ -64,6 +64,8 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('practice: a climb log, no rewards, nothing used', s === 200 && j.counted === false && j.climb.floors.length >= 1 && j.rewards.ore === 0 && j.rewards.moonstone === 0 && j.supplies.ration === 2 && j.left.practice === 29 && j.left.counted === 1, JSON.stringify({ s, left: j.left, err: j.error }));
   const p = j.climb.floors[0].parts[0];
   check('practice: the log has tokens and a replayable part', Array.isArray(p.tokens) && typeof p.seed === 'number' && Array.isArray(p.start));
+  const again = climbAgain(j.team, j.floorsFull, j.seed, { band: 'full', ruler: j.ruler });
+  check('the team, floors and seed sent back replay the climb exactly (replay and what-if)', JSON.stringify(again) === JSON.stringify(j.climb), `F${again.reached} vs F${j.climb.reached}`);
 }
 // counted
 {

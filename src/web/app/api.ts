@@ -34,6 +34,8 @@ export interface FightResponse {
 }
 
 export interface ReplayRecord {
+  /** a Tower part: the start states the fight began from (src/sim/tower.ts Part) */
+  tower?: { start: [import('../../sim/combat').SideStart, import('../../sim/combat').SideStart]; stopAt?: [number, number]; fatigueAt?: number; floor: number };
   id: string;
   day: number;
   seed: number;
@@ -218,6 +220,10 @@ export interface TowerClimbView {
   counted: boolean;
   seed: number;
   climb: import('../../sim/tower').Climb;
+  /** the team as climbed and the floors met (replay and what-if run them again in the browser) */
+  team: import('../../sim/tower').TowerTeam;
+  floorsFull: import('../../sim/tower').Floor[];
+  ruler: import('../../sim/tower').Ruler;
   columns?: { pure: number; fair: number; full: number };
   rewards: { ore: number; moonstone: number; firstClear: number[] };
   left: TowerView['left'];

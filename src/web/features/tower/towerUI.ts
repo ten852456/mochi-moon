@@ -15,7 +15,7 @@ import { vault } from '../town/vaultUI';
 
 export let tower: TowerView | null = null;
 /** the last climb, for this player and game day only */
-let last: (TowerClimbView & { pid: string; day: number }) | null = null;
+let last: (TowerClimbView & { pid: string }) | null = null;
 let loading: Promise<void> | null = null;
 /** the last refresh failed: climbs left may be out of date, so climbing waits for a good refresh */
 let stale = false;
@@ -39,8 +39,12 @@ const MOD_TIP: Record<ModId, [string, string]> = {
   crumbling: ['ความล้าเริ่มที่ 8 วิ · ทีมช้าหมดเวลา', 'fatigue from 8 s · slow teams run out of time'],
 };
 
-export function loadTower(onDone?: () => void): Promise<void> {
-  if (loading) return loading;
+/**
+ * Fetch the Tower page. A call while one is in flight waits for it; `fresh` (after a climb) then asks again, so the
+ * answer is never older than the climb.
+ */
+export function loadTower(onDone?: () => void, fresh = false): Promise<void> {
+  if (loading) return loading.then(() => (fresh ? loadTower(onDone) : onDone?.()));
   const pid = M.playerId();
   loading = api
     .tower(pid)
@@ -61,6 +65,7 @@ export function loadTower(onDone?: () => void): Promise<void> {
 
 /** drop picks and supply counts the latest farm / store data no longer allows, and an old player's or day's result */
 function reconcile() {
+  if (!vault || !farm) return; // not loaded yet: keep the picks until the real data is here
   const r = roster();
   pick = pick.filter((h) => r.includes(h));
   const have = vault?.supplies ?? { ration: 0, spareHeart: 0 };
@@ -107,6 +112,7 @@ function floorsHTML(t: TowerView) {
 }
 
 function teamHTML(t: TowerView) {
+  if (!vault || !farm) return `<p class="muted">${L('กำลังโหลดสมุดฮีโร่…', 'Loading your Hero Book…')}</p>`;
   const r = roster();
   if (r.length < 3)
     return `<p class="muted">${L(
@@ -134,7 +140,7 @@ function teamHTML(t: TowerView) {
   const have = vault?.supplies ?? { ration: 0, spareHeart: 0 };
   const sup = (k: 'ration' | 'spareHeart', label: string) =>
     `<span class="tsup">${label} <button class="small ghost" data-a="towerTake" data-i="${k}" data-n="-1" ${take[k] ? '' : 'disabled'}>−</button><b>${take[k]}</b><button class="small ghost" data-a="towerTake" data-i="${k}" data-n="1" ${take[k] < Math.min(t.rules.supplyMax, have[k]) ? '' : 'disabled'}>+</button><small class="muted">/${have[k]}</small></span>`;
-  const ready = pick.length === 3 && pick.every((h) => r.includes(h)) && !busy && !stale;
+  const ready = pick.length === 3 && pick.every((h) => r.includes(h)) && !busy && !stale && !loading;
   return `<div class="fvault"><h4>${L('ทีม', 'Team')} <button class="small" data-a="towerAuto">Auto</button></h4>
     <div class="tslots">${slots}</div>
     <div class="tbench">${bench}</div>
@@ -273,8 +279,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       return '';
     }
     case 'towerRetry':
-      stale = false;
-      return '';
+      return ''; // ui.ts reloads; climbing stays off until that refresh succeeds
     case 'towerClimb': {
       if (busy || pick.length !== 3 || stale) return '';
       busy = true;
@@ -282,7 +287,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       try {
         const res = await api.towerClimb({ playerId: pid, heroes: pick, finisherAt, supplyRule: rule, supplies: { ...take }, counted: i === 'counted' });
         if (pid !== M.playerId()) return '';
-        last = { ...res, pid, day: tower?.day ?? 0 };
+        last = { ...res, pid };
         if (tower) tower = { ...tower, left: res.left };
         if (vault) {
           vault.supplies = last.supplies;

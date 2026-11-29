@@ -96,8 +96,8 @@ const routes: Record<string, Route> = {
   'GET /api/vault': (_req, q) => handleVaultGet(q),
   'POST /api/vault': async (req) => handleVaultOps(await readBody(req)),
   'POST /api/ranked/offer': async (req) => handleRankedOffer(await readBody(req), ipOf(req)),
-  'GET /api/tower': (_req, q) => handleTowerGet(q),
-  'POST /api/tower/climb': async (req) => handleTowerClimb(await readBody(req)),
+  'GET /api/tower': (req, q) => handleTowerGet(q, ipOf(req)),
+  'POST /api/tower/climb': async (req) => handleTowerClimb(await readBody(req), ipOf(req)),
   'GET /api/version': () => ({ status: 200, json: { version: VERSION } }),
   'GET /api/stats': () => ({
     status: 200,

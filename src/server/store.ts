@@ -152,6 +152,8 @@ export interface Db {
   towerBoard: Record<string, Record<string, TowerRow>>;
   /** "season:week" → hero line → heroes of that line in counted climbs (the next week's Ruler resists the top one) */
   towerUse: Record<string, Partial<Record<Line, number>>>;
+  /** today's Tower ghost pool, kept so a restart cannot change the day's floors ("season:day" → builds) */
+  towerPool: { key: string; pool: { build: Build; by: string }[] } | null;
   /** season → monument totals */
   monuments: Record<string, MonumentRec>;
   /** town feed: rare finds and moonlit heroes, newest last (capped) */
@@ -170,14 +172,19 @@ export interface TowerRec {
   firstClears: number[];
   t: number;
 }
-/** one player's Tower board row: scores are floor × 1e6 + HP left (ppm of the team's max) */
+/** one board score: floor × 1e6 + the tie-break (routes/tower.ts score), the team and when it was set */
+export interface TowerScore {
+  s: number;
+  team: string[];
+  t: number;
+}
+/** one player's Tower board row */
 export interface TowerRow {
   name: string;
-  pure: number;
-  fair: number;
+  pure: TowerScore | null;
+  fair: TowerScore | null;
   /** Full scores of counted climbs, best first (the column shows the average of the best 7) */
-  full: number[];
-  team: string[];
+  full: TowerScore[];
   t: number;
 }
 export interface FeedItem {
@@ -217,8 +224,13 @@ function loadDb(): Db {
     vaults: Object.assign(Object.create(null), isObj(d.vaults) ? d.vaults : {}),
     rankedOffers: Object.assign(Object.create(null), isObj(d.rankedOffers) ? d.rankedOffers : {}),
     tower: Object.assign(Object.create(null), isObj(d.tower) ? d.tower : {}),
-    towerBoard: Object.assign(Object.create(null), isObj(d.towerBoard) ? d.towerBoard : {}),
+    // every season's board is a prototype-less map too (a player id like "__proto__" stays a plain key)
+    towerBoard: Object.assign(
+      Object.create(null),
+      Object.fromEntries(Object.entries(isObj(d.towerBoard) ? d.towerBoard : {}).filter(([, b]) => isObj(b)).map(([k, b]) => [k, Object.assign(Object.create(null), b)])),
+    ),
     towerUse: Object.assign(Object.create(null), isObj(d.towerUse) ? d.towerUse : {}),
+    towerPool: isObj(d.towerPool) && typeof d.towerPool.key === 'string' && Array.isArray(d.towerPool.pool) ? (d.towerPool as Db['towerPool']) : null,
     monuments: Object.assign(Object.create(null), isObj(d.monuments) ? d.monuments : {}),
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
@@ -280,6 +292,8 @@ function capRankedOffers() {
   for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete db.rankedOffers[k];
 }
 
+const boardT = (b: Record<string, TowerRow>) => Object.values(b).reduce((m, r) => Math.max(m, r.t ?? 0), 0);
+
 export function enforceCaps() {
   if (db.fights.length > FIGHT_CAP) db.fights.splice(0, db.fights.length - FIGHT_CAP);
   if (db.runs.length > RUN_CAP) db.runs.splice(0, db.runs.length - RUN_CAP);
@@ -289,7 +303,12 @@ export function enforceCaps() {
   capFarms();
   capVaults();
   capRankedOffers(); // after capFarms: an evicted town's offer is loose
-  capRecord(db.tower, PLAYER_CAP, (x) => x.t);
+  // a Tower record (climbs left, first clears) goes only with its account's store, never by age: a fresh record
+  // would give the day's climb and the first-clear Moonstone again (Codex review)
+  for (const k of Object.keys(db.tower)) if (!Object.hasOwn(db.vaults, k)) delete db.tower[k];
+  // boards: this season and the last one only (the next season's F40 boss reads last season's Fair #1)
+  const seasons = Object.keys(db.towerBoard).sort((a, b) => (db.towerBoard[b] ? boardT(db.towerBoard[b]) : 0) - (db.towerBoard[a] ? boardT(db.towerBoard[a]) : 0));
+  for (const k of seasons) if (k !== SEASON && seasons.indexOf(k) > 1) delete db.towerBoard[k];
   for (const b of Object.values(db.towerBoard)) capRecord(b, PLAYER_CAP, (x) => x.t);
   const useKeys = Object.keys(db.towerUse);
   if (useKeys.length > 60) for (const k of useKeys.slice(0, useKeys.length - 60)) delete db.towerUse[k];

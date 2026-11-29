@@ -18,7 +18,8 @@ import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
-import { SEASON, db, save, type TowerRec, type TowerRow } from '../store';
+import { SEASON, db, save, type TowerRec, type TowerRow, type TowerScore } from '../store';
+import { allow } from './site';
 import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf } from './vault';
 import * as F from '../../sim/farm';
 
@@ -37,6 +38,9 @@ export const KIT_WEAR = 2;
 export const SEAL_WEAR = 1;
 export const SUPPLY_TAKE_MAX = 2;
 const GHOSTS_MAX = 60;
+/** per IP: Tower page reads a minute, climbs a minute (each counted climb runs 3 climbs) */
+const GETS_PER_MIN = 120;
+const CLIMBS_PER_MIN = 20;
 const BOT_GHOSTS = 20;
 const FULL_KEEP = 7;
 
@@ -64,13 +68,22 @@ export function floorsToday(now: number): TW.Floor[] {
   const key = `${SEASON}:${day}`;
   const hit = floorCache.get(key);
   if (hit) return hit;
+  // the day's pool is stored, so a restart (or runs evicted from db.runs) cannot change today's floors
+  if (db.towerPool?.key === key) {
+    const floors = TW.floorsFor(SEASON, day, db.towerPool.pool);
+    floorCache.set(key, floors);
+    return floors;
+  }
   const start = dayStart(day);
   const players = db.runs
     .filter((r) => r.season === SEASON && r.mode === 'ranked' && r.wins >= 7 && r.finishedAt < start && HEROES_BY_ID[r.build?.hero])
     .sort((a, b) => b.finishedAt - a.finishedAt || (a.runId < b.runId ? -1 : 1))
     .slice(0, GHOSTS_MAX)
     .map((r) => ({ build: r.build, by: r.name || 'player' }));
-  const floors = TW.floorsFor(SEASON, day, [...players, ...botGhosts()]);
+  const pool = [...players, ...botGhosts()];
+  db.towerPool = { key, pool };
+  save();
+  const floors = TW.floorsFor(SEASON, day, pool);
   floorCache.set(key, floors);
   if (floorCache.size > 4) floorCache.delete(floorCache.keys().next().value!);
   return floors;
@@ -108,30 +121,43 @@ const leftOf = (r: TowerRec | null) => ({ counted: r ? r.bank : 1, practice: r ?
 function boardOf(): Record<string, TowerRow> {
   return (db.towerBoard[SEASON] ??= Object.create(null) as Record<string, TowerRow>);
 }
-const fullScore = (row: TowerRow) => (row.full.length ? Math.round(row.full.slice(0, FULL_KEEP).reduce((a, b) => a + b, 0) / Math.min(FULL_KEEP, row.full.length)) : 0);
-function boardView(playerId: string) {
+/** the Full column: the average of a row's best 7 counted climbs, shown with the team of its best one */
+const fullOf = (row: TowerRow): TowerScore | null =>
+  row.full.length ? { s: Math.round(row.full.slice(0, FULL_KEEP).reduce((a, b) => a + b.s, 0) / Math.min(FULL_KEEP, row.full.length)), team: row.full[0].team, t: row.full[0].t } : null;
+type BoardLine = { id: string; name: string; team: string[]; floor: number; score: number };
+/** the top 20 of each column, rebuilt only after a counted climb (a GET does not sort 20,000 rows) */
+let top: { season: string; cols: Record<'pure' | 'fair' | 'full', BoardLine[]> } | null = null;
+function topCols() {
+  if (top?.season === SEASON) return top.cols;
   const rows = Object.entries(boardOf());
-  const col = (score: (r: TowerRow) => number) =>
+  const col = (get: (r: TowerRow) => TowerScore | null) =>
     rows
-      .map(([id, r]) => ({ id, r, s: score(r) }))
-      .filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s || a.r.t - b.r.t)
+      .map(([id, r]) => ({ id, r, x: get(r) }))
+      .filter((v): v is { id: string; r: TowerRow; x: TowerScore } => !!v.x && v.x.s > 0)
+      .sort((a, b) => b.x.s - a.x.s || a.x.t - b.x.t)
       .slice(0, 20)
-      .map((x) => ({ name: x.r.name, team: x.r.team, floor: Math.floor(x.s / 1e6), score: x.s, me: x.id === playerId }));
+      .map((v) => ({ id: v.id, name: v.r.name, team: v.x.team, floor: Math.floor(v.x.s / 1e6), score: v.x.s }));
+  top = { season: SEASON, cols: { pure: col((r) => r.pure), fair: col((r) => r.fair), full: col(fullOf) } };
+  return top.cols;
+}
+function boardView(playerId: string) {
+  const cols = topCols();
+  const me = (xs: BoardLine[]) => xs.map(({ id, ...x }) => ({ ...x, me: id === playerId }));
   const mine = Object.hasOwn(boardOf(), playerId) ? boardOf()[playerId] : undefined;
   return {
-    pure: col((r) => r.pure),
-    fair: col((r) => r.fair),
-    full: col(fullScore),
-    mine: mine ? { pure: mine.pure, fair: mine.fair, full: fullScore(mine), climbs: mine.full.length } : null,
+    pure: me(cols.pure),
+    fair: me(cols.fair),
+    full: me(cols.full),
+    mine: mine ? { pure: mine.pure?.s ?? 0, fair: mine.fair?.s ?? 0, full: fullOf(mine)?.s ?? 0, climbs: mine.full.length } : null,
   };
 }
 
 const floorView = (f: TW.Floor) => ({ n: f.n, mods: f.mods, ...(f.boss ? { boss: f.boss } : {}), enemy: f.enemy.hero, by: f.by });
 
-export function handleTowerGet(q: URLSearchParams): Res {
+export function handleTowerGet(q: URLSearchParams, ip: string): Res {
   const playerId = cleanId(q.get('playerId'));
   if (!playerId) return bad('bad request');
+  if (!allow('towerget:' + ip, GETS_PER_MIN, 60_000)) return bad('too many requests, slow down', 429);
   const now = Date.now();
   const r = recOf(playerId, now, false);
   return {
@@ -164,10 +190,11 @@ const score = (c: TW.Climb) => {
   return c.reached * 1e6 + Math.max(0, Math.min(999_999, tie));
 };
 
-export function handleTowerClimb(raw: unknown): Res {
+export function handleTowerClimb(raw: unknown, ip: string): Res {
   const body = (raw ?? {}) as Record<string, unknown>;
   const playerId = cleanId(body.playerId);
   if (!playerId) return bad('bad request');
+  if (!allow('towerclimb:' + ip, CLIMBS_PER_MIN, 60_000)) return bad('too many climbs, slow down', 429);
   const counted = body.counted === true;
   const ids = body.heroes;
   if (!Array.isArray(ids) || ids.length !== 3 || !ids.every((h) => typeof h === 'string') || new Set(ids).size !== 3) return bad('pick 3 different heroes');
@@ -246,15 +273,15 @@ export function handleTowerClimb(raw: unknown): Res {
     // the board and the line use that sets next week's Ruler
     const board = boardOf();
     const name = Object.hasOwn(db.players, playerId) ? db.players[playerId].name : 'player';
-    const row = Object.hasOwn(board, playerId) ? board[playerId] : (board[playerId] = { name, pure: 0, fair: 0, full: [], team: [], t: now });
+    const row = Object.hasOwn(board, playerId) ? board[playerId] : (board[playerId] = { name, pure: null, fair: null, full: [], t: now });
     row.name = name;
-    row.pure = Math.max(row.pure, columns.pure);
-    if (columns.fair >= row.fair) {
-      row.fair = columns.fair;
-      row.team = [...(ids as string[])];
-    }
-    row.full = [...row.full, columns.full].sort((a, b) => b - a).slice(0, FULL_KEEP);
+    const sc = (x: number): TowerScore => ({ s: x, team: [...(ids as string[])], t: now });
+    // a column keeps the team and the time of its own best (a tie keeps the earlier one)
+    if (columns.pure > (row.pure?.s ?? 0)) row.pure = sc(columns.pure);
+    if (columns.fair > (row.fair?.s ?? 0)) row.fair = sc(columns.fair);
+    row.full = [...row.full, sc(columns.full)].sort((a, b) => b.s - a.s || a.t - b.t).slice(0, FULL_KEEP);
     row.t = now;
+    top = null;
     const useKey = `${SEASON}:${weekNow(now)}`;
     const use = (db.towerUse[useKey] ??= {});
     for (const h of ids as string[]) {

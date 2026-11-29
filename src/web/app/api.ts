@@ -194,6 +194,34 @@ export interface VaultView {
   /** the wallet a claim pays from: the town's crystal and the profile's stardust */
   crystal: number;
   stardust: number;
+  kit: { id: string; tier: 1 | 2 | 3; line?: Line; uses: number; on?: string; tradable: boolean }[];
+  supplies: { ration: number; spareHeart: number };
+  moonstone: { bound: number; tradable: number; weekLeft: number };
+}
+/** v5.1 Tower (src/sim/tower.ts, GET /api/tower, POST /api/tower/climb) */
+export type TowerToken = import('../../sim/tower').Token;
+export interface TowerBoardLine { name: string; team: string[]; floor: number; score: number; me: boolean }
+export interface TowerView {
+  season: string;
+  day: number;
+  floors: { n: number; mods: import('../../sim/tower').ModId[]; boss?: 'gatekeeper' | 'hydra'; enemy: string; by: string }[];
+  ruler: { weak?: Line; resist?: Line };
+  left: { counted: number; practice: number; bankMax: number };
+  firstClears: number[];
+  board: { pure: TowerBoardLine[]; fair: TowerBoardLine[]; full: TowerBoardLine[]; mine: { pure: number; fair: number; full: number; climbs: number } | null };
+  rules: { floors: number; finisherAt: number; restEvery: number; supplyMax: number; kitWear: number; sealWear: number; oreFloors: number; orePerFloor: number; moonFloor: number; firstClearMoon: number[] };
+}
+export interface TowerClimbView {
+  /** the game day the climb ran on (its floors) */
+  day: number;
+  counted: boolean;
+  seed: number;
+  climb: import('../../sim/tower').Climb;
+  columns?: { pure: number; fair: number; full: number };
+  rewards: { ore: number; moonstone: number; firstClear: number[] };
+  left: TowerView['left'];
+  supplies: VaultView['supplies'];
+  moonstone: VaultView['moonstone'];
 }
 export type VaultOpReq =
   | { op: 'claim'; id: string }
@@ -233,6 +261,9 @@ export const api = {
   vaultOps: (playerId: string, ops: VaultOpReq[]) => req<VaultView>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
+  tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),
+  towerClimb: (body: { playerId: string; heroes: string[]; finisherAt: number; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean }) =>
+    req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
   hatch: (playerId: string) => req<{ got: string; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),

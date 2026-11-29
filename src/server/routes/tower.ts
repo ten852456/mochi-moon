@@ -293,6 +293,6 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   save();
   return {
     status: 200,
-    json: { counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies },
+    json: { day: today(now), counted, seed, climb: full, ...(columns ? { columns } : {}), rewards, left: leftOf(r), ruler, floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies },
   };
 }

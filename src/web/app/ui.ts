@@ -49,6 +49,7 @@ import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/sh
 import { saveBuildCard, type BuildCardImage } from '../features/run-end/shareCard';
 import * as FU from '../features/town/farmUI';
 import * as VU from '../features/town/vaultUI';
+import * as TU from '../features/tower/towerUI';
 import { esc } from '../ui/html';
 
 export interface Stage {
@@ -652,6 +653,8 @@ function render() {
 let farmAsked = false;
 /** v5.1 account store asked for (the Hero Hall and the run-end receipt show it) */
 let vaultAsked = false;
+/** v5.1 Tower page asked for (fresh floors and climbs left each visit) */
+let towerAsked = false;
 const askVault = (when: View[]) => {
   if (vaultAsked) return;
   vaultAsked = true;
@@ -705,6 +708,15 @@ function renderTown() {
     } else if (b.id === 'board') {
       body += FU.feedHTML() + FU.monumentHTML();
       body += `<div class="actions"><button class="primary" data-a="leaderboard">${L('🏆 กระดานผู้นำ', '🏆 Leaderboard')}</button><button data-a="profile">${L('โปรไฟล์และประวัติ', 'Profile and history')}</button></div>`;
+    } else if (b.id === 'tower') {
+      askVault(['town']);
+      if (!towerAsked) {
+        towerAsked = true;
+        void TU.loadTower(() => {
+          if (view === 'town') render();
+        });
+      }
+      body += TU.towerHTML();
     } else if (b.id === 'hall') {
       body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
       askVault(['town']);
@@ -2441,6 +2453,22 @@ function onClick(ev: Event) {
   const a = el.dataset.a!;
   // farm buttons talk to the server, then redraw with the answer
   // account store buttons (Seal tray, stash, Hero Book): same as the farm ones
+  if (a.startsWith('tower')) {
+    if (a === 'towerClimb') (el as HTMLButtonElement).disabled = true;
+    void TU.towerAction(a, el).then((msg) => {
+      if (msg) toast = msg;
+      // after a climb: worn Seals / Kit and the board; a retry: the page again
+      if (a === 'towerClimb' || a === 'towerRetry') {
+        vaultAsked = false;
+        void TU.loadTower(() => {
+          if (view === 'town') render();
+        }, true);
+      }
+      render();
+    });
+    if (a !== 'towerClimb') render();
+    return;
+  }
   if (a.startsWith('vault')) {
     (el as HTMLButtonElement).disabled = true;
     void VU.vaultAction(a, el).then((msg) => {
@@ -2536,6 +2564,7 @@ function onClick(ev: Event) {
       break;
     case 'goto':
       if (arg === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
+      if (arg === 'tower' && selected !== 'tower') towerAsked = vaultAsked = false; // fresh floors, climbs left and worn items
       selected = arg;
       stage.town.focus(arg);
       break;
@@ -3100,6 +3129,7 @@ export function startUI(st: Stage) {
   };
   st.town.onSelect = (id) => {
     if (id === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
+    if (id === 'tower' && selected !== 'tower') towerAsked = vaultAsked = false; // fresh floors, climbs left and worn items
     selected = id;
     if (view === 'town') render();
   };

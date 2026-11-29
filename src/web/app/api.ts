@@ -195,6 +195,8 @@ export interface VaultView {
   crystal: number;
   stardust: number;
   kit: { id: string; tier: 1 | 2 | 3; line?: Line; uses: number; on?: string; tradable: boolean }[];
+  /** runs finished on this account */
+  runs?: number;
   supplies: { ration: number; spareHeart: number };
   moonstone: { bound: number; tradable: number; weekLeft: number };
 }
@@ -206,7 +208,7 @@ export interface TowerView {
   day: number;
   floors: { n: number; mods: import('../../sim/tower').ModId[]; boss?: 'gatekeeper' | 'hydra'; enemy: string; by: string }[];
   ruler: { weak?: Line; resist?: Line };
-  left: { counted: number; practice: number; bankMax: number; crafts: number };
+  left: { counted: number; practice: number; bankMax: number; crafts: number; taster: boolean };
   firstClears: number[];
   craft: { cost: Record<import('../../shared/craft').CraftId, { wood?: number; ore?: number; crystal?: number }>; perDay: number };
   board: { pure: TowerBoardLine[]; fair: TowerBoardLine[]; full: TowerBoardLine[]; mine: { pure: number; fair: number; full: number; climbs: number } | null };
@@ -216,6 +218,8 @@ export interface TowerClimbView {
   /** the game day the climb ran on (its floors) */
   day: number;
   counted: boolean;
+  /** the onboarding 1-floor taster */
+  taster?: boolean;
   seed: number;
   climb: import('../../sim/tower').Climb;
   columns?: { pure: number; fair: number; full: number };
@@ -291,7 +295,7 @@ export const api = {
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
   tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),
-  towerClimb: (body: { playerId: string; heroes: string[]; finisherAt: number; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean }) =>
+  towerClimb: (body: { playerId: string; heroes: string[]; finisherAt: number; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean; taster?: boolean }) =>
     req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
   towerCraft: (playerId: string, item: import('../../shared/craft').CraftId) =>
     req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),

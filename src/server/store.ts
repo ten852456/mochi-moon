@@ -287,11 +287,14 @@ function capFarms() {
 const vaultValue = (v: Vault) =>
   Object.values(v.lineRank ?? {}).reduce((a, x) => a + (Number(x) || 0), 0) + Object.keys(v.saves ?? {}).length * 5 +
   ((v.seals?.length ?? 0) + (v.kit?.length ?? 0)) * 3 + (v.moonstone ? v.moonstone.bound + v.moonstone.tradable : 0) * 5 +
-  (v.testBalance !== undefined && v.testBalance !== 1000 ? 5 : 0);
+  (v.testBalance !== undefined && v.testBalance !== 1000 ? 5 : 0) +
+  (v.supplies ? (Number(v.supplies.ration) || 0) + (Number(v.supplies.spareHeart) || 0) : 0);
 function capVaults() {
   const keys = Object.keys(db.vaults);
   if (keys.length <= PLAYER_CAP) return;
-  keys.sort((a, b) => vaultValue(db.vaults[a]) - vaultValue(db.vaults[b]) || db.vaults[a].updatedAt - db.vaults[b].updatedAt);
+  // a store whose town is kept goes last: crafted items were paid from that town (Codex review)
+  const town = (k: string) => (Object.hasOwn(db.farms, k) ? 1 : 0);
+  keys.sort((a, b) => town(a) - town(b) || vaultValue(db.vaults[a]) - vaultValue(db.vaults[b]) || db.vaults[a].updatedAt - db.vaults[b].updatedAt);
   for (const k of keys.slice(0, keys.length - PLAYER_CAP)) delete db.vaults[k];
 }
 

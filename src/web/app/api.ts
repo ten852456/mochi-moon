@@ -223,6 +223,8 @@ export interface TowerClimbView {
   left: TowerView['left'];
   supplies: VaultView['supplies'];
   moonstone: VaultView['moonstone'];
+  /** the town's resources after the climb's ore */
+  res?: { wood: number; ore: number; crystal: number };
 }
 export type VaultOpReq =
   | { op: 'claim'; id: string }

@@ -124,6 +124,8 @@ export interface Vault {
   mail: SealOffer[];
   claimDay: number;
   freeD: number;
+  /** Overtime (the one Seal town effect) was paid on this town day (Bangkok day key) */
+  overtimeDay?: string;
   /** the last Crack request (its id and answer): a retried request gets the same answer, not another roll */
   lastCrack?: { rid: string; res: unknown };
   nextId: number;
@@ -354,6 +356,14 @@ export function putItem(v: Vault, x: { kind: 'seal'; item: Omit<Seal, 'id'> } | 
   touch(v, now);
   return null;
 }
+
+// ---------- Overtime: the one town effect of a Seal ----------
+/**
+ * A hero who works at a landmark and wears a Seal adds this many hours of that landmark's output once a day, at the
+ * day's first collect ("+1.2 h of wood each morning"). C7 = 1.2 h; the roll scales it (roll / 7), a D Seal works at 60%.
+ */
+export const OVERTIME_HOURS_C7 = 1.2;
+export const overtimeHours = (s: Pick<Seal, 'grade' | 'roll'>) => Math.round(OVERTIME_HOURS_C7 * (s.roll / 7) * (s.grade === 'D' ? 0.6 : 1) * 10) / 10;
 
 /** play money for the prototype market (cents) */
 export function moveTestBalance(v: Vault, cents: number, now: number): string | null {

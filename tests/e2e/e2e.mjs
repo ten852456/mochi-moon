@@ -17,6 +17,8 @@ async function play(label, ctxOpts, runs = 1) {
   const ctx = await browser.newContext({ ...ctxOpts, locale: 'th-TH' });
   // the post-run rating sheet (feedback.ts) is tested on its own: keep it from covering the screens checked here
   await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
+  // the story (features/story) plays before the guide on a first visit; e2e-guide.mjs checks it, the rest start after it
+  await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1'));
   const p = await ctx.newPage();
   const errs = [], bad = [];
   p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
@@ -269,6 +271,8 @@ async function layout(label, ctxOpts, portrait = false) {
   const ctx = await browser.newContext({ ...ctxOpts, locale: 'th-TH' });
   // the post-run rating sheet (feedback.ts) is tested on its own: keep it from covering the screens checked here
   await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
+  // the story (features/story) plays before the guide on a first visit; e2e-guide.mjs checks it, the rest start after it
+  await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1'));
   const p = await ctx.newPage();
   const tap = async (sel, wait = 500) => {
     const l = p.locator(sel).first();

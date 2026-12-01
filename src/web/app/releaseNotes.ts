@@ -17,6 +17,30 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.5',
+    date: '2026-12-02',
+    th: [
+      'เรื่องเปิดเกม 1 นาที: คืนที่คราสมืดกลืนดวงจันทร์ และเหล่าฮีโร่ที่กลับมาสร้างเมืองใหม่ · ข้ามได้ และดูซ้ำได้จาก "วิธีเล่น" · ฉากเปิดตัวทั้ง 4 โซนของหอเวท',
+      'เมืองใหม่เริ่มจากซาก: ซ่อมอาคารเป็นภารกิจแรก · อาคารเปลี่ยนร่างตามเลเวล ร่างทองที่ Lv15 ร่างจันทราที่ Lv25 · มีฉากตอนอัปเลเวลและของบินเข้าแถบตอนเก็บ (เมืองเดิมของทุกคนยังอยู่ครบ)',
+      'หน้าเมืองใหม่: แผนที่เต็มจอ ปุ่มเล่นใหญ่ แถบเมนูด้านล่างบนมือถือ การ์ด "วันนี้ทำอะไรได้บ้าง" แผงงาน idle และแถบฟื้นฟูเมือง',
+      'ร้าน: แตะครั้งเดียวซื้อ มีปุ่มเลิกทำ (กลับไปกดค้างได้ในตั้งค่า) · บนมือถือปัดดูการ์ดได้ ลากเรียง skill ในแถว เห็นว่าโซ่ไหนต่อไหนหลุด · เส้นทางรอบบอกวันที่ชนะ แพ้ และวันเลือกของวิเศษ',
+      'สนามสู้: สถานะทุกอย่างมี icon และชื่อ แตะเพื่ออ่านว่าโดนอะไรและแก้ยังไง · มีบอกว่าเกิดอะไรขึ้นและ skill ถัดไปของทั้งสองฝั่ง · หลังสู้บอกว่าทำไมแพ้หรือชนะ และควรลองซื้ออะไร',
+      'แต้มจันทร์ 6 ขั้นและฉายา: แต้มเริ่มนับซีซั่นหน้า ทุกคนเริ่มที่ 0 พร้อมกัน · ฉายาจากหอเวทได้แล้วตั้งแต่วันนี้ · กระดานผู้นำใหม่ (แรงค์ วันนี้ หอเวท) และโปรไฟล์ที่เลือกฉายาและตราโชว์ได้',
+      'เพลงใหม่ทั้งเกมจากธีมเดียวกัน: เมืองมีช่วงพักเป็นเสียงลมและจิ้งหรีด เพลงสู้เล่นต่อเนื่องระหว่างไฟต์ และมีเสียงตอนแพ้',
+      'icon สถานะและสายใหม่ ไฟ พิษ หลบ และลม ไม่หน้าตาซ้ำกันแล้ว · กด Esc ปิดหน้าต่างได้ · ป้ายหมุนจอเล็กลง',
+    ],
+    en: [
+      'A 1-minute prologue: the night the Dark Eclipse swallowed the moon, and the heroes who rebuild the town · skip it any time, replay it from "How to play" · intros for all 4 Tower zones',
+      'New towns start in ruins: repairing them is your first job · landmarks change their look as they level, gold at Lv15 and moon at Lv25 · upgrade and collect moments (everyone's existing town stays as it is)',
+      'A new town screen: the map fills the screen, a big Play button, a bottom bar on phones, a "Today" card, an idle panel and a town restore bar',
+      'Shop: one tap buys, with undo (hold-to-buy is back in Settings if you prefer) · on phones, swipe through the offers and drag skills in the row to see which chains form or break · a run path shows won and lost days and relic days',
+      'Fights: every status has an icon and a name; tap it to see what it does and what counters it · a live "what happened" feed and both sides' next skill · after a fight: why you won or lost and what to try in the shop',
+      'Moon Points with 6 tiers, and titles: points start counting next season, everyone from 0 · Tower titles work from today · a new leaderboard (Ranked, Today, Tower) and a profile where you pick your title and badges',
+      'New music across the game on one theme: the town pauses for wind and crickets, the battle music carries on between fights, and a defeat sting',
+      'New status and line icons: burn, poison, dodge and wind no longer look alike · Esc closes windows · a smaller rotate-your-phone hint',
+    ],
+  },
+  {
     v: '0.0.4',
     date: '2026-12-01',
     th: [

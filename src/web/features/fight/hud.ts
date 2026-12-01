@@ -676,14 +676,15 @@ function fitChips(el: HTMLElement) {
     return vis.reduce((a, c) => a + c.offsetWidth, 0) + gap * (vis.length - 1) > el.clientWidth - 6;
   };
   more?.remove();
-  if (chips.length < 2 || !el.clientWidth || !over()) {
+  if (!chips.length || !el.clientWidth || !over()) {
     more = null;
     return;
   }
   const m = ensure();
   m.setAttribute('aria-expanded', 'false');
   let hid = 0;
-  for (let i = chips.length - 1; i > 0; i--) {
+  // down to the first chip if need be: the control itself must always fit
+  for (let i = chips.length - 1; i >= 0; i--) {
     chips[i].classList.add('fh-hid');
     hid++;
     m.textContent = `+${hid}`;

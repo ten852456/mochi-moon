@@ -1141,6 +1141,9 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
       deal(M, n * FATIGUE_MONSTER, false, 'fatigue', 'fatigue');
     }
 
+    // the monster falling wins the floor even if the last hero fell on the same tick (fatigue, thorns): a double KO is
+    // the team's, and no Spare Heart is spent on a fight that is already over (Codex review 2026-12-01)
+    if (M.hp <= 0) { end = 'clear'; break; }
     if (standing().length === 0 && hearts > 0) {
       // Spare Heart: the hero with the most max HP stands up (the earliest slot on a tie)
       const up = [...H].sort((a, b) => b.maxHp - a.maxHp || a.w - b.w)[0];
@@ -1153,7 +1156,6 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
       emit(up, { type: 'heart' });
     }
     if (standing().length === 0) { end = 'wipe'; break; }
-    if (M.hp <= 0) { end = 'clear'; break; }
   }
   if (t > MAX_TICKS) t = MAX_TICKS;
   emit(null, { type: 'end', end });

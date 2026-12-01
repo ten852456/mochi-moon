@@ -87,6 +87,14 @@ const trio = (heroes: string[], extra: Partial<TowerHeroIn>[] = []): TowerHeroIn
 const fightOf = (heroes: string[], monster: string, o: Partial<TowerFightIn> = {}, extra: Partial<TowerHeroIn>[] = []) =>
   towerFight({ heroes: trio(heroes, extra), monster, foe: { hpP: TW.floorHpP(10), atkP: TW.floorAtkP(10) }, day: TW.TOWER_DAY, seed: 9, ...o });
 {
+  // a double KO (fatigue kills the 1-HP monster and the 1-HP team on the same tick) is a clear and spends no Spare Heart
+  const low = (hearts: number) =>
+    towerFight({ heroes: trio(['knight', 'pyro', 'witch'], [{ start: { hp: 1 } }, { start: { hp: 1 } }, { start: { hp: 1 } }]), monster: 'golem', foe: { hp: 1 }, day: TW.TOWER_DAY, seed: 9, fatigueAt: 1, hearts }, { events: false });
+  const withHeart = low(1);
+  const noHeart = low(0);
+  check('Tower: a double KO is a clear and spends no Spare Heart (Codex review)', withHeart.end === 'clear' && withHeart.hearts.length === 0 && noHeart.end === 'clear', `${withHeart.end}, hearts used ${withHeart.hearts.length}; no heart: ${noHeart.end}`);
+}
+{
   // a hero's regeneration is shared like any other heal it makes on itself (Codex review 2026-12-01)
   const shared = (r: ReturnType<typeof towerFight>) => r.events.filter((e) => e.type === 'heal' && e.share).length;
   const plain = fightOf(['knight', 'pyro', 'witch'], 'golem', {}, [{}, { start: { hp: 1 } }, { start: { hp: 1 } }]);

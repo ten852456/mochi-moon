@@ -30,7 +30,9 @@ still standing heal to full and **the fallen stay down**.
   other standing ally 50% of it (the ally's own healing cuts apply: poison, wounds). The shared part does not count
   toward the ally's own ultimate triggers. Start-of-fight shields (hero passives, relics) are not shared.
 - **Fatigue** starts at 60 s in a Tower fight [I] (a boss fight runs longer than an Arena fight); the monster takes ×3.
-- **End.** Cleared when the monster falls; lost when all 3 heroes are down (after any Spare Heart) or at 90 s.
+- **End.** Cleared when the monster falls; lost when all 3 heroes are down (after any Spare Heart) or at 90 s. A double
+  KO (the monster and the last hero fall on the same tick, e.g. to fatigue) is a clear, and no Spare Heart is spent
+  (Codex review, 2026-12-01; before, it was a loss without a heart and spent the heart with one).
 
 ## Monsters
 

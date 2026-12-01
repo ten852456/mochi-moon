@@ -23,6 +23,7 @@ import { api, type FightResponse, type ReplayRecord } from './api';
 import { SPEED_KEY, type CombatScene } from '../features/fight/combatScene';
 import { BUILDING_BY_ID } from '../features/town/townData';
 import type { TownScene } from '../features/town/townScene';
+import type { TowerScene } from '../features/tower/towerScene';
 import { dragging, initDrag } from '../features/shop/drag';
 import { resetHints, showHints } from '../features/shop/hints';
 import { TIMELINE_SECS, timelineHTML } from '../features/shop/timeline';
@@ -57,12 +58,13 @@ import { esc } from '../ui/html';
 export interface Stage {
   town: TownScene;
   combat: CombatScene;
-  show(key: 'town' | 'combat'): void;
+  tower: TowerScene;
+  show(key: 'town' | 'combat' | 'tower'): void;
 }
 
 type View =
   | 'town' | 'title' | 'shop' | 'relic' | 'fighting' | 'result' | 'lastchance' | 'mark' | 'over' | 'replay' | 'replayDone'
-  | 'profile' | 'leaderboard';
+  | 'profile' | 'leaderboard' | 'towerClimb';
 
 // ---------- C2: fight names, end-of-run reward, profile / leaderboard / scouting state ----------
 /** damage events of the fight on screen that are thorns reflections (the thorns skill also uses src 'thorns') */
@@ -91,6 +93,8 @@ let scene!: CombatScene;
 let stage!: Stage;
 /** the building whose window is open in town (null = just the map) */
 let selected: string | null = null;
+/** the building whose window already played its pop-in (re-renders while it is open do not replay it) */
+let popped: string | null = null;
 let run: R.RunState | null = null;
 let view: View = 'title';
 /** seed of the next run: it also decides which heroes are offered. Kept until a run starts, so leaving the screen does not re-roll. */
@@ -136,6 +140,8 @@ function onEnterView(v: View) {
       welcomed = true;
       voice('welcome');
     }
+  } else if (v === 'towerClimb') {
+    music('battle');
   } else if (v === 'title') {
     music('town');
     if (!runActive() && !heroPrompted) {
@@ -589,7 +595,8 @@ function render() {
     shownView = view;
     onEnterView(view);
   }
-  stage.show(view === 'town' || view === 'profile' || view === 'leaderboard' ? 'town' : 'combat');
+  if (view !== 'towerClimb') stage.tower.stop();
+  stage.show(view === 'town' || view === 'profile' || view === 'leaderboard' ? 'town' : view === 'towerClimb' ? 'tower' : 'combat');
   // low run HP: the screen edges glow red in the shop (the fight has its own red vignette)
   const hpFrac = run && runActive() && view === 'shop' ? run.hp / R.START_HP : 1;
   document.body.classList.toggle('low-hp', hpFrac <= 0.3);
@@ -615,13 +622,24 @@ function render() {
     over: renderOver,
     replay: renderFighting,
     replayDone: renderReplayDone,
+    towerClimb: renderTowerClimb,
   }[view]();
   hideTip();
   // shop → shop: keep each panel's inner scroll (buying or selling must not jump the lists back to the top)
   const keep = view === 'shop' && $panel.querySelector('.shopv') ? [...$panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side')].map((e) => e.scrollTop) : null;
+  // a building's window → the same window: keep its scroll and which folded sections are open (a click inside
+  // re-renders the window, which would otherwise jump back to the top and fold everything again)
+  const box0 = $panel.querySelector<HTMLElement>('.town-box');
+  const boxKeep = box0 ? { b: box0.dataset.b, top: box0.scrollTop, open: [...box0.querySelectorAll('details')].map((d) => d.open) } : null;
   $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML();
   toast = '';
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
+  const box1 = $panel.querySelector<HTMLElement>('.town-box');
+  if (boxKeep && box1 && box1.dataset.b === boxKeep.b) {
+    const ds = box1.querySelectorAll('details');
+    if (ds.length === boxKeep.open.length) ds.forEach((d, k) => (d.open = boxKeep.open[k]));
+    box1.scrollTop = boxKeep.top;
+  }
   clearPick($panel);
   if (view === 'shop' && run) {
     syncChains($panel, run);
@@ -693,7 +711,8 @@ function renderTown() {
   const b = selected ? BUILDING_BY_ID[selected] : null;
   let detail = '';
   if (b) {
-    let body = `<p>${b.desc}</p>`;
+    // the Tower has its own header (towerUI.ts), so its one-line description would only repeat it
+    let body = b.id === 'tower' ? '' : `<p>${b.desc}</p>`;
     if (b.id === 'lumber' || b.id === 'mine' || b.id === 'shrine') body += FU.landmarkHTML(b.id, (h) => heroArt(h, 'small'));
     if (b.id === 'arena') {
       body += FU.arenaGateHTML();
@@ -747,10 +766,14 @@ function renderTown() {
       body += `<p class="muted">${L('เร็วๆ นี้:', 'Coming soon:')} ${b.future}</p>`;
     }
     // v0.0.1 UI cleanup: a building's details open in a window over the map (the left panel is gone)
-    detail = `<div class="modal town-modal" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(b.name)}">
-      <div class="town-box bcard"><div class="town-box-h"><h3>${b.name}${b.open ? '' : ` <span class="mark">${L('เร็วๆ นี้', 'soon')}</span>`}</h3>
+    const pop = popped !== b.id;
+    popped = b.id;
+    const wide = b.id === 'tower' ? ' town-box-wide' : '';
+    detail = `<div class="modal town-modal${pop ? ' pop' : ''}" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(b.name)}">
+      <div class="town-box bcard${wide}" data-b="${b.id}"><div class="town-box-h"><h3>${b.name}${b.open ? '' : ` <span class="mark">${L('เร็วๆ นี้', 'soon')}</span>`}</h3>
       <button class="ghost small" data-a="townClose">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
+  if (!b) popped = null;
   // the whole town on screen; one slim bar over it: resources + collect all + fill jobs + battle
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   return `<div class="town-hud glass">${FU.farmBarHTML()}${townActionsHTML()}</div>${selected ? '' : FS.firstStepsHTML()}
@@ -2428,6 +2451,47 @@ async function openReplay(id: string) {
   }
   playReplay();
 }
+/** Show the last Tower climb in the Tower scene: the tower from outside, the last floor's fight, then the tower view. */
+function openClimbShow() {
+  const c = TU.lastClimb();
+  if (!c || !TU.tower) return;
+  view = 'towerClimb';
+  climbNow = '';
+  render();
+  stage.tower.play(
+    { climb: c, info: TU.tower.floors },
+    {
+      onMode: (_mode, _n, text) => {
+        climbNow = text;
+        if (view === 'towerClimb') render();
+      },
+    },
+  );
+}
+let climbNow = '';
+
+function renderTowerClimb() {
+  const c = TU.lastClimb();
+  const t = stage.tower;
+  const kind = c?.taster ? L('ลองปีน', 'Taster') : c?.counted ? L('ปีนนับผล', 'Counted climb') : L('ฝึกปีน', 'Practice climb');
+  const rw = c?.rewards;
+  const got = rw ? [rw.ore ? `⛏ ${rw.ore}` : '', rw.moonstone ? `🌙 ${rw.moonstone}` : ''].filter(Boolean).join(' · ') : '';
+  const room = t.mode === 'room';
+  return `<div class="fightv tclimbv">
+  <div class="fv-arena">${stageSlot(false, 'fv-slot')}</div>
+  <aside class="fv-side glass">
+  <p class="mm-versus"><b>${L('หอเวท', 'Tower')}</b> · ${kind}${c ? ` · <b>F${c.climb.reached}</b>` : ''}</p>
+  <p id="tc-now" class="small">${esc(climbNow)}</p>${got && t.mode === 'tower' ? `<p class="small">${got}</p>` : ''}
+  <div class="actions mm-speed">
+    <button class="small speed-cycle" data-a="tcSpeed">▶ ${t.speed}x</button>
+    ${room || t.mode === 'intro' ? `<button class="small" data-a="tcSkip">⏭ ${L('ข้าม', 'Skip')}</button><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button>` : ''}
+  </div>
+  ${t.mode === 'tower' ? `<p class="small muted">${L('ลากขึ้นลงเพื่อดูแต่ละชั้น · แตะชั้นที่มีไฟเพื่อดูไฟต์', 'Drag up and down to see each floor · tap a lit floor to watch its fight')}</p>` : ''}
+  <div class="actions"><button class="primary" data-a="tcBack">${L('กลับหอเวท (บันทึกและรางวัล)', 'Back to the Tower (log and rewards)')}</button></div>
+  </aside>
+  </div>`;
+}
+
 function playReplay() {
   const f = replay!;
   if (f.v !== SIM_VERSION) {
@@ -2492,17 +2556,33 @@ function onClick(ev: Event) {
     });
     return;
   }
-  if (a === 'towerWatch') {
-    const [fi, pi] = (el.dataset.i ?? '').split(':').map(Number);
-    const rec = TU.partReplay(fi, pi);
-    if (rec && view === 'town') {
-      replay = rec;
-      playReplay();
-    }
+  if (a === 'climbShow') {
+    openClimbShow();
+    return;
+  }
+  if (a === 'tcSpeed') {
+    const t = stage.tower;
+    t.speed = t.speed >= 4 ? 1 : t.speed * 2;
+    render();
+    return;
+  }
+  if (a === 'tcSkip') {
+    if (stage.tower.mode === 'intro') stage.tower.toTower();
+    else stage.tower.skipFight();
+    return;
+  }
+  if (a === 'tcTower') {
+    stage.tower.toTower();
+    return;
+  }
+  if (a === 'tcBack') {
+    view = 'town';
+    render();
     return;
   }
   if (a.startsWith('tower')) {
     if (a === 'towerClimb') (el as HTMLButtonElement).disabled = true;
+    const before = TU.lastClimb();
     void TU.towerAction(a, el).then((msg) => {
       if (msg) toast = msg;
       // after a climb: worn Seals / Kit and the board; a retry: the page again
@@ -2512,7 +2592,9 @@ function onClick(ev: Event) {
           if (view === 'town') render();
         }, true);
       }
-      render();
+      // a new climb (or the taster) plays in the Tower scene
+      if ((a === 'towerClimb' || a === 'towerTaster') && TU.lastClimb() !== before && view === 'town') openClimbShow();
+      else render();
     });
     if (a !== 'towerClimb') render();
     return;

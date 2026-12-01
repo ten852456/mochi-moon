@@ -1401,6 +1401,12 @@ function bindShopPages() {
 
 /** the skills drawer in the shop is open (it opens after a buy and from "My skills"; closes on ✕ / Esc / next day) */
 let drawerOpen = false;
+/**
+ * Closed with its button (✕ or the tab) while the pointer is over it: the drawer slides out from under the pointer,
+ * the browser reports the pointer "over" the drawer again and the mouse peek would reopen it at once. Hover cannot
+ * reopen it until the pointer has left the drawer.
+ */
+let peekBlocked = false;
 /** what the shop bunny says (set by the last action; '' = a line for the moment) */
 let keeperLine = '';
 let keeperMood: '' | 'happy' | 'sad' | 'talk' = '';
@@ -2646,6 +2652,7 @@ function onClick(ev: Event) {
       return;
     case 'drawer':
       setDrawer(!drawerOpen);
+      peekBlocked = !drawerOpen;
       return;
     case 'shopPage':
       goShopPage(shopPage + n);
@@ -3186,11 +3193,12 @@ function bindDrawerPeek() {
   let closeT = 0;
   const inDrawer = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.shopv.shop2 .sv-drawer');
   $panel.addEventListener('pointerover', (ev) => {
-    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target)) return;
+    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || peekBlocked) return;
     clearTimeout(closeT);
     if (!drawerOpen && !dragging && !shopDragging) setDrawer(true);
   });
   $panel.addEventListener('pointerout', (ev) => {
+    if (peekBlocked && inDrawer(ev.target) && !inDrawer(ev.relatedTarget)) peekBlocked = false;
     if (view !== 'shop' || ev.pointerType !== 'mouse' || !drawerOpen) return;
     if (!inDrawer(ev.target) || inDrawer(ev.relatedTarget)) return;
     clearTimeout(closeT);

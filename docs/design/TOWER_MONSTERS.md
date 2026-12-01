@@ -123,9 +123,15 @@ resist burn and poison: by design, but worth a look. v1 had medians F13-15 and F
 - `TOWER_FIGHT_VERSION` (1) marks the fight rules for saved climbs. A climb log stores each floor's full fight input,
   so `replayFloor()` re-runs it with every event (for the climb scene).
 
+## The climb scene
+
+Built on this branch (merged from `feat/v51-tower-scene` and reworked for v2): the climb plays floor by floor from F1
+with the team against a big monster, from `replayFloor()` events: intent, weak / resisted icons, stagger bar, pie
+ultimate icons, cut-ins, breaks, a team panel, graves where heroes fell. Details in `docs/design/TOWER_SCENE.md`.
+`TSnap.ult` (each hero's and monster ultimate's progress) was added to the fight's events for it; display only, the
+fight rules and results are unchanged.
+
 ## Not built yet
 
-- The climb scene (`feat/v51-tower-scene`) still shows the v1 relay: it needs 3 heroes facing the monster, the
-  stagger bar, wind-ups and breaks, from `replayFloor()` events. The per-fight ▶ (the 1-on-1 replay viewer) was
-  removed from the Tower panel for the same reason.
 - Monster art (emoji and a colour today), more monsters per floor band, a monster page in the panel beyond the tooltip.
+- Tower and boss music.

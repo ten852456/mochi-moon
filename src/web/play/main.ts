@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CombatScene, H, W, sceneReady } from '../features/fight/combatScene';
 import { TownScene, townReady } from '../features/town/townScene';
+import { TowerScene, towerReady } from '../features/tower/towerScene';
 import { initTutorial } from '../features/tutorial/tutorial';
 import { initGuide, openHelp } from '../features/tutorial/guide';
 import { startUI, type Stage } from '../app/ui';
@@ -88,7 +89,7 @@ async function boot() {
     antialias: true,
     fps: { limit: loopLimit(bootProfile) }, // graphics tier (perf.ts): low caps at 30 fps
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.NO_CENTER }, // #stage always has the game's aspect (layout.ts)
-    scene: [TownScene, CombatScene], // both start; the UI keeps one awake and sleeps the other
+    scene: [TownScene, CombatScene, TowerScene], // all start; the UI keeps one awake and sleeps the others
   });
   attachPerf(game); // frame cap follows the tier; auto mode drops a tier if the frame rate stays low
   // re-read #stage's size first: refresh() alone would scale to the stale parent size
@@ -96,13 +97,13 @@ async function boot() {
     game.scale.getParentBounds();
     game.scale.refresh();
   });
-  const [town, combat] = await Promise.all([townReady, sceneReady]);
+  const [town, combat, tower] = await Promise.all([townReady, sceneReady, towerReady]);
   const stage: Stage = {
     town,
     combat,
+    tower,
     show(key) {
-      const other = key === 'town' ? 'combat' : 'town';
-      if (!game.scene.isSleeping(other)) game.scene.sleep(other);
+      for (const other of ['town', 'combat', 'tower'] as const) if (other !== key && !game.scene.isSleeping(other)) game.scene.sleep(other);
       if (game.scene.isSleeping(key)) game.scene.wake(key);
     },
   };

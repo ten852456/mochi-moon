@@ -98,6 +98,8 @@ export interface TSnap {
   fx: Fx[];
   /** stagger bar, its size, staggered ticks left */
   bar: [number, number, number];
+  /** display only: each hero's ultimate progress in % (-1 = no ultimate, 101 = used), then each monster ultimate's (timed: cooldown %, 100 while winding up; hp: HP shares already fired) */
+  ult: number[];
 }
 /** w = who the event is about: hero slot 0..2, 3 = the monster, -1 = nobody */
 export type TowerEvent = { t: number; w: number; s: TSnap } & (
@@ -203,6 +205,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
   });
   const snap = (): TSnap => ({
     hp: ALL.map((f) => Math.max(0, f.hp)), sh: ALL.map((f) => f.shield), fx: ALL.map(fx), bar: [bar, barMax, staggerT],
+    ult: [...H.map(ultPct), ...ults.map((u) => (u.u.kind === 'hp' ? u.done : u.wind > 0 ? 100 : Math.min(99, rdiv(u.prog * 100, u.cd * ONE))))],
   });
   type Body = TowerEvent extends infer E ? (E extends unknown ? Omit<E, 't' | 'w' | 's'> : never) : never;
   const emit = (f: TF | null, e: Body) => {
@@ -612,6 +615,27 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
         emit(f, { type: 'status', status: 'cleanse', value: n });
         break;
       }
+    }
+  }
+  /** display only: how close a hero is to its ultimate's trigger, % */
+  function ultPct(f: TF): number {
+    if (f.ultLv <= 0) return -1;
+    if (f.ultDone) return 101;
+    if (f.hp <= 0) return 0;
+    const need = ultTrig(f.hero, f.ultLv);
+    const pc = (a: number, b: number) => (b <= 0 ? 100 : Math.max(0, Math.min(100, rdiv(a * 100, b))));
+    switch (f.hero) {
+      case 'assassin': return pc(M.maxHp - M.hp, M.maxHp - mulP(M.maxHp, P(need)));
+      case 'duelist': return pc(f.dodges, need);
+      case 'knight': return pc(f.shieldGot, mulP(f.maxHp, P(need)));
+      case 'berserker': return pc(f.maxHp - f.hp, f.maxHp - mulP(f.maxHp, P(need)));
+      case 'pyro': return pc(M.burns.length, need);
+      case 'thornguard': return pc(f.hitsTaken, need);
+      case 'witch':
+      case 'luckycat': return pc(f.lineCasts, need);
+      case 'chrono': return pc(f.ctlLanded, need);
+      case 'sage': return pc(t, need * TPS);
+      default: return 0;
     }
   }
   function ultReady(f: TF): boolean {

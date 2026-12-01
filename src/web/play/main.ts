@@ -22,6 +22,7 @@ import '../styles/reward.css';
 import '../styles/runend.css'; // end of run: after theme.css so it wins
 import '../styles/depth.css'; // relics, stars, marks, branch picker, build card, codex
 import '../styles/pages.css'; // profile name card, leaderboard
+import '../styles/rank.css'; // Moon Points: emblems, name card, titles, badges, rank-up
 import '../styles/arenaux.css'; // arena UX pass: decluttered shop and fight in simple mode, detail sheet, coach marks
 import '../styles/pickux.css'; // card hero select over the arena: radar, platform, Start
 import '../styles/shop2.css'; // one-screen shop: the bunny's stall, hold to buy, skills drawer, day splash

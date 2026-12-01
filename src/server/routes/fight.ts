@@ -9,6 +9,7 @@ import { PER_DAY_CAP, db, save, type BotTier, type FightRec, type RunTrack, type
 import { startRunGate, type RunStart } from './farm';
 import { MAX_DAY, cleanId, cleanName, cleanRating, intIn, relicOfferCheck, serverRelicOffer, spendCheck, validateBuild, type RunRecord } from '../game/validate';
 
+import { cardOf } from '../game/rank';
 import { bad, type Res } from '../http/http';
 export type { Res } from '../http/http';
 
@@ -276,6 +277,8 @@ export function handleFight(body: any, ip = '?'): Res {
       // tomorrow is a relic day: the 3 relics the server will accept (the client shows these) and the free rerolls
       ...relicFields(serverRelicOffer(track, build.hero, day + 1, build.relics, build.skills), !!track.over),
       result, won, rating: newRating,
+      // name cards for the VS intro (cosmetic: title, rank, badges); an AI opponent has none
+      cards: { me: cardOf(playerId, name), opp: opp.snap?.playerId ? cardOf(opp.snap.playerId, opp.name) : null },
     },
   };
 }

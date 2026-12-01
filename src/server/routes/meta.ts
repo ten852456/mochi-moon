@@ -12,6 +12,9 @@ import { onRunFinished } from './farm';
 import { onVaultRunEnd } from './vault';
 import { ledgerAdd } from '../game/ledger';
 import { bkDay, stardustMult } from '../../sim/farm';
+import * as RK from '../../shared/rank';
+import { boardIds, boardSize, cardOf, moonOf, multNow, onRankedFinish, placeOf, rankView, streakOf } from '../game/rank';
+import { towerFairTop } from './tower';
 
 
 /** ผงดาว by wins (index = wins); a flawless 8–0 run adds FLAWLESS_BONUS. */
@@ -58,7 +61,7 @@ export function handleFinish(body: any): Res {
   if (done) {
     if (done.playerId !== playerId) return bad('run belongs to another player', 403);
     const p = db.players[playerId] ?? newPlayer(playerId, done.name);
-    return { status: 200, json: { already: true, reward: { stardust: done.stardust, wins: done.wins, capped: !!done.capped, ...(done.receipt ?? {}) }, run: runRow(done), player: publicPlayer(p) } };
+    return { status: 200, json: { already: true, reward: { stardust: done.stardust, wins: done.wins, capped: !!done.capped, ...(done.receipt ?? {}) }, run: runRow(done), player: publicPlayer(p), ...(done.moon ? { moon: done.moon } : {}) } };
   }
   const track = Object.hasOwn(db.tracks, runId) ? db.tracks[runId] : undefined;
   if (!track) return bad('unknown run', 404);
@@ -112,11 +115,16 @@ export function handleFinish(body: any): Res {
   player.wins += countedWins;
   player.losses += countedLosses;
   player.updatedAt = run.finishedAt;
+  // profile stats (any mode) and, for a Ranked run, Moon Points (the same wins as the stardust: a tutorial win does not count)
+  if (countedWins >= WIN_TARGET) player.tenWins = (player.tenWins ?? 0) + 1;
+  player.bestStreak = Math.max(player.bestStreak ?? 0, streakOf(track.days) - tutorialWin);
+  const moon = mode === 'ranked' ? onRankedFinish(player, countedWins - tutorialWin, run.finishedAt) : undefined;
+  if (moon) run.moon = moon; // a retried /finish shows the same points
   if (mode === 'ranked' && (!player.best || better(run, player.best) < 0)) {
     player.best = { runId, hero, wins: run.wins, losses: run.losses, day, finishedAt: run.finishedAt };
   }
   save();
-  return { status: 200, json: { already: false, reward: { ...reward, wins: countedWins, capped, mode, ...(eggs ? { eggs } : {}), ...(ticket ? { ticket } : {}), ...receipt }, run: runRow(run), player: publicPlayer(player) } };
+  return { status: 200, json: { already: false, reward: { ...reward, wins: countedWins, capped, mode, ...(eggs ? { eggs } : {}), ...(ticket ? { ticket } : {}), ...receipt }, run: runRow(run), player: publicPlayer(player), ...(moon ? { moon } : {}) } };
 }
 
 export function handleProfile(q: URLSearchParams): Res {
@@ -124,7 +132,7 @@ export function handleProfile(q: URLSearchParams): Res {
   if (!playerId) return bad('bad request');
   const p = db.players[playerId] ?? newPlayer(playerId, cleanName('', playerId));
   const recent = db.runs.filter((r) => r.playerId === playerId).slice(-RECENT).reverse().map(runRow);
-  return { status: 200, json: { known: !!db.players[playerId], player: publicPlayer(p), recent } };
+  return { status: 200, json: { known: !!db.players[playerId], player: publicPlayer(p), recent, rank: rankView(playerId, Date.now()) } };
 }
 
 /** Calendar day in Thailand (UTC+7), e.g. "2026-11-19". */
@@ -133,7 +141,9 @@ export const bangkokDate = bkDay;
 
 export function handleLeaderboard(q: URLSearchParams): Res {
   const period = q.get('period') ?? 'season';
-  if (period !== 'season' && period !== 'day') return bad('period must be season or day');
+  if (period === 'moon') return moonBoard(cleanId(q.get('playerId')));
+  if (period === 'tower') return towerBoard(cleanId(q.get('playerId')));
+  if (period !== 'season' && period !== 'day') return bad('period must be moon, tower, season or day');
   const me = cleanId(q.get('playerId'));
   const today = bangkokDate(Date.now());
   // one row per player: their best run in the period (a player's other runs would only push others down)
@@ -146,7 +156,7 @@ export function handleLeaderboard(q: URLSearchParams): Res {
   }
   const ranked = [...best.values()].sort((a, b) => better(a, b) || a.finishedAt - b.finishedAt);
   const row = (r: FinishedRun, i: number) => ({
-    rank: i + 1, ...runRow(r), runs: db.players[r.playerId]?.runs ?? 1, ...(me && r.playerId === me ? { you: true } : {}),
+    rank: i + 1, ...runRow(r), runs: db.players[r.playerId]?.runs ?? 1, card: lbCard(r.playerId, r.name), ...(me && r.playerId === me ? { you: true } : {}),
   });
   const rows = ranked.slice(0, LB_SIZE).map(row);
   const myIdx = me ? ranked.findIndex((r) => r.playerId === me) : -1;
@@ -155,6 +165,79 @@ export function handleLeaderboard(q: URLSearchParams): Res {
     status: 200,
     json: { period, season: SEASON, ...(period === 'day' ? { date: today } : {}), players: ranked.length, rows, ...(mine ? { me: mine } : {}) },
   };
+}
+
+// ---------- Moon Points board, Tower tab, name cards ----------
+/** a board row's look: title, tier and frame (no badges: the rows stay small) */
+const lbCard = (playerId: string, name: string) => {
+  const c = cardOf(playerId, name);
+  return { title: c.title, tier: c.tier, step: c.step, frame: c.frame };
+};
+/** places that win a title, widest first: the pinned own row shows how far the next one is */
+const GOALS = [...RK.TOP_TITLES].reverse();
+function moonBoard(me: string | null): Res {
+  const ids = boardIds();
+  const row = (id: string, i: number) => {
+    const p = db.players[id];
+    return { rank: i + 1, name: p.name, pts: moonOf(p)?.pts ?? 0, hero: p.best?.hero ?? null, card: cardOf(id, p.name), ...(id === me ? { you: true } : {}) };
+  };
+  const rows = ids.slice(0, LB_SIZE).map(row);
+  const place = me ? placeOf(me) : null;
+  let mine: (ReturnType<typeof row> & { goal?: { place: number; title: RK.TitleId; need: number } }) | undefined;
+  if (me && place) {
+    mine = row(me, place - 1);
+    // the next title place above me: the points to pass whoever holds it now (+1: a tie goes to who got there first)
+    const goal = GOALS.find(([n]) => place > n && ids.length >= n);
+    if (goal) mine.goal = { place: goal[0], title: goal[1], need: Math.max(1, (moonOf(db.players[ids[goal[0] - 1]])?.pts ?? 0) - mine.pts + 1) };
+  }
+  return {
+    status: 200,
+    json: { period: 'moon', season: SEASON, mult: multNow(Date.now()), table: RK.MOON_TABLE, players: boardSize(), rows, ...(mine ? { me: mine } : {}) },
+  };
+}
+function towerBoard(me: string | null): Res {
+  const t = towerFairTop(me ?? '');
+  const rows = t.rows.map((r, i) => ({ rank: i + 1, name: r.name, floor: r.floor, team: r.team, card: lbCard(r.id, r.name), ...(r.id === me ? { you: true } : {}) }));
+  const mine = me && t.mine && !rows.some((r) => r.you) ? { rank: t.place, name: db.players[me]?.name ?? 'player', floor: Math.floor(t.mine / 1e6), card: lbCard(me, db.players[me]?.name ?? 'player') } : undefined;
+  return { status: 200, json: { period: 'tower', season: SEASON, players: t.players, rows, ...(mine ? { me: mine } : {}) } };
+}
+
+/** GET /api/rank?playerId=…: Moon Points, the points table and today's boost (the Ranked ticket card) */
+export function handleRank(q: URLSearchParams): Res {
+  const now = Date.now();
+  const playerId = cleanId(q.get('playerId'));
+  if (!playerId) return { status: 200, json: { season: SEASON, mult: multNow(now), table: RK.MOON_TABLE } };
+  const v = rankView(playerId, now);
+  return { status: 200, json: { season: SEASON, mult: v.mult, table: RK.MOON_TABLE, pts: v.pts, tier: v.tier, step: v.step, checkpoint: v.checkpoint, next: v.next, place: v.place } };
+}
+
+/**
+ * POST /api/profile/look {playerId, title?, badges?}: the title shown ('' = none) and up to 3 badges. Only titles and
+ * badges the player has earned are kept; a player the server does not know is refused (random ids make no records).
+ */
+export function handleLook(body: any, ip: string): Res {
+  const playerId = cleanId(body?.playerId);
+  if (!playerId) return bad('bad request');
+  if (!allow('lkip:' + ip, 60, 3_600_000)) return bad('too many changes, try again later', 429);
+  if (!Object.hasOwn(db.players, playerId)) return bad('unknown player', 404);
+  if (!allow('lk:' + playerId, 30, 3_600_000)) return bad('too many changes, try again later', 429);
+  const p = db.players[playerId];
+  const now = Date.now();
+  const v = rankView(playerId, now);
+  if (body?.title !== undefined) {
+    if (body.title === '' || body.title === null) p.title = '';
+    else if (RK.isTitle(body.title) && v.titles.includes(body.title)) p.title = body.title;
+    else return bad('title not earned');
+  }
+  if (body?.badges !== undefined) {
+    if (!Array.isArray(body.badges) || body.badges.length > RK.BADGE_SLOTS) return bad('bad badges');
+    const ids = [...new Set(body.badges as unknown[])];
+    if (!ids.every((b) => RK.isBadge(b) && v.badges.some((x) => x.id === b))) return bad('badge not earned');
+    p.badges = ids as RK.BadgeId[];
+  }
+  p.updatedAt = now;
+  save();
+  return { status: 200, json: { rank: rankView(playerId, now) } };
 }
 
 // ---------- rename (profile page) ----------

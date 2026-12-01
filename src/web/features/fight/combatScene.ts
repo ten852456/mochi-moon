@@ -17,6 +17,7 @@ import { FxLayer, fxPlan, reducedMotion } from './fx';
 import { perf } from '../../app/perf';
 import { FighterFx, type FighterState } from './fighterFx';
 import { LINE_HEX, SkillStrip, type StripState } from './skillStrip';
+import { BADGE_INFO, TITLE_BY_ID, TIER_BY_ID, rankName, type NameCard, type TierId } from '../../../shared/rank';
 
 let resolveReady!: (s: CombatScene) => void;
 export const sceneReady = new Promise<CombatScene>((r) => (resolveReady = r));
@@ -53,8 +54,8 @@ const lookSeed = (side: { name: string; seedName?: string; build: Build }) => si
 
 export interface PlayData {
   result: CombatResult;
-  left: { name: string; seedName?: string; build: Build };
-  right: { name: string; seedName?: string; build: Build };
+  left: { name: string; seedName?: string; build: Build; card?: NameCard | null };
+  right: { name: string; seedName?: string; build: Build; card?: NameCard | null };
   /** the end banner instead of Victory / Defeat / Draw (a Tower part that ended in a Finisher swap or on time) */
   endLabel?: string;
 }
@@ -468,9 +469,17 @@ export class CombatScene extends Phaser.Scene {
     const names = [0, 1].map((i) => {
       const hero = HEROES_BY_ID[side[i].build.hero];
       const x = i === 0 ? 150 : W - 150;
+      const card = side[i].card;
+      // name card (cosmetic): the title over the name, tier and badges on a strip at the panel's foot
+      const extra: Phaser.GameObjects.GameObject[] = [];
+      if (card?.title) {
+        const t = TITLE_BY_ID[card.title];
+        extra.push(add(this.add.text(i === 0 ? -200 : W + 200, top + 2, L(t.name.th, t.name.en), { fontFamily: FONT, fontSize: '13px', color: t.color, stroke: '#1d1238', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(43)));
+      }
+      if (card) extra.push(...this.cardStrip(card, i === 0 ? -200 : W + 200, bot - 16, add));
       const nm = add(
         this.add
-          .text(i === 0 ? -200 : W + 200, top + 18, side[i].name, { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
+          .text(i === 0 ? -200 : W + 200, top + 18 + (card?.title ? 6 : 0), side[i].name, { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
           .setOrigin(0.5)
           .setDepth(43),
       );
@@ -481,7 +490,12 @@ export class CombatScene extends Phaser.Scene {
           .setDepth(43),
       );
       this.tweens.add({ targets: [nm, sub], x, duration: T(300), delay: T(120), ease: 'Cubic.Out' });
-      return [nm, sub];
+      // the strip's parts keep their offsets from the centre while they slide in
+      for (const o of extra) {
+        const g = o as Phaser.GameObjects.Components.Transform & Phaser.GameObjects.GameObject;
+        this.tweens.add({ targets: g, x: x + (g.getData('dx') ?? 0), duration: T(300), delay: T(140), ease: 'Cubic.Out' });
+      }
+      return [nm, sub, ...extra] as Phaser.GameObjects.Text[];
     });
     fightSfx('whoosh', { vol: 0.9 });
     // VS stamp
@@ -522,6 +536,69 @@ export class CombatScene extends Phaser.Scene {
       this.shake(4, 200);
     });
     later(total, () => this.endIntro());
+  }
+
+  /**
+   * The VS intro's rank strip: a dark pill with the tier's moon, the tier name and up to 3 badge diamonds. Parts are
+   * placed around `x` (their offset kept in data 'dx'), so the caller can slide them in together.
+   */
+  private cardStrip(card: NameCard, x: number, y: number, add: <O extends Phaser.GameObjects.GameObject>(o: O) => O) {
+    const out: Phaser.GameObjects.GameObject[] = [];
+    const label = this.add.text(0, y, rankName(card, L), { fontFamily: FONT, fontSize: '13px', color: card.tier === 'king' ? '#ffd572' : '#ffe3a3' }).setOrigin(0, 0.5).setDepth(44);
+    const bw = 18;
+    const wide = 22 + label.width + (card.badges.length ? 8 + card.badges.length * (bw + 6) : 0);
+    const left = -wide / 2;
+    const pill = add(this.add.graphics().setDepth(43));
+    pill.fillStyle(0x150e27, 0.82);
+    pill.fillRoundedRect(left - 8, y - 13, wide + 16, 26, 13);
+    pill.setData('dx', 0);
+    out.push(pill);
+    const moon = add(this.moonPhase(card.tier, 8).setDepth(44));
+    moon.y = y;
+    moon.setData('dx', left + 8);
+    out.push(moon);
+    add(label).setData('dx', left + 20);
+    out.push(label);
+    card.badges.forEach((b, k) => {
+      const cx = left + 22 + label.width + 8 + k * (bw + 6) + bw / 2;
+      const d = add(this.add.rectangle(0, y, bw * 0.8, bw * 0.8, Phaser.Display.Color.HexStringToColor(BADGE_INFO[b.id].color).color).setAngle(45).setStrokeStyle(2, 0x150e27).setDepth(44));
+      d.setData('dx', cx);
+      out.push(d);
+      const txt = b.id === 'tier' ? '' : b.v;
+      if (txt) {
+        const t = add(this.add.text(0, y, txt, { fontFamily: FONT, fontSize: txt.length > 3 ? '7px' : '8px', fontStyle: 'bold', color: '#150e27' }).setOrigin(0.5).setDepth(45));
+        t.setData('dx', cx);
+        out.push(t);
+      }
+    });
+    // every part starts at its offset from `x` (off screen); the pill was drawn around 0, so its x is the centre
+    for (const o of out) (o as unknown as Phaser.GameObjects.Components.Transform).x = x + ((o.getData('dx') as number) ?? 0);
+    return out;
+  }
+
+  /** a moon phase for a tier (the same phases as the CSS emblems): a lit disc and a dark disc over part of it */
+  private moonPhase(tier: TierId, r: number) {
+    const g = this.add.graphics();
+    const lit = Phaser.Display.Color.HexStringToColor(TIER_BY_ID[tier].color).color;
+    if (tier === 'blood' || tier === 'king') {
+      g.fillStyle(lit, 0.35);
+      g.fillCircle(0, 0, r + 3);
+    }
+    g.fillStyle(lit, 1);
+    g.fillCircle(0, 0, r);
+    const cut: Partial<Record<TierId, number>> = { crescent: 0.55, half: 1, waxing: 1.45 };
+    const c = cut[tier];
+    if (c !== undefined) {
+      // the dark side: a disc shifted right (crescent: most of it dark; waxing: a thin dark rim)
+      g.fillStyle(0x150e27, 1);
+      if (tier === 'half') g.fillRect(0, -r, r, r * 2);
+      else g.fillCircle(r * c, 0, r);
+    }
+    if (tier === 'king') {
+      g.lineStyle(2, 0xff5f7e, 1);
+      g.strokeCircle(0, 0, r + 1);
+    }
+    return g;
   }
 
   /** remove the intro (done, skipped, or a new fight) */

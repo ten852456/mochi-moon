@@ -1,0 +1,263 @@
+// The town screen around the map (2026-12-01 redesign, design board "Town" / "Town-desk" / "Town-season"):
+// a compact top bar (resources, the restore strip, settings), the "Today" card of one-tap actions, the idle panel
+// (who works where, how long until full), the navigation (phones: a bottom bar with a big round Play; wide screens:
+// Play · Arena in the bottom centre with the Tower and the Heroes beside it), the restore window with its milestones
+// and the "free slot · send a hero" bubbles laid over the map. Rules stay in src/sim/farm.ts; this file only shows.
+import { L } from '../../../shared/i18n';
+import { HEROES_BY_ID } from '../../../sim/heroes';
+import * as F from '../../../sim/farm';
+import { esc } from '../../ui/html';
+import { BUILDING_BY_ID } from './townData';
+import { iso } from './townIso';
+import * as FU from './farmUI';
+import { tower, towerRevealed } from '../tower/towerUI';
+
+export type TownTab = 'today' | 'idle';
+export interface TownHudCtx {
+  heroArt: (id: string) => string;
+  /** a run is in progress (Play says Continue) */
+  running: boolean;
+  /** phones: which card shows under the map; short landscape screens: which card is open (null = both folded) */
+  tab: TownTab | null;
+  restoreOpen: boolean;
+  /** the first-steps card (firstSteps.ts), shown inside Today */
+  steps: string;
+  /** the rank pill (tier, Moon Points; a button to the leaderboard), in the top bar */
+  rank: string;
+}
+
+const bname = (b: string) => BUILDING_BY_ID[b]?.name ?? b;
+const hname = (h: string) => HEROES_BY_ID[h]?.name ?? h;
+const CHECK = `<svg class="tn-check" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg>`;
+const ICON = {
+  gear: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>`,
+  home: `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`,
+  hero: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="12" cy="8" r="4"/><path class="f" d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>`,
+  play: `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M7 4l13 8-13 8z"/></svg>`,
+  tower: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21V7l4-4 4 4v14zM5 21h14"/></svg>`,
+  market: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9l2-5h12l2 5M4 9h16v11H4zM9 20v-6h6v6"/></svg>`,
+};
+
+// ---------- top bar ----------
+function stripHTML(): string {
+  const f = FU.farm;
+  if (!f) return '';
+  const pct = FU.townRestore(f);
+  const next = FU.milestones(f).find((m) => !m.done);
+  const boost = f.newbie + f.headStart > 0 ? `<span class="tn-boost" title="${esc(L('ผลผลิตเพิ่ม', 'production boost'))}">⬆ +${Math.round((f.newbie + f.headStart) * 100)}%</span>` : '';
+  return `<button class="tn-strip" data-a="townRestore" aria-label="${esc(L(`ฟื้นฟูเมือง ${pct}% · ดูเป้าหมาย`, `Town restored ${pct}% · see the milestones`))}">
+    <span class="tn-strip-main"><span class="tn-strip-t"><b>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</b><small>${next ? esc(L(`ถัดไป: ${next.th}`, `Next: ${next.en}`)) : L('ครบทุกเป้าแล้ว!', 'Every milestone done!')}</small></span>
+    <span class="tn-bar"><i style="width:${pct}%"></i></span></span>${boost}</button>`;
+}
+
+function topHTML(ctx: TownHudCtx): string {
+  return `<div class="tn-top">
+    <b class="tn-logo">🌕 Mochi Moon</b>
+    <div class="tn-res">${FU.townResHTML()}</div>
+    <span class="tn-rank">${ctx.rank}</span>
+    ${stripHTML()}
+    <button class="tn-gear" data-a="townSettings" aria-label="${esc(L('ตั้งค่า ภาษา เสียง และคู่มือ', 'Settings, language, sound and help'))}" aria-expanded="${document.body.classList.contains('hdr-open')}">${ICON.gear}</button>
+  </div>`;
+}
+
+// ---------- Today ----------
+interface Row { icon: string; t: string; sub: string; btn?: string; done?: boolean }
+const rowHTML = (r: Row) =>
+  `<div class="tn-row${r.done ? ' done' : ''}">${r.done ? CHECK : `<span class="tn-ri">${r.icon}</span>`}<span class="tn-rt">${r.t}<small>${r.sub}</small></span>${r.done ? '' : (r.btn ?? '')}</div>`;
+const act = (a: string, label: string, cls = '', i = '') => `<button class="tn-act ${cls}" data-a="${a}"${i ? ` data-i="${esc(i)}"` : ''}>${label}</button>`;
+
+function todayRows(ctx: TownHudCtx): Row[] {
+  const f = FU.farm;
+  if (!f) return [];
+  const rows: Row[] = [];
+  // collect
+  const ready = FU.readyTotal();
+  const readyKinds = (['wood', 'ore', 'crystal'] as const).filter((k) => ready[k] > 0);
+  const nReady = F.BUILDING_IDS.filter((b) => f.jobs[b].some((j) => j.ready > 0)).length;
+  const soon = FU.nextFullIn();
+  rows.push(
+    readyKinds.length
+      ? { icon: FU.resIcon(readyKinds[0]), t: L(`เก็บของ ${nReady} อาคาร`, `Collect from ${nReady} landmark${nReady > 1 ? 's' : ''}`), sub: readyKinds.map((k) => `${FU.resIcon(k)}+${ready[k]}`).join(' '), btn: act('farmCollectAll', L('เก็บทั้งหมด', 'Collect all')) }
+      : { icon: '', done: true, t: L('เก็บของหมดแล้ว', 'All collected'), sub: soon !== null && soon > 0 ? L(`คลังเต็มอีกใน ${FU.fmtDur(soon)}`, `storage full in ${FU.fmtDur(soon)}`) : L('รอฮีโร่ทำงาน', 'heroes are working') },
+  );
+  // idle heroes
+  const idle = FU.idleHeroes(f);
+  const plan = FU.fillOps();
+  if (!idle.length) rows.push({ icon: '', done: true, t: L('ฮีโร่ทำงานครบทุกตัว', 'Every hero is working'), sub: L(`${f.owned.length} ตัวในเมือง`, `${f.owned.length} in town`) });
+  else if (plan.length) {
+    const to = [...new Set(plan.map((p) => (p as { b: string }).b))].map(bname).join(', ');
+    rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว`, `${idle.length} idle hero${idle.length > 1 ? 'es' : ''}`), sub: esc(L(`ส่งไป${to}`, `send to ${to}`)), btn: act('farmFill', L('ส่งไปทำงาน', 'Send to work'), 'lav') });
+  } else rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว · ช่องงานเต็ม`, `${idle.length} idle · every job slot taken`), sub: L('อัปเกรดอาคารเพื่อเพิ่มช่อง', 'upgrade a landmark for more slots'), btn: act('goto', L('อัปเกรด', 'Upgrade'), 'lav', 'lumber') });
+  // the arena: a run in progress, or Ranked tickets
+  if (ctx.running) rows.push({ icon: '⚔️', t: L('รอบที่เล่นค้างไว้', 'Run in progress'), sub: L('เล่นต่อจากที่ค้าง', 'pick up where you left off'), btn: act('enterArena', L('เล่นต่อ', 'Continue'), 'pink') });
+  else if (f.runLimit)
+    rows.push(
+      f.runsLeft > 0
+        ? { icon: FU.resIcon('ticket'), t: L(`แรงค์: ตั๋ว ${f.runsLeft} ใบ`, `Ranked: ${f.runsLeft} ticket${f.runsLeft > 1 ? 's' : ''}`), sub: L(`ชนะ ${F.RANKED_REFUND_WINS}+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ`, `${F.RANKED_REFUND_WINS}+ wins refunds it · counts on the leaderboard`), btn: act('enterArena', L('เล่น', 'Play'), 'pink', 'ranked') }
+        : { icon: '', done: true, t: L('ใช้ตั๋วแรงค์หมดแล้ว', 'Ranked tickets used'), sub: L('ทั่วไปเล่นฟรีได้เสมอ · ได้ตั๋วฟรีใหม่พรุ่งนี้', 'Casual is always free · a free ticket tomorrow') },
+    );
+  // the Tower (once it is open to this player)
+  if (tower && towerRevealed())
+    rows.push(
+      tower.left.counted > 0
+        ? { icon: '🗼', t: L(`หอเวท: ปีนได้อีก ${tower.left.counted} ครั้ง`, `Tower: ${tower.left.counted} climb${tower.left.counted > 1 ? 's' : ''} left`), sub: L('ได้แร่และขึ้นกระดานหอ', 'pays ore, counts on the Tower board'), btn: act('goto', L('ปีน', 'Climb'), 'lav', 'tower') }
+        : { icon: '', done: true, t: L('ปีนหอเวทครบแล้ว', 'Tower climbs done'), sub: L(`ฝึกได้อีก ${tower.left.practice} ครั้ง`, `${tower.left.practice} practice left`) },
+    );
+  // the day card: any collect or run stamps today
+  rows.push(
+    f.stampedToday
+      ? { icon: '', done: true, t: L(`การ์ดสะสมวัน ${f.stamps}/${F.STAMPS}`, `Day card ${f.stamps}/${F.STAMPS}`), sub: L('ประทับวันนี้แล้ว', 'stamped today') }
+      : { icon: '📅', t: L(`การ์ดสะสมวัน ${f.stamps}/${F.STAMPS}`, `Day card ${f.stamps}/${F.STAMPS}`), sub: L(`เก็บของหรือเล่น 1 รอบเพื่อประทับ · ครบได้คริสตัล ${F.STAMP_REWARD.crystal}`, `collect or play once to stamp · full card: ${F.STAMP_REWARD.crystal} crystal`) },
+  );
+  return rows;
+}
+
+function todayHTML(ctx: TownHudCtx): string {
+  const f = FU.farm;
+  const rows = todayRows(ctx);
+  const done = rows.filter((r) => r.done).length;
+  const ro = f?.rollover;
+  const note = ro
+    ? `<p class="fwarn">${L(
+        `ซีซั่น ${esc(ro.from)} จบแล้ว: ของเกินคลังกลายเป็นแต้มอนุสาวรีย์ ${ro.excess} · ตั๋วหมดอายุ ${ro.tickets} ใบ${ro.head ? ` · เริ่มซีซั่นใหม่ผลผลิต +${Math.round(ro.head * 100)}%` : ''}${ro.damaged ? ' · ภัยพิบัติทำให้อาคารเสียหาย 1 แห่ง' : ''}`,
+        `Season ${esc(ro.from)} ended: resources over the warehouse became ${ro.excess} monument points · ${ro.tickets} tickets expired${ro.head ? ` · head start +${Math.round(ro.head * 100)}% output` : ''}${ro.damaged ? ' · the calamity damaged one landmark' : ''}`,
+      )}</p>`
+    : '';
+  // done rows sink to the bottom, the rest keep their order
+  const sorted = [...rows.filter((r) => !r.done), ...rows.filter((r) => r.done)];
+  return `<section class="tn-card tn-today" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
+    <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span></div>
+    ${note}${ctx.steps}${f ? sorted.map(rowHTML).join('') : `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`}
+  </section>`;
+}
+
+// ---------- idle panel ----------
+function idleHTML(ctx: TownHudCtx): string {
+  const rows = FU.workRows();
+  const body = rows
+    .map((r) => {
+      if (r.b) {
+        const full = r.fill >= 1;
+        return `<div class="tn-job${full ? ' full' : ''}"><span class="tn-av">${ctx.heroArt(r.hero)}</span><div class="tn-job-m">
+          <div class="tn-job-t"><span>${esc(bname(r.b))} <small>${esc(hname(r.hero))}</small></span><span class="tn-left"${full ? '' : ` data-left-at="${r.fullAt}"`}>${full ? L('ครบแล้ว', 'full') : FU.fmtDur(r.fullAt - Date.now())}</span></div>
+          <div class="tn-bar"><i style="width:${Math.round(r.fill * 100)}%"></i></div></div>
+          ${r.ready ? `<button class="tn-act small" data-a="farmCollect" data-i="${r.b}" aria-label="${esc(L(`เก็บที่${bname(r.b)}`, `Collect at the ${bname(r.b)}`))}">+${r.ready}</button>` : ''}</div>`;
+      }
+      return `<div class="tn-job idle"><span class="tn-av">${ctx.heroArt(r.hero)}</span><div class="tn-job-m">
+        <div class="tn-job-t"><span>${esc(hname(r.hero))}</span><span class="tn-free">${L('ว่างอยู่', 'idle')}</span></div>
+        <small>${r.sendTo ? esc(L(`ส่งไป${bname(r.sendTo)}ได้`, `can go to the ${bname(r.sendTo)}`)) : L('ช่องงานเต็ม', 'no free job slot')}</small></div>
+        ${r.sendTo ? `<button class="tn-act small lav" data-a="farmSend" data-i="${r.sendTo}" data-h="${r.hero}">${L('ส่ง', 'Send')}</button>` : ''}</div>`;
+    })
+    .join('');
+  return `<section class="tn-card tn-idle" aria-label="${esc(L('งาน idle', 'Idle work'))}">
+    <div class="tn-card-h"><b>${L('งาน idle', 'Idle work')}</b><span>${L('ทำงานแม้ปิดเกม', 'works while you are away')}</span></div>
+    ${FU.farm ? body || `<p class="muted">${L('ยังไม่มีฮีโร่', 'No heroes yet')}</p>` : `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`}
+  </section>`;
+}
+
+/** the line over the phone nav: heroes at work and the soonest full storage */
+function tipHTML(): string {
+  const f = FU.farm;
+  if (!f) return '';
+  const working = f.owned.length - FU.idleHeroes(f).length;
+  const soon = FU.nextFullIn();
+  const text = working
+    ? L(`ฮีโร่ ${working} ตัวกำลังทำงาน${soon !== null && soon > 0 ? ` · เต็มใน ${FU.fmtDur(soon)}` : ' · ของพร้อมเก็บ'}`, `${working} hero${working > 1 ? 'es' : ''} working${soon !== null && soon > 0 ? ` · full in ${FU.fmtDur(soon)}` : ' · ready to collect'}`)
+    : L('ยังไม่มีฮีโร่ทำงาน · แตะเพื่อส่ง', 'No hero at work · tap to send');
+  return `<button class="tn-tip" data-a="townTab" data-i="idle">${text}</button>`;
+}
+
+// ---------- navigation ----------
+function navHTML(ctx: TownHudCtx): string {
+  const f = FU.farm;
+  const tickets = f?.runLimit ? f.runsLeft : 0;
+  const idleOn = ctx.tab === 'idle';
+  return `<nav class="tn-nav" aria-label="${esc(L('เมนูเมือง', 'Town menu'))}">
+    <button class="tn-nav-i tn-n-town${idleOn ? ' cur' : ''}" data-a="townTab" data-i="${idleOn ? 'today' : 'idle'}" aria-pressed="${idleOn}">${ICON.home}<span>${L('เมือง · idle', 'Town · idle')}</span></button>
+    <button class="tn-nav-i tn-n-hero" data-a="goto" data-i="hall">${ICON.hero}<span>${L('ฮีโร่', 'Heroes')}</span></button>
+    <button class="tn-play" data-a="enterArena" aria-label="${esc(ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
+      <span class="tn-play-s">${ctx.running ? L('ต่อ', 'Go') : L('เล่น', 'Play')}</span>
+      <span class="tn-play-l"><b>${ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น · สนามประลอง', 'Play · Arena')}</b><small>${f?.runLimit ? L(`ทั่วไปฟรี · แรงค์ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`) : L('ทั่วไปฟรี', 'Casual is free')}</small></span></button>
+    <button class="tn-nav-i tn-n-tower" data-a="goto" data-i="tower">${ICON.tower}<span>${L('หอคอย', 'Tower')}</span></button>
+    <button class="tn-nav-i tn-n-market" data-a="goto" data-i="market">${ICON.market}<span>${L('ตลาด', 'Market')}</span></button>
+  </nav>`;
+}
+
+// ---------- restore window ----------
+function restoreHTML(): string {
+  const f = FU.farm;
+  if (!f) return '';
+  const pct = FU.townRestore(f);
+  const ms = FU.milestones(f);
+  const nextAt = ms.findIndex((m) => !m.done);
+  const lv = F.BUILDING_IDS.map((b) => `${esc(bname(b))} Lv${f.lv[b]}`).join(' · ');
+  return `<div class="modal town-modal pop" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(L('ฟื้นฟูเมือง', 'Town restore'))}">
+    <div class="town-box tn-restore"><div class="town-box-h"><h3>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</h3><button class="ghost small" data-a="townClose">${L('ปิด ✕', 'Close ✕')}</button></div>
+    <p class="muted">${L(`คิดจากเลเวลรวมของอาคารผลิต (นับถึงร่างจันทรา Lv${FU.MOON_LV}; ศาลเจ้าถึงเลเวลสูงสุด) · ตอนนี้: ${lv}`, `From the producing landmarks' levels (each counted up to its moon look, Lv${FU.MOON_LV}; the shrine to its max level) · now: ${lv}`)}</p>
+    <div class="tn-bar big"><i style="width:${pct}%"></i></div>
+    <ol class="tn-ms">${ms
+      .map((m, i) => `<li class="${m.done ? 'done' : i === nextAt ? 'next' : ''}"><span class="tn-dot">${m.done ? '✓' : i === nextAt ? '!' : i + 1}</span><span><b>${esc(L(m.th, m.en))}</b><small>${esc(L(m.thWhy, m.enWhy))}</small></span></li>`)
+      .join('')}</ol>
+    <p class="muted small">${L(`อนุสาวรีย์: ${f.monument.points.toLocaleString()} / ${f.monument.goal.toLocaleString()} แต้ม · เติมได้ที่ป้ายประกาศ`, `Monument: ${f.monument.points.toLocaleString()} / ${f.monument.goal.toLocaleString()} points · pour at the notice board`)}</p>
+    <div class="actions"><button class="primary" data-a="goto" data-i="lumber">${L('ไปอัปเกรดอาคาร', 'Upgrade a landmark')}</button><button data-a="goto" data-i="board">${L('ไปอนุสาวรีย์', 'To the monument')}</button></div>
+    </div></div>`;
+}
+
+/** The whole town screen; `slot` is the map's stage slot, `detail` a building window (or ''). */
+export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): string {
+  const open = ctx.tab ?? 'none';
+  const todo = todayRows(ctx).filter((r) => !r.done).length;
+  return `<div class="tn" data-tab="${open}">
+    ${topHTML(ctx)}
+    ${navHTML(ctx)}
+    ${slot}
+    ${tipHTML()}
+    <div class="tn-bubbles"></div>
+    <span class="tn-drag">${L('ลากเพื่อดูทั้งเมือง', 'Drag to see the whole town')}</span>
+    <div class="tn-fold">
+      <button class="tn-fold-b${ctx.tab === 'today' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'today' ? '' : 'today'}">${L('วันนี้', 'Today')}${todo ? ` <span class="tn-count">${todo}</span>` : ''}</button>
+      <button class="tn-fold-b${ctx.tab === 'idle' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'idle' ? '' : 'idle'}">${L('งาน idle', 'Idle')}</button>
+    </div>
+    ${todayHTML(ctx)}${idleHTML(ctx)}
+  </div>${ctx.restoreOpen ? restoreHTML() : ''}${detail}`;
+}
+
+// ---------- bubbles over the map ----------
+/**
+ * "Free · send a hero" over each landmark with an empty job slot while a hero idles (tap = send the hero who fits
+ * best). HTML over the canvas: placed from the scene's screen rectangles, again whenever the map moves.
+ */
+export function placeBubbles(layer: HTMLElement | null, rect: (id: string) => DOMRect | null) {
+  if (!layer) return;
+  const slot = layer.parentElement?.querySelector<HTMLElement>('.town-slot')?.getBoundingClientRect();
+  const free = FU.freeSlots();
+  const html: string[] = [];
+  for (const [b, hero] of free) {
+    const r = rect(b);
+    if (!r || !slot) continue;
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height * 0.12;
+    // a landmark scrolled off the map gets no bubble; one near an edge gets its bubble pulled inside (it hangs above
+    // its point and is about 140 px wide)
+    if (cx < slot.left || cx > slot.right || r.bottom < slot.top || cy > slot.bottom) continue;
+    const x = Math.max(slot.left + 74, Math.min(slot.right - 74, cx));
+    const y = Math.max(slot.top + 48, cy);
+    html.push(
+      `<button class="tn-bub" style="left:${Math.round(x - slot.left)}px;top:${Math.round(y - slot.top)}px" data-a="farmSend" data-i="${b}" data-h="${hero}" title="${esc(L(`ส่ง ${hname(hero)} ไป${bname(b)}`, `Send ${hname(hero)} to the ${bname(b)}`))}">${L('ว่าง · ส่งฮีโร่', 'Free · send a hero')}</button>`,
+    );
+  }
+  const out = html.join('');
+  if (layer.dataset.html !== out) {
+    layer.innerHTML = out;
+    layer.dataset.html = out;
+  }
+  Object.assign(layer.style, slot ? { left: `${slot.left}px`, top: `${slot.top}px`, width: `${slot.width}px`, height: `${slot.height}px` } : {});
+}
+
+/** world point of a landmark (for centring the pannable map on it) */
+export function landmarkWorld(id: string): [number, number] | null {
+  const b = BUILDING_BY_ID[id];
+  if (!b) return null;
+  const [x, y] = iso(b.pos[0], b.pos[1]);
+  return [x, y - 20];
+}

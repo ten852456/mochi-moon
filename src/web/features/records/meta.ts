@@ -8,7 +8,7 @@ import { L, getLang } from '../../../shared/i18n';
 import type { Build } from '../../../sim/types';
 import type { SealOfferView } from '../../app/api';
 import type { NameCard, TitleId } from '../../../shared/rank';
-import { readCard, type MoonResult, type RankInfo } from './rank';
+import { readCard, readGate, type MoonResult, type RankInfo } from './rank';
 
 // ---------- small local store (per-browser convenience; may be unavailable) ----------
 function get(key: string): string | null {
@@ -233,6 +233,8 @@ export interface Leaderboard {
   me?: LbEntry;
   /** Moon tab: today's boost on positive points */
   mult?: number;
+  /** Moon tab: Moon Points counting? (off before MOON_START: the rows are the season's best Ranked runs) */
+  moon?: { on: boolean; start: number | null };
 }
 export async function getLeaderboard(period: Period): Promise<Leaderboard | null> {
   const j = await call('/api/leaderboard?period=' + period + '&playerId=' + encodeURIComponent(playerId()));
@@ -261,6 +263,7 @@ export async function getLeaderboard(period: Period): Promise<Leaderboard | null
     players: Array.isArray(j) ? undefined : num(j.players),
     scoreLabel: Array.isArray(j) ? undefined : str(j.scoreLabel, j.metric),
     mult: Array.isArray(j) ? undefined : num(j.mult),
+    ...(!Array.isArray(j) && readGate(j.moon) ? { moon: readGate(j.moon)! } : {}),
     me: meRow ? { ...entry(meRow, 0), me: true } : undefined,
   };
 }

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from synth import CACHE, SR, Track, adsr, encode, env, hz, noise, pad as synth_pad, reverb, sine, soften
+from synth import CACHE, SR, Track, adsr, env, hz, noise, pad as synth_pad, reverb, sine, soften
 
 OST = CACHE / "ost"
 
@@ -179,8 +179,11 @@ STEMS = ("bed", "melody", "perc", "bright")
 class Score:
     """stems of stereo tracks; every note is logged (time, kind, midi) for music_check.py"""
 
-    def __init__(self, dur, seed=1):
+    def __init__(self, dur, seed=1, loop=False):
+        import synth
+        synth.rng = np.random.default_rng(seed)  # the noise voices (hats, shakers, crashes) come out the same every build
         self.dur = dur
+        self.loop = loop  # a seamless loop: note tails and the reverb tail wrap around to the start
         self.st = {k: Track(dur, stereo=True) for k in STEMS}
         self.rng = np.random.default_rng(seed)
         self.events = []
@@ -192,8 +195,8 @@ class Score:
             t += self.rng.uniform(-jitter, jitter)
         if vel:
             gain *= self.rng.uniform(1 - vel, 1 + vel)
-        t = max(0.0, t)
-        self.st[stem].add(sig, t, gain, pan=pan)
+        t = t % self.dur if self.loop else max(0.0, t)
+        self.st[stem].add(sig, t, gain, pan=pan, wrap=self.loop)
         if t < self.dur:
             self.events.append((round(t, 4), kind, None if m is None else int(m)))
 
@@ -217,6 +220,14 @@ class Score:
         if log and played:
             self.phrases.append({"notes": played, "end_chord": sorted(chord_end) if chord_end is not None else None})
 
+    def envelope(self, stem, points):
+        """a slow level curve on one stem: points = [(seconds, gain)], linear between them"""
+        tr = self.st[stem]
+        t = np.arange(tr.n) / SR
+        g = np.interp(t, [p[0] for p in points], [p[1] for p in points])
+        tr.L *= g
+        tr.R *= g
+
     def drum(self, sig, t, gain, pan=0.0, stem="perc"):
         self.add(stem, sig, t, gain, pan, "drum", jitter=0.003)
 
@@ -235,8 +246,8 @@ class Score:
             R += r
         n = len(L)
         secs, wet = rev
-        L = soften(highpass(reverb(L, secs, wet, 2.2)[:n]))
-        R = soften(highpass(reverb(R, secs * 1.08, wet, 2.0)[:n]))
+        L = soften(highpass(reverb(L, secs, wet, 2.2, wrap=self.loop)[:n]))
+        R = soften(highpass(reverb(R, secs * 1.08, wet, 2.0, wrap=self.loop)[:n]))
         if fade_out:
             k = int(SR * fade_out)
             L[-k:] *= np.linspace(1, 0, k)
@@ -244,13 +255,21 @@ class Score:
         return L, R
 
     def meta(self, **extra):
-        return {"events": sorted(self.events), "phrases": self.phrases, "bars": self.bars, **extra}
+        return {"events": sorted(self.events), "phrases": self.phrases, "bars": self.bars, "loop": self.loop, **extra}
 
 
 # ------------------------------------------------------------------ levels
+def channels(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0",
+                          str(path)], capture_output=True, text=True).stdout.strip()
+    return int(out or 2)
+
+
 def measure(path):
-    """(integrated LUFS, true peak dBTP, loudness range LU) by ffmpeg's EBU R128 meter"""
-    out = subprocess.run(["ffmpeg", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
+    """(integrated LUFS, true peak dBTP, loudness range LU) by ffmpeg's EBU R128 meter. A mono file is measured as it
+    plays: the same signal on both speakers (dual mono)."""
+    af = "ebur128=peak=true" if channels(path) != 1 else "pan=stereo|c0=c0|c1=c0,ebur128=peak=true"
+    out = subprocess.run(["ffmpeg", "-nostats", "-i", str(path), "-af", af, "-f", "null", "-"],
                          capture_output=True, text=True).stderr
     i = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", out)[-1])
     tp = float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", out)[-1])
@@ -259,12 +278,13 @@ def measure(path):
 
 
 def write_wav(path, L, R, gain=1.0):
+    """16-bit wav; L is R (the same array) writes a mono file, so no encoder ever has to downmix"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = np.stack([L, R], axis=1) * gain
+    data = (L[:, None] if L is R else np.stack([L, R], axis=1)) * gain
     pcm = (np.clip(data, -1, 1) * 32767).astype("<i2")
     with wave.open(str(path), "wb") as w:
-        w.setnchannels(2)
+        w.setnchannels(data.shape[1])
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
@@ -287,13 +307,24 @@ def limit(L, R, ceiling, look=0.005, release=0.08):
     return L * out, R * out
 
 
-def level(name, L, R, out_base, target=-20.0, tp_max=-1.5, q_ogg=1, mp3_kbps=64, meta=None, ost=True):
+def encode_to(wav, out_base, q_ogg, mp3_kbps, ar=SR, ch=2, mp3_ar=None):
+    """ogg (Vorbis, quality q_ogg) + mp3 (CBR) at a sample rate and channel count; no level change"""
+    from synth import ffmpeg
+    out_base = Path(out_base)
+    out_base.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg("-i", wav, "-ar", ar, "-ac", ch, "-c:a", "libvorbis", "-q:a", q_ogg, out_base.with_suffix(".ogg"))
+    ffmpeg("-i", wav, "-ar", mp3_ar or ar, "-ac", ch, "-c:a", "libmp3lame", "-b:a", f"{mp3_kbps}k", out_base.with_suffix(".mp3"))
+
+
+def level(name, L, R, out_base, target=-20.0, tp_max=-1.5, q_ogg=1, mp3_kbps=64, meta=None, ost=True, ar=SR, ch=2, mp3_ar=None):
     """Two-pass linear levelling: measure, one gain to the target loudness (or less, to keep the true peak under tp_max),
     encode ogg + mp3, measure the encoded files and lower the gain if an encoder overshoots. Writes the meta for
     music_check.py next to the cache wav, and an OST copy at -14 LUFS / -1 dBTP (limited) in tools/assets/.cache/ost/."""
     out_base = Path(out_base)
+    if ch == 1:  # mono files: fold to mono here, so the level is measured on what will be heard
+        L = R = (L + R) / 2
     peak = max(np.max(np.abs(L)), np.max(np.abs(R))) + 1e-9
-    L, R = L / peak * 0.5, R / peak * 0.5
+    L, R = (L / peak * 0.5,) * 2 if L is R else (L / peak * 0.5, R / peak * 0.5)
     wav = CACHE / "music" / "build" / f"{name}.wav"
     write_wav(wav, L, R)
     i, tp, _ = measure(wav)
@@ -301,7 +332,7 @@ def level(name, L, R, out_base, target=-20.0, tp_max=-1.5, q_ogg=1, mp3_kbps=64,
     rows = []
     for _ in range(4):
         write_wav(wav, L, R, 10 ** (g_db / 20))
-        encode(wav, out_base, mono=False, q_ogg=q_ogg, mp3_kbps=mp3_kbps, norm=False)
+        encode_to(wav, out_base, q_ogg, mp3_kbps, ar, ch, mp3_ar)
         res = {ext: measure(out_base.with_suffix("." + ext)) for ext in ("ogg", "mp3")}
         worst = max(r[1] for r in res.values())
         if worst <= tp_max:
@@ -314,7 +345,13 @@ def level(name, L, R, out_base, target=-20.0, tp_max=-1.5, q_ogg=1, mp3_kbps=64,
         (CACHE / "music" / "build" / f"{name}.json").write_text(json.dumps(meta))
     if ost:
         g = 10 ** ((g_db + (-14.0 - rows["ogg"]["lufs"])) / 20)
-        oL, oR = limit(L * g, R * g, 10 ** (-1.6 / 20))
+        sL, sR = L, R
+        if meta is not None and meta.get("loop"):  # a loop: two passes and an 8 s fade, to listen to on its own
+            sL, sR = np.tile(L, 2), np.tile(R, 2)
+            k = int(SR * 8)
+            sL[-k:] *= np.linspace(1, 0, k)
+            sR[-k:] *= np.linspace(1, 0, k)
+        oL, oR = limit(sL * g, sR * g, 10 ** (-1.6 / 20))
         OST.mkdir(parents=True, exist_ok=True)
         ow = OST / f"{name}.wav"
         write_wav(ow, oL, oR)

@@ -161,19 +161,31 @@ Made by `python tools/assets/sfx.py` (numpy only): FM / additive bells, marimba,
 reverb, a gentle high cut, then every clip is levelled to the same short-term loudness (RMS of the loudest
 100 ms ≈ −15 dBFS, peak ≤ −1 dBFS; ffmpeg `loudnorm` needs longer clips) and encoded to Vorbis q2 + MP3 64 kbps.
 
-## Music (`assets/music/<track>.ogg` + `.mp3`, stereo, seamless loops)
+## Music (`assets/music/<track>.ogg` + `.mp3`, seamless loops)
 
-| Track | Length | Mood |
-|---|---|---|
-| `town` | 53 s, 72 bpm | calm moon night: pads, bell arpeggio, music-box melody |
-| `shop` | 40 s, 96 bpm | light / thinking: marimba, pizzicato bass, shaker |
-| `battle` | 45 s, 128 bpm | upbeat: FM bass, plucked arpeggio, light drums |
-| `victory` | 32 s, 120 bpm | bright celebration |
+Rebuilt 2026-12-01 on one main theme (`tools/assets/theme.py`) and the rules in `tools/assets/musickit.py`, from the
+music research; what each piece is, and why, is in `docs/design/MUSIC.md`.
 
-Made by `python tools/assets/music.py`. Every note tail and the reverb tail wrap around to the start of the
-buffer and the high cut is a circular FFT filter, so the files loop with no seam (they are played as looping
-WebAudio buffers, which are gapless). Loudness: ffmpeg `loudnorm` I=−20 LUFS (music sits under SFX/voice),
-Vorbis q1 + MP3 64 kbps.
+| Track | Length | What | Format, size (ogg / mp3) |
+|---|---|---|---|
+| `town` | 107 s, 72 bpm | A A2 B A″: the theme on bell, flute and marimba; no drums. The game plays it twice, then `ambient` for 30-120 s | mono, 32 kHz Vorbis q0 / 24 kHz MP3 32 kbps, 263 / 417 KB |
+| `ambient` | 24 s | night: wind, crickets, distant chimes (the town's pause), −30 LUFS | mono 22 kHz, Vorbis q−1 / MP3 24 kbps, 112 / 70 KB |
+| `shop` | 63 s, 92 bpm | a calm swung bed, short fragments of the theme | mono 32 kHz, Vorbis q0 / MP3 40 kbps, ~230 / 306 KB |
+| `battle` | 56 s, 136 bpm | A minor: the theme twice as fast, a breakdown, the theme higher, a drive section; the game keeps its place between fights | stereo 32 kHz, Vorbis q0 / MP3 56 kbps, ~360 / 386 KB |
+| `victory` | 32 s, 120 bpm | the theme slowed down, ending ♭VI–♭VII–I | stereo 32 kHz, Vorbis q0 / MP3 56 kbps, ~176 / 219 KB |
+| `defeat` | 4.6 s, one-shot | the theme's cell in minor, falling onto iv; plays at a lost KO in place of the `lose` sound | stereo, Vorbis q1 / MP3 64 kbps, 28 / 36 KB |
+
+```bash
+python tools/assets/music.py [names]   # -> public/assets/music/*.ogg + .mp3, OST copies in tools/assets/.cache/ost/
+python tools/assets/music_check.py     # the numeric self-check (docs/design/MUSIC.md); exit 1 on a failed check
+```
+
+Every note tail and the reverb tail wrap around to the start, and the filters are circular FFT filters, so the loops
+have no seam (played as looping WebAudio buffers, which are gapless). Loudness: measured with EBU R128, then one
+linear gain to −20 LUFS (no dynamic processing), true peak ≤ −1.5 dBTP checked on the encoded files; a mono file is
+measured as it plays (on both speakers). The calm beds are mono to keep the files small: the mix is made to sound the
+same in mono. The OST copies (−14 LUFS, −1.6 dBTP, loops played twice with an 8 s fade) are in
+`tools/assets/.cache/ost/` (not committed).
 
 ### Story music (`assets/music/story/`, 2026-12-01)
 
@@ -279,7 +291,8 @@ treated as silence).
 | `img/` (set 1) | 10 | 828 KB | – |
 | `img/` (set 2: wide bgs, panel, rotate hint, `skills/`, `arch/`) | 35 | 524 KB | – |
 | `sfx/` | 23 × 2 | 440 KB | 226 KB |
-| `music/` | 4 × 2 | 2.6 MB | 1.3 MB |
+| `music/` (game) | 6 × 2 | 2.6 MB | 1.17 MB |
+| `music/story/` | 5 × 2 | 1.0 MB | 0.49 MB |
 | `voice/` | 32 × 2 | 764 KB | 434 KB |
 | **total** | | **5.0 MB** | |
 

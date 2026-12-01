@@ -132,14 +132,20 @@ export function openNotes(onlySince?: string) {
     const t = ev.target as HTMLElement;
     if (t === box || t.closest('.rn-x')) close();
   });
+  document.addEventListener('keydown', onKey);
   document.body.appendChild(box);
   box.querySelector<HTMLButtonElement>('.rn-x')?.focus();
   localStorage.setItem(SEEN_KEY, VERSION);
 }
 
+/** a modal dialog closes with Esc too */
+function onKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') close();
+}
 function close() {
   box?.remove();
   box = null;
+  document.removeEventListener('keydown', onKey);
 }
 
 /** On load: show "What's new" once after an update (not on a player's very first visit). */

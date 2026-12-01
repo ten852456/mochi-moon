@@ -12,6 +12,23 @@ export interface Text {
 
 // ---------- points ----------
 
+/**
+ * Moon Points start with the next season (owner decision 2026-12-01): they count from `MOON_START` (an ISO date in
+ * the server's environment, set by the owner at the season switch). Unset, or still ahead, = off everywhere: no
+ * points, tiers, checkpoints, rank-ups or tier / place titles, and the screens say when they start.
+ */
+export interface MoonGate {
+  on: boolean;
+  /** ms timestamp of MOON_START, null = not set yet */
+  start: number | null;
+}
+/** "Moon Points start next season (date)": the date only once MOON_START is set; shown in Thailand's time zone */
+export function moonOffText(start: number | null, L: (th: string, en: string) => string): string {
+  if (start === null || !Number.isFinite(start)) return L('แต้มจันทร์เริ่มนับซีซั่นหน้า', 'Moon Points start next season');
+  const day = (loc: string) => new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Bangkok' }).format(start);
+  return L(`แต้มจันทร์เริ่มนับซีซั่นหน้า (${day('th-TH')})`, `Moon Points start next season (${day('en-GB')})`);
+}
+
 /** points a Ranked run pays by its wins (one row per band; the bands cover 0..10 wins with no gaps) */
 export const MOON_TABLE: readonly { min: number; max: number; pts: number }[] = [
   { min: 0, max: 2, pts: -30 },
@@ -210,4 +227,6 @@ export interface NameCard {
   badges: Badge[];
   /** name-plate frame: the best tier reached this season (a first-time reward), null = plain */
   frame: TierId | null;
+  /** Moon Points are off (before MOON_START): screens show no tier for it */
+  off?: true;
 }

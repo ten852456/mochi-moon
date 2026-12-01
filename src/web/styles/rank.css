@@ -229,7 +229,7 @@ html[data-perf='low'] .rk-rays { animation: none; }
 .mode-tabs .mode .rk-sc b { display: block; font-size: 0.7rem; }
 .mode-tabs .mode .rk-sc { padding: 1px 0; }
 @media (max-height: 520px) {
-  .pickv .pk-modes .rk-strip-h { display: none; }
+  .pickv .pk-modes .rk-strip:not(.rk-strip-off) .rk-strip-h { display: none; }
   .mode-tabs .mode .rk-sc i { display: none; }
 }
 
@@ -249,3 +249,8 @@ html[data-perf='low'] .rk-rays { animation: none; }
   .rk-card-art { width: 84px; }
   .rk-card-art .hero-art { width: 92px; height: 108px; }
 }
+
+/* Moon Points off (before MOON_START): "Moon Points start next season (date)" */
+.rk-off { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; padding: 8px 12px; border-radius: 14px; background: #1b1433; border: 1.5px dashed #ffe3a3; color: #ffe3a3; font: 600 0.9rem/1.35 Kanit, sans-serif; }
+.rk-box .rk-off { margin: 0; }
+.rk-strip-off .rk-strip-h { font-size: 0.7rem; font-weight: 600; }

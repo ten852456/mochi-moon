@@ -92,6 +92,11 @@ const fightOf = (heroes: string[], monster: string, o: Partial<TowerFightIn> = {
   const plain = fightOf(['knight', 'pyro', 'witch'], 'golem', {}, [{}, { start: { hp: 1 } }, { start: { hp: 1 } }]);
   const regen = fightOf(['knight', 'pyro', 'witch'], 'golem', {}, [{ start: { regenP: P(0.05), hp: 1 } }, { start: { hp: 1 } }, { start: { hp: 1 } }]);
   check('Tower: a hero’s regeneration also heals allies (shared heals)', shared(regen) > shared(plain), `${shared(plain)} → ${shared(regen)}`);
+  // the regen hero at the back at full HP; only the first second counts (its first regeneration tick, before any hit)
+  const early = (r: ReturnType<typeof towerFight>) => r.events.filter((e) => e.t <= 10 && e.type === 'heal' && e.share).length;
+  const backPlain = fightOf(['knight', 'pyro', 'witch'], 'golem', {}, [{ start: { hp: 1 } }, { start: { hp: 1 } }, {}]);
+  const backRegen = fightOf(['knight', 'pyro', 'witch'], 'golem', {}, [{ start: { hp: 1 } }, { start: { hp: 1 } }, { start: { regenP: P(0.05) } }]);
+  check('Tower: regeneration is shared even while its hero is at full HP', early(backRegen) > early(backPlain), `${early(backPlain)} → ${early(backRegen)}`);
 }
 {
   const a = fightOf(['knight', 'pyro', 'witch'], 'golem');

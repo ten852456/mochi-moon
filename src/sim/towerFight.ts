@@ -1096,15 +1096,17 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     if (t % TPS === 0) {
       for (const f of H) if (f.hp > 0) f.hooks.onSecond?.(hookApi(f), t / TPS);
       for (const f of ALL) {
-        if (!f.regenP || f.hp <= 0 || f.hp >= f.maxHp) continue;
-        const h = Math.min(Math.max(0, healCut(f, mulP(f.maxHp, f.regenP))), f.maxHp - f.hp);
+        if (!f.regenP || f.hp <= 0) continue;
+        const raw = mulP(f.maxHp, f.regenP);
+        const h = Math.min(Math.max(0, healCut(f, raw)), f.maxHp - f.hp);
         if (h > 0) {
           f.hp += h;
           if (isM(f)) seen.foeHealed += h;
           emit(f, { type: 'heal', amount: h });
-          // a hero's regeneration is a heal it makes on itself: allies get ALLY_SHARE of it too (Codex review 2026-12-01)
-          shareHeal(f, h);
         }
+        // a hero's regeneration is a heal it makes on itself: allies get ALLY_SHARE of the raw amount, even when the
+        // hero is full, like every other heal (Codex review 2026-12-01; shareHeal skips the monster)
+        shareHeal(f, raw);
       }
       for (const f of H) if (f.hp > 0 && f.relics.has('oldroots') && (t / TPS) % T['relic.oldroots'] === 0) hookApi(f).grow(1);
       // DoTs: each stack hurts from the one who applied it (their gear, their stats, the burn / poison line on the bar)

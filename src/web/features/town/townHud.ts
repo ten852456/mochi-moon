@@ -240,9 +240,13 @@ export function placeBubbles(layer: HTMLElement | null, rect: (id: string) => DO
   for (const [b, hero] of free) {
     const r = rect(b);
     if (!r || !slot) continue;
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height * 0.12;
-    if (x < slot.left + 30 || x > slot.right - 30 || y < slot.top + 24 || y > slot.bottom) continue;
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height * 0.12;
+    // a landmark scrolled off the map gets no bubble; one near an edge gets its bubble pulled inside (it hangs above
+    // its point and is about 140 px wide)
+    if (cx < slot.left || cx > slot.right || r.bottom < slot.top || cy > slot.bottom) continue;
+    const x = Math.max(slot.left + 74, Math.min(slot.right - 74, cx));
+    const y = Math.max(slot.top + 48, cy);
     html.push(
       `<button class="tn-bub" style="left:${Math.round(x - slot.left)}px;top:${Math.round(y - slot.top)}px" data-a="farmSend" data-i="${b}" data-h="${hero}" title="${esc(L(`ส่ง ${hname(hero)} ไป${bname(b)}`, `Send ${hname(hero)} to the ${bname(b)}`))}">${L('ว่าง · ส่งฮีโร่', 'Free · send a hero')}</button>`,
     );

@@ -197,6 +197,9 @@ body.hdr-open .tn-gear svg { stroke: var(--ink); }
 #panel .tn-bub:hover:not(:disabled), #panel .tn-bub:active:not(:disabled) { transform: translate(-50%, -100%); border-color: var(--m-moon); color: var(--m-moon); }
 .tn-drag { position: absolute; z-index: 2; padding: 3px 10px; border-radius: 10px; background: rgba(21, 14, 39, 0.8); font-size: 11.5px; color: var(--m-lav); pointer-events: none; transition: opacity 0.4s; }
 body.map-dragged .tn-drag { opacity: 0; }
+/* the hint says it once: it fades after a few seconds (it would sit over the bubbles) */
+.tn-drag { animation: tn-hint-out 0.6s ease 6s forwards; }
+@keyframes tn-hint-out { to { opacity: 0; } }
 
 /* cards */
 .tn-card { background: #1b1433; border-radius: 18px; padding: 10px 14px; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; }
@@ -285,9 +288,10 @@ body.map-dragged .tn-drag { opacity: 0; }
   #panel .tn-strip { grid-row: 2; grid-column: 1 / -1; align-self: stretch; }
   .tn > * { flex: none; }
   #panel .tn-strip { height: 44px; }
-  .tn .town-slot { flex: 1 1 0; min-height: 220px; order: 0; }
+  .tn .town-slot { flex: 1 1 0; min-height: 140px; order: 0; }
   .tn-drag { right: 10px; top: calc(var(--tn-top) + 8px); }
-  .tn-card { margin: 0 10px 22px; height: 36%; }
+  /* a fixed share (switching Today / idle must not re-zoom the map) that still shrinks on short phones */
+  .tn-card { margin: 0 10px 22px; flex: 0 1 36%; min-height: 90px; }
   .tn[data-tab='idle'] .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
   #panel .tn-tip {
     --fill: rgba(21, 14, 39, 0.85); --sh: none; display: block; align-self: flex-start; position: relative; z-index: 2;
@@ -367,6 +371,7 @@ body.map-dragged .tn-drag { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tn-bar i, .tn-drag { transition: none; }
+  .tn-drag { animation: none; }
 }
 /* the town map pans by drag (layout.ts): the browser must not turn the touch into a page gesture */
 #stage-clip.pan, #stage-clip.pan canvas { touch-action: none; cursor: grab; }

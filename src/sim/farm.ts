@@ -211,6 +211,8 @@ export interface Job {
   since: number;
   /** the day-1 hook job: fills its storage in FIRST_SHIFT_MS */
   fast?: true;
+  /** game ms the fast shift has run so far: it is one storage's worth in all, however often it is collected */
+  fastUsed?: number;
 }
 export interface Egg {
   /** work-hours this egg has had (any working hero counts) and needs */
@@ -365,10 +367,12 @@ export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 
   const cap = storageMs(f, b);
   const speed = scale * (j.fast ? cap / FIRST_SHIFT_MS : 1);
   const elapsed = Math.max(0, (now - j.since) * speed);
-  const used = Math.min(elapsed, cap);
+  // a fast shift collected part-way has only the rest of its one storage left
+  const room = j.fast ? Math.max(0, cap - (j.fastUsed ?? 0)) : cap;
+  const used = Math.min(elapsed, room);
   const rate = rateOf(f, b, j.hero, now);
   const n = Math.floor((used / H) * rate + 1e-9);
-  return { n, full: elapsed >= cap, used, speed, rate, fill: used / cap };
+  return { n, full: elapsed >= room, used, speed, rate, fill: (cap - room + used) / cap };
 }
 
 /** Collect one landmark: add what its jobs made (up to the warehouse cap), restart their clocks. */
@@ -390,9 +394,16 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
     if (rng) rollFinds(f, b, hours, rng);
     if (lost) j.since = now; // full storage or a full warehouse: the rest is lost
     else j.since += p.rate > 0 ? ((take / p.rate) * H) / p.speed : 0; // keep the part-unit already made
-    // the fast first shift ends once it paid out or filled: a collect that took nothing (an upgrade or repair right
-    // after sending) leaves it running (2026-12-01: repairing the lumber yard just after "Fill jobs" lost the day-1 hook)
-    if (j.fast && (p.n > 0 || p.full)) delete j.fast;
+    // the fast first shift runs until one storage's worth of game time is used, across any number of collects: an
+    // upgrade or repair just after sending (its collect) no longer ends it (2026-12-01: repairing the lumber yard just
+    // after "Fill jobs" lost the day-1 hook; Codex review: also a partial collect a minute in)
+    if (j.fast) {
+      j.fastUsed = (j.fastUsed ?? 0) + (lost ? p.used : hours * H);
+      if (p.full || j.fastUsed >= storageMs(f, b) - 1e-6) {
+        delete j.fast;
+        delete j.fastUsed;
+      }
+    }
   }
   // v5.1: a worker past the slots (the pass slot is gone) is paid for its hours above and then goes home (Codex review)
   const slots = slotsOf(f, b);

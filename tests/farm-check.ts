@@ -295,6 +295,23 @@ const veteran = () => {
     F.collect(g, 'lumber', T0 + 5 * 60_000);
     check('…which then fills in 5 min at the repaired rate', g.res.wood >= 175, `wood ${g.res.wood}`);
   }
+  {
+    // Codex review: an upgrade a minute in (a partial collect) keeps the fast shift; the shift is one storage in all
+    const g = F.newFarm(T0);
+    op(g, { op: 'upgrade', b: 'lumber' }, T0);
+    op(g, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
+    F.collect(g, 'lumber', T0 + 60_000);
+    const early = g.res.wood;
+    check('a partial collect a minute in keeps the fast shift', !!g.jobs.lumber[0]?.fast && early > 0, `wood ${early}`);
+    for (let k = 2; k <= 9; k++) F.collect(g, 'lumber', T0 + k * 60_000);
+    const total = g.res.wood;
+    // collecting often banks mastery mid-shift (+1% a level), so bound it by 12 h at the end-of-shift rate
+    const max = 12 * F.rateOf(g, 'lumber', 'assassin', T0 + 9 * 60_000);
+    check('…and the whole fast shift still makes one storage (12 h), however often it is collected', total >= 175 && total <= max + 1 && !g.jobs.lumber[0]?.fast, `wood ${total}, at most ${max.toFixed(0)}`);
+    F.collect(g, 'lumber', T0 + 20 * 60_000);
+    // 11 min at the normal speed: about 11/60 h × ~19/h ≈ 3.5
+    check('…then the job works at the normal speed', g.res.wood - total <= 5, `+${g.res.wood - total}`);
+  }
   const old = veteran();
   check('an old save keeps its landmarks (no ruins)', F.BUILDING_IDS.every((b) => !F.isRuin(old, b)));
   old.damaged = 'shrine';

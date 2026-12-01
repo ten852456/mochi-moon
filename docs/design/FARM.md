@@ -508,8 +508,9 @@ the playtest's numbers from /admin.
   first visit repairs the lumber yard; 10 minutes later the fast shift pays the mine and shrine repairs and lumber Lv2;
   mine and shrine Lv2 come at the evening visit (before: at the 10-min visit). Every tuning target is as before (the
   free player's 4% at the warehouse is the same known miss).
-- Fix found on the way: a collect that took nothing (an upgrade or repair just after sending) ended the fast first shift.
-  Now it ends only once the shift paid out or filled.
+- Fix found on the way: any collect ended the fast first shift, so an upgrade or repair just after sending (its collect)
+  lost the day-1 hook. Now a fast shift runs until one storage's worth of game time is used (`Job.fastUsed`), however
+  often it is collected: the same total as before, never more.
 - The look of each landmark by level, the level tags and the upgrade moment: `docs/design/TOWN_PROGRESSION.md`.
 
 ## Open questions

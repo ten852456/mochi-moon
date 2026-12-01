@@ -34,6 +34,8 @@ export interface UpgradeInfo {
   doubled: boolean;
   /** heroes cheer (TownLife.cheer) */
   id: string;
+  /** the landmark's look key now: a newer look (a repair during the moment) wins over this moment's `key` (Codex review) */
+  keyNow: () => string | null;
 }
 
 export class TownMoments {
@@ -164,7 +166,9 @@ export class TownMoments {
     const reveal = () => {
       // 3. the new look with a glow and sparkles
       this.scene.tweens.killTweensOf(img);
-      if (u.from !== u.to || img.texture.key !== u.key) img.setTexture(u.key).setOrigin(0.5, lookOriginY(img.height));
+      const now = u.keyNow();
+      const key = now && this.scene.textures.exists(now) ? now : u.key;
+      if (img.texture.key !== key) img.setTexture(key).setOrigin(0.5, lookOriginY(img.height));
       img.setScale(baseScale()).setAngle(0);
       this.hammer.setVisible(false);
       this.knock.setVisible(false);

@@ -269,6 +269,7 @@ export class TownScene extends Phaser.Scene {
           img, fromLv: was.lv, toLv: lv, from: was.look, to: look, key: k, width, id: p,
           cost: F.upgradeCost(was.lv) as Partial<Record<'wood' | 'ore' | 'crystal', number>>,
           doubled: doublings(p, lv) > doublings(p, was.lv),
+          keyNow: () => this.looks.get(p)?.key ?? null,
         });
         return;
       }

@@ -1,0 +1,96 @@
+/**
+ * The top of the shop on a phone (design board "Shop"): the run as a path of days (won / lost dots, today big,
+ * relic days marked, the crown at 10 wins) and one "ทำต่อ: …" next-step line instead of the long hint boxes.
+ * Pure HTML strings from the run state; nothing here changes the run.
+ */
+import { L } from '../../../shared/i18n';
+import { RELIC_DAYS } from '../../../sim/relics';
+import { WIN_TARGET, priceOf, slotsFor, slotsOf, upgradeOf, type RunState } from '../../../sim/run';
+
+const GIFT =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v10H4zM2 7h20v3H2zM12 7v13M12 7c-2-4-6-4-6-1s6 1 6 1c0 0 6 2 6-1s-4-3-6 1" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+const CROWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="currentColor"/></svg>';
+/** most day dots on the path (older days fold into "…") */
+const MAX_DOTS = 9;
+
+/** A relic day still ahead (picked or skipped ones are gone). */
+const relicAhead = (r: RunState, d: number) => RELIC_DAYS.includes(d) && !(r.relicDays ?? []).includes(d);
+
+/** What is special about day d (for the path's caption and the day card), '' = nothing. */
+export function dayNews(r: RunState, d: number) {
+  if (relicAhead(r, d)) return L('เลือกของวิเศษ', 'pick a relic');
+  if (slotsFor(d) > slotsFor(d - 1)) return L('ช่อง skill +1', '+1 skill slot');
+  return '';
+}
+
+/** The run path: one dot per day (✓ won, ✕ lost, = draw), today big, gift on relic days, crown at the end. */
+export function runPathHTML(r: RunState) {
+  const end = Math.max(r.day + 3, 7);
+  const start = Math.max(1, end - MAX_DOTS + 1);
+  const byDay = new Map(r.log.map((e) => [e.day, e]));
+  const dots: string[] = [];
+  if (start > 1) dots.push('<i class="rp-more" aria-hidden="true">…</i>');
+  for (let d = start; d <= end; d++) {
+    const e = byDay.get(d);
+    let cls = 'rp-d';
+    let txt = String(d);
+    let label = L(`วันที่ ${d}`, `Day ${d}`);
+    if (d < r.day && e) {
+      cls += e.won ? ' won' : e.draw ? ' draw' : ' lost';
+      txt = e.won ? L('ช', 'W') : e.draw ? '=' : L('พ', 'L');
+      label += `: ${e.won ? L('ชนะ', 'won') : e.draw ? L('เสมอ', 'draw') : L('แพ้', 'lost')}`;
+    } else if (d === r.day) {
+      cls += ' now';
+      label += ` (${L('วันนี้', 'today')})`;
+    } else if (relicAhead(r, d)) {
+      cls += ' relic';
+      txt = GIFT;
+      label += `: ${L('ของวิเศษ', 'relic')}`;
+    } else cls += ' later';
+    dots.push(`<i class="${cls}" title="${label}" aria-label="${label}">${txt}</i>`);
+  }
+  // caption: the next special day ahead, and the goal
+  let news = '';
+  for (let d = r.day + 1; d <= r.day + 6 && !news; d++) {
+    const n = dayNews(r, d);
+    if (n) news = L(`วันที่ ${d}: ${n}`, `Day ${d}: ${n}`);
+  }
+  return `<div class="run-path" role="group" aria-label="${L('เส้นทางรอบนี้', 'This run’s path')}">
+    <div class="rp-line">${dots.join('<b class="rp-link" aria-hidden="true"></b>')}<b class="rp-link rp-fill" aria-hidden="true"></b><i class="rp-crown" title="${L(`ชนะ ${WIN_TARGET} = มงกุฎ`, `${WIN_TARGET} wins = the crown`)}">${CROWN}</i></div>
+    <div class="rp-cap"><span>${news}</span><span>${L(`ชนะ ${r.wins}/${WIN_TARGET} = มงกุฎ`, `${r.wins}/${WIN_TARGET} wins = the crown`)}</span></div>
+  </div>`;
+}
+
+/** How many of today's cards the gold could buy (cheapest first, new skills only while a slot is free). */
+function affordable(r: RunState) {
+  let gold = r.gold;
+  let free = slotsOf(r) - r.skills.length;
+  let n = 0;
+  const offers = r.shop
+    .filter((o): o is NonNullable<typeof o> => !!o && (o.v === '' ? !r.skills.some((k) => k.id === o.id) : !!upgradeOf(r, o)))
+    .sort((a, b) => priceOf(a) - priceOf(b));
+  for (const o of offers) {
+    if (priceOf(o) > gold) break;
+    if (o.v === '') {
+      if (free <= 0) continue;
+      free--;
+    }
+    gold -= priceOf(o);
+    n++;
+  }
+  return n;
+}
+
+/** The one next-step line ("ทำต่อ: …"): what to do now, in a few words. */
+export function nextStepHTML(r: RunState, tipped: boolean) {
+  const free = slotsOf(r) - r.skills.length;
+  const can = affordable(r);
+  let t: string;
+  if (!r.skills.length) t = L('แตะการ์ดเพื่อซื้อ skill ใบแรก', 'tap a card to buy your first skill');
+  else if (free > 0 && can > 0)
+    t = L(`ซื้ออีก ${Math.min(free, can)} ใบ (เงินพอ ${can} ใบ) แล้วกด สู้!`, `buy ${Math.min(free, can)} more (gold for ${can}), then FIGHT!`);
+  else if (can > 0) t = L(`อัปเกรดได้อีก ${can} ใบ (การ์ด ▲) หรือกด สู้!`, `${can} upgrade${can > 1 ? 's' : ''} you can afford (▲ cards), or FIGHT!`);
+  else t = L('พร้อมแล้ว กด สู้!', 'all set: FIGHT!');
+  const tip = tipped ? ` · 💡 ${L('= ไฟต์ที่แล้วแนะนำ', '= last fight’s tip')}` : '';
+  return `<p class="next-step" aria-live="polite"><b>${L('ทำต่อ:', 'Next:')}</b> ${t}${tip}</p>`;
+}

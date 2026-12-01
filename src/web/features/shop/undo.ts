@@ -1,0 +1,83 @@
+/**
+ * Shop undo: a buy or a sell can be taken back for a few seconds ("ซื้อ X −4 · เลิกทำ").
+ * Undo puts back the whole run state from just before the action (a JSON copy), so the price comes back in full and
+ * the shop card / the sold skill return exactly as they were. Nothing in the sim changes: buying and selling roll no
+ * dice, and the server only checks the build when a fight starts (src/server/game/validate.ts), so a state the
+ * player could have had without the buy is always a valid state.
+ * It only works while nothing else has happened since: the run must still be exactly the state the action left.
+ * Not in chain mode: there every action is queued for the on-chain program (runChain.ts) and cannot be taken back.
+ */
+import { L } from '../../../shared/i18n';
+import type { RunState } from '../../../sim/run';
+import { esc } from '../../ui/html';
+
+export const UNDO_MS = 4000;
+
+interface Snap {
+  before: string;
+  after: string;
+  timer: number;
+}
+let snap: Snap | null = null;
+let $toast: HTMLElement | null = null;
+
+const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Copy of the run right before a buy / sell (call it before changing anything). */
+export const snapshot = (r: RunState) => JSON.stringify(r);
+
+/**
+ * The action went through: show the toast with an undo button for UNDO_MS. `text` is the toast line,
+ * `onUndo` runs when the player presses เลิกทำ (ui.ts calls takeUndo on its current run, swaps it in, re-renders).
+ */
+export function offerUndo(before: string, r: RunState, text: string, onUndo: () => void) {
+  dropUndo();
+  const s: Snap = { before, after: JSON.stringify(r), timer: 0 };
+  snap = s;
+  if (!$toast) {
+    $toast = document.createElement('div');
+    $toast.className = 'undo-toast';
+    $toast.setAttribute('role', 'status');
+    $toast.setAttribute('aria-live', 'polite');
+    document.body.appendChild($toast);
+  }
+  const el = $toast;
+  el.innerHTML = `<span class="ut-t">${esc(text)}</span><button type="button" class="ut-undo" data-sfx="none">${L('เลิกทำ', 'Undo')}</button><i class="ut-bar" aria-hidden="true"></i>`;
+  el.style.setProperty('--undo-ms', `${UNDO_MS}ms`);
+  el.classList.remove('on', 'out');
+  void el.offsetWidth;
+  el.classList.add('on');
+  el.querySelector('.ut-undo')!.addEventListener('click', onUndo);
+  s.timer = window.setTimeout(() => dropUndo(), UNDO_MS);
+}
+
+/** The run as it was before the last buy / sell, if `r` is still exactly what that action left (else null). */
+export function takeUndo(r: RunState): RunState | null {
+  const s = snap;
+  if (!s || JSON.stringify(r) !== s.after) {
+    dropUndo();
+    return null;
+  }
+  dropUndo();
+  return JSON.parse(s.before) as RunState;
+}
+
+/** After a render: once the run is no longer what the buy / sell left (another action), the undo is gone. */
+export function checkUndo(r: RunState | null) {
+  if (snap && (!r || JSON.stringify(r) !== snap.after)) dropUndo();
+}
+
+/** Forget the undo (another action, a fight, a new day) and hide the toast. */
+export function dropUndo() {
+  if (snap) clearTimeout(snap.timer);
+  snap = null;
+  hideToast();
+}
+
+function hideToast() {
+  const el = $toast;
+  if (!el || !el.classList.contains('on')) return;
+  el.classList.add('out');
+  el.classList.remove('on');
+  setTimeout(() => el.classList.remove('out'), reduced() ? 0 : 260);
+}

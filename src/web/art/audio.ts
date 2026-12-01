@@ -603,7 +603,12 @@ export function storyMusicStart(preload: string[] = []) {
     // fade the loop out and cancel a loop still loading (its token goes stale), so nothing starts under the story
     if (unlocked) startMusic(null, 0.6);
   }
-  if (ctx) for (const n of preload) void load(storyMusicUrl(n, ext));
+  if (!ctx) return;
+  for (const n of preload) {
+    const url = storyMusicUrl(n, ext);
+    storyUrls.add(url); // let go at the end even when nothing played (skipped at the start card)
+    void load(url);
+  }
 }
 
 /**

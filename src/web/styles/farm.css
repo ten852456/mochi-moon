@@ -386,3 +386,10 @@ body.map-dragged .tn-drag { opacity: 0; }
 }
 /* the town map pans by drag (layout.ts): the browser must not turn the touch into a page gesture */
 #stage-clip.pan, #stage-clip.pan canvas { touch-action: none; cursor: grab; }
+
+/* wide screens: the Today card ends above the Hall's name. The map covers the slot by its height, so the Hall label sits
+   at ~52% of the slot's height whatever the window; the card stops just above half and scrolls inside if it must
+   (its finished rows sink to the bottom). It used to run over the label at 1280x720. */
+@media (min-aspect-ratio: 1/1) and (min-height: 521px) {
+  .tn .tn-today { max-height: calc((100dvh - var(--tn-top)) * 0.5 - 30px); }
+}

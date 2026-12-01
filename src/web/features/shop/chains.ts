@@ -263,6 +263,7 @@ export function showPutHere(root: HTMLElement, r: RunState | null, i: number) {
 export function dragPreview(root: HTMLElement, r: RunState | null, order: number[]) {
   const lifted = root.querySelector<HTMLElement>('.skillrow.lifted');
   const rows = root.querySelectorAll<HTMLElement>('.skillrow[data-i]');
+  chainDiff(root, r && lifted ? r.skills : null, r && lifted ? order.map((i) => r.skills[i]).filter(Boolean) : null);
   const clear = () => {
     rows.forEach((row) => row.classList.remove('synergy-preview', 'chain-cand'));
     const line = root.querySelector<HTMLElement>('.drop-line');
@@ -327,6 +328,30 @@ function linksOf(skills: SkillInstance[]) {
       out.set(key, { gap: Math.min(a.from, j), owner: nodeOf(owner).name, partner: nodeOf(skills[j]).name, b: a.b, lv: lvOf(owner.v) });
     }
   return out;
+}
+
+/**
+ * While a skill is dragged: the chains the new order would switch on (+ green) and the ones it would break
+ * (− red), as small labels at the top of the list. null = not dragging (the labels go away).
+ */
+function chainDiff(root: HTMLElement, now: SkillInstance[] | null, next: SkillInstance[] | null) {
+  // in the list's sticky header: it stays in view however far the list is scrolled
+  const host = root.querySelector<HTMLElement>('.sv-mine > .sv-h');
+  let box = root.querySelector<HTMLElement>('.chain-diff');
+  if (!host || !now || !next) return box?.remove();
+  const a = linksOf(now);
+  const b = linksOf(next);
+  const tag = (l: LinkInfo, on: boolean) =>
+    `<span class="${on ? 'cd-on' : 'cd-off'}">${on ? '+' : '−'} ${esc(l.owner)} → ${esc(l.partner)} ${esc(bonusShort(l.b, l.lv))}${on ? '' : L(' หลุด', ' breaks')}</span>`;
+  const gained = [...b].filter(([k]) => !a.has(k)).map(([, l]) => tag(l, true));
+  const lost = [...a].filter(([k]) => !b.has(k)).map(([, l]) => tag(l, false));
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'chain-diff';
+    box.setAttribute('aria-live', 'polite');
+    host.appendChild(box);
+  }
+  box.innerHTML = gained.length || lost.length ? [...gained, ...lost].join('') : `<span class="cd-same">${L('โซ่เหมือนเดิม', 'Same chains')}</span>`;
 }
 
 /** Forget the previous shop state (leaving the shop / new run): the next render only records. */

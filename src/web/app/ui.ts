@@ -595,6 +595,12 @@ let pickFocus: string | null = null;
 /** hero select: the cards were already dealt in (the deal animation plays once per visit) */
 let pickDealt = false;
 const runActive = () => !!run && (run.phase === 'shop' || run.phase === 'relic' || run.phase === 'lastchance' || run.phase === 'mark');
+/**
+ * Where Play (and a tap on the arena) leads: a run in progress where it was left; a finished run whose end screen was
+ * left open (a reload, a closed tab) to that end screen, so its results stay one tap away (the arena's "Last run
+ * results" button is out of reach since a tap on the arena enters it); else the hero pick.
+ */
+const arenaView = (): View => (runActive() ? phaseView(run!) : run && (run.phase === 'won' || run.phase === 'dead') ? 'over' : 'title');
 
 function render() {
   // leaving the hero select resets it: the next visit deals the 3 cards again, nothing open
@@ -2959,8 +2965,10 @@ function onClick(ev: Event) {
       if (arg === 'ranked' && !runActive()) {
         pickMode = 'ranked';
         store('mochi.mode', pickMode);
+        view = 'title';
+        break;
       }
-      view = runActive() ? phaseView(run!) : 'title';
+      view = arenaView();
       break;
     case 'buy':
       err = buyOffer(n, null, el.dataset.v || undefined);
@@ -3561,7 +3569,7 @@ export function startUI(st: Stage) {
   // tapping the selected arena (or its "Enter" bubble) on the town map = the "Enter the Arena" button
   st.town.onEnter = (id) => {
     if (view !== 'town' || id !== 'arena' || busy) return;
-    view = runActive() ? phaseView(run!) : 'title';
+    view = arenaView();
     render();
   };
   st.town.onCollect = (id) => {

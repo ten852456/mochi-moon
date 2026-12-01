@@ -1,13 +1,14 @@
-// Tower engine rules (src/sim/tower.ts, v5.1 build plan tasks 5-7). Part of npm test.
+// Tower rules (src/sim/tower.ts, towerFight.ts, monsters.ts; v2: docs/design/TOWER_MONSTERS.md). Part of npm test.
 // The Arena side (simulate without a FightStart) is covered by determinism.ts and the Rust parity tests; this file
-// checks that a FightStart does what it says and that a climb is deterministic.
+// checks that a FightStart changes nothing it should not, the 3-against-1 fight rules, and that a climb is deterministic.
 import { simulate } from '../src/sim/combat';
 import * as TW from '../src/sim/tower';
 import { ONE, P } from '../src/sim/fixed';
 import { aiBuild } from '../src/sim/bot';
-import { hashSeed } from '../src/sim/rng';
 import type { Build, Line } from '../src/sim/types';
 import { HEROES } from '../src/sim/heroes';
+import { BOSS_OF, MONSTERS, MONSTERS_BY_ID, normalsFor } from '../src/sim/monsters';
+import { STAGGER_TICKS, towerFight, type TowerFightIn, type TowerHeroIn } from '../src/sim/towerFight';
 
 let fails = 0;
 const check = (name: string, ok: boolean, info = '') => {
@@ -20,7 +21,6 @@ const hard = (hero: string, seed: number): Build => {
   const second = h.line === 'burn' ? 'poison' : 'burn';
   return aiBuild(hero, 9, [h.line, second as Line], seed, 'hard');
 };
-const pool: TW.Ghost[] = HEROES.flatMap((h, i) => [0, 1].map((k) => ({ build: hard(h.id, hashSeed('pool', i, k)), by: `bot-${h.id}-${k}` })));
 
 // ---------- FightStart ----------
 {
@@ -56,16 +56,19 @@ const pool: TW.Ghost[] = HEROES.flatMap((h, i) => [0, 1].map((k) => ({ build: ha
   check('a Late mutation works ×1.5 from F11', TW.sealScale({ ...c7, timing: 'late', mutated: true }, 11) === P(1.5) && TW.sealScale({ ...c7, timing: 'late', mutated: true }, 10) === ONE);
 }
 
-// ---------- floors ----------
+
+// ---------- monsters and floors ----------
 {
-  const f1 = TW.floorsFor(1, 3, pool);
-  const f2 = TW.floorsFor(1, 3, pool);
-  check('the same season and day give the same floors', JSON.stringify(f1) === JSON.stringify(f2));
-  check('another day draws other floors', JSON.stringify(TW.floorsFor(1, 4, pool).map((f) => f.mods)) !== JSON.stringify(f1.map((f) => f.mods)));
-  check('20 floors, F1-10 have no daily modifier except the Gatekeeper', f1.length === 20 && f1.slice(0, 9).every((f) => f.mods.length === 0));
-  check('F10 is the Gatekeeper: a Knight with Armored', f1[9].boss === 'gatekeeper' && f1[9].enemy.hero === 'knight' && f1[9].mods.includes('armored'));
-  check('F20 is the Hydra', f1[19].boss === 'hydra');
-  check('F11-20 have 1 modifier each', f1.slice(10).every((f) => f.mods.length === 1));
+  check('every boss floor has its monster', MONSTERS_BY_ID[BOSS_OF[5]].kind === 'mini' && MONSTERS_BY_ID[BOSS_OF[15]].kind === 'mini' && MONSTERS_BY_ID[BOSS_OF[10]].kind === 'grand' && MONSTERS_BY_ID[BOSS_OF[20]].kind === 'grand');
+  check('every boss has 2 weak and 2 resisted lines, every normal monster 1 and 1', MONSTERS.every((m) => (m.kind === 'normal' ? m.weak.length === 1 && m.resist.length === 1 : m.weak.length === 2 && m.resist.length === 2) && !m.weak.some((l) => m.resist.includes(l))));
+  check('every normal floor has a monster to draw', Array.from({ length: 20 }, (_, i) => i + 1).every((n) => BOSS_OF[n] || normalsFor(n).length >= 2));
+  check('Hydra Regrow adds a move it owns', (MONSTERS_BY_ID.hydra.ults ?? []).every((u) => !u.addTimes || MONSTERS_BY_ID.hydra.moves.some((m) => m.id === u.addTimes!.move)));
+  const f1 = TW.floorsFor(1, 3);
+  check('the same season and day give the same floors', JSON.stringify(f1) === JSON.stringify(TW.floorsFor(1, 3)));
+  check('another day draws other floors', JSON.stringify(TW.floorsFor(1, 4)) !== JSON.stringify(f1));
+  check('20 floors: mini bosses on F5 / F15, grand bosses on F10 / F20', f1.length === 20 && f1[4].kind === 'mini' && f1[14].kind === 'mini' && f1[9].kind === 'grand' && f1[19].kind === 'grand');
+  check('normal floors draw a monster allowed on that floor, never the same twice in a row', f1.every((f, i) => (f.kind !== 'normal' || (normalsFor(f.n).some((m) => m.id === f.monster))) && (i === 0 || f.monster !== f1[i - 1].monster)));
+  check('F1-10 have no daily modifier, F11-20 have 1 each', f1.slice(0, 10).every((f) => f.mods.length === 0) && f1.slice(10).every((f) => f.mods.length === 1));
   let blockOk = true;
   for (let d = 0; d < 60; d++) {
     const m = TW.drawMods(1, d);
@@ -76,99 +79,163 @@ const pool: TW.Ghost[] = HEROES.flatMap((h, i) => [0, 1].map((k) => ({ build: ha
     }
   }
   check('no 5-floor block repeats a modifier or holds two hostile to the same archetype (60 days)', blockOk);
-  check('enemies get stronger by floor', TW.floorHpP(20) > TW.floorHpP(1) && TW.floorAtkP(20) > TW.floorAtkP(1));
+  check('monsters get stronger by floor', TW.floorHpP(20) > TW.floorHpP(1) && TW.floorAtkP(20) > TW.floorAtkP(1));
+}
+
+// ---------- the 3-against-1 fight ----------
+const trio = (heroes: string[], extra: Partial<TowerHeroIn>[] = []): TowerHeroIn[] => heroes.map((h, i) => ({ build: hard(h, 100 + i), ...(extra[i] ?? {}) }));
+const fightOf = (heroes: string[], monster: string, o: Partial<TowerFightIn> = {}, extra: Partial<TowerHeroIn>[] = []) =>
+  towerFight({ heroes: trio(heroes, extra), monster, foe: { hpP: TW.floorHpP(10), atkP: TW.floorAtkP(10) }, day: TW.TOWER_DAY, seed: 9, ...o });
+{
+  const a = fightOf(['knight', 'pyro', 'witch'], 'golem');
+  const b = fightOf(['knight', 'pyro', 'witch'], 'golem');
+  check('a Tower fight is deterministic (events too)', JSON.stringify(a) === JSON.stringify(b), `${a.end} in ${a.ticks / 10}s`);
+  const quiet = towerFight({ heroes: trio(['knight', 'pyro', 'witch']), monster: 'golem', foe: { hpP: TW.floorHpP(10), atkP: TW.floorAtkP(10) }, day: TW.TOWER_DAY, seed: 9 }, { events: false });
+  check('a fight without events ends the same', quiet.end === a.end && quiet.ticks === a.ticks && JSON.stringify(quiet.hp) === JSON.stringify(a.hp) && quiet.foeHp === a.foeHp && quiet.events.length === 0);
+  // targets: a front move lands on the front hero standing; an AoE on every hero standing
+  let frontOk = true;
+  let allOk = true;
+  let fronts = 0;
+  let alls = 0;
+  for (const e of a.events) {
+    if (e.type !== 'move') continue;
+    const def = [...MONSTERS_BY_ID.golem.moves, ...(MONSTERS_BY_ID.golem.ults ?? [])].find((m) => m.id === e.move)!;
+    const before = e.s.hp.slice(0, 3);
+    if (def.target === 'front' && !def.shield) {
+      fronts++;
+      const first = [0, 1, 2].find((i) => before[i] > 0 || e.targets.includes(i));
+      if (e.targets.length !== 1 || e.targets[0] !== first) frontOk = false;
+    }
+    if (def.target === 'all') {
+      alls++;
+      if (e.targets.length < 1) allOk = false;
+    }
+  }
+  check('front moves hit the front hero standing', frontOk && fronts > 0, `${fronts} moves`);
+  check('AoE moves hit the whole team', allOk && alls > 0 && a.events.some((e) => e.type === 'move' && e.targets.length === 3), `${alls} moves`);
+  // stagger: a break stuns the monster (no moves), and it takes more damage
+  let quietWhileStaggered = true;
+  let breaks = 0;
+  for (const e of a.events) {
+    if (e.type === 'break') breaks++;
+    if (e.type === 'move' && !e.ult && e.s.bar[2] > 0) quietWhileStaggered = false;
+  }
+  check('the stagger bar breaks and a staggered monster makes no moves', breaks > 0 && breaks === a.breaks && quietWhileStaggered, `${breaks} breaks`);
+  // a timed ultimate: its wind-up is interrupted by a break somewhere in a few fights; HP ultimates fire at their share
+  let interrupted = 0;
+  let hpUlt = true;
+  let hpUlts = 0;
+  for (let s = 0; s < 10; s++) {
+    const slime = towerFight({ heroes: trio(['knight', 'luckycat', 'chrono']), monster: 'bigslime', foe: { hpP: TW.floorHpP(5), atkP: TW.floorAtkP(5) }, day: TW.TOWER_DAY, seed: s });
+    interrupted += slime.events.filter((e) => e.type === 'interrupt').length;
+    const r = fightOf(['assassin', 'witch', 'duelist'], s % 2 ? 'golem' : 'hydra', { seed: 50 + s });
+    const def = MONSTERS_BY_ID[s % 2 ? 'golem' : 'hydra'];
+    for (const e of r.events) {
+      if (e.type !== 'move' || !e.ult) continue;
+      const u = def.ults!.find((x) => x.id === e.move)!;
+      if (u.kind !== 'hp') continue;
+      hpUlts++;
+      if (e.s.hp[3] * 100 > Math.max(...u.at!) * 100 * r.foeMax + r.foeMax) hpUlt = false;
+    }
+  }
+  check('a break interrupts a timed ultimate in its wind-up', interrupted > 0, `${interrupted} interrupts`);
+  check('HP ultimates fire only below their HP share', hpUlt && hpUlts > 0, `${hpUlts} fired`);
+  // a weak line fills the bar faster than a resisted one: the golem is weak to ice, resists burn
+  // first break time: the golem is weak to ice and resists burn, so an ice hero breaks it sooner than a burn hero
+  const firstBreak = (heroes: string[]) => fightOf(heroes, 'golem').events.find((e) => e.type === 'break')?.t ?? Infinity;
+  const ice = firstBreak(['knight', 'witch', 'chrono']);
+  const burn = firstBreak(['knight', 'pyro', 'chrono']);
+  check('a weak line breaks the bar sooner than a resisted line', ice < burn, `ice ${ice / 10}s vs burn ${burn / 10}s`);
+  // heals and shields go to allies at 50%
+  const shared = fightOf(['knight', 'berserker', 'sage'], 'golem');
+  check('shields are shared with allies', shared.events.some((e) => e.type === 'shield' && e.share && e.w !== 0));
+  check('heals are shared with allies', shared.events.some((e) => e.type === 'heal' && e.share));
+  // a fallen hero stays down: never acts, HP stays 0
+  const down = fightOf(['knight', 'pyro', 'witch'], 'slime', {}, [{}, { down: true }]);
+  check('a hero down from an earlier floor never acts', down.hp[1] === 0 && !down.events.some((e) => e.w === 1 && (e.type === 'cast' || (e.type === 'damage' && e.amount > 0))));
+  // the Spare Heart raises the hero with the most max HP when the last one falls
+  const wipe = towerFight({ heroes: trio(['pyro', 'witch', 'assassin']), monster: 'hydra', foe: { hpP: P(3), atkP: P(3) }, day: TW.TOWER_DAY, seed: 4, hearts: 1 });
+  const most = wipe.maxHp.indexOf(Math.max(...wipe.maxHp));
+  check('a Spare Heart raises the sturdiest hero once', wipe.hearts.length === 1 && wipe.hearts[0] === most && wipe.events.filter((e) => e.type === 'heart').length === 1, `${wipe.end}`);
+  // Seals fire on a break, from a holder standing
+  const sealed = fightOf(['assassin', 'witch', 'pyro'], 'golem', { seals: [{ slot: 0, line: 'hit', scale: ONE }, { slot: 1, line: 'ice', scale: ONE }, { slot: 2, line: 'burn', scale: ONE }] });
+  const breakTicks = new Set(sealed.events.filter((e) => e.type === 'break').map((e) => e.t));
+  const sealEvents = sealed.events.filter((e) => e.type === 'seal');
+  check('Seals fire only on a break', sealEvents.length > 0 && sealEvents.every((e) => breakTicks.has(e.t)), `${sealEvents.length} fired`);
+  const frostLonger = sealed.events.find((e) => e.type === 'break');
+  const frostAfter = frostLonger && sealed.events.find((e) => e.t === frostLonger.t && e.type === 'seal' && e.line === 'ice');
+  check('Frost makes the stagger longer', !!frostAfter && frostAfter.s.bar[2] > STAGGER_TICKS);
 }
 
 // ---------- the climb ----------
 const team = (seals: (TW.TowerSeal | undefined)[], heroes = ['thornguard', 'pyro', 'assassin'], kit?: TW.TowerKit): TW.TowerTeam => ({
   heroes: heroes.map((h, i) => ({ build: hard(h, 100 + i), ...(seals[i] ? { seal: seals[i] } : {}), ...(kit ? { kit } : {}) })) as TW.TowerTeam['heroes'],
-  finisherAt: P(TW.FINISHER_AT),
   supplyRule: 'auto',
   supplies: { ration: 2, spareHeart: 1 },
 });
 const seal = (line: Line, extra: Partial<TW.TowerSeal> = {}): TW.TowerSeal => ({ line, grade: 'C', roll: 7, timing: 'early', ...extra });
-const floors = TW.floorsFor(1, 1, pool);
+const floors = TW.floorsFor(1, 1);
 {
-  const t = team([seal('poison'), seal('burn'), seal('hit')]);
+  const t = team([seal('poison'), seal('burn'), seal('hit')], ['knight', 'pyro', 'assassin']);
   const a = TW.climb(t, floors, 42, { band: 'fair' });
   const b = TW.climb(t, floors, 42, { band: 'fair' });
   check('a climb is deterministic', JSON.stringify(a) === JSON.stringify(b), `reached F${a.reached}`);
-  check('a climb reaches at least F1 with a hard team', a.reached >= 1);
-  check('every cleared floor ends in a clear part', a.floors.filter((f) => f.cleared).every((f) => f.parts.at(-1)?.end === 'clear'));
+  check('a climb reaches at least F5 with a hard team', a.reached >= 5);
   check('a lost floor ends the climb', a.floors.length === a.reached + (a.reached < 20 ? 1 : 0));
-  // with no supplies and no Mend, a hero's HP at the start of F2 is its HP at the end of F1
+  // with no supplies and no Mend, HP at a floor's start is HP at the last floor's end, except after a rest
   const dry = TW.climb({ ...t, supplies: { ration: 0, spareHeart: 0 } }, floors, 42, { band: 'fair' });
-  let compared = 0;
-  let carriedOk = true;
+  let carried = 0;
+  let carryOk = true;
+  let rested = 0;
+  let restOk = true;
   for (let i = 1; i < dry.floors.length; i++) {
-    if (dry.floors[i - 1].n % TW.REST_EVERY === 0) continue; // a rest heals between these floors
-    const lastHp = new Map<string, number>();
-    for (const p of dry.floors[i - 1].parts) lastHp.set(p.hero, p.hp[1]);
-    const seen = new Set<string>();
-    for (const p of dry.floors[i].parts) {
-      if (seen.has(p.hero)) continue;
-      seen.add(p.hero);
-      const before = lastHp.get(p.hero);
-      if (before === undefined || before >= p.maxHp) continue;
-      compared++;
-      if (p.hp[0] !== before) carriedOk = false;
+    const prev = dry.floors[i - 1];
+    const cur = dry.floors[i];
+    for (let h = 0; h < 3; h++) {
+      if (prev.n % TW.REST_EVERY === 0) {
+        rested++;
+        // standing heroes heal to full; the fallen stay down
+        if (prev.hp[1][h] > 0 ? cur.hp[0][h] !== cur.maxHp[h] : cur.hp[0][h] !== 0) restOk = false;
+      } else if (prev.hp[1][h] < prev.maxHp[h]) {
+        carried++;
+        if (cur.hp[0][h] !== prev.hp[1][h]) carryOk = false;
+      }
     }
   }
-  carriedOk &&= compared > 0;
-  check('HP carries from floor to floor (not reset to full)', carriedOk);
-  // replay one part with simulate and its stored start
-  const p = a.floors[0].parts[0];
-  const re = simulate(t.heroes.find((h) => h.build.hero === p.hero)!.build, floors[0].enemy, p.seed, TW.TOWER_DAY, { start: p.start, ...(p.stopAt ? { stopAt: p.stopAt } : {}), ...(p.fatigueAt ? { fatigueAt: p.fatigueAt } : {}) });
-  check('a part replays from its log', re.left!.hp[0] === p.hp[1] && re.left!.hp[1] === p.foe[1]);
+  check('HP carries from floor to floor', carryOk && carried > 0, `${carried} compared`);
+  check('after every 5th floor the standing heal to full and the fallen stay down', restOk && rested > 0, `${rested} compared`);
+  // replay one floor with towerFight and its stored input
+  let replayOk = true;
+  for (const f of a.floors) {
+    const re = TW.replayFloor(f);
+    if (re.end !== f.end || re.foeHp !== f.foe || JSON.stringify(re.hp) !== JSON.stringify(f.hp[1])) replayOk = false;
+  }
+  check('every floor replays from its log', replayOk);
   const one = TW.climb(t, floors, 42, { band: 'fair', upTo: 1 });
   check('the 1-floor taster stops after F1', one.floors.length === 1);
 }
 {
-  // hand-off Seals fire on a KO or a swap
-  let carried = 0;
-  let fired = new Set<string>();
-  for (let s = 0; s < 6; s++) {
-    const c = TW.climb(team([seal('poison'), seal('burn'), seal('hit')]), floors, 1000 + s, { band: 'fair' });
-    for (const f of c.floors) for (const p of f.parts) for (const k of p.tokens) {
-      if (k.k === 'carried') carried++;
-      if (k.k === 'fired') fired.add(k.seal);
-    }
-  }
-  check('Venom / Ignite carry DoT stacks over a tag', carried > 0, `${carried} carries`);
-  check('hand-off Seals fire (Venom, Ignite)', fired.has('poison') && fired.has('burn'), [...fired].join(','));
-  // Charge on the Lead: the next hero's start has the first-hit charge; Frost: the enemy starts frozen
-  let charge = false;
-  let frost = false;
-  let tail = false;
-  let stray = false;
-  for (let s = 0; s < 8; s++) {
-    const c = TW.climb(team([seal('hit'), seal('ice'), seal('wind')], ['assassin', 'witch', 'chrono']), floors, 3000 + s, { band: 'fair' });
-    for (const f of c.floors) for (let i = 1; i < f.parts.length; i++) {
-      const prev = f.parts[i - 1].hero;
-      const st = f.parts[i].start;
-      if (prev === 'assassin' && (st[0].charge ?? 0) > ONE) charge = true;
-      if (prev === 'witch' && (st[1].frozen ?? 0) > 0) frost = true;
-      if (prev === 'chrono' && (st[0].hasteP ?? 0) > 0) tail = true;
-      if (prev !== 'assassin' && (st[0].charge ?? 0) > ONE) stray = true;
-    }
-  }
-  check('Charge, Frost and Tailwind reach only the next hero', charge && frost && tail && !stray, `${charge} ${frost} ${tail} ${stray}`);
-  fired = new Set();
+  // break Seals fire on breaks; Shield on the front hero at each floor start; Tick on its holder
+  const fired = new Set<string>();
+  let frontShield = true;
+  let shields = 0;
   for (let s = 0; s < 4; s++) {
-    const c = TW.climb(team([seal('shield'), seal('time'), seal('dodge')], ['knight', 'sage', 'duelist']), floors, 2000 + s, { band: 'fair' });
-    for (const f of c.floors) for (const p of f.parts) for (const k of p.tokens) if (k.k === 'fired') fired.add(k.seal);
-  }
-  check('flat Seals fire (Shield, Tick, Riposte)', fired.has('shield') && fired.has('time') && fired.has('dodge'), [...fired].join(','));
-  // Shield goes to the ally who enters after the holder leaves, never to the holder or before it
-  let early = false;
-  for (let s = 0; s < 4; s++) {
-    const c = TW.climb(team([undefined, seal('shield'), undefined], ['sage', 'knight', 'duelist']), floors, 4000 + s, { band: 'fair' });
+    const c = TW.climb(team([seal('shield'), seal('ice'), seal('hit')], ['knight', 'witch', 'assassin']), floors, 1000 + s, { band: 'fair' });
     for (const f of c.floors) {
-      const k = f.parts.findIndex((p) => p.hero === 'knight');
-      f.parts.forEach((p, i) => { if (p.tokens.some((x) => x.k === 'fired' && x.seal === 'shield') && (k < 0 || i <= k)) early = true; });
+      for (const k of f.tokens) if (k.k === 'fired') fired.add(k.seal);
+      const front = f.fight.heroes.findIndex((h) => !h.down);
+      f.fight.heroes.forEach((h, i) => {
+        if (h.start?.shield) {
+          shields++;
+          if (i !== front) frontShield = false;
+        }
+      });
     }
   }
-  check('Shield never fires before its holder has left', !early);
+  check('break Seals fire in a climb (Frost, Charge)', fired.has('ice') && fired.has('hit'), [...fired].join(','));
+  check('Shield goes on the front hero standing', frontShield && shields > 0 && fired.has('shield'), `${shields} floors`);
+  const tick = TW.climb(team([undefined, seal('time'), undefined], ['knight', 'sage', 'duelist']), floors, 5, { band: 'fair' });
+  check('Tick charges its holder at each floor start', tick.floors.every((f) => !f.fight.heroes[1].down ? (f.fight.heroes[1].start?.topP ?? 0) > 0 : true));
 }
 {
   // bands: Pure ignores Kit and Seals; Fair clamps gear at ×1.18
@@ -179,9 +246,10 @@ const floors = TW.floorsFor(1, 1, pool);
   const bare = TW.climb(team([undefined, undefined, undefined]), floors, 7, { band: 'pure' });
   check('Pure: Kit and Seals change nothing', JSON.stringify(pure) === JSON.stringify(bare));
   const fair = TW.climb(withKit, floors, 7, { band: 'fair' });
-  check('Fair: gear is clamped at ×1.18', fair.floors[0].parts[0].start[0].hpP! <= P(1.18) && fair.floors[0].parts[0].start[0].atkP! <= P(1.18));
+  const st = fair.floors[0].fight.heroes[0].start!;
+  check('Fair: gear is clamped at ×1.18', st.hpP! <= P(1.18) && st.atkP! <= P(1.18));
   const full = TW.climb(withKit, floors, 7, { band: 'full' });
-  check('Full: gear above ×1.18 counts', full.floors[0].parts[0].start[0].hpP === P(1.21));
+  check('Full: gear above ×1.18 counts', full.floors[0].fight.heroes[0].start!.hpP === P(1.21));
 }
 {
   const bad = team([undefined, undefined, undefined], ['pyro', 'pyro', 'knight']);

@@ -1,14 +1,14 @@
-// Tower screen (v5.1 build plan task 10): today's floors, the team pick (Lead → second → Finisher, or Auto), the
-// Finisher and supply rules, counted and practice climbs, the climb log with its tokens and the Pure / Fair / Full
-// board. The server runs every climb (src/server/routes/tower.ts); this file shows its answer and sends the team.
+// Tower screen (v5.1; v2 rules, docs/design/TOWER_MONSTERS.md): today's floors (one monster each), the team in its
+// order (front, middle, back, or Auto), the supply rule, counted and practice climbs, the climb log (one fight per
+// floor) and the Pure / Fair / Full board. The server runs every climb (src/server/routes/tower.ts); this file shows
+// its answer and sends the team.
 // Nothing here enters the Arena: Tower teams use Hero Book Saves, Seals and Kit, which never reach a Ranked fight.
 import { api, type TowerClimbView, type TowerView, type TowerToken } from '../../app/api';
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
+import { MONSTERS_BY_ID, type MonsterDef } from '../../../sim/monsters';
 import { lineLabel } from '../../../sim/skills';
-import { MOD_NAME, TOWER_DAY, climb as runClimb, type ModId, type TowerTeam } from '../../../sim/tower';
-import { SIM_VERSION } from '../../../sim/combat';
-import type { ReplayRecord } from '../../app/api';
+import { MOD_NAME, climb as runClimb, fightSecs, type ModId, type TowerTeam } from '../../../sim/tower';
 import type { Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
@@ -22,15 +22,31 @@ let last: (TowerClimbView & { pid: string }) | null = null;
 let loading: Promise<void> | null = null;
 /** the last refresh failed: climbs left may be out of date, so climbing waits for a good refresh */
 let stale = false;
-/** the team being set up: hero ids in relay order (Lead, second, Finisher) */
+/** the team being set up: hero ids front → back (monsters hit the front hero first) */
 let pick: string[] = [];
-let finisherAt = 40;
 let rule: 'auto' | 'heartsOnly' | 'none' = 'auto';
 const take = { ration: 0, spareHeart: 0 };
 let busy = false;
 
 const name = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 const modName = (m: ModId) => L(MOD_NAME[m].th, MOD_NAME[m].en);
+const mon = (id: string): MonsterDef | undefined => MONSTERS_BY_ID[id];
+const monName = (id: string) => {
+  const m = mon(id);
+  return m ? `${m.look.icon} ${L(m.name.th, m.name.en)}` : id;
+};
+const KIND: Record<MonsterDef['kind'], [string, string]> = { normal: ['', ''], mini: ['บอสย่อย', 'mini boss'], grand: ['บอสใหญ่', 'grand boss'] };
+const TARGET: Record<string, [string, string]> = { front: ['ตัวหน้า', 'front'], back: ['ตัวหลัง', 'back'], all: ['ทุกตัว', 'all'] };
+/** a monster's moves and ultimates in one line each (the floor card's tooltip and the log) */
+function monsterTip(m: MonsterDef): string {
+  const mv = m.moves.map((x) => `${L(x.name.th, x.name.en)} (${L(TARGET[x.target][0], TARGET[x.target][1])}, ${x.cd}${L(' วิ', ' s')})`);
+  const ult = (m.ults ?? []).map((u) =>
+    u.kind === 'timed'
+      ? `⚡ ${L(u.name.th, u.name.en)}: ${L(`ทุก ${u.cd} วิ (ทำให้เสียหลักเพื่อขัด)`, `every ${u.cd} s (stagger to interrupt)`)}`
+      : `⚡ ${L(u.name.th, u.name.en)}: ${L(`เมื่อเลือดเหลือ ${(u.at ?? []).map((a) => Math.round(a * 100) + '%').join(', ')} (ขัดไม่ได้)`, `at ${(u.at ?? []).map((a) => Math.round(a * 100) + '%').join(', ')} HP (cannot be stopped)`)}`,
+  );
+  return [...mv, ...ult].join('\n');
+}
 const MOD_TIP: Record<ModId, [string, string]> = {
   armored: ['ตีตรงเบาลง 25% · ไฟ/พิษเข้าเต็ม', 'direct hits deal 25% less · burn and poison pass'],
   evasive: ['หลบได้ 3 ครั้งแรก · ไฟ/พิษหลบไม่ได้', 'dodges the first 3 hits · burn and poison cannot be dodged'],
@@ -86,30 +102,38 @@ function roster(): string[] {
 const sealOn = (h: string) => vault?.seals.find((s) => s.on === h);
 const kitOn = (h: string) => vault?.kit?.find((k) => k.on === h);
 
-/** Auto preset: the 3 best Saves (most wins), a Seal holder on hand-off first, Finisher at 40%, auto supplies */
+/** lines that hold the front well (shields, heals, thorns, dodge): Auto puts one of them in front */
+const FRONT_LINES = new Set<string>(['shield', 'heal', 'poison', 'dodge']);
+/** Auto preset: the 3 best Saves (most wins), a sturdy hero in front, auto supplies */
 function autoTeam() {
   const r = roster().sort((a, b) => (vault!.saves[b].wins - vault!.saves[a].wins) || (a < b ? -1 : 1)).slice(0, 3);
-  pick = r;
-  finisherAt = 40;
+  const tank = r.findIndex((h) => FRONT_LINES.has(HEROES_BY_ID[h]?.line ?? ''));
+  pick = tank > 0 ? [r[tank], ...r.filter((_, i) => i !== tank)] : r;
   rule = 'auto';
   take.ration = Math.min(2, vault?.supplies?.ration ?? 0);
   take.spareHeart = Math.min(2, vault?.supplies?.spareHeart ?? 0);
 }
 
 function headHTML(t: TowerView) {
-  const r = t.ruler;
-  const ruler = `${L('ผู้คุมสัปดาห์นี้ (ชั้นบอส):', "This week's Ruler (boss floors):")} ${r.weak ? `${esc(lineLabel(r.weak))} +15%` : ''}${r.resist ? ` · ${esc(lineLabel(r.resist))} −15%` : ''}`;
-  return `<p class="small">${L('เลือดติดตัวจากชั้นหนึ่งไปอีกชั้น · ตราทำงานตอนสลับตัว · พักทุก 5 ชั้น', 'HP carries from floor to floor · Seals fire on a tag · a rest every 5 floors')}</p>
-  <p class="small">${L('ปีนนับผล', 'Counted climbs')} <b>${t.left.counted}/${t.left.bankMax}</b> · ${L('ฝึก', 'practice')} <b>${t.left.practice}</b> · ${ruler}</p>`;
+  return `<p class="small">${L(
+    'ทั้งทีมสู้มอนสเตอร์พร้อมกัน · มอนสเตอร์ตีตัวหน้าก่อน · เลือดติดตัว ฟื้นเต็มทุก 5 ชั้น (ตัวที่ล้มไม่ฟื้น) · ฮีลและโล่แบ่งให้เพื่อน 50% · ตราทำงานเมื่อมอนสเตอร์เสียหลัก',
+    'The whole team fights each monster together · monsters hit the front hero first · HP carries, full again every 5 floors (the fallen stay down) · heals and shields give allies 50% · Seals fire when a monster is staggered',
+  )}</p>
+  <p class="small">${L('ปีนนับผล', 'Counted climbs')} <b>${t.left.counted}/${t.left.bankMax}</b> · ${L('ฝึก', 'practice')} <b>${t.left.practice}</b></p>`;
 }
+
+/** weak / resisted lines of a monster (they change how fast its stagger bar fills, never the damage) */
+const linesHTML = (m: MonsterDef) =>
+  `<small>${L('เสียหลักง่าย', 'weak')} ${m.weak.map((l) => esc(lineLabel(l))).join(' ')} · ${L('ต้าน', 'resists')} ${m.resist.map((l) => esc(lineLabel(l))).join(' ')}</small>`;
 
 function floorsHTML(t: TowerView) {
   const cell = (f: TowerView['floors'][number]) => {
-    const boss = f.boss === 'gatekeeper' ? L('👑 ผู้เฝ้าประตู', '👑 Gatekeeper') : f.boss === 'hydra' ? L('🐉 ไฮดรา (ฟื้น 8% ทุกครั้งที่สลับ)', '🐉 Hydra (heals 8% on every tag)') : '';
-    const mods = f.mods.map((m) => `<span class="tmod" title="${esc(L(MOD_TIP[m][0], MOD_TIP[m][1]))}">${esc(modName(m))}</span>`).join('');
+    const m = mon(f.monster);
+    const kind = f.kind !== 'normal' ? `<small class="tkind">${L(KIND[f.kind][0], KIND[f.kind][1])}</small> ` : '';
+    const mods = f.mods.map((x) => `<span class="tmod" title="${esc(L(MOD_TIP[x][0], MOD_TIP[x][1]))}">${esc(modName(x))}</span>`).join('');
     const cleared = last?.climb.floors.find((x) => x.n === f.n);
     const cls = cleared ? (cleared.cleared ? ' t-clear' : ' t-lost') : '';
-    return `<div class="tfloor${f.boss ? ' t-boss' : ''}${cls}"><b>F${f.n}</b> <small>${esc(name(f.enemy))} · ${esc(f.by)}</small> ${boss ? `<small>${boss}</small>` : ''}${mods}</div>`;
+    return `<div class="tfloor${f.kind !== 'normal' ? ' t-boss' : ''}${cls}" title="${esc(m ? monsterTip(m) : '')}"><b>F${f.n}</b> ${kind}<small>${esc(monName(f.monster))}</small> ${m ? linesHTML(m) : ''}${mods}</div>`;
   };
   return `<details class="fvault" ${last ? '' : 'open'}><summary><b>${L('ชั้นของวันนี้', "Today's floors")}</b> <small class="muted">${L('ทุกคนเจอชุดเดียวกัน', 'the same for everyone')}</small></summary><div class="tfloors">${t.floors.map(cell).join('')}</div></details>`;
 }
@@ -123,16 +147,19 @@ function teamHTML(t: TowerView) {
       `You need 3 heroes with a Hero Book Save (you have ${r.length}) · finish Arena runs and keep their builds`,
     )}</p><div class="actions"><button class="primary" data-a="enterArena">${L('ไปสนามประลอง', 'To the Arena')}</button></div>`;
   if (!pick.length) autoTeam();
-  const slot = ['Lead', L('ตัวที่ 2', 'Second'), 'Finisher'];
+  const slot = [L('หน้า', 'Front'), L('กลาง', 'Middle'), L('หลัง', 'Back')];
   const slots = [0, 1, 2]
     .map((i) => {
       const h = pick[i];
       if (!h) return `<div class="tslot empty"><small>${slot[i]}</small><span class="muted">—</span></div>`;
       const s = sealOn(h);
       const k = kitOn(h);
+      const move = (d: number, label: string, title: string) =>
+        `<button class="small ghost" data-a="towerMove" data-h="${esc(h)}" data-n="${d}" title="${esc(title)}" ${i + d < 0 || i + d >= pick.length ? 'disabled' : ''}>${label}</button>`;
       return `<div class="tslot line-${HEROES_BY_ID[h]?.line}"><small>${slot[i]}</small><b>${esc(name(h))}</b>
         <small>${s ? `${esc(lineLabel(s.line))} ${s.grade}${s.roll}` : L('ไม่มีตรา', 'no Seal')} · ${k ? `Kit T${k.tier}` : L('ไม่มี Kit', 'no Kit')}</small>
-        <button class="small ghost" data-a="towerPick" data-h="${esc(h)}">${L('เอาออก', 'Remove')}</button></div>`;
+        <span>${move(-1, '◀', L('ไปข้างหน้า', 'Move forward'))}${move(1, '▶', L('ไปข้างหลัง', 'Move back'))}
+        <button class="small ghost" data-a="towerPick" data-h="${esc(h)}">${L('เอาออก', 'Remove')}</button></span></div>`;
     })
     .join('');
   const bench = r
@@ -147,7 +174,7 @@ function teamHTML(t: TowerView) {
   return `<div class="fvault"><h4>${L('ทีม', 'Team')} <button class="small" data-a="towerAuto">Auto</button></h4>
     <div class="tslots">${slots}</div>
     <div class="tbench">${bench}</div>
-    <p class="small">${L('Finisher สลับเข้าเมื่อศัตรูเหลือเลือด', 'The Finisher tags in when the enemy is at')} ${[0, 30, 40, 50, 60].map((v) => opt('towerFin', v, finisherAt, v ? `${v}%` : L('ไม่สลับ', 'never'))).join('')}</p>
+    <p class="small muted">${L('มอนสเตอร์ตีตัวหน้าก่อน บางท่าตีทุกตัวหรือกระโดดตีตัวหลัง', 'Monsters hit the front hero first; some moves hit everyone or jump to the back')}</p>
     <p class="small">${L('ของใช้', 'Supplies')} ${sup('ration', L('🍙 ข้าวปั้น', '🍙 Ration'))} ${sup('spareHeart', L('💗 หัวใจสำรอง', '💗 Spare Heart'))}
       ${opt('towerRule', 'auto', rule, L('ใช้อัตโนมัติ', 'auto'))}${opt('towerRule', 'heartsOnly', rule, L('เฉพาะหัวใจ', 'hearts only'))}${opt('towerRule', 'none', rule, L('ไม่ใช้', 'none'))}</p>
     <div class="actions"><button class="primary" data-a="towerClimb" data-i="counted" ${ready && t.left.counted > 0 ? '' : 'disabled'}>${L(`ปีนนับผล (${t.left.counted})`, `Counted climb (${t.left.counted})`)}</button>
@@ -162,32 +189,29 @@ const pct = (a: number, b: number) => `${Math.round((100 * Math.max(0, a)) / Mat
 function tokenText(k: TowerToken): string {
   // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check
   switch (k.k) {
-    case 'carried':
-      return k.what === 'burn' ? L(`🔥 ไฟติดต่อ ${k.n} ชั้น`, `🔥 ${k.n} burn stacks carried`) : L(`☠ พิษติดต่อ ${k.n} ชั้น`, `☠ ${k.n} poison stacks carried`);
     case 'fired': {
       const s = lineLabel(k.seal as Line);
+      // break Seals report how many breaks they fired on; the others their size this floor
       const what: Record<string, [string, string]> = {
-        poison: [`ศัตรูฟื้นลด ${k.n}%`, `enemy heals ${k.n}% less`],
-        ice: [`แช่แข็ง ${(k.n / 10).toFixed(1)} วิ`, `frozen ${(k.n / 10).toFixed(1)} s`],
-        hit: [`ตีแรกแรงขึ้น ${k.n}%`, `first hit +${k.n}%`],
-        wind: [`เร็วขึ้น ${k.n}%`, `+${k.n}% haste`],
-        shield: [`โล่ ${k.n}`, `${k.n} shield`],
+        burn: [`ไฟ 4 กอง × ${k.n}`, `4 burns × ${k.n}`],
+        poison: [`พิษ 3 กอง ฟื้นลด × ${k.n}`, `3 poisons, less healing × ${k.n}`],
+        ice: [`เสียหลักนานขึ้น × ${k.n}`, `longer stagger × ${k.n}`],
+        hit: [`ทีมตีแรงขึ้น × ${k.n}`, `team's next hit harder × ${k.n}`],
+        wind: [`ทีมเร็วขึ้น × ${k.n}`, `team haste × ${k.n}`],
+        dodge: [`มอนสเตอร์เสียเลือด × ${k.n}`, `monster loses HP × ${k.n}`],
+        shield: [`โล่ตัวหน้า ${k.n}`, `${k.n} shield on the front hero`],
         time: [`สกิลบนสุดชาร์จ ${k.n}%`, `top skill ${k.n}% charged`],
-        dodge: [`ศัตรูเสีย ${k.n}`, `enemy loses ${k.n}`],
         gold: [`ดาเมจ +${k.n}%`, `+${k.n}% damage`],
-        burn: [`ไฟ ${k.n} ชั้นติดไป`, `${k.n} burns carried`],
       };
       const w = what[k.seal] ?? ['', ''];
       return `✦ ${esc(s)}: ${L(w[0], w[1])}`;
     }
+    case 'break':
+      return L(`💫 เสียหลัก ${k.n} ครั้ง`, `💫 staggered ${k.n}×`);
     case 'countered':
       return `⛔ ${esc(modName(k.mod))}`;
     case 'supply':
-      return k.what === 'spareHeart' ? L(`💗 ${esc(name(k.hero))} ลุกขึ้นใหม่`, `💗 ${esc(name(k.hero))} stands up again`) : L('🍙 ข้าวปั้น', '🍙 Ration');
-    case 'boss':
-      return L(`🐉 ไฮดราฟื้น ${k.n}`, `🐉 Hydra heals ${k.n}`);
-    case 'standing':
-      return L('ศัตรูล้มพร้อมกันแล้วลุกที่ 1 เลือด', 'a double KO: the enemy stands again at 1 HP');
+      return k.what === 'spareHeart' ? L(`💗 ${esc(name(k.hero))} ลุกขึ้นใหม่`, `💗 ${esc(name(k.hero))} stands up again`) : L(`🍙 ข้าวปั้น: ${esc(name(k.hero))}`, `🍙 Ration: ${esc(name(k.hero))}`);
   }
   return '';
 }
@@ -213,7 +237,7 @@ function runWhatIf() {
         heroes[i] = rest;
       }
       heroes[j] = { ...heroes[j], seal: a };
-      const r = runClimb({ ...c.team, heroes }, c.floorsFull, c.seed, { band: 'full', ruler: c.ruler });
+      const r = runClimb({ ...c.team, heroes }, c.floorsFull, c.seed, { band: 'full' });
       // the floors after the one that stopped the climb were not sent: a variant that clears them all reached "at least"
       // when both heroes had a Seal they trade places: name both, so a gain is not pinned on the wrong one
       out.push({ seal: s.line, ...(b ? { other: b.line } : {}), from: hs[i].build.hero, to: hs[j].build.hero, reached: r.reached, more: r.reached >= c.floorsFull.length && c.floorsFull.length < 20 });
@@ -237,36 +261,26 @@ function whatIfHTML() {
   return `<p class="small"><b>${L('ถ้าย้ายตรา 1 ช่อง (ชั้นเดิม seed เดิม):', 'If a Seal moved one slot (same floors, same seed):')}</b></p><ul class="tlog">${rows}</ul>`;
 }
 
-/** a part of the last climb as a replay (the browser re-runs it from its start state) */
-export function partReplay(fi: number, pi: number): ReplayRecord | null {
-  const c = last;
-  const fl = c?.floorsFull?.[fi];
-  const part = c?.climb.floors[fi]?.parts[pi];
-  const hero = part && c?.team.heroes.find((h) => h.build.hero === part.hero);
-  if (!c || !fl || !part || !hero) return null;
-  return {
-    id: `tower-${c.seed}-${fi}-${pi}`, day: TOWER_DAY, seed: part.seed, v: SIM_VERSION, winner: -1,
-    a: { name: name(part.hero), build: hero.build },
-    b: { name: fl.by, build: fl.enemy, ai: fl.by === 'Mochi bot' },
-    tower: { start: part.start, ...(part.stopAt ? { stopAt: part.stopAt } : {}), ...(part.fatigueAt ? { fatigueAt: part.fatigueAt } : {}), floor: fl.n, end: part.end },
-  };
-}
-
-const endWord: Record<string, [string, string]> = { clear: ['ผ่าน', 'clear'], ko: ['ล้ม', 'KO'], swap: ['สลับ', 'swap'], time: ['หมดเวลา', 'time'] };
+const endWord: Record<string, [string, string]> = { clear: ['ผ่าน', 'clear'], wipe: ['ทีมล้มหมด', 'team down'], time: ['หมดเวลา', 'time'] };
 
 function resultHTML() {
   const c = last;
   if (!c) return '';
   const lost = c.climb.floors.find((f) => !f.cleared);
-  const counter = lost ? [...new Set(lost.parts.flatMap((p) => p.tokens.filter((k) => k.k === 'countered').map((k) => (k as { mod: ModId }).mod)))] : [];
+  const counter = lost ? [...new Set(lost.tokens.filter((k) => k.k === 'countered').map((k) => (k as { mod: ModId }).mod))] : [];
+  const heroes = c.team.heroes.map((h) => h.build.hero);
   const lines = c.climb.floors
-    .map((f, fi) => {
-      const parts = f.parts
-        .map((p, pi) => `<li>${c.floorsFull ? `<button class="small ghost" data-a="towerWatch" data-i="${fi}:${pi}" title="${esc(L('ดูไฟต์นี้', 'Watch this fight'))}">▶</button> ` : ''}<b>${esc(name(p.hero))}</b> ${pct(p.hp[0], p.maxHp)}→${pct(p.hp[1], p.maxHp)} · ${L('ศัตรู', 'enemy')} ${pct(p.foe[0], p.foeMax)}→${pct(p.foe[1], p.foeMax)} · ${L(endWord[p.end][0], endWord[p.end][1])}${
-          p.tokens.length ? `<br><small>${p.tokens.map(tokenText).join(' · ')}</small>` : ''
-        }</li>`)
-        .join('');
-      return `<details ${f.cleared ? '' : 'open'}><summary>${f.cleared ? '✓' : '✗'} F${f.n} · ${esc(name(f.enemy))}${f.mods.length ? ` · ${f.mods.map((m) => esc(modName(m))).join(', ')}` : ''}</summary><ul class="tlog">${parts}</ul></details>`;
+    .map((f) => {
+      const team = heroes
+        .map((h, i) => {
+          const [a, b] = [f.hp[0][i], f.hp[1][i]];
+          if (a <= 0 && b <= 0) return `<span class="muted">${esc(name(h))} 🪦</span>`;
+          return `<b>${esc(name(h))}</b> ${pct(a, f.maxHp[i])}→${b > 0 ? pct(b, f.maxHp[i]) : '🪦'}`;
+        })
+        .join(' · ');
+      const foe = f.cleared ? '' : ` · ${L('มอนสเตอร์เหลือ', 'monster at')} ${pct(f.foe, f.foeMax)}`;
+      const tok = f.tokens.length ? `<br><small>${f.tokens.map(tokenText).join(' · ')}</small>` : '';
+      return `<details ${f.cleared ? '' : 'open'}><summary>${f.cleared ? '✓' : '✗'} F${f.n} · ${esc(monName(f.monster))}${f.mods.length ? ` · ${f.mods.map((m) => esc(modName(m))).join(', ')}` : ''} <small class="muted">${fightSecs(f)}${L(' วิ', ' s')}</small></summary><ul class="tlog"><li>${team}${foe} · ${L(endWord[f.end][0], endWord[f.end][1])}${tok}</li></ul></details>`;
     })
     .join('');
   const why = lost
@@ -279,7 +293,9 @@ function resultHTML() {
     .filter(Boolean)
     .join(' · ');
   const cols = c.columns ? `<p class="small">Pure F${Math.floor(c.columns.pure / 1e6)} · Fair F${Math.floor(c.columns.fair / 1e6)} · Full F${Math.floor(c.columns.full / 1e6)}</p>` : '';
-  const loser = lost?.parts.at(-1)?.hero;
+  // the hero to train: the first one who fell on the floor that stopped the climb
+  const fell = lost ? heroes.findIndex((_, i) => lost.hp[0][i] > 0 && lost.hp[1][i] <= 0) : -1;
+  const loser = fell >= 0 ? heroes[fell] : undefined;
   // the Arena trains the hero: a better run there replaces its Save (the Ranked offer still decides who you get)
   const again = loser
     ? `<div class="actions"><button data-a="enterArena">${L(`ไปสนามประลอง · หา build ใหม่ให้ ${esc(name(loser))}`, `To the Arena · find ${esc(name(loser))} a better Save`)}</button></div>`
@@ -335,7 +351,7 @@ export const towerRevealed = () => (vault?.seals.length ?? 0) > 0 || Object.keys
 function tasterHTML(t: TowerView) {
   if (!t.left.taster) return '';
   return `<div class="fvault ttaster"><b>${L('🗼 ลองปีน 1 ชั้นฟรี', '🗼 Try 1 floor for free')}</b>
-    <p class="small">${L('ทีม 3 ตัวผลัดกันสู้ ฮีโร่ที่ยังไม่มี build ในสมุดฮีโร่จะยืม build ของบอทมาลอง ไม่นับผล ไม่เสียอะไร', 'Three heroes take turns. A hero with no Hero Book Save borrows a bot build. It does not count and costs nothing.')}</p>
+    <p class="small">${L('ทีม 3 ตัวสู้มอนสเตอร์พร้อมกัน ฮีโร่ที่ยังไม่มี build ในสมุดฮีโร่จะยืม build ของบอทมาลอง ไม่นับผล ไม่เสียอะไร', 'Three heroes fight a monster together. A hero with no Hero Book Save borrows a bot build. It does not count and costs nothing.')}</p>
     <div class="actions"><button class="primary" data-a="towerTaster" ${busy || loading ? 'disabled' : ''}>${L('ลองเลย', 'Try it')}</button></div></div>`;
 }
 
@@ -382,9 +398,17 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       pick = pick.includes(h) ? pick.filter((x) => x !== h) : pick.length < 3 ? [...pick, h] : pick;
       return '';
     }
-    case 'towerFin':
-      finisherAt = Number(i) || 0;
+    case 'towerMove': {
+      // move a hero one place forward (-1) or back (+1) in the order
+      const h = el.dataset.h ?? '';
+      const at = pick.indexOf(h);
+      const to = at + (Number(el.dataset.n) || 0);
+      if (at < 0 || to < 0 || to >= pick.length) return '';
+      const next = [...pick];
+      [next[at], next[to]] = [next[to], next[at]];
+      pick = next;
       return '';
+    }
     case 'towerRule':
       if (i === 'auto' || i === 'heartsOnly' || i === 'none') rule = i;
       return '';
@@ -430,7 +454,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       busy = true;
       const pid = M.playerId();
       try {
-        const res = await api.towerClimb({ playerId: pid, heroes: team, finisherAt: 40, supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 }, counted: false, taster: true });
+        const res = await api.towerClimb({ playerId: pid, heroes: team, supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 }, counted: false, taster: true });
         if (pid !== M.playerId()) return '';
         last = { ...res, pid };
         whatIf = null;
@@ -451,7 +475,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       busy = true;
       const pid = M.playerId();
       try {
-        const res = await api.towerClimb({ playerId: pid, heroes: pick, finisherAt, supplyRule: rule, supplies: { ...take }, counted: i === 'counted' });
+        const res = await api.towerClimb({ playerId: pid, heroes: pick, supplyRule: rule, supplies: { ...take }, counted: i === 'counted' });
         if (pid !== M.playerId()) return '';
         last = { ...res, pid };
         whatIf = null;

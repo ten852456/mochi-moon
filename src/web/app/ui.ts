@@ -2492,15 +2492,6 @@ function onClick(ev: Event) {
     });
     return;
   }
-  if (a === 'towerWatch') {
-    const [fi, pi] = (el.dataset.i ?? '').split(':').map(Number);
-    const rec = TU.partReplay(fi, pi);
-    if (rec && view === 'town') {
-      replay = rec;
-      playReplay();
-    }
-    return;
-  }
   if (a.startsWith('tower')) {
     if (a === 'towerClimb') (el as HTMLButtonElement).disabled = true;
     void TU.towerAction(a, el).then((msg) => {

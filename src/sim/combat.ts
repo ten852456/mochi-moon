@@ -59,17 +59,17 @@ export const hpFor = (day: number) => {
 export const fatigueStart = (day: number) => Math.round(Math.min(30, day <= 3 ? 14 : 9 + 2 * day) * TPS);
 /** Fatigue damage in the n-th second = n × step, so it ends a fight a few seconds after it starts on every day. */
 export const fatigueStep = (day: number) => Math.max(1, Math.ceil(hpFor(day) / 30));
-const MAX_FREEZE_TICKS = 15;
+export const MAX_FREEZE_TICKS = 15;
 /** each recent freeze makes the next one half as long (sim v19): DR_P[n] = 0.5^n in ppm (integer recurrence, no Math.pow) */
 const DR_P: number[] = [ONE];
 for (let i = 1; i < 24; i++) DR_P.push(mulP(DR_P[i - 1], 500_000));
-const drOf = (n: number) => (n < DR_P.length ? DR_P[n] : 0);
-const FREEZE_DR_DECAY = 6 * TPS; // one stack of diminishing returns wears off every 6s (sim v19: 4s)
+export const drOf = (n: number) => (n < DR_P.length ? DR_P[n] : 0);
+export const FREEZE_DR_DECAY = 6 * TPS; // one stack of diminishing returns wears off every 6s (sim v19: 4s)
 /** Total frozen time per fight (≈25% of the target fight length); after that freezes are resisted. */
 export const freezeCap = (day: number) => (day <= 3 ? 2 : day <= 7 ? 4.5 : 6) * TPS;
-const SLOW_CAP_P = 500_000;
+export const SLOW_CAP_P = 500_000;
 /** longest trigger chain (each skill fires at most once per chain anyway) */
-const MAX_CHAIN = 8;
+export const MAX_CHAIN = 8;
 /**
  * A skill set off by another skill (trigger bonus / engine) cannot be set off again for its own cooldown,
  * but at least TRIGGER_GAP and at most TRIGGER_GAP_MAX ticks. So "ต่อ" at most doubles a fast skill and
@@ -97,7 +97,7 @@ export const CLEANSE_MAX = 4;
 export const ULT_MIN_T = 6 * TPS;
 export const FIRST_CAST_DAYS = 7;
 /** damage sources a spiked shield does not reflect */
-const NO_REFLECT = new Set<DamageKind>(['thorns', 'burn', 'poison', 'fatigue', 'ult']);
+export const NO_REFLECT = new Set<DamageKind>(['thorns', 'burn', 'poison', 'fatigue', 'ult']);
 /** after a freeze ends or a delay lands, freeze and delay on that fighter are resisted for this long */
 export const CTL_IMMUNE = 15; // 1.5 s
 /**
@@ -109,7 +109,7 @@ export const CTL_SHARE = 0.25;
 /** A fighter that has not fired any skill for this long shakes off freeze / slow and resists all control until it fires. */
 export const SHAKE_OFF = 4 * TPS;
 /** control shorter than this does not set off ✨/🗿 reactions */
-const REACT_MIN = 5;
+export const REACT_MIN = 5;
 /** A thorns stack lasts this long, so thorns cannot pile up for the whole fight. */
 export const THORNS_TICKS = 10 * TPS;
 /** A reflection is at most this share of the hit that caused it. */
@@ -117,7 +117,7 @@ export const THORNS_MAX = 0.75;
 /** While the enemy has thorns, your healing is multiplied by this. */
 export const THORNS_HEAL = 0.5;
 
-interface Block {
+export interface Block {
   inst: SkillInstance;
   /** cooldown at the start of the fight (⏫ accel cuts `cd` from this) */
   cd0: number;
@@ -146,7 +146,7 @@ interface Block {
 }
 
 /** A buff stack remembers which block made it, so damage can be credited and dispel removes one stack. */
-interface Stack {
+export interface Stack {
   /** ppm for พลัง (growth can be a part of a point), whole points for thorns */
   v: number;
   idx: number;
@@ -154,7 +154,7 @@ interface Stack {
   until?: number;
 }
 
-interface Fighter {
+export interface Fighter {
   side: Side;
   hero: string;
   /** 💰 build worth (worthOf × the hero's worth hook) */
@@ -237,7 +237,7 @@ interface Fighter {
   regenP?: number;
 }
 
-interface Dot {
+export interface Dot {
   dps: number;
   /** ticks left */
   t: number;
@@ -292,13 +292,13 @@ export interface FightLeft {
   stopped: Side | -1;
 }
 
-const sum = (xs: Stack[]) => xs.reduce((n, x) => n + x.v, 0);
-const dps = (xs: Dot[]) => xs.reduce((n, x) => n + x.dps, 0);
-const carry = (xs: Dot[]): CarryDot[] => xs.map((x) => ({ dps: x.dps, t: x.t }));
+export const sum = (xs: Stack[]) => xs.reduce((n, x) => n + x.v, 0);
+export const dps = (xs: Dot[]) => xs.reduce((n, x) => n + x.dps, 0);
+export const carry = (xs: Dot[]): CarryDot[] => xs.map((x) => ({ dps: x.dps, t: x.t }));
 /** damage still to come from a list of DoT stacks */
-const dotLeft = (xs: Dot[]) => xs.reduce((n, b) => n + b.dps * ceilDiv(b.t, TPS), 0);
+export const dotLeft = (xs: Dot[]) => xs.reduce((n, b) => n + b.dps * ceilDiv(b.t, TPS), 0);
 /** product of ppm factors, rounded half up at each step */
-const mulAll = (...ps: number[]) => ps.reduce((a, p) => mulP(a, p), ONE);
+export const mulAll = (...ps: number[]) => ps.reduce((a, p) => mulP(a, p), ONE);
 
 /** haste = cooldown cut from connect bonuses (0.2 per haste bonus, at most halved) */
 export function cdTicks(k: Pick<SkillInstance, 'id' | 'v' | 'mark' | 'star'>, haste = 0): number {
@@ -382,9 +382,9 @@ function makeBlocks(b: Build): Block[] {
   return out;
 }
 
-const emptyStat = (): BlockStat => ({ c: 0, tc: 0, d: 0, bd: 0, bf: 0, h: 0, sh: 0, fz: 0 });
+export const emptyStat = (): BlockStat => ({ c: 0, tc: 0, d: 0, bd: 0, bf: 0, h: 0, sh: 0, fz: 0 });
 
-function makeFighter(b: Build, side: Side, day: number): Fighter {
+export function makeFighter(b: Build, side: Side, day: number): Fighter {
   const hooks = HEROES_BY_ID[b.hero]?.hooks ?? {};
   const relics = new Set((b.relics ?? []).filter((r) => typeof r === 'string'));
   let maxHp = hooks.maxHp ? hooks.maxHp(hpFor(day)) : hpFor(day);

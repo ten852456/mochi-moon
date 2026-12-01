@@ -64,7 +64,7 @@
 .rk-card-tier { display: inline-flex; align-items: center; gap: 6px; font: 600 0.88rem Kanit, sans-serif; color: #ffe3a3; }
 .rk-card-tier .rk-dot { --bg: #2b4a7a; }
 .rk-card-bdgs { display: flex; gap: 2px; margin-top: 2px; }
-.rk-card-note { position: absolute; right: 8px; bottom: 8px; font: 500 0.7rem Kanit, sans-serif; color: #c7e4ff; background: rgba(21, 14, 39, 0.6); border-radius: 8px; padding: 1px 8px; }
+.rk-card-note { margin: -4px 0 8px; font: 500 0.72rem Kanit, sans-serif; color: #c7e4ff; text-align: right; }
 .pf-renamebox summary { cursor: pointer; color: #c9bde9; font-size: 0.85rem; margin-bottom: 6px; }
 .pf-dust { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 0.85rem; color: #c9bde9; }
 .rk-stats { margin-top: 10px; }
@@ -98,7 +98,7 @@
 .rk-bdg-pick:disabled { opacity: 0.5; cursor: default; }
 .rk-heroes { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .rk-heroes li { display: flex; align-items: center; gap: 10px; }
-.rk-heroes li span { flex: 1; }
+.rk-heroes .rk-hn { flex: 1; }
 .rk-heroes li b { color: #ffd572; font-size: 0.82rem; font-weight: 600; }
 .rk-heroes .hero-art { width: 34px; height: 34px; }
 
@@ -116,14 +116,15 @@
 .rk-pt.top b, .rk-sc.top b { color: #ffd572; }
 .rk-boost { margin: 6px 0 0; font-size: 0.75rem; color: #b2ebcb; }
 /* the one-line strip inside the Ranked mode button */
-.rk-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; margin-top: 4px; }
-.rk-strip-h { width: 100%; font-size: 0.66rem; color: #d4c8f7; }
-.rk-strip-h em { font-style: normal; color: #b2ebcb; font-weight: 700; }
-.rk-sc { display: inline-flex; flex-direction: column; align-items: center; min-width: 30px; padding: 1px 3px; border-radius: 6px; background: rgba(21, 14, 39, 0.55); line-height: 1.05; }
-.rk-sc b { font-size: 0.72rem; }
-.rk-sc i { font-style: normal; font-size: 0.58rem; color: #9a92ba; }
-.rk-strip-me { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; font-size: 0.66rem; color: #ffe3a3; }
-.rk-strip-me .rk-dot { --bg: #352b63; }
+.rk-strip { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; align-self: stretch; width: 100%; }
+.rk-strip-h { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; font-size: 0.64rem; color: inherit; opacity: 0.9; }
+.rk-strip-h em { font-style: normal; font-weight: 700; }
+.rk-strip-row { display: flex; gap: 3px; }
+.rk-sc { display: inline-flex; flex-direction: column; align-items: center; flex: 1 1 0; min-width: 28px; padding: 1px 2px; border-radius: 6px; background: rgba(21, 14, 39, 0.6); line-height: 1.05; }
+.rk-sc b { font-size: 0.7rem; }
+.rk-sc i { font-style: normal; font-size: 0.56rem; color: #c9bde9; }
+.rk-strip-me { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; }
+.rk-strip-me .rk-dot { --bg: #352b63; border-radius: 50%; background: #352b63; }
 
 /* ---------- town HUD pill ---------- */
 .rk-hudbtn {
@@ -214,4 +215,37 @@ html[data-perf='low'] .rk-rays { animation: none; }
   .rk-up-em { margin: 0 0 6px; transform: scale(0.7); }
   .rk-up-gifts { margin-top: 6px; }
   .rk-up-ok { margin-top: 8px; height: 46px; }
+}
+
+/* the game's buttons are "mochi dough" (theme.css: --fill / --sh on #panel button): set the colours through them */
+#panel button.rk-tt { --fill: #2a2150; color: var(--c); border-color: #43387a; min-height: 34px; padding: 0 12px; font-size: 0.82rem; }
+#panel button.rk-tt.on { --fill: #ffe3a3; color: #3a2b48; border-color: var(--ink-deep); }
+#panel button.rk-bdg-pick { --fill: #2a2150; color: #d4c8f7; border-color: #43387a; padding: 8px 4px; }
+#panel button.rk-bdg-pick.on { --fill: #3a3060; border-color: #ffd572; }
+#panel button.rk-bdg-pick b { color: #fff4e4; }
+#panel button.rk-hudbtn { --fill: #211a40; color: #ffe3a3; border-color: #43387a; min-height: 34px; padding: 2px 12px; }
+#panel button.rk-hudbtn small { color: #d4c8f7; }
+/* inside the Ranked mode button: its `b` is big (farm.css .mode-tabs .mode b) */
+.mode-tabs .mode .rk-sc b { display: block; font-size: 0.7rem; }
+.mode-tabs .mode .rk-sc { padding: 1px 0; }
+@media (max-height: 520px) {
+  .pickv .pk-modes .rk-strip-h { display: none; }
+  .mode-tabs .mode .rk-sc i { display: none; }
+}
+
+/* short screens (landscape phones): a smaller podium and pinned row so the rows stay in view */
+@media (max-height: 520px) {
+  .rk-podium .rk-av { width: 40px; height: 40px; border-width: 2px; }
+  .rk-podium .rk-av .rk-dot { transform: scale(0.65); transform-origin: 100% 100%; }
+  .lb-pod.p1 .rk-av { width: 46px; height: 46px; }
+  .rk-podium .lb-medal { display: none; }
+  .rk-podium .lb-pod .lb-step, .rk-podium .lb-pod.p1 .lb-step, .rk-podium .lb-pod.p2 .lb-step { height: 18px; margin-top: 2px; font-size: 0.9rem; }
+  .rk-podium .lb-pod { padding-top: 4px; }
+  .rk-podium .lb-pwins b { font-size: 0.95rem; }
+  .rk-mine { padding: 4px 10px; gap: 2px; border-width: 2px; }
+  .rk-mine .lb-mine-r { font-size: 0.95rem; min-width: 36px; }
+  .rk-goal { font-size: 0.7rem; }
+  .rk-card { min-height: 104px; }
+  .rk-card-art { width: 84px; }
+  .rk-card-art .hero-art { width: 92px; height: 108px; }
 }

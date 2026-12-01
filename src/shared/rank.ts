@@ -176,7 +176,7 @@ export const BADGE_SLOTS = 3;
 export const BADGE_IDS: readonly BadgeId[] = ['tier', 'tower', 'tenwin', 'streak', 'top'];
 export const isBadge = (x: unknown): x is BadgeId => typeof x === 'string' && (BADGE_IDS as readonly string[]).includes(x);
 export const BADGE_INFO: Record<BadgeId, { name: Text; color: string }> = {
-  tier: { name: { th: 'แรงค์สูงสุดซีซั่นนี้', en: 'Season best rank' }, color: '#ffe3a3' },
+  tier: { name: { th: 'แรงค์สูงสุดซีซั่นนี้', en: 'Season best rank' }, color: '#4b3c8a' },
   tower: { name: { th: 'หอคอยสูงสุด', en: 'Tower best' }, color: '#9ccbff' },
   tenwin: { name: { th: 'รอบ 10 ชนะ', en: '10-win runs' }, color: '#ffd572' },
   streak: { name: { th: 'ชนะติดกันสูงสุด', en: 'Best win streak' }, color: '#b2ebcb' },

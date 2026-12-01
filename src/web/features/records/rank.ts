@@ -103,8 +103,7 @@ export function nameCardHTML(c: RK.NameCard, art: string, opts: { you?: boolean;
       <span class="rk-card-tier">${moonDot(c.tier, 20)} ${esc(tierText(c.tier, c.step))}${c.place ? ` · #${c.place}` : ''}</span>
       ${c.badges.length ? `<span class="rk-card-bdgs">${c.badges.map((b) => badgeHTML(b, 26)).join('')}</span>` : ''}
     </div>
-    ${opts.note ? `<span class="rk-card-note">${esc(opts.note)}</span>` : ''}
-  </div>`;
+  </div>${opts.note ? `<p class="rk-card-note">${esc(opts.note)}</p>` : ''}`;
 }
 
 // ---------- the points table (Ranked ticket card, ladder) ----------
@@ -124,8 +123,8 @@ export function pointsStripHTML(mult: number | null, me: { pts: number | null; t
     const tone = r.pts < 0 ? 'neg' : r.pts === 0 ? 'zero' : r.max >= 10 ? 'top' : 'pos';
     return `<span class="rk-sc ${tone}"><b>${signed(r.pts)}</b><i>${r.min === r.max ? r.min : `${r.min}–${r.max}`}</i></span>`;
   }).join('');
-  const now = me && me.pts !== null ? `<span class="rk-strip-me">${moonDot(me.tier, 14)}${esc(tierText(me.tier, me.step))} · ${pts(me.pts)}</span>` : '';
-  return `<span class="rk-strip" aria-label="${L('แต้มจันทร์ตามจำนวนชนะ', 'Moon Points by wins')}"><span class="rk-strip-h">${L('แต้มจันทร์ / ชนะ', 'Moon Points / wins')}${mult && mult > 1 ? ` <em>×${mult}</em>` : ''}</span>${cells}${now}</span>`;
+  const now = me && me.pts !== null ? ` · <span class="rk-strip-me">${moonDot(me.tier, 12)}${esc(tierText(me.tier, me.step))} ${pts(me.pts)}</span>` : '';
+  return `<span class="rk-strip" aria-label="${L('แต้มจันทร์ตามจำนวนชนะ', 'Moon Points by wins')}"><span class="rk-strip-h">${L('แต้มจันทร์', 'Moon Points')}${mult && mult > 1 ? ` <em>×${mult}</em>` : ''}${now}</span><span class="rk-strip-row">${cells}</span></span>`;
 }
 
 // ---------- ladder (profile) ----------

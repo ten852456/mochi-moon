@@ -245,7 +245,7 @@ export async function getLeaderboard(period: Period): Promise<Leaderboard | null
     name: String(x.name ?? x.playerName ?? '???'),
     score: num(x.score, x.pts, x.floor, x.wins, x.stardust, x.points, x.rating) ?? 0,
     wins: num(x.wins, x.bestWins),
-    hero: str(x.hero),
+    hero: str(x.hero, Array.isArray(x.team) ? x.team[0] : undefined),
     losses: num(x.losses),
     day: num(x.day),
     me: x.you === true || x.playerId === pid || x.me === true,

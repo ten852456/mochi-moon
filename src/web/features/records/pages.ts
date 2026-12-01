@@ -344,7 +344,7 @@ export function profilePage(p: Profile | null, name: string, loading: boolean, a
     </div>`;
   const use = heroUse(p);
   const heroes = use.length
-    ? `<h3>${L('ฮีโร่ที่ใช้บ่อย', 'Most played')}</h3><ul class="rk-heroes">${use.map(([h, x]) => `<li>${art(h, 'tiny')}<span>${esc(heroName(h))}</span><b>${L(`${x.runs} รอบ · ชนะ ${Math.round((100 * x.wins) / Math.max(1, x.fights))}%`, `${x.runs} runs · ${Math.round((100 * x.wins) / Math.max(1, x.fights))}% wins`)}</b></li>`).join('')}</ul>`
+    ? `<h3>${L('ฮีโร่ที่ใช้บ่อย', 'Most played')}</h3><ul class="rk-heroes">${use.map(([h, x]) => `<li>${art(h, 'tiny')}<span class="rk-hn">${esc(heroName(h))}</span><b>${L(`${x.runs} รอบ · ชนะ ${Math.round((100 * x.wins) / Math.max(1, x.fights))}%`, `${x.runs} runs · ${Math.round((100 * x.wins) / Math.max(1, x.fights))}% wins`)}</b></li>`).join('')}</ul>`
     : '';
   return `<div class="page page-profile"><div class="page-side">${head}
   <section class="mm-card mm-profile">

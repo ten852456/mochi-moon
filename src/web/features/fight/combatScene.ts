@@ -479,13 +479,13 @@ export class CombatScene extends Phaser.Scene {
       if (card) extra.push(...this.cardStrip(card, i === 0 ? -200 : W + 200, bot - 16, add));
       const nm = add(
         this.add
-          .text(i === 0 ? -200 : W + 200, top + 18 + (card?.title ? 6 : 0), side[i].name, { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
+          .text(i === 0 ? -200 : W + 200, top + 18 + (card?.title ? 12 : 0), side[i].name, { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
           .setOrigin(0.5)
           .setDepth(43),
       );
       const sub = add(
         this.add
-          .text(i === 0 ? -200 : W + 200, top + 40, hero?.name ?? '', { fontFamily: FONT, fontSize: '14px', color: SIDE_COLOR[i], stroke: '#1d1238', strokeThickness: 4 })
+          .text(i === 0 ? -200 : W + 200, top + 40 + (card?.title ? 12 : 0), hero?.name ?? '', { fontFamily: FONT, fontSize: '14px', color: SIDE_COLOR[i], stroke: '#1d1238', strokeThickness: 4 })
           .setOrigin(0.5)
           .setDepth(43),
       );
@@ -546,7 +546,9 @@ export class CombatScene extends Phaser.Scene {
     const out: Phaser.GameObjects.GameObject[] = [];
     const label = this.add.text(0, y, rankName(card, L), { fontFamily: FONT, fontSize: '13px', color: card.tier === 'king' ? '#ffd572' : '#ffe3a3' }).setOrigin(0, 0.5).setDepth(44);
     const bw = 18;
-    const wide = 22 + label.width + (card.badges.length ? 8 + card.badges.length * (bw + 6) : 0);
+    // the strip already shows the tier: its badge would only repeat it
+    const badges = card.badges.filter((b) => b.id !== 'tier');
+    const wide = 26 + label.width + (badges.length ? 8 + badges.length * (bw + 6) : 0);
     const left = -wide / 2;
     const pill = add(this.add.graphics().setDepth(43));
     pill.fillStyle(0x150e27, 0.82);
@@ -557,15 +559,15 @@ export class CombatScene extends Phaser.Scene {
     moon.y = y;
     moon.setData('dx', left + 8);
     out.push(moon);
-    add(label).setData('dx', left + 20);
+    add(label).setData('dx', left + 24);
     out.push(label);
-    card.badges.forEach((b, k) => {
-      const cx = left + 22 + label.width + 8 + k * (bw + 6) + bw / 2;
+    badges.forEach((b, k) => {
+      const cx = left + 26 + label.width + 8 + k * (bw + 6) + bw / 2;
       const d = add(this.add.rectangle(0, y, bw * 0.8, bw * 0.8, Phaser.Display.Color.HexStringToColor(BADGE_INFO[b.id].color).color).setAngle(45).setStrokeStyle(2, 0x150e27).setDepth(44));
       d.setData('dx', cx);
       out.push(d);
-      const txt = b.id === 'tier' ? '' : b.v;
-      if (txt) {
+      const txt = b.v;
+      {
         const t = add(this.add.text(0, y, txt, { fontFamily: FONT, fontSize: txt.length > 3 ? '7px' : '8px', fontStyle: 'bold', color: '#150e27' }).setOrigin(0.5).setDepth(45));
         t.setData('dx', cx);
         out.push(t);

@@ -59,11 +59,14 @@ export function featsOf(playerId: string): RK.Feats {
     towerBest: towerBest(playerId),
   };
 }
-/** the title shown: the one picked if still earned; none picked yet = the best earned (the last in TITLES order) */
+/**
+ * The title shown: the one picked while it is still held; none picked yet, or a pick no longer held (a place title
+ * after dropping out of the top 100), shows the best earned (the last in TITLES order). '' = the player chose none.
+ */
 function shownTitle(p: Player | undefined, earned: RK.TitleId[]): RK.TitleId | null {
   if (p?.title === '') return null;
   if (p?.title && earned.includes(p.title)) return p.title;
-  return p?.title === undefined ? earned.at(-1) ?? null : null;
+  return earned.at(-1) ?? null;
 }
 function shownBadges(p: Player | undefined, earned: RK.Badge[]): RK.Badge[] {
   if (!p?.badges) return earned.slice(0, RK.BADGE_SLOTS);

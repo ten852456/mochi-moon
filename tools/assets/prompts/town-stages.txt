@@ -1,0 +1,24 @@
+# Town stages (2026-12-01): 4 new looks per landmark, next to the existing td-<b>.webp ("complete", Lv5).
+# One Codex run per landmark, the current sprite attached as ref-<b>.png (on #ff00ff) so the footprint matches:
+#   codex exec --skip-git-repo-check -s workspace-write --enable image_generation -C <scratch>/<b> -i <scratch>/<b>/ref-<b>.png "<RUN PROMPT>"
+# Raw PNGs go to tools/assets/.cache/raw/stages/td-<b>-<look>.png, then: python tools/assets/images.py --stages
+
+RUN PROMPT (replace <B> with: "lumber yard (round thatched hut, log pile, tree stump with an axe)",
+"mine (rock hill with a timber mine entrance, mine cart, purple crystals)",
+"moon shrine (small shrine with a pink torii gate, lanterns, cherry tree)"):
+
+The attached image is a game sprite of a <B> for a cozy isometric moon-night town (lavender/indigo palette, cream,
+pastel pink, moon gold, thick dark plum #3a2b33 outlines, flat pastel cel shading, cute mochi-bunny details), on a flat
+#ff00ff magenta background. Make 4 NEW images of the SAME building, each one square, the building in the SAME
+position, size, camera angle and round grassy base as the attached image, on the SAME flat pure #ff00ff magenta
+background (no shadow on the background, no text, no border, nothing else in the picture), same art style and outline
+weight. Save them as 1-ruin.png, 2-repaired.png, 3-gold.png, 4-moon.png:
+1-ruin: the same building abandoned and broken: collapsed or holed roof, broken planks and stones, cracked walls,
+  rubble on the base, weeds; desaturated grey-lavender colours, no lights lit, clearly a ruin but still recognisable.
+2-repaired: freshly patched but unfinished: wooden scaffolding on one side, a few new planks, patched roof, faded
+  colours, one small lantern lit; humble and modest.
+3-gold: a grand upgrade of the complete building: gold trim on the roof and edges, small hanging banners in pink and
+  gold, extra warm glowing lanterns, a little more detail; richer saturated colours, still the same footprint.
+4-moon: the legendary form: moon-silver and pale lavender materials, glowing pale-blue/violet crystals growing on it,
+  a crescent-moon ornament on top, soft magical glow on the building only (keep the background pure flat #ff00ff),
+  a few sparkles close to the building.

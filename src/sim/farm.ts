@@ -50,6 +50,7 @@ export const maxLvOf = (b: Building) => (b === 'shrine' ? TABLE_LV : 999);
 export const outputMult = (b: Building, lv: number) => (b === 'shrine' ? 1 : levelMult(lv));
 /** what it costs to go from `lv` to lv + 1 */
 export function upgradeCost(lv: number): Partial<Record<Res | 'stardust', number>> {
+  if (lv < 1) return RUIN_REPAIR_COST;
   if (lv < TABLE_LV) return UPGRADE_COST[lv - 1];
   const n = lv + 1;
   const wood = Math.round(LEVEL_COST_BASE * LEVEL_COST_GROWTH ** (n - 6));
@@ -96,6 +97,15 @@ export const UPGRADE_COST: Partial<Record<Res | 'stardust', number>>[] = [
   { wood: 250, ore: 170, crystal: 2 },
   { wood: 330, ore: 220, crystal: 3 },
 ];
+/**
+ * New-player ruins (owner 2026-12-01; docs/design/FARM.md "Ruins"): a new farm starts with every landmark at Lv0, a
+ * ruin. A ruin works like Lv1 (slots, storage) at half output (the calamity rule), so the day-1 hook still pays; the
+ * repair is the upgrade from Lv0 to Lv1 and costs RUIN_REPAIR_COST. The town gift (START_RES) pays the first one, so
+ * repairing the lumber yard is the first town quest. Farms made before this rule keep their levels (Lv1+).
+ */
+export const RUIN_LV = 0;
+export const RUIN_REPAIR_COST: Partial<Record<Res, number>> = { wood: 30 };
+export const START_RES: Record<Res, number> = { wood: 30, ore: 0, crystal: 0 };
 /** v5.1: the pass sells no production, so it adds no work slot (was 1) */
 export const PASS_SLOTS = 0;
 /** warehouse: at most this many hours of a landmark's full output can be held (3 days: covers a weekend away) */
@@ -201,6 +211,10 @@ export interface Job {
   since: number;
   /** the day-1 hook job: fills its storage in FIRST_SHIFT_MS */
   fast?: true;
+  /** game ms the fast shift has run so far: it is one storage's worth in all, however often it is collected */
+  fastUsed?: number;
+  /** that storage, fixed when the job was sent (an upgrade during the shift must not stretch it; Codex review) */
+  fastCap?: number;
 }
 export interface Egg {
   /** work-hours this egg has had (any working hero counts) and needs */
@@ -272,8 +286,8 @@ export function newFarm(now: number, allHeroes = false): FarmState {
   return {
     v: FARM_VERSION,
     owned: allHeroes ? HEROES.map((h) => h.id) : [...STARTERS],
-    res: { wood: 0, ore: 0, crystal: 0 },
-    lv: { lumber: 1, mine: 1, shrine: 1 },
+    res: { ...START_RES },
+    lv: { lumber: RUIN_LV, mine: RUIN_LV, shrine: RUIN_LV },
     jobs: { lumber: [], mine: [], shrine: [] },
     tickets: 0,
     day: bkDay(now),
@@ -315,7 +329,12 @@ export function stamp(f: FarmState, now: number): boolean {
   return true;
 }
 
-const tableIdx = (lv: number) => Math.min(lv, TABLE_LV) - 1;
+/** a ruin (Lv0) uses the Lv1 row */
+const tableIdx = (lv: number) => Math.max(0, Math.min(lv, TABLE_LV) - 1);
+/** hours a job's storage holds at this level (safe for a Lv0 ruin) */
+export const storageHOf = (lv: number) => STORAGE_H[tableIdx(lv)];
+/** a ruin: never repaired (Lv0) or damaged by last season's calamity; half output either way (they do not stack) */
+export const isRuin = (f: Pick<FarmState, 'lv' | 'damaged'>, b: Building) => f.lv[b] <= RUIN_LV || f.damaged === b;
 export const slotsOf = (f: FarmState, b: Building) => SLOTS[tableIdx(f.lv[b])] + (f.pass ? PASS_SLOTS : 0);
 export const masteryOf = (f: FarmState, hero: string, b: Building) => masteryLevel(f.mastery?.[masteryKey(hero, b)] ?? 0);
 export const fits = (hero: string, b: Building) => AFFINITY[b].includes(HEROES_BY_ID[hero]?.line as Line);
@@ -323,7 +342,7 @@ export const newbieBoost = (f: FarmState, now: number) =>
   NEWBIE_BOOST * Math.max(0, 1 - (now - (f.createdAt ?? 0)) / (NEWBIE_DAYS * 24 * H));
 export const rateOf = (f: FarmState, b: Building, hero: string, now: number) =>
   RATE[RES_OF[b]] * (fits(hero, b) ? 1 + AFFINITY_BONUS : 1) * outputMult(b, f.lv[b]) * (1 + MASTERY_STEP * (masteryOf(f, hero, b) - 1)) *
-  (1 + headStart(f, now) + newbieBoost(f, now)) * (f.damaged === b ? 0.5 : 1);
+  (1 + headStart(f, now) + newbieBoost(f, now)) * (isRuin(f, b) ? 0.5 : 1);
 export const storageMs = (f: FarmState, b: Building) => STORAGE_H[tableIdx(f.lv[b])] * H;
 /** the most of a resource the warehouse holds: WAREHOUSE_H of the landmark's full output at its level */
 export function capOf(f: FarmState, r: Res): number {
@@ -347,13 +366,15 @@ export function headStart(f: FarmState, now: number): number {
  * playtests (FARM_TIME_SCALE). The first shift (FIRST_SHIFT_WINDOW_MS) fills its storage in FIRST_SHIFT_MS.
  */
 export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 1) {
-  const cap = storageMs(f, b);
+  // a fast shift runs on the storage it was sent with, and collected part-way has only the rest of it left
+  const cap = j.fast ? (j.fastCap ?? storageMs(f, b)) : storageMs(f, b);
   const speed = scale * (j.fast ? cap / FIRST_SHIFT_MS : 1);
   const elapsed = Math.max(0, (now - j.since) * speed);
-  const used = Math.min(elapsed, cap);
+  const room = j.fast ? Math.max(0, cap - (j.fastUsed ?? 0)) : cap;
+  const used = Math.min(elapsed, room);
   const rate = rateOf(f, b, j.hero, now);
   const n = Math.floor((used / H) * rate + 1e-9);
-  return { n, full: elapsed >= cap, used, speed, rate, fill: used / cap };
+  return { n, full: elapsed >= room, used, speed, rate, fill: (cap - room + used) / cap };
 }
 
 /** Collect one landmark: add what its jobs made (up to the warehouse cap), restart their clocks. */
@@ -375,7 +396,17 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
     if (rng) rollFinds(f, b, hours, rng);
     if (lost) j.since = now; // full storage or a full warehouse: the rest is lost
     else j.since += p.rate > 0 ? ((take / p.rate) * H) / p.speed : 0; // keep the part-unit already made
-    if (j.fast) delete j.fast;
+    // the fast first shift runs until one storage's worth of game time is used, across any number of collects: an
+    // upgrade or repair just after sending (its collect) no longer ends it (2026-12-01: repairing the lumber yard just
+    // after "Fill jobs" lost the day-1 hook; Codex review: also a partial collect a minute in)
+    if (j.fast) {
+      j.fastUsed = (j.fastUsed ?? 0) + (lost ? p.used : hours * H);
+      if (p.full || j.fastUsed >= (j.fastCap ?? storageMs(f, b)) - 1e-6) {
+        delete j.fast;
+        delete j.fastUsed;
+        delete j.fastCap;
+      }
+    }
   }
   // v5.1: a worker past the slots (the pass slot is gone) is paid for its hours above and then goes home (Codex review)
   const slots = slotsOf(f, b);
@@ -570,6 +601,7 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       // one fast shift per hero: a recall and resend inside the window earns no second one (Codex review)
       if (f.firstShiftAt !== undefined && c.now - f.firstShiftAt < FIRST_SHIFT_WINDOW_MS && !(f.fastHeroes ?? []).includes(o.hero)) {
         job.fast = true;
+        job.fastCap = storageMs(f, o.b);
         (f.fastHeroes ??= []).push(o.hero);
       }
       f.jobs[o.b].push(job);

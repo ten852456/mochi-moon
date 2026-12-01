@@ -31,6 +31,8 @@ export const TOWN_TEX = {
   shadow: 'iso_shadow', // 22×8
   /** ⚔ badge over a worker spot while that hero is in a run */
   sword: 'iso_sword', // 16×16
+  /** the builder's hammer of the upgrade moment (townMoments.ts), pivot near the grip end */
+  hammer: 'iso_hammer', // 18×18
   /** mochi townsfolk rig: body per palette, ears per palette, one face per mood, one prop per personality */
   folkBody: (pal: number) => `iso_folk_body_${pal}`, // 24×21
   folkEars: (pal: number) => `iso_folk_ears_${pal}`, // 18×14
@@ -693,6 +695,23 @@ export function bakeTownArt(scene: Phaser.Scene) {
       fillInk(c, '#9a6a58', 0.6);
       c.restore();
     }
+  });
+  bake(scene, T.hammer, 18, 18, (c) => {
+    // handle (wood) from the bottom-left, head (moon-silver with a gold band) at the top-right
+    c.save();
+    c.translate(9, 9);
+    c.rotate(-0.75);
+    c.beginPath();
+    c.roundRect(-1.4, -2, 2.8, 10.5, 1.2);
+    fillInk(c, '#c99a72', 1);
+    c.beginPath();
+    c.roundRect(-5.6, -7.6, 11.2, 5.6, 1.8);
+    fillInk(c, '#e6e1f5', 1.1);
+    c.beginPath();
+    c.rect(-1.4, -7.2, 2.8, 4.8);
+    c.fillStyle = '#ffd572';
+    c.fill();
+    c.restore();
   });
   bake(scene, T.shadow, 22, 8, (c) => {
     ell(c, 11, 4, 10, 3);

@@ -91,7 +91,8 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
 // town crafting (needs FARM_TIME_SCALE=3600 on the server: one game hour a second)
 {
   check('craft: no town → 409', (await post('/api/tower/craft', { playerId: P, item: 'ration' }))[1].error === 'no town yet');
-  const [s0] = await post('/api/farm', { playerId: P, ops: [{ op: 'send', b: 'lumber', hero: 'duelist' }, { op: 'send', b: 'mine', hero: 'assassin' }, { op: 'send', b: 'shrine', hero: 'knight' }] });
+  // a new town starts in ruins (half output): the town gift repairs the shrine, so its first shift makes a whole crystal
+  const [s0] = await post('/api/farm', { playerId: P, ops: [{ op: 'upgrade', b: 'shrine' }, { op: 'send', b: 'lumber', hero: 'duelist' }, { op: 'send', b: 'mine', hero: 'assassin' }, { op: 'send', b: 'shrine', hero: 'knight' }] });
   check('craft: a town with two workers', s0 === 200);
   await new Promise((r) => setTimeout(r, 16_000));
   const [s1, f] = await post('/api/farm', { playerId: P, ops: [{ op: 'collect' }] });

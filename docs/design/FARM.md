@@ -495,6 +495,24 @@ in wood (`docs/research/V51_ECONOMY_CHECK.md` point 5). By design a 1-visit-a-da
 week 1, while storage is 12–16 h (Lv1–3). The wins, climbs and visit times of the kinds are guesses [I]: re-run with
 the playtest's numbers from /admin.
 
+## Ruins: a new town starts broken (owner 2026-12-01, town-progression)
+
+- `newFarm()` sets every producer to **Lv0 = a ruin** (`RUIN_LV`) and gives a town gift of **30 wood** (`START_RES`).
+  Towns made before this rule keep their levels (Lv1+): only new towns start ruined.
+- A ruin works like Lv1 (1 slot, 12 h storage) at **half output**, the calamity rule (`isRuin`: Lv0 or `damaged`; the two
+  do not stack). So "Fill jobs" and the day-1 fast shift work on ruins.
+- The **repair is the upgrade from Lv0 to Lv1** (`upgradeCost(0)` = `RUIN_REPAIR_COST` = 30 wood, the same op and
+  button). The gift pays the first one; the first-steps card makes it the lumber yard (step 1). The mine and shrine
+  repairs are paid from the first shift's wood. The season calamity keeps its own repair (`REPAIR_COST`, 100 wood + 60 ore).
+- Proposed costs and timing, checked with `npm run farm-sim` (the harness repairs ruins first, as the card does): the
+  first visit repairs the lumber yard; 10 minutes later the fast shift pays the mine and shrine repairs and lumber Lv2;
+  mine and shrine Lv2 come at the evening visit (before: at the 10-min visit). Every tuning target is as before (the
+  free player's 4% at the warehouse is the same known miss).
+- Fix found on the way: any collect ended the fast first shift, so an upgrade or repair just after sending (its collect)
+  lost the day-1 hook. Now a fast shift runs until one storage's worth of game time is used (`Job.fastUsed`), however
+  often it is collected: the same total as before, never more.
+- The look of each landmark by level, the level tags and the upgrade moment: `docs/design/TOWN_PROGRESSION.md`.
+
 ## Open questions
 
 1. Bot quota (vision: resources also pay for bot runs) — later, when bots ship.

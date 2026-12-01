@@ -605,9 +605,8 @@ function scheduleTown(token: number, file: MusicTrack | 'ambient', dur: number, 
  * effects channel still carries the cue), or the player already left the fight (the next screen's music stays on).
  */
 export function musicSting(name: 'defeat') {
-  if (!unlocked || !ctx || !gains || storyOn || settings.muted) return;
-  if (settings.music < 0.05 || wantTrack !== 'battle') {
-    sfx('lose', { force: true });
+  if (!unlocked || !ctx || !gains || storyOn || settings.muted || settings.music < 0.05 || wantTrack !== 'battle') {
+    sfx('lose', { force: true }); // (sfx itself stays silent before the first gesture or when muted)
     return;
   }
   startMusic(null, 0.5);

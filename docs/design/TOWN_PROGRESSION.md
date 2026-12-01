@@ -15,8 +15,9 @@ the town shows.
 | moon | Lv25+ (output ×4 and more) | `td-<b>-moon.webp` |
 
 - Gold and moon follow the real ×2 steps of the incremental layer (`levelMult` in `src/sim/farm.ts`: ×2 at Lv15, ×4 at
-  Lv25), so a new look always means "output ×2". The board said Lv10 / Lv20: the code's doubling is at Lv15 / Lv25
-  (owner to choose whether to move the doubling or keep these thresholds).
+  Lv25), so a new look always means "output ×2". Decided (owner, 2026-12-01): keep Lv15 / Lv25. The design board's
+  Lv10 / Lv20 is superseded: moving the doubling there failed farm-sim's 13-26 h-per-level target for every kind of
+  player, and the looks alone at Lv10 / Lv20 would show "output ×2" where output does not double.
 - The shrine stops at Lv5 (v5.1), so it never goes past complete; its gold and moon art is generated but not shipped.
 - Only lumber, mine and shrine have levels. The other landmarks keep one look.
 

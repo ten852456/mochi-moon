@@ -303,7 +303,8 @@ body.map-dragged .tn-drag { opacity: 0; }
     font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #panel .tn-tip:hover:not(:disabled), #panel .tn-tip:active:not(:disabled) { transform: none; }
-  .tn-nav { height: 76px; background: var(--ink-deep); padding: 0 6px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  /* first in the DOM after the bar (the guide's fallback finds its Play first), last on screen */
+  .tn-nav { order: 10; height: 76px; background: var(--ink-deep); padding: 0 6px calc(8px + env(safe-area-inset-bottom, 0px)); }
   #panel .tn-play { width: 88px; height: 88px; border-radius: 50%; margin: -22px 0 4px; }
   .tn-play-s { line-height: 1; }
 }

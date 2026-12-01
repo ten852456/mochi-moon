@@ -646,9 +646,15 @@ function render() {
   // re-renders the window, which would otherwise jump back to the top and fold everything again)
   const box0 = $panel.querySelector<HTMLElement>('.town-box');
   const boxKeep = box0 ? { b: box0.dataset.b, top: box0.scrollTop, open: [...box0.querySelectorAll('details')].map((d) => d.open) } : null;
+  // the town's Today / idle cards keep their scroll through a redraw (the open town refreshes its farm now and then)
+  const cardKeep = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].map((e) => [e.className, e.scrollTop] as const);
   $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML();
   toast = '';
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
+  for (const [cls, top] of cardKeep) {
+    const c = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].find((e) => e.className === cls);
+    if (c) c.scrollTop = top;
+  }
   const box1 = $panel.querySelector<HTMLElement>('.town-box');
   if (boxKeep && box1 && box1.dataset.b === boxKeep.b) {
     const ds = box1.querySelectorAll('details');

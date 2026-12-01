@@ -209,6 +209,7 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
   const todo = todayRows(ctx).filter((r) => !r.done).length;
   return `<div class="tn" data-tab="${open}">
     ${topHTML(ctx)}
+    ${navHTML(ctx)}
     ${slot}
     ${tipHTML()}
     <div class="tn-bubbles"></div>
@@ -218,7 +219,6 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
       <button class="tn-fold-b${ctx.tab === 'idle' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'idle' ? '' : 'idle'}">${L('งาน idle', 'Idle')}</button>
     </div>
     ${todayHTML(ctx)}${idleHTML(ctx)}
-    ${navHTML(ctx)}
   </div>${ctx.restoreOpen ? restoreHTML() : ''}${detail}`;
 }
 

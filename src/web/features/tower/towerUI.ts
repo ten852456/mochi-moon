@@ -237,6 +237,9 @@ function whatIfHTML() {
   return `<p class="small"><b>${L('ถ้าย้ายตรา 1 ช่อง (ชั้นเดิม seed เดิม):', 'If a Seal moved one slot (same floors, same seed):')}</b></p><ul class="tlog">${rows}</ul>`;
 }
 
+/** the last climb (this player, this game day), for the Tower scene */
+export const lastClimb = () => last;
+
 /** a part of the last climb as a replay (the browser re-runs it from its start state) */
 export function partReplay(fi: number, pi: number): ReplayRecord | null {
   const c = last;
@@ -284,7 +287,8 @@ function resultHTML() {
   const again = loser
     ? `<div class="actions"><button data-a="enterArena">${L(`ไปสนามประลอง · หา build ใหม่ให้ ${esc(name(loser))}`, `To the Arena · find ${esc(name(loser))} a better Save`)}</button></div>`
     : '';
-  return `<div class="fvault tresult"><h4>${c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ผลปีนนับผล', 'Counted climb') : L('ผลการฝึก', 'Practice climb')}: F${c.climb.reached}</h4>${why}${got ? `<p>${got}</p>` : ''}${cols}${again}${whatIfHTML()}${lines}</div>`;
+  const watch = c.floorsFull ? `<div class="actions"><button class="small" data-a="climbShow">${L('🎬 ดูการปีน', '🎬 Watch the climb')}</button></div>` : '';
+  return `<div class="fvault tresult"><h4>${c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ผลปีนนับผล', 'Counted climb') : L('ผลการฝึก', 'Practice climb')}: F${c.climb.reached}</h4>${why}${watch}${got ? `<p>${got}</p>` : ''}${cols}${again}${whatIfHTML()}${lines}</div>`;
 }
 
 const CRAFT_NAME: Record<CraftId, [string, string]> = {

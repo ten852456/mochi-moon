@@ -26,6 +26,7 @@ import { FxLayer, fxPlan, type FxKind } from '../fight/fx';
 import { fightSfx, heroVoice, sfx } from '../../art/audio';
 import { ART, ROOM, paintTowerArt } from './towerArt';
 import { CUT, CUT_NONE, RIG_H, makeRig, type BossRig } from './bossRig';
+import { zoneIntro } from '../story/story';
 import type { Build } from '../../../sim/types';
 import type { TowerClimbView, TowerView } from '../../app/api';
 
@@ -293,7 +294,12 @@ export class TowerScene extends Phaser.Scene {
       await this.intro(gen);
       // every floor from F1: the team walks out through the door after a clear and the camera climbs to the next
       const floors = show.climb.climb.floors;
-      for (let i = 0; i < floors.length; i++) await this.playRoom(floors[i].n, gen, i < floors.length - 1);
+      for (let i = 0; i < floors.length; i++) {
+        // the first climb into a new zone (F1, F6, F11, F16) shows its intro first (story/story.ts)
+        await zoneIntro(floors[i].n);
+        if (gen !== this.gen) return;
+        await this.playRoom(floors[i].n, gen, i < floors.length - 1);
+      }
       this.toTower();
     });
   }

@@ -6,7 +6,7 @@
 import type { CombatEvent, Side } from '../../sim/types';
 import {
   type AudioExt, type Lang, type MusicTrack, type SfxName, type VoiceKey,
-  SFX_NAMES, heroVoiceUrl, musicUrl, sfxUrl, voiceUrl, type HeroVoiceKind,
+  SFX_NAMES, heroVoiceUrl, musicUrl, storyVoiceUrl, sfxUrl, voiceUrl, type HeroVoiceKind,
 } from './assets';
 
 export type { Lang, MusicTrack, SfxName, VoiceKey } from './assets';
@@ -149,7 +149,8 @@ function load(url: string): Promise<AudioBuffer | null> {
   let p = buffers.get(url);
   if (!p) {
     p = fetch(url)
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      // a missing file can come back as the app's HTML page: treat it as missing (decoding it logs an error)
+      .then((r) => (r.ok && !/text\/html/.test(r.headers.get('content-type') ?? '') ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
       .then((b) => new Promise<AudioBuffer>((ok, fail) => ctx!.decodeAudioData(b, ok, fail)))
       .catch(() => null); // missing or undecodable file: stay silent
     buffers.set(url, p);
@@ -445,10 +446,28 @@ export function heroVoice(hero: string, kind: HeroVoiceKind, force = false) {
   if (!wantVoice(`hero_${kind}`, force)) return;
   playVoice(heroVoiceUrl(lang, hero, kind, ext));
 }
+/** A story narration line (features/story): always plays (the player is watching the story); a missing clip is silent. */
+export function storyVoice(key: string) {
+  if (!unlocked || !ctx || !gains || settings.muted) return;
+  playVoice(storyVoiceUrl(lang, key, ext));
+}
+/** Cut the line being spoken (the story was skipped). */
+export function stopVoice() {
+  try {
+    currentVoice?.stop();
+  } catch {
+    /* already ended */
+  }
+  currentVoice = null;
+  voiceGen++;
+}
+/** bumped by stopVoice: a clip still loading when the story was skipped never starts */
+let voiceGen = 0;
 function playVoice(url: string) {
   const asked = performance.now();
+  const gen = voiceGen;
   void load(url).then((buf) => {
-    if (!buf || !ctx || !gains || performance.now() - asked > 1500) return;
+    if (!buf || !ctx || !gains || gen !== voiceGen || performance.now() - asked > 1500) return;
     try {
       currentVoice?.stop();
     } catch {

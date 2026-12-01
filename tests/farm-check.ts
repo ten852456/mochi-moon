@@ -10,10 +10,12 @@ const check = (name: string, ok: boolean, info = '') => {
 const T0 = Date.parse('2026-12-01T08:00:00+07:00');
 const ctx = (now: number, stardust = 0): F.OpCtx => ({ now, scale: 1, stardust, season: 's1' });
 const op = (f: F.FarmState, o: F.FarmOp, now: number, stardust = 0) => F.applyOp(f, o, ctx(now, stardust));
-/** an old farm (past the newbie boost and the day-1 hook) */
+/** an old farm (past the newbie boost and the day-1 hook, from before the ruins: every landmark Lv1, no gift) */
 const veteran = () => {
   const f = F.newFarm(T0 - 30 * 24 * H);
   f.firstShift = true;
+  f.lv = { lumber: 1, mine: 1, shrine: 1 };
+  f.res = { wood: 0, ore: 0, crystal: 0 };
   return f;
 };
 
@@ -47,6 +49,7 @@ const veteran = () => {
 // day-1 hook: the first job ever fills its storage in 5 minutes; newbie boost ×2 fading
 {
   const f = F.newFarm(T0);
+  check('first town quest: the gift pays the lumber yard repair', typeof op(f, { op: 'upgrade', b: 'lumber' }, T0) !== 'string' && f.lv.lumber === 1 && f.res.wood === 0);
   op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
   F.collect(f, 'lumber', T0 + 5 * 60_000);
   // 12 h × 6/h × 1.25 (hit fits the lumber yard) × ~2 (newbie boost, a hair under 2 after 5 min) ≈ 180
@@ -265,6 +268,37 @@ const veteran = () => {
   op(e, { op: 'send', b: 'mine', hero: 'knight' }, T0);
   for (let h = 12; h <= 24; h += 12) for (const b of ['lumber', 'mine'] as const) F.collect(e, b, T0 + h * H);
   check('2 heroes × 24 h = 48 work-hours: the egg is ready', e.eggs[0].h >= 48, `h ${e.eggs[0].h}`);
+}
+
+// new-player ruins (owner 2026-12-01): a new farm starts at Lv0, the repair is the upgrade to Lv1
+{
+  const f = F.newFarm(T0);
+  check('a new farm starts with every landmark a ruin (Lv0) and the town gift', F.BUILDING_IDS.every((b) => f.lv[b] === 0 && F.isRuin(f, b)) && f.res.wood === F.START_RES.wood);
+  check('a ruin works like Lv1: same slots and storage', F.BUILDING_IDS.every((b) => F.slotsOf(f, b) === F.SLOTS[0] && F.storageMs(f, b) === F.STORAGE_H[0] * H && F.storageHOf(0) === F.STORAGE_H[0]));
+  check('a ruin makes half', F.rateOf(f, 'mine', 'duelist', T0 + 30 * 24 * H) === F.RATE.ore / 2);
+  check('repair cost = upgradeCost(0)', JSON.stringify(F.upgradeCost(0)) === JSON.stringify(F.RUIN_REPAIR_COST));
+  op(f, { op: 'upgrade', b: 'lumber' }, T0);
+  check('no wood left: the mine repair waits', op(f, { op: 'upgrade', b: 'mine' }, T0) === 'not enough resources' && f.lv.mine === 0);
+  check('a repaired landmark makes full output', !F.isRuin(f, 'lumber') && F.rateOf(f, 'lumber', 'duelist', T0 + 30 * 24 * H) === 2 * F.rateOf({ ...f, lv: { ...f.lv, lumber: 0 } }, 'lumber', 'duelist', T0 + 30 * 24 * H));
+  // the day-1 hook still covers the whole team on ruins
+  for (const s of F.fillPlan(f, f.owned)) op(f, { op: 'send', b: s.b, hero: s.hero }, T0 + 10_000);
+  check('ruins still take workers ("Fill jobs" sends 3 of 4)', F.BUILDING_IDS.reduce((a, b) => a + f.jobs[b].length, 0) === 3);
+  op(f, { op: 'collect' }, T0 + 10_000 + 5 * 60_000);
+  check('the first session pays both other repairs and lumber Lv2', f.res.wood >= 2 * 30 + 60, `wood ${f.res.wood} ore ${f.res.ore}`);
+  check('repair the mine and the shrine', typeof op(f, { op: 'upgrade', b: 'mine' }, T0 + 6 * 60_000) !== 'string' && typeof op(f, { op: 'upgrade', b: 'shrine' }, T0 + 6 * 60_000) !== 'string' && F.BUILDING_IDS.every((b) => f.lv[b] === 1));
+  {
+    // send first, repair a moment later: the repair's collect takes nothing and keeps the fast first shift
+    const g = F.newFarm(T0);
+    op(g, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
+    op(g, { op: 'upgrade', b: 'lumber' }, T0 + 1000);
+    check('a repair right after sending keeps the fast first shift', !!g.jobs.lumber[0]?.fast);
+    F.collect(g, 'lumber', T0 + 5 * 60_000);
+    check('…which then fills in 5 min at the repaired rate', g.res.wood >= 175, `wood ${g.res.wood}`);
+  }
+  const old = veteran();
+  check('an old save keeps its landmarks (no ruins)', F.BUILDING_IDS.every((b) => !F.isRuin(old, b)));
+  old.damaged = 'shrine';
+  check('the calamity shows as a ruin too (half, not stacked)', F.isRuin(old, 'shrine') && F.rateOf({ ...old, lv: { ...old.lv, shrine: 0 } }, 'shrine', 'knight', T0) === F.rateOf(old, 'shrine', 'knight', T0));
 }
 
 // stamp card: total days, not consecutive

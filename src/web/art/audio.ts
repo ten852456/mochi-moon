@@ -579,9 +579,17 @@ function scheduleTown(token: number, file: MusicTrack | 'ambient', dur: number, 
   }, secs * 1000);
 }
 
-/** A one-shot on the music channel (the defeat sting): the loop fades out (keeping its place) and the sting plays. */
+/**
+ * A one-shot on the music channel (the defeat sting): the battle loop fades out (keeping its place) and the sting plays.
+ * When it cannot be heard or would be out of place, the `lose` sound effect plays instead: music turned off (the
+ * effects channel still carries the cue), or the player already left the fight (the next screen's music stays on).
+ */
 export function musicSting(name: 'defeat') {
   if (!unlocked || !ctx || !gains || storyOn || settings.muted) return;
+  if (settings.music < 0.05 || wantTrack !== 'battle') {
+    sfx('lose', { force: true });
+    return;
+  }
   startMusic(null, 0.5);
   const asked = performance.now();
   void load(musicFileUrl(name, ext)).then((buf) => {

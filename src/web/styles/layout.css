@@ -111,6 +111,10 @@ body[data-view='town'] #panel { display: flex; align-items: center; gap: var(--g
 /* the canvas sits under #panel: let drags on the town frame reach it */
 body[data-view='town'] #panel { pointer-events: none; }
 body[data-view='town'] #panel > :not(.stage-slot) { pointer-events: auto; }
+/* Tower climb scene: drags and taps on the tower reach the canvas under the panel (the side panel keeps its buttons) */
+body[data-view='towerClimb'] #panel, body[data-view='towerClimb'] .tclimbv, body[data-view='towerClimb'] .tclimbv .fv-arena { pointer-events: none; }
+body[data-view='towerClimb'] .tclimbv .fv-side { pointer-events: auto; }
+body[data-view='towerClimb'] #stage canvas { touch-action: none; }
 .town-slot { order: 2; flex: 1 1 0; align-self: stretch; margin: 2% 1%; max-height: 100%; }
 .town-card {
   order: 1; position: relative; flex: none; width: clamp(280px, 27vw, 400px); max-height: 100%; overflow: auto;

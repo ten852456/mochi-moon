@@ -26,8 +26,8 @@ const climb = (b: Record<string, unknown> = {}) => post('/api/tower/climb', { pl
 
 {
   const [s, j] = await get('/api/tower?playerId=' + P);
-  check('GET: 20 floors, a Ruler, 1 counted climb and 30 practice', s === 200 && j.floors.length === 20 && !!j.ruler.weak && j.left.counted === 1 && j.left.practice === 30, JSON.stringify(j.left));
-  check('GET: F10 is the Gatekeeper, F20 the Hydra, F11+ have a modifier', j.floors[9].boss === 'gatekeeper' && j.floors[19].boss === 'hydra' && j.floors.slice(10).every((f: { mods: string[] }) => f.mods.length >= 1));
+  check('GET: 20 floors, 1 counted climb and 30 practice, no Ruler', s === 200 && j.floors.length === 20 && !('ruler' in j) && j.left.counted === 1 && j.left.practice === 30, JSON.stringify(j.left));
+  check('GET: monsters on every floor, bosses on F5 / F10 / F15 / F20, F11+ have a modifier', j.floors.every((f: { monster: string }) => typeof f.monster === 'string') && j.floors[4].kind === 'mini' && j.floors[9].kind === 'grand' && j.floors[14].kind === 'mini' && j.floors[19].kind === 'grand' && j.floors.slice(10).every((f: { mods: string[] }) => f.mods.length >= 1));
   const [, j2] = await get('/api/tower?playerId=someone-else');
   check('GET: everyone sees the same floors today', JSON.stringify(j2.floors) === JSON.stringify(j.floors));
   check('GET creates nothing', (await climb())[0] === 409);
@@ -54,7 +54,6 @@ const climb = (b: Record<string, unknown> = {}) => post('/api/tower/climb', { pl
 // bad teams
 check('3 different heroes', (await climb({ heroes: ['knight', 'knight', 'pyro'] }))[0] === 400);
 check('only owned heroes', (await climb({ heroes: ['knight', 'pyro', 'witch'] }))[1].error?.includes('own') === true);
-check('finisherAt is 0-90', (await climb({ finisherAt: 95 }))[0] === 400);
 check('at most 2 of each supply', (await climb({ supplies: { ration: 3 } }))[0] === 400);
 check('not more supplies than you have', (await climb({ supplies: { spareHeart: 2 } }))[1].error === 'not enough supplies');
 check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
@@ -62,9 +61,9 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
 {
   const [s, j] = await climb({ supplies: { ration: 2, spareHeart: 1 } });
   check('practice: a climb log, no rewards, nothing used', s === 200 && j.counted === false && j.climb.floors.length >= 1 && j.rewards.ore === 0 && j.rewards.moonstone === 0 && j.supplies.ration === 2 && j.left.practice === 29 && j.left.counted === 1, JSON.stringify({ s, left: j.left, err: j.error }));
-  const p = j.climb.floors[0].parts[0];
-  check('practice: the log has tokens and a replayable part', Array.isArray(p.tokens) && typeof p.seed === 'number' && Array.isArray(p.start));
-  const again = climbAgain(j.team, j.floorsFull, j.seed, { band: 'full', ruler: j.ruler });
+  const f = j.climb.floors[0];
+  check('practice: the log has tokens and a replayable fight', Array.isArray(f.tokens) && typeof f.fight?.seed === 'number' && f.fight.heroes.length === 3);
+  const again = climbAgain(j.team, j.floorsFull, j.seed, { band: 'full' });
   check('the team, floors and seed sent back replay the climb exactly (replay and what-if)', JSON.stringify(again) === JSON.stringify(j.climb), `F${again.reached} vs F${j.climb.reached}`);
 }
 // counted

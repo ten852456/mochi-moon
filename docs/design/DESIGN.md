@@ -247,6 +247,9 @@ The same language in the Phaser fight scene, the HTML UI and promo videos.
 - **Peak moments:** ult, ★★★ (`star3-burst`), champion. Briefly dim everything else, use a gold and moon
   burst, and add a voice line ("คอมโบ!", "แชมป์แห่งดวงจันทร์!"). Keep these rare (pillar 5).
 - **Respect reduced motion:** without shakes and flashes the UI must still read.
+- **Living characters stay cheap:** paint each part once into a texture, then move it only with transforms
+  (squash by scale, lag by springs, moods as face frames). The recipe, the budgets and the measured cost are in
+  [RIGS.md](RIGS.md).
 
 Sound and voice: four music loops (town, shop, battle, victory), synthesised SFX, and the Zephyr announcer
 voice in Thai and English. See [ASSETS.md](ASSETS.md). Promo videos reuse these files so they sound like the game.

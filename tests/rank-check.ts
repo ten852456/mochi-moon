@@ -156,6 +156,8 @@ const G = await import('../src/server/game/rank');
   store.db.runs.push({ runId: 'gate-run', playerId: 'gate-a', name: 'gate-a', hero: 'knight', wins: 7, losses: 2, day: 9, stardust: 0, mode: 'ranked', season: store.SEASON, finishedAt: now } as (typeof store.db.runs)[number]);
   const lb = M.handleLeaderboard(new URLSearchParams({ period: 'moon', playerId: 'gate-a' })).json as Record<string, any>;
   check("MOON_START unset: the Ranked tab is the season's best Ranked runs, flagged off", lb.period === 'moon' && lb.moon?.on === false && lb.rows?.[0]?.wins === 7 && lb.rows?.[0]?.you === true, JSON.stringify(lb).slice(0, 200));
+  const today = M.handleLeaderboard(new URLSearchParams({ period: 'day' })).json as Record<string, any>;
+  check('MOON_START unset: board rows (Ranked and Today tabs) carry the off flag, so they show no tier', lb.rows?.[0]?.card?.off === true && today.rows?.[0]?.card?.off === true, JSON.stringify(today.rows?.[0]?.card));
 
   // set, still ahead: off, with the date
   const later = now + 3 * 86_400_000;
@@ -175,6 +177,7 @@ const G = await import('../src/server/game/rank');
   check('MOON_START passed: a player with an old record starts again from 0', r2 !== null && r2.before === 0 && r2.after === 80 && old.moon?.since === now, JSON.stringify(r2));
   const lb2 = M.handleLeaderboard(new URLSearchParams({ period: 'moon' })).json as Record<string, any>;
   check('MOON_START passed: the Ranked tab is the Moon Points board', lb2.moon?.on === true && lb2.rows?.[0]?.pts === 300 && lb2.players === 2);
+  check('MOON_START passed: board rows are not flagged off', lb2.rows?.[0]?.card?.off === undefined);
   check('MOON_START passed: cards are not flagged off', G.cardOf('gate-a').off === undefined && rankJson('gate-a').pts === 300);
   delete process.env.MOON_START;
 }

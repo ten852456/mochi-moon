@@ -183,7 +183,8 @@ export function handleLeaderboard(q: URLSearchParams): Res {
 /** a board row's look: title, tier and frame (no badges: the rows stay small) */
 const lbCard = (playerId: string, name: string) => {
   const c = cardOf(playerId, name);
-  return { title: c.title, tier: c.tier, step: c.step, frame: c.frame };
+  // `off` (Moon Points not counting yet) goes along, so the rows show no tier then
+  return { title: c.title, tier: c.tier, step: c.step, frame: c.frame, ...(c.off ? { off: c.off } : {}) };
 };
 /** places that win a title, widest first: the pinned own row shows how far the next one is */
 const GOALS = [...RK.TOP_TITLES].reverse();

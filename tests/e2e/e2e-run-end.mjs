@@ -10,7 +10,9 @@ import path from 'node:path';
 const BASE = process.argv[2] ?? 'http://localhost:8787';
 const OUT = process.argv[3] ?? '.';
 fs.mkdirSync(OUT, { recursive: true });
-const exe = process.env.CHROME_PATH || path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+// CHROME_PATH, else the pinned Windows build when it is there, else Playwright's own Chromium (Linux / macOS)
+const pinned = path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+const exe = process.env.CHROME_PATH || (fs.existsSync(pinned) ? pinned : undefined);
 const results = [];
 const ok = (name, pass, info = '') => { results.push({ name, pass, info }); console.log(`${pass ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); };
 
@@ -26,9 +28,12 @@ async function finishedRun(p, won, lang) {
   await p.goto(BASE + '/play?chain=0', { waitUntil: 'load' });
   await p.waitForTimeout(1300);
   await tap('.gd-skip');
-  if (lang === 'en') await tap('[data-lang="en"]', 400);
-  await tap('[data-a="goto"][data-i="arena"]');
-  await tap('[data-a="enterArena"]', 900);
+  if (lang === 'en') {
+    // the language switch is in the header, behind the town's gear
+    if (!(await p.locator('header [data-lang="en"]').isVisible().catch(() => false))) await tap('[data-a="townSettings"]:visible', 400);
+    await tap('header [data-lang="en"]', 400);
+  }
+  await tap('.tn-play[data-a="enterArena"]', 900);
   await tap('.pk-card', 900); // open a hero card (it flips, the hero steps onto the platform)
   await tap('.pk-start', 900);
   await p.evaluate(({ won }) => {
@@ -56,12 +61,10 @@ async function finishedRun(p, won, lang) {
   });
   await p.reload({ waitUntil: 'load' });
   await p.waitForTimeout(1200);
-  // a reload lands in the town; the arena keeps the finished run's results one tap away
-  await tap('[data-a="goto"][data-i="arena"]', 400);
-  const btn = await p.locator('[data-a="lastResults"]').count();
-  await tap('[data-a="lastResults"]', 0);
+  // a reload lands in the town; Play opens the finished run's results (like it opens a run in progress)
+  await tap('.tn-play[data-a="enterArena"]', 0);
   await p.waitForSelector('.re-wrap', { timeout: 8000 }).catch(() => {});
-  return btn > 0;
+  return (await p.evaluate(() => document.body.dataset.view)) === 'over';
 }
 
 async function scenario(view, lang, won, opts = {}) {
@@ -79,7 +82,7 @@ async function scenario(view, lang, won, opts = {}) {
   const text = async () => (await p.locator('#panel').innerText().catch(() => '')).replace(/\s+/g, ' ');
   const shot = (n) => p.screenshot({ path: path.join(OUT, `${label}-${n}.png`) });
   const viaTown = await finishedRun(p, won, lang);
-  ok(`${label}: after a reload the town offers the last run's results`, viaTown);
+  ok(`${label}: after a reload Play opens the last run's results`, viaTown);
   ok(`${label}: end screen opens for a finished run`, await has('.re-wrap'));
   if (opts.ask) {
     // the rating sheet pops up by itself once the reveal has played

@@ -12,12 +12,17 @@ import path from 'node:path';
 const BASE = process.argv[2] ?? 'http://localhost:8787';
 const OUT = process.argv[3] ?? '.';
 fs.mkdirSync(OUT, { recursive: true });
-const exe = process.env.CHROME_PATH || path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+// CHROME_PATH, else the pinned Windows build when it is there, else Playwright's own Chromium (Linux / macOS)
+const pinned = path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+const exe = process.env.CHROME_PATH || (fs.existsSync(pinned) ? pinned : undefined);
 const results = [];
 const ok = (name, pass, info = '') => { results.push({ name, pass, info }); console.log(`${pass ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); };
 
+/** every browser opened, closed at the end even when a part crashed (else node never exits) */
+const browsers = [];
 async function open(ctxOpts, lang = 'th-TH', story = false) {
   const browser = await chromium.launch({ executablePath: exe, headless: true });
+  browsers.push(browser);
   const ctx = await browser.newContext({ ...ctxOpts, locale: lang });
   // the post-run rating sheet (feedback.ts) is tested on its own: keep it from covering the screens checked here
   await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
@@ -30,6 +35,13 @@ async function open(ctxOpts, lang = 'th-TH', story = false) {
   await p.goto(BASE + '/play?chain=0', { waitUntil: 'load' });
   await p.waitForTimeout(1500);
   return { browser, p, errs };
+}
+/** the help button sits in the header, behind the gear on the town screen and on phones */
+async function openHelp(p) {
+  const gear = p.locator('[data-a="townSettings"]:visible').first();
+  if (!(await p.locator('.tut-open').first().isVisible().catch(() => false)) && (await gear.count())) { await gear.click().catch(() => {}); await p.waitForTimeout(400); }
+  await p.locator('.tut-open').first().click({ timeout: 5000 }).catch(() => {});
+  await p.waitForTimeout(300);
 }
 const stepOf = (p) => p.evaluate(() => document.querySelector('.gd-root')?.getAttribute('data-step') ?? null);
 const holeBox = (p) => p.locator('.gd-hole').boundingBox();
@@ -88,13 +100,14 @@ async function playGuide(label, ctxOpts, lang = 'th-TH') {
   await shot('2-town');
   ok(`${label}: town spotlight clear of the bubble`, await bubbleClear(p));
   ok(`${label}: skip button visible (town)`, await p.locator('.gd-skip').isVisible());
-  // a click outside the hole does nothing (the Hero Hall chip)
-  const chip = await p.locator('[data-a="goto"][data-i="hall"]').boundingBox();
+  // a click outside the hole does nothing (the rank pill would open the leaderboard)
+  const chip = await p.locator('.rk-hudbtn').boundingBox();
   const h1 = await holeBox(p);
+  ok(`${label}: the rank pill is there to test the blocking`, !!chip);
   if (chip && !(chip.x > h1.x && chip.x < h1.x + h1.width && chip.y > h1.y && chip.y < h1.y + h1.height)) {
     await tapAt(p, touch, chip.x + chip.width / 2, chip.y + chip.height / 2);
-    await p.waitForTimeout(300);
-    ok(`${label}: clicks outside the spotlight are blocked`, !(await p.locator('[data-a="goto"][data-i="hall"].on').count()));
+    await p.waitForTimeout(400);
+    ok(`${label}: clicks outside the spotlight are blocked`, (await p.evaluate(() => document.body.dataset.view)) === 'town');
   }
   {
     const h = await holeBox(p);
@@ -140,7 +153,7 @@ async function playGuide(label, ctxOpts, lang = 'th-TH') {
     const resp = p.waitForResponse((r) => r.url().includes('/api/fight'));
     await tapAt(p, touch, b.x + b.width / 2, b.y + b.height / 2);
     const j = await (await resp).json();
-    ok(`${label}: first fight is the server's tutorial fight vs an easy AI`, j.tutorial === true && j.opponent.ai && j.opponent.tier === 'easy', `${j.opponent.name} · ${j.opponent.build.skills.length} skill(s) · won ${j.won} · ${(j.result.ticks ?? 0) / 10}s`);
+    ok(`${label}: first fight is the server's tutorial fight vs an easy AI`, j.tutorial === true && j.opponent?.ai && j.opponent?.tier === 'easy', j.opponent ? `${j.opponent.name} · ${j.opponent.build.skills.length} skill(s) · won ${j.won} · ${(j.result?.ticks ?? 0) / 10}s` : `server said: ${j.error ?? JSON.stringify(j).slice(0, 120)}`);
     ok(`${label}: first fight is a win`, j.won === true);
   }
   ok(`${label}: step watch (passive)`, await waitStep(p, 'watch'));
@@ -180,12 +193,12 @@ async function skipGuide(label, ctxOpts) {
   await p.reload({ waitUntil: 'load' }); await p.waitForTimeout(1300);
   ok(`${label}: not offered again after skipping`, !(await p.locator('.gd-root').count()));
   // replay from the header "?" button: the menu has the guide and the slides
-  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await openHelp(p);
   ok(`${label}: "? How to play" offers the guide and the rules`, (await p.locator('.gd-help [data-h="guide"]').count()) === 1 && (await p.locator('.gd-help [data-h="slides"]').count()) === 1);
   await p.locator('.gd-help [data-h="slides"]').click(); await p.waitForTimeout(300);
   ok(`${label}: the rule slides still open`, await p.locator('.tut-x').isVisible());
   await p.locator('.tut-x').click(); await p.waitForTimeout(200);
-  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await openHelp(p);
   await p.locator('.gd-help [data-h="guide"]').click(); await p.waitForTimeout(300);
   await p.locator('.gd-next').click();
   ok(`${label}: replayed guide reaches the town step`, await waitStep(p, 'town'));
@@ -229,7 +242,7 @@ async function storyFirst(label, ctxOpts, lang = 'th-TH') {
   await p.locator('.gd-skip').click(); await p.waitForTimeout(300);
   // a zone the player reached: replay it from the help menu
   await p.evaluate(() => localStorage.setItem('mm.story.zones.v1', JSON.stringify(['garden', 'summit'])));
-  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await openHelp(p);
   ok(`${label}: "? How to play" offers the story and the reached zones`, (await p.locator('.gd-help [data-h="story"]').count()) === 1 && (await p.locator('.gd-help [data-h="zone"]').count()) === 2);
   await p.locator('.gd-help [data-h="zone"][data-z="summit"]').click();
   await p.waitForTimeout(2200);
@@ -238,7 +251,7 @@ async function storyFirst(label, ctxOpts, lang = 'th-TH') {
   await shot('zone-summit');
   await p.keyboard.press('Escape'); await p.waitForTimeout(700);
   ok(`${label}: Esc closes the zone intro`, !(await p.locator('.st-root').count()));
-  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await openHelp(p);
   await p.locator('.gd-help [data-h="story"]').click(); await p.waitForTimeout(1500);
   ok(`${label}: the story replays (no start card)`, (await p.locator('.st-root').count()) === 1 && !(await p.locator('.st-start').count()));
   await p.keyboard.press('Escape'); await p.waitForTimeout(700);
@@ -251,13 +264,26 @@ async function townMap(label, ctxOpts) {
   const { browser, p, errs } = await open(ctxOpts);
   await p.locator('.gd-skip').click(); await p.waitForTimeout(300);
   const canvas = async () => p.locator('#stage canvas').boundingBox();
-  // tap the building in the middle of the view: the Hero Hall (the town opens centred on it)
-  let c = await canvas();
-  await tapAt(p, touch, c.x + c.width / 2, c.y + c.height * 0.68); await p.waitForTimeout(500);
-  ok(`${label}: tapping the Hero Hall opens its panel`, (await p.locator('[data-a="goto"][data-i="hall"].on').count()) === 1);
+  const view = () => p.evaluate(() => document.body.dataset.view);
+  const selected = () => p.locator('.town-modal .town-box[data-b]').getAttribute('data-b', { timeout: 500 }).catch(() => null);
+  const closeBox = async () => { await p.locator('.town-box-h [data-a="townClose"]').first().click({ timeout: 2000 }).catch(() => {}); await p.waitForTimeout(500); };
+  // a building's window, opened by the same action as the first-steps card's buttons, closes with its ✕
+  await p.evaluate(() => {
+    const b = document.createElement('button');
+    b.dataset.a = 'goto';
+    b.dataset.i = 'hall';
+    b.hidden = true;
+    document.querySelector('#panel')?.appendChild(b);
+    b.click();
+  });
+  await p.waitForTimeout(1000);
+  ok(`${label}: a building's window opens (Hero Hall)`, (await selected()) === 'hall');
+  await p.screenshot({ path: path.join(OUT, `town-${label}-building.png`) });
+  await closeBox();
+  ok(`${label}: the building window closes with its ✕`, (await p.locator('.town-modal').count()) === 0);
   // a drag scrolls the town and does not count as a tap
-  c = await canvas();
-  const y = c.y + c.height * 0.68;
+  let c = await canvas();
+  const y = c.y + c.height * 0.6;
   if (touch) {
     const cdp = await p.context().newCDPSession(p);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x + c.width * 0.7, y }] });
@@ -267,13 +293,32 @@ async function townMap(label, ctxOpts) {
     await p.mouse.move(c.x + c.width * 0.7, y); await p.mouse.down(); await p.mouse.move(c.x + c.width * 0.3, y, { steps: 10 }); await p.mouse.up();
   }
   await p.waitForTimeout(600);
-  ok(`${label}: dragging the town does not select a building`, (await p.locator('[data-a="goto"][data-i="hall"].on').count()) === 1 && (await p.locator('.town-card').count()) === 1);
-  // select the arena (chip), then tap it on the map: enters the arena
-  await p.locator('[data-a="goto"][data-i="arena"]').click(); await p.waitForTimeout(900);
-  await p.screenshot({ path: path.join(OUT, `town-${label}-arena-bubble.png`) });
+  ok(`${label}: dragging the town does not open a building or leave the town`, (await view()) === 'town' && (await p.locator('.town-modal').count()) === 0);
+  // taps down the middle of the map: a building opens its window, the arena enters the hero pick
+  let opened = null;
+  let entered = false;
   c = await canvas();
-  await tapAt(p, touch, c.x + c.width / 2, c.y + c.height * 0.7); await p.waitForTimeout(800);
-  ok(`${label}: tapping the selected arena enters it (hero pick)`, (await p.locator('.pk-card').count()) === 3);
+  // a grid of taps (cards and bars cover parts of the map): only points on the map canvas itself are tapped
+  const onMap = (x, y) => p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [x, y]);
+  for (const fx of [0.5, 0.35, 0.65]) {
+    for (let fy = 0.3; fy <= 0.9 && !(entered && opened); fy += 0.05) {
+      const x = c.x + c.width * fx;
+      const yy = c.y + c.height * fy;
+      if (!(await onMap(x, yy))) continue;
+      await tapAt(p, touch, x, yy);
+      await p.waitForTimeout(900);
+      if ((await view()) === 'title') {
+        entered = true;
+        // back to the town (the hero pick's back button) to keep looking for a building window
+        if (!opened) { await p.locator('.pk-top [data-a="town"], [data-a="town"]').first().click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(1500); c = await canvas(); }
+        continue;
+      }
+      const b = await selected();
+      if (b) { opened ??= b; if (b === 'arena') { await tapAt(p, touch, x, yy); await p.waitForTimeout(900); if ((await view()) === 'title') entered = true; } else await closeBox(); }
+    }
+  }
+  ok(`${label}: tapping a building on the map opens its window`, !!opened, String(opened));
+  ok(`${label}: tapping the arena on the map enters the hero pick`, entered, String(await view()));
   ok(`${label}: no page/console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
   await browser.close();
 }
@@ -298,6 +343,8 @@ const runs = [
 for (const [k, f] of runs) {
   if (only && !only.test(k)) continue;
   try { await f(); } catch (e) { ok(`${k}: finished without a crash`, false, String(e).slice(0, 200)); }
+  // a part that crashed left its browser open: close them all before the next part
+  while (browsers.length) await browsers.pop().close().catch(() => {});
 }
 const failed = results.filter((r) => !r.pass);
 fs.writeFileSync(path.join(OUT, 'e2e-guide.json'), JSON.stringify(results, null, 1));

@@ -27,7 +27,7 @@ function perfRowHTML() {
   const reload = needsReload()
     ? ` ${L('ความคมของฉากจะเปลี่ยนหลังโหลดใหม่', 'Sharpness changes after a reload')}<button type="button" class="perf-reload" data-sfx="none" data-reload>${L('โหลดใหม่', 'Reload')}</button>`
     : '';
-  return `<div class="perf-set"><div class="perf-set-h">${L('กราฟิก', 'Graphics')}</div>
+  return `<div class="perf-set gfx-set"><div class="perf-set-h">${L('กราฟิก', 'Graphics')}</div>
     <div class="perf-opts" role="group" aria-label="${L('ระดับกราฟิก', 'Graphics quality')}">${MODES.map(btn).join('')}</div>
     <div class="perf-note">${note}${reload}</div></div>`;
 }
@@ -163,7 +163,8 @@ export function mountSoundPanel(onChange: () => void) {
   });
   // re-draw the graphics row when the tier changes (a click here, or the auto watchdog)
   onPerf(() => {
-    const row = panel.querySelector('.perf-set');
+    // the graphics row only: the voice row shares the .perf-set look and comes first in the panel
+    const row = panel.querySelector('.gfx-set');
     if (row) row.outerHTML = perfRowHTML();
   });
   onInfoMode(() => {

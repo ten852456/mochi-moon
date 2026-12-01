@@ -596,6 +596,7 @@ function render() {
   if (view !== 'shop') drawerOpen = false;
   scene?.setPodium(view === 'title'); // hero select: the hero stands forward on a platform
   if (view !== shownView) {
+    document.body.classList.remove('hdr-open'); // the town's settings overlay folds on a screen change
     shownView = view;
     onEnterView(view);
   }
@@ -675,6 +676,8 @@ function render() {
 
 /** the farm is fetched once per town visit (a failed fetch is not retried in a loop) */
 let farmAsked = false;
+/** when the town last fetched the farm (the open town refreshes it now and then) */
+let farmFetchedAt = 0;
 /** v5.1 account store asked for (the Hero Hall and the run-end receipt show it) */
 let vaultAsked = false;
 /** v5.1 Tower page asked for (fresh floors and climbs left each visit) */
@@ -695,6 +698,7 @@ function renderTown() {
   stage.town.setFarm(FU.farm, FU.canUnlockAny());
   if (!farmAsked) {
     farmAsked = true;
+    farmFetchedAt = Date.now();
     void FU.loadFarm(() => {
       if (view === 'town') render();
     });
@@ -3303,10 +3307,19 @@ export function startUI(st: Stage) {
   });
   // farm countdowns ("full in 3h 20m") tick between visits
   setInterval(() => {
-    if (view === 'town') {
-      FU.tickFarm($panel);
-      FU.tickWork($panel);
-    }
+    if (view !== 'town') return;
+    FU.tickFarm($panel);
+    FU.tickWork($panel);
+    // the Today and idle cards show the farm as fetched: fetch again once a minute, or as soon as a storage fills,
+    // while the tab is visible; redraw only when no window is open (a window may hold typed input), else just the map
+    const full = FU.nextFullIn();
+    if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < 60_000 && !(full !== null && full <= 0))) return;
+    farmFetchedAt = Date.now();
+    void FU.loadFarm(() => {
+      if (view !== 'town') return;
+      if (!selected && !restoreOpen) render();
+      else stage.town.setFarm(FU.farm, FU.canUnlockAny());
+    });
   }, 20_000);
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && view === 'title' && pickFocus) {

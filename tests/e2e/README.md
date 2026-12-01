@@ -5,7 +5,7 @@ players, runs and climbs, so run it on a **fresh local server** with an empty da
 
 ```bash
 npm run build
-PORT=18230 DATA_DIR=$(mktemp -d) ADMIN_TOKEN=e2e-local npm start
+PORT=18230 DATA_DIR=$(mktemp -d) ADMIN_TOKEN=<32+ random characters> npm start   # the admin API is off with a shorter token
 ```
 
 Playwright is not a project dependency (keeps the image small). Install it once in a scratch folder and copy the
@@ -69,6 +69,10 @@ console errors" and "no failed requests" for what it did.
 - `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page, old `/?replay=` links,
   TH / EN, waitlist, feedback, Play → `/play`, `/admin` and the waitlist / feedback / events / admin API rules. It
   signs up test entries and trips the admin lockout: run it on its own fresh server, and before `npm run security`.
+
+Each script makes many new players from one IP and the server allows 30 new towns per IP per hour, so give every
+script its own fresh server. On Windows, node sometimes ends a finished script with a libuv assertion (exit code
+127 after "ALL OK" / "N/N passed"): the checks are done, the exit code is not theirs.
 
 `lib.mjs` holds the shared helpers (sessions with pre-set localStorage keys, taps that are real touch taps on touch
 screens, the one-screen check, the summary).

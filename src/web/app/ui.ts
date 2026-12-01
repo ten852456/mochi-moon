@@ -3565,7 +3565,9 @@ export function startUI(st: Stage) {
   const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.screenRect(id));
   onStagePlaced(bubbles);
   // the settings gear shows the site header (language, sound, help) over the town; any other tap folds it
+  // (the header is outside #panel, so using its controls never reaches this listener; the guard says so explicitly)
   $panel.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('header')) return;
     const g = (e.target as Element).closest('[data-a="townSettings"]');
     document.body.classList.toggle('hdr-open', !!g && !document.body.classList.contains('hdr-open'));
     g?.setAttribute('aria-expanded', String(document.body.classList.contains('hdr-open')));

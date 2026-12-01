@@ -158,6 +158,55 @@ const veteran = () => {
     }
     if (!found) check('a rotation worker drawn again with no gap keeps working (Codex review)', false, 'no case found');
   }
+  {
+    // round 4 (Codex review): the view's pending matches what collect pays for a rotation worker drawn again; a job saved
+    // before `until` existed still ends; adopting an expired rotation worker does not back-pay the gap
+    const day = (d: number) => F.bkDay(T0 + d * 24 * H);
+    const lastDayCase = () => {
+      for (let d = 1; d < 60; d++) {
+        const g = veteran();
+        g.lv.lumber = 3;
+        const h = F.rotationOf(day(d - 1), g.owned).find((x) => !F.rotationOf(day(d), g.owned).includes(x) && !F.rotationOf(day(d + 1), g.owned).includes(x));
+        if (h) return { g, h, t: Date.parse(`${day(d)}T23:00:00+07:00`) };
+      }
+      return null;
+    };
+    let found4 = '';
+    for (let d = 0; d < 120; d++) {
+      const g = veteran();
+      g.lv.lumber = 3;
+      // drawn on d and d + 2, not d + 1: sent at 20:00 on d + 1 its stored last day is d + 1 (4 h), but the redraw on
+      // d + 2 lets it work on; at 08:00 on d + 2 it has worked 12 h, under the 16 h storage
+      const h = F.rotationOf(day(d), g.owned).find((x) => !F.rotationOf(day(d + 1), g.owned).includes(x) && F.rotationOf(day(d + 2), g.owned).includes(x));
+      if (!h) continue;
+      op(g, { op: 'send', b: 'lumber', hero: h }, Date.parse(`${day(d + 1)}T20:00:00+07:00`));
+      const t = Date.parse(`${day(d + 2)}T08:00:00+07:00`);
+      const shown = F.pending(g, 'lumber', g.jobs.lumber[0], t).n;
+      const got = F.collect(g, 'lumber', t);
+      found4 = `${shown} shown, ${got} paid`;
+      check('round 4: the town view shows what collect pays for a rotation worker drawn again', shown === got && got > 0, found4);
+      break;
+    }
+    if (!found4) check('round 4: the town view shows what collect pays for a rotation worker drawn again', false, 'no case found');
+    const legacy = lastDayCase();
+    if (legacy) {
+      const { g, h, t } = legacy;
+      g.jobs.lumber.push({ hero: h, since: t }); // saved before `until` existed
+      const rate = F.rateOf(g, 'lumber', h, t);
+      F.collect(g, 'lumber', t + 3 * 24 * H);
+      check('round 4: a rotation job saved without `until` ends at its last day', g.res.wood <= Math.ceil(rate) && !g.jobs.lumber.length, `${g.res.wood} wood`);
+    } else check('round 4: a rotation job saved without `until` ends at its last day', false, 'no case found');
+    const adopt = lastDayCase();
+    if (adopt) {
+      const { g, h, t } = adopt;
+      op(g, { op: 'send', b: 'lumber', hero: h }, t);
+      const rate = F.rateOf(g, 'lumber', h, t);
+      g.res.crystal = 10;
+      const r = op(g, { op: 'unlock', hero: h }, t + 2 * 24 * H, 99_999);
+      F.collect(g, 'lumber', t + 3 * 24 * H);
+      check('round 4: adopting an expired rotation worker does not back-pay the gap', typeof r !== 'string' && g.res.wood <= Math.ceil(rate), `${g.res.wood} wood, ${typeof r === 'string' ? r : 'adopted'}`);
+    } else check('round 4: adopting an expired rotation worker does not back-pay the gap', false, 'no case found');
+  }
   check('an owned hero keeps working', typeof op(f, { op: 'send', b: 'lumber', hero: 'knight' }, later) !== 'string' && (F.collect(f, 'lumber', later + 5 * 24 * H), f.jobs.lumber.some((j) => j.hero === 'knight')));
 }
 

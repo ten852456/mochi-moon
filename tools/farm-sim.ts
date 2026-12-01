@@ -107,7 +107,7 @@ function simulate(k: Kind, seed: number, log?: string[]) {
     for (const b of F.BUILDING_IDS)
       for (const j of f.jobs[b]) {
         const p = F.pending(f, b, j, now);
-        const elapsed = Math.max(0, Math.min(now, F.workEnd(f, j)) - j.since) * p.speed;
+        const elapsed = Math.max(0, Math.min(now, F.workEnd(f, j, now)) - j.since) * p.speed;
         wk.possible += elapsed;
         wk.lost += Math.max(0, elapsed - p.used);
       }

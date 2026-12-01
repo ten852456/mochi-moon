@@ -494,6 +494,9 @@ Codex review fixes (2026-12-01), rotation workers and the first shift:
 - It is paid only to the end of that day (`workEnd`), so a late collect does not pay the days after.
 - Drawn again with no gap, its last day moves on, so it is not sent home while it may still work.
 - Each hero gets the fast first shift once (`fastHeroes`), so a recall and resend inside the window earns nothing.
+- One pure `rotationEnd` gives the last day for the town view and collect alike; a job saved before `until` existed
+  gets its last day from the day of its last collect; adopting a rotation worker settles its job first, so an expired
+  one is not back-paid.
 
 ## Open questions
 

@@ -352,7 +352,7 @@ export function headStart(f: FarmState, now: number): number {
 export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 1) {
   const cap = storageMs(f, b);
   const speed = scale * (j.fast ? cap / FIRST_SHIFT_MS : 1);
-  const elapsed = Math.max(0, (Math.min(now, workEnd(f, j)) - j.since) * speed);
+  const elapsed = Math.max(0, (Math.min(now, workEnd(f, j, now)) - j.since) * speed);
   const used = Math.min(elapsed, cap);
   const rate = rateOf(f, b, j.hero, now);
   const n = Math.floor((used / H) * rate + 1e-9);
@@ -373,26 +373,36 @@ export function rotationUntil(f: FarmState, hero: string, day: string): string |
   if (rotationOf(bkDay(dayStart(day) - 1), f.owned).includes(hero)) return day;
   return null;
 }
-/** When a job stops making anything: a rotation worker is paid only to the end of its last day (Codex review: a late
- * collect paid the days after). Owned heroes never stop. */
-export const workEnd = (f: FarmState, j: Job) =>
-  j.until !== undefined && !f.owned.includes(j.hero) ? dayStart(nextDay(j.until)) : Number.POSITIVE_INFINITY;
-/** A rotation worker drawn again with no gap keeps working: move its last day on (Codex review 2026-12-01). */
-function extendRotation(f: FarmState, j: Job, now: number) {
-  if (j.until === undefined || f.owned.includes(j.hero)) return;
+/**
+ * The last day a free-rotation worker may work, as of `now` (null for an owned hero: no end). Pure, so the town view and
+ * collect agree (Codex review 2026-12-01). Starts from the day stored on the job (a job saved before `until` existed:
+ * its eligibility on the day of its last collect) and moves on while the hero is drawn again with no gap.
+ */
+export function rotationEnd(f: FarmState, j: Job, now: number): string | null {
+  if (f.owned.includes(j.hero)) return null;
+  const since = bkDay(j.since);
+  let u = j.until ?? rotationUntil(f, j.hero, since) ?? since;
   const today = bkDay(now);
-  for (let k = 0; k < 60 && j.until < today; k++) {
-    const u = rotationUntil(f, j.hero, nextDay(j.until));
-    if (!u || u <= j.until) break;
-    j.until = u;
+  for (let k = 0; k < 60 && u < today; k++) {
+    const n = rotationUntil(f, j.hero, nextDay(u));
+    if (!n || n <= u) break;
+    u = n;
   }
+  return u;
 }
+/** When a job stops making anything: a rotation worker is paid only to the end of its last day (a late collect paid the
+ * days after). Owned heroes never stop. */
+export const workEnd = (f: FarmState, j: Job, now: number) => {
+  const u = rotationEnd(f, j, now);
+  return u === null ? Number.POSITIVE_INFINITY : dayStart(nextDay(u));
+};
 
 export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?: () => number): number {
   const r = RES_OF[b];
   let got = 0;
   for (const j of f.jobs[b]) {
-    extendRotation(f, j, now);
+    const end = rotationEnd(f, j, now);
+    if (end !== null) j.until = end;
     const p = pending(f, b, j, now, scale);
     const room = capOf(f, r) - f.res[r];
     const take = Math.max(0, Math.min(p.n, room));
@@ -415,7 +425,7 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
   // a free-rotation hero works its shift and goes home once the rotation is over (farm-sim 2026-12-01: nothing sent
   // it home, so a few days of rotations filled every slot with heroes the player never adopted)
   const today = bkDay(now);
-  f.jobs[b] = f.jobs[b].filter((j) => f.owned.includes(j.hero) || (j.until !== undefined ? today <= j.until : usableHeroes(f, now).includes(j.hero)));
+  f.jobs[b] = f.jobs[b].filter((j) => f.owned.includes(j.hero) || (j.until !== undefined && today <= j.until));
   f.updatedAt = now;
   return got;
 }
@@ -648,6 +658,10 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       const cost = adoptCost(f);
       if (!canPay(f, c.stardust, cost)) return 'not enough resources';
       pay(f, cost);
+      // a rotation worker is settled as a rotation worker first (paid to its last day; gone if that has passed), so
+      // adopting it cannot back-pay the time after its rotation (Codex review 2026-12-01)
+      const at = heroBusy(f, o.hero);
+      if (at) collect(f, at, c.now, c.scale, c.rng);
       f.owned.push(o.hero);
       return { stardust: cost.stardust };
     }

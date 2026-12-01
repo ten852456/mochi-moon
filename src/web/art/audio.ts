@@ -6,7 +6,7 @@
 import type { CombatEvent, Side } from '../../sim/types';
 import {
   type AudioExt, type Lang, type MusicTrack, type SfxName, type VoiceKey,
-  SFX_NAMES, heroVoiceUrl, musicUrl, storyVoiceUrl, sfxUrl, voiceUrl, type HeroVoiceKind,
+  SFX_NAMES, heroVoiceUrl, musicUrl, storyMusicUrl, storyVoiceUrl, sfxUrl, voiceUrl, type HeroVoiceKind,
 } from './assets';
 
 export type { Lang, MusicTrack, SfxName, VoiceKey } from './assets';
@@ -139,7 +139,7 @@ function unlock() {
   // warm the small SFX cache in the background
   const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 300));
   idle(() => SFX_NAMES.forEach((n) => void load(sfxUrl(n, ext))));
-  if (wantTrack) startMusic(wantTrack, 0.6);
+  if (wantTrack && !storyOn) startMusic(wantTrack, 0.6);
 }
 const GESTURES = ['pointerdown', 'keydown', 'touchend'] as const;
 
@@ -449,7 +449,7 @@ export function heroVoice(hero: string, kind: HeroVoiceKind, force = false) {
 /** A story narration line (features/story): always plays (the player is watching the story); a missing clip is silent. */
 export function storyVoice(key: string) {
   if (!unlocked || !ctx || !gains || settings.muted) return;
-  playVoice(storyVoiceUrl(lang, key, ext));
+  playVoice(storyVoiceUrl(lang, key, ext), duckStory);
 }
 /** Cut the line being spoken (the story was skipped). */
 export function stopVoice() {
@@ -463,7 +463,7 @@ export function stopVoice() {
 }
 /** bumped by stopVoice: a clip still loading when the story was skipped never starts */
 let voiceGen = 0;
-function playVoice(url: string) {
+function playVoice(url: string, onStart?: (secs: number) => void) {
   const asked = performance.now();
   const gen = voiceGen;
   void load(url).then((buf) => {
@@ -474,6 +474,7 @@ function playVoice(url: string) {
       /* already ended */
     }
     currentVoice = playBuffer(buf, gains.voice).src;
+    onStart?.(buf.duration);
   });
 }
 
@@ -486,7 +487,7 @@ const decodedTracks: string[] = []; // keep at most two decoded loops in memory
 /** Switch the background loop (null = fade out). Safe to call before the first gesture. */
 export function music(track: MusicTrack | null, fade = MUSIC_FADE) {
   wantTrack = track;
-  if (!unlocked) return;
+  if (!unlocked || storyOn) return; // during the story the loop waits; storyMusicEnd() starts the wanted one
   if (playing?.track === track) return;
   startMusic(track, fade);
 }
@@ -510,7 +511,7 @@ function startMusic(track: MusicTrack | null, fade: number) {
   if (!track) return;
   const url = musicUrl(track, ext);
   void load(url).then((buf) => {
-    if (!buf || !ctx || !gains || token !== musicToken) return;
+    if (!buf || !ctx || !gains || token !== musicToken || storyOn) return;
     remember(url);
     const p = playBuffer(buf, gains.music, 0, 1, true);
     const t = ctx.currentTime;
@@ -529,6 +530,138 @@ function remember(url: string) {
 
 export function currentMusic(): MusicTrack | null {
   return wantTrack;
+}
+
+// ---------- story music (features/story: the prologue score, the zone stingers) ----------
+/** the story is showing: the background loop is paused, its music plays on its own bus (ducked under narration) */
+let storyOn = false;
+let storyBus: GainNode | null = null;
+interface StoryPlay {
+  name: string;
+  src: AudioBufferSourceNode;
+  g: GainNode;
+  /** where in the file it started, and when (context time) */
+  from: number;
+  at: number;
+}
+let score: StoryPlay | null = null;
+let stingerPlay: StoryPlay | null = null;
+let storyToken = 0;
+/** how far the score may drift from a panel's cue before it jumps there (a skip, a slow image) */
+const SCORE_DRIFT = 0.5;
+const storyUrls = new Set<string>();
+
+function storyOut(): GainNode | null {
+  if (!ctx || !gains) return null;
+  if (!storyBus) {
+    storyBus = ctx.createGain();
+    storyBus.connect(gains.music);
+  }
+  return storyBus;
+}
+function fadeStop(p: StoryPlay | null, secs: number) {
+  if (!p || !ctx) return;
+  const t = ctx.currentTime;
+  p.g.gain.cancelScheduledValues(t);
+  p.g.gain.setValueAtTime(p.g.gain.value, t);
+  p.g.gain.linearRampToValueAtTime(0, t + secs);
+  try {
+    p.src.stop(t + secs + 0.05);
+  } catch {
+    /* already stopped */
+  }
+}
+/** play a story file from `from` s; `late` = seconds since it was asked for (the start moves on by as much) */
+function storyPlay(name: string, from: number, fadeIn: number, done: (p: StoryPlay) => void) {
+  const out = storyOut();
+  if (!unlocked || !ctx || !out) return;
+  const token = storyToken;
+  const asked = ctx.currentTime;
+  const url = storyMusicUrl(name, ext);
+  storyUrls.add(url);
+  void load(url).then((buf) => {
+    if (!buf || !ctx || token !== storyToken || !storyOn) return;
+    const off = from + (ctx.currentTime - asked);
+    if (off >= buf.duration - 0.05) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    src.connect(g).connect(out);
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(fadeIn > 0 ? 0 : 1, t);
+    if (fadeIn > 0) g.gain.linearRampToValueAtTime(1, t + fadeIn);
+    src.start(t, off);
+    done({ name, src, g, from: off, at: t });
+  });
+}
+
+/** The story begins: pause the background loop (it comes back with storyMusicEnd) and start fetching its music. */
+export function storyMusicStart(preload: string[] = []) {
+  if (!storyOn) {
+    storyOn = true;
+    storyToken++;
+    // fade the loop out and cancel a loop still loading (its token goes stale), so nothing starts under the story
+    if (unlocked) startMusic(null, 0.6);
+  }
+  if (!ctx) return;
+  for (const n of preload) {
+    const url = storyMusicUrl(n, ext);
+    storyUrls.add(url); // let go at the end even when nothing played (skipped at the start card)
+    void load(url);
+  }
+}
+
+/**
+ * Keep the score in step with the panel showing: `cue` = where this panel's music starts (s). If the score is already
+ * near it, it plays on; after a skip or a slow image it fades out quickly and starts again at the cue.
+ */
+export function storyScore(name: string, cue: number) {
+  if (!storyOn || !ctx) return;
+  if (score && score.name === name) {
+    const pos = score.from + (ctx.currentTime - score.at);
+    if (Math.abs(pos - cue) < SCORE_DRIFT) return;
+  }
+  fadeStop(score, 0.25);
+  score = null;
+  storyToken++;
+  storyPlay(name, cue, cue < 0.05 ? 0.02 : 0.2, (p) => (score = p));
+}
+
+/** A zone intro's stinger: its hit is timed to the zone name's slam, which starts with the panel. */
+export function storyStinger(name: string) {
+  if (!storyOn || !ctx) return;
+  fadeStop(stingerPlay, 0.1);
+  stingerPlay = null;
+  storyPlay(name, 0, 0, (p) => (stingerPlay = p));
+}
+
+/** Under a narration line the story music steps back, then comes up again. */
+function duckStory(secs: number) {
+  if (!ctx || !storyBus || !storyOn) return;
+  const t = ctx.currentTime;
+  const g = storyBus.gain;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(g.value, t);
+  g.linearRampToValueAtTime(0.35, t + 0.15);
+  g.setValueAtTime(0.35, t + Math.max(0.15, secs));
+  g.linearRampToValueAtTime(1, t + Math.max(0.15, secs) + 0.4);
+}
+
+/** The story ended or was skipped: its music fades out, its buffers are let go, the background loop comes back. */
+export function storyMusicEnd(fade = 1.0) {
+  if (!storyOn) return;
+  storyOn = false;
+  storyToken++;
+  fadeStop(score, fade);
+  fadeStop(stingerPlay, Math.min(fade, 0.6));
+  score = stingerPlay = null;
+  if (ctx && storyBus) {
+    storyBus.gain.cancelScheduledValues(ctx.currentTime);
+    storyBus.gain.setValueAtTime(1, ctx.currentTime);
+  }
+  for (const u of storyUrls) buffers.delete(u);
+  storyUrls.clear();
+  if (unlocked && wantTrack) startMusic(wantTrack, 1.5);
 }
 
 // ---------- combat ----------

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { serveStatic } from './http/static';
 import { handleFight, handleScout, type Res } from './routes/fight';
-import { handleFinish, handleLeaderboard, handleProfile, handleRename } from './routes/meta';
+import { handleFinish, handleLeaderboard, handleLook, handleRank, handleProfile, handleRename } from './routes/meta';
 import { ROOT, db, saveNow } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
@@ -91,6 +91,8 @@ const routes: Record<string, Route> = {
   'GET /api/profile': (_req, q) => handleProfile(q),
   'POST /api/profile/name': async (req) => handleRename(await readBody(req), ipOf(req)),
   'GET /api/leaderboard': (_req, q) => handleLeaderboard(q),
+  'GET /api/rank': (_req, q) => handleRank(q),
+  'POST /api/profile/look': async (req) => handleLook(await readBody(req), ipOf(req)),
   'GET /api/farm': (_req, q) => handleFarmGet(q),
   'POST /api/farm': async (req) => handleFarmOps(await readBody(req), ipOf(req)),
   'POST /api/farm/hatch': async (req) => handleHatch(await readBody(req)),

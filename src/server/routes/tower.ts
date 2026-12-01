@@ -112,6 +112,19 @@ function topCols() {
   top = { season: SEASON, rev: towerBoardRev, cols: { pure: col((r) => r.pure), fair: col((r) => r.fair), full: col(fullOf) } };
   return top.cols;
 }
+/** the main (Fair) column's top 20 with player ids, and this player's own Fair score (the leaderboard page's Tower tab) */
+export function towerFairTop(playerId: string) {
+  const mine = Object.hasOwn(boardOf(), playerId) ? boardOf()[playerId] : undefined;
+  const s = mine?.fair?.s ?? 0;
+  const t = mine?.fair?.t ?? 0;
+  // my place: the rows ahead of mine in the board's own order (better score, or the same score set earlier), +1
+  const place = s ? Object.entries(boardOf()).reduce((n, [id, r]) => {
+    const rs = r.fair?.s ?? 0;
+    const rt = r.fair?.t ?? 0;
+    return n + (id !== playerId && (rs > s || (rs === s && rt < t)) ? 1 : 0);
+  }, 1) : 0;
+  return { rows: topCols().fair, mine: s, place, players: Object.keys(boardOf()).length };
+}
 function boardView(playerId: string) {
   const cols = topCols();
   const me = (xs: BoardLine[]) => xs.map(({ id, ...x }) => ({ ...x, me: id === playerId }));

@@ -529,8 +529,8 @@ target reached. When more landmarks get levels, they join the sum with the same 
 4. The first moon landmark (Lv20: ×2 again).
 5. The season monument reaches its goal.
 
-The strip also shows the production boost, and a rank badge when the rank feature provides one
-(`setRankBadge()` in `townHud.ts`; empty until then). Display only: nothing here changes a rule or a fight.
+The strip also shows the production boost; the top bar carries the rank pill (tier and Moon Points, a tap opens the
+leaderboard; `rankPillHTML` in `ui.ts`, from the rank feature). Display only: nothing here changes a rule or a fight.
 
 ## Open questions
 

@@ -22,13 +22,9 @@ export interface TownHudCtx {
   restoreOpen: boolean;
   /** the first-steps card (firstSteps.ts), shown inside Today */
   steps: string;
+  /** the rank pill (tier, Moon Points; a button to the leaderboard), in the top bar */
+  rank: string;
 }
-
-/** a badge from another feature (the rank tier, rank-titles): shown in the strip only when it returns HTML */
-let rankBadge: () => string = () => '';
-export const setRankBadge = (fn: () => string) => {
-  rankBadge = fn;
-};
 
 const bname = (b: string) => BUILDING_BY_ID[b]?.name ?? b;
 const hname = (h: string) => HEROES_BY_ID[h]?.name ?? h;
@@ -49,17 +45,16 @@ function stripHTML(): string {
   const pct = FU.townRestore(f);
   const next = FU.milestones(f).find((m) => !m.done);
   const boost = f.newbie + f.headStart > 0 ? `<span class="tn-boost" title="${esc(L('ผลผลิตเพิ่ม', 'production boost'))}">⬆ +${Math.round((f.newbie + f.headStart) * 100)}%</span>` : '';
-  const rank = rankBadge();
   return `<button class="tn-strip" data-a="townRestore" aria-label="${esc(L(`ฟื้นฟูเมือง ${pct}% · ดูเป้าหมาย`, `Town restored ${pct}% · see the milestones`))}">
-    ${rank ? `<span class="tn-rank">${rank}</span>` : ''}
     <span class="tn-strip-main"><span class="tn-strip-t"><b>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</b><small>${next ? esc(L(`ถัดไป: ${next.th}`, `Next: ${next.en}`)) : L('ครบทุกเป้าแล้ว!', 'Every milestone done!')}</small></span>
     <span class="tn-bar"><i style="width:${pct}%"></i></span></span>${boost}</button>`;
 }
 
-function topHTML(): string {
+function topHTML(ctx: TownHudCtx): string {
   return `<div class="tn-top">
     <b class="tn-logo">🌕 Mochi Moon</b>
     <div class="tn-res">${FU.townResHTML()}</div>
+    <span class="tn-rank">${ctx.rank}</span>
     ${stripHTML()}
     <button class="tn-gear" data-a="townSettings" aria-label="${esc(L('ตั้งค่า ภาษา เสียง และคู่มือ', 'Settings, language, sound and help'))}" aria-expanded="${document.body.classList.contains('hdr-open')}">${ICON.gear}</button>
   </div>`;
@@ -213,7 +208,7 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
   const open = ctx.tab ?? 'none';
   const todo = todayRows(ctx).filter((r) => !r.done).length;
   return `<div class="tn" data-tab="${open}">
-    ${topHTML()}
+    ${topHTML(ctx)}
     ${slot}
     ${tipHTML()}
     <div class="tn-bubbles"></div>

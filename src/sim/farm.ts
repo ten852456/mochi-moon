@@ -352,7 +352,7 @@ export function headStart(f: FarmState, now: number): number {
 export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 1) {
   const cap = storageMs(f, b);
   const speed = scale * (j.fast ? cap / FIRST_SHIFT_MS : 1);
-  const elapsed = Math.max(0, (now - j.since) * speed);
+  const elapsed = Math.max(0, (Math.min(now, workEnd(f, j)) - j.since) * speed);
   const used = Math.min(elapsed, cap);
   const rate = rateOf(f, b, j.hero, now);
   const n = Math.floor((used / H) * rate + 1e-9);
@@ -360,10 +360,39 @@ export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 
 }
 
 /** Collect one landmark: add what its jobs made (up to the warehouse cap), restart their clocks. */
+/** Bangkok midnight that starts a day key, and the day after a day key */
+const dayStart = (d: string) => Date.parse(`${d}T00:00:00+07:00`);
+const nextDay = (d: string) => bkDay(dayStart(d) + 24 * H);
+/**
+ * The last day a free-rotation hero may work if it is eligible on `day`: in that day's rotation it works to the end of
+ * the next day (yesterday's rotation still counts), in only the day before's rotation to the end of `day`; null when
+ * it is not eligible on `day`.
+ */
+export function rotationUntil(f: FarmState, hero: string, day: string): string | null {
+  if (rotationOf(day, f.owned).includes(hero)) return nextDay(day);
+  if (rotationOf(bkDay(dayStart(day) - 1), f.owned).includes(hero)) return day;
+  return null;
+}
+/** When a job stops making anything: a rotation worker is paid only to the end of its last day (Codex review: a late
+ * collect paid the days after). Owned heroes never stop. */
+export const workEnd = (f: FarmState, j: Job) =>
+  j.until !== undefined && !f.owned.includes(j.hero) ? dayStart(nextDay(j.until)) : Number.POSITIVE_INFINITY;
+/** A rotation worker drawn again with no gap keeps working: move its last day on (Codex review 2026-12-01). */
+function extendRotation(f: FarmState, j: Job, now: number) {
+  if (j.until === undefined || f.owned.includes(j.hero)) return;
+  const today = bkDay(now);
+  for (let k = 0; k < 60 && j.until < today; k++) {
+    const u = rotationUntil(f, j.hero, nextDay(j.until));
+    if (!u || u <= j.until) break;
+    j.until = u;
+  }
+}
+
 export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?: () => number): number {
   const r = RES_OF[b];
   let got = 0;
   for (const j of f.jobs[b]) {
+    extendRotation(f, j, now);
     const p = pending(f, b, j, now, scale);
     const room = capOf(f, r) - f.res[r];
     const take = Math.max(0, Math.min(p.n, room));
@@ -574,7 +603,7 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
         (f.fastHeroes ??= []).push(o.hero);
       }
       // a rotation hero works to the end of its rotation: yesterday's rotation still counts today, today's until tomorrow
-      if (!f.owned.includes(o.hero)) job.until = rotationOf(bkDay(c.now), f.owned).includes(o.hero) ? bkDay(c.now + 24 * H) : bkDay(c.now);
+      if (!f.owned.includes(o.hero)) job.until = rotationUntil(f, o.hero, bkDay(c.now)) ?? bkDay(c.now);
       f.jobs[o.b].push(job);
       return { stardust: 0 };
     }

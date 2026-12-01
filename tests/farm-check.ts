@@ -123,6 +123,41 @@ const veteran = () => {
     }
     check('a rotation worker stays after an adoption redraws the rotation (Codex review)', hit.endsWith('stays'), hit || 'no case found');
   }
+  {
+    // paid only to the end of its last day: a hero in yesterday's rotation only (not today's or tomorrow's), sent at
+    // 23:00, works 1 h
+    const day = (d: number) => F.bkDay(T0 + d * 24 * H);
+    let found = '';
+    for (let d = 1; d < 60 && !found; d++) {
+      const g = veteran();
+      g.lv.lumber = 3;
+      const h = F.rotationOf(day(d - 1), g.owned).find((x) => !F.rotationOf(day(d), g.owned).includes(x) && !F.rotationOf(day(d + 1), g.owned).includes(x));
+      if (!h) continue;
+      const t = Date.parse(`${day(d)}T23:00:00+07:00`);
+      if (typeof op(g, { op: 'send', b: 'lumber', hero: h }, t) === 'string') continue;
+      const rate = F.rateOf(g, 'lumber', h, t);
+      F.collect(g, 'lumber', t + 13 * H);
+      found = `${h}: ${g.res.wood} wood for 1 h at ${rate.toFixed(1)}/h`;
+      check('a rotation worker is paid only to the end of its last day (Codex review)', g.res.wood <= Math.ceil(rate) && !g.jobs.lumber.length, found);
+    }
+    if (!found) check('a rotation worker is paid only to the end of its last day (Codex review)', false, 'no case found');
+  }
+  {
+    // drawn again with no gap: a hero in the rotation on day d and d+2 may work d..d+3 and is not sent home on d+3
+    const day = (d: number) => F.bkDay(T0 + d * 24 * H);
+    let found = '';
+    for (let d = 0; d < 120 && !found; d++) {
+      const g = veteran();
+      g.lv.lumber = 3;
+      const h = F.rotationOf(day(d), g.owned).find((x) => F.rotationOf(day(d + 2), g.owned).includes(x));
+      if (!h) continue;
+      op(g, { op: 'send', b: 'lumber', hero: h }, T0 + d * 24 * H);
+      F.collect(g, 'lumber', T0 + (d + 3) * 24 * H);
+      found = `${h} on ${day(d)}: ${g.jobs.lumber.some((j) => j.hero === h) ? 'still working' : 'sent home'}`;
+      check('a rotation worker drawn again with no gap keeps working (Codex review)', found.endsWith('still working'), found);
+    }
+    if (!found) check('a rotation worker drawn again with no gap keeps working (Codex review)', false, 'no case found');
+  }
   check('an owned hero keeps working', typeof op(f, { op: 'send', b: 'lumber', hero: 'knight' }, later) !== 'string' && (F.collect(f, 'lumber', later + 5 * 24 * H), f.jobs.lumber.some((j) => j.hero === 'knight')));
 }
 

@@ -481,17 +481,19 @@ What the pass changed (town rules only: no fight or run rule, nothing in Rust):
   landmark and its failed upgrade ended the loop. The new harness skips capped landmarks.
 
 Results (seed 1, 40 players a kind; the harness's "Fill jobs" uses owned + free-rotation heroes, as the game's button):
-the free and casual players pass every target. By week 6 lumber is Lv40 (free), Lv35 (casual), Lv39 (heavy); crystal
-stays at 26-30. A new player's first session (10 min) pays for lumber Lv2 and mine Lv2.
-Misses, for the heavy player (3 h/day, 9 heroes) only: levels come faster than the target (median 12 h of lumber
-output, 9 h in week 2) and 4% of output is thrown away (8-10% in weeks 5-6). Their ore cannot keep up late in the
-season, so wood piles up to the warehouse cap. A higher mine weight only moves the pile to ore (1.15: 64k ore at week
-6). Open: a later ore sink or Tower rewards in wood (`docs/research/V51_ECONOMY_CHECK.md` point 5).
-By design, a 1-visit-a-day player loses 20% of work time in week 1, while storage is 12–16 h (Lv1–3). The wins, climbs
-and visit times of the kinds are guesses [I]: re-run with the playtest's numbers from /admin.
-Codex review fixes (2026-12-01): a rotation worker keeps its last work day on the job (`Job.until`), so an adoption that
-redraws the rotation does not send it home early; each hero gets the fast first shift once (`fastHeroes`), so recall
-and resend inside the window earns nothing.
+every target passes for all three kinds. By week 6 lumber is Lv39 (free), Lv34 (casual), Lv43 (heavy); crystal stays at
+24-29; at most 3% of output is thrown away at the warehouse. A new player's first session (10 min) pays for lumber Lv2
+and mine Lv2. Watch: the free player holds ~21k ore at week 6 (Tower climbs pay ore, Kit is the only big ore sink;
+`docs/research/V51_ECONOMY_CHECK.md` point 5), and by design a 1-visit-a-day player loses ~20% of work time in week 1,
+while storage is 12–16 h (Lv1–3). The wins, climbs and visit times of the kinds are guesses [I]: re-run with the
+playtest's numbers from /admin.
+
+Codex review fixes (2026-12-01), rotation workers and the first shift:
+- A rotation worker keeps its last work day on the job (`Job.until`, set by `rotationUntil`), so an adoption that
+  redraws the rotation does not send it home early.
+- It is paid only to the end of that day (`workEnd`), so a late collect does not pay the days after.
+- Drawn again with no gap, its last day moves on, so it is not sent home while it may still work.
+- Each hero gets the fast first shift once (`fastHeroes`), so a recall and resend inside the window earns nothing.
 
 ## Open questions
 

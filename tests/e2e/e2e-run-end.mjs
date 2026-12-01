@@ -70,6 +70,7 @@ async function scenario(view, lang, won, opts = {}) {
   const ctx = await browser.newContext({ ...VIEWS[view], locale: 'th-TH', ...(opts.reduced ? { reducedMotion: 'reduce' } : {}) });
   // the post-run rating sheet would cover the run-end screen: only the `ask` scenario lets it show
   if (!opts.ask) await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
+  await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1')); // the story plays before the guide (e2e-guide.mjs)
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));

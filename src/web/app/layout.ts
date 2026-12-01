@@ -123,11 +123,11 @@ function mountRotateHint() {
   const tip = document.createElement('div');
   tip.className = 'rotate-tip';
   tip.setAttribute('role', 'status');
+  // a small chip in the corner (it used to be a banner over the top half of the town and the hero pick)
   const paint = () => {
-    tip.innerHTML = `<img src="${IMAGES.rotatePhone}" alt="" width="56" height="56"><span><b>${L('หมุนโทรศัพท์แนวนอน', 'Turn your phone sideways')}</b><br>${L(
-      'เห็นสนามกว้างขึ้น ทุกอย่างอยู่ในจอเดียว (แนวตั้งก็เล่นได้)',
-      'A wider arena with everything on one screen (upright still works)',
-    )}</span><button type="button" class="rotate-x" aria-label="${L('ปิด', 'Close')}">✕</button>`;
+    const more = L('แนวนอนเห็นสนามกว้างขึ้น (แนวตั้งก็เล่นได้)', 'Sideways shows a wider arena (upright works too)');
+    tip.title = more;
+    tip.innerHTML = `<img src="${IMAGES.rotatePhone}" alt="" width="24" height="24"><span>${L('หมุนจอ', 'Turn sideways')}</span><span class="sr-only">${more}</span><button type="button" class="rotate-x" aria-label="${L('ไม่ต้องบอกอีก', 'Don’t show again')}">✕</button>`;
   };
   paint();
   onLang(paint);

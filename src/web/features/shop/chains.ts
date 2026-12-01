@@ -339,19 +339,24 @@ function chainDiff(root: HTMLElement, now: SkillInstance[] | null, next: SkillIn
   const host = root.querySelector<HTMLElement>('.sv-mine > .sv-h');
   let box = root.querySelector<HTMLElement>('.chain-diff');
   if (!host || !now || !next) return box?.remove();
-  const a = linksOf(now);
-  const b = linksOf(next);
-  const tag = (l: LinkInfo, on: boolean) =>
-    `<span class="${on ? 'cd-on' : 'cd-off'}">${on ? '+' : '−'} ${esc(l.owner)} → ${esc(l.partner)} ${esc(bonusShort(l.b, l.lv))}${on ? '' : L(' หลุด', ' breaks')}</span>`;
-  const gained = [...b].filter(([k]) => !a.has(k)).map(([, l]) => tag(l, true));
-  const lost = [...a].filter(([k]) => !b.has(k)).map(([, l]) => tag(l, false));
   if (!box) {
     box = document.createElement('div');
     box.className = 'chain-diff';
     box.setAttribute('aria-live', 'polite');
     host.appendChild(box);
   }
-  box.innerHTML = gained.length || lost.length ? [...gained, ...lost].join('') : `<span class="cd-same">${L('โซ่เหมือนเดิม', 'Same chains')}</span>`;
+  box.innerHTML = chainDiffHTML(now, next);
+}
+
+/** The chains `next` would form (+ green) and break (− red) compared with `now`, as small labels. */
+export function chainDiffHTML(now: SkillInstance[], next: SkillInstance[]) {
+  const a = linksOf(now);
+  const b = linksOf(next);
+  const tag = (l: LinkInfo, on: boolean) =>
+    `<span class="${on ? 'cd-on' : 'cd-off'}">${on ? '+' : '−'} ${esc(l.owner)} → ${esc(l.partner)} ${esc(bonusShort(l.b, l.lv))}${on ? '' : L(' หลุด', ' breaks')}</span>`;
+  const gained = [...b].filter(([k]) => !a.has(k)).map(([, l]) => tag(l, true));
+  const lost = [...a].filter(([k]) => !b.has(k)).map(([, l]) => tag(l, false));
+  return gained.length || lost.length ? [...gained, ...lost].join('') : `<span class="cd-same">${L('โซ่เหมือนเดิม', 'Same chains')}</span>`;
 }
 
 /** Forget the previous shop state (leaving the shop / new run): the next render only records. */

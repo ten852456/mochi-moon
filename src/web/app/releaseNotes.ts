@@ -17,6 +17,32 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.4',
+    date: '2026-12-01',
+    th: [
+      'หอเวทเปิดแล้ว: ฮีโร่ 3 ตัวสู้มอนสเตอร์ด้วยกันชั้นละตัว 20 ชั้น จัดลำดับหน้า กลาง หลังเอง · บอสที่ชั้น 5, 10, 15, 20 มีท่าไม้ตายที่ตีให้สะดุดเพื่อหยุดได้',
+      'บอสทั้ง 4 ตัวขยับได้จริง: แม่สไลม์ยักษ์ โกเลมเฝ้าประตู วิญญาณตะเกียง ไฮดราจันทรา (งอกหัวใหม่ได้)',
+      'ปีนนับผลวันละ 1 ครั้ง (เก็บสะสมได้ 3) และฝึกปีนได้ · ดูไฟต์ทุกชั้นย้อนหลัง และลองดูว่าถ้าสลับตราจะไปได้ไกลแค่ไหน',
+      'โรงช่างในหอเวท: ทำ Kit ข้าวปั้น และหัวใจสำรอง จากไม้ แร่ และคริสตัล',
+      'ตรา: รวม 3 ใบเป็น 1 ใบที่ดีกว่า ละลายคืนผงดาวครึ่งหนึ่ง และ Crack ตรา C ทีละขั้นจนเป็น Bright · ในหอเวทตราทำงานเมื่อมอนสเตอร์สะดุด',
+      'เมืองใหม่แบบมุมเฉียง: ฮีโร่เดินทำงานในเมือง มีชาวเมือง ลูกหมา โคมไฟ และกลางคืนตามเวลาจริง',
+      'ผู้เล่นใหม่มีการ์ดก้าวแรกพาเล่น และลองปีนหอเวทฟรี 1 ชั้น',
+      'เฉพาะฮีโร่ที่รับมาแล้วทำงานในเมืองได้ ฮีโร่หมุนเวียนฟรีใช้เล่นรอบอย่างเดียว · ฮีโร่ที่ทำงานอยู่ทำงานต่อระหว่างไปเล่นรอบ',
+      'แถบด้านบนพอดีจอมือถือ',
+    ],
+    en: [
+      'The Magic Tower opens: 3 heroes fight one monster per floor together, 20 floors, in the front / middle / back order you set · bosses on F5, F10, F15 and F20 have ultimates you can stop by staggering them',
+      'All 4 bosses are animated: Big Mama Slime, Gate Golem, Lantern Wraith and Moon Hydra (it grows new heads)',
+      '1 counted climb a day (banks up to 3) and practice climbs · watch every floor of a climb, and see how far it goes with a Seal moved',
+      'The Workshop in the Tower: make Kit, Rations and Spare Hearts from wood, ore and crystal',
+      'Seals: merge 3 into a better one, dissolve one for half its stardust, and Crack a C Seal one step at a time until it glows · in the Tower, Seals fire when the monster staggers',
+      'A new town at an angle: heroes walk to work, with townsfolk, pups, lanterns and night by your clock',
+      'New players get a first-steps card and a free 1-floor Tower climb',
+      'Only adopted heroes work in town; the free rotation heroes are for runs · a working hero keeps working while it is in a run',
+      'The top bar fits phone screens',
+    ],
+  },
+  {
     v: '0.0.3',
     date: '2026-11-29',
     th: [

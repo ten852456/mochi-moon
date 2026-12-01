@@ -397,28 +397,31 @@ export const workEnd = (f: FarmState, j: Job, now: number) => {
   return u === null ? Number.POSITIVE_INFINITY : dayStart(nextDay(u));
 };
 
-export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?: () => number): number {
+/** Pay one job what it made up to `now` (up to the warehouse cap) and restart its clock. Returns what it added. */
+function settleJob(f: FarmState, b: Building, j: Job, now: number, scale: number, rng?: () => number): number {
   const r = RES_OF[b];
+  const end = rotationEnd(f, j, now);
+  if (end !== null) j.until = end;
+  const p = pending(f, b, j, now, scale);
+  const room = capOf(f, r) - f.res[r];
+  const take = Math.max(0, Math.min(p.n, room));
+  f.res[r] += take;
+  const lost = p.full || take < p.n;
+  // work-hours hatch eggs: only the game hours this collect used up (a part-unit carried over counts next time)
+  const hours = lost ? p.used / H : p.rate > 0 ? take / p.rate : 0;
+  hatchHours(f, hours);
+  const mk = masteryKey(j.hero, b);
+  (f.mastery ??= {})[mk] = Math.min(XP_TABLE.at(MASTERY_MAX)!, (f.mastery[mk] ?? 0) + hours * MASTERY_XP_PER_HOUR);
+  if (rng) rollFinds(f, b, hours, rng);
+  if (lost) j.since = now; // full storage or a full warehouse: the rest is lost
+  else j.since += p.rate > 0 ? ((take / p.rate) * H) / p.speed : 0; // keep the part-unit already made
+  if (j.fast) delete j.fast;
+  return take;
+}
+
+export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?: () => number): number {
   let got = 0;
-  for (const j of f.jobs[b]) {
-    const end = rotationEnd(f, j, now);
-    if (end !== null) j.until = end;
-    const p = pending(f, b, j, now, scale);
-    const room = capOf(f, r) - f.res[r];
-    const take = Math.max(0, Math.min(p.n, room));
-    f.res[r] += take;
-    got += take;
-    const lost = p.full || take < p.n;
-    // work-hours hatch eggs: only the game hours this collect used up (a part-unit carried over counts next time)
-    const hours = lost ? p.used / H : p.rate > 0 ? take / p.rate : 0;
-    hatchHours(f, hours);
-    const mk = masteryKey(j.hero, b);
-    (f.mastery ??= {})[mk] = Math.min(XP_TABLE.at(MASTERY_MAX)!, (f.mastery[mk] ?? 0) + hours * MASTERY_XP_PER_HOUR);
-    if (rng) rollFinds(f, b, hours, rng);
-    if (lost) j.since = now; // full storage or a full warehouse: the rest is lost
-    else j.since += p.rate > 0 ? ((take / p.rate) * H) / p.speed : 0; // keep the part-unit already made
-    if (j.fast) delete j.fast;
-  }
+  for (const j of f.jobs[b]) got += settleJob(f, b, j, now, scale, rng);
   // v5.1: a worker past the slots (the pass slot is gone) is paid for its hours above and then goes home (Codex review)
   const slots = slotsOf(f, b);
   if (f.jobs[b].length > slots) f.jobs[b] = f.jobs[b].slice(0, slots);
@@ -658,10 +661,22 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       const cost = adoptCost(f);
       if (!canPay(f, c.stardust, cost)) return 'not enough resources';
       pay(f, cost);
-      // the rotation is drawn from the owned list, so an adoption redraws it for every date: settle every rotation
-      // worker first (paid to now or its last day, which is then stored), so its past days keep the pool that applied
-      // and only the days ahead use the new one; the adopted hero itself cannot be back-paid (Codex review 2026-12-01)
-      for (const b of BUILDING_IDS) if (f.jobs[b].some((j) => !f.owned.includes(j.hero))) collect(f, b, c.now, c.scale, c.rng);
+      // The rotation is drawn from the owned list, so an adoption redraws it for every date (Codex review 2026-12-01):
+      // - every rotation worker stores its last day as of now under the pool that applied, so only the days ahead use
+      //   the new one (no payout here: other jobs, a fast first shift among them, are left alone)
+      // - the adopted hero's own job is paid as a rotation job first and ends if its last day has passed, so adopting
+      //   it cannot back-pay the time after its rotation
+      for (const b of BUILDING_IDS)
+        for (const j of f.jobs[b]) {
+          const end = rotationEnd(f, j, c.now);
+          if (end !== null) j.until = end;
+        }
+      const at = heroBusy(f, o.hero);
+      if (at) {
+        const j = f.jobs[at].find((x) => x.hero === o.hero)!;
+        settleJob(f, at, j, c.now, c.scale, c.rng);
+        if (j.until !== undefined && bkDay(c.now) > j.until) f.jobs[at] = f.jobs[at].filter((x) => x !== j);
+      }
       f.owned.push(o.hero);
       return { stardust: cost.stardust };
     }

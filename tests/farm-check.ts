@@ -208,17 +208,38 @@ const veteran = () => {
     } else check('round 4: adopting an expired rotation worker does not back-pay the gap', false, 'no case found');
   }
   {
-    // round 5 (Codex review): adopting any hero settles every rotation worker under the pool that applied until now
-    const g = veteran();
+    // round 5 (Codex review): adopting any hero stores every rotation worker's last day under the pool that applied.
+    // Case: drawn on d and d + 2 (sent on d, stored last day d + 1); at d + 2 the old pool extends it to d + 3; the
+    // adoption must store that before the pool changes
+    const day = (d: number) => F.bkDay(T0 + d * 24 * H);
+    let found5 = '';
+    for (let d = 0; d < 120 && !found5; d++) {
+      const g = veteran();
+      g.lv.lumber = 3;
+      const h = F.rotationOf(day(d), g.owned).find((x) => F.rotationOf(day(d + 2), g.owned).includes(x));
+      if (!h) continue;
+      op(g, { op: 'send', b: 'lumber', hero: h }, T0 + d * 24 * H);
+      const t = T0 + (d + 2) * 24 * H + 2 * H;
+      const before = F.rotationEnd(g, g.jobs.lumber[0], t);
+      const other = ['berserker', 'thornguard', 'witch', 'chrono', 'luckycat', 'sage'].find((x) => x !== h)!;
+      g.res.crystal = 10;
+      op(g, { op: 'unlock', hero: other }, t, 99_999);
+      const j = g.jobs.lumber.find((x) => x.hero === h);
+      found5 = `${h}: stored ${j?.until}, expected ${before}`;
+      check('round 5: an adoption stores the last day of other rotation workers', !!j && j.until === before && before !== day(d + 1), found5);
+    }
+    if (!found5) check('round 5: an adoption stores the last day of other rotation workers', false, 'no case found');
+  }
+  {
+    // round 6 (Codex review): an adoption does not cut short another worker's fast first shift
+    const g = F.newFarm(T0);
     g.lv.lumber = 3;
+    op(g, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
     const [r0, other] = F.todaysRotation(g, T0);
-    op(g, { op: 'send', b: 'lumber', hero: r0 }, T0);
-    const t = T0 + 5 * H;
-    const before = F.rotationEnd(g, g.jobs.lumber[0], t);
+    op(g, { op: 'send', b: 'lumber', hero: r0 }, T0 + 30_000);
     g.res.crystal = 10;
-    op(g, { op: 'unlock', hero: other }, t, 99_999);
-    const j = g.jobs.lumber.find((x) => x.hero === r0);
-    check('round 5: an adoption settles other rotation workers (paid to now, last day stored)', !!j && j.until === before && j.since > T0, `${j?.until} vs ${before}`);
+    op(g, { op: 'unlock', hero: other }, T0 + 60_000, 99_999);
+    check('round 6: an adoption leaves a fast first shift running', !!g.jobs.lumber.find((x) => x.hero === 'assassin')?.fast);
   }
   check('an owned hero keeps working', typeof op(f, { op: 'send', b: 'lumber', hero: 'knight' }, later) !== 'string' && (F.collect(f, 'lumber', later + 5 * 24 * H), f.jobs.lumber.some((j) => j.hero === 'knight')));
 }

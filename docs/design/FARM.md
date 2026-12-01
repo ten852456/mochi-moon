@@ -495,8 +495,10 @@ Codex review fixes (2026-12-01), rotation workers and the first shift:
 - Drawn again with no gap, its last day moves on, so it is not sent home while it may still work.
 - Each hero gets the fast first shift once (`fastHeroes`), so a recall and resend inside the window earns nothing.
 - One pure `rotationEnd` gives the last day for the town view and collect alike; a job saved before `until` existed
-  gets its last day from the day of its last collect; adopting a rotation worker settles its job first, so an expired
-  one is not back-paid.
+  gets its last day from the day of its last collect.
+- An adoption redraws the rotation for every date (it is drawn from the owned list), so it first stores every rotation
+  worker's last day under the pool that applied, without paying anyone (a fast first shift keeps running). The adopted
+  hero's own job is paid as a rotation job and ends if its last day has passed, so it is not back-paid.
 
 ## Open questions
 

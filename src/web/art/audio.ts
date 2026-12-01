@@ -587,7 +587,9 @@ function scheduleTown(token: number, file: MusicTrack | 'ambient', dur: number, 
     if (token !== musicToken || !playing || playing.track !== 'town' || storyOn) return;
     const next = file === 'town' ? 'ambient' : 'town';
     // load the next file first: if it cannot load, the current one keeps playing and the switch is tried again later
-    void load(next === 'ambient' ? musicFileUrl('ambient', ext) : musicUrl('town', ext)).then((buf) => {
+    const url = next === 'ambient' ? musicFileUrl('ambient', ext) : musicUrl('town', ext);
+    void load(url).then((buf) => {
+      if (!buf) buffers.delete(url); // a failed load is not cached: the retry really tries again
       if (token !== musicToken || !playing || playing.track !== 'town' || storyOn) return;
       if (!buf) return scheduleTown(token, file, dur, 0);
       fadeOutMusic(playing, 4);

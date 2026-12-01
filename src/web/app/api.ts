@@ -31,6 +31,8 @@ export interface FightResponse {
   won: boolean;
   rating: number;
   offline?: boolean;
+  /** name cards for the VS intro (title, rank, badges; cosmetic); opp is null for an AI */
+  cards?: { me?: unknown; opp?: unknown | null };
 }
 
 export interface ReplayRecord {

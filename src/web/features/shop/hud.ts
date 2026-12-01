@@ -30,8 +30,11 @@ export function moonSvg(day: number) {
     <circle cx="13" cy="13" r="11" class="mo-rim"/></svg>`;
 }
 
-/** The top band: HP, Day, Wins (+ rating, streak). `extra` goes on the right (give-up button). */
-export function hudHTML(r: RunState, streak: string, extra: string) {
+/**
+ * The top band: HP, Day, Wins (+ rating, streak). `extra` goes on the right (give-up button). `gold` (a coin pill)
+ * shows only on a phone held upright, where the band is the one compact HUD row (shop3.css).
+ */
+export function hudHTML(r: RunState, streak: string, extra: string, gold = '') {
   const pct = Math.max(0, Math.min(100, (r.hp / START_HP) * 100));
   const low = r.hp <= START_HP * 0.3;
   const stars = Array.from({ length: WIN_TARGET }, (_, i) => `<i class="hud-star${i < r.wins ? ' on' : ''}" data-star="${i}">${STAR}</i>`).join('');
@@ -46,6 +49,7 @@ export function hudHTML(r: RunState, streak: string, extra: string) {
       <span class="hud-stars">${stars}</span><b class="hud-n">${r.wins}</b><small class="hud-of">/${WIN_TARGET}</small></div>
     <span class="pill hud-rate"><small>${L('คะแนน', 'Rating')}</small> <b>${r.rating}</b></span>
     ${streak ? `<span class="pill streak">${streak}</span>` : ''}
+    ${gold ? `<span class="hud-gold">${gold}</span>` : ''}
     <span class="stats-right">${extra}</span>
   </div>`;
 }

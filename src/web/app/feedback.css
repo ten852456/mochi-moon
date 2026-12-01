@@ -40,6 +40,15 @@ header .fb-open { min-width: 2.4em; }
 .fb-sheet .fb-star.on svg { fill: #ffd572; transform: scale(1.08); }
 @media (max-width: 380px) { .fb-sheet .fb-star { width: 46px; height: 46px; } .fb-star svg { width: 26px; height: 26px; } }
 
+/* run end: "was buying easy?" three chips (easy / okay / hard) */
+.fb-ease { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; }
+.fb-ease-q { flex-basis: 100%; text-align: center; font-size: 0.92rem; color: #d4c8f7; }
+.fb-sheet .fb-ease button {
+  min-width: 76px; min-height: 44px; padding: 0 14px; border-radius: 12px; cursor: pointer;
+  background: #1f1942; color: #fff4e4; border: 2.5px solid #4a3f86; font: 600 0.95rem Kanit, sans-serif;
+}
+.fb-sheet .fb-ease button[aria-pressed='true'] { border-color: #ffd572; background: #3a2f6e; color: #ffe3a3; }
+
 .fb-card textarea {
   display: block; width: 100%; box-sizing: border-box; margin-top: 14px; padding: 10px 12px; border-radius: 14px; resize: vertical;
   background: #1f1942; color: #fff4e4; border: 2px solid #4a3f86; font: 400 0.98rem/1.45 Kanit, sans-serif; text-align: left;

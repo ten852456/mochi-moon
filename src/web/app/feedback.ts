@@ -7,6 +7,7 @@ import { L, getLang } from '../../shared/i18n';
 import { SIM_VERSION } from '../../sim/combat';
 import { deviceKind, track, visitorId } from './track';
 import { icon } from '../ui/icons';
+import { holdToBuy } from '../features/shop/buyMode';
 import './feedback.css';
 
 interface Ctx {
@@ -65,6 +66,7 @@ export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
     <h3>${afterRun ? L('run นี้สนุกแค่ไหน?', 'How was this run?') : L('บอกเราหน่อย', 'Tell us what you think')}</h3>
     <p class="fb-sub">${afterRun ? L('กดดาวเดียวก็พอ อยากเล่าเพิ่มก็พิมพ์ได้', 'One tap on a star is enough. Add a few words if you like.') : L('ทุกข้อความมีคนอ่านจริง ช่วยให้เกมดีขึ้นมาก', 'A real person reads every message. It helps a lot.')}</p>
     ${stars(L('ให้คะแนน', 'Rating'))}
+    ${afterRun ? buyEaseHTML() : ''}
     <textarea maxlength="1000" rows="${afterRun ? 2 : 4}" placeholder="${L('ชอบอะไร ติดตรงไหน อยากให้มีอะไรเพิ่ม…', 'What did you like? Where did you get stuck? What should we add?')}"></textarea>
     <input class="fb-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     <p class="fb-msg" role="status"></p>
@@ -73,6 +75,14 @@ export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
   document.body.appendChild(el);
   let rating: number | undefined;
   bindStars(el, (n) => (rating = n));
+  // "was buying easy?" (run end only): the owner compares tap-to-buy with hold-to-buy from these answers
+  let ease = '';
+  el.querySelectorAll<HTMLButtonElement>('.fb-ease button').forEach((b) =>
+    b.addEventListener('click', () => {
+      ease = b.dataset.ease!;
+      el.querySelectorAll<HTMLButtonElement>('.fb-ease button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    }),
+  );
   const close = () => el.remove();
   el.querySelector('.fb-x')!.addEventListener('click', close);
   el.querySelector('.fb-later')?.addEventListener('click', close);
@@ -85,7 +95,10 @@ export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
   const form = el.querySelector('form')!;
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const text = form.querySelector('textarea')!.value.trim();
+    const words = form.querySelector('textarea')!.value.trim();
+    // the answer rides in the text (the feedback store keeps rating + text): "[buy: easy · tap]" first, then the words
+    // (always in English, so the admin page can count them whatever the player's language)
+    const text = ease ? `[buy: ${EASE[ease]?.[1] ?? ease} · ${holdToBuy() ? 'hold' : 'tap'}]${words ? ` ${words}` : ''}` : words;
     const msg = form.querySelector<HTMLElement>('.fb-msg')!;
     if ((form.querySelector('.fb-hp') as HTMLInputElement).value) return close();
     if (!rating && !text) {
@@ -104,6 +117,15 @@ export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
     }
   });
   el.querySelector<HTMLButtonElement>('.fb-star')?.focus();
+}
+
+/** answers to "was buying easy?" [Thai, English label] */
+const EASE: Record<string, [string, string]> = { easy: ['ง่าย', 'easy'], ok: ['พอได้', 'okay'], hard: ['ยาก', 'hard'] };
+function buyEaseHTML() {
+  return `<div class="fb-ease" role="group" aria-label="${L('ซื้อของในร้านสะดวกไหม', 'Was buying easy?')}">
+    <span class="fb-ease-q">${L('ซื้อของในร้านสะดวกไหม?', 'Was buying easy?')}</span>
+    ${Object.entries(EASE).map(([k, [th, en]]) => `<button type="button" data-ease="${k}" aria-pressed="false" data-sfx="none">${L(th, en)}</button>`).join('')}
+  </div>`;
 }
 
 const ASK_KEY = 'mochi.fb.asked';

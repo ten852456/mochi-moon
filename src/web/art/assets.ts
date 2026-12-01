@@ -111,3 +111,5 @@ export const voiceUrl = (lang: Lang, key: VoiceKey, ext: AudioExt) => `${BASE}vo
 /** per-hero lines (sim v21, tools/assets/hero-voice.mjs): pick / ult / win, one voice per hero */
 export type HeroVoiceKind = 'pick' | 'ult' | 'win';
 export const heroVoiceUrl = (lang: Lang, hero: string, kind: HeroVoiceKind, ext: AudioExt) => `${BASE}voice/${lang}/hero/${hero}_${kind}.${ext}`;
+/** story narration (features/story): assets/voice/<lang>/story/<key> */
+export const storyVoiceUrl = (lang: Lang, key: string, ext: AudioExt) => `${BASE}voice/${lang}/story/${key}.${ext}`;

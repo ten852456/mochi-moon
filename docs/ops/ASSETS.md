@@ -108,6 +108,22 @@ python tools/assets/contact_sheet.py sheet.png --stages   # every look full size
 
 All ten were accepted on the first pass (every look reads at 92 px).
 
+### Set 4: story panels (2026-12-01)
+
+`img/story/*.webp`, 12 files, 1.17 MB in all, ≤ 100 KB each (960–1280 px wide, webp quality 52–60), loaded only when
+the story plays (`src/web/features/story/`, `docs/design/STORY.md`): the prologue `story-festival`, `story-eclipse`,
+`story-ruins`, `story-heroes`, `story-rebuild`, `story-arena`, `story-tower`, `story-hope`, and the Tower zone intros
+`zone-garden` (Big Mama Slime), `zone-gate` (Gate Golem), `zone-lanterns` (Lantern Wraith), `zone-summit` (Moon Hydra).
+Full-bleed landscape scenes with the subject in the centre third (a phone held upright shows a tall slice of it).
+
+Prompts: `tools/assets/prompts/story-prologue-a.txt`, `story-prologue-b.txt`, `story-zones.txt` (one Codex run each,
+the three in parallel; every image was usable on the first pass after a review sheet at real size). Raw PNGs go in
+`tools/assets/.cache/raw/story/<name>.png`, then:
+
+```bash
+python tools/assets/story_images.py   # the widest size that fits 100 KB at quality >= 52
+```
+
 ## Sound effects (`assets/sfx/<name>.ogg` + `.mp3`, mono)
 
 | Name | Use |
@@ -182,6 +198,14 @@ node tools/assets/voice.mjs export           # encode the voices chosen in voice
 
 Tip for Thai: prefer words ASR cannot mishear (e.g. "เริ่มสู้กันเลย" instead of a bare "สู้"); a loanword may come
 back in Latin letters ("Perfect"), which `asr_ok` in the JSON accepts.
+
+### Story narration (not voiced yet)
+
+`assets/voice/<th|en>/story/<key>.ogg` + `.mp3`, 12 keys (`p1_festival` … `p8_hope`, `z1_garden` … `z4_summit`), text in
+`tools/assets/story-voice-lines.json` (kept equal to the subtitles by `tests/story-check.ts`). Same pipeline with
+`--set story` (`voice.mjs gen|asr|export ... --set story`); commands in `docs/design/STORY.md`. Until the clips exist the
+story plays with subtitles only (`storyVoice()` in `audio.ts`; a missing file, or the app page served in its place, is
+treated as silence).
 
 ### Hero voices (sim v21)
 

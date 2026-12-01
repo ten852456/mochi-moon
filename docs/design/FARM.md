@@ -467,20 +467,21 @@ What the pass changed (town rules only: no fight or run rule, nothing in Rust):
 - **Day-1 hook for the whole team.** Every job sent within 2 min of the first send (`FIRST_SHIFT_WINDOW_MS`) fills in
   5 min. Before, only the first job was fast and "Fill jobs" put it on the mine, so the first session made ~2 wood
   and could not pay the 60 wood of lumber Lv2.
-- **"Fill jobs" spread** (`FILL_WEIGHT`: lumber 1, mine 1, shrine 0.75): 5 heroes go 2 / 2 / 1, 6 go 2 / 2 / 2. The
-  even spread put 2 of 5 on the shrine, ore ran short and the 1-visit player threw away 13–26% of their wood. At
-  0.4 crystal ran out for levels 20+ (each costs `floor(level / 10)` crystal).
+- **"Fill jobs" spread** (`FILL_WEIGHT`: lumber 1, mine 1, shrine 0.75): 5 heroes go 2 / 2 / 1, 6 go 2 / 2 / 2. With
+  the even spread (shrine 1) the 1-visit player throws away 5% of their output at the warehouse cap; with 0.75, 0%.
+  At 0.4 crystal ran out for levels 20+ (each costs `floor(level / 10)` crystal).
 - **Rotation heroes go home.** A free-rotation hero works its shift and leaves at the first collect after the rotation
   ends. Before, nothing sent it home, so a few days of rotations filled every slot with heroes nobody adopted.
 - The old `farm-sim` stopped levelling at 6/6/5 in week 2: the shrine (capped at Lv5) was always the "cheapest"
   landmark and its failed upgrade ended the loop. The new harness skips capped landmarks.
 
-Results (seed 1, 40 players a kind): casual player levels lumber 15 → 26 by week 6 and waste at the warehouse
-13–26% → 0% from week 3; a new player's first session (10 min) now pays for lumber Lv2 and mine Lv2. Every
-target passes except the warehouse one, just over the line: the free player throws away 4% (14% in week 5, ore filling
-the warehouse late in the season: Tower climbs pay ore and Kit is the only big ore sink) and the casual player 3%
-(week 2). Open: a later ore sink or Tower rewards in wood (`docs/research/V51_ECONOMY_CHECK.md` point 5). Also by
-design: a 1-visit-a-day player loses 32% of work time in week 1, while storage is 12–16 h (Lv1–3).
+Results (seed 1, 40 players a kind; the harness's "Fill jobs" uses owned + free-rotation heroes, as the game's button):
+every target passes. By week 6 lumber is Lv39 (free), Lv36 (casual), Lv43 (heavy); crystal stays at 26-29; at most 2%
+of output is thrown away at the warehouse. A new player's first session (10 min) pays for lumber Lv2 and mine Lv2.
+Watch: ore piles up late in the season for the heavy player (11-20k in weeks 4-6; Tower climbs pay ore and Kit is the
+only big ore sink; `docs/research/V51_ECONOMY_CHECK.md` point 5), and by design a 1-visit-a-day player loses 21% of
+work time in week 1, while storage is 12–16 h (Lv1–3). The wins, climbs and visit times of the kinds are guesses [I]:
+re-run with the playtest's numbers from /admin.
 
 ## Open questions
 

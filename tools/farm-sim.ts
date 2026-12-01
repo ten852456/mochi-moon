@@ -99,6 +99,8 @@ function simulate(k: Kind, seed: number, log?: string[]) {
   const t = (now: number) => `d${Math.floor((now - T0) / (24 * H))} ${String(new Date(now + 7 * H).getUTCHours()).padStart(2, '0')}:${String(new Date(now + 7 * H).getUTCMinutes()).padStart(2, '0')}`;
   const say = (now: number, s: string) => log?.push(`  ${t(now)}  ${s}`);
 
+  /** heroes "Fill jobs" may send: owned + the free rotation, not already working (as the game's button) */
+  const idleHeroes = (now: number) => F.usableHeroes(f, now).filter((h) => !F.heroBusy(f, h));
   const visit = (now: number, plays: boolean) => {
     wk.visits++;
     // waste before collecting: work time past a full storage, and output a full warehouse cannot take
@@ -116,7 +118,7 @@ function simulate(k: Kind, seed: number, log?: string[]) {
     wk.made += pend;
     wk.thrown += Math.max(0, pend - got);
     if (got) say(now, `collect +${Math.round(f.res.wood - before.wood)} wood +${Math.round(f.res.ore - before.ore)} ore +${Math.round(f.res.crystal - before.crystal)} crystal`);
-    const idle = f.owned.filter((h) => !F.heroBusy(f, h));
+    const idle = idleHeroes(now);
     for (const s of F.fillPlan(f, idle)) op({ op: 'send', b: s.b, hero: s.hero }, now);
 
     let bought = false;
@@ -173,7 +175,7 @@ function simulate(k: Kind, seed: number, log?: string[]) {
     if (next && op({ op: 'unlock', hero: next.id }, now)) {
       bought = true;
       say(now, `adopt ${next.id} (${f.owned.length} heroes)`);
-      const idle2 = f.owned.filter((h) => !F.heroBusy(f, h));
+      const idle2 = idleHeroes(now);
       for (const s of F.fillPlan(f, idle2)) op({ op: 'send', b: s.b, hero: s.hero }, now);
     }
     // upgrades: the cheapest landmark that can still level, keeping 120 ore for the next Kit from day 3 once the
@@ -189,19 +191,21 @@ function simulate(k: Kind, seed: number, log?: string[]) {
       bought = true;
       wk.ups++;
       say(now, `upgrade ${b} → Lv${f.lv[b]}`);
-      for (const s of F.fillPlan(f, f.owned.filter((h) => !F.heroBusy(f, h)))) op({ op: 'send', b: s.b, hero: s.hero }, now);
+      for (const s of F.fillPlan(f, idleHeroes(now))) op({ op: 'send', b: s.b, hero: s.hero }, now);
     }
     if (!bought) wk.dead++;
   };
 
-  // day 0: the player arrives at 08:00, sends the starters (the first job fills in 5 min) and comes back 10 min later
+  // day 0: the player arrives at 08:00, plays the day's runs, sends the starters (the first shift fills in 5 min) and
+  // comes back 10 min later
   visit(T0 + 8 * H, true);
   visit(T0 + 8 * H + 10 * 60_000, false);
   for (let d = 0; d < DAYS; d++) {
     k.visits.forEach((h, i) => {
       const now = T0 + d * 24 * H + h * H;
       if (d === 0 && h <= 8) return;
-      visit(now, i === 0 || (d === 0 && i === 1));
+      // day 0's runs were played on arrival
+      visit(now, i === 0 && d > 0);
     });
     if ((d + 1) % 7 === 0) {
       const now = T0 + (d + 1) * 24 * H;

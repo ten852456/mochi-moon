@@ -53,11 +53,36 @@ the giver to each ally. Hits on a staggered monster show gold numbers; WEAK! / R
 **Big moments.**
 
 - *Boss intro:* on F5/10/15/20 the room dims and a card slams in with the boss's name, title, weak and resisted lines.
-- *Hero ultimate:* the fight holds; the room dims and a band with the hero (cast pose), its name and ULTIMATE! sweeps
-  across.
+- *Hero ultimate:* the fight holds; the room dims and a band in the hero's own colours and tilt (`ULT_LOOK`), with the
+  hero (cast pose), a glyph, its name and the ultimate's name, sweeps across. Then each hero's signature plays in the
+  room (`ultSig`): assassin a dark room, crescent moon and crossed cuts · duelist green afterimages and a flurry ·
+  knight a shield dome over the team, then a shield slab slams the monster · berserker red rage rings and the hero
+  swells · pyro a fire pillar on the monster · thornguard poison spikes out of the floor · witch the room frosts, ice
+  shards rain, the monster freezes · chrono a gale sweeps the room · luckycat a coin rain · sage a clock face whose
+  hand turns once.
 - *Break:* about half a second of slow motion, the stagger bar shatters into shards, the monster reels with 💫.
 - *Wind-up:* a red ring closes around the monster, with "Break it!"; an interrupt cracks the ring apart.
 - *Monster ultimate:* a red flash over the room, a hard shake and a short camera push-in.
+
+### Big Mama Slime (F5): the first boss with its own art
+
+`src/web/features/tower/slimeBoss.ts` draws her by hand every frame instead of the emoji blob; the scene keeps an
+invisible anchor image (position, angle, alpha, tint) and the rig follows it (`RIG_H` in `towerScene.ts` lists the
+rigged monsters and their height, 172).
+
+- *Body:* a jelly blob with springs for squash and stretch, a wobbling outline, ripples after a hit, drips on her
+  sides, shine, bubbles rising inside and a swallowed coin and bone drifting in her. A gold crown on a lagging spring
+  (it twinkles). A baby slime hops at her side and reacts (cheers her moves, flinches at big hits, cries when she falls).
+- *Face:* idle (blinks, looks at the front hero), angry (brows, red glints, fangs), hurt (> <), roar (open mouth,
+  tongue), dizzy (spiral eyes, tongue out), happy, dead (X X).
+- *Moves:* she drops from the ceiling when the team walks in; Bounce = an angry hop at the front hero; Splat = she
+  spits goo globs in arcs at every target; goo drops splash into puddles that fade.
+- *Wind-up:* she puffs up, glows red and trembles. *Break / interrupt:* the air whooshes out of her top, dizzy.
+- *Body Slam (her ultimate) is a cut-scene; the fight holds for it:* a slime-green band slams in with her roaring
+  portrait, her name and "Body Slam!"; she crouches, leaps out of the top of the room, her shadow swells over the team
+  ("!" over each hero), she crashes down on them (white flash, shockwave rings, goo everywhere, heroes squashed flat, a
+  hard shake), then hops back home.
+- *Beaten:* she melts into a puddle, her crown pops off and rolls, the baby cries.
 - *Result card:* cleared or not, the fight's time, breaks and the MVP (most damage to the monster).
 
 **Entering a floor.** The team still standing walks in through the doorway on the left and takes its places; the
@@ -83,7 +108,7 @@ icons. Each texture key can be replaced by an image of the same size.
 | `tw_ground` | grass with flowers, stone path, lantern posts | 3000 × 260 |
 | `tw_door` | the front door with the bunny emblem | 130 × 150 |
 | `tw_grave` | gravestone with RIP, grass and a flower | 40 × 50 |
-| `mon_<id>` | a monster: its emoji on a glowing blob in its colour (`MonsterDef.look`) | 160 × 160 |
+| `mon_<id>` | a monster: its emoji on a glowing blob in its colour (`MonsterDef.look`); Big Mama Slime is drawn by `slimeBoss.ts` instead | 160 × 160 |
 | `mvb_m_<glyph>` / `mvb_u_<glyph>` | a monster move badge (red) / ultimate badge (gold) | 40 × 40 |
 
 ## Next steps (not built)

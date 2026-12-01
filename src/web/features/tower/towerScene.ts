@@ -8,7 +8,7 @@
 // Every skill use falls like a rhythm-game note onto a ring above its caster's head and lands with a bang; monster moves
 // lunge at their targets; the stagger bar under the monster fills, wind-ups glow red, breaks knock the monster dizzy.
 // Art is a mock: rooms, walls and the roof are drawn shapes; heroes reuse the chibi art, monsters are an emoji on a
-// glowing blob (MonsterDef.look). The named slots for real art are listed in docs/design/TOWER_SCENE.md.
+// glowing blob (MonsterDef.look), except Big Mama Slime (F5), who has a hand-animated rig (slimeBoss.ts). The named slots for real art are listed in docs/design/TOWER_SCENE.md.
 import Phaser from 'phaser';
 import { ZOOM } from '../../app/view';
 import { L } from '../../../shared/i18n';
@@ -24,6 +24,7 @@ import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId }
 import { FxLayer, fxPlan, type FxKind } from '../fight/fx';
 import { fightSfx, heroVoice, sfx } from '../../art/audio';
 import { ART, ROOM, paintTowerArt } from './towerArt';
+import { SlimeBoss } from './slimeBoss';
 import type { Build } from '../../../sim/types';
 import type { TowerClimbView, TowerView } from '../../app/api';
 
@@ -58,6 +59,8 @@ const STAND_Y = ROOM.floorY + 12;
 const HERO_H = 64;
 /** monster height by kind (world units): every monster towers over the heroes, bosses most */
 const FOE_H: Record<MonsterKind, number> = { normal: 124, mini: 150, grand: 178 };
+/** monsters drawn by their own rig, and their height */
+const RIG_H: Record<string, number> = { bigslime: 172 };
 /** inside a room the camera sits this much lower, leaving room for the team panel under the floor */
 const CAM_DY = 26;
 /** team panel cards */
@@ -91,6 +94,23 @@ const moveName = (mon: string, id: string) => {
 const lookOf = (b: Build, name: string) => b.look ?? hashSeed(name, b.hero);
 const HAS_ICON = new Set<string>(SKILL_ICON_IDS);
 const lineColor = (id: string) => Phaser.Display.Color.HexStringToColor(LINE_COLORS[(SKILLS[id]?.line ?? 'none') as LineIconId] ?? '#c6c1e8').color;
+
+/** each hero's ultimate cut-in look: theme colour, the banner's fill, the dim's tint, a glyph, the band's tilt and the
+ *  bell's pitch (the signature effect itself is TowerScene.ultSig) */
+interface UltLook { color: number; band: number; dim: number; glyph: string; tilt: number; pitch: number }
+const ULT_LOOK_NONE: UltLook = { color: 0xffd56b, band: 0x1b1236, dim: 0x0b0820, glyph: '✦', tilt: -6, pitch: 3 };
+const ULT_LOOK: Record<string, UltLook> = {
+  assassin: { color: 0xe8e4ff, band: 0x0d0a1e, dim: 0x02010a, glyph: '🌙', tilt: -10, pitch: -2 },
+  duelist: { color: 0x8ff0b0, band: 0x0f2a22, dim: 0x061410, glyph: '⚔', tilt: 8, pitch: 9 },
+  knight: { color: 0x9ccbff, band: 0x10223f, dim: 0x060d1c, glyph: '🛡', tilt: 0, pitch: -5 },
+  berserker: { color: 0xff6b8a, band: 0x3a0f1c, dim: 0x1c0408, glyph: '❤', tilt: -8, pitch: -9 },
+  pyro: { color: 0xffa040, band: 0x3a1608, dim: 0x1c0802, glyph: '🔥', tilt: -6, pitch: 1 },
+  thornguard: { color: 0xc49cff, band: 0x24123a, dim: 0x10061c, glyph: '🌵', tilt: 6, pitch: -3 },
+  witch: { color: 0x9df0ff, band: 0x0c2a36, dim: 0x04141c, glyph: '❄', tilt: -4, pitch: 12 },
+  chrono: { color: 0xd8f5a2, band: 0x1e2a10, dim: 0x0c1406, glyph: '🌀', tilt: 10, pitch: 7 },
+  luckycat: { color: 0xffd36e, band: 0x3a2a08, dim: 0x1a1202, glyph: '🪙', tilt: -6, pitch: 14 },
+  sage: { color: 0xb4b8ff, band: 0x16183a, dim: 0x08091c, glyph: '⏳', tilt: 0, pitch: -12 },
+};
 
 /** what the scene needs: the climb as the server answered it, and today's floors (for the floors above the climb) */
 export interface ClimbShow {
@@ -198,7 +218,9 @@ export class TowerScene extends Phaser.Scene {
   private bossRoom = false;
   private bars!: Phaser.GameObjects.Graphics;
   /** the fight being played */
-  private cur: { res: TowerFightOut; builds: Build[]; ei: number; ni: number; mi: number; clock: number; done: () => void } | null = null;
+  private cur: { res: TowerFightOut; builds: Build[]; ei: number; ni: number; mi: number; clock: number; done: () => void; cutAt?: number } | null = null;
+  /** the monster's own animated rig (Big Mama Slime), if it has one */
+  private rig: SlimeBoss | null = null;
   private skip = false;
   /** hit-stop: the fight clock waits until this scene time */
   private holdUntil = 0;
@@ -404,7 +426,8 @@ export class TowerScene extends Phaser.Scene {
     this.skip = false;
     this.snap(res.events.at(-1)?.s ?? res.init, true);
     if (fl.cleared) {
-      this.tweens.add({ targets: this.foe?.img, angle: 80, alpha: 0, y: '+=10', duration: 500, ease: 'Quad.easeIn' });
+      if (this.rig) this.rig.die();
+      else this.tweens.add({ targets: this.foe?.img, angle: 80, alpha: 0, y: '+=10', duration: 500, ease: 'Quad.easeIn' });
       this.dizzy?.setVisible(false);
       if (this.foe) this.foe.down = true;
       this.intentImg?.setVisible(false);
@@ -479,6 +502,7 @@ export class TowerScene extends Phaser.Scene {
     this.fxl.update(dt);
     this.tickFight(dt);
     this.restoreLooks();
+    this.updateRig(dt);
     this.flushPend();
     this.drawBars();
   }
@@ -628,6 +652,27 @@ export class TowerScene extends Phaser.Scene {
     return key;
   }
 
+  /** an empty texture: the anchor of a monster drawn by its own rig */
+  private blankTexture() {
+    const key = 'mon__blank';
+    if (!this.textures.exists(key)) this.textures.createCanvas(key, 8, 8)?.refresh();
+    return key;
+  }
+
+  /** the rig follows its anchor image every frame */
+  private updateRig(dt: number) {
+    const foe = this.foe;
+    if (!this.rig || !foe) return;
+    const i = foe.img;
+    const front = this.heroes.find((h) => !h.down && h.img.visible);
+    this.rig.update(
+      dt * (this.time.now < this.slowUntil ? 0.35 : 1),
+      { x: i.x, y: i.y, rot: i.rotation, alpha: i.alpha, visible: i.visible, tint: i.isTinted ? i.tintTopLeft : null },
+      front ? front.homeX : i.x - 100,
+      this.bar.stag > 0,
+    );
+  }
+
   // ---------- actors ----------
 
   private clearActors() {
@@ -641,6 +686,8 @@ export class TowerScene extends Phaser.Scene {
     }
     this.heroes = [];
     this.foe = undefined;
+    this.rig?.destroy();
+    this.rig = null;
     this.dizzy?.destroy();
     this.dizzy = undefined;
     this.intentImg?.destroy();
@@ -685,8 +732,13 @@ export class TowerScene extends Phaser.Scene {
     for (const g of this.staticGraves.get(this.roomN) ?? []) g.setVisible(false);
     this.foeId = fl.monster;
     this.bossRoom = fl.kind !== 'normal';
-    const fh = FOE_H[fl.kind] ?? FOE_H.normal;
-    const img = this.add.image(TX + FOE_X, y + 8, this.monsterTexture(fl.monster)).setOrigin(0.5, 1).setDisplaySize(fh, fh).setDepth(5.5).setVisible(false);
+    const fh = RIG_H[fl.monster] ?? FOE_H[fl.kind] ?? FOE_H.normal;
+    const rigged = fl.monster in RIG_H;
+    const img = this.add.image(TX + FOE_X, y + 8, rigged ? this.blankTexture() : this.monsterTexture(fl.monster)).setOrigin(0.5, 1).setDisplaySize(fh, fh).setDepth(5.5).setVisible(false);
+    if (rigged) {
+      this.rig = new SlimeBoss(this, fh, 5.5);
+      this.rig.hide();
+    }
     this.foe = {
       id: fl.monster, img, prefix: null, hp: init.hp[MON], max: res.foeMax, sh: init.sh[MON], ult: -1, down: false, slot: 0,
       homeX: TX + FOE_X, homeY: y + 8, flashUntil: 0, poseUntil: 0, baseScale: img.scale, h: fh, ui: 1,
@@ -711,6 +763,7 @@ export class TowerScene extends Phaser.Scene {
     if (gen !== this.gen) throw new Cancelled();
     // the monster bobs while it waits
     img.setVisible(true);
+    if (this.rig) return;
     this.tweens.add({ targets: img, scaleY: img.scaleY * 0.96, scaleX: img.scaleX * 1.02, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
 
@@ -806,7 +859,12 @@ export class TowerScene extends Phaser.Scene {
     const foe = this.foe;
     if (!foe) return;
     const boss = fl.kind !== 'normal';
-    this.tweens.add({ targets: foe.img, angle: boss ? 6 : 3, duration: 90, yoyo: true, repeat: boss ? 3 : 1, ease: 'Quad.easeOut', onComplete: () => foe.img.setAngle(0) });
+    if (this.rig) {
+      // she drops from the ceiling with a splat
+      this.rig.dropIn();
+      await this.wait(this.skip ? 0 : 420, gen);
+    }
+    if (!this.rig) this.tweens.add({ targets: foe.img, angle: boss ? 6 : 3, duration: 90, yoyo: true, repeat: boss ? 3 : 1, ease: 'Quad.easeOut', onComplete: () => foe.img.setAngle(0) });
     this.cameras.main.shake(boss ? 420 : 220, boss ? 0.012 : 0.006);
     fightSfx('thump');
     if (boss) {
@@ -924,13 +982,15 @@ export class TowerScene extends Phaser.Scene {
     this.tweens.killTweensOf(a.img);
     this.tweens.add({ targets: a.img, angle: -90, alpha: 0, y: a.img.y + 4, duration: 420, ease: 'Quad.easeIn', onComplete: () => a.img.setVisible(false) });
     sfx('ko', { force: true });
+    // a Spare Heart can raise the hero in the same tick: then the soul and the stone never come
     this.time.delayedCall(380, () => {
+      if (a.grave !== grave) return;
       this.puff(a.img.x, a.img.y - 30, 0xe6e0ff);
       const soul = this.add.text(a.img.x, a.img.y - 60, '👻', { fontSize: '22px' }).setOrigin(0.5).setDepth(12);
       this.tweens.add({ targets: soul, y: soul.y - 70, alpha: 0, duration: 1100, ease: 'Sine.easeOut', onComplete: () => soul.destroy() });
     });
     this.time.delayedCall(620, () => {
-      if (!grave.active) return;
+      if (!grave.active || a.grave !== grave) return;
       const sy = grave.y;
       grave.setVisible(true).setY(sy - 90);
       this.tweens.add({ targets: grave, y: sy, duration: 420, ease: 'Bounce.easeOut' });
@@ -946,9 +1006,11 @@ export class TowerScene extends Phaser.Scene {
     const g = a.grave;
     if (!g) return;
     a.grave = undefined;
+    // stop the fall still playing if the hero fell this very tick (it would hide the raised hero when it ends)
+    this.tweens.killTweensOf(a.img);
     this.puff(g.x, g.y - 20, 0xff9cc2);
     this.tweens.add({ targets: g, alpha: 0, scale: g.scale * 1.3, duration: 250, onComplete: () => g.destroy() });
-    a.img.setVisible(true).setAlpha(0).setAngle(0).setX(g.x).setY(this.standY());
+    a.img.setVisible(true).setAlpha(0).setAngle(0).setScale(a.baseScale).setX(g.x).setY(this.standY());
     if (a.prefix) a.img.setTexture(a.prefix + '_idle');
     this.tweens.add({ targets: a.img, alpha: 1, duration: 300 });
     this.float(g.x, g.y - 70, L('💗 หัวใจสำรอง!', '💗 Spare Heart!'), '#ff9cc2', 18);
@@ -1013,7 +1075,17 @@ export class TowerScene extends Phaser.Scene {
       else if (e.type === 'ult' && e.w < MON) this.note(e.w, '', c.builds[e.w], -1, ms, true);
       else if (e.type === 'move') this.monNote(e.move, !!e.ult, ms);
     }
-    while (c.ei < evs.length && evs[c.ei].t <= c.clock) this.onEvent(evs[c.ei++], c.builds);
+    while (c.ei < evs.length && evs[c.ei].t <= c.clock) {
+      const e = evs[c.ei];
+      // a rigged monster's ultimate plays its cut-scene first; the fight waits for it
+      if (this.rig && e.type === 'move' && e.ult && c.cutAt !== c.ei) {
+        c.cutAt = c.ei;
+        this.monsterCut(e.move, e.targets);
+        return;
+      }
+      this.onEvent(e, c.builds);
+      c.ei++;
+    }
     // the monster's intent: its next move (and who it hits) shows up to INTENT_TICKS before it lands
     while (c.mi < evs.length && (evs[c.mi].type !== 'move' || evs[c.mi].t < c.clock)) c.mi++;
     const nx = evs[c.mi];
@@ -1207,6 +1279,7 @@ export class TowerScene extends Phaser.Scene {
       case 'windup': {
         const name = moveName(this.foeId, e.ult);
         this.bar.wind = { name, start: this.time.now, ms: ((e.ticks / TPS) * 1000) / this.speed };
+        this.rig?.windup(this.bar.wind.ms);
         this.banner(L(`⚠ ${name} กำลังมา! ตีให้สะดุด!`, `⚠ ${name} incoming! Break it!`), '#ff8a8a');
         fightSfx('bell', { pitch: -10, vol: 0.8 });
         break;
@@ -1214,6 +1287,7 @@ export class TowerScene extends Phaser.Scene {
       case 'interrupt':
         this.bar.wind = null;
         this.banner(L('✋ ขัดจังหวะ!', '✋ INTERRUPTED!'), '#8fdcb0');
+        this.rig?.dizzy(600);
         this.crack();
         fightSfx('crack');
         break;
@@ -1221,10 +1295,12 @@ export class TowerScene extends Phaser.Scene {
         this.bar.wind = null;
         this.bar.stagLen = e.ticks;
         this.onBreak();
+        this.rig?.dizzy(((e.ticks / TPS) * 1000) / this.speed);
         break;
       case 'recover': {
         const foe = this.foe;
         if (foe) {
+          this.rig?.recover();
           this.tweens.add({ targets: foe.img, angle: 0, duration: 200 });
           foe.img.clearTint();
           this.float(foe.homeX, foe.img.y - foe.h * 0.7, L('ลุกแล้ว', 'Recovered'), '#cfc6ff', 12);
@@ -1309,33 +1385,332 @@ export class TowerScene extends Phaser.Scene {
     this.fxl.baseDelay = 0;
   }
 
-  /** a hero's ultimate: the room dims and a banner with the hero sweeps across; the fight holds for a moment */
+  /** a hero's ultimate: the room dims and a banner in the hero's own look (ULT_LOOK) sweeps across with the ultimate's
+   *  name, then the hero's signature effect plays in the room (ultSig); the fight holds for a moment */
   private cutIn(a: Actor) {
     if (this.skip) return;
     const rt = roomTop(this.roomN);
-    const hold = this.beat(820);
+    const hold = this.beat(980);
     this.busyUntil = this.time.now + hold * 1.05;
     this.holdUntil = this.time.now + hold;
-    const col = Phaser.Display.Color.HexStringToColor(LINE_COLORS[(HEROES_BY_ID[a.id]?.line ?? 'none') as LineIconId] ?? '#ffd56b').color;
-    const dim = this.add.rectangle(TX, rt, RW, RH, 0x0b0820, 0).setOrigin(0, 0).setDepth(25);
-    const band = this.add.rectangle(CX - RW, rt + 112, RW + 160, 74, 0x1b1236, 0.94).setStrokeStyle(4, col, 1).setAngle(-6).setDepth(26);
-    const streak = this.add.rectangle(CX - RW, rt + 112, RW + 160, 6, col, 0.9).setAngle(-6).setDepth(26.5);
+    const look = ULT_LOOK[a.id] ?? ULT_LOOK_NONE;
+    const col = look.color;
+    const dim = this.add.rectangle(TX, rt, RW, RH, look.dim, 0).setOrigin(0, 0).setDepth(25);
+    const band = this.add.rectangle(CX - RW, rt + 112, RW + 160, 74, look.band, 0.94).setStrokeStyle(4, col, 1).setAngle(look.tilt).setDepth(26);
+    const streak = this.add.rectangle(CX - RW, rt + 112, RW + 160, 6, col, 0.9).setAngle(look.tilt).setDepth(26.5);
+    const glyph = this.add.text(CX + RW, rt + 112, look.glyph, { fontFamily: FONT, fontSize: '54px' }).setOrigin(0.5).setAngle(look.tilt).setAlpha(0.35).setDepth(26.2);
     const face = this.add.image(CX - RW, rt + 150, a.prefix ? a.prefix + '_cast' : '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(120)).setDepth(27);
     const t = this.add
-      .text(CX + 70, rt + 100, `✦ ${heroName(a.id)}`, { fontFamily: FONT, fontSize: '24px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 6, fontStyle: 'bold' })
+      .text(CX + 70, rt + 100, `${look.glyph} ${heroName(a.id)}`, { fontFamily: FONT, fontSize: '24px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 6, fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(27)
       .setAlpha(0);
-    const t2 = this.add.text(CX + 70, rt + 126, L('ท่าไม้ตาย!', 'ULTIMATE!'), { fontFamily: FONT, fontSize: '15px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27).setAlpha(0);
-    const objs = [dim, band, streak, face, t, t2];
+    const ultName = HEROES_BY_ID[a.id]?.ult.name;
+    const hex = '#' + col.toString(16).padStart(6, '0');
+    const t2 = this.add
+      .text(CX + 70, rt + 126, ultName ? `★ ${ultName} ★` : L('ท่าไม้ตาย!', 'ULTIMATE!'), { fontFamily: FONT, fontSize: '15px', color: hex, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
+      .setOrigin(0.5)
+      .setDepth(27)
+      .setAlpha(0);
+    const objs = [dim, band, streak, glyph, face, t, t2];
     this.tweens.add({ targets: dim, fillAlpha: 0.5, duration: hold * 0.2 });
     this.tweens.add({ targets: [band, streak], x: CX, duration: hold * 0.25, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: glyph, x: CX + 210, duration: hold * 0.35, ease: 'Cubic.easeOut' });
     this.tweens.add({ targets: face, x: CX - 110, duration: hold * 0.3, ease: 'Back.easeOut' });
     this.tweens.add({ targets: [t, t2], alpha: 1, duration: hold * 0.2, delay: hold * 0.2 });
     this.tweens.add({ targets: streak, scaleX: 1.3, alpha: 0, duration: hold * 0.5, delay: hold * 0.25 });
-    this.time.delayedCall(hold * 0.8, () => this.tweens.add({ targets: objs, alpha: 0, duration: hold * 0.25, onComplete: () => objs.forEach((o) => o.destroy()) }));
-    this.cameras.main.shake(260, 0.01);
-    fightSfx('bell', { pitch: 3 });
+    this.time.delayedCall(hold * 0.55, () => this.tweens.add({ targets: objs, alpha: 0, duration: hold * 0.15, onComplete: () => objs.forEach((o) => o.destroy()) }));
+    this.time.delayedCall(hold * 0.6, () => this.ultSig(a, hold * 0.45));
+    this.cameras.main.shake(220, 0.008);
+    fightSfx('bell', { pitch: look.pitch });
+  }
+
+  /**
+   * A rigged monster's ultimate (Big Mama Slime's Body Slam) as a cut-scene; the fight holds until it lands.
+   * 1. The room goes dark, a slime-green band slams in with her roaring portrait, her name and the move's name.
+   * 2. She crouches, leaps out of the top of the room, her shadow swells over the team, she crashes down on them:
+   *    a white flash, shockwave rings, goo everywhere and a hard shake; then she hops back home.
+   */
+  private monsterCut(move: string, targets: number[]) {
+    const rig = this.rig;
+    const foe = this.foe;
+    if (!rig || !foe) return;
+    const now = this.time.now;
+    const rt = roomTop(this.roomN);
+    const cutMs = this.beat(900);
+    const slamMs = this.beat(1300);
+    this.holdUntil = now + cutMs + slamMs * 0.8;
+    this.busyUntil = Math.max(this.busyUntil, now + cutMs + slamMs);
+    this.bar.wind = null;
+    this.intentImg?.setVisible(false);
+    const m = MONSTERS_BY_ID[this.foeId];
+    // 1. the cut-in
+    const dim = this.add.rectangle(TX, rt, RW, RH, 0x06140a, 0).setOrigin(0, 0).setDepth(25);
+    const band = this.add.rectangle(CX + RW, rt + 112, RW + 160, 92, 0x0f2a18, 0.96).setStrokeStyle(4, 0x8ff0a0, 1).setAngle(5).setDepth(26);
+    const streak = this.add.rectangle(CX + RW, rt + 70, RW + 160, 5, 0xa6eaa0, 0.9).setAngle(5).setDepth(26.5);
+    const streak2 = this.add.rectangle(CX + RW, rt + 154, RW + 160, 5, 0xa6eaa0, 0.9).setAngle(5).setDepth(26.5);
+    const face = new SlimeBoss(this, 120, 27, true);
+    face.portraitFace('roar');
+    const fp = { x: CX + RW, y: rt + 168 };
+    const drive = (dt: number) => face.update(dt, { x: fp.x, y: fp.y, rot: 0.06, alpha: 1, visible: true, tint: null }, CX - 200, false);
+    const onUpdate = (_: number, dt: number) => drive(dt);
+    this.events.on('update', onUpdate);
+    const t1 = this.add
+      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: '16px', color: '#a6eaa0', stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
+      .setOrigin(0.5)
+      .setDepth(27)
+      .setAlpha(0);
+    const t2 = this.add
+      .text(CX - 60, rt + 124, `${moveName(this.foeId, move)}!`, { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#06140a', strokeThickness: 7, fontStyle: 'bold' })
+      .setOrigin(0.5)
+      .setDepth(27)
+      .setScale(1.8)
+      .setAlpha(0);
+    const objs = [dim, band, streak, streak2, t1, t2];
+    this.tweens.add({ targets: dim, fillAlpha: 0.55, duration: cutMs * 0.15 });
+    this.tweens.add({ targets: [band, streak, streak2], x: CX, duration: cutMs * 0.22, ease: 'Cubic.easeOut' });
+    this.tweens.add({ targets: fp, x: CX + 140, duration: cutMs * 0.3, ease: 'Back.easeOut', onComplete: () => face.roar() });
+    this.tweens.add({ targets: t1, alpha: 1, duration: cutMs * 0.15, delay: cutMs * 0.18 });
+    this.tweens.add({
+      targets: t2, alpha: 1, scale: 1, duration: cutMs * 0.18, delay: cutMs * 0.24, ease: 'Back.easeOut',
+      onComplete: () => {
+        this.cameras.main.shake(180, 0.01);
+        fightSfx('thump', { pitch: -6 });
+      },
+    });
+    this.tweens.add({ targets: [streak, streak2], scaleX: 1.4, alpha: 0, duration: cutMs * 0.5, delay: cutMs * 0.25 });
+    fightSfx('bell', { pitch: -10 });
+    fightSfx('squish', { pitch: -8 });
+    this.time.delayedCall(cutMs * 0.85, () => {
+      this.tweens.add({
+        targets: objs, alpha: 0, duration: cutMs * 0.15,
+        onComplete: () => {
+          objs.forEach((o) => o.destroy());
+          this.events.off('update', onUpdate);
+          face.destroy();
+        },
+      });
+      this.tweens.add({ targets: fp, x: CX + RW, duration: cutMs * 0.15 });
+    });
+    // 2. the leap and the slam on the team
+    const team = targets.map((w) => this.heroes[w]).filter((h) => h && !h.down);
+    const tx = team.length ? team.reduce((s2, h) => s2 + h.homeX, 0) / team.length : foe.homeX - 160;
+    this.time.delayedCall(cutMs, () => {
+      if (this.rig !== rig) return;
+      fightSfx('whoosh', { pitch: -10 });
+      // her shadow swells over the team while she is up there
+      const shadow = this.add.ellipse(tx, this.standY() + 2, 30, 8, 0x000000, 0.0).setDepth(5.2);
+      this.tweens.add({ targets: shadow, width: 200, height: 26, fillAlpha: 0.45, duration: slamMs * 0.6, delay: slamMs * 0.15, ease: 'Quad.easeIn' });
+      for (const h of team) this.time.delayedCall(slamMs * 0.5, () => this.float(h.homeX, h.img.y - h.h - 10, '!', '#ff8a8a', 18));
+      rig.slam(tx, slamMs, () => {
+        shadow.destroy();
+        const cam = this.cameras.main;
+        cam.shake(520, 0.026);
+        cam.flash(140, 230, 255, 220);
+        fightSfx('thump');
+        fightSfx('crack', { pitch: -10 });
+        sfx('ko', { force: true });
+        const y = this.standY();
+        for (let i = 0; i < 3; i++) {
+          const ring = this.add.ellipse(tx, y, 40, 12, 0x000000, 0).setStrokeStyle(5 - i, i ? 0xa6eaa0 : 0xffffff, 0.95).setDepth(5.9);
+          this.tweens.add({ targets: ring, scaleX: 9 + i * 3, scaleY: 5 + i * 2, alpha: 0, duration: 520 + i * 160, delay: i * 90, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+        }
+        for (const h of team) {
+          this.tweens.add({ targets: h.img, scaleY: h.baseScale * 0.55, scaleX: h.baseScale * 1.3, duration: 90, yoyo: true, hold: 220, ease: 'Quad.easeOut', onComplete: () => h.img.setScale(h.baseScale) });
+        }
+      });
+    });
+  }
+
+  /** each hero's own ultimate highlight, played in the room after the banner (ms = how long it has, real time) */
+  private ultSig(a: Actor, ms: number) {
+    if (this.skip || a.down) return;
+    const foe = this.foe;
+    const rt = roomTop(this.roomN);
+    const col = (ULT_LOOK[a.id] ?? ULT_LOOK_NONE).color;
+    const me = this.chest(a);
+    const f = foe ? this.chest(foe) : { x: TX + FOE_X, y: this.standY() - 60 };
+    const fh = foe?.h ?? 120;
+    const lm = 2 / (this.speed + 1);
+    const cam = this.cameras.main;
+    /** tween an object, destroy it when done */
+    const live = (o: Phaser.GameObjects.GameObject, cfg: object) => this.tweens.add({ targets: o, ...cfg, onComplete: () => o.destroy() });
+    const later = (d: number, fn: () => void) => this.time.delayedCall(d, fn);
+    const tintFoe = (c: number, d: number) => {
+      if (!foe || foe.down) return;
+      foe.img.setTint(c);
+      later(d, () => (this.bar.stag > 0 ? foe.img.setTint(0xc9b6ff) : foe.img.clearTint()));
+    };
+    switch (a.id) {
+      case 'assassin': {
+        // เงาจันทร์: the room goes dark, a crescent moon rises over the monster and two moonlit cuts cross it
+        const dark = this.add.rectangle(TX, rt, RW, RH, 0x05030f, 0).setOrigin(0, 0).setDepth(9.5);
+        live(dark, { fillAlpha: 0.6, duration: ms * 0.2, yoyo: true, hold: ms * 0.5 });
+        const moon = this.add.graphics().setDepth(10).setPosition(f.x + 30, f.y - fh * 0.55).setAlpha(0);
+        moon.fillStyle(0xf4f0ff, 1).fillCircle(0, 0, 22).fillStyle(0x05030f, 1).fillCircle(9, -6, 19);
+        live(moon, { alpha: 1, y: moon.y - 10, duration: ms * 0.3, yoyo: true, hold: ms * 0.4 });
+        [-1, 1].forEach((d, i) => {
+          const cut = this.add.rectangle(f.x, f.y, fh * 1.4, 4, 0xffffff, 1).setAngle(d * 38).setDepth(10.5).setScale(0, 1).setBlendMode(Phaser.BlendModes.ADD);
+          later(ms * (0.25 + i * 0.15), () => {
+            live(cut, { scaleX: 1, alpha: 0, duration: ms * 0.35, ease: 'Expo.easeOut' });
+            fightSfx('whoosh', { pitch: 4 + i * 4 });
+            if (i) {
+              tintFoe(0xffffff, 120);
+              cam.flash(90, 230, 225, 255);
+            }
+          });
+        });
+        this.fxl.play('moon', f.x, f.y, -1, 1.3, lm, 1);
+        break;
+      }
+      case 'duelist': {
+        // a flurry: green afterimages streak to the monster, a storm of cuts
+        for (let i = 0; i < 4; i++) {
+          const ghost = this.add.image(me.x, a.img.y, a.img.texture.key).setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(a.img.scaleX).setTint(col).setAlpha(0).setDepth(9).setBlendMode(Phaser.BlendModes.ADD);
+          later(ms * i * 0.12, () => {
+            live(ghost, { alpha: { from: 0.7, to: 0 }, x: f.x - fh * 0.45 + (i - 1.5) * 16, duration: ms * 0.4, ease: 'Quad.easeOut' });
+            this.fxl.play('multi', f.x + (i - 1.5) * 8, f.y + (i % 2 ? -12 : 10), -1, 0.9, lm, 0.6);
+            fightSfx('whoosh', { pitch: 8 + i * 3, vol: 0.7 });
+          });
+        }
+        this.fxl.play('speed', me.x, me.y, 1, 1, lm, 1);
+        break;
+      }
+      case 'knight': {
+        // a shield dome over the team, then a slab of shield slams down on the monster
+        const team = this.heroes.filter((h) => !h.down);
+        const cx = team.reduce((s, h) => s + h.homeX, 0) / Math.max(1, team.length);
+        const dome = this.add.ellipse(cx, this.standY() - 30, 190, 110, col, 0.18).setStrokeStyle(3, col, 0.95).setDepth(8.5).setScale(0.2);
+        live(dome, { scale: 1, duration: ms * 0.3, ease: 'Back.easeOut', yoyo: true, hold: ms * 0.35 });
+        sfx('shield', { volume: 0.7 });
+        later(ms * 0.4, () => {
+          const slab = this.add.rectangle(f.x, f.y - fh, fh * 0.7, 16, col, 0.95).setStrokeStyle(2, 0xffffff, 1).setDepth(10.5);
+          live(slab, { y: f.y, alpha: { from: 1, to: 0.2 }, duration: ms * 0.18, ease: 'Quad.easeIn' });
+          later(ms * 0.18, () => {
+            this.fxl.play('impact', f.x, f.y, -1, 1.5, lm, 1);
+            cam.shake(260, 0.016);
+            fightSfx('thump');
+          });
+        });
+        break;
+      }
+      case 'berserker': {
+        // a blood-red rage: rings burst off the hero, the hero swells, hearts rise
+        for (let i = 0; i < 3; i++) {
+          const ring = this.add.circle(me.x, me.y, 14, col, 0).setStrokeStyle(4, 0xff4d6a, 0.9).setDepth(9);
+          later(ms * i * 0.15, () => live(ring, { scale: 4.5, alpha: 0, duration: ms * 0.45, ease: 'Cubic.easeOut' }));
+        }
+        const s = a.img.scaleX;
+        this.tweens.add({ targets: a.img, scale: s * 1.25, duration: ms * 0.2, yoyo: true, hold: ms * 0.25, ease: 'Back.easeOut', onComplete: () => a.img.setScale(s) });
+        a.img.setTint(0xff8a9a);
+        later(ms * 0.7, () => a.img.clearTint());
+        cam.flash(140, 255, 70, 90);
+        this.fxl.play('heart', me.x, me.y, 1, 1.4, lm, 1);
+        this.fxl.play('power', me.x, me.y, 1, 1.2, lm, 1);
+        fightSfx('heal', { pitch: -6 });
+        fightSfx('thump', { pitch: -4 });
+        break;
+      }
+      case 'pyro': {
+        // the burns explode: a pillar of fire on the monster
+        const base = this.standY();
+        const pillar = this.add.rectangle(f.x, base, fh * 0.75, fh * 1.5, 0xff7a2a, 0.75).setOrigin(0.5, 1).setDepth(10.5).setScale(0.3, 0).setBlendMode(Phaser.BlendModes.ADD);
+        const core = this.add.rectangle(f.x, base, fh * 0.32, fh * 1.5, 0xffe08a, 0.9).setOrigin(0.5, 1).setDepth(10.6).setScale(0.3, 0).setBlendMode(Phaser.BlendModes.ADD);
+        for (const o of [pillar, core]) live(o, { scaleX: 1, scaleY: 1, duration: ms * 0.25, ease: 'Expo.easeOut', yoyo: true, hold: ms * 0.3 });
+        for (let i = 0; i < 3; i++) later(ms * i * 0.12, () => this.fxl.play('flame', f.x + (i - 1) * 14, f.y - i * 16, -1, 1.3, lm, 1));
+        tintFoe(0xffa060, ms * 0.7);
+        cam.flash(160, 255, 150, 60);
+        cam.shake(240, 0.012);
+        fightSfx('sizzle');
+        break;
+      }
+      case 'thornguard': {
+        // poison spikes burst out of the floor around the monster, purple bubbles boil up
+        const base = this.standY() + 4;
+        for (let i = 0; i < 9; i++) {
+          const hgt = 26 + (i % 3) * 12 + (4 - Math.abs(i - 4)) * 4;
+          const sp = this.add
+            .triangle(f.x + (i - 4) * fh * 0.13, base, 0, 0, 7, -hgt, 14, 0, i % 2 ? col : 0x7a3fd0, 1)
+            .setOrigin(0.5, 1)
+            .setStrokeStyle(1.5, 0x2a1440, 1)
+            .setDepth(10.5)
+            .setScale(1, 0);
+          later(ms * Math.abs(i - 4) * 0.05, () => live(sp, { scaleY: 1, duration: ms * 0.18, ease: 'Back.easeOut', yoyo: true, hold: ms * 0.4 }));
+        }
+        this.fxl.play('spike', f.x, f.y, -1, 1.3, lm, 1);
+        later(ms * 0.3, () => this.fxl.play('bubble', f.x, f.y, -1, 1.3, lm, 1));
+        tintFoe(0xc49cff, ms * 0.7);
+        fightSfx('crack', { pitch: -6 });
+        break;
+      }
+      case 'witch': {
+        // the room frosts over, shards rain down, the monster freezes solid
+        const frost = this.add.rectangle(TX, rt, RW, RH, 0xbff4ff, 0).setOrigin(0, 0).setDepth(9.5).setBlendMode(Phaser.BlendModes.ADD);
+        live(frost, { fillAlpha: 0.28, duration: ms * 0.2, yoyo: true, hold: ms * 0.45 });
+        for (let i = 0; i < 12; i++) {
+          const sh = this.add.polygon(f.x + (Math.random() - 0.5) * fh * 1.2, rt + 20, [0, -9, 4, 0, 0, 9, -4, 0], i % 2 ? 0xffffff : col, 0.95).setDepth(10.5);
+          later(ms * Math.random() * 0.35, () => live(sh, { y: f.y + (Math.random() - 0.5) * fh * 0.6, angle: 180, alpha: { from: 1, to: 0 }, duration: ms * 0.45, ease: 'Quad.easeIn' }));
+        }
+        this.fxl.play('ice', f.x, f.y, -1, 1.5, lm, 1);
+        this.fxl.play('snow', f.x, f.y, -1, 1.2, lm, 1);
+        tintFoe(0x9df0ff, ms * 0.9);
+        fightSfx('shatter');
+        break;
+      }
+      case 'chrono': {
+        // a gale sweeps the room left to right, the team's clocks spin forward
+        for (let i = 0; i < 9; i++) {
+          const len = 70 + Math.random() * 90;
+          const ln = this.add.rectangle(TX - len, rt + 50 + i * 20 + (Math.random() - 0.5) * 8, len, 3, i % 3 ? col : 0xffffff, 0.85).setOrigin(0, 0.5).setDepth(10.5).setBlendMode(Phaser.BlendModes.ADD);
+          later(ms * i * 0.04, () => live(ln, { x: TX + RW, alpha: { from: 0.9, to: 0 }, duration: ms * 0.5, ease: 'Sine.easeIn' }));
+        }
+        for (const h of this.heroes) {
+          if (h.down) continue;
+          const c = this.chest(h);
+          this.fxl.play('speed', c.x, c.y, 1, 1, lm, 0.8);
+        }
+        this.fxl.play('dispel', me.x, me.y, 1, 1.2, lm, 1);
+        fightSfx('whoosh', { pitch: -4 });
+        later(ms * 0.2, () => fightSfx('whoosh', { pitch: 6 }));
+        break;
+      }
+      case 'luckycat': {
+        // a rain of gold coins pours onto the monster
+        for (let i = 0; i < 16; i++) {
+          const coin = this.add.ellipse(f.x + (Math.random() - 0.5) * fh * 0.9, rt + 10, 13, 13, 0xffd36e, 1).setStrokeStyle(2, 0xb07a10, 1).setDepth(10.5);
+          later(ms * Math.random() * 0.4, () => {
+            this.tweens.add({ targets: coin, scaleX: { from: 1, to: 0.2 }, duration: 120, yoyo: true, repeat: 3 });
+            live(coin, { y: f.y + (Math.random() - 0.3) * fh * 0.5, alpha: { from: 1, to: 0 }, duration: ms * 0.45, ease: 'Bounce.easeOut' });
+          });
+          if (i % 4 === 0) later(ms * (0.1 + i * 0.03), () => fightSfx('chain', { pitch: 10 + i }));
+        }
+        this.fxl.play('power', f.x, f.y, -1, 1.3, lm, 1);
+        cam.flash(120, 255, 220, 120);
+        break;
+      }
+      case 'sage': {
+        // a great clock face over the room, its hand sweeps a full turn: every skill fires at once
+        const cy = rt + 100;
+        const r = 56;
+        const dial = this.add.graphics().setDepth(9.6).setPosition(CX, cy).setAlpha(0);
+        dial.fillStyle(0x1b1640, 0.55).fillCircle(0, 0, r).lineStyle(3, col, 1).strokeCircle(0, 0, r);
+        for (let i = 0; i < 12; i++) {
+          const an = (i / 12) * Math.PI * 2;
+          dial.lineStyle(i % 3 ? 2 : 3, 0xffffff, 0.9).lineBetween(Math.cos(an) * r * 0.78, Math.sin(an) * r * 0.78, Math.cos(an) * r * 0.92, Math.sin(an) * r * 0.92);
+        }
+        const hand = this.add.rectangle(CX, cy, 4, r * 0.8, 0xffffff, 1).setOrigin(0.5, 1).setDepth(9.7);
+        live(dial, { alpha: 1, duration: ms * 0.2, yoyo: true, hold: ms * 0.5 });
+        this.tweens.add({ targets: hand, angle: 360, duration: ms * 0.7, ease: 'Cubic.easeInOut' });
+        live(hand, { alpha: 0, delay: ms * 0.7, duration: ms * 0.2 });
+        this.fxl.play('time', me.x, me.y, 1, 1.3, lm, 1);
+        later(ms * 0.6, () => this.fxl.play('gear', f.x, f.y, -1, 1.3, lm, 1));
+        fightSfx('bell', { pitch: -8 });
+        later(ms * 0.65, () => fightSfx('bell', { pitch: 4 }));
+        break;
+      }
+      default:
+        this.fxl.play('impact', f.x, f.y, -1, 1.3, lm, 1);
+    }
   }
 
   /** the bar breaks: slow motion, the bar shatters, the monster reels; hits stay gold while it is staggered */
@@ -1400,7 +1775,7 @@ export class TowerScene extends Phaser.Scene {
     if (!foe) return;
     if (ult) {
       this.bar.wind = null;
-      this.banner(`✦ ${moveName(this.foeId, id)}!`, '#ff6b7a', true);
+      if (!this.rig) this.banner(`✦ ${moveName(this.foeId, id)}!`, '#ff6b7a', true);
       this.cameras.main.shake(380, 0.016);
       const rt = roomTop(this.roomN);
       const red = this.add.rectangle(TX, rt, RW, RH, 0xff2244, 0.32).setOrigin(0, 0).setDepth(24).setBlendMode(Phaser.BlendModes.ADD);
@@ -1414,7 +1789,8 @@ export class TowerScene extends Phaser.Scene {
     const aoe = targets.length > 1;
     const t0 = targets.length ? this.heroes[targets[0]] : undefined;
     const reach = aoe ? 40 : t0 ? Math.min(90, Math.max(30, foe.homeX - t0.homeX - foe.h * 0.45)) : 30;
-    this.tweens.add({ targets: foe.img, x: foe.homeX - reach, duration: 110, yoyo: true, ease: 'Quad.easeOut', onComplete: () => foe.img.setX(foe.homeX) });
+    if (this.rig && !ult) this.rig.attack(id, targets.map((w) => this.heroes[w]).filter((h) => h && !h.down).map((h) => this.chest(h)));
+    if (!(this.rig && ult)) this.tweens.add({ targets: foe.img, x: foe.homeX - reach, duration: 110, yoyo: true, ease: 'Quad.easeOut', onComplete: () => foe.img.setX(foe.homeX) });
     const lm = 2 / (this.speed + 1);
     const kind: FxKind = glyph === '🔥' ? 'flame' : glyph === '❄' ? 'ice' : glyph === '☠' ? 'bubble' : ult || aoe ? 'impact' : 'slash';
     for (const w of targets) {
@@ -1492,6 +1868,7 @@ export class TowerScene extends Phaser.Scene {
     const big = onFoe ? share >= 0.05 : share >= 0.12;
     if (!onFoe) this.pose(a, 'hit', 180);
     if (onFoe) a.img.setTint(0xffb0b0);
+    if (onFoe) this.rig?.hurt(big);
     else a.img.setTintFill(0xffffff);
     a.flashUntil = this.time.now + 70;
     if (kind === 'burn') fightSfx('sizzle', { vol: 0.5 });
@@ -1537,6 +1914,11 @@ export class TowerScene extends Phaser.Scene {
     }
     if (this.mode !== 'room') return;
     for (const h of this.heroes) {
+      // safety net: a standing hero in place (not walking in or out) is never left hidden, faded or tipped over by an
+      // animation that was cut short (e.g. a fall still playing when a Spare Heart raised the hero)
+      if (!h.down && h.ui >= 1 && this.cur && !this.tweens.isTweening(h.img) && (!h.img.visible || h.img.alpha < 1 || h.img.angle !== 0)) {
+        h.img.setVisible(true).setAlpha(1).setAngle(0);
+      }
       if (h.down || !h.img.visible || this.tweens.isTweening(h.img)) continue;
       h.img.setScale(h.baseScale, h.baseScale * (1 + 0.025 * Math.sin(now / 380 + h.slot * 1.7)));
     }

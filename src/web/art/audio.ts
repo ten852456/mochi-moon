@@ -617,7 +617,14 @@ export function musicSting(name: 'defeat') {
   void load(musicFileUrl(name, ext)).then((buf) => {
     if (!ctx || !gains || storyOn || token !== musicToken) return;
     if (!buf || performance.now() - asked > 1500) return sfx('lose', { force: true }); // missing or late: the old cue
-    stingPlay = playBuffer(buf, gains.music);
+    const sting = playBuffer(buf, gains.music);
+    stingPlay = sting;
+    // when it ends, the battle loop comes back (from where it was) unless the music moved on meanwhile: a replay of
+    // the lost fight, or the result screen, keep their music as before
+    sting.src.onended = () => {
+      if (stingPlay === sting) stingPlay = null;
+      if (token === musicToken && wantTrack === 'battle' && !playing && !storyOn) startMusic('battle', 1.5);
+    };
   });
 }
 

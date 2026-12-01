@@ -68,13 +68,6 @@ const veteran = () => {
   op(f, { op: 'send', b: 'lumber', hero: 'pyro' }, T0 + 10 * 60_000);
   check('a job sent after the window is a normal shift', !f.jobs.lumber.find((j) => j.hero === 'pyro')?.fast);
 }
-{
-  const f = F.newFarm(T0);
-  op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
-  op(f, { op: 'recall', hero: 'assassin' }, T0 + 20_000);
-  op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0 + 30_000);
-  check('first shift: a recall and resend inside the window gets no second fast shift (Codex review)', !f.jobs.lumber[0]?.fast);
-}
 
 // "Fill jobs" spread: lumber and mine 1:1, the shrine a little less
 {
@@ -89,159 +82,24 @@ const veteran = () => {
   check('fill: 6 heroes → 2 / 2 / 2', spread(['knight', 'assassin', 'pyro', 'duelist', 'berserker', 'witch']) === '2/2/2');
 }
 
-// a free-rotation hero works its shift, then goes home at the first collect after the rotation is over
+// only adopted heroes work (owner, 2026-12-01); a rotation worker from an older save is paid and goes home
 {
   const f = veteran();
   f.lv.lumber = 3;
   const rot = F.todaysRotation(f, T0)[0];
-  check('a rotation hero can be sent to work', typeof op(f, { op: 'send', b: 'lumber', hero: rot }, T0) !== 'string');
+  check('a free-rotation hero cannot be sent to work', op(f, { op: 'send', b: 'lumber', hero: rot }, T0) === 'hero not owned', rot);
+  f.jobs.lumber.push({ hero: rot, since: T0 }); // an older save, from before this rule
+  op(f, { op: 'send', b: 'lumber', hero: 'knight' }, T0);
   F.collect(f, 'lumber', T0 + 3 * H);
-  check('it keeps working on its rotation day', f.jobs.lumber.some((j) => j.hero === rot));
-  // the first day the hero is not in today's or yesterday's rotation (the draw can repeat it)
-  let later = T0 + 2 * 24 * H;
-  while (F.usableHeroes(f, later).includes(rot)) later += 24 * H;
-  const before = f.res.wood;
-  F.collect(f, 'lumber', later);
-  check('after the rotation it is paid for its shift and goes home', f.res.wood > before && !f.jobs.lumber.some((j) => j.hero === rot), `${rot}`);
-  {
-    // adopting another hero redraws the rotation (it is drawn from the owned list): find an adoption that drops the
-    // working rotation hero, and check the worker stays to its day's end anyway
-    let hit = '';
-    for (let d = 0; d < 30 && !hit; d++) {
-      const t = T0 + d * 24 * H;
-      for (const r0 of F.todaysRotation(veteran(), t))
-        for (const adopt of ['berserker', 'thornguard', 'witch', 'chrono', 'luckycat', 'sage'].filter((h) => h !== r0)) {
-          const g = veteran();
-          g.lv.lumber = 3;
-          if (typeof op(g, { op: 'send', b: 'lumber', hero: r0 }, t) === 'string') continue;
-          g.owned.push(adopt);
-          if (F.usableHeroes(g, t).includes(r0)) continue; // this adoption does not drop it
-          F.collect(g, 'lumber', t + 2 * H);
-          hit = `${r0} after adopting ${adopt}: ${g.jobs.lumber.some((j) => j.hero === r0) ? 'stays' : 'sent home'}`;
-          break;
-        }
-    }
-    check('a rotation worker stays after an adoption redraws the rotation (Codex review)', hit.endsWith('stays'), hit || 'no case found');
-  }
-  {
-    // paid only to the end of its last day: a hero in yesterday's rotation only (not today's or tomorrow's), sent at
-    // 23:00, works 1 h
-    const day = (d: number) => F.bkDay(T0 + d * 24 * H);
-    let found = '';
-    for (let d = 1; d < 60 && !found; d++) {
-      const g = veteran();
-      g.lv.lumber = 3;
-      const h = F.rotationOf(day(d - 1), g.owned).find((x) => !F.rotationOf(day(d), g.owned).includes(x) && !F.rotationOf(day(d + 1), g.owned).includes(x));
-      if (!h) continue;
-      const t = Date.parse(`${day(d)}T23:00:00+07:00`);
-      if (typeof op(g, { op: 'send', b: 'lumber', hero: h }, t) === 'string') continue;
-      const rate = F.rateOf(g, 'lumber', h, t);
-      F.collect(g, 'lumber', t + 13 * H);
-      found = `${h}: ${g.res.wood} wood for 1 h at ${rate.toFixed(1)}/h`;
-      check('a rotation worker is paid only to the end of its last day (Codex review)', g.res.wood <= Math.ceil(rate) && !g.jobs.lumber.length, found);
-    }
-    if (!found) check('a rotation worker is paid only to the end of its last day (Codex review)', false, 'no case found');
-  }
-  {
-    // drawn again with no gap: a hero in the rotation on day d and d+2 may work d..d+3 and is not sent home on d+3
-    const day = (d: number) => F.bkDay(T0 + d * 24 * H);
-    let found = '';
-    for (let d = 0; d < 120 && !found; d++) {
-      const g = veteran();
-      g.lv.lumber = 3;
-      const h = F.rotationOf(day(d), g.owned).find((x) => F.rotationOf(day(d + 2), g.owned).includes(x));
-      if (!h) continue;
-      op(g, { op: 'send', b: 'lumber', hero: h }, T0 + d * 24 * H);
-      F.collect(g, 'lumber', T0 + (d + 3) * 24 * H);
-      found = `${h} on ${day(d)}: ${g.jobs.lumber.some((j) => j.hero === h) ? 'still working' : 'sent home'}`;
-      check('a rotation worker drawn again with no gap keeps working (Codex review)', found.endsWith('still working'), found);
-    }
-    if (!found) check('a rotation worker drawn again with no gap keeps working (Codex review)', false, 'no case found');
-  }
-  {
-    // round 4 (Codex review): the view's pending matches what collect pays for a rotation worker drawn again; a job saved
-    // before `until` existed still ends; adopting an expired rotation worker does not back-pay the gap
-    const day = (d: number) => F.bkDay(T0 + d * 24 * H);
-    const lastDayCase = () => {
-      for (let d = 1; d < 60; d++) {
-        const g = veteran();
-        g.lv.lumber = 3;
-        const h = F.rotationOf(day(d - 1), g.owned).find((x) => !F.rotationOf(day(d), g.owned).includes(x) && !F.rotationOf(day(d + 1), g.owned).includes(x));
-        if (h) return { g, h, t: Date.parse(`${day(d)}T23:00:00+07:00`) };
-      }
-      return null;
-    };
-    let found4 = '';
-    for (let d = 0; d < 120; d++) {
-      const g = veteran();
-      g.lv.lumber = 3;
-      // drawn on d and d + 2, not d + 1: sent at 20:00 on d + 1 its stored last day is d + 1 (4 h), but the redraw on
-      // d + 2 lets it work on; at 08:00 on d + 2 it has worked 12 h, under the 16 h storage
-      const h = F.rotationOf(day(d), g.owned).find((x) => !F.rotationOf(day(d + 1), g.owned).includes(x) && F.rotationOf(day(d + 2), g.owned).includes(x));
-      if (!h) continue;
-      op(g, { op: 'send', b: 'lumber', hero: h }, Date.parse(`${day(d + 1)}T20:00:00+07:00`));
-      const t = Date.parse(`${day(d + 2)}T08:00:00+07:00`);
-      const shown = F.pending(g, 'lumber', g.jobs.lumber[0], t).n;
-      const got = F.collect(g, 'lumber', t);
-      found4 = `${shown} shown, ${got} paid`;
-      check('round 4: the town view shows what collect pays for a rotation worker drawn again', shown === got && got > 0, found4);
-      break;
-    }
-    if (!found4) check('round 4: the town view shows what collect pays for a rotation worker drawn again', false, 'no case found');
-    const legacy = lastDayCase();
-    if (legacy) {
-      const { g, h, t } = legacy;
-      g.jobs.lumber.push({ hero: h, since: t }); // saved before `until` existed
-      const rate = F.rateOf(g, 'lumber', h, t);
-      F.collect(g, 'lumber', t + 3 * 24 * H);
-      check('round 4: a rotation job saved without `until` ends at its last day', g.res.wood <= Math.ceil(rate) && !g.jobs.lumber.length, `${g.res.wood} wood`);
-    } else check('round 4: a rotation job saved without `until` ends at its last day', false, 'no case found');
-    const adopt = lastDayCase();
-    if (adopt) {
-      const { g, h, t } = adopt;
-      op(g, { op: 'send', b: 'lumber', hero: h }, t);
-      const rate = F.rateOf(g, 'lumber', h, t);
-      g.res.crystal = 10;
-      const r = op(g, { op: 'unlock', hero: h }, t + 2 * 24 * H, 99_999);
-      F.collect(g, 'lumber', t + 3 * 24 * H);
-      check('round 4: adopting an expired rotation worker does not back-pay the gap', typeof r !== 'string' && g.res.wood <= Math.ceil(rate), `${g.res.wood} wood, ${typeof r === 'string' ? r : 'adopted'}`);
-    } else check('round 4: adopting an expired rotation worker does not back-pay the gap', false, 'no case found');
-  }
-  {
-    // round 5 (Codex review): adopting any hero stores every rotation worker's last day under the pool that applied.
-    // Case: drawn on d and d + 2 (sent on d, stored last day d + 1); at d + 2 the old pool extends it to d + 3; the
-    // adoption must store that before the pool changes
-    const day = (d: number) => F.bkDay(T0 + d * 24 * H);
-    let found5 = '';
-    for (let d = 0; d < 120 && !found5; d++) {
-      const g = veteran();
-      g.lv.lumber = 3;
-      const h = F.rotationOf(day(d), g.owned).find((x) => F.rotationOf(day(d + 2), g.owned).includes(x));
-      if (!h) continue;
-      op(g, { op: 'send', b: 'lumber', hero: h }, T0 + d * 24 * H);
-      const t = T0 + (d + 2) * 24 * H + 2 * H;
-      const before = F.rotationEnd(g, g.jobs.lumber[0], t);
-      const other = ['berserker', 'thornguard', 'witch', 'chrono', 'luckycat', 'sage'].find((x) => x !== h)!;
-      g.res.crystal = 10;
-      op(g, { op: 'unlock', hero: other }, t, 99_999);
-      const j = g.jobs.lumber.find((x) => x.hero === h);
-      found5 = `${h}: stored ${j?.until}, expected ${before}`;
-      check('round 5: an adoption stores the last day of other rotation workers', !!j && j.until === before && before !== day(d + 1), found5);
-    }
-    if (!found5) check('round 5: an adoption stores the last day of other rotation workers', false, 'no case found');
-  }
-  {
-    // round 6 (Codex review): an adoption does not cut short another worker's fast first shift
-    const g = F.newFarm(T0);
-    g.lv.lumber = 3;
-    op(g, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
-    const [r0, other] = F.todaysRotation(g, T0);
-    op(g, { op: 'send', b: 'lumber', hero: r0 }, T0 + 30_000);
-    g.res.crystal = 10;
-    op(g, { op: 'unlock', hero: other }, T0 + 60_000, 99_999);
-    check('round 6: an adoption leaves a fast first shift running', !!g.jobs.lumber.find((x) => x.hero === 'assassin')?.fast);
-  }
-  check('an owned hero keeps working', typeof op(f, { op: 'send', b: 'lumber', hero: 'knight' }, later) !== 'string' && (F.collect(f, 'lumber', later + 5 * 24 * H), f.jobs.lumber.some((j) => j.hero === 'knight')));
+  check('an old rotation worker is paid for its shift and goes home; owned heroes stay', f.res.wood > 0 && !f.jobs.lumber.some((j) => j.hero === rot) && f.jobs.lumber.some((j) => j.hero === 'knight'), `${f.res.wood} wood`);
+}
+{
+  // one fast first shift per hero: a recall and resend inside the window earns no second one (Codex review)
+  const f = F.newFarm(T0);
+  op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
+  op(f, { op: 'recall', hero: 'assassin' }, T0 + 20_000);
+  op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0 + 30_000);
+  check('first shift: a recall and resend inside the window gets no second fast shift', !f.jobs.lumber[0]?.fast);
 }
 
 // warehouse cap

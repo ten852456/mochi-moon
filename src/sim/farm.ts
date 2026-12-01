@@ -201,9 +201,6 @@ export interface Job {
   since: number;
   /** the day-1 hook job: fills its storage in FIRST_SHIFT_MS */
   fast?: true;
-  /** a free-rotation hero (not owned): the last Bangkok day it may work. Kept on the job because the rotation is drawn
-   * from the owned list, so an adoption can redraw it (Codex review 2026-12-01) */
-  until?: string;
 }
 export interface Egg {
   /** work-hours this egg has had (any working hero counts) and needs */
@@ -253,7 +250,7 @@ export interface FarmState {
   firstShift?: true;
   /** when the first job was sent (jobs sent in the next FIRST_SHIFT_WINDOW_MS are fast too) */
   firstShiftAt?: number;
-  /** heroes that already had their fast first shift: one each, a recall and resend does not earn another */
+  /** heroes that already had their fast first shift: one each */
   fastHeroes?: string[];
   eggs: Egg[];
   /** cosmetics from eggs (ids from EGG_POOL), no duplicates */
@@ -352,7 +349,7 @@ export function headStart(f: FarmState, now: number): number {
 export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 1) {
   const cap = storageMs(f, b);
   const speed = scale * (j.fast ? cap / FIRST_SHIFT_MS : 1);
-  const elapsed = Math.max(0, (Math.min(now, workEnd(f, j, now)) - j.since) * speed);
+  const elapsed = Math.max(0, (now - j.since) * speed);
   const used = Math.min(elapsed, cap);
   const rate = rateOf(f, b, j.hero, now);
   const n = Math.floor((used / H) * rate + 1e-9);
@@ -360,75 +357,33 @@ export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 
 }
 
 /** Collect one landmark: add what its jobs made (up to the warehouse cap), restart their clocks. */
-/** Bangkok midnight that starts a day key, and the day after a day key */
-const dayStart = (d: string) => Date.parse(`${d}T00:00:00+07:00`);
-const nextDay = (d: string) => bkDay(dayStart(d) + 24 * H);
-/**
- * The last day a free-rotation hero may work if it is eligible on `day`: in that day's rotation it works to the end of
- * the next day (yesterday's rotation still counts), in only the day before's rotation to the end of `day`; null when
- * it is not eligible on `day`.
- */
-export function rotationUntil(f: FarmState, hero: string, day: string): string | null {
-  if (rotationOf(day, f.owned).includes(hero)) return nextDay(day);
-  if (rotationOf(bkDay(dayStart(day) - 1), f.owned).includes(hero)) return day;
-  return null;
-}
-/**
- * The last day a free-rotation worker may work, as of `now` (null for an owned hero: no end). Pure, so the town view and
- * collect agree (Codex review 2026-12-01). Starts from the day stored on the job (a job saved before `until` existed:
- * its eligibility on the day of its last collect) and moves on while the hero is drawn again with no gap.
- */
-export function rotationEnd(f: FarmState, j: Job, now: number): string | null {
-  if (f.owned.includes(j.hero)) return null;
-  const since = bkDay(j.since);
-  let u = j.until ?? rotationUntil(f, j.hero, since) ?? since;
-  const today = bkDay(now);
-  for (let k = 0; k < 60 && u < today; k++) {
-    const n = rotationUntil(f, j.hero, nextDay(u));
-    if (!n || n <= u) break;
-    u = n;
-  }
-  return u;
-}
-/** When a job stops making anything: a rotation worker is paid only to the end of its last day (a late collect paid the
- * days after). Owned heroes never stop. */
-export const workEnd = (f: FarmState, j: Job, now: number) => {
-  const u = rotationEnd(f, j, now);
-  return u === null ? Number.POSITIVE_INFINITY : dayStart(nextDay(u));
-};
-
-/** Pay one job what it made up to `now` (up to the warehouse cap) and restart its clock. Returns what it added. */
-function settleJob(f: FarmState, b: Building, j: Job, now: number, scale: number, rng?: () => number): number {
-  const r = RES_OF[b];
-  const end = rotationEnd(f, j, now);
-  if (end !== null) j.until = end;
-  const p = pending(f, b, j, now, scale);
-  const room = capOf(f, r) - f.res[r];
-  const take = Math.max(0, Math.min(p.n, room));
-  f.res[r] += take;
-  const lost = p.full || take < p.n;
-  // work-hours hatch eggs: only the game hours this collect used up (a part-unit carried over counts next time)
-  const hours = lost ? p.used / H : p.rate > 0 ? take / p.rate : 0;
-  hatchHours(f, hours);
-  const mk = masteryKey(j.hero, b);
-  (f.mastery ??= {})[mk] = Math.min(XP_TABLE.at(MASTERY_MAX)!, (f.mastery[mk] ?? 0) + hours * MASTERY_XP_PER_HOUR);
-  if (rng) rollFinds(f, b, hours, rng);
-  if (lost) j.since = now; // full storage or a full warehouse: the rest is lost
-  else j.since += p.rate > 0 ? ((take / p.rate) * H) / p.speed : 0; // keep the part-unit already made
-  if (j.fast) delete j.fast;
-  return take;
-}
-
 export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?: () => number): number {
+  const r = RES_OF[b];
   let got = 0;
-  for (const j of f.jobs[b]) got += settleJob(f, b, j, now, scale, rng);
+  for (const j of f.jobs[b]) {
+    const p = pending(f, b, j, now, scale);
+    const room = capOf(f, r) - f.res[r];
+    const take = Math.max(0, Math.min(p.n, room));
+    f.res[r] += take;
+    got += take;
+    const lost = p.full || take < p.n;
+    // work-hours hatch eggs: only the game hours this collect used up (a part-unit carried over counts next time)
+    const hours = lost ? p.used / H : p.rate > 0 ? take / p.rate : 0;
+    hatchHours(f, hours);
+    const mk = masteryKey(j.hero, b);
+    (f.mastery ??= {})[mk] = Math.min(XP_TABLE.at(MASTERY_MAX)!, (f.mastery[mk] ?? 0) + hours * MASTERY_XP_PER_HOUR);
+    if (rng) rollFinds(f, b, hours, rng);
+    if (lost) j.since = now; // full storage or a full warehouse: the rest is lost
+    else j.since += p.rate > 0 ? ((take / p.rate) * H) / p.speed : 0; // keep the part-unit already made
+    if (j.fast) delete j.fast;
+  }
   // v5.1: a worker past the slots (the pass slot is gone) is paid for its hours above and then goes home (Codex review)
   const slots = slotsOf(f, b);
   if (f.jobs[b].length > slots) f.jobs[b] = f.jobs[b].slice(0, slots);
-  // a free-rotation hero works its shift and goes home once the rotation is over (farm-sim 2026-12-01: nothing sent
-  // it home, so a few days of rotations filled every slot with heroes the player never adopted)
-  const today = bkDay(now);
-  f.jobs[b] = f.jobs[b].filter((j) => f.owned.includes(j.hero) || (j.until !== undefined && today <= j.until));
+  // only adopted heroes work (owner, 2026-12-01): a free-rotation worker from an older save is paid for its shift above
+  // and goes home (before, nothing sent it home, so a few days of rotations filled every slot with heroes the player
+  // never adopted)
+  f.jobs[b] = f.jobs[b].filter((j) => f.owned.includes(j.hero));
   f.updatedAt = now;
   return got;
 }
@@ -602,7 +557,8 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
   switch (o?.op) {
     case 'send': {
       if (!isB(o.b) || typeof o.hero !== 'string' || !HEROES_BY_ID[o.hero]) return 'bad op';
-      if (!usableHeroes(f, c.now).includes(o.hero)) return 'hero not owned';
+      // only adopted heroes work; free-rotation heroes are for runs (owner, 2026-12-01)
+      if (!f.owned.includes(o.hero)) return 'hero not owned';
       const at = heroBusy(f, o.hero);
       if (at) return 'hero already working';
       if (f.jobs[o.b].length >= slotsOf(f, o.b)) return 'no free slot';
@@ -611,12 +567,11 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
         f.firstShift = true;
         f.firstShiftAt = c.now;
       }
+      // one fast shift per hero: a recall and resend inside the window earns no second one (Codex review)
       if (f.firstShiftAt !== undefined && c.now - f.firstShiftAt < FIRST_SHIFT_WINDOW_MS && !(f.fastHeroes ?? []).includes(o.hero)) {
         job.fast = true;
         (f.fastHeroes ??= []).push(o.hero);
       }
-      // a rotation hero works to the end of its rotation: yesterday's rotation still counts today, today's until tomorrow
-      if (!f.owned.includes(o.hero)) job.until = rotationUntil(f, o.hero, bkDay(c.now)) ?? bkDay(c.now);
       f.jobs[o.b].push(job);
       return { stardust: 0 };
     }
@@ -661,22 +616,6 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       const cost = adoptCost(f);
       if (!canPay(f, c.stardust, cost)) return 'not enough resources';
       pay(f, cost);
-      // The rotation is drawn from the owned list, so an adoption redraws it for every date (Codex review 2026-12-01):
-      // - every rotation worker stores its last day as of now under the pool that applied, so only the days ahead use
-      //   the new one (no payout here: other jobs, a fast first shift among them, are left alone)
-      // - the adopted hero's own job is paid as a rotation job first and ends if its last day has passed, so adopting
-      //   it cannot back-pay the time after its rotation
-      for (const b of BUILDING_IDS)
-        for (const j of f.jobs[b]) {
-          const end = rotationEnd(f, j, c.now);
-          if (end !== null) j.until = end;
-        }
-      const at = heroBusy(f, o.hero);
-      if (at) {
-        const j = f.jobs[at].find((x) => x.hero === o.hero)!;
-        settleJob(f, at, j, c.now, c.scale, c.rng);
-        if (j.until !== undefined && bkDay(c.now) > j.until) f.jobs[at] = f.jobs[at].filter((x) => x !== j);
-      }
       f.owned.push(o.hero);
       return { stardust: cost.stardust };
     }

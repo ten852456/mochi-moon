@@ -40,17 +40,9 @@ Why a player opens the game: collect twice a day (morning / night), spend, then 
 - Production is deterministic (no RNG): rate × time, capped by storage. Crystal = 1 per full 8 h shift at the shrine.
 - **Line affinity** (+25% at the matching landmark, owner 2026-11-26): lumber = hit, dodge, wind · mine = shield,
   ice, gold · shrine = heal, time · tower research speed = burn, poison.
-- Which heroes: **any hero you can use**. *(Owner, 2026-12-01, replaces "not in an unfinished run" and the recall:
-  a working hero keeps working through a run, and a hero in a run can be sent to work. See "Decided" 1.)*
-
-| | Lumber Lv1 | Mine Lv1 |
-|---|---|---|
-| Slots | 1 | 1 |
-| Rate per hero | 6 wood/h | 4 ore/h |
-| Storage | 8 h of output | 8 h of output + crystal |
-
-### 2. Arena tickets
-
+- Which heroes: **heroes the player has adopted** (owned). *(Owner, 2026-12-01: free-rotation heroes are for runs and
+  do not work in town; a working hero keeps working through a run, and a hero in a run can be sent to work. See
+  "Decided" 1.)*
 - **3 free runs a day** (reset 00:00 Asia/Bangkok). A run is spent when its day-1 fight is fought (the server first
   sees the run then).
 - More runs need a **ticket**, crafted at the arena gate: **30 wood + 20 ore**. Craft cap **4 a day** for every
@@ -473,32 +465,26 @@ What the pass changed (town rules only: no fight or run rule, nothing in Rust):
   5 min. Before, only the first job was fast and "Fill jobs" put it on the mine, so the first session made ~2 wood
   and could not pay the 60 wood of lumber Lv2.
 - **"Fill jobs" spread** (`FILL_WEIGHT`: lumber 1, mine 1, shrine 0.75): 5 heroes go 2 / 2 / 1, 6 go 2 / 2 / 2. With
-  the even spread (shrine 1) the 1-visit player throws away 5% of their output at the warehouse cap; with 0.75, 0%.
+  the even spread (shrine 1) ore runs short and the 1-visit player throws away 23% of their output at the warehouse cap
+  (weeks 2-6); with 0.75, under 3%.
   At 0.4 crystal ran out for levels 20+ (each costs `floor(level / 10)` crystal).
-- **Rotation heroes go home.** A free-rotation hero works its shift and leaves at the first collect after the rotation
-  ends. Before, nothing sent it home, so a few days of rotations filled every slot with heroes nobody adopted.
+- **Only adopted heroes work** (owner, 2026-12-01). Free-rotation heroes can be played in runs but not sent to work.
+  Before, a rotation hero could be sent and nothing ever sent it home, so a few days of rotations filled every slot
+  with heroes nobody adopted. A rotation worker in an older save is paid for its last shift and goes home at the next
+  collect. (A first version let rotation heroes work to the end of their day; 7 Codex review rounds kept finding edge
+  cases in it, since an adoption redraws the rotation for every date, so the owner chose the simpler rule.)
+- **One fast first shift per hero** (`fastHeroes`): a recall and resend inside the 2-min window earns no second one.
 - The old `farm-sim` stopped levelling at 6/6/5 in week 2: the shrine (capped at Lv5) was always the "cheapest"
   landmark and its failed upgrade ended the loop. The new harness skips capped landmarks.
 
-Results (seed 1, 40 players a kind; the harness's "Fill jobs" uses owned + free-rotation heroes, as the game's button):
-every target passes for all three kinds. By week 6 lumber is Lv39 (free), Lv34 (casual), Lv43 (heavy); crystal stays at
-24-29; at most 3% of output is thrown away at the warehouse. A new player's first session (10 min) pays for lumber Lv2
-and mine Lv2. Watch: the free player holds ~21k ore at week 6 (Tower climbs pay ore, Kit is the only big ore sink;
-`docs/research/V51_ECONOMY_CHECK.md` point 5), and by design a 1-visit-a-day player loses ~20% of work time in week 1,
-while storage is 12–16 h (Lv1–3). The wins, climbs and visit times of the kinds are guesses [I]: re-run with the
-playtest's numbers from /admin.
-
-Codex review fixes (2026-12-01), rotation workers and the first shift:
-- A rotation worker keeps its last work day on the job (`Job.until`, set by `rotationUntil`), so an adoption that
-  redraws the rotation does not send it home early.
-- It is paid only to the end of that day (`workEnd`), so a late collect does not pay the days after.
-- Drawn again with no gap, its last day moves on, so it is not sent home while it may still work.
-- Each hero gets the fast first shift once (`fastHeroes`), so a recall and resend inside the window earns nothing.
-- One pure `rotationEnd` gives the last day for the town view and collect alike; a job saved before `until` existed
-  gets its last day from the day of its last collect.
-- An adoption redraws the rotation for every date (it is drawn from the owned list), so it first stores every rotation
-  worker's last day under the pool that applied, without paying anyone (a fast first shift keeps running). The adopted
-  hero's own job is paid as a rotation job and ends if its last day has passed, so it is not back-paid.
+Results (seed 1, 40 players a kind; "Fill jobs" in the harness sends owned heroes, as the game's button): every target
+passes except one. By week 6 lumber is Lv31 (free), Lv26 (casual), Lv39 (heavy); crystal stays at 26-28. A new player's
+first session (10 min) pays for lumber Lv2 and mine Lv2.
+Miss: the free player throws away 4% of output at the warehouse (13% in week 5), all of it ore piling up late in the
+season (21k at week 6: Tower climbs pay ore and Kit is the only big ore sink). Open: a later ore sink or Tower rewards
+in wood (`docs/research/V51_ECONOMY_CHECK.md` point 5). By design a 1-visit-a-day player loses ~29% of work time in
+week 1, while storage is 12–16 h (Lv1–3). The wins, climbs and visit times of the kinds are guesses [I]: re-run with
+the playtest's numbers from /admin.
 
 ## Open questions
 

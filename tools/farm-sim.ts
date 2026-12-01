@@ -99,15 +99,15 @@ function simulate(k: Kind, seed: number, log?: string[]) {
   const t = (now: number) => `d${Math.floor((now - T0) / (24 * H))} ${String(new Date(now + 7 * H).getUTCHours()).padStart(2, '0')}:${String(new Date(now + 7 * H).getUTCMinutes()).padStart(2, '0')}`;
   const say = (now: number, s: string) => log?.push(`  ${t(now)}  ${s}`);
 
-  /** heroes "Fill jobs" may send: owned + the free rotation, not already working (as the game's button) */
-  const idleHeroes = (now: number) => F.usableHeroes(f, now).filter((h) => !F.heroBusy(f, h));
+  /** heroes "Fill jobs" may send: owned, not already working (as the game's button; rotation heroes do not work) */
+  const idleHeroes = (_now: number) => f.owned.filter((h) => !F.heroBusy(f, h));
   const visit = (now: number, plays: boolean) => {
     wk.visits++;
     // waste before collecting: work time past a full storage, and output a full warehouse cannot take
     for (const b of F.BUILDING_IDS)
       for (const j of f.jobs[b]) {
         const p = F.pending(f, b, j, now);
-        const elapsed = Math.max(0, Math.min(now, F.workEnd(f, j, now)) - j.since) * p.speed;
+        const elapsed = Math.max(0, now - j.since) * p.speed;
         wk.possible += elapsed;
         wk.lost += Math.max(0, elapsed - p.used);
       }

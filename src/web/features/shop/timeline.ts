@@ -82,3 +82,19 @@ export function timelineHTML(skills: SkillInstance[], hero: string): string {
     </div>
     <ol class="tl-seq" aria-label="${L('ลำดับที่ทำงานก่อนหลัง', 'Firing order')}">${seq}</ol>`;
 }
+
+/**
+ * One-line firing timeline for the phone's slot row (design board Shop-ux frame 3): every fire of every skill as
+ * its icon on one 0–12 s track (lanes stagger up and down so icons fired close together don't hide each other).
+ * `hot` = the list index being dragged (its icons get a gold ring).
+ */
+export function miniTimelineHTML(skills: SkillInstance[], hero: string, hot = -1): string {
+  if (!skills.length) return '';
+  const fires = firesOf({ hero, skills }).filter((f) => !f.echo);
+  const max = TIMELINE_SECS * TPS;
+  const icons = fires
+    .map((f) => `<img class="mt-ico${f.idx === hot ? ' hot' : ''}${f.from !== undefined ? ' trig' : ''}" src="${skillIcon(skills[f.idx].id)}" alt="" style="left:${((f.t / max) * 100).toFixed(2)}%;--lane:${f.idx % 3}">`)
+    .join('');
+  return `<div class="mini-tl" aria-label="${L('เส้นเวลายิง', 'Firing timeline')}"><b class="mt-h">${L('เส้นเวลายิง', 'Firing timeline')}</b>
+    <div class="mt-track">${icons}</div><div class="mt-ax"><span>0</span><span>${TIMELINE_SECS}${L(' วิ', 's')}</span></div></div>`;
+}

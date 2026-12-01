@@ -3,7 +3,9 @@
 import { chromium, devices } from 'playwright';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const BASE = process.argv[2]; const OUT = process.argv[3]; fs.mkdirSync(OUT, { recursive: true });
-const exe = path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+// CHROME_PATH, else the pinned Windows build when it is there, else Playwright's own Chromium (Linux / macOS)
+const pinned = path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+const exe = process.env.CHROME_PATH || (fs.existsSync(pinned) ? pinned : undefined);
 let fail = 0;
 const ok = (c, m, d = '') => { console.log(`${c ? '✔' : '✘'} ${m}${d ? ' — ' + d : ''}`); if (!c) fail++; };
 const browser = await chromium.launch({ executablePath: exe, headless: true });

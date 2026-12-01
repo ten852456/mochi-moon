@@ -8,7 +8,9 @@ import path from 'node:path';
 export const BASE = (process.argv[2] ?? 'http://localhost:8787').replace(/\/$/, '');
 export const OUT = process.argv[3] ?? './e2e-out';
 fs.mkdirSync(OUT, { recursive: true });
-const exe = process.env.CHROME_PATH || path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+// CHROME_PATH, else the pinned Windows build when it is there, else Playwright's own Chromium (Linux / macOS)
+const pinned = path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+const exe = process.env.CHROME_PATH || (fs.existsSync(pinned) ? pinned : undefined);
 /** ONLY=<regex> runs the sections whose name matches */
 export const only = (name) => !process.env.ONLY || new RegExp(process.env.ONLY).test(name);
 

@@ -20,7 +20,7 @@ Moon Points count only from `MOON_START` (server env; unset = off, the default u
 checks follow what `/api/rank` says, so run `e2e.mjs` twice before a release: once as above (off) and once on a fresh
 server with `MOON_START=2026-01-01` (on: the points table, the rank-up screen, the ladder).
 
-Chromium is taken from `CHROME_PATH`, else `%LOCALAPPDATA%/ms-playwright/chromium-1248`. Exit code 0 = every check
+Chromium is taken from `CHROME_PATH`, else `%LOCALAPPDATA%/ms-playwright/chromium-1248` when it is there, else Playwright's own install (Linux / macOS: `npx playwright install chromium` is enough). Exit code 0 = every check
 passed; screenshots, `e2e.json` and the per-viewport totals go to the output folder / the console.
 
 ## `e2e.mjs`: the game

@@ -10,7 +10,9 @@ import path from 'node:path';
 const BASE = process.argv[2] ?? 'http://localhost:8787';
 const OUT = process.argv[3] ?? '.';
 fs.mkdirSync(OUT, { recursive: true });
-const exe = process.env.CHROME_PATH || path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+// CHROME_PATH, else the pinned Windows build when it is there, else Playwright's own Chromium (Linux / macOS)
+const pinned = path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
+const exe = process.env.CHROME_PATH || (fs.existsSync(pinned) ? pinned : undefined);
 const results = [];
 const ok = (name, pass, info = '') => { results.push({ name, pass, info }); console.log(`${pass ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); };
 

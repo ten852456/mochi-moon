@@ -161,6 +161,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-01: isometric living town (not live): the town map is a diamond tile grid with the 8 landmarks on plots round a plaza, sorted by depth, on one screen. Every owned hero walks the town in its own look (working, idle play, walking to the arena while in a run with a ⚔ badge over its still-producing job), plus mochi townsfolk, pups, lanterns, smoke, fireflies, a night tint from the local clock and collect pops. Display only, no rule or number changed. The town runs at 30 fps (`docs/design/RIGS.md`).
 - 2026-11-29: v0.0.3 released to live (tag `v0.0.3`): the landing page below.
 - 2026-11-30: v5.1 Overtime (not live): the one town effect of a Seal. A hero who works at a landmark and wears a Seal adds 1.2 hours of that landmark's output (C7; roll / 7, a D Seal 60%) once a day at the first collect, in whole units, so the shrine gives no extra crystal. The worker shows "⏰ +1.2 h".
 - 2026-11-30: v5.1 Tower replay and what-if (not live): every part of a climb log has ▶ to watch that fight in the replay viewer (the browser re-runs it from its start state: carried HP, Seals, modifiers), and a lost climb offers "What if a Seal moved one slot", which re-runs the same floors and seed with each Seal moved to the next hero and shows the floor each variant reaches. Rule: the builds of the floors a player has met are shown to them (like Arena replays); the Tower is a daily puzzle, so planning with them is part of it.

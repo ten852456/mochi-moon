@@ -7,6 +7,12 @@ import { BASE, OUT, VIEWPORTS, ok, only, session, summary } from './lib.mjs';
 
 const vps = (process.env.VP ?? 'desktop,land,phone').split(',').map((k) => VIEWPORTS[k]).filter(Boolean);
 const rid = () => 'e2e-' + Math.random().toString(36).slice(2, 10);
+/**
+ * Moon Points count only from MOON_START (server env; unset or ahead = off, the release default until the owner sets
+ * it). The rank checks follow what the server says; run once more with MOON_START in the past to check the "on" side.
+ */
+const MOON_ON = await fetch(BASE + '/api/rank').then((r) => r.json()).then((j) => !!j.moon?.on, () => false);
+console.log(`Moon Points are ${MOON_ON ? 'ON' : 'OFF (MOON_START unset or ahead)'} on this server`);
 
 // ---------- API and assets (no browser) ----------
 async function api() {
@@ -28,6 +34,21 @@ async function api() {
   const tr = await j('/../../package.json');
   ok('api: path traversal blocked', !tr[1].includes('"mochi-moon"'), String(tr[0]));
   ok('api: /play page answers', (await j('/play'))[0] === 200);
+}
+
+// ---------- town helpers (PR #31's town screen) ----------
+/** the Today / Idle cards are folded on short screens (the fold buttons) and on upright phones (nav / tip) */
+async function showCard(s, which) {
+  const card = which === 'today' ? '.tn-today' : '.tn-idle';
+  if (await s.visible(card)) return true;
+  if (await s.visible(`.tn-fold-b[data-i="${which}"]`)) await s.tap(`.tn-fold-b[data-i="${which}"]`, 600);
+  else if (await s.visible(`[data-a="townTab"][data-i="${which}"]`)) await s.tap(`[data-a="townTab"][data-i="${which}"]`, 600);
+  return s.visible(card);
+}
+/** the header (language, sound, settings) sits behind the town's gear */
+async function openHeader(s) {
+  if (!(await s.visible('header .vol-btn')) && (await s.visible('.tn-gear'))) await s.tap('.tn-gear', 500);
+  return s.visible('header .vol-btn');
 }
 
 // ---------- first visit: story, guide, ruined town, first repair ----------
@@ -56,6 +77,9 @@ async function firstVisit(vp) {
     ok(`${L}: first visit: the guide can be skipped`, !(await s.has('.gd-root')) && /skipped|done/.test((await s.p.evaluate(() => localStorage.getItem('mm.guide.v1'))) ?? ''));
     ok(`${L}: first visit: the town shows`, await s.waitView('town'));
     // the ruined town: the first-steps card asks for the repair (the town's gift pays for it)
+    await s.waitFor('.tn-today', 6000);
+    await showCard(s, 'today');
+    ok(`${L}: first visit: no map bubbles over ruins`, (await s.count('.tn-bub')) === 0);
     ok(`${L}: first visit: the first-steps card asks to repair the ruined lumber yard`, await s.waitFor('.fsteps [data-a="farmUpgrade"][data-i="lumber"]', 6000), await s.text('.fsteps'));
     await s.shot('town-ruin');
     await s.tap('.fsteps [data-a="farmUpgrade"][data-i="lumber"]', 1500);
@@ -66,6 +90,17 @@ async function firstVisit(vp) {
     }).catch(() => null);
     ok(`${L}: first visit: the server has the lumber yard repaired (Lv1)`, lv === 1, String(lv));
     await s.shot('town-repaired');
+    // the repaired lumber yard has free job slots: a bubble over it sends an idle hero
+    if (await s.waitFor('.tn-bub', 5000)) {
+      const n0 = await s.count('.tn-bub');
+      await s.shot('town-bubble');
+      await s.tap('.tn-bub', 1500);
+      const lj = await s.p.evaluate(async () => {
+        const r = await fetch('/api/farm?playerId=' + encodeURIComponent(localStorage.getItem('mochi.pid') ?? ''));
+        return (await r.json()).jobs?.lumber?.length ?? 0;
+      }).catch(() => 0);
+      ok(`${L}: first visit: a map bubble sends a hero to the repaired lumber yard`, lj >= 1, `bubbles ${n0}, lumber jobs ${lj}`);
+    } else ok(`${L}: first visit: a map bubble shows over the repaired lumber yard`, false, 'no .tn-bub');
     s.clean('first visit');
   } finally {
     await s.close();
@@ -90,44 +125,76 @@ async function town(vp) {
   try {
     await s.open();
     ok(`${L}: town: view is the town`, await s.waitView('town'));
-    await s.waitFor('.farm-bar', 6000);
-    ok(`${L}: town: the HUD has resources, Collect all, Fill jobs and Battle`, (await s.has('.town-hud .farm-bar .fpill')) && (await s.has('[data-a="farmCollectAll"]')) && (await s.has('[data-a="farmFill"]')) && (await s.has('.battle-big[data-a="enterArena"]')));
+    await s.waitFor('.tn-res', 6000);
+    await s.p.waitForTimeout(1200);
+    ok(`${L}: town: the top bar has resources, the rank pill, the restore strip and the gear`, (await s.visible('.tn-top .tn-res')) && (await s.visible('.tn-rank .rk-hudbtn')) && (await s.visible('.tn-strip')) && (await s.visible('.tn-gear')));
     ok(`${L}: town: the map canvas is drawn`, await s.has('#stage canvas'));
+    const phone = vp.opts.viewport.width < 600;
+    ok(`${L}: town: ${phone ? 'the bottom nav with Play' : 'the big Play button'}`, (await s.visible('.tn-nav .tn-play')) && (phone ? !(await s.visible('.tn-play-l')) && (await s.visible('.tn-n-tower')) : await s.visible('.tn-play-l')));
     await s.fits('town');
     await s.shot('town');
-    // Fill jobs sends the idle heroes
-    const idle0 = await s.text('[data-a="farmFill"]');
-    await s.tap('[data-a="farmFill"]', 1500);
-    ok(`${L}: town: Fill jobs sends the idle heroes to work`, (await s.text('[data-a="farmFill"]')) !== idle0 || (await s.p.locator('[data-a="farmFill"]').isDisabled()), `${idle0} → ${await s.text('[data-a="farmFill"]')}`);
-    // first-steps card and the glossary
+    // the restore strip opens its milestones
+    await s.tap('.tn-strip', 700);
+    ok(`${L}: town: the restore strip opens the milestones`, await s.visible('.tn-restore .tn-ms li'));
+    await s.shot('town-restore');
+    await s.tap('.tn-restore .town-box-h [data-a="townClose"]', 500);
+    ok(`${L}: town: the restore window closes`, !(await s.has('.tn-restore')));
+    // Today card: rows with actions (a new town: Repair, Fill jobs, Play)
+    ok(`${L}: town: the Today card shows (opened if folded)`, await showCard(s, 'today'));
+    ok(`${L}: town: the Today card lists what to do with buttons`, (await s.count('.tn-today .tn-row')) >= 3 && (await s.count('.tn-today .tn-act')) >= 1, await s.text('.tn-today'));
+    await s.shot('town-today');
+    if (await s.has('.tn-today .tn-act[data-a="farmFill"]')) {
+      await s.tap('.tn-today .tn-act[data-a="farmFill"]', 1500);
+      const jobs = await s.p.evaluate(async () => {
+        const r = await fetch('/api/farm?playerId=' + encodeURIComponent(localStorage.getItem('mochi.pid') ?? ''));
+        const j = await r.json();
+        return Object.values(j.jobs ?? {}).reduce((n, x) => n + x.length, 0);
+      }).catch(() => 0);
+      ok(`${L}: town: Fill jobs from the Today card sends the idle heroes`, jobs >= 1, `${jobs} jobs`);
+    }
+    // the first-steps card's glossary
     if (await s.has('.fsteps [data-a="glossary"]')) {
+      await showCard(s, 'today');
       await s.tap('.fsteps [data-a="glossary"]', 700);
       ok(`${L}: town: the glossary opens`, await s.visible('.rn-modal .rn-body'));
       await s.tap('.rn-modal .rn-x', 400);
       ok(`${L}: town: the glossary closes`, !(await s.has('.rn-modal')));
     }
-    // settings panel: volume, detail mode, hold-to-buy
+    // Idle card: every hero with its job
+    ok(`${L}: town: the Idle card shows (opened if folded)`, await showCard(s, 'idle'));
+    ok(`${L}: town: the Idle card lists the heroes and their jobs`, (await s.count('.tn-idle .tn-job')) >= 3, await s.text('.tn-idle'));
+    await s.shot('town-idle');
+    // the gear shows the header: settings (hold-to-buy), language, mute
+    ok(`${L}: town: the gear shows the header`, await openHeader(s));
     await s.tap('header .vol-btn', 500);
     ok(`${L}: town: the settings panel opens with the hold-to-buy switch`, (await s.visible('.vol-panel')) && (await s.has('.vol-panel input[data-holdbuy]')));
     await s.shot('settings');
     await s.tap('.vol-panel .vol-x', 400);
     ok(`${L}: town: the settings panel closes`, !(await s.visible('.vol-panel')));
-    // language
-    await s.tap('header [data-lang="en"]', 600);
-    ok(`${L}: town: English switch`, (await s.p.locator('html').getAttribute('lang')) === 'en' && /Fill jobs|Battle|BATTLE/i.test(await s.text('.town-hud')));
-    await s.tap('header [data-lang="th"]', 600);
+    await openHeader(s);
+    await s.tap('header [data-lang="en"]', 700);
+    ok(`${L}: town: English switch`, (await s.p.locator('html').getAttribute('lang')) === 'en' && /Play|Today|Idle/.test(await s.text('.tn')), (await s.text('.tn-nav')).slice(0, 60));
+    await openHeader(s);
+    await s.tap('header [data-lang="th"]', 700);
     ok(`${L}: town: Thai switch`, (await s.p.locator('html').getAttribute('lang')) === 'th');
-    // mute
+    await openHeader(s);
     const m0 = await s.p.locator('.mute-btn').getAttribute('aria-pressed');
     await s.tap('.mute-btn', 300);
     ok(`${L}: town: mute toggles`, m0 !== (await s.p.locator('.mute-btn').getAttribute('aria-pressed')));
     await s.tap('.mute-btn', 300);
+    if (await s.visible('header .vol-btn')) await s.tap('.tn-gear', 400);
+    // nav: the Heroes button opens the Hero Hall window
+    await s.tap('.tn-n-hero', 1000);
+    ok(`${L}: town: the Heroes button opens the Hero Hall`, (await s.p.locator('.town-box[data-b]').getAttribute('data-b', { timeout: 1000 }).catch(() => null)) === 'hall');
+    await s.tap('.town-box-h [data-a="townClose"]', 500);
     // the rank pill goes straight to the leaderboard
-    ok(`${L}: town: the rank pill shows`, await s.waitFor('.rk-hudbtn', 4000));
     await s.tap('.rk-hudbtn', 1500);
     ok(`${L}: town: the rank pill opens the leaderboard`, (await s.view()) === 'leaderboard');
     await s.tap('.page-nav [data-a="town"]', 1200);
     ok(`${L}: town: back to town`, (await s.view()) === 'town');
+    // Play
+    await s.tap('.tn-play', 1200);
+    ok(`${L}: town: Play opens the hero pick`, (await s.view()) === 'title');
     s.clean('town');
   } finally {
     await s.close();
@@ -316,13 +383,14 @@ async function run(vp, { ranked = false, full = false } = {}) {
   try {
     await s.open();
     await s.waitView('town');
-    await s.tap('.battle-big[data-a="enterArena"]', 1200);
+    await s.tap('.tn-play[data-a="enterArena"]', 1200);
     ok(`${L}: hero pick: opens from the town`, await s.waitView('title'));
     await s.waitFor('.pk-card', 4000);
     await s.p.waitForTimeout(700);
     ok(`${L}: hero pick: deals 3 hero cards`, (await s.count('.pk-card')) === 3);
     await s.tap('[data-a="pickMode"][data-i="ranked"]', 2000);
-    ok(`${L}: hero pick: the Ranked card shows the Moon Points table`, (await s.count('.mode.ranked .rk-strip .rk-sc')) === 5, await s.text('.mode.ranked'));
+    if (MOON_ON) ok(`${L}: hero pick: the Ranked card shows the Moon Points table`, (await s.count('.mode.ranked .rk-strip .rk-sc')) === 5, await s.text('.mode.ranked'));
+    else ok(`${L}: hero pick: the Ranked card says Moon Points start next season`, (await s.has('.mode.ranked .rk-strip-off')) && /ซีซั่นหน้า/.test(await s.text('.mode.ranked')), await s.text('.mode.ranked'));
     await s.fits('hero pick');
     await s.shot('pick-ranked');
     if (!ranked) await s.tap('[data-a="pickMode"][data-i="casual"]', 1200);
@@ -410,8 +478,9 @@ async function ranks(vp, pid) {
   const L = vp.label;
   const s = await session(vp, { keys: { 'mochi.pid': pid } });
   try {
-    // the rank-up ceremony needs a step reached: the run-end claim answer is stubbed with one (the rest is real)
-    await s.p.route('**/api/run/finish', async (route) => {
+    // the rank-up ceremony needs a step reached: the run-end claim answer is stubbed with one (the rest is real);
+    // with Moon Points off the answer is left alone and no ceremony may show
+    if (MOON_ON) await s.p.route('**/api/run/finish', async (route) => {
       const r = await route.fetch();
       const j = await r.json().catch(() => ({}));
       j.moon = { before: 590, after: 630, delta: 40, base: 40, mult: 1, checkpoint: 600, up: { from: { tier: 'crescent', step: 3 }, to: { tier: 'half', step: 1 } }, frame: 'half' };
@@ -419,7 +488,7 @@ async function ranks(vp, pid) {
     });
     await s.open();
     await s.waitView('town');
-    await s.tap('.battle-big[data-a="enterArena"]', 1200);
+    await s.tap('.tn-play[data-a="enterArena"]', 1200);
     // a Ranked run (the day's free ticket): the server draws the offer
     await s.tap('[data-a="pickMode"][data-i="ranked"]', 2500);
     await s.waitFor('.pk-card', 6000);
@@ -444,18 +513,25 @@ async function ranks(vp, pid) {
     await s.tap('.concede-btn[data-a="concede"], [data-a="concede"]', 500);
     await s.tap('[data-a="concedeYes"]', 1500);
     await s.waitView('over');
-    ok(`${L}: ranks: the rank-up screen shows after a step up`, await s.waitFor('.rk-up', 7000));
-    await s.p.waitForTimeout(800);
-    ok(`${L}: ranks: it names the new tier, the checkpoint and the frame`, /ครึ่งดวง/.test(await s.text('.rk-up')) && (await s.has('.rk-up .rk-up-safe')) && (await s.has('.rk-up .rk-plate')), await s.text('.rk-up'));
-    await s.fits('rank-up');
-    await s.shot('rank-up');
-    await s.tap('.rk-up-ok', 700);
-    ok(`${L}: ranks: Collect closes the rank-up screen`, !(await s.has('.rk-up')));
+    if (MOON_ON) {
+      ok(`${L}: ranks: the rank-up screen shows after a step up`, await s.waitFor('.rk-up', 7000));
+      await s.p.waitForTimeout(800);
+      ok(`${L}: ranks: it names the new tier, the checkpoint and the frame`, /ครึ่งดวง/.test(await s.text('.rk-up')) && (await s.has('.rk-up .rk-up-safe')) && (await s.has('.rk-up .rk-plate')), await s.text('.rk-up'));
+      await s.fits('rank-up');
+      await s.shot('rank-up');
+      await s.tap('.rk-up-ok', 700);
+      ok(`${L}: ranks: Collect closes the rank-up screen`, !(await s.has('.rk-up')));
+    } else {
+      await s.p.waitForTimeout(4000);
+      ok(`${L}: ranks: no rank-up while Moon Points are off`, !(await s.has('.rk-up')));
+      ok(`${L}: ranks: no Moon Points line on the run end while off`, !(await s.has('.rk-receipt')));
+    }
     // leaderboard
     await s.tap('header .logo', 1500); // the logo goes back to town
     ok(`${L}: ranks: the header logo goes back to town`, await s.waitView('town'));
     await s.tap('.rk-hudbtn', 1800);
-    ok(`${L}: ranks: the leaderboard opens on the Ranked tab with the points table`, (await s.view()) === 'leaderboard' && (await s.has('.mm-tab.on[data-i="moon"]')) && (await s.count('.rk-table .rk-pt')) === 5);
+    if (MOON_ON) ok(`${L}: ranks: the leaderboard opens on the Ranked tab with the points table`, (await s.view()) === 'leaderboard' && (await s.has('.mm-tab.on[data-i="moon"]')) && (await s.count('.rk-table .rk-pt')) === 5);
+    else ok(`${L}: ranks: the Ranked tab says Moon Points start next season and lists the best Ranked runs`, (await s.view()) === 'leaderboard' && (await s.has('.mm-tab.on[data-i="moon"]')) && (await s.has('.rk-off')) && ((await s.has('.lb-pod:not(.empty)')) || (await s.has('.lb-row'))), (await s.text('.lb-main')).slice(0, 100));
     await s.fits('leaderboard');
     await s.shot('lb-moon');
     for (const tab of ['day', 'tower', 'moon']) {
@@ -466,7 +542,8 @@ async function ranks(vp, pid) {
     ok(`${L}: ranks: the own row is pinned at the bottom`, await s.has('.lb-main .rk-mine'));
     // profile
     await s.tap('.page-nav [data-a="profile"]', 1800);
-    ok(`${L}: ranks: the profile shows the name card, ladder and stats`, (await s.has('.rk-card')) && (await s.has('.rk-ladder')) && (await s.count('.rk-stats > div')) === 4);
+    if (MOON_ON) ok(`${L}: ranks: the profile shows the name card, ladder and stats`, (await s.has('.rk-card')) && (await s.has('.rk-ladder')) && (await s.count('.rk-stats > div')) === 4);
+    else ok(`${L}: ranks: the profile shows the name card and stats, and says when Moon Points start`, (await s.has('.rk-card')) && (await s.has('.rk-off')) && !(await s.has('.rk-ladder')) && (await s.count('.rk-stats > div')) === 4, (await s.text('.page-profile')).slice(0, 120));
     ok(`${L}: ranks: the title picker lists every title (earned ones tappable)`, (await s.count('.rk-titles .rk-tt')) >= 13);
     await s.tap('[data-a="pickTitle"][data-i=""]', 1200);
     ok(`${L}: ranks: picking "no title" is saved by the server`, /ยังไม่มีฉายา/.test(await s.text('.rk-card')), await s.text('.rk-card'));
@@ -481,8 +558,7 @@ async function ranks(vp, pid) {
 // ---------- Tower: the zone intro on the first climb ----------
 async function tower(vp, pid) {
   const L = vp.label;
-  // the first six first steps are done: the card points at the Tower (its free 1-floor taster)
-  const s = await session(vp, { keys: { 'mochi.pid': pid, [`mm.steps.v1:${pid}`]: JSON.stringify(['repair', 'work', 'run1', 'lv2', 'run2', 'seal']) } });
+  const s = await session(vp, { keys: { 'mochi.pid': pid } });
   try {
     // the Tower opens in the browser with a first Seal or 3 Hero Book Saves: the vault answer gets 3 Saves (the
     // free taster itself borrows bot builds on the server, so the climb stays real)
@@ -497,8 +573,8 @@ async function tower(vp, pid) {
     });
     await s.open();
     await s.waitView('town');
-    ok(`${L}: tower: the first-steps card points to the Tower`, await s.waitFor('.fsteps [data-a="goto"][data-i="tower"]', 6000), await s.text('.fsteps'));
-    await s.tap('.fsteps [data-a="goto"][data-i="tower"]', 2000);
+    await s.waitFor('.tn-nav', 6000);
+    await s.tap('.tn-n-tower[data-a="goto"]', 2000);
     ok(`${L}: tower: the Tower window opens with the free taster`, await s.waitFor('[data-a="towerTaster"]', 6000));
     await s.shot('tower');
     await s.tap('[data-a="towerTaster"]', 2500);

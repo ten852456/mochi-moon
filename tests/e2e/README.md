@@ -16,6 +16,10 @@ mkdir ../e2e-tools && cd ../e2e-tools && npm init -y && npm i playwright && npx 
 cp ../mochi-moon/tests/e2e/*.mjs . && node e2e.mjs http://localhost:18230 ./e2e-out
 ```
 
+Moon Points count only from `MOON_START` (server env; unset = off, the default until the owner sets it). The rank
+checks follow what `/api/rank` says, so run `e2e.mjs` twice before a release: once as above (off) and once on a fresh
+server with `MOON_START=2026-01-01` (on: the points table, the rank-up screen, the ladder).
+
 Chromium is taken from `CHROME_PATH`, else `%LOCALAPPDATA%/ms-playwright/chromium-1248`. Exit code 0 = every check
 passed; screenshots, `e2e.json` and the per-viewport totals go to the output folder / the console.
 
@@ -28,10 +32,14 @@ console errors" and "no failed requests" for what it did.
 - **api**: version, bad ids rejected, every leaderboard tab, the rank table, scout, profile look, asset content types,
   path traversal, `/play`.
 - **first**: a real first visit: the story start card, Watch (panels move on a tap, the prologue is marked seen), Skip
-  → the guided tutorial → skip it → the ruined town's first-steps card asks for the repair → Repair (the server's
-  lumber yard is Lv1). A second first visit: Skip on the start card goes straight to the guide.
-- **town**: the HUD (resources, Collect all, Fill jobs, Battle), Fill jobs, the glossary, the settings panel (with the
-  hold-to-buy switch), TH / EN, mute, the rank pill → leaderboard and back.
+  → the guided tutorial → skip it → the ruined town (no map bubbles over ruins), the first-steps card asks for the
+  repair → Repair (the server's lumber yard is Lv1) → a bubble over the repaired yard sends an idle hero. A second
+  first visit: Skip on the start card goes straight to the guide.
+- **town** (the town screen of PR #31): the top bar (resources, rank pill, restore strip, gear), the bottom nav with
+  Play on upright phones / the big Play button on wider screens, the restore milestones, the Today card (rows with
+  buttons; Fill jobs sends the heroes), the glossary, the Idle card (every hero and its job), the folds on short
+  screens, the gear → header → settings (hold-to-buy switch), TH / EN, mute, Heroes → the Hero Hall, the rank pill →
+  leaderboard and back, Play → hero pick.
 - **run**: hero pick (3 cards, the Ranked card's Moon Points table), the day card, the shop (reroll, one tap buys and
   Undo, hold-to-buy on: a tap does not buy and a hold does, the carousel swipe on upright phones, lock, sell from
   the skill sheet and Undo), the first fight (live feed, speed, a status chip's explain card, Skip), the result (why
@@ -41,13 +49,11 @@ console errors" and "no failed requests" for what it did.
   step up, so the rank-up screen shows (tier, new checkpoint, frame) and closes; the leaderboard (Ranked tab with the
   points table, Today, Tower, the pinned own row), the profile (name card, ladder, stats, title picker, "no title"
   saved by the server).
-- **tower**: the same player (it has a Hero Book now) and the first-steps card pointing at the Tower; the vault answer
+- **tower**: the same player (it has a Hero Book now) opens the Tower from the nav; the vault answer
   gets 3 Saves so the Tower opens in the browser, the free taster climbs for real, and its first floor plays the
   zone intro (zone and boss named, Skip, remembered as seen).
 - **The one-screen rule** is checked on every screen above at every viewport: the page never scrolls
   (`scrollHeight <= innerHeight + 2`, no sideways scroll); panels scroll inside.
-
-Not covered yet: PR #31's town screen (Today card, idle panel, bottom nav, bubbles) is added once it merges.
 
 ## The other scripts (same setup)
 

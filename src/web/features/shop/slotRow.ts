@@ -76,6 +76,12 @@ type Drag =
   | { kind: 'skill'; i: number; el: HTMLElement; x0: number; y0: number; on: boolean; to: number; sell: boolean; selling: boolean; step: number; centres: number[] }
   | { kind: 'card'; i: number; card: HTMLElement; x0: number; y0: number; on: boolean; timer: number; float: HTMLElement | null; pos: number; over: boolean; moved: boolean };
 
+/** The carousel card a touch on `t` picks up after the hold (null = none: not a card, or its lock / chips / codex). */
+export function pickableCard(t: Element) {
+  const card = t.closest<HTMLElement>('.shopv .carousel .card.offer[data-tip^="s:"]');
+  return card && !t.closest('.lock, [data-codex], .kw, .pchip, [data-kw]') ? card : null;
+}
+
 let drag: Drag | null = null;
 /** true while a skill or a card is being dragged on the row */
 export const rowDragging = () => !!drag?.on;
@@ -95,8 +101,8 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
         drag = { kind: 'skill', i: Number(slot.dataset.si), el: slot, x0: p.clientX, y0: p.clientY, on: false, to: Number(slot.dataset.si), sell: false, selling: false, step: 0, centres: [] };
         return;
       }
-      const card = t.closest<HTMLElement>('.shopv .carousel .card.offer[data-tip^="s:"]');
-      if (!card || !hooks.cardDrag() || t.closest('.lock, [data-codex], .kw, .pchip, [data-kw]')) return;
+      const card = pickableCard(t);
+      if (!card || !hooks.cardDrag()) return;
       const i = Number(card.dataset.tip!.slice(2));
       const d: Drag = { kind: 'card', i, card, x0: p.clientX, y0: p.clientY, on: false, timer: 0, float: null, pos: -1, over: false, moved: false };
       d.timer = window.setTimeout(() => liftCard(d), CARD_HOLD_MS);

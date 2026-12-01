@@ -36,7 +36,7 @@ import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
 import { checkUndo, dropUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNews, nextStepHTML, runPathHTML } from '../features/shop/runPath';
-import { initSlotRow, slotRowHTML } from '../features/shop/slotRow';
+import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
 import { clearPick, goToPick, picked } from '../features/shop/pick';
 import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
 import { skillIcon } from '../art/assets';
@@ -3297,7 +3297,8 @@ function bindSheetGestures() {
     const t = sheetTarget(ev.target);
     // "hold to buy" on: holding a shop card buys it (bindHoldBuy); on a phone a finger's held card is picked up
     // (slotRow.ts, touch events only: a pen keeps this long-press for the details)
-    if (!t || (t.matches('.card.offer') && (holdToBuy() || (phoneShop() && ev.pointerType === 'touch')))) return;
+    if (!t) return;
+    if (t.matches('.card.offer') && (holdToBuy() || (phoneShop() && ev.pointerType === 'touch' && pickableCard(ev.target as Element)))) return;
     x0 = ev.clientX;
     y0 = ev.clientY;
     cancel();

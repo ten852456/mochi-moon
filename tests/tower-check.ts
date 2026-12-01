@@ -87,6 +87,13 @@ const trio = (heroes: string[], extra: Partial<TowerHeroIn>[] = []): TowerHeroIn
 const fightOf = (heroes: string[], monster: string, o: Partial<TowerFightIn> = {}, extra: Partial<TowerHeroIn>[] = []) =>
   towerFight({ heroes: trio(heroes, extra), monster, foe: { hpP: TW.floorHpP(10), atkP: TW.floorAtkP(10) }, day: TW.TOWER_DAY, seed: 9, ...o });
 {
+  // a hero's regeneration is shared like any other heal it makes on itself (Codex review 2026-12-01)
+  const shared = (r: ReturnType<typeof towerFight>) => r.events.filter((e) => e.type === 'heal' && e.share).length;
+  const plain = fightOf(['knight', 'pyro', 'witch'], 'golem', {}, [{}, { start: { hp: 1 } }, { start: { hp: 1 } }]);
+  const regen = fightOf(['knight', 'pyro', 'witch'], 'golem', {}, [{ start: { regenP: P(0.05), hp: 1 } }, { start: { hp: 1 } }, { start: { hp: 1 } }]);
+  check('Tower: a hero’s regeneration also heals allies (shared heals)', shared(regen) > shared(plain), `${shared(plain)} → ${shared(regen)}`);
+}
+{
   const a = fightOf(['knight', 'pyro', 'witch'], 'golem');
   const b = fightOf(['knight', 'pyro', 'witch'], 'golem');
   check('a Tower fight is deterministic (events too)', JSON.stringify(a) === JSON.stringify(b), `${a.end} in ${a.ticks / 10}s`);

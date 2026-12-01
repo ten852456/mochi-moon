@@ -146,7 +146,8 @@ export function handleTowerGet(q: URLSearchParams, ip: string): Res {
 
 /**
  * Board score: floor cleared × 1e6, then the tie-break: how close the team came on the floor that stopped it
- * (monster HP taken, ppm of its max), or, on a full clear, the team's HP left (ppm of its max).
+ * (monster HP taken, ppm of its max), or, on a full clear, the team's HP left at the end of the last fight (ppm of its
+ * max; `c.hp` is after the F20 rest, which heals every hero standing to full: Codex review 2026-12-01).
  */
 const score = (c: TW.Climb) => {
   const last = c.floors.at(-1);
@@ -156,7 +157,7 @@ const score = (c: TW.Climb) => {
     if (last.foeMax > 0) tie = Math.round(((last.foeMax - last.foe) * 999_999) / last.foeMax);
   } else {
     const total = last.maxHp.reduce((a, b) => a + b, 0);
-    tie = Math.round((c.hp.reduce((a, b) => a + b, 0) * 999_999) / Math.max(1, total));
+    tie = Math.round((last.hp[1].reduce((a, b) => a + b, 0) * 999_999) / Math.max(1, total));
   }
   return c.reached * 1e6 + Math.max(0, Math.min(999_999, tie));
 };

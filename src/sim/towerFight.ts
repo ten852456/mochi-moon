@@ -1102,6 +1102,8 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
           f.hp += h;
           if (isM(f)) seen.foeHealed += h;
           emit(f, { type: 'heal', amount: h });
+          // a hero's regeneration is a heal it makes on itself: allies get ALLY_SHARE of it too (Codex review 2026-12-01)
+          shareHeal(f, h);
         }
       }
       for (const f of H) if (f.hp > 0 && f.relics.has('oldroots') && (t / TPS) % T['relic.oldroots'] === 0) hookApi(f).grow(1);

@@ -75,15 +75,16 @@ const DONE: Item[] = [
   ['Onchain version on Solana devnet: the whole run in a MagicBlock private rollup, randomness from VRF, end-to-end test 19/19', 'เวอร์ชัน onchain บน Solana devnet: ทั้ง run อยู่ใน MagicBlock private rollup สุ่มด้วย VRF ทดสอบครบ 19/19'],
   [`Ranked offers ${HERO_CHOICES} of all ${nHeroes} heroes, drawn by the server: the same chance for everyone, no re-rolls`, `แรงค์สุ่มฮีโร่ ${HERO_CHOICES} ตัวจากทั้ง ${nHeroes} ตัว โดยเซิร์ฟเวอร์: ทุกคนมีโอกาสเท่ากัน สุ่มใหม่ไม่ได้`],
   ['Seals: a run with 3+ wins earns a Seal of its hero line; the Seal tray, the mailbox and 1 claim a day', 'ตรา: ชนะ 3+ ได้ตราของสายฮีโร่ ถาดตรา จดหมายตรา และรับได้วันละ 1 ใบ'],
+  ['The Tower: 3 heroes against a designed monster on each of 20 floors, 4 animated bosses, stagger bars and Seals that fire on a break', 'หอเวท: ฮีโร่ 3 ตัวสู้มอนสเตอร์ชั้นละตัว 20 ชั้น บอสขยับได้ 4 ตัว แถบสะดุด และตราที่ทำงานเมื่อมอนสเตอร์สะดุด'],
   ['Hero Book: one kept build per hero, line rank per line, a run-end receipt', 'สมุดฮีโร่: เก็บ build ไว้ตัวละ 1 แบบ แรงค์ต่อสาย และหน้าสรุปหลังจบรอบ'],
 ];
 const NOW: Item[] = [
   ['Public playtest of the Seal and Hero Book loop: you are here', 'เปิดทดสอบลูปตราและสมุดฮีโร่: คุณอยู่ตรงนี้แล้ว'],
-  ['The Tower engine: a 3-hero relay, Seal effects, floors and modifiers', 'ระบบหอเวท: ทีม 3 ฮีโร่ผลัดกันสู้ ผลของตรา ชั้น และกติกาประจำชั้น'],
+  ['Tuning the Tower from real climbs: monsters, bosses and floor rewards', 'จูนหอเวทจากการปีนจริง: มอนสเตอร์ บอส และรางวัลแต่ละชั้น'],
   ['Balance tuning from real runs; the onchain version on its own public server (devnet)', 'จูนสมดุลจากการเล่นจริง และเวอร์ชัน onchain บนเซิร์ฟเวอร์สาธารณะ (devnet)'],
 ];
 const NEXT: Item[] = [
-  ['The Tower: daily floor modifiers, a weekly Ruler, boss floors, Pure / Fair / Full boards', 'หอเวท: กติกาประจำชั้นสุ่มรายวัน ผู้ปกครองรายสัปดาห์ ชั้นบอส และกระดาน Pure / Fair / Full'],
+  ['More Tower monsters, and art for every one of them', 'มอนสเตอร์ในหอเวทเพิ่มขึ้น และมีภาพเคลื่อนไหวครบทุกตัว'],
   ['Moonstone from deep Tower floors, traded between players on the Moon Market', 'หินจันทร์จากชั้นลึกของหอเวท ซื้อขายกันระหว่างผู้เล่นใน Moon Market'],
   ['Ranked season prizes in USDC from the Moon Fund, settled by a Merkle root on Solana', 'รางวัลแรงค์ประจำ season เป็น USDC จาก Moon Fund ตรวจสอบได้ผ่าน Merkle root บน Solana'],
   ['Looks, status and a season pass from the house: never power', 'ของแต่งตัว สถานะ และ season pass จากเกม: ไม่ขายพลัง'],
@@ -101,7 +102,7 @@ function loopHTML() {
     ${arrow('a2', t('spend it in town', 'ใช้ในเมือง'))}
     ${node('n3', '🏡', t('Town', 'เมือง'), live(), t(`Heroes work while you are away: wood, ore, crystal. Claim 1 Seal a day from a tray of ${TRAY_MAX} (more wait in the mailbox), equip it, adopt new heroes, craft Ranked tickets.`, `ฮีโร่ทำงานตอนคุณไม่อยู่: ไม้ แร่ คริสตัล รับตราได้วันละ 1 ใบจากถาด ${TRAY_MAX} ช่อง (ที่เหลือรอในจดหมาย) ใส่ตราให้ฮีโร่ รับฮีโร่ใหม่ ทำตั๋วแรงค์`))}
     ${arrow('a3', t('build a team', 'จัดทีม'))}
-    ${node('n4', '🗼', t('Tower', 'หอเวท'), soon(), t('Three heroes from your Hero Book climb in relay. Seals fire on the hand-off, so the order is the combo. Each day the floors change their rules.', 'ฮีโร่ 3 ตัวจากสมุดฮีโร่ผลัดกันไต่หอ ตราทำงานตอนส่งไม้ต่อ ลำดับจึงเป็นคอมโบ และทุกวันแต่ละชั้นเปลี่ยนกติกา'))}
+    ${node('n4', '🗼', t('Tower', 'หอเวท'), live(), t('Three heroes from your Hero Book fight one monster per floor together, in the order you set. Fill its stagger bar to stop its ultimate and fire your Seals. Each day the floors change their rules.', 'ฮีโร่ 3 ตัวจากสมุดฮีโร่สู้มอนสเตอร์ชั้นละตัวด้วยกัน ตามลำดับที่คุณจัด เติมแถบสะดุดให้เต็มเพื่อหยุดท่าไม้ตายของมันและให้ตราทำงาน และทุกวันแต่ละชั้นเปลี่ยนกติกา'))}
     ${arrow('a4', t('a lost floor names a hero', 'แพ้ชั้นไหน บอกว่าควรเล่นฮีโร่ตัวไหน'))}
     <div class="lp-core"><b>${t('Your account', 'บัญชีของคุณ')}</b><span>${t('heroes · Seals · Hero Book · town', 'ฮีโร่ · ตรา · สมุดฮีโร่ · เมือง')}</span><small>${t('Nothing from outside a run ever enters an Arena fight.', 'ของนอกรอบไม่เคยเข้าไปในไฟต์สนามประลอง')}</small></div>
   </div>`;
@@ -123,11 +124,10 @@ function scalesHTML() {
     ${col(t('A day', 'วัน'), t('a few sessions', 'เข้าเล่นไม่กี่ครั้ง'), [
       [t('Collect the town; Casual free, Ranked with a ticket (1 free)', 'เก็บของในเมือง เล่นทั่วไปฟรี แรงค์ใช้ตั๋ว (ฟรีวันละ 1)'), true],
       [t('Claim 1 Seal; line rank from your first 5 runs', 'รับตรา 1 ใบ และแรงค์สายจาก 5 รอบแรก'), true],
-      [t('1 counted Tower climb on a fresh seed', 'ไต่หอเวทนับคะแนน 1 ครั้ง ด้วย seed ใหม่'), false],
+      [t('1 counted Tower climb on a fresh seed', 'ไต่หอเวทนับคะแนน 1 ครั้ง ด้วย seed ใหม่'), true],
     ])}
     ${col(t('A week', 'สัปดาห์'), t('Monday reset', 'รีเซ็ตทุกวันจันทร์'), [
-      [t('A new Tower Ruler: a weak line and a resisted one', 'ผู้ปกครองหอเวทคนใหม่: แพ้ทางสายหนึ่ง ต้านอีกสายหนึ่ง'), false],
-      [t('Moonstone from floors 20 and 25, at most 2 a week', 'หินจันทร์จากชั้น 20 และ 25 สูงสุด 2 ก้อนต่อสัปดาห์'), false],
+      [t('Moonstone from Tower floor 20, at most 2 a week', 'หินจันทร์จากหอเวทชั้น 20 สูงสุด 2 ก้อนต่อสัปดาห์'), true],
     ])}
     ${col(t('A season', 'ซีซั่น'), t('6 weeks', '6 สัปดาห์'), [
       [t('The season monument: pour together, start the next season ahead', 'อนุสาวรีย์ประจำซีซั่น: เติมร่วมกัน ซีซั่นหน้าเริ่มได้เร็วกว่า'), true],
@@ -270,7 +270,7 @@ function render() {
           ['🎲', t('Fair randomness', 'สุ่มอย่างยุติธรรม'), t('Shops and relics are random, fights are not: the same builds and seed always give the same fight, and the onchain version rolls with VRF anyone can check.', 'ร้านและเรลิกสุ่ม แต่ไฟต์ไม่สุ่ม: บิลด์และ seed เดิมได้ไฟต์เดิมทุกครั้ง และเวอร์ชัน onchain สุ่มด้วย VRF ที่ใครก็ตรวจได้')],
           ['🔖', t('Seals for every line', 'ตราของทุกสาย') + ' ' + live(), t(`Every hero earns its own line Seal, so all ${nHeroes} are worth playing. D or C grade, a roll of 1–10, early or late: ${nSeals} kinds. Keep up to ${STASH_MAX}; ${MAIL_MAX} more wait in the mailbox.`, `ฮีโร่ทุกตัวได้ตราของสายตัวเอง ทั้ง ${nHeroes} ตัวจึงน่าเล่นหมด เกรด D หรือ C ค่า 1–10 ต้นตาหรือท้ายตา รวม ${nSeals} แบบ เก็บได้ ${STASH_MAX} ใบ และรอในจดหมายได้อีก ${MAIL_MAX}`)],
           ['📖', t('The Hero Book', 'สมุดฮีโร่') + ' ' + live(), t('Keep one build per hero, chosen by you after each run. Line rank grows with every hero you play and unlocks the C grade for that line.', 'เก็บ build ไว้ตัวละ 1 แบบ คุณเลือกเองหลังจบรอบ แรงค์สายโตขึ้นทุกครั้งที่เล่นฮีโร่ของสายนั้น และปลดตราเกรด C ของสาย')],
-          ['🗼', t('Tower relay', 'หอเวทแบบผลัดกันสู้') + ' ' + soon(), t('Order three heroes, pick a Lead and a Finisher, place Seals. Daily floor modifiers each favour one team style and punish another, so Hand-off Rot, Freeze-Shatter, Bulwark Clock, Burst and Gold Compound teams all get their day.', 'เรียงฮีโร่ 3 ตัว เลือกตัวเปิดและตัวปิด วางตรา กติกาประจำชั้นรายวันเข้าทางทีมแบบหนึ่งและสวนทางอีกแบบ ทีมสายพิษส่งต่อ แช่แข็งแตก โล่จับเวลา ระเบิดดาเมจ และทองทบต้น จึงมีวันของตัวเอง')],
+          ['🗼', t('The Tower', 'หอเวท') + ' ' + live(), t('Three heroes against a monster on each of 20 floors: you set front, middle and back. Its weak lines fill its stagger bar faster; a break stuns it, stops its ultimate and fires every Seal. Bosses on F5, F10, F15 and F20; HP carries, and the fallen stay down.', 'ฮีโร่ 3 ตัวสู้มอนสเตอร์ชั้นละตัว 20 ชั้น คุณจัดหน้า กลาง หลังเอง สายที่มันแพ้เติมแถบสะดุดเร็วขึ้น สะดุดแล้วมันมึน ท่าไม้ตายหยุด และตราทุกใบทำงาน บอสอยู่ชั้น 5, 10, 15, 20 เลือดติดตัวข้ามชั้น และคนที่ล้มจะล้มไปจนจบ')],
         ] as const
       )
         .map(([ico, h, p]) => `<article><span class="d-ico" aria-hidden="true">${ico}</span><h3>${h}</h3><p>${p}</p></article>`)

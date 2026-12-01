@@ -16,8 +16,11 @@ const exe = process.env.CHROME_PATH || path.join(os.homedir(), 'AppData/Local/ms
 const results = [];
 const ok = (name, pass, info = '') => { results.push({ name, pass, info }); console.log(`${pass ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); };
 
+/** every browser opened, closed at the end even when a part crashed (else node never exits) */
+const browsers = [];
 async function open(ctxOpts, lang = 'th-TH', story = false) {
   const browser = await chromium.launch({ executablePath: exe, headless: true });
+  browsers.push(browser);
   const ctx = await browser.newContext({ ...ctxOpts, locale: lang });
   // the post-run rating sheet (feedback.ts) is tested on its own: keep it from covering the screens checked here
   await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
@@ -30,6 +33,13 @@ async function open(ctxOpts, lang = 'th-TH', story = false) {
   await p.goto(BASE + '/play?chain=0', { waitUntil: 'load' });
   await p.waitForTimeout(1500);
   return { browser, p, errs };
+}
+/** the help button sits in the header, behind the gear on the town screen and on phones */
+async function openHelp(p) {
+  const gear = p.locator('[data-a="townSettings"]:visible').first();
+  if (!(await p.locator('.tut-open').first().isVisible().catch(() => false)) && (await gear.count())) { await gear.click().catch(() => {}); await p.waitForTimeout(400); }
+  await p.locator('.tut-open').first().click({ timeout: 5000 }).catch(() => {});
+  await p.waitForTimeout(300);
 }
 const stepOf = (p) => p.evaluate(() => document.querySelector('.gd-root')?.getAttribute('data-step') ?? null);
 const holeBox = (p) => p.locator('.gd-hole').boundingBox();
@@ -181,12 +191,12 @@ async function skipGuide(label, ctxOpts) {
   await p.reload({ waitUntil: 'load' }); await p.waitForTimeout(1300);
   ok(`${label}: not offered again after skipping`, !(await p.locator('.gd-root').count()));
   // replay from the header "?" button: the menu has the guide and the slides
-  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await openHelp(p);
   ok(`${label}: "? How to play" offers the guide and the rules`, (await p.locator('.gd-help [data-h="guide"]').count()) === 1 && (await p.locator('.gd-help [data-h="slides"]').count()) === 1);
   await p.locator('.gd-help [data-h="slides"]').click(); await p.waitForTimeout(300);
   ok(`${label}: the rule slides still open`, await p.locator('.tut-x').isVisible());
   await p.locator('.tut-x').click(); await p.waitForTimeout(200);
-  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await openHelp(p);
   await p.locator('.gd-help [data-h="guide"]').click(); await p.waitForTimeout(300);
   await p.locator('.gd-next').click();
   ok(`${label}: replayed guide reaches the town step`, await waitStep(p, 'town'));
@@ -230,7 +240,7 @@ async function storyFirst(label, ctxOpts, lang = 'th-TH') {
   await p.locator('.gd-skip').click(); await p.waitForTimeout(300);
   // a zone the player reached: replay it from the help menu
   await p.evaluate(() => localStorage.setItem('mm.story.zones.v1', JSON.stringify(['garden', 'summit'])));
-  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await openHelp(p);
   ok(`${label}: "? How to play" offers the story and the reached zones`, (await p.locator('.gd-help [data-h="story"]').count()) === 1 && (await p.locator('.gd-help [data-h="zone"]').count()) === 2);
   await p.locator('.gd-help [data-h="zone"][data-z="summit"]').click();
   await p.waitForTimeout(2200);
@@ -239,7 +249,7 @@ async function storyFirst(label, ctxOpts, lang = 'th-TH') {
   await shot('zone-summit');
   await p.keyboard.press('Escape'); await p.waitForTimeout(700);
   ok(`${label}: Esc closes the zone intro`, !(await p.locator('.st-root').count()));
-  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await openHelp(p);
   await p.locator('.gd-help [data-h="story"]').click(); await p.waitForTimeout(1500);
   ok(`${label}: the story replays (no start card)`, (await p.locator('.st-root').count()) === 1 && !(await p.locator('.st-start').count()));
   await p.keyboard.press('Escape'); await p.waitForTimeout(700);
@@ -286,17 +296,27 @@ async function townMap(label, ctxOpts) {
   let opened = null;
   let entered = false;
   c = await canvas();
-  for (let fy = 0.3; fy <= 0.9 && !entered; fy += 0.05) {
-    await tapAt(p, touch, c.x + c.width / 2, c.y + c.height * fy);
-    await p.waitForTimeout(900);
-    if ((await view()) === 'title') entered = true;
-    else {
+  // a grid of taps (cards and bars cover parts of the map): only points on the map canvas itself are tapped
+  const onMap = (x, y) => p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [x, y]);
+  for (const fx of [0.5, 0.35, 0.65]) {
+    for (let fy = 0.3; fy <= 0.9 && !(entered && opened); fy += 0.05) {
+      const x = c.x + c.width * fx;
+      const yy = c.y + c.height * fy;
+      if (!(await onMap(x, yy))) continue;
+      await tapAt(p, touch, x, yy);
+      await p.waitForTimeout(900);
+      if ((await view()) === 'title') {
+        entered = true;
+        // back to the town (the hero pick's back button) to keep looking for a building window
+        if (!opened) { await p.locator('.pk-top [data-a="town"], [data-a="town"]').first().click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(1500); c = await canvas(); }
+        continue;
+      }
       const b = await selected();
-      if (b) { opened ??= b; if (b === 'arena') { await tapAt(p, touch, c.x + c.width / 2, c.y + c.height * fy); await p.waitForTimeout(900); entered = (await view()) === 'title'; } else await closeBox(); }
+      if (b) { opened ??= b; if (b === 'arena') { await tapAt(p, touch, x, yy); await p.waitForTimeout(900); if ((await view()) === 'title') entered = true; } else await closeBox(); }
     }
   }
   ok(`${label}: tapping a building on the map opens its window`, !!opened, String(opened));
-  ok(`${label}: tapping the arena on the map enters the hero pick`, entered && (await view()) === 'title', String(await view()));
+  ok(`${label}: tapping the arena on the map enters the hero pick`, entered, String(await view()));
   ok(`${label}: no page/console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
   await browser.close();
 }
@@ -321,6 +341,8 @@ const runs = [
 for (const [k, f] of runs) {
   if (only && !only.test(k)) continue;
   try { await f(); } catch (e) { ok(`${k}: finished without a crash`, false, String(e).slice(0, 200)); }
+  // a part that crashed left its browser open: close them all before the next part
+  while (browsers.length) await browsers.pop().close().catch(() => {});
 }
 const failed = results.filter((r) => !r.pass);
 fs.writeFileSync(path.join(OUT, 'e2e-guide.json'), JSON.stringify(results, null, 1));

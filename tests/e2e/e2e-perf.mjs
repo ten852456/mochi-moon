@@ -24,6 +24,13 @@ async function open(name, ctxOpts, initScript) {
   return { p, ctx, info, errs, name };
 }
 
+/** open the settings panel: the header sits behind the town's gear (and a phone's) now */
+async function settings(p) {
+  if (!(await p.locator('header .vol-btn').isVisible().catch(() => false))) await p.locator('[data-a="townSettings"]:visible').first().click({ timeout: 3000 }).catch(() => {});
+  await p.waitForTimeout(300);
+  await p.locator('header .vol-btn').click({ timeout: 5000 });
+}
+
 // 1. desktop, 8 cores → high
 {
   const r = await open('desktop', { viewport: { width: 1280, height: 720 } }, () => { Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 }); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 }); });
@@ -31,8 +38,8 @@ async function open(name, ctxOpts, initScript) {
   ok(r.info.attr === 'high' && r.info.canvas === 1280, 'high: html[data-perf=high], canvas 1280 px', `${r.info.attr} ${r.info.canvas}`);
   ok(await r.p.evaluate(() => getComputedStyle(document.getElementById('ambient')).display !== 'none'), 'high: night sky shown');
   // open settings, check row, pick low
-  await r.p.locator('header .vol-btn').click(); await r.p.waitForTimeout(300);
-  ok(await r.p.locator('.vol-panel .perf-opts button').count() === 4, 'settings panel: 4 graphics buttons');
+  await settings(r.p); await r.p.waitForTimeout(300);
+  ok(await r.p.locator('.vol-panel button[data-perf]').count() === 4, 'settings panel: 4 graphics buttons');
   ok((await r.p.locator('.vol-panel [data-perf="auto"]').getAttribute('aria-pressed')) === 'true', 'auto is pressed');
   await r.p.screenshot({ path: path.join(OUT, 'desktop-panel-auto.png') });
   await r.p.locator('.vol-panel [data-perf="medium"]').click(); await r.p.waitForTimeout(300);
@@ -54,15 +61,16 @@ async function open(name, ctxOpts, initScript) {
   // play into a fight on low to make sure nothing breaks
   const tap = async (sel, wait = 500) => { const l = r.p.locator(sel).first(); if (!(await l.count())) return false; await l.click({ timeout: 4000 }).catch(() => {}); await r.p.waitForTimeout(wait); return true; };
   await tap('.gd-skip');
-  await tap('[data-a="goto"][data-i="arena"]'); await tap('[data-a="enterArena"]', 900);
+  await tap('.tn-play[data-a="enterArena"]', 900);
   await tap('.pk-card', 900); // open a hero card (it flips, the hero steps onto the platform)
   await tap('.pk-start', 1000);
-  for (let i = 0; i < 3; i++) { if (await p.locator('.shop2.drawer-open').count()) { await p.locator('.drawer-x').click().catch(() => {}); await p.waitForTimeout(400); } await p.locator('[data-a="buy"]:not([disabled])').first().click({ delay: 750, timeout: 4000 }).catch(() => {}); await p.waitForTimeout(300); } // hold to buy
+  // one tap buys (shop UX); close the skills drawer first if it is open
+  for (let i = 0; i < 3; i++) { if (await r.p.locator('.shop2.drawer-open').count()) { await r.p.locator('.drawer-x').click().catch(() => {}); await r.p.waitForTimeout(400); } await r.p.locator('[data-a="buy"]:not([disabled])').first().click({ timeout: 4000 }).catch(() => {}); await r.p.waitForTimeout(300); }
   await r.p.screenshot({ path: path.join(OUT, 'desktop-low-shop.png') });
   await tap('[data-a="fight"]', 3000); await r.p.screenshot({ path: path.join(OUT, 'desktop-low-fight.png') });
   await tap('[data-a="skip"]', 1800); await r.p.screenshot({ path: path.join(OUT, 'desktop-low-result.png') });
   // back to auto
-  await r.p.locator('header .vol-btn').click(); await r.p.waitForTimeout(300);
+  await settings(r.p); await r.p.waitForTimeout(300);
   await r.p.locator('.vol-panel [data-perf="auto"]').click(); await r.p.waitForTimeout(600);
   const back = await r.p.evaluate(() => ({ ...window.__perf(), saved: localStorage.getItem('mochi.perf') }));
   ok(back.tier === 'high' && back.saved === null, 'auto again: back to high, choice cleared', `${back.tier} ${back.saved}`);
@@ -84,10 +92,10 @@ async function open(name, ctxOpts, initScript) {
 {
   const r = await open('phone', { ...devices['iPhone 13'], viewport: { width: 844, height: 390 } });
   ok(r.info.device.mobile && r.info.tier === 'medium', 'iPhone (landscape) → auto medium', JSON.stringify(r.info.device));
-  await r.p.locator('header .vol-btn').click(); await r.p.waitForTimeout(300);
+  await settings(r.p); await r.p.waitForTimeout(300);
   const fits = await r.p.evaluate(() => { const b = document.querySelector('.vol-panel').getBoundingClientRect(); return [Math.round(b.bottom), innerHeight]; });
   ok(fits[0] <= fits[1], 'phone landscape: settings panel fits the screen', fits.join('/'));
-  await r.p.locator('.vol-panel .perf-set').scrollIntoViewIfNeeded();
+  await r.p.locator('.vol-panel .perf-set:not(.talk-set)').scrollIntoViewIfNeeded();
   await r.p.screenshot({ path: path.join(OUT, 'phone-panel.png') });
   ok(r.errs.length === 0, 'phone: no page errors', r.errs.join(' | '));
   await r.ctx.close();

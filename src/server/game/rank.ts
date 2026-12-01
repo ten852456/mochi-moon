@@ -3,33 +3,55 @@
 import * as RK from '../../shared/rank';
 import { SEASON, TOWER_BOARD, db, playersRev, type MoonRec, type Player } from '../store';
 
-/** this season's Moon record of a player (another season's = none) */
-export const moonOf = (p: Player | undefined): MoonRec | null => (p?.moon && p.moon.season === SEASON ? p.moon : null);
-
-/** when the season's Moon Points started: SEASON_START (ISO date) if set, else the first Ranked finish (recorded) */
-export function seasonStart(now: number): number {
-  const env = Date.parse(process.env.SEASON_START ?? '');
-  if (Number.isFinite(env)) return env;
-  const rec = Object.hasOwn(db.seasons, SEASON) ? db.seasons[SEASON] : undefined;
-  return rec?.start ?? now;
+/**
+ * MOON_START (ISO date, env): Moon Points count from then on (owner decision 2026-12-01: they start with the next
+ * season, everyone at 0). Unset or not a date = not set yet. Read on every call, so a restart is all a change needs.
+ */
+export function moonStart(): number | null {
+  const t = Date.parse(process.env.MOON_START ?? '');
+  return Number.isFinite(t) ? t : null;
 }
-/** the boost on positive points right now */
-export const multNow = (now: number) => RK.seasonMult(now - seasonStart(now));
+/** are Moon Points counting at `now`? */
+export function moonGate(now: number): RK.MoonGate {
+  const start = moonStart();
+  return { on: start !== null && now >= start, start };
+}
+export const moonOn = (now: number) => moonGate(now).on;
+
+/**
+ * this season's Moon record of a player, or none: another season's record, any record while Moon Points are off,
+ * and a record made before MOON_START (older data stays in the file untouched, it just does not count)
+ */
+export function moonOf(p: Player | undefined, now = Date.now()): MoonRec | null {
+  const m = p?.moon;
+  if (!m || m.season !== SEASON) return null;
+  const g = moonGate(now);
+  return g.on && g.start !== null && (m.since ?? -Infinity) >= g.start ? m : null;
+}
+
+/** the season start boost runs from MOON_START (before it there are no points to boost) */
+export const multNow = (now: number) => {
+  const g = moonGate(now);
+  return g.on && g.start !== null ? RK.seasonMult(now - g.start) : 1;
+};
 
 // ---------- the season board (sorted once per change, not per request) ----------
 let rev = 0;
-let board: { season: string; rev: number; prev: number; ids: string[]; place: Map<string, number> } | null = null;
+let board: { season: string; rev: number; prev: number; gate: string; ids: string[]; place: Map<string, number> } | null = null;
 /** call after any change to Moon Points (or a player record going away) */
 export const moonChanged = () => void rev++;
 function boardNow() {
-  if (board && board.season === SEASON && board.rev === rev && board.prev === playersRev) return board;
+  // the gate is part of the key: the board fills the moment MOON_START passes (or empties if it moves)
+  const g = moonGate(Date.now());
+  const gate = `${g.on}:${g.start}`;
+  if (board && board.season === SEASON && board.rev === rev && board.prev === playersRev && board.gate === gate) return board;
   const ids = Object.keys(db.players).filter((id) => (moonOf(db.players[id])?.runs ?? 0) > 0);
   ids.sort((a, b) => {
     const x = db.players[a].moon!;
     const y = db.players[b].moon!;
     return y.pts - x.pts || x.t - y.t || (a < b ? -1 : 1);
   });
-  board = { season: SEASON, rev, prev: playersRev, ids, place: new Map(ids.map((id, i) => [id, i + 1])) };
+  board = { season: SEASON, rev, prev: playersRev, gate, ids, place: new Map(ids.map((id, i) => [id, i + 1])) };
   return board;
 }
 /** 1-based place on this season's board, null when not on it */
@@ -81,7 +103,7 @@ export function cardOf(playerId: string, fallbackName = 'player'): RK.NameCard {
   const frame = (r.tier === 'king' ? 'king' : [...RK.TIERS].reverse().find((t) => frames.includes(t.id))?.id) ?? null;
   return {
     name: p?.name ?? fallbackName, title: shownTitle(p, RK.titlesEarned(f)), tier: r.tier, step: r.step, pts: m?.pts ?? 0,
-    place: f.place, badges: shownBadges(p, RK.badgesEarned(f)), frame,
+    place: f.place, badges: shownBadges(p, RK.badgesEarned(f)), frame, ...(moonOn(Date.now()) ? {} : { off: true as const }),
   };
 }
 /** everything the profile page needs about rank and looks */
@@ -91,7 +113,7 @@ export function rankView(playerId: string, now: number) {
   const f = featsOf(playerId);
   const r = RK.rankOf(m?.pts ?? 0, f.place);
   return {
-    season: SEASON, mult: multNow(now), pts: m?.pts ?? 0, peak: m?.peak ?? 0, runs: m?.runs ?? 0,
+    moon: moonGate(now), season: SEASON, mult: multNow(now), pts: m?.pts ?? 0, peak: m?.peak ?? 0, runs: m?.runs ?? 0,
     tier: r.tier, step: r.step, checkpoint: RK.checkpointOf(m?.peak ?? 0), next: r.next, place: f.place, players: boardSize(),
     titles: RK.titlesEarned(f), title: p?.title ?? null, badges: RK.badgesEarned(f), picked: p?.badges ?? null,
     stats: { runs: p?.runs ?? 0, tenWins: f.tenWins, bestStreak: f.bestStreak, towerBest: f.towerBest },
@@ -122,10 +144,15 @@ export interface MoonResult {
   /** a name-plate frame won for the first time this season */
   frame?: RK.TierId;
 }
-/** a finished Ranked run moves the player's Moon Points (the caller saves). `wins` = the wins that count. */
-export function onRankedFinish(p: Player, wins: number, now: number): MoonResult {
-  if (!Object.hasOwn(db.seasons, SEASON)) db.seasons[SEASON] = { start: now };
-  const m: MoonRec = moonOf(p) ?? { season: SEASON, pts: 0, peak: 0, runs: 0, frames: [], t: now };
+/**
+ * a finished Ranked run moves the player's Moon Points (the caller saves). `wins` = the wins that count.
+ * null = Moon Points are off (before MOON_START): nothing is written.
+ */
+export function onRankedFinish(p: Player, wins: number, now: number): MoonResult | null {
+  const g = moonGate(now);
+  if (!g.on || g.start === null) return null;
+  // a record from before MOON_START (or another season) does not count: start again at 0 (it is replaced)
+  const m: MoonRec = moonOf(p, now) ?? { season: SEASON, pts: 0, peak: 0, runs: 0, frames: [], t: now, since: g.start };
   p.moon = m;
   const mult = multNow(now);
   const base = RK.basePoints(wins);
@@ -151,7 +178,7 @@ export function onRankedFinish(p: Player, wins: number, now: number): MoonResult
   // frame (kept for the season like every frame). Others' places move too (someone above may have dropped), so the
   // whole top 30 is checked, not only this player (Codex review).
   for (const id of boardIds().slice(0, RK.KING_TOP)) {
-    const x = moonOf(db.players[id]);
+    const x = moonOf(db.players[id], now);
     if (!x || x.pts < RK.TIER_BY_ID.blood.at || x.frames.includes('king')) continue;
     x.frames.push('king');
     if (id === p.id) res.frame = 'king';

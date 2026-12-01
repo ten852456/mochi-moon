@@ -355,7 +355,7 @@ export function profilePage(p: Profile | null, name: string, loading: boolean, a
     ${stats}
     <p class="pf-dust"><img src="${IMAGES.stardust}" alt="" aria-hidden="true" width="18" height="18"> ${L(`ผงดาว ${p.stardust}`, `Stardust ${p.stardust}`)} · ${L(`ชนะรวม ${p.wins}`, `${p.wins} total wins`)}</p>
   </section>
-  ${rk ? `<section class="mm-card rk-box">${RU.ladderHTML(rk)}</section>` : ''}
+  ${profileLadder(rk)}
   ${titles}
   ${badges}
   </div>
@@ -382,9 +382,23 @@ function scoreOf(period: Period, e: LbEntry) {
 }
 const titleLine = (e: LbEntry) => (e.card?.title ? `<small style="color:${RK.TITLE_BY_ID[e.card.title].color}">${esc(RU.titleText(e.card.title))}</small>` : '');
 
+/** the profile's ladder, or "Moon Points start next season" before MOON_START (also for a player with no server
+ * profile yet: the gate then comes from /api/rank, which the town's rank pill already asked) */
+function profileLadder(rk: Profile['rank']) {
+  const gate = rk?.moon ?? RU.cachedRank()?.moon ?? null;
+  if (gate && !gate.on) return `<section class="mm-card rk-box">${RU.moonOffHTML(gate)}</section>`;
+  return rk ? `<section class="mm-card rk-box">${RU.ladderHTML(rk)}</section>` : '';
+}
+
 export function leaderboardPage(period: Period, lb: Leaderboard | null, loading: boolean, local: RunSummary[], art: (hero: string, cls?: string) => string = () => '') {
   const tabs = TABS.map(([p, t]) => `<button class="mm-tab ${p === period ? 'on' : ''}" data-a="lbPeriod" data-i="${p}" aria-pressed="${p === period}">${t()}</button>`).join('');
   const you = `<span class="lb-you">${L('คุณ', 'You')}</span>`;
+  // Moon Points off (before MOON_START): the Ranked tab lists the season's best Ranked runs (wins / losses) and
+  // says when the points start; no tier marks
+  const gate = lb?.moon ?? RU.cachedRank()?.moon ?? null;
+  const off = period === 'moon' && gate?.on === false;
+  const sp: Period = off ? 'day' : period;
+  const dot = (e: LbEntry, size: number) => (e.card && !e.card.off ? RU.moonDot(e.card.tier, size) : '');
   let body: string;
   let mine = '';
   if (lb && lb.entries.length) {
@@ -393,10 +407,10 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
       .map((e) =>
         e
           ? `<div class="lb-pod p${e.rank}${e.me ? ' me' : ''}">${e.rank === 1 ? `<span class="lb-medal">${icon('crown')}</span>` : ''}
-              <span class="rk-av${e.card?.frame ? ' fr-' + e.card.frame : ''}">${e.hero && HEROES_BY_ID[e.hero] ? art(e.hero, 'tiny') : ''}${e.card ? RU.moonDot(e.card.tier, 22) : ''}</span>
+              <span class="rk-av${e.card?.frame ? ' fr-' + e.card.frame : ''}">${e.hero && HEROES_BY_ID[e.hero] ? art(e.hero, 'tiny') : ''}${dot(e, 22)}</span>
               <span class="lb-pname${e.card?.tier === 'king' ? ' gold' : ''}">${esc(displayName(e.name))}${e.me ? you : ''}</span>
               ${titleLine(e)}
-              <span class="lb-pwins">${scoreOf(period, e)}</span><i class="lb-step">${e.rank}</i></div>`
+              <span class="lb-pwins">${scoreOf(sp, e)}</span><i class="lb-step">${e.rank}</i></div>`
           : '<div class="lb-pod empty"></div>',
       )
       .join('')}</div>`;
@@ -404,9 +418,9 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
     const table = rest.length
       ? `<div class="lb-table rk-rows" role="list" aria-label="${L('อันดับ', 'Rankings')}">${rest
           .map(
-            (e) => `<div class="lb-row${e.me ? ' me' : ''}" role="listitem"><span class="lb-rank">${e.rank}</span>${e.card ? RU.moonDot(e.card.tier, 22) : '<span></span>'}
+            (e) => `<div class="lb-row${e.me ? ' me' : ''}" role="listitem"><span class="lb-rank">${e.rank}</span>${dot(e, 22) || '<span></span>'}
               <span class="lb-name"><b>${esc(displayName(e.name))}${e.me ? you : ''}</b>${titleLine(e) || (e.hero ? `<small>${esc(heroName(e.hero))}</small>` : '')}</span>
-              <span class="lb-wl">${scoreOf(period, e)}</span></div>`,
+              <span class="lb-wl">${scoreOf(sp, e)}</span></div>`,
           )
           .join('')}</div>`
       : '';
@@ -414,13 +428,14 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
     const me = lb.entries.find((e) => e.me) ?? lb.me;
     if (me) {
       const goal = me.goal ? `<div class="rk-goal">${L(`อีก ${RU.pts(me.goal.need)} แต้มติด ${me.goal.place} อันดับแรก → ฉายา "${RU.titleText(me.goal.title)}"`, `${RU.pts(me.goal.need)} more points to reach the top ${me.goal.place} → title "${RU.titleText(me.goal.title)}"`)}</div>` : '';
-      const tier = me.card ? ` · ${esc(RU.tierText(me.card.tier, me.card.step))}` : '';
-      mine = `<div class="lb-mine rk-mine"><div class="rk-mine-row"><b class="lb-mine-r">#${me.rank}</b>${me.card ? RU.moonDot(me.card.tier, 24) : ''}
-        <span class="rk-mine-who"><b>${L('คุณ', 'You')}${tier}</b>${titleLine(me)}</span><span class="lb-wl">${scoreOf(period, me)}</span></div>${goal}</div>`;
+      const tier = me.card && !me.card.off ? ` · ${esc(RU.tierText(me.card.tier, me.card.step))}` : '';
+      mine = `<div class="lb-mine rk-mine"><div class="rk-mine-row"><b class="lb-mine-r">#${me.rank}</b>${dot(me, 24)}
+        <span class="rk-mine-who"><b>${L('คุณ', 'You')}${tier}</b>${titleLine(me)}</span><span class="lb-wl">${scoreOf(sp, me)}</span></div>${goal}</div>`;
     } else
       mine = `<div class="lb-mine rk-mine none"><span class="lb-mine-s">${
         period === 'day' ? L('ยังไม่มีรอบที่จบวันนี้: จบสักรอบเพื่อติดอันดับ', 'No finished run today yet: finish one to get ranked')
         : period === 'tower' ? L('ปีนหอคอยแบบนับคะแนนเพื่อติดอันดับ', 'Make a counted Tower climb to get ranked')
+        : off ? L('จบรอบแรงค์สักรอบเพื่อติดอันดับ', 'Finish a Ranked run to get ranked')
         : L('จบรอบแรงค์สักรอบเพื่อรับแต้มจันทร์', 'Finish a Ranked run to earn Moon Points')
       }</span></div>`;
   } else if (loading) body = `<p class="muted">${L('กำลังโหลด…', 'Loading…')}</p>`;
@@ -434,7 +449,9 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
         : ''
     }`;
   }
-  const rule = period === 'moon'
+  const rule = off
+    ? L('รอบแรงค์ที่ดีที่สุดของแต่ละคนในซีซั่นนี้: ชนะมากก่อน แพ้น้อยกว่าชนะเสมอ', "Each player's best Ranked run this season: most wins first, then fewest losses")
+    : period === 'moon'
     ? L('แต้มจันทร์ของซีซั่นนี้ · 30 อันดับแรกที่ถึงจันทราสีเลือดคือราชันจันทรา', "This season's Moon Points · the top 30 with Blood Moon points are Moon Sovereigns")
     : period === 'tower' ? L('ชั้นสูงสุดของกระดาน Fair (กระดานหลัก) ซีซั่นนี้', "Best floor on this season's Fair board (the main one)")
     : L('รอบที่ดีที่สุดของแต่ละคนวันนี้: ชนะมากก่อน แพ้น้อยกว่าชนะเสมอ', 'Each player’s best run today: most wins first, then fewest losses');
@@ -444,7 +461,7 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
   <section class="mm-card">${sky()}<h2>${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</h2>
     <div class="mm-tabs" role="group" aria-label="${L('กระดาน', 'Board')}">${tabs}</div>
     <p class="muted small lb-rule">${rule}${count ? ' · ' + count : ''}</p>
-    ${period === 'moon' ? RU.pointsTableHTML(lb?.mult ?? null, 'compact') : ''}
+    ${off ? RU.moonOffHTML(gate) : period === 'moon' ? RU.pointsTableHTML(lb?.mult ?? null, 'compact') : ''}
   </section>
   </div>
   <section class="page-main glass lb-main">${body}${mine}</section></div>`;

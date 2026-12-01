@@ -12,6 +12,8 @@ type J = Record<string, any>;
 
 // ---------- types (what the server sends) ----------
 export interface RankInfo {
+  /** Moon Points counting (MOON_START passed); older servers send none (= on) */
+  moon?: RK.MoonGate;
   season: string;
   mult: number;
   pts: number;
@@ -56,8 +58,21 @@ export function readCard(x: unknown): RK.NameCard | null {
     place: typeof c.place === 'number' ? c.place : null,
     badges: Array.isArray(c.badges) ? c.badges.filter((b: J) => b && RK.isBadge(b.id) && typeof b.v === 'string').slice(0, RK.BADGE_SLOTS) : [],
     frame: isTier(c.frame) ? c.frame : null,
+    ...(c.off === true ? { off: true as const } : {}),
   };
 }
+
+/** a Moon gate from the wire (null when the server sent none: an older server, Moon Points on) */
+export function readGate(x: unknown): RK.MoonGate | null {
+  const g = x as J | null;
+  if (!g || typeof g !== 'object' || typeof g.on !== 'boolean') return null;
+  return { on: g.on, start: typeof g.start === 'number' && Number.isFinite(g.start) ? g.start : null };
+}
+/** "Moon Points start next season (date)" (the date once MOON_START is set) */
+export const moonOffText = (g: RK.MoonGate | null | undefined) => RK.moonOffText(g?.start ?? null, L);
+/** the line as a callout box (Ranked card, leaderboard, profile) */
+export const moonOffHTML = (g: RK.MoonGate | null | undefined, cls = '') =>
+  `<p class="rk-off ${cls}" role="note">${moonDot('crescent', 18)}<span>${esc(moonOffText(g))}</span></p>`;
 
 // ---------- words ----------
 export const tierText = (tier: RK.TierId, step: number) => RK.rankName({ tier, step }, L);
@@ -100,7 +115,7 @@ export function nameCardHTML(c: RK.NameCard, art: string, opts: { you?: boolean;
     <div class="rk-card-info">
       ${title}
       <b class="rk-card-name${c.tier === 'king' ? ' gold' : ''}">${esc(displayName(c.name))}</b>
-      <span class="rk-card-tier">${moonDot(c.tier, 20)} ${esc(tierText(c.tier, c.step))}${c.place ? ` · #${c.place}` : ''}</span>
+      ${c.off ? '' : `<span class="rk-card-tier">${moonDot(c.tier, 20)} ${esc(tierText(c.tier, c.step))}${c.place ? ` · #${c.place}` : ''}</span>`}
       ${c.badges.length ? `<span class="rk-card-bdgs">${c.badges.map((b) => badgeHTML(b, 26)).join('')}</span>` : ''}
     </div>
   </div>${opts.note ? `<p class="rk-card-note">${esc(opts.note)}</p>` : ''}`;
@@ -118,7 +133,10 @@ export function pointsTableHTML(mult: number | null, cls = '') {
 }
 
 /** the same table as one line of spans (inside the Ranked mode button on the hero pick: no block elements) */
-export function pointsStripHTML(mult: number | null, me: { pts: number | null; tier: RK.TierId; step: number } | null) {
+export function pointsStripHTML(mult: number | null, me: { pts: number | null; tier: RK.TierId; step: number; moon?: RK.MoonGate | null } | null) {
+  // before MOON_START: no table (no points yet), just when they start
+  if (me?.moon && !me.moon.on)
+    return `<span class="rk-strip rk-strip-off"><span class="rk-strip-h">${moonDot('crescent', 12)}${esc(moonOffText(me.moon))}</span></span>`;
   const cells = RK.MOON_TABLE.map((r) => {
     const tone = r.pts < 0 ? 'neg' : r.pts === 0 ? 'zero' : r.max >= 10 ? 'top' : 'pos';
     return `<span class="rk-sc ${tone}"><b>${signed(r.pts)}</b><i>${r.min === r.max ? r.min : `${r.min}–${r.max}`}</i></span>`;
@@ -188,7 +206,7 @@ async function call(url: string, init?: RequestInit): Promise<J | null> {
   }
 }
 /** the player's points and the table's boost (the Ranked ticket card): cached for a minute */
-let rankCache: { t: number; v: { mult: number; pts: number | null; tier: RK.TierId; step: number } } | null = null;
+let rankCache: { t: number; v: { mult: number; pts: number | null; tier: RK.TierId; step: number; moon: RK.MoonGate | null } } | null = null;
 export function cachedRank() {
   return rankCache?.v ?? null;
 }
@@ -196,7 +214,7 @@ export async function loadRank(playerId: string, force = false) {
   if (!force && rankCache && Date.now() - rankCache.t < 60_000) return rankCache.v;
   const j = await call('/api/rank?playerId=' + encodeURIComponent(playerId));
   if (!j || j.error) return null;
-  rankCache = { t: Date.now(), v: { mult: Number(j.mult) || 1, pts: typeof j.pts === 'number' ? j.pts : null, tier: isTier(j.tier) ? j.tier : 'crescent', step: Number(j.step) || 1 } };
+  rankCache = { t: Date.now(), v: { mult: Number(j.mult) || 1, pts: typeof j.pts === 'number' ? j.pts : null, tier: isTier(j.tier) ? j.tier : 'crescent', step: Number(j.step) || 1, moon: readGate(j.moon) } };
   return rankCache.v;
 }
 export const dropRankCache = () => void (rankCache = null);

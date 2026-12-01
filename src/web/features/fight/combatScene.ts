@@ -479,7 +479,8 @@ export class CombatScene extends Phaser.Scene {
         const t = TITLE_BY_ID[card.title];
         extra.push(add(this.add.text(i === 0 ? -200 : W + 200, top + 2, L(t.name.th, t.name.en), { fontFamily: FONT, fontSize: '13px', color: t.color, stroke: '#1d1238', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(43)));
       }
-      if (card) extra.push(...this.cardStrip(card, i === 0 ? -200 : W + 200, bot - 16, add));
+      // Moon Points off (before MOON_START): no tier on the strip, so a card with no badges has no strip at all
+      if (card && (!card.off || card.badges.some((b) => b.id !== 'tier'))) extra.push(...this.cardStrip(card, i === 0 ? -200 : W + 200, bot - 16, add));
       const nm = add(
         this.add
           .text(i === 0 ? -200 : W + 200, top + 18 + (card?.title ? 12 : 0), side[i].name, { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
@@ -547,25 +548,30 @@ export class CombatScene extends Phaser.Scene {
    */
   private cardStrip(card: NameCard, x: number, y: number, add: <O extends Phaser.GameObjects.GameObject>(o: O) => O) {
     const out: Phaser.GameObjects.GameObject[] = [];
-    const label = this.add.text(0, y, rankName(card, L), { fontFamily: FONT, fontSize: '13px', color: card.tier === 'king' ? '#ffd572' : '#ffe3a3' }).setOrigin(0, 0.5).setDepth(44);
+    const off = !!card.off;
+    const label = this.add.text(0, y, off ? '' : rankName(card, L), { fontFamily: FONT, fontSize: '13px', color: card.tier === 'king' ? '#ffd572' : '#ffe3a3' }).setOrigin(0, 0.5).setDepth(44);
     const bw = 18;
     // the strip already shows the tier: its badge would only repeat it
     const badges = card.badges.filter((b) => b.id !== 'tier');
-    const wide = 26 + label.width + (badges.length ? 8 + badges.length * (bw + 6) : 0);
+    // off: badges only (no moon, no tier name)
+    const lead = off ? -8 : 26 + label.width;
+    const wide = lead + (badges.length ? 8 + badges.length * (bw + 6) : 0);
     const left = -wide / 2;
     const pill = add(this.add.graphics().setDepth(43));
     pill.fillStyle(0x150e27, 0.82);
     pill.fillRoundedRect(left - 8, y - 13, wide + 16, 26, 13);
     pill.setData('dx', 0);
     out.push(pill);
-    const moon = add(this.moonPhase(card.tier, 8).setDepth(44));
-    moon.y = y;
-    moon.setData('dx', left + 8);
-    out.push(moon);
-    add(label).setData('dx', left + 24);
-    out.push(label);
+    if (!off) {
+      const moon = add(this.moonPhase(card.tier, 8).setDepth(44));
+      moon.y = y;
+      moon.setData('dx', left + 8);
+      out.push(moon);
+      add(label).setData('dx', left + 24);
+      out.push(label);
+    } else label.destroy();
     badges.forEach((b, k) => {
-      const cx = left + 26 + label.width + 8 + k * (bw + 6) + bw / 2;
+      const cx = left + lead + 8 + k * (bw + 6) + bw / 2;
       const d = add(this.add.rectangle(0, y, bw * 0.8, bw * 0.8, Phaser.Display.Color.HexStringToColor(BADGE_INFO[b.id].color).color).setAngle(45).setStrokeStyle(2, 0x150e27).setDepth(44));
       d.setData('dx', cx);
       out.push(d);

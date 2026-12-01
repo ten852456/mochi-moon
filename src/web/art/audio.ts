@@ -6,7 +6,7 @@
 import type { CombatEvent, Side } from '../../sim/types';
 import {
   type AudioExt, type Lang, type MusicTrack, type SfxName, type VoiceKey,
-  SFX_NAMES, heroVoiceUrl, musicUrl, storyMusicUrl, storyVoiceUrl, sfxUrl, voiceUrl, type HeroVoiceKind,
+  SFX_NAMES, heroVoiceUrl, musicFileUrl, musicUrl, storyMusicUrl, storyVoiceUrl, sfxUrl, voiceUrl, type HeroVoiceKind,
 } from './assets';
 
 export type { Lang, MusicTrack, SfxName, VoiceKey } from './assets';
@@ -152,7 +152,10 @@ function load(url: string): Promise<AudioBuffer | null> {
       // a missing file can come back as the app's HTML page: treat it as missing (decoding it logs an error)
       .then((r) => (r.ok && !/text\/html/.test(r.headers.get('content-type') ?? '') ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
       .then((b) => new Promise<AudioBuffer>((ok, fail) => ctx!.decodeAudioData(b, ok, fail)))
-      .catch(() => null); // missing or undecodable file: stay silent
+      .catch(() => {
+        buffers.delete(url); // missing or undecodable: stay silent now, but let a later request try again
+        return null;
+      });
     buffers.set(url, p);
   }
   return p;
@@ -480,9 +483,34 @@ function playVoice(url: string, onStart?: (secs: number) => void) {
 
 // ---------- music ----------
 let wantTrack: MusicTrack | null = null;
-let playing: { track: MusicTrack; src: AudioBufferSourceNode; g: GainNode } | null = null;
+/** what is playing: the screen's track, and the file (town alternates with its quiet `ambient` bed) */
+interface MusicPlay {
+  track: MusicTrack;
+  file: MusicTrack | 'ambient';
+  src: AudioBufferSourceNode;
+  g: GainNode;
+  /** where in the file it started (s) and when (context time), for the position */
+  from: number;
+  at: number;
+  dur: number;
+}
+let playing: MusicPlay | null = null;
 let musicToken = 0;
 const decodedTracks: string[] = []; // keep at most two decoded loops in memory
+/**
+ * Battle keeps its place (research: fights last 10-30 s, so restarting at 0 meant only its first bars were ever
+ * heard): the next fight continues where the last one stopped, from the start of that bar, unless it has been more
+ * than RESUME_FOR ms (a new session).
+ */
+const BAR_SECONDS: Partial<Record<MusicTrack, number>> = { battle: (4 * 60) / 136 };
+const RESUME_FOR = 10 * 60 * 1000;
+const resume: Partial<Record<MusicTrack, { pos: number; when: number }>> = {};
+/** town: two passes, then 30-120 s of its ambient bed (research: pauses help), then town again */
+const TOWN_PASSES = 2;
+const QUIET_SECS: [number, number] = [30, 120];
+let cycleTimer = 0;
+/** the defeat sting while it plays (a new screen's music stops it) */
+let stingPlay: { src: AudioBufferSourceNode; g: GainNode } | null = null;
 
 /** Switch the background loop (null = fade out). Safe to call before the first gesture. */
 export function music(track: MusicTrack | null, fade = MUSIC_FADE) {
@@ -492,32 +520,114 @@ export function music(track: MusicTrack | null, fade = MUSIC_FADE) {
   startMusic(track, fade);
 }
 
+function fadeOutMusic(p: MusicPlay, fade: number) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  p.g.gain.cancelScheduledValues(t);
+  p.g.gain.setValueAtTime(p.g.gain.value, t);
+  p.g.gain.linearRampToValueAtTime(0, t + fade);
+  try {
+    p.src.stop(t + fade + 0.05);
+  } catch {
+    /* already stopped */
+  }
+  // a track that keeps its place: remember where it was
+  const bar = BAR_SECONDS[p.file as MusicTrack];
+  if (bar && p.file === p.track) resume[p.track] = { pos: (p.from + t - p.at) % p.dur, when: performance.now() };
+}
+
 function startMusic(track: MusicTrack | null, fade: number) {
   if (!ctx || !gains) return;
   const token = ++musicToken;
+  clearTimeout(cycleTimer);
+  if (stingPlay) {
+    const t = ctx.currentTime;
+    stingPlay.g.gain.setTargetAtTime(0, t, 0.1);
+    try {
+      stingPlay.src.stop(t + 0.5);
+    } catch {
+      /* already ended */
+    }
+    stingPlay = null;
+  }
   const old = playing;
   playing = null;
-  if (old) {
-    const t = ctx.currentTime;
-    old.g.gain.cancelScheduledValues(t);
-    old.g.gain.setValueAtTime(old.g.gain.value, t);
-    old.g.gain.linearRampToValueAtTime(0, t + fade);
-    try {
-      old.src.stop(t + fade + 0.05);
-    } catch {
-      /* already stopped */
-    }
-  }
+  if (old) fadeOutMusic(old, fade);
   if (!track) return;
-  const url = musicUrl(track, ext);
+  if (track === 'battle') void load(musicFileUrl('defeat', ext)); // the defeat sting is ready when a fight is lost
+  const r = resume[track];
+  const bar = BAR_SECONDS[track];
+  const from = r && bar && performance.now() - r.when < RESUME_FOR ? Math.floor(r.pos / bar) * bar : 0;
+  playFile(track, track, from, from ? Math.min(fade, 0.4) : fade, token);
+}
+
+function playFile(track: MusicTrack, file: MusicTrack | 'ambient', from: number, fade: number, token: number) {
+  const url = file === 'ambient' ? musicFileUrl('ambient', ext) : musicUrl(file, ext);
   void load(url).then((buf) => {
     if (!buf || !ctx || !gains || token !== musicToken || storyOn) return;
     remember(url);
-    const p = playBuffer(buf, gains.music, 0, 1, true);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = ctx.createGain();
+    src.connect(g).connect(gains.music);
     const t = ctx.currentTime;
-    p.g.gain.setValueAtTime(0, t);
-    p.g.gain.linearRampToValueAtTime(1, t + fade);
-    playing = { track, ...p };
+    const off = from % buf.duration;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(1, t + fade);
+    src.start(t, off);
+    playing = { track, file, src, g, from: off, at: t, dur: buf.duration };
+    if (track === 'town') scheduleTown(token, file, buf.duration, off);
+  });
+}
+
+/** town -> (after two passes) its ambient bed for 30-120 s -> town again, as long as town is the wanted track */
+function scheduleTown(token: number, file: MusicTrack | 'ambient', dur: number, from: number) {
+  clearTimeout(cycleTimer);
+  const [lo, hi] = QUIET_SECS;
+  const secs = file === 'town' ? TOWN_PASSES * dur - from - 4 : lo + Math.random() * (hi - lo);
+  cycleTimer = window.setTimeout(() => {
+    if (token !== musicToken || !playing || playing.track !== 'town' || storyOn) return;
+    const next = file === 'town' ? 'ambient' : 'town';
+    // load the next file first: if it cannot load, the current one keeps playing and the switch is tried again later
+    const url = next === 'ambient' ? musicFileUrl('ambient', ext) : musicUrl('town', ext);
+    void load(url).then((buf) => {
+      if (token !== musicToken || !playing || playing.track !== 'town' || storyOn) return;
+      if (!buf) return scheduleTown(token, file, dur, 0);
+      fadeOutMusic(playing, 4);
+      playing = null;
+      playFile('town', next, 0, 3, token);
+    });
+  }, secs * 1000);
+}
+
+/**
+ * A one-shot on the music channel (the defeat sting): the battle loop fades out (keeping its place) and the sting plays.
+ * When it cannot be heard or would be out of place, the `lose` sound effect plays instead: music turned off (the
+ * effects channel still carries the cue), or the player already left the fight (the next screen's music stays on).
+ */
+export function musicSting(name: 'defeat') {
+  if (!unlocked || !ctx || !gains || storyOn || settings.muted || settings.music < 0.05 || wantTrack !== 'battle') {
+    sfx('lose', { force: true }); // (sfx itself stays silent before the first gesture or when muted)
+    return;
+  }
+  // load first (it was preloaded when the battle started): the battle loop only steps aside once the sting is ready;
+  // if it cannot load in time, the old `lose` sound plays and the loop is left alone
+  const asked = performance.now();
+  const before = musicToken; // any music change meanwhile (a new screen) cancels the sting
+  void load(musicFileUrl(name, ext)).then((buf) => {
+    if (!ctx || !gains || storyOn || before !== musicToken) return;
+    if (!buf || performance.now() - asked > 1500) return sfx('lose', { force: true });
+    startMusic(null, 0.5);
+    const token = musicToken;
+    const sting = playBuffer(buf, gains.music);
+    stingPlay = sting;
+    // when it ends, the battle loop comes back (from where it was) unless the music moved on meanwhile: a replay of
+    // the lost fight, or the result screen, keep their music as before
+    sting.src.onended = () => {
+      if (stingPlay === sting) stingPlay = null;
+      if (token === musicToken && wantTrack === 'battle' && !playing && !storyOn) startMusic('battle', 1.5);
+    };
   });
 }
 
@@ -700,7 +810,7 @@ export function combatSfx(e: CombatEvent, me: Side = 0, juice = false) {
           if (voiceHero && Math.random() < 0.5) heroVoice(voiceHero, 'win');
           else voice('victory');
         } else if (e.winner !== -1) {
-          sfx('lose', { force: true });
+          musicSting('defeat'); // the battle loop steps aside for the defeat sting (it keeps its place)
           voice('defeat');
         }
       }, 450);

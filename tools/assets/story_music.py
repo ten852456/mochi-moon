@@ -150,9 +150,9 @@ def rebuild(sc, d):
 
 
 def arena(sc, d):
-    """energetic: the theme twice as fast in A Dorian over i - bVII - bVI - bVII (Am G F G), drier reverb"""
+    """energetic: the theme twice as fast in A minor over i - bVII - bVI - bVII (Am G F G), drier reverb"""
     spb = d / 16  # 130 bpm
-    key, mode = 81, "dorian"
+    key, mode = 81, "minor"  # natural minor, so the melody has F, not F#, over the F chord
     half = T.stretch(T.A[:11], 0.5)
     mel = T.realise(half + T.shift(T.transpose(half, 2), 8), key, mode)
     sc.phrase(mel, 0, spb, lambda m, L: fm(m, L, ratio=1, index=1.2, decay=3), 0.3, {7, 11, 2}, cut=d)

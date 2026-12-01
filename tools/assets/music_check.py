@@ -4,7 +4,8 @@ Reads each piece's encoded file (src/web/public/assets/music/...) and the note l
 wav (tools/assets/.cache/music/build/<name>.json), and reports:
   spectral centroid, 2-5 kHz share, < 150 Hz share (and 150-400 Hz vs < 100 Hz), note onsets per second,
   dynamics (quietest vs loudest 4-bar block, LRA), repetition (near-duplicate bars by chroma, early exact melody repeats),
-  melody (stepwise share, a leap per phrase, phrase endings on chord tones, lowest note), bass range, true peak, loop seam.
+  melody (stepwise share, a leap per phrase, phrase endings on chord tones, lowest note), bass range, true peak, loop seam
+  (the level one beat before vs one beat after the loop point).
 Usage: python tools/assets/music_check.py [names...]   (default: every piece with a note log). Exit 1 on a failed check.
 """
 import json
@@ -28,6 +29,7 @@ PROFILES = {
     "defeat": {"centroid": 2000, "hi": 0.15, "onsets": 5},
     "prologue": {"centroid": 2000, "hi": 0.15, "onsets": 8},
     "stinger": {"centroid": 2500, "hi": 0.2, "onsets": 12},
+    "ambient": {"centroid": 3000, "hi": 0.3, "onsets": 3},
 }
 
 
@@ -61,15 +63,22 @@ def spectrum_stats(mono):
     }
 
 
-def chroma(seg):
-    if len(seg) < 2048:
+def chroma(seg, n=4096, hop=2048):
+    """a bar's chroma the usual way (like librosa chroma_stft): per-frame power folded into 12 pitch classes (0 = C),
+    each frame scaled to its loudest class, averaged over the bar, then unit length"""
+    if len(seg) < n:
         return None
-    p = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
-    f = np.fft.rfftfreq(len(seg), 1 / SR)
+    f = np.fft.rfftfreq(n, 1 / SR)
     ok = (f > 60) & (f < 5000)
-    pc = (np.round(12 * np.log2(f[ok] / 440.0)) % 12).astype(int)
-    c = np.bincount(pc, weights=p[ok], minlength=12)
-    return c / (np.linalg.norm(c) + 1e-12)
+    pc = ((np.round(12 * np.log2(f[ok] / 440.0)) + 9) % 12).astype(int)
+    win = np.hanning(n)
+    acc = np.zeros(12)
+    for i in range(0, len(seg) - n + 1, hop):
+        p = np.abs(np.fft.rfft(seg[i: i + n] * win)) ** 2
+        c = np.bincount(pc, weights=p[ok], minlength=12)
+        if c.max() > 1e-12:
+            acc += c / c.max()
+    return acc / (np.linalg.norm(acc) + 1e-12)
 
 
 def rms_db(seg):
@@ -88,7 +97,7 @@ def check(name):
 
     def chk(key, ok, value):
         res[key] = value
-        if ok is False:
+        if ok is not None and not bool(ok):  # numpy comparisons give np.bool_, which is never `is False`
             fails.append(key)
 
     sp = spectrum_stats(mono)
@@ -153,8 +162,12 @@ def check(name):
         folded = [fold(m, 45, 57) for m in bass]
         chk("bass_midi_range", 45 <= min(folded) and max(folded) <= 57, f"{min(folded)}-{max(folded)}")
     if meta.get("loop"):
-        k = int(SR * 0.1)
-        chk("loop_seam_db", abs(rms_db(mono[-k:]) - rms_db(mono[:k])) < 1, round(abs(rms_db(mono[-k:]) - rms_db(mono[:k])), 2))
+        # one beat before the loop point vs one beat after it (a 100 ms window across any bar line mostly reads the
+        # downbeat's attack: inside these loops ordinary bar lines "jump" a median ~6.5 dB that way)
+        bar_s = float(np.median(np.diff(meta["bars"]))) if len(meta["bars"]) > 1 else 2.0
+        k = int(SR * bar_s / 4)
+        seam = float(abs(rms_db(mono[-k:]) - rms_db(mono[:k])))
+        chk("loop_seam_db", seam < 1, round(seam, 2))
     res["failed"] = fails
     return res
 

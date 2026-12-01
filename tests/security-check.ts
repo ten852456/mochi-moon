@@ -278,11 +278,13 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   }
   // round 9 security review: explicit kinds are no oracle; the source label is the server's call
   {
-    const id = t + '-or9';
-    const s = newRun('knight', 4242, id);
     const errs = new Set<string>();
     let hiddenOk = false;
     let lieOk = false;
+    // the run meets random server opponents, so it may die before day 9 or never roll a mark wish: try a few seeds
+    for (let attempt = 0; attempt < 5 && errs.size === 0; attempt++) {
+    const id = t + '-or9-' + attempt;
+    const s = newRun('knight', 4242 + attempt, id);
     while (s.phase !== 'won' && s.phase !== 'dead' && s.day <= 12) {
       if (s.phase === 'lastchance') { chooseLastChance(s, 'supply'); continue; }
       if (s.phase === 'mark') { applyMark(s, 0); continue; }
@@ -310,6 +312,7 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
       if (st !== 200) break;
       if (Array.isArray(f.nextRelics)) s.relicNext = { day: s.day + 1, ids: f.nextRelics, ...(Array.isArray(f.nextRelicsRe) ? { re: f.nextRelicsRe } : {}) };
       recordResult(s, f.won, { opp: f.opponent.name, ai: true }, f.result.winner === -1);
+    }
     }
     check('oracle: a gained mark with an explicit kind gets one error for every kind', errs.size === 1 && [...errs][0].startsWith('400'), [...errs].join(' | '));
     check('a gained mark sent hidden is accepted, and a lying source label has no effect', hiddenOk && lieOk, `hidden ${hiddenOk}`);

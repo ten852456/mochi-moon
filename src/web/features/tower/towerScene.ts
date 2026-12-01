@@ -1458,7 +1458,8 @@ export class TowerScene extends Phaser.Scene {
     const rt = roomTop(this.roomN);
     const cutMs = this.beat(900);
     const moveMs = this.beat(look.ms);
-    this.holdUntil = now + cutMs + moveMs * look.land;
+    // the fight waits until the rig says the move landed (its callback); the cap only matters if it never does
+    this.holdUntil = now + cutMs + moveMs + this.beat(400);
     this.busyUntil = Math.max(this.busyUntil, now + cutMs + moveMs);
     this.bar.wind = null;
     this.intentImg?.setVisible(false);
@@ -1528,6 +1529,7 @@ export class TowerScene extends Phaser.Scene {
         for (const h of team) this.time.delayedCall(moveMs * 0.5, () => this.float(h.homeX, h.img.y - h.h - 10, '!', '#ff8a8a', 18));
       }
       rig.ult(move, { targets: team.map((h) => this.chest(h)), teamX: tx, floorY: y }, moveMs, () => {
+        if (this.rig === rig) this.holdUntil = this.time.now;
         shadow?.destroy();
         const cam = this.cameras.main;
         cam.shake(look.shake > 0.02 ? 520 : 300, look.shake);

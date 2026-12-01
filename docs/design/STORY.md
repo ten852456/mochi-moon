@@ -52,7 +52,8 @@ in and a short shake.
 
 ## Music
 
-Made in code by `tools/assets/story_music.py` (numpy synth, no samples; `docs/ops/ASSETS.md`). Files in
+Made in code by `tools/assets/story_music.py` from the game's main theme (`tools/assets/theme.py`); what each
+piece is and the numbers from `tools/assets/music_check.py` are in `docs/design/MUSIC.md`. Files in
 `assets/music/story/`, fetched when the story opens and let go when it ends.
 
 - **The prologue score** (`prologue`, one 63 s file): eight sections cut to the panel times (`PANEL_MS` in the script;

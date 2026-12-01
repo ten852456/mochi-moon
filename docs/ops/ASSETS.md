@@ -175,6 +175,18 @@ buffer and the high cut is a circular FFT filter, so the files loop with no seam
 WebAudio buffers, which are gapless). Loudness: ffmpeg `loudnorm` I=−20 LUFS (music sits under SFX/voice),
 Vorbis q1 + MP3 64 kbps.
 
+### Story music (`assets/music/story/`, 2026-12-01)
+
+`prologue` (63 s, stereo, Vorbis q0 + MP3 56 kbps, 351 / 431 KB) and the zone stingers `garden`, `gate`, `lanterns`,
+`summit` (3.6-5 s, Vorbis q1 + MP3 64 kbps, 27-46 KB), all at -20 LUFS with a true peak of -3.4 dBTP or lower. They are
+built from the main theme in `tools/assets/theme.py` with the voices and rules in `tools/assets/musickit.py`, and
+loaded only when the story plays:
+
+```bash
+python tools/assets/story_music.py     # -> public/assets/music/story/*.ogg + .mp3, OST copies in tools/assets/.cache/ost/
+python tools/assets/music_check.py     # the numeric self-check (docs/design/MUSIC.md); exit 1 on a failed check
+```
+
 ## Voice lines (`assets/voice/<th|en>/<key>.ogg` + `.mp3`, mono)
 
 Cute announcer / moon-rabbit lines, same keys in both languages (text in `tools/assets/voice-lines.json`):

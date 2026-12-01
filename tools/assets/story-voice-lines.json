@@ -1,0 +1,68 @@
+{
+  "voices": {
+    "th": "Zephyr",
+    "en": "Zephyr"
+  },
+  "lines": [
+    {
+      "key": "p1_festival",
+      "th": "กาลครั้งหนึ่ง เมืองเทศกาลจันทร์สว่างไสวทุกค่ำคืน มีโคมนับพันดวง และกระต่ายจันทร์ตำโมจิไม่เคยหยุด",
+      "en": "Long ago, the moon-festival town glowed every night: a thousand lanterns, and the Moon Rabbit pounding mochi without end."
+    },
+    {
+      "key": "p2_eclipse",
+      "th": "จนคืนหนึ่ง คราสมืดกลืนดวงจันทร์ ลมเย็นพัดโคมดับไปทีละดวง",
+      "en": "Then one night, the Dark Eclipse swallowed the moon, and a cold wind blew the lanterns out one by one."
+    },
+    {
+      "key": "p3_ruins",
+      "th": "พอรุ่งเช้า เมืองเหลือแต่ซาก ลานตัดไม้ เหมือง และศาลเจ้าพังหมด",
+      "en": "By morning the town lay in ruins: the lumber yard, the mine and the shrine, all broken."
+    },
+    {
+      "key": "p4_heroes",
+      "th": "แต่ฮีโร่โมจิไม่ยอมแพ้ พวกเขาสัญญาว่าจะนำแสงจันทร์กลับมา",
+      "en": "But the mochi heroes did not give up. They swore to bring the moonlight back."
+    },
+    {
+      "key": "p5_rebuild",
+      "th": "กลางวัน พวกเขาช่วยกันซ่อมเมือง ด้วยไม้ แร่ และคริสตัล",
+      "en": "By day they rebuild the town together, with wood, ore and crystal."
+    },
+    {
+      "key": "p6_arena",
+      "th": "กลางคืน พวกเขาประลองกันในสนามประลองใต้แสงจันทร์ เพื่อพิสูจน์ฝีมือให้ดวงจันทร์เห็น",
+      "en": "By night they fight in the Moon Arena, to prove their strength to the Moon."
+    },
+    {
+      "key": "p7_tower",
+      "th": "และบนยอดหอเวท แสงจันทร์ที่ถูกขโมยไปยังรออยู่ ต้องปีนผ่านมอนสเตอร์ทีละชั้น",
+      "en": "And at the top of the Tower, the stolen moonlight waits, past monsters floor by floor."
+    },
+    {
+      "key": "p8_hope",
+      "th": "ทุกท้ายซีซั่น เงามืดจะกลับมาอีก แต่ถ้าทั้งเมืองช่วยกัน แสงจันทร์จะไม่มีวันดับ ถึงตาคุณแล้ว!",
+      "en": "Each season the darkness returns, but when the whole town stands together, the moon never goes out. Your turn!"
+    },
+    {
+      "key": "z1_garden",
+      "th": "ก้าวเข้าสู่สวนเมือกจันทร์... ที่ที่แม่สไลม์ยักษ์ครองบัลลังก์ด้วยความหนึบไร้เทียมทาน!",
+      "en": "Step into the Moon Slime Garden... where Big Mama Slime rules with an unstoppable wobble!"
+    },
+    {
+      "key": "z2_gate",
+      "th": "พันปีแล้วที่โกเลมเฝ้าประตูไม่เคยให้ใครผ่าน... จนถึงวันนี้!",
+      "en": "For a thousand years the Gate Golem has let no one pass... until today!"
+    },
+    {
+      "key": "z3_lanterns",
+      "th": "โคมทุกดวงที่นี่จำฮีโร่ที่ล้มได้ทุกคน... และวิญญาณตะเกียงกำลังรอดวงต่อไป",
+      "en": "Every lantern here remembers a fallen hero... and the Lantern Wraith wants one more."
+    },
+    {
+      "key": "z4_summit",
+      "th": "ยอดสุดของหอเวท แสงจันทร์ที่ถูกขโมยขดอยู่ในสามหัวของไฮดราจันทรา จงนำมันกลับคืนมา!",
+      "en": "The top of the Tower. The stolen moonlight lies coiled in the three heads of the Moon Hydra. Take it back!"
+    }
+  ]
+}

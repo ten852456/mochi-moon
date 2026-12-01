@@ -13,6 +13,7 @@ import { guideHooks as H } from '../../app/ui';
 import { chainPair, partnerOffer, tutorialSeed } from './guidePlan';
 import { showTutorial } from './tutorial';
 import { TUTORIAL_KEY } from './tutorialSlides';
+import { playPrologue, prologueSeen, replayZone, seenZones } from '../story/story';
 import './guide.css';
 
 /** Bump to offer the guide again to everyone. */
@@ -409,12 +410,15 @@ export function openHelp() {
   const draw = () => {
     const v = H.view();
     const can = !H.runActive() && v !== 'fighting' && v !== 'replay';
+    const zones = seenZones();
     box.innerHTML = `<div class="gd-help-box" role="dialog" aria-modal="true" aria-label="${L('วิธีเล่น', 'How to play')}">
       <button type="button" class="gd-help-x small ghost" data-h="close" aria-label="${L('ปิด', 'Close')}">✕</button>
       <h2>${L('วิธีเล่น', 'How to play')}</h2>
       <button type="button" class="primary" data-h="guide" ${can ? '' : 'disabled'}>${L('▶ เล่นตามการสอน (1 นาที)', '▶ Guided game (1 min)')}</button>
       ${can ? '' : `<p class="muted small">${L('ใช้ได้เมื่อไม่มีรอบที่เล่นค้างอยู่', 'Available when no run is in progress')}</p>`}
       <button type="button" data-h="slides">${L('📖 อ่านกติกา', '📖 Read the rules')}</button>
+      <button type="button" data-h="story">${L('🌙 ดูเรื่องเล่า (1 นาที)', '🌙 Watch the story (1 min)')}</button>
+      ${zones.length ? `<div class="gd-zones">${zones.map((z) => `<button type="button" class="small" data-h="zone" data-z="${z.id}">🗼 ${L(z.name.th, z.name.en)}</button>`).join('')}</div>` : ''}
     </div>`;
   };
   draw();
@@ -440,6 +444,12 @@ export function openHelp() {
     } else if (b.dataset.h === 'slides') {
       close();
       showTutorial();
+    } else if (b.dataset.h === 'story') {
+      close();
+      void playPrologue();
+    } else if (b.dataset.h === 'zone') {
+      close();
+      void replayZone(b.dataset.z ?? '');
     }
   });
   window.addEventListener('keydown', key, true);
@@ -447,7 +457,7 @@ export function openHelp() {
   (box.querySelector('[data-h="guide"]:not([disabled])') as HTMLElement | null)?.focus();
 }
 
-/** Offer the guide on the first visit (not to players who already saw the old slides, not mid-run, not on a replay link). */
+/** Offer the story and then the guide on the first visit (not to players who already saw the old slides, not mid-run, not on a replay link). */
 export function initGuide() {
   onLang(() => {
     if (root && idx >= 0) paintBubble(STEPS[idx]);
@@ -455,5 +465,7 @@ export function initGuide() {
   });
   if (new URLSearchParams(location.search).has('replay')) return;
   if (seen(GUIDE_KEY) || seen(TUTORIAL_KEY) || H.runActive()) return;
-  startGuide();
+  // the first visit: the short story first (watch or skip), then the guided game
+  if (prologueSeen()) startGuide();
+  else void playPrologue({ startCard: true }).then(() => startGuide());
 }

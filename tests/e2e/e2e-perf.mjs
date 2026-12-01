@@ -12,6 +12,8 @@ async function open(name, ctxOpts, initScript) {
   const ctx = await browser.newContext({ locale: 'th-TH', ...ctxOpts });
   // the post-run rating sheet (feedback.ts) is tested on its own: keep it from covering the screens checked here
   await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
+  // the story (features/story) plays before the guide on a first visit; e2e-guide.mjs checks it, the rest start after it
+  await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1'));
   if (initScript) await ctx.addInitScript(initScript);
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', (e) => errs.push(String(e)));

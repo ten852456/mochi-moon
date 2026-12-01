@@ -74,7 +74,7 @@ function simulate(k: Kind, seed: number, log?: string[]) {
   const z = () => ({ wood: 0, ore: 0, crystal: 0 });
   let wk = { mint: z(), burn: z(), possible: 0, lost: 0, made: 0, thrown: 0, ups: 0, visits: 0, dead: 0 };
   const weeks: Week[] = [];
-  const ctx = (now: number): F.OpCtx => ({ now, scale: 1, stardust, inRun: [], season: 's1', rng: () => rng.next() });
+  const ctx = (now: number): F.OpCtx => ({ now, scale: 1, stardust, season: 's1', rng: () => rng.next() });
   const op = (o: F.FarmOp, now: number) => {
     const before = { ...f.res };
     const r = F.applyOp(f, o, ctx(now));

@@ -543,8 +543,6 @@ export interface OpCtx {
   scale: number;
   /** stardust the player has (lives on the profile); ops return how much they spent */
   stardust: number;
-  /** heroes in an unfinished run: they cannot work */
-  inRun: string[];
   season: string;
   /** randomness for lucky finds (server only; VRF onchain later) */
   rng?: () => number;
@@ -558,7 +556,6 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
     case 'send': {
       if (!isB(o.b) || typeof o.hero !== 'string' || !HEROES_BY_ID[o.hero]) return 'bad op';
       if (!usableHeroes(f, c.now).includes(o.hero)) return 'hero not owned';
-      if (c.inRun.includes(o.hero)) return 'hero is in a run';
       const at = heroBusy(f, o.hero);
       if (at) return 'hero already working';
       if (f.jobs[o.b].length >= slotsOf(f, o.b)) return 'no free slot';

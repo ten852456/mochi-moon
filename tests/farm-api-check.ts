@@ -86,8 +86,9 @@ check('pour a negative amount → 409', (await post('/api/farm', { playerId: P, 
   check('…and a refused start keeps the offer', (await offer(P)).seed === o1.seed);
   const [s1] = await fight(P, P + '-r1', 'knight');
   const [, g] = await get('/api/farm?playerId=' + P);
-  check('starting a run calls the working hero back', s1 === 200 && g.jobs.mine.length === 0 && g.inRun.includes('knight'));
-  check('a hero in a run cannot go to work', (await post('/api/farm', { playerId: P, ops: [{ op: 'send', b: 'mine', hero: 'knight' }] }))[0] === 409);
+  check('a working hero keeps working through its run (owner, 2026-12-01)', s1 === 200 && g.jobs.mine.some((j: { hero: string }) => j.hero === 'knight') && g.inRun.includes('knight'));
+  const [sr] = await post('/api/farm', { playerId: P, ops: [{ op: 'recall', hero: 'knight' }, { op: 'send', b: 'mine', hero: 'knight' }] });
+  check('a hero in a run can be sent to work', sr === 200);
   const [s2, j2] = await fight(P, P + '-r2', 'pyro');
   const [s3] = await fight(P, P + '-r3', 'assassin');
   check('casual runs are free (no ticket needed)', s2 === 200 && s3 === 200 && j2.mode === 'casual');

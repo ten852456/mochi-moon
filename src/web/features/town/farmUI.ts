@@ -129,7 +129,7 @@ export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): 
     })
     .join('');
   const free = f.slots[b] - jobs.length;
-  const idle = f.usable.filter((h) => !f.inRun.includes(h) && !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
+  const idle = f.usable.filter((h) => !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
   // heroes whose line fits this landmark first
   idle.sort((a, c) => Number(F.fits(c, b)) - Number(F.fits(a, b)));
   const send = free > 0 && idle.length
@@ -234,7 +234,7 @@ export function monumentHTML(): string {
 // ---------- actions ----------
 const ERR_TH: Record<string, string> = {
   'not enough resources': 'ทรัพยากรไม่พอ', 'no free slot': 'ไม่มีช่องว่าง', 'hero already working': 'ฮีโร่ทำงานอยู่แล้ว',
-  'hero is in a run': 'ฮีโร่อยู่ในรอบที่เล่นค้าง', 'craft limit reached today': 'วันนี้ทำตั๋วครบแล้ว', 'ticket bag full': 'ถุงตั๋วเต็ม',
+'craft limit reached today': 'วันนี้ทำตั๋วครบแล้ว', 'ticket bag full': 'ถุงตั๋วเต็ม',
   'max level': 'เลเวลสูงสุดแล้ว', 'already owned': 'มีแล้ว', 'egg not ready': 'ไข่ยังไม่พร้อม', 'no egg': 'ไม่มีไข่',
 };
 const errText = (e: unknown) => {
@@ -304,7 +304,7 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
 export function fillOps(): FarmOpReq[] {
   const f = farm;
   if (!f) return [];
-  const idle = f.usable.filter((h) => !f.inRun.includes(h) && !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
+  const idle = f.usable.filter((h) => !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
   // the same spread as the farm sim: every landmark works (sim/farm.ts fillPlan)
   const plan = F.fillPlan({ ...(F.newFarm(Date.now())), lv: f.lv, pass: f.pass, jobs: f.jobs as unknown as F.FarmState['jobs'] }, idle);
   return plan.map((p) => ({ op: 'send' as const, b: p.b, hero: p.hero }));

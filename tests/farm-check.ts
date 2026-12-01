@@ -8,7 +8,7 @@ const check = (name: string, ok: boolean, info = '') => {
   console.log(`${ok ? '✔' : '✘'} ${name} ${info}`);
 };
 const T0 = Date.parse('2026-12-01T08:00:00+07:00');
-const ctx = (now: number, stardust = 0): F.OpCtx => ({ now, scale: 1, stardust, inRun: [], season: 's1' });
+const ctx = (now: number, stardust = 0): F.OpCtx => ({ now, scale: 1, stardust, season: 's1' });
 const op = (f: F.FarmState, o: F.FarmOp, now: number, stardust = 0) => F.applyOp(f, o, ctx(now, stardust));
 /** an old farm (past the newbie boost and the day-1 hook) */
 const veteran = () => {
@@ -41,7 +41,6 @@ const veteran = () => {
   check('storage stops at 12 h of output', f.res.ore === 15 + Math.floor(12 * rate + 1e-9), `ore ${f.res.ore}, rate ${rate.toFixed(2)}/h`);
   check('send the same hero twice → error', op(f, { op: 'send', b: 'lumber', hero: 'knight' }, T0) === 'hero already working');
   check('a second hero at Lv1 (1 slot) → no free slot', op(f, { op: 'send', b: 'mine', hero: 'pyro' }, T0) === 'no free slot');
-  check('a hero in a run cannot work', F.applyOp(f, { op: 'send', b: 'lumber', hero: 'pyro' }, { ...ctx(T0), inRun: ['pyro'] }) === 'hero is in a run');
   check('a locked hero cannot work', op(f, { op: 'send', b: 'lumber', hero: 'sage' }, T0) !== null && typeof op(f, { op: 'send', b: 'lumber', hero: 'luckycat' }, T0) === 'string');
 }
 

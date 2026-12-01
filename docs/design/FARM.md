@@ -40,8 +40,8 @@ Why a player opens the game: collect twice a day (morning / night), spend, then 
 - Production is deterministic (no RNG): rate × time, capped by storage. Crystal = 1 per full 8 h shift at the shrine.
 - **Line affinity** (+25% at the matching landmark, owner 2026-11-26): lumber = hit, dodge, wind · mine = shield,
   ice, gold · shrine = heal, time · tower research speed = burn, poison.
-- Which heroes: **any hero you can use that is not in an unfinished run**. Starting a run with a working hero recalls
-  it (it keeps what it already made). A hero in a run cannot be sent to work.
+- Which heroes: **any hero you can use**. *(Owner, 2026-12-01, replaces "not in an unfinished run" and the recall:
+  a working hero keeps working through a run, and a hero in a run can be sent to work. See "Decided" 1.)*
 
 | | Lumber Lv1 | Mine Lv1 |
 |---|---|---|
@@ -63,7 +63,7 @@ Why a player opens the game: collect twice a day (morning / night), spend, then 
 - New player owns **4 starter heroes: knight, assassin, pyro, duelist** (owner 2026-11-26; berserker sims low at 34%).
 - **Free rotation: 2 heroes a day**, drawn by VRF from the committed season seed, favouring heroes the player does
   not own (try before unlock), at least one fits today's rule (owner 2026-11-26).
-- The hero pick at run start offers 3 from *owned ∪ today's rotation*; working heroes are included (picking one recalls it).
+- The hero pick at run start offers 3 from *owned ∪ today's rotation*; working heroes are included (they keep working).
 - Unlock a hero for good: **300 ผงดาว + 3 crystal** (≈ 8–10 runs and 3 mine shifts). This gives ผงดาว its first use.
   v5.1 (2026-11-28): the stardust rises with each hero adopted beyond the starters, **300 / 700 / 1,400 / 2,400 /
   3,600 / 5,000** (`adoptCost`), always 3 crystal.
@@ -216,6 +216,11 @@ before hatching, no duplicates, fixed pity, VRF roll, hatch speed ignores any pa
 ## Decided (owner, 2026-11-26)
 
 1. A working hero **can** appear in the hero pick; picking it recalls it (it keeps what it made).
+   **Replaced (owner, 2026-12-01):** a working hero keeps working through the run; the Arena hero is a build, not a
+   body. The recall left the slot empty until the next visit (a 2-visit player playing at 08:00 lost 13 h of that
+   slot), the pick screen never warned, the Ranked offer is drawn by the server so a player could not avoid a working
+   hero, and it cut Overtime. The town may show the hero walking to the arena and back (display only; the view's
+   `inRun` list says who is in a run).
 2. Free runs: **3 a day, reset at midnight** (Asia/Bangkok).
 3. **No refund** for a short run (0–2 wins).
 4. Current players are **grandfathered with all 10 heroes**; new players start with 4.

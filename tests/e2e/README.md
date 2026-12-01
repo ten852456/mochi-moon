@@ -1,52 +1,68 @@
-# End-to-end check
+# End-to-end checks
 
-Plays full runs in a real browser (phone 390×844 with touch, and desktop) and checks every screen, the API
-security rules and the asset content types. Run it before every deploy and against the live URL after.
+Real-browser checks of the game, run before a release (and against staging after a deploy). Each script makes
+players, runs and climbs, so run it on a **fresh local server** with an empty data folder, never on live data:
 
-Playwright is not a project dependency (keeps the image small). Install it once in a scratch folder:
-
+```bash
+npm run build
+PORT=18230 DATA_DIR=$(mktemp -d) ADMIN_TOKEN=e2e-local npm start
 ```
+
+Playwright is not a project dependency (keeps the image small). Install it once in a scratch folder and copy the
+scripts next to it (they import `playwright` and `./lib.mjs`):
+
+```bash
 mkdir ../e2e-tools && cd ../e2e-tools && npm init -y && npm i playwright && npx playwright install chromium
+cp ../mochi-moon/tests/e2e/*.mjs . && node e2e.mjs http://localhost:18230 ./e2e-out
 ```
 
-Then copy `e2e.mjs` into that folder and, with a server running (`npm run build && npm start`, or the live URL):
+Chromium is taken from `CHROME_PATH`, else `%LOCALAPPDATA%/ms-playwright/chromium-1248`. Exit code 0 = every check
+passed; screenshots, `e2e.json` and the per-viewport totals go to the output folder / the console.
 
-```
-cd ../e2e-tools && node e2e.mjs http://localhost:8787 ./e2e-out
-```
+## `e2e.mjs`: the game
 
-Chromium is taken from `CHROME_PATH`, else `%LOCALAPPDATA%/ms-playwright/chromium-1248`.
-Exit code 0 = all checks passed; screenshots and `e2e.json` go to the output folder.
+At 1280x720, 844x390 (touch) and 390x844 (touch). `VP=desktop,land,phone` picks viewports, `ONLY=<regex>` sections
+(`api`, `first`, `town`, `run`, `ranks`, `tower`). One session = one new player; every section ends with "no page or
+console errors" and "no failed requests" for what it did.
 
-`e2e.mjs` also checks the one-screen layout: at 1440×900, 1280×720 and phone landscape 844×390 the town, hero pick,
-shop, fight, result and run-over screens must not scroll the page (`scrollHeight <= innerHeight + 2`); upright
-390×844 is checked for every screen except the shop (the shop may scroll there). Screenshots: `layout-*.png`.
+- **api**: version, bad ids rejected, every leaderboard tab, the rank table, scout, profile look, asset content types,
+  path traversal, `/play`.
+- **first**: a real first visit: the story start card, Watch (panels move on a tap, the prologue is marked seen), Skip
+  → the guided tutorial → skip it → the ruined town's first-steps card asks for the repair → Repair (the server's
+  lumber yard is Lv1). A second first visit: Skip on the start card goes straight to the guide.
+- **town**: the HUD (resources, Collect all, Fill jobs, Battle), Fill jobs, the glossary, the settings panel (with the
+  hold-to-buy switch), TH / EN, mute, the rank pill → leaderboard and back.
+- **run**: hero pick (3 cards, the Ranked card's Moon Points table), the day card, the shop (reroll, one tap buys and
+  Undo, hold-to-buy on: a tap does not buy and a hold does, the carousel swipe on upright phones, lock, sell from
+  the skill sheet and Undo), the first fight (live feed, speed, a status chip's explain card, Skip), the result (why
+  you won / lost), relic days, last chance and marks as they come, the run end (reward, Play again). The desktop
+  plays the whole run; the phones give up after the first relic day.
+- **ranks**: a Ranked run (the server's offer) with one fight, given up; the run-end claim answer is stubbed with a
+  step up, so the rank-up screen shows (tier, new checkpoint, frame) and closes; the leaderboard (Ranked tab with the
+  points table, Today, Tower, the pinned own row), the profile (name card, ladder, stats, title picker, "no title"
+  saved by the server).
+- **tower**: the same player (it has a Hero Book now) and the first-steps card pointing at the Tower; the vault answer
+  gets 3 Saves so the Tower opens in the browser, the free taster climbs for real, and its first floor plays the
+  zone intro (zone and boss named, Skip, remembered as seen).
+- **The one-screen rule** is checked on every screen above at every viewport: the page never scrolls
+  (`scrollHeight <= innerHeight + 2`, no sideways scroll); panels scroll inside.
 
-## Public site
+Not covered yet: PR #31's town screen (Today card, idle panel, bottom nav, bubbles) is added once it merges.
 
-The game is at `/play`; every game script opens `BASE + '/play'`. `e2e-site.mjs` (same setup,
-`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`) checks the landing page on desktop and phone (headline, numbers
-from the code, no sideways scroll, no errors), old `/?replay=` links, the TH/EN switch, the waitlist form, feedback,
-Play → `/play`, the `/admin` page and the waitlist / feedback / events / admin API rules. It signs up a few test
-entries, so run it on a local server, and before `npm run security` (that one trips the admin and waitlist limits).
+## The other scripts (same setup)
 
-## Guided tutorial
+- `e2e-guide.mjs`: plays the guided tutorial end to end at the three viewports and in English (click blocking, the
+  server's training fight, "why you won"), skips it (button and Esc), the story before the guide, and the town map
+  (tapping a building opens its window, a drag is not a tap, the window closes, tapping the selected arena enters
+  it). `ONLY=<regex>` runs some parts.
+- `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
+  reveal, tap to skip, reduced motion, records, share card, Enter / R, quick start, the rating sheet). The reward call
+  is stubbed.
+- `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
+  CSS layers, the watchdog).
+- `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page, old `/?replay=` links,
+  TH / EN, waitlist, feedback, Play → `/play`, `/admin` and the waitlist / feedback / events / admin API rules. It
+  signs up test entries and trips the admin lockout: run it on its own fresh server, and before `npm run security`.
 
-`e2e-guide.mjs` (same setup, `node e2e-guide.mjs <baseUrl> <outDir>`) plays the guided tutorial end to end at 1280x720,
-phone landscape 844x390 and portrait 390x844 (touch), screenshots every step (`guide-*.png`), checks the click
-blocking, the server-side training fight (a win) and the "why you won" step, skips it (button and Esc) and checks the
-clickable town map (drag is not a tap, tapping the selected arena enters it). `ONLY=<regex>` runs some parts only.
-`e2e.mjs` skips the guide on its first screen.
-
-`e2e-run-end.mjs` (same setup) checks the end-of-run screen: a won run (10–2) and a lost run (7–5, close last fight)
-in Thai and English at 1280x720, 844x390 and 390x844. It covers the staged reveal (mid and final screenshots), tap to
-skip, reduced motion, no page scroll, "play again" on screen, the records, stardust bar, next goal, last-fight tip and
-share card (PNG plus download), Enter / R to the hero pick, and a one-tap quick start. The reward call is stubbed. Two `ask` scenarios check the
-rating sheet that pops up after a run (stars centred and lined up, one star + Send posts the rating); every other
-script sets `mochi.fb.asked` so the sheet never covers the screens it checks.
-
-## Graphics tiers
-
-`e2e-perf.mjs` (same setup) checks the auto graphics tier (desktop 8 cores → high, 4 cores → medium, phone → medium,
-2 GB Android → low), the four buttons in the settings panel, the 30 fps cap and 1.5× canvas on low, the CSS layers per
-tier, and that the auto watchdog drops a tier when the frame rate stays low.
+`lib.mjs` holds the shared helpers (sessions with pre-set localStorage keys, taps that are real touch taps on touch
+screens, the one-screen check, the summary).

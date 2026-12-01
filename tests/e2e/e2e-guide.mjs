@@ -88,13 +88,14 @@ async function playGuide(label, ctxOpts, lang = 'th-TH') {
   await shot('2-town');
   ok(`${label}: town spotlight clear of the bubble`, await bubbleClear(p));
   ok(`${label}: skip button visible (town)`, await p.locator('.gd-skip').isVisible());
-  // a click outside the hole does nothing (the Hero Hall chip)
-  const chip = await p.locator('[data-a="goto"][data-i="hall"]').boundingBox();
+  // a click outside the hole does nothing (the rank pill would open the leaderboard)
+  const chip = await p.locator('.rk-hudbtn').boundingBox();
   const h1 = await holeBox(p);
+  ok(`${label}: the rank pill is there to test the blocking`, !!chip);
   if (chip && !(chip.x > h1.x && chip.x < h1.x + h1.width && chip.y > h1.y && chip.y < h1.y + h1.height)) {
     await tapAt(p, touch, chip.x + chip.width / 2, chip.y + chip.height / 2);
-    await p.waitForTimeout(300);
-    ok(`${label}: clicks outside the spotlight are blocked`, !(await p.locator('[data-a="goto"][data-i="hall"].on').count()));
+    await p.waitForTimeout(400);
+    ok(`${label}: clicks outside the spotlight are blocked`, (await p.evaluate(() => document.body.dataset.view)) === 'town');
   }
   {
     const h = await holeBox(p);
@@ -140,7 +141,7 @@ async function playGuide(label, ctxOpts, lang = 'th-TH') {
     const resp = p.waitForResponse((r) => r.url().includes('/api/fight'));
     await tapAt(p, touch, b.x + b.width / 2, b.y + b.height / 2);
     const j = await (await resp).json();
-    ok(`${label}: first fight is the server's tutorial fight vs an easy AI`, j.tutorial === true && j.opponent.ai && j.opponent.tier === 'easy', `${j.opponent.name} · ${j.opponent.build.skills.length} skill(s) · won ${j.won} · ${(j.result.ticks ?? 0) / 10}s`);
+    ok(`${label}: first fight is the server's tutorial fight vs an easy AI`, j.tutorial === true && j.opponent?.ai && j.opponent?.tier === 'easy', j.opponent ? `${j.opponent.name} · ${j.opponent.build.skills.length} skill(s) · won ${j.won} · ${(j.result?.ticks ?? 0) / 10}s` : `server said: ${j.error ?? JSON.stringify(j).slice(0, 120)}`);
     ok(`${label}: first fight is a win`, j.won === true);
   }
   ok(`${label}: step watch (passive)`, await waitStep(p, 'watch'));
@@ -251,13 +252,26 @@ async function townMap(label, ctxOpts) {
   const { browser, p, errs } = await open(ctxOpts);
   await p.locator('.gd-skip').click(); await p.waitForTimeout(300);
   const canvas = async () => p.locator('#stage canvas').boundingBox();
-  // tap the building in the middle of the view: the Hero Hall (the town opens centred on it)
-  let c = await canvas();
-  await tapAt(p, touch, c.x + c.width / 2, c.y + c.height * 0.68); await p.waitForTimeout(500);
-  ok(`${label}: tapping the Hero Hall opens its panel`, (await p.locator('[data-a="goto"][data-i="hall"].on').count()) === 1);
+  const view = () => p.evaluate(() => document.body.dataset.view);
+  const selected = () => p.locator('.town-modal .town-box[data-b]').getAttribute('data-b', { timeout: 500 }).catch(() => null);
+  const closeBox = async () => { await p.locator('.town-box-h [data-a="townClose"]').first().click({ timeout: 2000 }).catch(() => {}); await p.waitForTimeout(500); };
+  // a building's window, opened by the same action as the first-steps card's buttons, closes with its ✕
+  await p.evaluate(() => {
+    const b = document.createElement('button');
+    b.dataset.a = 'goto';
+    b.dataset.i = 'hall';
+    b.hidden = true;
+    document.querySelector('#panel')?.appendChild(b);
+    b.click();
+  });
+  await p.waitForTimeout(1000);
+  ok(`${label}: a building's window opens (Hero Hall)`, (await selected()) === 'hall');
+  await p.screenshot({ path: path.join(OUT, `town-${label}-building.png`) });
+  await closeBox();
+  ok(`${label}: the building window closes with its ✕`, (await p.locator('.town-modal').count()) === 0);
   // a drag scrolls the town and does not count as a tap
-  c = await canvas();
-  const y = c.y + c.height * 0.68;
+  let c = await canvas();
+  const y = c.y + c.height * 0.6;
   if (touch) {
     const cdp = await p.context().newCDPSession(p);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x + c.width * 0.7, y }] });
@@ -267,13 +281,22 @@ async function townMap(label, ctxOpts) {
     await p.mouse.move(c.x + c.width * 0.7, y); await p.mouse.down(); await p.mouse.move(c.x + c.width * 0.3, y, { steps: 10 }); await p.mouse.up();
   }
   await p.waitForTimeout(600);
-  ok(`${label}: dragging the town does not select a building`, (await p.locator('[data-a="goto"][data-i="hall"].on').count()) === 1 && (await p.locator('.town-card').count()) === 1);
-  // select the arena (chip), then tap it on the map: enters the arena
-  await p.locator('[data-a="goto"][data-i="arena"]').click(); await p.waitForTimeout(900);
-  await p.screenshot({ path: path.join(OUT, `town-${label}-arena-bubble.png`) });
+  ok(`${label}: dragging the town does not open a building or leave the town`, (await view()) === 'town' && (await p.locator('.town-modal').count()) === 0);
+  // taps down the middle of the map: a building opens its window, the arena enters the hero pick
+  let opened = null;
+  let entered = false;
   c = await canvas();
-  await tapAt(p, touch, c.x + c.width / 2, c.y + c.height * 0.7); await p.waitForTimeout(800);
-  ok(`${label}: tapping the selected arena enters it (hero pick)`, (await p.locator('.pk-card').count()) === 3);
+  for (let fy = 0.3; fy <= 0.9 && !entered; fy += 0.05) {
+    await tapAt(p, touch, c.x + c.width / 2, c.y + c.height * fy);
+    await p.waitForTimeout(900);
+    if ((await view()) === 'title') entered = true;
+    else {
+      const b = await selected();
+      if (b) { opened ??= b; if (b === 'arena') { await tapAt(p, touch, c.x + c.width / 2, c.y + c.height * fy); await p.waitForTimeout(900); entered = (await view()) === 'title'; } else await closeBox(); }
+    }
+  }
+  ok(`${label}: tapping a building on the map opens its window`, !!opened, String(opened));
+  ok(`${label}: tapping the arena on the map enters the hero pick`, entered && (await view()) === 'title', String(await view()));
   ok(`${label}: no page/console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
   await browser.close();
 }

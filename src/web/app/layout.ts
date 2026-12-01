@@ -5,6 +5,8 @@
  *   slot and crops (the town fills the whole screen); a slot's CSS can ask for it too (`--stage-fit: cover`).
  *   No slot → the canvas is hidden.
  * - body[data-view] tells the CSS which screen is up.
+ * - A slot with `data-pan` (the town) can be dragged: the canvas moves inside the clip (CSS only, no Phaser camera),
+ *   so a portrait phone shows part of the wide town at a readable size and the player drags to see the rest.
  * - A night-sky layer behind the panels (twinkling stars, drifting petals, lantern glow), CSS-only animation.
  * - Phones held upright get a friendly, dismissible "turn your phone" hint.
  * - Animations pause while the tab is hidden.
@@ -23,6 +25,36 @@ let observed: Element | null = null;
 let ro: ResizeObserver | null = null;
 let last = '';
 let raf = 0;
+/** drag offset of a pannable cover slot (CSS px from centred), and the last placement's numbers */
+let panX = 0;
+let panY = 0;
+let placed: { s: number; w: number; h: number; rw: number; rh: number } | null = null;
+let panHooks: { start: () => void; end: () => void } = { start: () => {}, end: () => {} };
+const placedFns: (() => void)[] = [];
+/** Called after the canvas moved or resized (HTML laid over the map follows it). */
+export function onStagePlaced(fn: () => void) {
+  placedFns.push(fn);
+}
+/** What a drag does to the game: `start` when a press turns into a drag (stop map taps), `end` after it. */
+export function setPanHooks(h: { start: () => void; end: () => void }) {
+  panHooks = h;
+}
+const clampPan = () => {
+  if (!placed) return;
+  const mx = Math.max(0, (placed.w - placed.rw) / 2);
+  const my = Math.max(0, (placed.h - placed.rh) / 2);
+  panX = Math.max(-mx, Math.min(mx, panX));
+  panY = Math.max(-my, Math.min(my, panY));
+};
+/** Centre the pannable map on a world point (640×300 units), as far as the edges allow. */
+export function panToWorld(x: number, y: number) {
+  if (!placed) return;
+  panX = placed.w / 2 - x * placed.s;
+  panY = placed.h / 2 - y * placed.s;
+  clampPan();
+  last = '';
+  placeStage();
+}
 
 /** Put the canvas over the current screen's slot. Cheap; safe to call often. */
 export function placeStage() {
@@ -41,13 +73,21 @@ export function placeStage() {
   clip.classList.remove('off');
   // a screen's CSS can also ask for cover with --stage-fit: cover (the fight crops the arena's sides on upright phones)
   const cover = slot.dataset.stage === 'cover' || getComputedStyle(slot).getPropertyValue('--stage-fit').trim() === 'cover';
+  const pan = cover && 'pan' in slot.dataset;
+  clip.classList.toggle('pan', pan);
   // full-bleed slots (town, run-over backdrop) have no frame
   clip.classList.toggle('bleed', slot.classList.contains('bleed'));
   const s = cover ? Math.max(r.width / GW, r.height / GH) : Math.min(r.width / GW, r.height / GH);
   const w = Math.round(GW * s);
   const h = Math.round(GH * s);
-  const key = `${r.left},${r.top + window.scrollY},${r.width},${r.height},${w},${h}`;
-  if (key === last) return;
+  placed = { s, w, h, rw: r.width, rh: r.height };
+  if (!pan) panX = panY = 0;
+  clampPan();
+  const key = `${r.left},${r.top + window.scrollY},${r.width},${r.height},${w},${h},${panX},${panY}`;
+  if (key === last) {
+    for (const fn of placedFns) fn(); // the screen's HTML may be new (a re-render): its overlays follow again
+    return;
+  }
   last = key;
   // cover: the clip is the slot and the canvas overflows it (cropped); fit: the clip hugs the letterboxed canvas,
   // so its gold frame sits right on the arena's edge
@@ -60,12 +100,53 @@ export function placeStage() {
     height: `${cover ? r.height : h}px`,
   });
   Object.assign(stageEl.style, {
-    left: `${cover ? dx : 0}px`,
-    top: `${cover ? dy : 0}px`,
+    left: `${cover ? dx + Math.round(panX) : 0}px`,
+    top: `${cover ? dy + Math.round(panY) : 0}px`,
     width: `${w}px`,
     height: `${h}px`,
   });
-  refreshGame();
+  if (!dragging) refreshGame(); // Phaser re-reads the canvas bounds (taps); a drag refreshes once at its end
+  for (const fn of placedFns) fn();
+}
+
+// ---------- drag to pan (pointer events: they come before Phaser's mouse / touch events) ----------
+let press: { x: number; y: number; px: number; py: number; id: number } | null = null;
+let dragging = false;
+const DRAG_PX = 8;
+function bindPan() {
+  clip.addEventListener('pointerdown', (e) => {
+    if (!clip.classList.contains('pan') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    press = { x: e.clientX, y: e.clientY, px: panX, py: panY, id: e.pointerId };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    const dx = e.clientX - press.x;
+    const dy = e.clientY - press.y;
+    if (!dragging && Math.hypot(dx, dy) < DRAG_PX) return;
+    if (!dragging) {
+      dragging = true;
+      panHooks.start();
+      document.body.classList.add('map-dragged');
+    }
+    panX = press.px + dx;
+    panY = press.py + dy;
+    clampPan();
+    placeStage();
+  });
+  const up = (e: PointerEvent) => {
+    if (!press || e.pointerId !== press.id) return;
+    press = null;
+    if (!dragging) return;
+    // Phaser hears this release after us: keep its input off until it has passed
+    setTimeout(() => {
+      dragging = false;
+      last = '';
+      placeStage();
+      panHooks.end();
+    }, 60);
+  };
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 /** placeStage on the next frame (after the browser has laid the new HTML out). */
@@ -152,6 +233,7 @@ export function initLayout() {
   clip = document.getElementById('stage-clip') as HTMLElement;
   stageEl = document.getElementById('stage') as HTMLElement;
   if (typeof ResizeObserver === 'function') ro = new ResizeObserver(() => schedulePlace());
+  bindPan();
   window.addEventListener('resize', schedulePlace);
   window.addEventListener('orientationchange', () => setTimeout(placeStage, 250));
   document.fonts?.ready.then(schedulePlace).catch(() => {});

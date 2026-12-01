@@ -2,7 +2,8 @@
 // 1. plays the guide end to end (desktop 1280x720 mouse, phone landscape 844x390 touch, phone portrait 390x844 touch),
 //    screenshots every step and checks the spotlight, the click blocking, the easy first fight and the "why" step;
 // 2. skips it (button on the first card, and Esc from the "? How to play" menu);
-// 3. town map: dragging scrolls without selecting, tapping the selected arena enters it.
+// 3. the story before the guide (start card, panels, skip, replay, a zone intro);
+// 4. town map: dragging scrolls without selecting, tapping the selected arena enters it.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,11 +16,13 @@ const exe = process.env.CHROME_PATH || path.join(os.homedir(), 'AppData/Local/ms
 const results = [];
 const ok = (name, pass, info = '') => { results.push({ name, pass, info }); console.log(`${pass ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); };
 
-async function open(ctxOpts, lang = 'th-TH') {
+async function open(ctxOpts, lang = 'th-TH', story = false) {
   const browser = await chromium.launch({ executablePath: exe, headless: true });
   const ctx = await browser.newContext({ ...ctxOpts, locale: lang });
   // the post-run rating sheet (feedback.ts) is tested on its own: keep it from covering the screens checked here
   await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
+  // the story plays before the guide on a first visit: storyFirst() checks it, the guide runs start after it
+  if (!story) await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1'));
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
@@ -192,6 +195,57 @@ async function skipGuide(label, ctxOpts) {
   await browser.close();
 }
 
+/** The story (features/story) on a first visit: the start card, panels that move on by tap / key, Skip → the guide;
+ *  replay from "? How to play", and a zone intro (Tower) replayed from there once seen. */
+async function storyFirst(label, ctxOpts, lang = 'th-TH') {
+  const { browser, p, errs } = await open(ctxOpts, lang, true);
+  const shot = (n) => p.screenshot({ path: path.join(OUT, `story-${label}-${n}.png`) });
+  const dot = () => p.evaluate(() => [...document.querySelectorAll('.st-dots i')].findIndex((d) => d.classList.contains('on')));
+  const noScroll = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.documentElement.scrollHeight <= innerHeight + 1);
+  ok(`${label}: the story start card shows first`, await p.locator('.st-start').isVisible());
+  ok(`${label}: the guide waits for the story`, !(await p.locator('.gd-root').count()));
+  await shot('0-start');
+  await p.locator('.st-start [data-s="go"]').click();
+  await p.waitForTimeout(1800);
+  ok(`${label}: panel 1 shows with a subtitle`, (await dot()) === 0 && (await p.locator('.st-sub p').innerText()).length > 10);
+  ok(`${label}: panel 1 image loaded`, await p.evaluate(() => [...document.querySelectorAll('.st-layer.on img')].some((i) => i.complete && i.naturalWidth > 0)));
+  ok(`${label}: no page scroll during the story`, await noScroll());
+  await shot('1-panel');
+  await p.locator('.st-stage').click({ position: { x: 40, y: 120 } });
+  await p.waitForTimeout(1200);
+  ok(`${label}: a tap moves to panel 2`, (await dot()) === 1);
+  await p.keyboard.press('Space');
+  await p.waitForTimeout(1500);
+  ok(`${label}: Space moves to panel 3`, (await dot()) === 2);
+  await shot('3-panel');
+  for (let k = 0; k < 3; k++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(500); }
+  await p.waitForTimeout(1200);
+  await shot('6-panel');
+  await p.locator('.st-skip').click();
+  await p.waitForTimeout(800);
+  ok(`${label}: Skip closes the story`, !(await p.locator('.st-root').count()));
+  ok(`${label}: the guide follows the story`, await waitStep(p, 'welcome', 3000));
+  ok(`${label}: the story is remembered`, (await p.evaluate(() => localStorage.getItem('mm.story.prologue.v1'))) === '1');
+  await p.locator('.gd-skip').click(); await p.waitForTimeout(300);
+  // a zone the player reached: replay it from the help menu
+  await p.evaluate(() => localStorage.setItem('mm.story.zones.v1', JSON.stringify(['garden', 'summit'])));
+  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  ok(`${label}: "? How to play" offers the story and the reached zones`, (await p.locator('.gd-help [data-h="story"]').count()) === 1 && (await p.locator('.gd-help [data-h="zone"]').count()) === 2);
+  await p.locator('.gd-help [data-h="zone"][data-z="summit"]').click();
+  await p.waitForTimeout(2200);
+  ok(`${label}: the zone intro shows its name and boss`, (await p.locator('.st-root.zone .st-zname').count()) === 1 && /F20/.test(await p.locator('.st-boss').innerText()));
+  ok(`${label}: no page scroll during the zone intro`, await noScroll());
+  await shot('zone-summit');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(700);
+  ok(`${label}: Esc closes the zone intro`, !(await p.locator('.st-root').count()));
+  await p.locator('.tut-open').click(); await p.waitForTimeout(300);
+  await p.locator('.gd-help [data-h="story"]').click(); await p.waitForTimeout(1500);
+  ok(`${label}: the story replays (no start card)`, (await p.locator('.st-root').count()) === 1 && !(await p.locator('.st-start').count()));
+  await p.keyboard.press('Escape'); await p.waitForTimeout(700);
+  ok(`${label}: no page/console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
+  await browser.close();
+}
+
 async function townMap(label, ctxOpts) {
   const touch = !!ctxOpts.hasTouch;
   const { browser, p, errs } = await open(ctxOpts);
@@ -235,6 +289,9 @@ const runs = [
   ['guide-en', () => playGuide('pc-en', PC, 'en-US')],
   ['skip-pc', () => skipGuide('skip-pc', PC)],
   ['skip-phone', () => skipGuide('skip-phone', LAND)],
+  ['story-pc', () => storyFirst('pc-1280x720', PC)],
+  ['story-land', () => storyFirst('phone-landscape-844x390', LAND)],
+  ['story-port', () => storyFirst('phone-portrait-390x844', PORT, 'en-US')],
   ['town-pc', () => townMap('pc', PC)],
   ['town-phone', () => townMap('phone', LAND)],
 ];

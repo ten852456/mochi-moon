@@ -70,4 +70,6 @@
 .gd-help-box h2 { margin: 0 0 4px; color: var(--accent, #f0b429); text-align: center; }
 .gd-help-box button { min-height: 44px; }
 .gd-help-box p { margin: -4px 0 0; text-align: center; }
+.gd-zones { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.gd-help-box .gd-zones button { min-height: 36px; }
 .gd-help-x { position: absolute; top: 8px; right: 8px; min-width: 44px; }

@@ -2,6 +2,7 @@
 //   GEMINI_ENV_FILE=path/to/.env node tools/assets/voice.mjs gen <th|en> <Voice> [--only k1,k2]
 //   GEMINI_ENV_FILE=...           node tools/assets/voice.mjs asr <th|en> <Voice> [--only k1,k2]
 //   node tools/assets/voice.mjs export      (encodes the voices chosen in voice-lines.json into public/assets/voice)
+//   add `--set story` to any of them for the story narration (story-voice-lines.json -> public/assets/voice/<lang>/story)
 // Lines live in voice-lines.json. Only the line itself is sent: style words in the text would be spoken aloud.
 // Generation is sequential on purpose (TTS rate limits).
 import { execFileSync } from 'node:child_process';
@@ -12,12 +13,14 @@ import { speak, transcribe } from './gemini.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
-const cfg = JSON.parse(readFileSync(path.join(HERE, 'voice-lines.json'), 'utf8'));
+const SET = process.argv.includes('--set') ? process.argv[process.argv.indexOf('--set') + 1] : '';
+if (SET && SET !== 'story') throw new Error(`unknown --set ${SET} (only: story)`);
+const cfg = JSON.parse(readFileSync(path.join(HERE, SET ? `${SET}-voice-lines.json` : 'voice-lines.json'), 'utf8'));
 const [cmd, lang, voice] = process.argv.slice(2);
 const args = process.argv.slice(2);
 const only = (args.includes('--only') ? args[args.indexOf('--only') + 1] : '').split(',').filter(Boolean);
 const lines = cfg.lines.filter((l) => !only.length || only.includes(l.key));
-const dirOf = (v, lg) => path.join(HERE, '.cache/voice', v, lg);
+const dirOf = (v, lg) => path.join(HERE, '.cache/voice', v, lg, SET);
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
 
 // trim silence at both ends, a touch faster, loudness-normalised, mono 44.1 kHz
@@ -53,7 +56,7 @@ if (cmd === 'gen') {
 } else if (cmd === 'export') {
   for (const lg of ['th', 'en']) {
     const v = cfg.voices[lg];
-    const dst = path.join(ROOT, 'src/web/public/assets/voice', lg);
+    const dst = path.join(ROOT, 'src/web/public/assets/voice', lg, SET);
     mkdirSync(dst, { recursive: true });
     for (const l of cfg.lines) {
       const src = path.join(dirOf(v, lg), `${l.key}.wav`);

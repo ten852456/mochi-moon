@@ -1,6 +1,7 @@
 // Story check (src/web/features/story): every panel has Thai and English text (no Thai left in the English), an image
 // on disk under the 100 KB budget, a unique voice key, the zone intros name real bosses on their real floors, and the
-// narration file tools/assets/story-voice-lines.json says exactly what the subtitles say.
+// narration file tools/assets/story-voice-lines.json says exactly what the subtitles say, and the score
+// (tools/assets/story_music.py) is cut to the same panel times.
 // Run: npx tsx tests/story-check.ts   (part of npm test) · `--write` rewrites the voice-lines file from storyData.ts.
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { PROLOGUE, ZONES } from '../src/web/features/story/storyData';
@@ -43,6 +44,18 @@ for (const z of ZONES) {
   if (THAI.test(z.name.en) || THAI.test(z.tag.en)) bad.push(`zone ${z.id}: Thai in the English name`);
 }
 if (ZONES.map((z) => z.floor).join() !== '1,6,11,16') bad.push('zones must start on F1, F6, F11, F16');
+
+// the story music: the score's sections are cut to the panel times, so the two lists must match; every file exists
+const musicPy = readFileSync('tools/assets/story_music.py', 'utf8');
+const panelMs = /PANEL_MS = \[([\d, ]+)\]/.exec(musicPy)?.[1].split(',').map((x) => Number(x.trim()));
+if (JSON.stringify(panelMs) !== JSON.stringify(PROLOGUE.map((p) => p.ms)))
+  bad.push(`tools/assets/story_music.py PANEL_MS (${panelMs}) differs from the prologue panel times: re-time the score`);
+for (const n of ['prologue', ...ZONES.map((z) => z.id)])
+  for (const ext of ['ogg', 'mp3']) {
+    const f = `src/web/public/assets/music/story/${n}.${ext}`;
+    if (!existsSync(f)) bad.push(`missing ${f}`);
+    else if (statSync(f).size > (n === 'prologue' ? 500 : 80) * 1024) bad.push(`${f} is too big`);
+  }
 
 const file = existsSync(VOICE_FILE) ? JSON.parse(readFileSync(VOICE_FILE, 'utf8')) : null;
 if (!file) bad.push(`missing ${VOICE_FILE} (run with --write)`);

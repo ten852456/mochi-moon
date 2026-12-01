@@ -40,9 +40,19 @@
 @keyframes fh-beat { 0%, 100% { transform: scale(0.85); } 15% { transform: scale(1.25); } 30% { transform: scale(0.95); } 45% { transform: scale(1.15); } }
 
 /* status chips */
-.fh-chips { display: flex; flex-wrap: wrap; gap: 3px; min-height: 22px; align-content: flex-start; }
+.fh-chips { --chip-h: 22px; display: flex; flex-wrap: nowrap; gap: 3px; min-width: 0; height: var(--chip-h); align-content: flex-start; overflow: hidden; }
 .fh-chips.s0 { grid-area: c0; }
-.fh-chips.s1 { grid-area: c1; justify-content: flex-end; }
+.fh-chips.s1 { grid-area: c1; justify-content: safe flex-end; }
+/* one row; the rest fold into "+N" (hud.ts fitChips), which opens the full list over the arena */
+.fh-chips > * { flex: none; }
+.fh-chips .fh-hid { display: none; }
+.fh-chips.open { flex-wrap: wrap; overflow: visible; position: relative; z-index: 6; }
+.fh-chips.open .fh-chip { box-shadow: 0 2px 6px rgba(8, 4, 24, 0.6); }
+.fh-more {
+  display: inline-flex; align-items: center; height: var(--chip-h); padding: 0 8px; border-radius: 11px; cursor: pointer;
+  background: #352b63; border: 2px solid #d4c8f7; color: #fff4e4; font: 700 11.5px Kanit, sans-serif; line-height: 1;
+}
+.fh-more:focus-visible { outline: 2px solid #ffe3a3; outline-offset: 1px; }
 .fh-chip {
   display: inline-flex; align-items: center; gap: 3px; height: 22px; min-height: 0; padding: 0 7px 0 1px; margin: 0; border-radius: 11px;
   background: #1b1433; border: 2px solid var(--c); color: #fff4e4; font: 600 11.5px Kanit, sans-serif; white-space: nowrap; cursor: help;
@@ -196,12 +206,22 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
   .fh-nm { font-size: 15px; }
   .fh-hpt { font-size: 13px; }
   .fh-clock b { width: 50px; height: 50px; font-size: 16px; }
+  .fh-chips { --chip-h: 26px; }
   .fh-chip { height: 26px; font-size: 13px; }
   .fh-ring { width: 22px; height: 22px; }
   .fh-ring img { width: 18px; height: 18px; }
   .fq { width: 48px; height: 48px; padding: 4px; }
   .fi { font-size: 14px; }
   .fh-beat { left: 46px; }
+}
+
+/* PC / tablet: the arena row takes what the band and the bottom strip leave, and the arena may zoom up to 25% past
+   letterboxing (a little sky and floor cropped, never the fighters) instead of a small box between empty sides; the
+   feed keeps one height so the arena does not shrink as lines arrive (owner play-through 2026-12-02) */
+@media (min-aspect-ratio: 1/1) and (min-height: 501px) {
+  #panel .fv2 .fv-slot { --stage-zoom: 1.25; }
+  #panel .fv2 .fh-feedw { height: 124px; overflow: hidden; }
+  #panel .fv2 .fh-feed { -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent); mask-image: linear-gradient(#000 calc(100% - 16px), transparent); }
 }
 
 /* upright: stacked, the arena taller with its sides cropped */
@@ -232,7 +252,7 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
   .fh-clock b { width: 32px; height: 32px; font-size: 12px; }
   .fh-clock small { display: none; }
   .fh-band { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); grid-template-areas: 'f0 clk f1' 'c0 clk c1'; }
-  .fh-chips { min-height: 20px; }
+  .fh-chips { --chip-h: 20px; }
   .fh-chip { height: 20px; font-size: 11px; }
   .fh-chip .fh-w { display: none; }
   .fq { width: 30px; height: 30px; padding: 2px; }

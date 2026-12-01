@@ -12,7 +12,7 @@
 import { L } from '../../../shared/i18n';
 import { onLang } from '../../i18n/lang';
 import { perf } from '../../app/perf';
-import { storyVoice, stopVoice } from '../../art/audio';
+import { storyMusicEnd, storyMusicStart, storyScore, storyStinger, storyVoice, stopVoice } from '../../art/audio';
 import { MONSTERS_BY_ID } from '../../../sim/monsters';
 import { PROLOGUE, ZONES, zoneStartingAt, type Cam, type Panel, type Zone } from './storyData';
 import './story.css';
@@ -58,6 +58,10 @@ function markZone(id: string) {
 // ---------- the overlay ----------
 type End = 'done' | 'skipped';
 interface Show {
+  /** the score that runs under the panels (the prologue), or none (a zone intro plays its own stinger) */
+  score: string | null;
+  /** where each panel's music starts in the score (s): the panel times added up */
+  cues: number[];
   panels: Panel[];
   zone: boolean;
   i: number;
@@ -188,6 +192,9 @@ async function showPanel(k: number) {
   paintText();
   sub.classList.add('in');
   root.querySelectorAll('.st-dots i').forEach((d, j) => d.classList.toggle('on', j === k));
+  // music: the zone's stinger (its hit lands on the name's slam), or the score kept in step with this panel
+  if (s.zone) storyStinger(p.id);
+  else if (s.score) storyScore(s.score, s.cues[k]);
   storyVoice(p.voice);
   s.timer = window.setTimeout(() => void showPanel(k + 1), p.ms);
 }
@@ -198,6 +205,7 @@ function end(how: End) {
   clearTimeout(s.timer);
   for (const a of s.anims) a.cancel();
   stopVoice();
+  storyMusicEnd(how === 'done' ? 1.4 : 0.8);
   window.removeEventListener('keydown', onKey, true);
   const r = root;
   root = null;
@@ -237,7 +245,11 @@ export function playStory(panels: Panel[], opts: { zone?: boolean; startCard?: b
       <div class="st-sub" aria-live="polite"><p></p></div>
       <div class="st-bar">${panels.length > 1 ? `<span class="st-dots" aria-hidden="true">${panels.map(() => '<i></i>').join('')}</span>` : '<span></span>'}
         <button type="button" class="st-skip small ghost" data-sfx="none"></button></div>`;
-    show = { panels, zone, i: -1, timer: 0, front: 1, resolve, anims: [] };
+    const score = !zone && panels === PROLOGUE ? 'prologue' : null;
+    const cues = panels.map((_, k) => panels.slice(0, k).reduce((t, p) => t + p.ms, 0) / 1000);
+    show = { panels, zone, score, cues, i: -1, timer: 0, front: 1, resolve, anims: [] };
+    // the game's music loop waits while the story plays; its own music starts loading now
+    storyMusicStart(zone ? panels.map((p) => p.id) : score ? [score] : []);
     root.querySelector('.st-skip')!.addEventListener('click', (e) => {
       e.stopPropagation();
       end('skipped');

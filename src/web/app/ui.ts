@@ -1315,6 +1315,9 @@ const finePointer = () => typeof matchMedia === 'function' && matchMedia('(hover
 /** a phone held upright: the shop is one column with a swipeable card carousel (shop3.css uses the same query) */
 const PHONE_Q = '(max-aspect-ratio: 1/1) and (max-width: 640px)';
 const phoneShop = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).matches;
+/** a phone on its side: the stall is too short for two rows of cards, so a page is one row of 3 (shop2.css) */
+const SHORT_Q = '(orientation: landscape) and (max-height: 500px)';
+const shortShop = () => typeof matchMedia === 'function' && matchMedia(SHORT_Q).matches;
 /** keyboard shortcut badge (desktop only, CSS) */
 const kbd = (k: string) => `<kbd class="kb-hint" aria-hidden="true">${k}</kbd>`;
 
@@ -1390,7 +1393,7 @@ function renderShop() {
   // One screen, no page scroll: hero + fight on the left, the bunny's stall (cards) in the middle, and the skill list
   // in a drawer that slides in from the right after a buy (or from "My skills"). Cards are bought by holding them.
   return `<div class="shopv shop2${drawerOpen ? ' drawer-open' : ''}">
-  ${hudHTML(r, streakText(r.streak), `<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold))}
+  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold))}
   ${runPathHTML(r)}
   <aside class="sv-side">
     ${stageSlot(true, 'sv-slot')}
@@ -1471,7 +1474,7 @@ let shopPage = 0;
 function shopPagesHTML(cards: string[]) {
   const pages: string[][] = [];
   // phone upright: a carousel, one big card per page (the neighbours peek in at the edges, shop3.css)
-  const size = phoneShop() ? 1 : PAGE_SIZE;
+  const size = phoneShop() ? 1 : shortShop() ? PAGE_SIZE / 2 : PAGE_SIZE;
   for (let k = 0; k < cards.length; k += size) pages.push(cards.slice(k, k + size));
   shopPage = Math.min(shopPage, pages.length - 1);
   const n = pages.length;
@@ -1928,6 +1931,13 @@ function claimReward(r: R.RunState) {
     bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn,
   };
   M.saveLocalRun(summary);
+  // given up before its first fight: the server has no record of the run (it would answer 404), and there is
+  // nothing to pay, so it is not claimed
+  if (!r.log.length) {
+    pendingClaim.delete(r.id);
+    M.rememberClaim(r.id, { none: true });
+    return;
+  }
   void M.finishRun({
     runId: r.id, playerId: M.playerId(), name: playerName(), hero: r.hero, wins: r.wins, losses: r.losses, day: r.day,
     rating: r.rating, conceded: !!r.conceded, won: r.phase === 'won', build: R.toBuild(r),
@@ -1988,6 +1998,11 @@ function noteFight(r: R.RunState, f: FightResponse, build: Build, day: number) {
   });
 }
 
+/** Phones upright hide the site header on the shop and the result (as the town and the fight do); this gear shows it
+ * (language, sound, help, settings) and any other tap folds it again (the townSettings listener on #panel). */
+const hdrGearHTML = () =>
+  `<button class="small ghost hdr-gear" data-a="townSettings" aria-label="${esc(L('ตั้งค่า ภาษา เสียง และคู่มือ', 'Settings, language, sound and help'))}" aria-expanded="${document.body.classList.contains('hdr-open')}">${icon('gear', 22)}</button>`;
+
 function renderResult() {
   const f = last!;
   const r = run!;
@@ -2007,6 +2022,7 @@ function renderResult() {
     })
     : '';
   return `<div class="resv">
+  ${hdrGearHTML()}
   <div class="rv-side">
   ${stageSlot(false, 'rv-slot')}
   <div class="mm-result ${f.won ? 'won' : 'lost'}">
@@ -3618,9 +3634,10 @@ export function startUI(st: Stage) {
   });
   // the phone carousel ↔ the 3 x 2 pages when the window crosses the phone shape (rotating, resizing)
   if (typeof matchMedia === 'function')
-    matchMedia(PHONE_Q).addEventListener?.('change', () => {
-      if (view === 'shop') render();
-    });
+    for (const q of [PHONE_Q, SHORT_Q])
+      matchMedia(q).addEventListener?.('change', () => {
+        if (view === 'shop') render();
+      });
   onBuyMode(() => {
     if (view === 'shop') render();
   });

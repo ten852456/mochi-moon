@@ -72,12 +72,17 @@ export function placeStage() {
   }
   clip.classList.remove('off');
   // a screen's CSS can also ask for cover with --stage-fit: cover (the fight crops the arena's sides on upright phones)
-  const cover = slot.dataset.stage === 'cover' || getComputedStyle(slot).getPropertyValue('--stage-fit').trim() === 'cover';
+  const css = getComputedStyle(slot);
+  const cover = slot.dataset.stage === 'cover' || css.getPropertyValue('--stage-fit').trim() === 'cover';
+  // --stage-zoom: 1.2 lets a fit slot grow up to 20% past letterboxing (never past cover), cropping the overflow
+  // (the PC fight: a wide, short arena row trims a little sky and floor instead of leaving empty sides)
+  const zoom = cover ? 1 : Math.max(1, Number.parseFloat(css.getPropertyValue('--stage-zoom')) || 1);
   const pan = cover && 'pan' in slot.dataset;
   clip.classList.toggle('pan', pan);
   // full-bleed slots (town, run-over backdrop) have no frame
   clip.classList.toggle('bleed', slot.classList.contains('bleed'));
-  const s = cover ? Math.max(r.width / GW, r.height / GH) : Math.min(r.width / GW, r.height / GH);
+  const coverS = Math.max(r.width / GW, r.height / GH);
+  const s = cover ? coverS : Math.min(coverS, Math.min(r.width / GW, r.height / GH) * zoom);
   const w = Math.round(GW * s);
   const h = Math.round(GH * s);
   placed = { s, w, h, rw: r.width, rh: r.height };
@@ -90,18 +95,21 @@ export function placeStage() {
   }
   last = key;
   // cover: the clip is the slot and the canvas overflows it (cropped); fit: the clip hugs the letterboxed canvas,
-  // so its gold frame sits right on the arena's edge
-  const dx = Math.round((r.width - w) / 2);
-  const dy = Math.round((r.height - h) / 2);
+  // so its gold frame sits right on the arena's edge; a zoomed fit: the clip hugs the canvas where it fits and the
+  // slot where it overflows
+  const cw = cover ? r.width : Math.min(w, Math.round(r.width));
+  const ch = cover ? r.height : Math.min(h, Math.round(r.height));
+  const dx = Math.round((r.width - cw) / 2);
+  const dy = Math.round((r.height - ch) / 2);
   Object.assign(clip.style, {
-    left: `${r.left + window.scrollX + (cover ? 0 : dx)}px`,
-    top: `${r.top + window.scrollY + (cover ? 0 : dy)}px`,
-    width: `${cover ? r.width : w}px`,
-    height: `${cover ? r.height : h}px`,
+    left: `${r.left + window.scrollX + dx}px`,
+    top: `${r.top + window.scrollY + dy}px`,
+    width: `${cw}px`,
+    height: `${ch}px`,
   });
   Object.assign(stageEl.style, {
-    left: `${cover ? dx + Math.round(panX) : 0}px`,
-    top: `${cover ? dy + Math.round(panY) : 0}px`,
+    left: `${Math.round((cw - w) / 2) + Math.round(panX)}px`,
+    top: `${Math.round((ch - h) / 2) + Math.round(panY)}px`,
     width: `${w}px`,
     height: `${h}px`,
   });

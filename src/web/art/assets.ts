@@ -107,6 +107,10 @@ export type Lang = 'th' | 'en';
 export type AudioExt = 'ogg' | 'mp3';
 export const sfxUrl = (name: SfxName, ext: AudioExt) => `${BASE}sfx/${name}.${ext}`;
 export const musicUrl = (track: MusicTrack, ext: AudioExt) => `${BASE}music/${track}.${ext}`;
+/** other music files: the town's `ambient` bed, the `defeat` sting */
+export const musicFileUrl = (name: 'ambient' | 'defeat', ext: AudioExt) => `${BASE}music/${name}.${ext}`;
+/** story music (features/story): the prologue score and the zone stingers, assets/music/story/<name> */
+export const storyMusicUrl = (name: string, ext: AudioExt) => `${BASE}music/story/${name}.${ext}`;
 export const voiceUrl = (lang: Lang, key: VoiceKey, ext: AudioExt) => `${BASE}voice/${lang}/${key}.${ext}`;
 /** per-hero lines (sim v21, tools/assets/hero-voice.mjs): pick / ult / win, one voice per hero */
 export type HeroVoiceKind = 'pick' | 'ult' | 'win';

@@ -126,6 +126,7 @@ const ICONS: Record<string, string> = {
   ) + `<circle cx="16" cy="16" r="3.8" fill="${C.cream}" ${o(2)}/>${hl(11.6, 11.2, 2, 1.2)}`,
   snail: `<path d="M3.4 26.6c0-2.6 2-3.4 5-3.4h13c2.2 0 3.2-2.2 3.2-6v-3.4c0-2.4 3.8-2.4 3.8 0v6.4c0 4.4-2.4 6.4-6.6 6.4Z" fill="${C.mint}" ${o()}/>${line('M25.6 11.4 24.4 6.6M27.8 11.4l1.2-4.6', C.mint, 1.2)}<circle cx="26.8" cy="14.6" r="1.1" fill="${INK}"/><circle cx="13.6" cy="15.4" r="8.4" fill="${C.peach}" ${o()}/><path d="M13.6 15.4c1.4 0 1.8 1.8.6 2.6-1.8 1-4-.6-3.6-2.8.4-2.8 4-3.8 6.2-2 2.6 2.2 1.6 6.6-1.6 7.6" fill="none" ${o(1.8)}/>${hl(9.4, 10.6, 1.8, 1.1)}`,
   rocket: `<path d="M16 2.8c5 3.4 6.6 9 5.4 16.4h-10.8C9.4 11.8 11 6.2 16 2.8Z" fill="${C.cream}" ${o()}/><path d="M10.8 15.6 6.4 20.4l4 1.4M21.2 15.6l4.4 4.8-4 1.4" fill="${C.pink}" ${o(2)}/><circle cx="16" cy="11.6" r="2.8" fill="${C.sky}" ${o(2)}/><path d="M12.8 22.2c.2 3 1.6 5.4 3.2 7 1.6-1.6 3-4 3.2-7Z" fill="${C.gold}" ${o(2)}/>`,
+  calendar: `<rect x="4.6" y="6.4" width="22.8" height="21.4" rx="4.6" fill="${C.cream}" ${o()}/><path d="M4.6 13V11a4.6 4.6 0 0 1 4.6-4.6h13.6a4.6 4.6 0 0 1 4.6 4.6v2Z" fill="${C.pink}" ${o()}/>${line('M10.6 3.6v5M21.4 3.6v5', C.lav, 2)}${star5(16, 20.4, 5.2, C.gold, 1.8)}${hl(8.6, 9.8, 1.6, 1)}`,
   times: line('M9.4 9.4 22.6 22.6M22.6 9.4 9.4 22.6', C.peach, 3.4),
   close: line('M9.6 9.6 22.4 22.4M22.4 9.6 9.6 22.4', C.lav, 3.4),
   check: line('M6.8 16.8l5.8 5.8L25.4 9.6', C.mint, 3.6),
@@ -148,7 +149,7 @@ const EMOJI: Record<string, string> = {
   '🎲': 'dice', '🎚': 'sliders', '⚙': 'gear', '❤': 'heart', '♥': 'heart', '★': 'star', '⭐': 'star', '🌟': 'star', '✖': 'times',
   '⬆': 'up', '🥇': 'medal1', '🥈': 'medal2', '🥉': 'medal3', '🤺': 'swords', '🤖': 'robot', '🛒': 'shop', '🗣': 'voice',
   '🔭': 'telescope', '🔒': 'lock', '🔇': 'mute', '💤': 'sleep', '💚': 'heal', '💔': 'heartbreak', '💀': 'skull', '🏠': 'home',
-  '🏟': 'swords', '🎵': 'music', '🌕': 'moon', '⚖': 'scale', '🪙': 'coin', '🏺': 'jar', '❤️': 'heart',
+  '🏟': 'swords', '🎵': 'music', '🌕': 'moon', '⚖': 'scale', '🪙': 'coin', '🏺': 'jar', '❤️': 'heart', '📅': 'calendar', '🗓': 'calendar',
 };
 
 export const ICON_NAMES = Object.keys(ICONS);

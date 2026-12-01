@@ -29,9 +29,12 @@ import type { TowerScene } from '../features/tower/towerScene';
 import { dragging, initDrag } from '../features/shop/drag';
 import { resetHints, showHints } from '../features/shop/hints';
 import { TIMELINE_SECS, timelineHTML } from '../features/shop/timeline';
-import { bindChainResize, bonusShort, chainDirs, chainPanelHTML, defaultSlot, dragPreview, gapHTML, offerPairsHTML, partnerChip, resetChains, syncChains, targetWords, type Dir } from '../features/shop/chains';
+import { bindChainResize, bonusShort, chainDirs, chainPanelHTML, dragPreview, gapHTML, offerPairsHTML, partnerChip, resetChains, syncChains, targetWords, type Dir } from '../features/shop/chains';
 import { COIN as COIN_I, coinFly, coinHTML, goldPillHTML, hudAfterRender, hudHTML, popRow } from '../features/shop/hud';
 import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
+import { checkUndo, dropUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
+import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
+import { dayNews, nextStepHTML, runPathHTML } from '../features/shop/runPath';
 import { clearPick, goToPick, picked } from '../features/shop/pick';
 import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
 import { skillIcon } from '../art/assets';
@@ -646,7 +649,11 @@ function render() {
   if (view === 'shop' && run) {
     syncChains($panel, run);
     hudAfterRender($panel, run);
-  } else resetChains();
+    checkUndo(run); // another action since the buy / sell: its undo is gone
+  } else {
+    resetChains();
+    dropUndo();
+  }
   const fx = afterRender;
   afterRender = null;
   if (view === 'shop') fx?.();
@@ -1095,7 +1102,26 @@ function previewOrder(order: number[]) {
 
 /** one-shot effects to play right after the next render (coins flying, a row popping) */
 let afterRender: (() => void) | null = null;
-const goldPillRect = () => $panel.querySelector('.gold-pill')?.getBoundingClientRect() ?? null;
+/** the gold pill on screen (a phone shows the HUD one, the stall's is hidden there) */
+const goldPillRect = () =>
+  [...$panel.querySelectorAll('.gold-pill')].map((e) => e.getBoundingClientRect()).find((b) => b.width > 0) ?? null;
+
+/** Undo of the last buy / sell (the toast's เลิกทำ): the run goes back to the state from before it. */
+function undoShop() {
+  if (!run || view !== 'shop') return dropUndo();
+  const prev = takeUndo(run);
+  if (!prev) return;
+  run = prev;
+  branchOpen = null;
+  treeOpen = null;
+  [keeperLine, keeperMood] = [L('ไม่เป็นไร คืนเงินให้ครบเลย', 'No problem, full refund!'), 'talk'];
+  track('shop_undo');
+  sfx('sell');
+  saveRun();
+  render();
+}
+/** a buy / sell can be undone (not in chain mode: the action is already queued for the program) */
+const undoable = () => !C.chainOn();
 
 /** Why shop offer i can't be bought right now ('' = it can). Same checks as run.buy, for the UI. */
 function offerWhy(r: R.RunState, i: number) {
@@ -1109,7 +1135,8 @@ function offerWhy(r: R.RunState, i: number) {
 
 /**
  * Buy shop offer i through run.buy (the same rule the server re-checks at fight time). A new skill then moves from
- * the end of the list to `pos` (null = the ghost's spot: the best chain spot, else the end); an upgrade stays put.
+ * the end of the list to `pos` (null = the last free slot, the end of the list); an upgrade stays put.
+ * The toast after it can undo the buy (full price back) for a few seconds.
  */
 function buyOffer(i: number, pos: number | null, pick?: string): string | null {
   const r = run!;
@@ -1117,15 +1144,23 @@ function buyOffer(i: number, pos: number | null, pick?: string): string | null {
   if (!o) return R.buy(r, i);
   const up = R.upgradeOf(r, o);
   const upIdx = up ? r.skills.indexOf(up) : -1;
-  const at = o.v === '' ? Math.max(0, Math.min(r.skills.length, pos ?? defaultSlot(r, o))) : upIdx;
+  const at = o.v === '' ? Math.max(0, Math.min(r.skills.length, pos ?? r.skills.length)) : upIdx;
   const from = $panel.querySelector(`.card.offer[data-tip="s:${i}"]`)?.getBoundingClientRect() ?? null;
+  const before = snapshot(r);
+  const price = R.priceOf(o);
   const err = R.buy(r, i, pick);
   if (err) return err;
   if (o.v === '') for (let k = r.skills.length - 1; k > at; k--) R.moveSkill(r, k, -1);
   coachDone('buy');
+  navigator.vibrate?.(12);
+  if (undoable()) {
+    const name = nodeOf(r.skills[at]).name;
+    offerUndo(before, r, up ? L(`อัปเกรด ${name} −${price}`, `Upgraded ${name} −${price}`) : L(`ซื้อ ${name} −${price}`, `Bought ${name} −${price}`), undoShop);
+  }
   afterRender = () => {
     coinFly(goldPillRect(), from);
     popRow($panel.querySelector<HTMLElement>(`.skillrow[data-i="${at}"]`), upIdx >= 0);
+    popRow($panel.querySelector<HTMLElement>(`.peek-tab .pt-ico:nth-of-type(${at + 1})`), false);
   };
   return null;
 }
@@ -1134,8 +1169,13 @@ function buyOffer(i: number, pos: number | null, pick?: string): string | null {
 function sellSkill(i: number, from: DOMRect | null) {
   const r = run;
   if (!r || view !== 'shop' || !r.skills[i]) return;
+  const before = snapshot(r);
+  const k = r.skills[i];
+  const gain = R.sellPrice(k);
   R.sell(r, i);
   coachDone('sell');
+  navigator.vibrate?.(12);
+  if (undoable()) offerUndo(before, r, L(`ขาย ${nodeOf(k).name} +${gain}`, `Sold ${nodeOf(k).name} +${gain}`), undoShop);
   afterRender = () => coinFly(from, goldPillRect());
   sfx('sell');
   saveRun();
@@ -1233,6 +1273,19 @@ function renderRelic() {
   </div>`;
 }
 
+/** a mouse (or trackpad) that can hover: the keyboard shortcut hints show */
+const finePointer = () => typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+/** a phone held upright: the shop is one column with a swipeable card carousel (shop3.css uses the same query) */
+const PHONE_Q = '(max-aspect-ratio: 1/1) and (max-width: 640px)';
+const phoneShop = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).matches;
+/** keyboard shortcut badge (desktop only, CSS) */
+const kbd = (k: string) => `<kbd class="kb-hint" aria-hidden="true">${k}</kbd>`;
+
+/** Reroll button (the stall header; on a phone also the bottom bar). */
+function rerollHTML(r: R.RunState, cls = '') {
+  return `<button class="reroll ${cls}" data-a="reroll" ${r.gold < R.rerollPrice(r) ? 'disabled' : ''} title="${L('สุ่มการ์ดใหม่ (การ์ดที่ล็อกไว้อยู่ต่อ) · ครั้งแรกของวันฟรี', 'New cards (locked cards stay) · the first one each day is free')}">${L('🎲 สุ่มใหม่', '🎲 Reroll')} ${R.rerollPrice(r) ? coinHTML(R.REROLL) : `<b class="free-tag">${L('ฟรี', 'FREE')}</b>`}${cls ? '' : kbd('R')}</button>`;
+}
+
 function renderShop() {
   const r = run!;
   scene.idle(r.hero, R.lookOf(r));
@@ -1262,7 +1315,7 @@ function renderShop() {
       const tipped = tipIds.includes(o.id);
       // simple mode: the level line and ⓘ step back (the ▲ badge, the star pips and the detail sheet carry them)
       return `<div class="card offer line-${d.line}${tipped ? ' tip-pick' : ''}${d.hero ? ' uniq' : ''}${o.v ? ' upgrade' : ''}${o.star ? ' star-card' : ''}${isUp ? ' can-up' : ''}${locked ? ' locked' : ''}${poor ? ' poor' : ''}${why ? ' nobuy' : ''}" data-tip="s:${i}" data-sheet="s:${i}">
-        ${badge}${tipped ? `<span class="tip-badge">💡 ${L('ไฟต์ที่แล้วแนะนำ', 'Last fight’s tip')}</span>` : ''}<div class="offer-top">${lockBtn}<span class="offer-lv${o.star && up ? '' : ' info-det'}">${o.star && up ? `<span class="sc-head">${D.starPips(up.star ?? 0, true)} <b>+★</b></span>` : isUp ? `Lv${lvOf(up.v)} → <b>Lv${lvOf(o.v)}</b>` : `Lv${lvOf(o.v)}`}</span><span class="info-det">${treeBtn(o.id, up ? up.v : null, o.v)}</span></div>
+        ${badge}${i < 5 ? kbd(String(i + 1)) : ''}${tipped ? `<span class="tip-badge">💡 ${L('ไฟต์ที่แล้วแนะนำ', 'Last fight’s tip')}</span>` : ''}<div class="offer-top">${lockBtn}<span class="offer-lv${o.star && up ? '' : ' info-det'}">${o.star && up ? `<span class="sc-head">${D.starPips(up.star ?? 0, true)} <b>+★</b></span>` : isUp ? `Lv${lvOf(up.v)} → <b>Lv${lvOf(o.v)}</b>` : `Lv${lvOf(o.v)}`}</span><span class="info-det">${treeBtn(o.id, up ? up.v : null, o.v)}</span></div>
         <div class="offer-icon"><img class="skill-icon" src="${skillIcon(o.id)}" alt="" draggable="false"></div>
         <div class="offer-body">
         <div class="offer-name"><span class="on-t">${o.star ? `${node.name}` : up && R.offerChoices(r, o).length > 1 ? nodeOf(up).name : node.name}</span></div>
@@ -1300,7 +1353,8 @@ function renderShop() {
   // One screen, no page scroll: hero + fight on the left, the bunny's stall (cards) in the middle, and the skill list
   // in a drawer that slides in from the right after a buy (or from "My skills"). Cards are bought by holding them.
   return `<div class="shopv shop2${drawerOpen ? ' drawer-open' : ''}">
-  ${hudHTML(r, streakText(r.streak), `<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`)}
+  ${hudHTML(r, streakText(r.streak), `<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold))}
+  ${runPathHTML(r)}
   <aside class="sv-side">
     ${stageSlot(true, 'sv-slot')}
     <div class="sv-hero glass">
@@ -1310,8 +1364,9 @@ function renderShop() {
     </div>
     <div class="mm-scout-slot sv-scout"></div>
     <div class="sv-fight">
-      <button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span> <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>
+      <button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>
       <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>
+      ${rerollHTML(r, 'fb-reroll')}
     </div>
   </aside>
 
@@ -1321,13 +1376,10 @@ function renderShop() {
       <div class="sv-h stall-head">
         ${keeperHTML(r)}
         <div class="stall-tools">${goldPillHTML(r.gold)}
-          <button class="reroll" data-a="reroll" ${r.gold < R.rerollPrice(r) ? 'disabled' : ''} title="${L('สุ่มการ์ดใหม่ (การ์ดที่ล็อกไว้อยู่ต่อ) · ครั้งแรกของวันฟรี', 'New cards (locked cards stay) · the first one each day is free')}">${L('🎲 สุ่มใหม่', '🎲 Reroll')} ${R.rerollPrice(r) ? coinHTML(R.REROLL) : `<b class="free-tag">${L('ฟรี', 'FREE')}</b>`}</button></div>
+          ${rerollHTML(r)}</div>
       </div>
-      <p class="sv-note info-det">${L(
-        '<b>กดค้าง</b>ที่การ์ดเพื่อซื้อ (แตะเพื่อดูรายละเอียด) · การ์ด <b>▲</b> = อัปเกรด skill ที่มีอยู่',
-        '<b>Hold</b> a card to buy it (tap it for details) · a <b>▲</b> card levels up a skill you own',
-      )} · 🔓 ${L('ล็อกการ์ดไว้ถึงพรุ่งนี้ได้ฟรี', 'lock a card until tomorrow for free')}${nLocked ? L(` (ล็อกอยู่ ${nLocked})`, ` (${nLocked} locked)`) : ''}</p>
-      ${coachLine('buy', '👆', L('<b>กดค้าง</b>ที่การ์ดจนเต็ม เพื่อซื้อ · แตะ = ดูรายละเอียด', '<b>Hold</b> a card until it fills to buy · tap = details'))}
+      ${nextStepHTML(r, r.shop.some((o) => !!o && tipIds.includes(o.id)))}
+      <p class="sv-note info-det">${holdToBuy() ? L('<b>กดค้าง</b>ที่การ์ดเพื่อซื้อ', '<b>Hold</b> a card to buy it') : L('<b>แตะ</b>การ์ดเพื่อซื้อ (เข้าช่องท้าย) · ลากลงรายการเพื่อเลือกช่อง', '<b>Tap</b> a card to buy it (goes last) · drag it into your list to pick the spot')} · ${L('การ์ด <b>▲</b> = อัปเกรด', 'a <b>▲</b> card = an upgrade')} · 🔓 ${L('ล็อกไว้ถึงพรุ่งนี้ฟรี', 'lock until tomorrow for free')}${nLocked ? L(` (ล็อกอยู่ ${nLocked})`, ` (${nLocked} locked)`) : ''}${finePointer() ? ` · ${L('คีย์ลัด: <kbd>1</kbd>–<kbd>5</kbd> ซื้อ <kbd>R</kbd> สุ่ม <kbd>Space</kbd> สู้', 'keys: <kbd>1</kbd>–<kbd>5</kbd> buy, <kbd>R</kbd> reroll, <kbd>Space</kbd> fight')}` : ''}</p>
       ${tipLineHTML(r)}
       ${shopPagesHTML([...shop, slotCard(r), wishCard(r)])}
     </section>
@@ -1380,10 +1432,12 @@ const PAGE_SIZE = 6;
 let shopPage = 0;
 function shopPagesHTML(cards: string[]) {
   const pages: string[][] = [];
-  for (let k = 0; k < cards.length; k += PAGE_SIZE) pages.push(cards.slice(k, k + PAGE_SIZE));
+  // phone upright: a carousel, one big card per page (the neighbours peek in at the edges, shop3.css)
+  const size = phoneShop() ? 1 : PAGE_SIZE;
+  for (let k = 0; k < cards.length; k += size) pages.push(cards.slice(k, k + size));
   shopPage = Math.min(shopPage, pages.length - 1);
   const n = pages.length;
-  return `<div class="shop-pager${n > 1 ? ' paged' : ''}">
+  return `<div class="shop-pager${n > 1 ? ' paged' : ''}${size === 1 ? ' carousel' : ''}">
     <div class="shop" data-pages="${n}">${pages.map((pg, k) => `<div class="shop-page" data-page="${k}" aria-label="${esc(L(`หน้า ${k + 1} จาก ${n}`, `Page ${k + 1} of ${n}`))}">${pg.join('')}</div>`).join('')}</div>
     ${n > 1 ? `<div class="pg-nav">
       <button class="pg-btn" data-a="shopPage" data-i="-1" aria-label="${esc(L('หน้าก่อน', 'Previous page'))}">‹</button>
@@ -1398,11 +1452,30 @@ function goShopPage(k: number, instant = false) {
   if (!strip) return;
   const n = Number(strip.dataset.pages ?? 1);
   shopPage = Math.max(0, Math.min(n - 1, k));
-  strip.scrollTo({ left: shopPage * strip.clientWidth, behavior: instant ? 'auto' : 'smooth' });
+  strip.scrollTo({ left: pageLeft(strip, shopPage), behavior: instant || reducedMotion() ? 'auto' : 'smooth' });
   paintShopDots();
+}
+/** scroll position that puts page k where it snaps (start of the strip, or centred in a carousel) */
+function pageLeft(strip: HTMLElement, k: number) {
+  const pg = strip.querySelectorAll<HTMLElement>('.shop-page')[k];
+  if (!pg) return 0;
+  const centre = strip.closest('.carousel') !== null;
+  return Math.max(0, pg.offsetLeft - (centre ? (strip.clientWidth - pg.offsetWidth) / 2 : 0));
+}
+/** the page nearest to the strip's current scroll */
+function nearestPage(strip: HTMLElement) {
+  let best = 0;
+  let d = Infinity;
+  strip.querySelectorAll<HTMLElement>('.shop-page').forEach((_, k) => {
+    const dk = Math.abs(pageLeft(strip, k) - strip.scrollLeft);
+    if (dk < d) [best, d] = [k, dk];
+  });
+  return best;
 }
 function paintShopDots() {
   $panel.querySelectorAll<HTMLElement>('.shop2 .pg-dot').forEach((d, k) => d.classList.toggle('on', k === shopPage));
+  // carousel: the card in the middle is full size, its neighbours shrink and dim a little (shop3.css)
+  $panel.querySelectorAll<HTMLElement>('.shop2 .shop-page').forEach((p, k) => p.classList.toggle('cur', k === shopPage));
 }
 /** after a render: back to the page you were on; swiping / scrolling the strip updates the dots */
 function bindShopPages() {
@@ -1413,7 +1486,7 @@ function bindShopPages() {
   strip.addEventListener('scroll', () => {
     clearTimeout(t);
     t = window.setTimeout(() => {
-      const k = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+      const k = nearestPage(strip);
       if (k !== shopPage) {
         shopPage = k;
         paintShopDots();
@@ -1443,7 +1516,9 @@ function keeperHTML(r: R.RunState) {
     (r.gold < 3
       ? L('เงินเหลือน้อยแล้ว ไปลุยเลยไหม?', 'Running low on gold. Ready to fight?')
       : r.day === 1 && !r.skills.length
-        ? L('ยินดีต้อนรับ! กดค้างที่การ์ดเพื่อซื้อนะ', 'Welcome! Hold a card to buy it~')
+        ? holdToBuy()
+          ? L('ยินดีต้อนรับ! กดค้างที่การ์ดเพื่อซื้อนะ', 'Welcome! Hold a card to buy it~')
+          : L('ยินดีต้อนรับ! แตะการ์ดเพื่อซื้อนะ', 'Welcome! Tap a card to buy it~')
         : pickOne([L('ของใหม่มาแล้วจ้า', 'Fresh skills today~'), L('เลือกดูได้เลย!', 'Take your pick!'), L('วันนี้ลดราคา... ล้อเล่น!', 'Big sale today... kidding!')]));
   const mood = keeperMood;
   keeperLine = '';
@@ -1497,34 +1572,51 @@ function markSplash(r: R.RunState) {
   }
 }
 let splashTimer = 0;
-/** The splash (or ''): once per run day, on the first screen of the day (shop or relic), never during the tutorial. */
+/** how long the day card stays before it fades out by itself */
+const SPLASH_MS = 2200;
+/**
+ * The day card (or ''): once per run day, on the first screen of the day (shop or relic), never during the tutorial.
+ * A small card at the top that fades out by itself and never blocks the shop (design board "Day"): yesterday's
+ * result and the hearts it cost, the gold earned, and what is special today / tomorrow. A tap closes it at once.
+ */
 function daySplashHTML(r: R.RunState) {
   if (splashSeen(r) || document.querySelector('.gd-root')) return '';
   markSplash(r);
   const inc = r.lastIncome;
   const gold = inc.base + inc.bonus;
-  const hearts = Array.from({ length: R.START_HP }, (_, k) => {
-    const lostNow = last && !last.won && r.day > 1 && k >= r.hp && k < r.hp + lastDamage;
-    return `<i class="ds-h${k < r.hp ? ' on' : ''}${lostNow ? ' lost' : ''}" style="--k:${k}"></i>`;
-  }).join('');
-  const stars = Array.from({ length: R.WIN_TARGET }, (_, k) => `<i class="ds-s${k < r.wins ? ' on' : ''}${last?.won && r.day > 1 && k === r.wins - 1 ? ' new' : ''}"></i>`).join('');
-  const notes = [
-    R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? L('ช่อง skill +1', '+1 skill slot') : '',
-    r.phase === 'relic' ? L('🎁 วันของวิเศษ: เลือก 1 ชิ้น', '🎁 Relic day: pick a treasure') : '',
-    r.day === 1 ? L('ขอให้โชคดี!', 'Good luck!') : '',
+  const y = r.log.find((e) => e.day === r.day - 1);
+  const lost = y && !y.won && !y.draw ? R.damageFor(r.day - 1) : 0;
+  const opp = y?.opp ? esc(displayName(y.opp)) : '';
+  const yLine = !y
+    ? ''
+    : y.won
+      ? L(`เมื่อวาน ชนะ${opp ? ` ${opp}` : ''}!`, `Yesterday: you beat${opp ? ` ${opp}` : ' them'}!`)
+      : y.draw
+        ? L(`เมื่อวาน เสมอ${opp ? ` กับ ${opp}` : ''} · ไม่เสียเลือด`, `Yesterday: a draw${opp ? ` with ${opp}` : ''} · no HP lost`)
+        : L(`เมื่อวาน แพ้${opp ? ` ${opp}` : ''} <b class="ds-neg">−${lost} เลือด</b>`, `Yesterday: lost${opp ? ` to ${opp}` : ''} <b class="ds-neg">−${lost} HP</b>`);
+  const today = [
+    R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? L('วันนี้ ช่อง skill +1', 'Today: +1 skill slot') : '',
+    r.phase === 'relic' ? L('🎁 วันนี้ เลือกของวิเศษ 1 ชิ้น', '🎁 Today: pick a relic') : '',
+  ].filter(Boolean);
+  const tmr = dayNews(r, r.day + 1);
+  const rows = [
+    yLine ? `<li class="${y?.won ? 'won' : y?.draw ? '' : 'lost'}"><i aria-hidden="true">${y?.won ? '★' : '♥'}</i><span>${yLine}</span></li>` : '',
+    ...today.map((t) => `<li><i aria-hidden="true">✦</i><span>${esc(t)}</span></li>`),
+    tmr ? `<li class="tmr"><i aria-hidden="true">🌙</i><span>${esc(L(`พรุ่งนี้ (วันที่ ${r.day + 1}): ${tmr}`, `Tomorrow (day ${r.day + 1}): ${tmr}`))}</span></li>` : '',
+    r.day === 1 ? `<li><i aria-hidden="true">✦</i><span>${L('ขอให้โชคดี!', 'Good luck!')}</span></li>` : '',
   ].filter(Boolean);
   clearTimeout(splashTimer);
-  splashTimer = window.setTimeout(() => closeSplash(), reducedMotion() ? 1200 : 2400);
-  return `<div class="day-splash" data-a="splashClose" role="status" aria-live="polite">
-    <div class="ds-card">
-      <div class="ds-moon" aria-hidden="true"></div>
-      <h2 class="ds-day">${L('วันที่', 'Day')} <b>${r.day}</b></h2>
-      ${r.day > 1 && last ? `<p class="ds-last ${last.won ? 'won' : 'lost'}">${last.won ? L('ชนะเมื่อวาน!', 'You won yesterday!') : L(`แพ้เมื่อวาน · เสียเลือด ${lastDamage}`, `Lost yesterday · −${lastDamage} HP`)}</p>` : ''}
-      <div class="ds-row ds-hearts" aria-label="${esc(L(`เลือด ${r.hp}/${R.START_HP}`, `HP ${r.hp}/${R.START_HP}`))}">${hearts}</div>
-      <div class="ds-row ds-stars" aria-label="${esc(L(`ชนะ ${r.wins}/${R.WIN_TARGET}`, `${r.wins}/${R.WIN_TARGET} wins`))}">${stars}</div>
-      ${gold ? `<p class="ds-gold">${COIN_I} <b>+${gold}</b>${inc.bonus ? ` <small>(${L('โบนัส', 'bonus')} +${inc.bonus})</small>` : ''}</p>` : ''}
-      ${notes.map((n) => `<p class="ds-note">${esc(n)}</p>`).join('')}
-      <small class="ds-tap">${L('แตะเพื่อไปต่อ', 'Tap to continue')}</small>
+  splashTimer = window.setTimeout(() => closeSplash(), SPLASH_MS);
+  return `<div class="day-splash" role="status" aria-live="polite">
+    <div class="ds-card" data-a="splashClose" style="--ds-ms:${SPLASH_MS}ms">
+      <div class="ds-head">
+        <i class="ds-moon" aria-hidden="true"></i>
+        <div class="ds-title"><b class="ds-day">${L('วันที่', 'Day')} ${r.day}</b>
+          <small>${L(`ชนะ ${r.wins} · แพ้ ${r.losses} · เลือด ${r.hp}/${R.START_HP}`, `${r.wins} won · ${r.losses} lost · HP ${r.hp}/${R.START_HP}`)}</small></div>
+        ${gold ? `<span class="ds-gold">${COIN_I}<b>+${gold}</b></span>` : ''}
+      </div>
+      ${rows.length ? `<ul class="ds-list">${rows.join('')}</ul>` : ''}
+      <i class="ds-time" aria-hidden="true"></i>
     </div>
   </div>`;
 }
@@ -2589,8 +2681,21 @@ function onClick(ev: Event) {
   }
   const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-a]');
   // shop: tap (or click) a card to select it → ghost + "+" targets in the list; tap elsewhere to let go
-  // shop cards: tap = details, hold = buy (bindHoldBuy); the click that follows is not a second action
-  if (view === 'shop' && run && !el && (ev.target as HTMLElement).closest('.shopv .card.offer')) return;
+  // shop cards: one tap anywhere on the card buys it (its price button); with "hold to buy" on: tap = details,
+  // hold = buy (bindHoldBuy), and the click that follows is not a second action
+  const tapCard = !el && view === 'shop' && run ? (ev.target as HTMLElement).closest<HTMLElement>('.shopv .shop .card.offer') : null;
+  if (tapCard) {
+    if (holdToBuy() || (ev.target as HTMLElement).closest('.kw, .pchip, [data-kw], [data-ttxt], .cx-q-link')) return;
+    const btn = tapCard.querySelector<HTMLButtonElement>('button.buy');
+    if (!btn) return;
+    if (btn.disabled) {
+      keeperSayNow(btn.textContent?.replace(/\s+/g, ' ').trim() || L('ซื้อไม่ได้ตอนนี้', 'Can’t buy that now'), 'sad');
+      nudgeHold(tapCard);
+      return;
+    }
+    btn.click();
+    return;
+  }
   // end screen: a tap anywhere (not on a control) during the reveal shows everything at once
   if (view === 'over' && RF.revealing() && !(ev.target as HTMLElement).closest('a, button, summary')) {
     RF.skip();
@@ -2682,7 +2787,7 @@ function onClick(ev: Event) {
   }
   // a shop card is bought by holding it: a plain mouse / touch click on its button only explains that
   // (keyboard Enter / Space = a click with detail 0 buys at once; the hold handler sets holdPass for its own click)
-  if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && !el.closest('.modal') && (ev as MouseEvent).detail > 0 && !holdPass) {
+  if (holdToBuy() && HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && !el.closest('.modal') && (ev as MouseEvent).detail > 0 && !holdPass) {
     keeperSayNow(L('กดค้างไว้จนเต็มนะ แล้วจะได้ของ!', 'Hold it until it fills up!'), 'talk');
     nudgeHold(el.closest<HTMLElement>('.card'));
     return;
@@ -3039,7 +3144,7 @@ function onClick(ev: Event) {
   if (view === 'shop') {
     if (err) [keeperLine, keeperMood] = [runErr(err), 'sad'];
     else if (a === 'buy' || a === 'buyAt' || a === 'wish' || a === 'sheetBuy') {
-      drawerOpen = true; // see where it went, drag it next to a partner
+      // the drawer stays as it was (it used to slide over the cards): the new icon pops in its tab instead
       [keeperLine, keeperMood] = [pickOne([L('ขอบคุณจ้า! ♪', 'Thank you! ♪'), L('เลือกได้ดีมาก!', 'Great pick!'), L('ตัวนี้เก่งนะ!', 'That one’s a good one!')]), 'happy'];
     } else if (a === 'slot') [keeperLine, keeperMood] = [L('ช่องใหม่! ใส่ skill เพิ่มได้แล้ว', 'More room! One more skill fits now'), 'happy'];
     else if (a === 'reroll') [keeperLine, keeperMood] = [L('ของใหม่มาแล้ว!', 'New stock coming up!'), 'talk'];
@@ -3149,7 +3254,7 @@ function bindSheetGestures() {
     swallowClick = false; // a new gesture: an old long-press never got its click
     if (ev.pointerType === 'mouse') return;
     const t = sheetTarget(ev.target);
-    if (!t || t.matches('.card.offer')) return; // a shop card: holding it buys (bindHoldBuy)
+    if (!t || (t.matches('.card.offer') && holdToBuy())) return; // "hold to buy" on: holding a shop card buys it (bindHoldBuy)
     x0 = ev.clientX;
     y0 = ev.clientY;
     cancel();
@@ -3223,7 +3328,7 @@ function bindHoldBuy() {
     }
   };
   $panel.addEventListener('pointerdown', (ev) => {
-    if (view !== 'shop' || ev.button !== 0) return;
+    if (view !== 'shop' || ev.button !== 0 || !holdToBuy()) return; // default: one tap buys (onClick)
     const t = ev.target as HTMLElement;
     const card = t.closest<HTMLElement>('.shopv .shop .card.offer');
     if (!card || t.closest('.lock, button.info, .kw, .pchip, [data-codex], [data-kw], a, input')) return;
@@ -3289,6 +3394,36 @@ function bindDrawerPeek() {
     if ((ev.target as HTMLElement).closest('.modal, .day-splash')) return;
     setDrawer(false);
   }, { capture: true });
+}
+
+/**
+ * Shop keyboard shortcuts (desktop; shown as small key badges): 1-5 buy that card (an upgrade with two branches
+ * opens the branch picker), R reroll, Space fight. Not while typing, with a window open, or with a modifier key.
+ */
+function shopKey(e: KeyboardEvent) {
+  if (view !== 'shop' || !run || busy || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const t = e.target as HTMLElement | null;
+  if (t?.closest?.('input, textarea, select, [contenteditable="true"], .vol-panel, .fb-sheet')) return;
+  if ($panel.querySelector('.modal, .concede-box') || treeOpen || branchOpen !== null) return;
+  const press = (sel: string) => {
+    const b = $panel.querySelector<HTMLButtonElement>(sel);
+    if (!b || b.disabled) return false;
+    holdPass = true; // a key press is never a "hold it" hint
+    try {
+      b.click();
+    } finally {
+      holdPass = false;
+    }
+    return true;
+  };
+  if (/^[1-5]$/.test(e.key)) {
+    if (press(`.shopv .card.offer[data-tip="s:${Number(e.key) - 1}"] button.buy`)) e.preventDefault();
+  } else if (e.key === 'r' || e.key === 'R') {
+    if (press('.shopv [data-a="reroll"]')) e.preventDefault();
+  } else if (e.key === ' ' && !t?.closest?.('button, a, summary, [role="button"], [tabindex]')) {
+    e.preventDefault();
+    press('.shopv [data-a="fight"]');
+  }
 }
 
 /** open / close the shop's skills drawer without a re-render (the transition plays) */
@@ -3371,7 +3506,15 @@ export function startUI(st: Stage) {
     } else if (e.key === 'Escape' && picked >= 0) {
       clearPick($panel);
       showHints($panel, run, -1);
-    }
+    } else shopKey(e);
+  });
+  // the phone carousel ↔ the 3 x 2 pages when the window crosses the phone shape (rotating, resizing)
+  if (typeof matchMedia === 'function')
+    matchMedia(PHONE_Q).addEventListener?.('change', () => {
+      if (view === 'shop') render();
+    });
+  onBuyMode(() => {
+    if (view === 'shop') render();
   });
   $panel.addEventListener('pointerdown', onPointerDown);
   bindSheetGestures();

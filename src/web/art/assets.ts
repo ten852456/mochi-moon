@@ -34,6 +34,17 @@ export const IMAGES = {
   tdTower: `${BASE}img/td-tower.webp`,
   tdMarket: `${BASE}img/td-market.webp`,
   tdNest: `${BASE}img/td-nest.webp`,
+  /** landmark looks by level (features/town/townLooks.ts; the plain td-<b> above is "complete", Lv5); loaded only when shown */
+  tdLumberRuin: `${BASE}img/td-lumber-ruin.webp`,
+  tdLumberRepaired: `${BASE}img/td-lumber-repaired.webp`,
+  tdLumberGold: `${BASE}img/td-lumber-gold.webp`,
+  tdLumberMoon: `${BASE}img/td-lumber-moon.webp`,
+  tdMineRuin: `${BASE}img/td-mine-ruin.webp`,
+  tdMineRepaired: `${BASE}img/td-mine-repaired.webp`,
+  tdMineGold: `${BASE}img/td-mine-gold.webp`,
+  tdMineMoon: `${BASE}img/td-mine-moon.webp`,
+  tdShrineRuin: `${BASE}img/td-shrine-ruin.webp`,
+  tdShrineRepaired: `${BASE}img/td-shrine-repaired.webp`,
   /** reward chest spilling stardust, transparent, 512x504 */
   chest: `${BASE}img/chest.webp`,
   /** 1200x560 leaderboard / profile header (three mochi on podiums) */

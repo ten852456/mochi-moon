@@ -1,6 +1,7 @@
 """Turn the Codex-generated PNGs into the shipped webp files.
 Usage: python tools/assets/images.py [raw_dir] [--wide]   (default tools/assets/.cache/raw)
 --wide only rebuilds set 2 (wide backgrounds, panel texture, rotate hint, skill icons, archetype emblems).
+--stages only rebuilds the town landmark looks (td-<b>-<look>.webp).
 raw_dir must hold the source PNGs named as in SOURCES below (see docs/ops/ASSETS.md for the prompts).
 Magenta (#ff00ff) backgrounds are keyed out to alpha with spill removal."""
 import sys
@@ -208,8 +209,25 @@ def wide_set():
         save_max(badge(RAW / "arch" / f"{a}.png"), a, 16, q=88, out=OUT / "arch")
 
 
+# ---- town stages (2026-12-01): landmark looks by level, next to the "complete" td-<b>.webp ----
+# raw: tools/assets/.cache/raw/stages/td-<b>-<look>.png (prompts: tools/assets/prompts/town-stages.txt)
+# the shrine stops at Lv5, so only its ruin and repaired looks ship (its gold / moon raws stay in the cache)
+STAGES = [f"td-{b}-{look}" for b in ("lumber", "mine") for look in ("ruin", "repaired", "gold", "moon")] + ["td-shrine-ruin", "td-shrine-repaired"]
+
+
+def stages_set():
+    for name in STAGES:
+        img = key_magenta(Image.open(RAW / "stages" / f"{name}.png"))
+        bb = img.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+        pad = 8
+        img = img.crop((max(0, bb[0] - pad), max(0, bb[1] - pad), min(img.width, bb[2] + pad), min(img.height, bb[3] + pad)))
+        save_max(fit(img, 360), name, 60, q=86)
+
+
 if __name__ == "__main__":
     if "--wide" in sys.argv:
         wide_set()
+    elif "--stages" in sys.argv:
+        stages_set()
     else:
         main()

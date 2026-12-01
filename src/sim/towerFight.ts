@@ -983,15 +983,20 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     emit(M, { type: 'move', move: id, ...(ult ? { ult: true } : {}), targets: live.map((x) => x.w) });
     const aoe = e.target === 'all';
     for (const x of live) {
+      // thorns can kill the monster mid-move: the rest of the move does not land (Codex review 2026-12-01)
+      if (M.hp <= 0) return;
       if (e.hit) {
         const one = Math.max(1, mulP(mulP(mBase, P(e.hit)), aoe ? AOE_SHARE : ONE));
-        for (let i = 0; i < times && x.hp > 0; i++) monsterHit(x, one, id);
+        for (let i = 0; i < times && x.hp > 0 && M.hp > 0; i++) monsterHit(x, one, id);
       }
+      if (M.hp <= 0) return;
       if (e.burn && x.hp > 0) addBurn(x, Math.max(1, mulP(mBase, P(e.burn[0]))), P(e.burn[1]), -1, M);
       if (e.poison && x.hp > 0) addPoison(x, Math.max(1, mulP(mBase, P(e.poison[0]))), P(e.poison[1]), -1, M);
       if (e.freeze && x.hp > 0) landFreeze(x, P(e.freeze) * TPS, null, 'none');
       if (e.slow && x.hp > 0) landSlow(x, P(e.slow[0]), P(e.slow[1]));
     }
+    // a fallen monster neither shields nor heals itself (a heal would stand it back up)
+    if (M.hp <= 0) return;
     if (e.shield) giveShield(M, Math.max(1, mulP(M.maxHp, P(e.shield))), null, true, false);
     if (e.heal) {
       const h = Math.min(healCut(M, Math.max(1, mulP(M.maxHp, P(e.heal)))), M.maxHp - M.hp);

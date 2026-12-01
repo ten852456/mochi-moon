@@ -38,6 +38,8 @@ export interface UpgradeInfo {
 
 export class TownMoments {
   private flyers: Phaser.GameObjects.Image[] = [];
+  /** the flight tween of each pooled icon (it tweens a progress object, so killTweensOf(img) would not find it) */
+  private flights: (Phaser.Tweens.Tween | null)[] = [];
   private nextFlyer = 0;
   private hammer: Phaser.GameObjects.Image;
   private knock: Phaser.GameObjects.Text;
@@ -87,14 +89,16 @@ export class TownMoments {
 
   /** a pooled icon flying from a to b (a quadratic arc), then `done` */
   private fly(res: ResId, a: Pt, b: Pt, delay: number, ms: number, size: number, done?: () => void) {
-    const img = this.flyers[this.nextFlyer];
-    this.nextFlyer = (this.nextFlyer + 1) % this.flyers.length;
-    this.scene.tweens.killTweensOf(img);
+    const i = this.nextFlyer;
+    const img = this.flyers[i];
+    this.nextFlyer = (i + 1) % this.flyers.length;
+    // the pool wrapped while this icon still flies (Codex review): stop that flight first, or both move it
+    this.flights[i]?.stop();
     const s = bakedScale(this.scene, RES_KEY[res], size);
     img.setTexture(RES_KEY[res]).setPosition(a[0], a[1]).setScale(s).setAlpha(0).setVisible(true);
     const lift = Math.min(a[1], b[1]) - 40;
     const p = { t: 0 };
-    return this.scene.tweens.add({
+    return (this.flights[i] = this.scene.tweens.add({
       targets: p,
       t: 1,
       delay,
@@ -109,9 +113,10 @@ export class TownMoments {
       },
       onComplete: () => {
         img.setVisible(false);
+        this.flights[i] = null;
         done?.();
       },
-    });
+    }));
   }
 
   /** Collect: icons fly from the landmark's bubble to the bar; the pill bumps when the first lands. */
@@ -233,7 +238,11 @@ export class TownMoments {
     const r = this.run;
     if (!r) return;
     for (const t of r.timers) t.remove(false);
-    this.scene.tweens.killTweensOf([r.info.img, this.hammer, this.tag, this.glow, ...this.flyers]);
+    this.scene.tweens.killTweensOf([r.info.img, this.hammer, this.tag, this.glow]);
+    this.flights.forEach((t, i) => {
+      t?.stop();
+      this.flights[i] = null;
+    });
     for (const f of this.flyers) f.setVisible(false);
     for (const fn of [...r.finish]) fn();
     // queued moments: straight to their end state

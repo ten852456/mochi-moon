@@ -326,7 +326,12 @@ export class TownScene extends Phaser.Scene {
   }
   private pill(r: 'wood' | 'ore' | 'crystal'): HTMLElement | null {
     const file = { wood: 'res-wood', ore: 'res-ore', crystal: 'res-crystal' }[r];
-    return document.querySelector<HTMLImageElement>(`.farm-bar img[src*="${file}"]`)?.closest<HTMLElement>('.fpill') ?? null;
+    // the town HUD marks each resource pill with data-res; the older bar is found by its icon
+    return (
+      document.querySelector<HTMLElement>(`[data-res="${r}"]`) ??
+      document.querySelector<HTMLImageElement>(`.farm-bar img[src*="${file}"]`)?.closest<HTMLElement>('.fpill') ??
+      null
+    );
   }
   /** the pill bumps when the first icon lands (Web Animations: no stylesheet needed) */
   private bumpPill(r: 'wood' | 'ore' | 'crystal') {

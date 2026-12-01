@@ -274,7 +274,11 @@ export function resultCardHTML(r: CombatResult, builds: [Build, Build], names: [
     <div class="rc-bar"><i class="s0" style="width:${((100 * dealt[0]) / tot).toFixed(1)}%"></i><i class="s1" style="width:${((100 * dealt[1]) / tot).toFixed(1)}%"></i></div></div>`;
   // what to try tomorrow: explain's own suggestions first, then the answers to the top reason
   const icons = new Set<string>(SKILL_ICON_IDS);
-  const fixIds = [...o.suggest, ...ANSWERS[top[0]?.kind ?? 'damage']].filter((id, i, a) => SKILLS[id] && a.indexOf(id) === i).slice(0, 2);
+  // never a skill you already own (it was suggesting your own MVP); a named trouble (poison, control…) puts its counters first
+  const owned = new Set(builds[me].skills.map((k) => k.id));
+  const kind = top[0]?.kind ?? 'damage';
+  const order = kind === 'damage' ? [...o.suggest, ...ANSWERS.damage] : [...ANSWERS[kind], ...o.suggest, ...ANSWERS.damage];
+  const fixIds = order.filter((id, i, a) => SKILLS[id] && !owned.has(id) && a.indexOf(id) === i).slice(0, 2);
   const fixes = !o.won && fixIds.length
     ? `<div class="rc-fix"><b>${o.nextDay ? L(`ลองแก้ในร้านวันที่ ${o.nextDay}`, `Try in the day ${o.nextDay} shop`) : L('ลองแก้ในร้านรอบหน้า', 'Try in the next shop')}</b><div class="rc-fixes">${fixIds
       .map((id) => `<span class="rc-fx">${icons.has(id) ? `<img src="${skillIcon(id)}" alt="">` : ''}${esc(SKILLS[id].name)}</span>`)

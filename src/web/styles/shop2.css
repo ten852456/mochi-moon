@@ -313,3 +313,57 @@ body.info-detail #panel .shopv.shop2 .stall .card.offer .offer-top { left: auto;
 @media (orientation: landscape) and (max-height: 500px) { #panel .shopv.shop2 .stall .card.offer .offer-top { top: 14px; left: 6px; } }
 #panel .shopv.shop2 .stall .card.offer .offer-icon { margin-top: 24px; }
 @media (orientation: landscape) and (max-height: 500px) { #panel .shopv.shop2 .stall .card.offer .offer-icon { margin-top: 16px; } }
+
+/* ===== wide screens (PC, tablets, phones on their side): the icon sits beside the name, the text gets the whole card
+   width (a 64px icon column left ~170px for the effects, so 3-4 effect pills or a path choice overflowed onto the name;
+   owner play-through 2026-12-02). The lock moves to the top right, clear of the icon. ===== */
+@media (min-aspect-ratio: 1/1) {
+  .shopv.shop2 .stall .card.offer { display: block; padding: 10px 10px 8px; }
+  .shopv.shop2 .stall .card.offer .offer-body { height: 100%; }
+  #panel .shopv.shop2 .stall .card.offer .offer-icon { position: absolute; top: 10px; left: 10px; width: 46px; height: 46px; margin: 0; box-shadow: 0 0 0 2.5px var(--pa, #c6c1e8), 0 2px 0 var(--ink-deep); }
+  .shopv.shop2 .stall .offer-icon .skill-icon { width: 36px; height: 36px; }
+  .shopv.shop2 .stall .offer-icon.offer-art { font-size: 24px; }
+  body:not(.info-detail) .shopv .card.offer:not(.star-card) .offer-name,
+  .shopv.shop2 .stall .offer-name { flex: none; min-height: 46px; margin: 0; padding: 0 34px 0 56px; }
+  .shopv.shop2 .stall .offer-meta, .shopv.shop2 .stall .up-diff, .shopv.shop2 .stall .sc-gain { flex: none; }
+  .shopv.shop2 .stall .offer-desc { justify-content: flex-start; }
+  #panel .shopv.shop2 .stall .card.offer .offer-top, body.info-detail #panel .shopv.shop2 .stall .card.offer .offer-top { top: 18px; left: auto; right: 8px; }
+  body.info-detail .shopv.shop2 .stall .offer-name { padding-right: 96px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .shopv.shop2 .stall .card.offer { padding: 6px 6px 6px; }
+  #panel .shopv.shop2 .stall .card.offer .offer-icon { top: 6px; left: 6px; width: 32px; height: 32px; }
+  .shopv.shop2 .stall .offer-icon .skill-icon { width: 26px; height: 26px; }
+  .shopv.shop2 .stall .offer-icon.offer-art { font-size: 17px; }
+  body:not(.info-detail) .shopv .card.offer:not(.star-card) .offer-name,
+  .shopv.shop2 .stall .offer-name { min-height: 32px; padding: 0 30px 0 40px; }
+  #panel .shopv.shop2 .stall .card.offer .offer-top, body.info-detail #panel .shopv.shop2 .stall .card.offer .offer-top { top: 6px; right: 4px; }
+  /* one row of 3 per page (ui.ts shopPagesHTML): two rows left ~70px a card */
+  .shopv.shop2 .shop-page { grid-template-rows: minmax(0, 1fr); }
+  /* one hint line, the first (the nudge, else the next step, else the tip) */
+  .shopv.shop2 .stall > :is(.tip-line, .next-step) ~ :is(.tip-line, .next-step) { display: none; }
+}
+/* PC heights up to ~860px: a smaller shop bunny buys the cards room; a row never gets shorter than its cards (if two
+   rows of the tallest cards still do not fit, the stall scrolls inside rather than clipping a card's text) */
+@media (min-aspect-ratio: 1/1) and (min-height: 501px) {
+  .shopv.shop2 .shop-page { grid-template-rows: repeat(2, minmax(min-content, 1fr)); }
+  .shopv.shop2 .stall .shop { overflow-y: auto; }
+}
+@media (min-aspect-ratio: 1/1) and (min-height: 501px) and (max-height: 860px) {
+  .shopv.shop2 .stall-head { margin-top: 8px; }
+  .keeper-bun { width: 64px; height: 64px; margin-top: -4px; }
+  .keeper-say { margin-bottom: 14px; }
+}
+@media (min-aspect-ratio: 1/1) and (min-height: 501px) and (max-height: 860px) {
+  .shopv.shop2 .shop-page { row-gap: 8px; }
+  .shopv.shop2 .stall .shop { padding-top: 8px; }
+  #panel .shopv.shop2 .stall .card.offer .offer-icon { width: 40px; height: 40px; }
+  .shopv.shop2 .stall .offer-icon .skill-icon { width: 32px; height: 32px; }
+  body:not(.info-detail) .shopv .card.offer:not(.star-card) .offer-name,
+  .shopv.shop2 .stall .offer-name { min-height: 40px; padding-left: 50px; }
+  #panel .shopv.shop2 .stall .card.offer .offer-top, body.info-detail #panel .shopv.shop2 .stall .card.offer .offer-top { top: 16px; }
+  .shopv.shop2 .stall-awning { height: 22px; }
+  .shopv.shop2 .stall .card.offer .buy { min-height: 32px; }
+  /* the "gold left, press Fight again" nudge says what the next-step line says, and more: one line, not two */
+  .shopv.shop2 .stall .nudge-note ~ .next-step { display: none; }
+}

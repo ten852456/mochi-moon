@@ -462,7 +462,8 @@ class FightHud {
     // rebuilt only when the set of statuses changes (a chip under the finger stays the same element);
     // values and countdown rings are updated in place
     const key = list.map(([id]) => id).join('|');
-    if (key !== this.chipKey[s]) {
+    const rebuilt = key !== this.chipKey[s];
+    if (rebuilt) {
       this.chipKey[s] = key;
       el.innerHTML = list
         .map(([id]) => {
@@ -482,6 +483,7 @@ class FightHud {
       }
       (c.firstElementChild as HTMLElement).style.setProperty('--p', left < 0 ? '1' : left.toFixed(3));
     });
+    if (rebuilt) fitChips(el);
     if (this.cardFor && this.cardFor.s === s && !list.some(([id]) => id === this.cardFor!.st) && !this.cardFor.pinned) this.closeCard();
   }
 
@@ -638,6 +640,50 @@ class FightHud {
 
 export const hud = new FightHud();
 
+/**
+ * One row of chips per side, always inside the band: a second row used to spill below it onto the arena (the canvas
+ * is placed once and does not follow a taller band). Chips that do not fit fold into a "+N" chip; tapping it opens
+ * the whole list over the arena until the next tap elsewhere. Measured only when the set of statuses changes.
+ */
+function fitChips(el: HTMLElement) {
+  const chips = [...el.querySelectorAll<HTMLElement>('.fh-chip')];
+  for (const c of chips) c.classList.remove('fh-hid');
+  el.querySelector('.fh-more')?.remove();
+  if (el.classList.contains('open') || chips.length < 2) return;
+  // the row's content width (scrollWidth never reads below clientWidth); a little slack: values change width in
+  // place (2/5 → 12/5) without a re-fit
+  const gap = Number.parseFloat(getComputedStyle(el).columnGap) || 0;
+  const over = () => {
+    const vis = [...el.children].filter((c) => !c.classList.contains('fh-hid')) as HTMLElement[];
+    return vis.reduce((a, c) => a + c.offsetWidth, 0) + gap * (vis.length - 1) > el.clientWidth - 6;
+  };
+  if (!el.clientWidth || !over()) return;
+  const more = document.createElement('span');
+  more.className = 'fh-more';
+  more.setAttribute('role', 'button');
+  more.tabIndex = 0;
+  el.append(more);
+  let hid = 0;
+  for (let i = chips.length - 1; i > 0; i--) {
+    chips[i].classList.add('fh-hid');
+    hid++;
+    more.textContent = `+${hid}`;
+    if (!over()) break;
+  }
+  more.setAttribute('aria-label', L(`สถานะอีก ${hid} อย่าง: แตะเพื่อดูทั้งหมด`, `${hid} more status${hid > 1 ? 'es' : ''}: tap to see them all`));
+}
+/** open / close a side's folded chips (null: close every open list) */
+function toggleChips(el: HTMLElement | null) {
+  for (const o of document.querySelectorAll<HTMLElement>('.fh-chips.open')) {
+    if (o === el) continue;
+    o.classList.remove('open');
+    fitChips(o);
+  }
+  if (!el) return;
+  el.classList.toggle('open');
+  fitChips(el);
+}
+
 // one set of listeners for the whole page (the HUD DOM is replaced on every render)
 let wired = false;
 export function wireHud() {
@@ -650,6 +696,12 @@ export function wireHud() {
       hud.closeCard();
       return;
     }
+    const more = t.closest?.<HTMLElement>('.fh-more');
+    if (more) {
+      toggleChips(more.closest<HTMLElement>('.fh-chips'));
+      return;
+    }
+    if (!t.closest?.('.fh-chips.open')) toggleChips(null);
     const c = chipOf(ev.target);
     if (c) {
       const st = c.dataset.st as StatusId;
@@ -676,7 +728,16 @@ export function wireHud() {
     hud.closeCard();
   });
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') hud.closeCard();
+    if (ev.key === 'Escape') {
+      hud.closeCard();
+      toggleChips(null);
+    }
+    const m = ev.target instanceof Element ? ev.target.closest<HTMLElement>('.fh-more') : null;
+    if (m && (ev.key === 'Enter' || ev.key === ' ')) {
+      ev.preventDefault();
+      toggleChips(m.closest<HTMLElement>('.fh-chips'));
+      return;
+    }
     // a chip is a role=button span: Enter / Space open its card
     const c = chipOf(ev.target);
     if (c && (ev.key === 'Enter' || ev.key === ' ')) {

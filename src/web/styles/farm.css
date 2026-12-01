@@ -298,9 +298,13 @@ body.map-dragged .tn-drag { opacity: 0; }
   .tn-card { margin: 0 10px 22px; flex: 0 1 36%; min-height: 90px; }
   .tn[data-tab='idle'] .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
   #panel .tn-tip {
-    --fill: rgba(21, 14, 39, 0.85); --sh: none; display: block; align-self: flex-start; position: relative; z-index: 2;
-    margin: -52px 0 8px 10px; max-width: calc(100% - 20px); height: 44px; line-height: 20px; padding: 3px 12px; border: 0; border-radius: 10px; color: var(--m-lav);
-    font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    /* the map's bottom-right corner in two short lines: wide at the bottom-left it covered the arena's name, and the top
+       has the ruins' repair bubbles */
+    --fill: rgba(21, 14, 39, 0.85); --sh: none; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; align-self: flex-end;
+    position: relative; z-index: 2; margin: -52px 10px 8px 0; width: max-content; max-width: 46%; height: 44px; line-height: 17px; padding: 4px 10px;
+    border: 0; border-radius: 10px; color: var(--m-lav); font-size: 11.5px; font-weight: 500; text-align: left; overflow: hidden;
+  }
+  #panel .tn-tip span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #panel .tn-tip:hover:not(:disabled), #panel .tn-tip:active:not(:disabled) { transform: none; }
   /* first in the DOM after the bar (the guide's fallback finds its Play first), last on screen */

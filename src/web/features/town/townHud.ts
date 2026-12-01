@@ -7,6 +7,7 @@ import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import * as F from '../../../sim/farm';
 import { esc } from '../../ui/html';
+import { icon } from '../../ui/icons';
 import { BUILDING_BY_ID } from './townData';
 import { iso } from './townIso';
 import * as FU from './farmUI';
@@ -85,8 +86,11 @@ function todayRows(ctx: TownHudCtx): Row[] {
   const plan = FU.fillOps();
   if (!idle.length) rows.push({ icon: '', done: true, t: L('ฮีโร่ทำงานครบทุกตัว', 'Every hero is working'), sub: L(`${f.owned.length} ตัวในเมือง`, `${f.owned.length} in town`) });
   else if (plan.length) {
-    const to = [...new Set(plan.map((p) => (p as { b: string }).b))].map(bname).join(', ');
-    rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว`, `${idle.length} idle hero${idle.length > 1 ? 'es' : ''}`), sub: esc(L(`ส่งไป${to}`, `send to ${to}`)), btn: act('farmFill', L('ส่งไปทำงาน', 'Send to work'), 'lav') });
+    // a ruin takes workers too (it works like Lv1 at half output, sim/farm.ts isRuin): say so, so the line does not read as if it were repaired
+    const bs = [...new Set(plan.map((p) => (p as { b: F.Building }).b))];
+    const to = bs.map(bname).join(', ');
+    const half = bs.some((b) => F.isRuin(f, b)) ? L(' · ซากผลิตได้ครึ่งเดียว', ' · ruins make half') : '';
+    rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว`, `${idle.length} idle hero${idle.length > 1 ? 'es' : ''}`), sub: esc(L(`ส่งไป${to}`, `send to ${to}`) + half), btn: act('farmFill', L('ส่งไปทำงาน', 'Send to work'), 'lav') });
   } else rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว · ช่องงานเต็ม`, `${idle.length} idle · every job slot taken`), sub: L('อัปเกรดอาคารเพื่อเพิ่มช่อง', 'upgrade a landmark for more slots'), btn: act('goto', L('อัปเกรด', 'Upgrade'), 'lav', 'lumber') });
   // the arena: a run in progress, or Ranked tickets
   if (ctx.running) rows.push({ icon: '⚔️', t: L('รอบที่เล่นค้างไว้', 'Run in progress'), sub: L('เล่นต่อจากที่ค้าง', 'pick up where you left off'), btn: act('enterArena', L('เล่นต่อ', 'Continue'), 'pink') });
@@ -107,7 +111,7 @@ function todayRows(ctx: TownHudCtx): Row[] {
   rows.push(
     f.stampedToday
       ? { icon: '', done: true, t: L(`การ์ดสะสมวัน ${f.stamps}/${F.STAMPS}`, `Day card ${f.stamps}/${F.STAMPS}`), sub: L('ประทับวันนี้แล้ว', 'stamped today') }
-      : { icon: '📅', t: L(`การ์ดสะสมวัน ${f.stamps}/${F.STAMPS}`, `Day card ${f.stamps}/${F.STAMPS}`), sub: L(`เก็บของหรือเล่น 1 รอบเพื่อประทับ · ครบได้คริสตัล ${F.STAMP_REWARD.crystal}`, `collect or play once to stamp · full card: ${F.STAMP_REWARD.crystal} crystal`) },
+      : { icon: icon('calendar'), t: L(`การ์ดสะสมวัน ${f.stamps}/${F.STAMPS}`, `Day card ${f.stamps}/${F.STAMPS}`), sub: L(`เก็บของหรือเล่น 1 รอบเพื่อประทับ · ครบได้คริสตัล ${F.STAMP_REWARD.crystal}`, `collect or play once to stamp · full card: ${F.STAMP_REWARD.crystal} crystal`) },
   );
   return rows;
 }
@@ -164,7 +168,8 @@ function tipHTML(): string {
   const text = working
     ? L(`ฮีโร่ ${working} ตัวกำลังทำงาน${soon !== null && soon > 0 ? ` · เต็มใน ${FU.fmtDur(soon)}` : ' · ของพร้อมเก็บ'}`, `${working} hero${working > 1 ? 'es' : ''} working${soon !== null && soon > 0 ? ` · full in ${FU.fmtDur(soon)}` : ' · ready to collect'}`)
     : L('ยังไม่มีฮีโร่ทำงาน · แตะเพื่อส่ง', 'No hero at work · tap to send');
-  return `<button class="tn-tip" data-a="townTab" data-i="idle">${text}</button>`;
+  // two short lines (split at " · "): the phone shows it small in the map's corner
+  return `<button class="tn-tip" data-a="townTab" data-i="idle">${text.split(' · ').map((t) => `<span>${t}</span>`).join(' ')}</button>`;
 }
 
 // ---------- navigation ----------

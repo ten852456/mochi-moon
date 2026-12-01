@@ -356,3 +356,30 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   for (let i = 0; i < 8; i++) codes.push((await post('/api/waitlist', { telegram: `@sec_${tag}_${i}`, consent: true }))[0]);
   check('site: waitlist allows a few sign-ups per IP per hour, then 429', codes.includes(429) && codes.filter((c) => c === 200).length <= 6, codes.join(','));
 }
+
+// ---- Moon Points, titles and badges (routes/meta.ts, game/rank.ts): cosmetic, but only what was earned ----
+{
+  const get = async (u: string) => { const r = await fetch(BASE + u); return [r.status, await r.json()] as const; };
+  const tag = 'sec-rank-' + Date.now().toString(36);
+  const [l0] = await post('/api/profile/look', { playerId: tag, title: 'top10' });
+  check('look: an unknown player is refused (no records from random ids)', l0 === 404, String(l0));
+  const [l1] = await post('/api/profile/look', { playerId: '__proto__', title: '' });
+  check('look: a "__proto__" id is just unknown', l1 === 404 || l1 === 400, String(l1));
+  // p4 finished a run above: it is known, but has earned no top-10 title
+  const [l2, j2] = await post('/api/profile/look', { playerId: 'p4', title: 'top10' });
+  check('look: a title not earned is refused', l2 === 400, `${l2} ${JSON.stringify(j2)}`);
+  const [l3] = await post('/api/profile/look', { playerId: 'p4', badges: ['tier', 'tower', 'tenwin', 'streak'] });
+  check('look: more than 3 badges are refused', l3 === 400, String(l3));
+  const [l4] = await post('/api/profile/look', { playerId: 'p4', badges: ['godmode'] });
+  check('look: an unknown badge is refused', l4 === 400, String(l4));
+  const [l5, j5] = await post('/api/profile/look', { playerId: 'p4', title: '' });
+  check('look: "no title" is always allowed for a known player', l5 === 200 && j5.rank?.card?.title === null, `${l5} ${JSON.stringify(j5).slice(0, 120)}`);
+  const [b1, jb] = await get('/api/leaderboard?period=moon&playerId=p4');
+  check('moon board: no player ids in rows', b1 === 200 && !JSON.stringify(jb.rows).includes('"playerId"'), String(b1));
+  const [b2, jt] = await get('/api/leaderboard?period=tower');
+  check('tower tab: no player ids in rows', b2 === 200 && !JSON.stringify(jt.rows).includes('"id"'), String(b2));
+  const [b3] = await get('/api/leaderboard?period=nope');
+  check('leaderboard: an unknown period is refused', b3 === 400, String(b3));
+  const [r1, jr] = await get('/api/rank');
+  check('rank: works without a player (the table and the boost)', r1 === 200 && Array.isArray(jr.table) && typeof jr.mult === 'number', String(r1));
+}

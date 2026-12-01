@@ -56,6 +56,14 @@ check('unlock with no stardust → 409', (await post('/api/farm', { playerId: P,
 check('prototype keys are not buildings', (await post('/api/farm', { playerId: P, ops: [{ op: 'upgrade', b: '__proto__' }] }))[0] === 409);
 check('pour a negative amount → 409', (await post('/api/farm', { playerId: P, ops: [{ op: 'pour', res: 'wood', n: -50 }] }))[0] === 409);
 
+// new-player ruins: every landmark starts at Lv0; the town gift pays the first repair (the upgrade to Lv1)
+{
+  check('a new farm: every landmark a ruin (Lv0), 30 wood gift', ['lumber', 'mine', 'shrine'].every((b) => g0.lv[b] === 0) && g0.res.wood === 30, JSON.stringify({ lv: g0.lv, res: g0.res }));
+  const [s, r] = await post('/api/farm', { playerId: P, ops: [{ op: 'upgrade', b: 'lumber' }] });
+  check('repair the lumber yard (Lv0 → Lv1) with the gift', s === 200 && r.lv.lumber === 1 && r.res.wood === 0, JSON.stringify(r.error ?? r.lv));
+  check('…and the mine repair waits for wood', (await post('/api/farm', { playerId: P, ops: [{ op: 'upgrade', b: 'mine' }] }))[0] === 409);
+}
+
 // work: send, the first shift fills in 5 game-minutes, collect
 {
   const [s] = await post('/api/farm', { playerId: P, ops: [{ op: 'send', b: 'lumber', hero: 'duelist' }, { op: 'send', b: 'mine', hero: 'knight' }] });

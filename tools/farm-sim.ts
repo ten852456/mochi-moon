@@ -122,6 +122,13 @@ function simulate(k: Kind, seed: number, log?: string[]) {
     for (const s of F.fillPlan(f, idle)) op({ op: 'send', b: s.b, hero: s.hero }, now);
 
     let bought = false;
+    // new-player ruins (Lv0): the first town quests repair them first, in the first-steps order (lumber, mine, shrine)
+    for (const b of F.BUILDING_IDS)
+      if (F.isRuin(f, b) && f.lv[b] === F.RUIN_LV && op({ op: 'upgrade', b }, now)) {
+        bought = true;
+        wk.ups++;
+        say(now, `repair ${b} (Lv0 → Lv1)`);
+      }
     if (plays) {
       // the Arena: free runs first, then crafted tickets
       let best = 0;

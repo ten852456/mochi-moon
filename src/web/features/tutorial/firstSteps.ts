@@ -1,8 +1,10 @@
 // First steps (v5.1 build plan task 15): after the guided first fight, a small card in the town shows the next step of
-// session 1, in the design's order: send a hero to work → finish the first run → collect and raise a landmark to Lv2 →
-// a second run → claim the first Seal → the 1-floor Tower taster. Each step has a "Go" button; done steps stay done
+// session 1, in the design's order: repair the ruined lumber yard (new towns start in ruins, owner 2026-12-01: the
+// first town quest; the town gift pays it) → send a hero to work → finish the first run → collect and raise a landmark
+// to Lv2 → a second run → claim the first Seal → the 1-floor Tower taster. Each step has a "Go" button; done steps stay done
 // (kept in this browser). The glossary (one noun, one thing) opens from the card and from the Tower and Market.
 import { GLOSSARY } from '../../../shared/glossary';
+import * as F from '../../../sim/farm';
 import { L, getLang } from '../../../shared/i18n';
 import { esc } from '../../ui/html';
 import * as M from '../records/meta';
@@ -27,6 +29,8 @@ interface StepDef {
   goEn: string;
 }
 const STEPS: StepDef[] = [
+  // a town from before the ruins has the lumber yard at Lv1+: this step is done on its own
+  { id: 'repair', th: `ซ่อมลานตัดไม้ที่พังอยู่ (ใช้ไม้ ${F.RUIN_REPAIR_COST.wood} ที่เมืองให้มา)`, en: `Repair the ruined lumber yard (the town's gift of ${F.RUIN_REPAIR_COST.wood} wood pays for it)`, done: () => !!farm && farm.lv.lumber > F.RUIN_LV, go: ['farmUpgrade', 'lumber'], goTh: 'ซ่อมเลย', goEn: 'Repair' },
   { id: 'work', th: 'ส่งฮีโร่ว่างไปทำงานในเมือง', en: 'Send your idle heroes to work in town', done: () => !!farm && Object.values(farm.jobs).some((j) => j.length > 0), go: ['farmFill', ''], goTh: 'ส่งไปทำงาน', goEn: 'Fill jobs' },
   { id: 'run1', th: 'เล่นรอบแรกให้จบ', en: 'Finish your first run', done: () => runsDone() >= 1, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
   { id: 'lv2', th: 'เก็บของแล้วอัปเกรดอาคารเป็นเลเวล 2', en: 'Collect, then raise a building to Lv2', done: () => !!farm && Object.values(farm.lv).some((x) => x >= 2), go: ['goto', 'lumber'], goTh: 'ไปลานตัดไม้', goEn: 'To the lumber yard' },

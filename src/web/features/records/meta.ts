@@ -7,6 +7,8 @@
 import { L, getLang } from '../../../shared/i18n';
 import type { Build } from '../../../sim/types';
 import type { SealOfferView } from '../../app/api';
+import type { NameCard, TitleId } from '../../../shared/rank';
+import { readCard, type MoonResult, type RankInfo } from './rank';
 
 // ---------- small local store (per-browser convenience; may be unavailable) ----------
 function get(key: string): string | null {
@@ -114,6 +116,8 @@ export interface FinishRunResult {
   saved?: boolean;
   /** `mailed`: the tray was full, so it went to the mailbox */
   seal?: SealOfferView & { mailed?: true };
+  /** Moon Points this Ranked run moved (rank-up, frame) */
+  moon?: MoonResult;
 }
 export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | null> {
   const j = await call('/api/run/finish', { method: 'POST', body: JSON.stringify(body) });
@@ -128,6 +132,7 @@ export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | 
     ...(typeof j.reward?.lineRank === 'number' ? { lineRank: j.reward.lineRank } : {}),
     ...(j.reward?.saved === true ? { saved: true } : {}),
     ...(j.reward?.seal && typeof j.reward.seal === 'object' ? { seal: j.reward.seal as SealOfferView & { mailed?: true } } : {}),
+    ...(j.moon && typeof j.moon.after === 'number' ? { moon: j.moon as MoonResult } : {}),
   };
 }
 
@@ -158,6 +163,8 @@ export interface Profile {
   last: RunSummary[];
   /** true = from this browser only (server had no profile) */
   local: boolean;
+  /** Moon Points, titles, badges and the name card (server only) */
+  rank?: RankInfo;
 }
 const runOf = (x: J): RunSummary => ({
   runId: String(x.runId ?? x.id ?? ''),
@@ -192,11 +199,13 @@ export async function getProfile(id: string): Promise<Profile | null> {
     best,
     last,
     local: false,
+    ...(j.rank && readCard(j.rank.card) ? { rank: { ...(j.rank as RankInfo), card: readCard(j.rank.card)! } } : {}),
   };
 }
 
 // ---------- leaderboard ----------
-export type Period = 'season' | 'day';
+/** leaderboard tabs: Moon Points (แรงค์), today's best runs, the Tower's main (Fair) column */
+export type Period = 'moon' | 'day' | 'tower';
 export interface LbEntry {
   rank: number;
   name: string;
@@ -207,6 +216,13 @@ export interface LbEntry {
   /** days the run lasted */
   day?: number;
   me?: boolean;
+  /** Moon Points (moon tab), Tower floor (tower tab) */
+  pts?: number;
+  floor?: number;
+  /** title, tier, frame (and badges on the moon tab) */
+  card?: NameCard | null;
+  /** pinned own row: points to the next title place */
+  goal?: { place: number; title: TitleId; need: number };
 }
 export interface Leaderboard {
   entries: LbEntry[];
@@ -215,6 +231,8 @@ export interface Leaderboard {
   /** what the score means, if the server says */
   scoreLabel?: string;
   me?: LbEntry;
+  /** Moon tab: today's boost on positive points */
+  mult?: number;
 }
 export async function getLeaderboard(period: Period): Promise<Leaderboard | null> {
   const j = await call('/api/leaderboard?period=' + period + '&playerId=' + encodeURIComponent(playerId()));
@@ -225,12 +243,16 @@ export async function getLeaderboard(period: Period): Promise<Leaderboard | null
   const entry = (x: J, i: number): LbEntry => ({
     rank: num(x.rank) ?? i + 1,
     name: String(x.name ?? x.playerName ?? '???'),
-    score: num(x.score, x.wins, x.stardust, x.points, x.rating) ?? 0, // server ranks by wins
+    score: num(x.score, x.pts, x.floor, x.wins, x.stardust, x.points, x.rating) ?? 0,
     wins: num(x.wins, x.bestWins),
-    hero: str(x.hero),
+    hero: str(x.hero, Array.isArray(x.team) ? x.team[0] : undefined),
     losses: num(x.losses),
     day: num(x.day),
     me: x.you === true || x.playerId === pid || x.me === true,
+    pts: num(x.pts),
+    floor: num(x.floor),
+    card: readCard(x.card ? { name: x.name, pts: x.pts, place: x.rank, badges: [], ...x.card } : null),
+    ...(x.goal && typeof x.goal.need === 'number' ? { goal: x.goal } : {}),
   });
   const entries = rows.map(entry);
   const meRow = (Array.isArray(j) ? null : j.me) as J | null;
@@ -238,6 +260,7 @@ export async function getLeaderboard(period: Period): Promise<Leaderboard | null
     entries,
     players: Array.isArray(j) ? undefined : num(j.players),
     scoreLabel: Array.isArray(j) ? undefined : str(j.scoreLabel, j.metric),
+    mult: Array.isArray(j) ? undefined : num(j.mult),
     me: meRow ? { ...entry(meRow, 0), me: true } : undefined,
   };
 }

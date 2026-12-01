@@ -8,6 +8,8 @@ import { fatigueStart } from '../../sim/combat';
 import * as M from '../features/records/meta';
 import * as P from '../features/records/pages';
 import * as RC from '../features/records/records';
+import * as RU from '../features/records/rank';
+import type { BadgeId, TitleId } from '../../shared/rank';
 import * as RF from '../features/run-end/runEndFx';
 import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-end/shareCard';
 import { hashSeed } from '../../sim/rng';
@@ -78,7 +80,7 @@ const claimAsked = new Set<string>();
 const pendingClaim = new Set<string>();
 let profileData: M.Profile | null = null;
 let profileLoading = false;
-let lbPeriod: M.Period = 'season';
+let lbPeriod: M.Period = 'moon';
 let lbData: M.Leaderboard | null = null;
 let lbLoading = false;
 /** "you" in the current language (fight names, explanations) */
@@ -709,6 +711,21 @@ function townActionsHTML() {
   </div>`;
 }
 
+/** the town's rank pill: tier and Moon Points, one tap to the leaderboard (asks the server once a minute at most) */
+let rankAsked = 0;
+function rankPillHTML() {
+  if (Date.now() - rankAsked > 60_000) {
+    rankAsked = Date.now();
+    void RU.loadRank(M.playerId()).then((r) => {
+      if (r && view === 'town') render();
+    });
+  }
+  const r = RU.cachedRank();
+  return `<button class="rk-hudbtn" data-a="leaderboard" aria-label="${L('กระดานผู้นำ', 'Leaderboard')}">${icon('trophy')}${
+    r && r.pts !== null ? `${RU.moonDot(r.tier, 16)}<b>${esc(RU.tierText(r.tier, r.step))}</b><small>${RU.pts(r.pts)}</small>` : `<b>${L('กระดานผู้นำ', 'Leaderboard')}</b>`
+  }</button>`;
+}
+
 function renderTown() {
   stage.town.setSelected(selected);
   stage.town.setFarm(FU.farm, FU.canUnlockAny());
@@ -786,7 +803,7 @@ function renderTown() {
   if (!b) popped = null;
   // the whole town on screen; one slim bar over it: resources + collect all + fill jobs + battle
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
-  return `<div class="town-hud glass">${FU.farmBarHTML()}${townActionsHTML()}</div>${selected ? '' : FS.firstStepsHTML()}
+  return `<div class="town-hud glass">${rankPillHTML()}${FU.farmBarHTML()}${townActionsHTML()}</div>${selected ? '' : FS.firstStepsHTML()}
   ${stageSlot(false, 'town-slot')}
   ${detail}`;
 }
@@ -864,6 +881,12 @@ const offerLook = (id: string) => {
 };
 
 function renderTitle() {
+  if (!runActive() && !RU.cachedRank() && Date.now() - rankAsked > 60_000) {
+    rankAsked = Date.now();
+    void RU.loadRank(M.playerId()).then((r) => {
+      if (r && view === 'title') render();
+    });
+  }
   const offered = runActive() ? [] : heroOffer().map((id) => HEROES_BY_ID[id]);
   // arena modes (farm): Casual is free, Ranked costs a ticket
   const noRuns = !runActive() && pickMode === 'ranked' && FU.outOfRuns();
@@ -872,7 +895,7 @@ function renderTitle() {
     ? ''
     : `<div class="mode-tabs" role="tablist">
       <button role="tab" class="mode casual${pickMode === 'casual' ? ' on' : ''}" aria-selected="${pickMode === 'casual'}" data-a="pickMode" data-i="casual"><b>${L('ทั่วไป', 'Casual')}</b><small>${L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust')}</small></button>
-      <button role="tab" class="mode ranked${pickMode === 'ranked' ? ' on' : ''}" aria-selected="${pickMode === 'ranked'}" data-a="pickMode" data-i="ranked"><b>${L('แรงค์', 'Ranked')} ${FU.resIcon('ticket')}×${tickets}</b><small>${L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes')}</small></button>
+      <button role="tab" class="mode ranked${pickMode === 'ranked' ? ' on' : ''}" aria-selected="${pickMode === 'ranked'}" data-a="pickMode" data-i="ranked"><b>${L('แรงค์', 'Ranked')} ${FU.resIcon('ticket')}×${tickets}</b><small>${L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes')}</small>${RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank())}</button>
     </div>`;
   const look = (id: string) => (C.chainOn() || (pickMode === 'ranked' ? rankedSeed : nextSeed) != null ? offerLook(id) : 0);
   // the arena fills the screen; 3 cards are dealt over it. Tap one → it flips to its details and slides aside while
@@ -1833,6 +1856,32 @@ function statsTable(b: Build, stats0: BlockStat[], dmg: ReturnType<typeof skillD
     ${body}</table></div>`;
 }
 
+/** the rank-up ceremony over whatever is on screen; closed with its button, Escape or a tap outside the button */
+function showRankUp(m: RU.MoonResult) {
+  document.querySelector('.rk-up')?.remove();
+  const html = RU.rankUpHTML(m);
+  if (!html) return;
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  const el = box.firstElementChild as HTMLElement;
+  const close = () => {
+    el.classList.add('out');
+    window.setTimeout(() => el.remove(), 250);
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') close();
+  };
+  el.querySelector('[data-a="rankUpOk"]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    close();
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(el);
+  (el.querySelector('.rk-up-ok') as HTMLButtonElement | null)?.focus();
+  sfx('champion');
+}
+
 /** Reward for a finished run from the server (asked once per run), plus the local history entry. */
 function claimReward(r: R.RunState) {
   if (claimAsked.has(r.id) || M.claimed(r.id)) return;
@@ -1855,6 +1904,12 @@ function claimReward(r: R.RunState) {
       // the stardust sound plays when the reveal shows the reward (runEndFx)
       M.rememberClaim(r.id, res);
       M.saveLocalRun({ ...summary, stardust: res.stardust });
+      if (res.moon) {
+        RU.dropRankCache();
+        rankAsked = 0;
+        // a new step or tier: the ceremony, once the run's reveal has had its moment
+        if (res.moon.up) window.setTimeout(() => showRankUp(res.moon!), 2600);
+      }
     }
     if (view === 'over') render();
   });
@@ -2097,7 +2152,7 @@ function renderOver() {
     winTarget: R.WIN_TARGET, days: r.log.length, rating: r.rating, streak: stats.streak, buildHTML: buildCardBlock(r),
     historyHTML: P.historyList(r.log, notes), best: M.bestNote(r.id), reward, total, recap,
     fresh: RC.freshRecords(stats, recap, reward?.bestWins), goal: RC.nextGoal(stats, recap, R.WIN_TARGET), ended, quick,
-    receiptHTML: VU.receiptHTML(r.hero, r.id, reward),
+    receiptHTML: VU.receiptHTML(r.hero, r.id, reward) + RU.moonReceiptHTML(reward?.moon),
     plan, el: clock.el, on: clock.on, rewardAt,
   });
 }
@@ -2260,7 +2315,7 @@ function renderProfile() {
       if (view === 'profile') render();
     });
   }
-  return P.profilePage(profileData, M.serverName() ?? playerName(), profileLoading);
+  return P.profilePage(profileData, M.serverName() ?? playerName(), profileLoading, heroArt);
 }
 
 function renderLeaderboard() {
@@ -2274,7 +2329,7 @@ function renderLeaderboard() {
       if (view === 'leaderboard') render();
     });
   }
-  return P.leaderboardPage(lbPeriod, lbData && lbData.entries.length ? lbData : null, lbLoading, M.localHistory());
+  return P.leaderboardPage(lbPeriod, lbData && lbData.entries.length ? lbData : null, lbLoading, M.localHistory(), heroArt);
 }
 
 /** Today's-arena scouting chip, placed above the fight button of the shop (the shop itself is not touched). */
@@ -2544,8 +2599,8 @@ function playLast() {
   scene.play(
     {
       result: shown,
-      left: { name: names[0], seedName: seedNames[0], build },
-      right: { name: names[1], seedName: seedNames[1], build: res.opponent.build },
+      left: { name: names[0], seedName: seedNames[0], build, card: RU.readCard(res.cards?.me) },
+      right: { name: names[1], seedName: seedNames[1], build: res.opponent.build, card: RU.readCard(res.cards?.opp) },
     },
     addLog,
     () => {
@@ -3035,8 +3090,30 @@ function onClick(ev: Event) {
       });
       return;
     }
+    case 'pickTitle':
+    case 'pickBadge': {
+      const rk = profileData?.rank;
+      if (!rk) return;
+      let look: { title?: TitleId | ''; badges?: BadgeId[] };
+      if (a === 'pickTitle') look = { title: (arg ?? '') as TitleId | '' };
+      else {
+        const cur = rk.card.badges.map((b) => b.id);
+        const id = arg as BadgeId;
+        look = { badges: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(0, 3) };
+      }
+      (el as HTMLButtonElement).disabled = true;
+      void RU.setLook(M.playerId(), look).then((r) => {
+        if (r.rank && profileData) {
+          const card = profileData.rank ? { ...r.rank.card } : r.rank.card;
+          profileData.rank = { ...r.rank, card };
+          lbData = null;
+        } else toast = r.error === 'offline' ? L('ออฟไลน์อยู่ ลองใหม่อีกครั้ง', 'You are offline, try again') : L('บันทึกไม่สำเร็จ: ', 'Could not save: ') + r.error;
+        if (view === 'profile') render();
+      });
+      return;
+    }
     case 'lbPeriod':
-      if (arg !== 'season' && arg !== 'day') return;
+      if (arg !== 'moon' && arg !== 'day' && arg !== 'tower') return;
       lbPeriod = arg;
       lbData = null;
       lbLoading = false;

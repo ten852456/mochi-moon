@@ -8,6 +8,7 @@ import type { Build, Line } from '../sim/types';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
 import type { Kit, Seal, SealOffer, Vault } from '../shared/vault';
+import type { BadgeId, TierId, TitleId } from '../shared/rank';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const DATA_DIR = process.env.DATA_DIR ?? join(ROOT, 'data');
@@ -124,6 +125,8 @@ export interface FinishedRun {
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
   receipt?: { lineRank?: number; saved?: true; seal?: SealOffer };
+  /** Moon Points this Ranked run moved (game/rank.ts MoonResult), kept for a retried /finish */
+  moon?: { before: number; after: number; delta: number; base: number; mult: number; checkpoint: number; up?: unknown; frame?: TierId };
 }
 export interface Player {
   id: string;
@@ -134,8 +137,28 @@ export interface Player {
   losses: number;
   /** copy of the best finished run (kept even when the run itself is evicted) */
   best?: Pick<FinishedRun, 'runId' | 'hero' | 'wins' | 'losses' | 'day' | 'finishedAt'>;
+  /** runs that reached the win target, and the longest win streak inside one run (profile stats; any mode) */
+  tenWins?: number;
+  bestStreak?: number;
+  /** Moon Points this season (game/rank.ts, src/shared/rank.ts); another season's record counts as none */
+  moon?: MoonRec;
+  /** name card look: the title picked ('' = none, missing = the best earned) and up to 3 badges (missing = the first earned) */
+  title?: TitleId | '';
+  badges?: BadgeId[];
   createdAt: number;
   updatedAt: number;
+}
+export interface MoonRec {
+  season: string;
+  pts: number;
+  /** the season's best points: its tier start is the checkpoint */
+  peak: number;
+  /** Ranked runs counted this season */
+  runs: number;
+  /** name-plate frames won this season (a tier's first time) */
+  frames: TierId[];
+  /** when pts last changed (board tie-break: who got there first) */
+  t: number;
 }
 export interface Db {
   snapshots: Snapshot[];
@@ -171,6 +194,8 @@ export interface Db {
   feed: FeedItem[];
   /** mint/burn ledger: Bangkok day → "<resource>:mint|burn" → amount (ledger.ts) */
   ledger: Record<string, Record<string, number>>;
+  /** season → when its first Ranked run finished (the Moon Points start boost counts from it) */
+  seasons: Record<string, { start: number }>;
 }
 export interface TowerRec {
   season: string;
@@ -287,6 +312,7 @@ function loadDb(): Db {
     monuments: Object.assign(Object.create(null), isObj(d.monuments) ? d.monuments : {}),
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
+    seasons: Object.assign(Object.create(null), isObj(d.seasons) ? d.seasons : {}),
   };
 }
 
@@ -308,7 +334,7 @@ function capRecord<T>(rec: Record<string, T>, cap: number, time: (x: T) => numbe
 const MONUMENT_MIN = 300; // src/sim/farm.ts MONUMENT_MIN_PERSONAL (store.ts stays free of sim imports)
 const farmValue = (f: FarmState) =>
   Math.max(0, f.owned.length - 4) * 10 + f.cosmetics.length * 5 + f.tickets + f.eggs.length * 3 +
-  Object.values(f.lv).reduce((a, l) => a + (l - 1) * 2, 0) + (f.poured >= MONUMENT_MIN ? 5 : 0);
+  Object.values(f.lv).reduce((a, l) => a + Math.max(0, l - 1) * 2, 0) + (f.poured >= MONUMENT_MIN ? 5 : 0);
 function capFarms() {
   const keys = Object.keys(db.farms);
   if (keys.length <= PLAYER_CAP) return;
@@ -353,6 +379,8 @@ function capRankedOffers() {
   for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete db.rankedOffers[k];
 }
 
+/** bumped when the caps remove player records: the Moon board's cached order checks it (game/rank.ts) */
+export let playersRev = 0;
 /** bumped when the caps remove board rows: the Tower route's cached top 20 checks it */
 export let towerBoardRev = 0;
 const boardT = (b: Record<string, TowerRow>) => Object.values(b).reduce((m, r) => Math.max(m, r.t ?? 0), 0);
@@ -361,7 +389,9 @@ export function enforceCaps() {
   if (db.fights.length > FIGHT_CAP) db.fights.splice(0, db.fights.length - FIGHT_CAP);
   if (db.runs.length > RUN_CAP) db.runs.splice(0, db.runs.length - RUN_CAP);
   capRecord(db.tracks, TRACK_CAP, (x) => x.t);
+  const nPlayers = Object.keys(db.players).length;
   capRecord(db.players, PLAYER_CAP, (x) => x.updatedAt);
+  if (Object.keys(db.players).length !== nPlayers) playersRev++;
   capRecord(db.tutorials, PLAYER_CAP, (x) => (typeof x === 'number' ? x : 0));
   capFarms();
   capVaults();

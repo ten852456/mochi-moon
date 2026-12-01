@@ -116,7 +116,7 @@ Idempotent: calling again for the same runId returns the stored reward with `"al
 `recent` = last 20 finished runs, newest first. Unknown player: `"known": false`, zero totals, `best: null`,
 and the default `Mochi-…` name for that id.
 
-## GET /api/leaderboard?period=season|day[&playerId=]
+## GET /api/leaderboard?period=moon|day|tower|season[&playerId=]
 
 One row per player: each player's best run in the period (most wins, then fewer losses, then earlier day, then
 earlier finish), top 50. `season` = the current season (env `SEASON`, default `s1`); `day` = runs finished today
@@ -129,6 +129,26 @@ you rank below 50 your row comes back as `me`.
               "losses": 2, "day": 10, "stardust": 130, "season": "s1", "finishedAt": 1795082693307, "runs": 4, "you": true } ],
   "me": { "rank": 61, "…": "…" } }
 ```
+
+Moon Points (`docs/design/RANK.md`): the profile answer also has `rank` (points, tier, step, checkpoint, next step,
+place, earned titles and badges, the picked ones, stats and the name `card`); every leaderboard row has a `card`
+(title, tier, step, frame); a Ranked `/api/run/finish` answer has `moon` (before, after, delta, base, mult,
+checkpoint, `up` on a new step or tier, `frame` on a tier's first time); a fight answer has `cards: { me, opp }`
+(opp null for an AI).
+
+`period=moon`: the season's Moon Points board (`rows[].pts`, `mult`, `table`; your own row as `me` with `goal`:
+the points to the next title place). `period=tower`: the Tower's Fair column top 20 (`rows[].floor`).
+
+## GET /api/rank?playerId=
+
+`{ season, mult, table, pts, tier, step, checkpoint, next, place }`: the Ranked button's table and today's boost.
+Without a player only `season`, `mult` and `table`.
+
+## POST /api/profile/look
+
+`{ playerId, title?, badges? }` → `{ rank }`. `title`: a title id the player has earned, or `''` for none;
+`badges`: up to 3 badge ids the player has earned. Anything not earned → 400; an unknown player → 404 (random ids
+make no records). 60 per IP and 30 per player an hour.
 
 ## POST /api/profile/name
 

@@ -11,8 +11,10 @@ import type { Explanation, Lock } from '../../../sim/explain';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { LINE_NAME, lineLabel } from '../../../sim/skills';
 import { LINES } from '../../../sim/types';
-import { noteText, runBestText, type FinishRunResult, type FightNote, type Leaderboard, type Period, type Profile, type RunSummary, type Scout } from './meta';
+import { noteText, runBestText, type FinishRunResult, type FightNote, type LbEntry, type Leaderboard, type Period, type Profile, type RunSummary, type Scout } from './meta';
 import { esc } from '../../ui/html';
+import * as RK from '../../../shared/rank';
+import * as RU from './rank';
 
 export { esc } from '../../ui/html';
 
@@ -267,8 +269,29 @@ export function historyList(log: { day: number; won: boolean; opp: string; ai: b
 
 // ---------- profile ----------
 
-export function profilePage(p: Profile | null, name: string, loading: boolean) {
-  const head = `<div class="actions page-nav"><button class="ghost" data-a="town">${L('← กลับเมือง', '← Back to town')}</button><button class="ghost" data-a="leaderboard">${L('🏆 กระดานผู้นำ', '🏆 Leaderboard')}</button></div>`;
+/** the hero on the name card: the one played most in the recent runs (else the best run's) */
+function cardHero(p: Profile): string | null {
+  const n: Record<string, number> = {};
+  for (const r of p.last) if (HEROES_BY_ID[r.hero]) n[r.hero] = (n[r.hero] ?? 0) + 1;
+  const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return top ?? (p.best && HEROES_BY_ID[p.best.hero] ? p.best.hero : null);
+}
+/** heroes played most in the recent runs, with their win share */
+function heroUse(p: Profile) {
+  const m = new Map<string, { runs: number; wins: number; fights: number }>();
+  for (const r of p.last) {
+    if (!HEROES_BY_ID[r.hero]) continue;
+    const x = m.get(r.hero) ?? { runs: 0, wins: 0, fights: 0 };
+    x.runs++;
+    x.wins += r.wins;
+    x.fights += r.wins + r.losses;
+    m.set(r.hero, x);
+  }
+  return [...m.entries()].sort((a, b) => b[1].runs - a[1].runs).slice(0, 3);
+}
+
+export function profilePage(p: Profile | null, name: string, loading: boolean, art: (hero: string, cls?: string) => string = () => '') {
+  const head = `<div class="actions page-nav"><button class="ghost" data-a="town">${L('← กลับเมือง', '← Back to town')}</button><button class="ghost" data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
   if (!p) return `<div class="page page-profile"><div class="page-side">${head}<section class="mm-card">${sky()}<h2>${L('โปรไฟล์', 'Profile')}</h2><p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : L('ยังไม่มีข้อมูล', 'No data yet')}</p></section></div></div>`;
   const runRow = (r: RunSummary) => `<li>
       <div class="mm-run-main"><b>${esc(heroName(r.hero))}</b> <span class="${r.wins >= 8 ? 'win' : ''}">${L('ชนะ', 'Wins')} ${r.wins}</span> <span class="muted">${L('แพ้', 'losses')} ${r.losses} · ${r.days} ${L('วัน', 'days')}${r.conceded ? L(' · ยอมแพ้', ' · gave up') : ''}</span>
@@ -276,28 +299,69 @@ export function profilePage(p: Profile | null, name: string, loading: boolean) {
       ${runBestText(r) ? `<div class="muted small">${esc(runBestText(r)!)}</div>` : ''}
       ${r.bestFightId ? `<a class="mm-btn ghost small" href="${replayHref(r.bestFightId)}">${L('▶ replay ไฟต์เด่น', '▶ Best fight replay')}</a>` : ''}
     </li>`;
+  const rk = p.rank;
+  const hero = cardHero(p);
+  const shownName = displayName(p.name ?? name);
+  const card = rk
+    ? RU.nameCardHTML({ ...rk.card, name: shownName }, hero ? art(hero, 'rk-card-hero') : '', { note: L('ป้ายนี้คือที่คนอื่นเห็นใน VS', 'Others see this card in VS') })
+    : `<p class="pf-label">${L('ชื่อของคุณ', 'Your name')}</p><h2 class="pf-name">${esc(shownName)}</h2>`;
+  const rename = `<details class="pf-renamebox"><summary>${L('เปลี่ยนชื่อ', 'Change name')}</summary><div class="pf-rename">
+      <label class="sr-only" for="pname">${L('ตั้งชื่อใหม่', 'New name')}</label>
+      <input id="pname" maxlength="24" autocomplete="nickname" value="${esc(shownName)}" placeholder="${L('ชื่อใหม่', 'New name')}">
+      <button class="primary small" data-a="rename">${L('บันทึกชื่อ', 'Save name')}</button>
+    </div><p class="muted small pf-hint">${L('ชื่อนี้แสดงบนกระดานผู้นำและให้คู่ต่อสู้เห็น (ไม่เกิน 24 ตัว)', 'Shown on the leaderboard and to your rivals (up to 24 characters)')}</p></details>`;
+  // title picker: every title, the earned ones tappable; "none" first
+  const shownTitle = rk?.card.title ?? null;
+  const titles = rk
+    ? `<section class="mm-card rk-box"><h3>${L('ฉายา (เลือกได้ 1)', 'Title (pick 1)')}</h3><div class="rk-titles" role="group" aria-label="${L('ฉายา', 'Titles')}">
+        <button class="rk-tt${shownTitle === null ? ' on' : ''}" data-a="pickTitle" data-i="" aria-pressed="${shownTitle === null}">${L('ไม่ใช้ฉายา', 'No title')}</button>
+        ${RK.TITLES.map((t) => {
+          const got = rk.titles.includes(t.id);
+          const on = shownTitle === t.id;
+          return got
+            ? `<button class="rk-tt${on ? ' on' : ''}" style="--c:${t.color}" data-a="pickTitle" data-i="${t.id}" aria-pressed="${on}">${esc(RU.titleText(t.id))}</button>`
+            : `<span class="rk-tt locked" title="${esc(RU.titleHow(t.id))}">${esc(RU.titleText(t.id))} <small>· ${esc(RU.titleHow(t.id))}</small></span>`;
+        }).join('')}</div></section>`
+    : '';
+  const picked = new Set(rk?.card.badges.map((b) => b.id) ?? []);
+  const badges = rk
+    ? `<section class="mm-card rk-box"><h3>${L(`ตราที่โชว์ (${picked.size}/${RK.BADGE_SLOTS})`, `Badges shown (${picked.size}/${RK.BADGE_SLOTS})`)}</h3>${
+        rk.badges.length
+          ? `<div class="rk-bdgs" role="group" aria-label="${L('ตรา', 'Badges')}">${rk.badges.map((b) => {
+              const on = picked.has(b.id);
+              const info = RK.BADGE_INFO[b.id];
+              return `<button class="rk-bdg-pick${on ? ' on' : ''}" data-a="pickBadge" data-i="${b.id}" aria-pressed="${on}" ${!on && picked.size >= RK.BADGE_SLOTS ? 'disabled' : ''}>${RU.badgeHTML(b, 40)}<span>${esc(L(info.name.th, info.name.en))}<br><b>${esc(RU.badgeText(b))}</b></span></button>`;
+            }).join('')}</div>`
+          : `<p class="muted small">${L('เล่นแรงค์ ปีนหอคอย หรือชนะ 10 ครั้งในรอบเดียวเพื่อรับตรา', 'Play Ranked, climb the Tower or win a 10-win run to earn badges')}</p>`
+      }</section>`
+    : '';
+  const st = rk?.stats;
+  const stats = `<div class="mm-statgrid rk-stats">
+      <div><b>${st?.runs ?? p.runs}</b><span>${L('รอบ', 'Runs')}</span></div>
+      <div><b class="gold">${st?.tenWins ?? (p.bestWins >= 10 ? '1+' : 0)}</b><span>${L('รอบ 10 ชนะ', '10-win runs')}</span></div>
+      <div><b>${st?.bestStreak ?? p.bestWins}</b><span>${L('ชนะติดสูงสุด', 'Best streak')}</span></div>
+      <div><b class="sky">${st?.towerBest ? 'F' + st.towerBest : '–'}</b><span>${L('หอคอย', 'Tower')}</span></div>
+    </div>`;
+  const use = heroUse(p);
+  const heroes = use.length
+    ? `<h3>${L('ฮีโร่ที่ใช้บ่อย', 'Most played')}</h3><ul class="rk-heroes">${use.map(([h, x]) => `<li>${art(h, 'tiny')}<span class="rk-hn">${esc(heroName(h))}</span><b>${L(`${x.runs} รอบ · ชนะ ${Math.round((100 * x.wins) / Math.max(1, x.fights))}%`, `${x.runs} runs · ${Math.round((100 * x.wins) / Math.max(1, x.fights))}% wins`)}</b></li>`).join('')}</ul>`
+    : '';
   return `<div class="page page-profile"><div class="page-side">${head}
   <section class="mm-card mm-profile">
     ${sky()}
-    <p class="pf-label">${L('ชื่อของคุณ', 'Your name')}</p>
-    <h2 class="pf-name">${esc(displayName(p.name ?? name))}</h2>
-    <div class="pf-rename">
-      <label class="sr-only" for="pname">${L('ตั้งชื่อใหม่', 'New name')}</label>
-      <input id="pname" maxlength="24" autocomplete="nickname" value="${esc(displayName(p.name ?? name))}" placeholder="${L('ชื่อใหม่', 'New name')}">
-      <button class="primary small" data-a="rename">${L('บันทึกชื่อ', 'Save name')}</button>
-    </div>
-    <p class="muted small pf-hint">${L('ชื่อนี้แสดงบนกระดานผู้นำและให้คู่ต่อสู้เห็น (ไม่เกิน 24 ตัว)', 'Shown on the leaderboard and to your rivals (up to 24 characters)')}</p>
+    ${card}
+    ${rename}
     ${p.local ? `<p class="muted small">${L('ข้อมูลจากเครื่องนี้ (เซิร์ฟเวอร์ยังไม่มีโปรไฟล์)', 'From this device (the server has no profile yet)')}</p>` : ''}
-    <div class="mm-statgrid">
-      <div><b>${p.runs}</b><span>${L('รอบที่เล่น', 'Runs')}</span></div>
-      <div><b>${p.wins}</b><span>${L('ชนะรวม', 'Total wins')}</span></div>
-      <div><b>${p.bestWins}</b><span>${L('ชนะสูงสุดใน 1 รอบ', 'Best run (wins)')}</span></div>
-      <div><b class="mm-dustn"><img src="${IMAGES.stardust}" alt="" aria-hidden="true" width="22" height="22"> ${p.stardust}</b><span>${L('ผงดาว', 'Stardust')}</span></div>
-    </div>
+    ${stats}
+    <p class="pf-dust"><img src="${IMAGES.stardust}" alt="" aria-hidden="true" width="18" height="18"> ${L(`ผงดาว ${p.stardust}`, `Stardust ${p.stardust}`)} · ${L(`ชนะรวม ${p.wins}`, `${p.wins} total wins`)}</p>
   </section>
-  ${p.best ? `<h3>${L('รอบที่ดีที่สุด', 'Best run')}</h3><ul class="mm-runs best">${runRow(p.best)}</ul>` : ''}
+  ${rk ? `<section class="mm-card rk-box">${RU.ladderHTML(rk)}</section>` : ''}
+  ${titles}
+  ${badges}
   </div>
   <section class="page-main glass">
+  ${heroes}
+  ${p.best ? `<h3>${L('รอบที่ดีที่สุด', 'Best run')}</h3><ul class="mm-runs best">${runRow(p.best)}</ul>` : ''}
   <h3>${L('รอบล่าสุด', 'Recent runs')}</h3>
   ${p.last.length ? `<ul class="mm-runs">${p.last.slice(0, 10).map(runRow).join('')}</ul>` : `<p class="muted">${L('ยังไม่มีรอบที่จบ ลองเข้าสนามประลองดูสิ', 'No finished runs yet: try the Arena!')}</p>`}
   </section></div>`;
@@ -305,70 +369,85 @@ export function profilePage(p: Profile | null, name: string, loading: boolean) {
 
 // ---------- leaderboard ----------
 
-export function leaderboardPage(period: Period, lb: Leaderboard | null, loading: boolean, local: RunSummary[]) {
-  const tabs = (['season', 'day'] as Period[])
-    .map((p) => `<button class="mm-tab ${p === period ? 'on' : ''}" data-a="lbPeriod" data-i="${p}" aria-pressed="${p === period}">${p === 'season' ? L('ทั้งซีซั่น', 'Season') : L('วันนี้', 'Today')}</button>`)
-    .join('');
-  const wl = (e: { wins?: number; score: number; losses?: number }) =>
-    `<b>${e.wins ?? e.score}</b><span>${L('ชนะ', 'W')}</span>${e.losses !== undefined ? `<em>${e.losses}</em><span>${L('แพ้', 'L')}</span>` : ''}`;
+const TABS: [Period, () => string][] = [
+  ['moon', () => L('แรงค์', 'Ranked')],
+  ['day', () => L('วันนี้', 'Today')],
+  ['tower', () => L('หอคอย', 'Tower')],
+];
+/** what a row scores on each tab */
+function scoreOf(period: Period, e: LbEntry) {
+  if (period === 'moon') return `<b>${RU.pts(e.pts ?? e.score)}</b>`;
+  if (period === 'tower') return `<b>F${e.floor ?? e.score}</b>`;
+  return `<b>${e.wins ?? e.score}</b><span>${L('ชนะ', 'W')}</span>${e.losses !== undefined ? `<em>${e.losses}</em><span>${L('แพ้', 'L')}</span>` : ''}`;
+}
+const titleLine = (e: LbEntry) => (e.card?.title ? `<small style="color:${RK.TITLE_BY_ID[e.card.title].color}">${esc(RU.titleText(e.card.title))}</small>` : '');
+
+export function leaderboardPage(period: Period, lb: Leaderboard | null, loading: boolean, local: RunSummary[], art: (hero: string, cls?: string) => string = () => '') {
+  const tabs = TABS.map(([p, t]) => `<button class="mm-tab ${p === period ? 'on' : ''}" data-a="lbPeriod" data-i="${p}" aria-pressed="${p === period}">${t()}</button>`).join('');
   const you = `<span class="lb-you">${L('คุณ', 'You')}</span>`;
   let body: string;
   let mine = '';
   if (lb && lb.entries.length) {
     const top = lb.entries.slice(0, 3);
-    const podium = `<div class="lb-podium">${[top[1], top[0], top[2]]
+    const podium = `<div class="lb-podium rk-podium">${[top[1], top[0], top[2]]
       .map((e) =>
         e
-          ? `<div class="lb-pod p${e.rank}${e.me ? ' me' : ''}"><span class="lb-medal">${e.rank === 1 ? icon('crown') : e.rank}</span>
-              <span class="lb-pname">${esc(displayName(e.name))}${e.me ? you : ''}</span>
-              <span class="lb-phero">${e.hero ? esc(heroName(e.hero)) : ''}</span>
-              <span class="lb-pwins">${wl(e)}</span><i class="lb-step">${e.rank}</i></div>`
+          ? `<div class="lb-pod p${e.rank}${e.me ? ' me' : ''}">${e.rank === 1 ? `<span class="lb-medal">${icon('crown')}</span>` : ''}
+              <span class="rk-av${e.card?.frame ? ' fr-' + e.card.frame : ''}">${e.hero && HEROES_BY_ID[e.hero] ? art(e.hero, 'tiny') : ''}${e.card ? RU.moonDot(e.card.tier, 22) : ''}</span>
+              <span class="lb-pname${e.card?.tier === 'king' ? ' gold' : ''}">${esc(displayName(e.name))}${e.me ? you : ''}</span>
+              ${titleLine(e)}
+              <span class="lb-pwins">${scoreOf(period, e)}</span><i class="lb-step">${e.rank}</i></div>`
           : '<div class="lb-pod empty"></div>',
       )
       .join('')}</div>`;
     const rest = lb.entries.slice(3, 50);
     const table = rest.length
-      ? `<div class="lb-table" role="table" aria-label="${L('อันดับ', 'Rankings')}">
-          <div class="lb-row lb-headrow" role="row"><span role="columnheader">#</span><span role="columnheader">${L('ผู้เล่น', 'Player')}</span><span role="columnheader">${L('ฮีโร่', 'Hero')}</span><span role="columnheader">${L('รอบที่ดีที่สุด', 'Best run')}</span></div>
-          ${rest
-            .map(
-              (e) => `<div class="lb-row${e.me ? ' me' : ''}" role="row"><span class="lb-rank" role="cell">${e.rank}</span>
-                <span class="lb-name" role="cell">${esc(displayName(e.name))}${e.me ? you : ''}</span>
-                <span class="lb-hero" role="cell">${e.hero ? esc(heroName(e.hero)) : '–'}</span>
-                <span class="lb-wl" role="cell">${wl(e)}</span></div>`,
-            )
-            .join('')}</div>`
+      ? `<div class="lb-table rk-rows" role="list" aria-label="${L('อันดับ', 'Rankings')}">${rest
+          .map(
+            (e) => `<div class="lb-row${e.me ? ' me' : ''}" role="listitem"><span class="lb-rank">${e.rank}</span>${e.card ? RU.moonDot(e.card.tier, 22) : '<span></span>'}
+              <span class="lb-name"><b>${esc(displayName(e.name))}${e.me ? you : ''}</b>${titleLine(e) || (e.hero ? `<small>${esc(heroName(e.hero))}</small>` : '')}</span>
+              <span class="lb-wl">${scoreOf(period, e)}</span></div>`,
+          )
+          .join('')}</div>`
       : '';
     body = podium + table;
     const me = lb.entries.find((e) => e.me) ?? lb.me;
-    mine = me
-      ? `<div class="lb-mine"><span class="lb-mine-h">${L('อันดับของคุณ', 'Your rank')}</span><b class="lb-mine-r">#${me.rank}</b>
-          <span class="lb-mine-s">${L(`ชนะ ${me.wins ?? me.score}`, `${me.wins ?? me.score} wins`)}${me.losses !== undefined ? L(` · แพ้ ${me.losses}`, ` · ${me.losses} losses`) : ''}${me.hero ? ' · ' + esc(heroName(me.hero)) : ''}</span></div>`
-      : `<div class="lb-mine none"><span class="lb-mine-h">${L('อันดับของคุณ', 'Your rank')}</span><span class="lb-mine-s">${
-          period === 'day' ? L('ยังไม่มีรอบที่จบวันนี้: จบสักรอบเพื่อติดอันดับ', 'No finished run today yet: finish one to get ranked') : L('จบสักรอบเพื่อติดอันดับ', 'Finish a run to get ranked')
-        }</span></div>`;
+    if (me) {
+      const goal = me.goal ? `<div class="rk-goal">${L(`อีก ${RU.pts(me.goal.need)} แต้มติด ${me.goal.place} อันดับแรก → ฉายา "${RU.titleText(me.goal.title)}"`, `${RU.pts(me.goal.need)} more points to reach the top ${me.goal.place} → title "${RU.titleText(me.goal.title)}"`)}</div>` : '';
+      const tier = me.card ? ` · ${esc(RU.tierText(me.card.tier, me.card.step))}` : '';
+      mine = `<div class="lb-mine rk-mine"><div class="rk-mine-row"><b class="lb-mine-r">#${me.rank}</b>${me.card ? RU.moonDot(me.card.tier, 24) : ''}
+        <span class="rk-mine-who"><b>${L('คุณ', 'You')}${tier}</b>${titleLine(me)}</span><span class="lb-wl">${scoreOf(period, me)}</span></div>${goal}</div>`;
+    } else
+      mine = `<div class="lb-mine rk-mine none"><span class="lb-mine-s">${
+        period === 'day' ? L('ยังไม่มีรอบที่จบวันนี้: จบสักรอบเพื่อติดอันดับ', 'No finished run today yet: finish one to get ranked')
+        : period === 'tower' ? L('ปีนหอคอยแบบนับคะแนนเพื่อติดอันดับ', 'Make a counted Tower climb to get ranked')
+        : L('จบรอบแรงค์สักรอบเพื่อรับแต้มจันทร์', 'Finish a Ranked run to earn Moon Points')
+      }</span></div>`;
   } else if (loading) body = `<p class="muted">${L('กำลังโหลด…', 'Loading…')}</p>`;
   else {
     const runs = [...local].sort((a, b) => b.wins - a.wins).slice(0, 5);
-    body = `<p class="muted">${L('กระดานผู้นำยังไม่เปิด', 'The leaderboard is not open yet')}${lb ? L(' (ยังไม่มีใครติดอันดับ)', ' (nobody is ranked yet)') : ''}</p>${
-      runs.length
-        ? `<h4>${L('สถิติของคุณในเครื่องนี้', 'Your runs on this device')}</h4><div class="lb-table">${runs
-            .map((r, i) => `<div class="lb-row"><span class="lb-rank">${i + 1}</span><span class="lb-name">${esc(heroName(r.hero))}</span><span class="lb-hero"></span><span class="lb-wl">${wl({ wins: r.wins, score: r.wins, losses: r.losses })}</span></div>`)
+    body = `<p class="muted">${L('ยังไม่มีใครติดอันดับในแท็บนี้', 'Nobody is ranked on this tab yet')}</p>${
+      runs.length && period !== 'tower'
+        ? `<h4>${L('สถิติของคุณในเครื่องนี้', 'Your runs on this device')}</h4><div class="lb-table rk-rows">${runs
+            .map((r, i) => `<div class="lb-row"><span class="lb-rank">${i + 1}</span><span></span><span class="lb-name"><b>${esc(heroName(r.hero))}</b></span><span class="lb-wl">${scoreOf('day', { rank: i + 1, name: '', score: r.wins, wins: r.wins, losses: r.losses })}</span></div>`)
             .join('')}</div>`
         : ''
     }`;
   }
+  const rule = period === 'moon'
+    ? L('แต้มจันทร์ของซีซั่นนี้ · 30 อันดับแรกที่ถึงจันทราสีเลือดคือราชันจันทรา', "This season's Moon Points · the top 30 with Blood Moon points are Moon Sovereigns")
+    : period === 'tower' ? L('ชั้นสูงสุดของกระดาน Fair (กระดานหลัก) ซีซั่นนี้', "Best floor on this season's Fair board (the main one)")
+    : L('รอบที่ดีที่สุดของแต่ละคนวันนี้: ชนะมากก่อน แพ้น้อยกว่าชนะเสมอ', 'Each player’s best run today: most wins first, then fewest losses');
   const count = lb?.players ? L(`${lb.players} ผู้เล่นติดอันดับ`, `${lb.players} players ranked`) : '';
   return `<div class="page page-lb"><div class="page-side">
-  <div class="actions page-nav"><button class="ghost" data-a="town">${L('← กลับเมือง', '← Back to town')}</button><button class="ghost" data-a="profile">${L('โปรไฟล์ / ตั้งชื่อ', 'Profile / name')}</button></div>
-  <img class="mm-lbhead" src="${IMAGES.headerLeaderboard}" alt="" aria-hidden="true">
+  <div class="actions page-nav"><button class="ghost" data-a="town">${L('← กลับเมือง', '← Back to town')}</button><button class="ghost" data-a="profile">${L('โปรไฟล์', 'Profile')}</button></div>
   <section class="mm-card">${sky()}<h2>${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</h2>
-    <div class="mm-tabs" role="group" aria-label="${L('ช่วงเวลา', 'Period')}">${tabs}</div>
-    <p class="muted small lb-rule">${L('จัดอันดับจากรอบที่ดีที่สุดของแต่ละคน: ชนะมากก่อน แพ้น้อยกว่าชนะเสมอ', 'Ranked by each player’s best run: most wins first, then fewest losses')}${count ? ' · ' + count : ''}</p>
-    ${mine}
+    <div class="mm-tabs" role="group" aria-label="${L('กระดาน', 'Board')}">${tabs}</div>
+    <p class="muted small lb-rule">${rule}${count ? ' · ' + count : ''}</p>
+    ${period === 'moon' ? RU.pointsTableHTML(lb?.mult ?? null, 'compact') : ''}
   </section>
   </div>
-  <section class="page-main glass lb-main">${body}</section></div>`;
+  <section class="page-main glass lb-main">${body}${mine}</section></div>`;
 }
 
 // ---------- scouting chip (shop, above the fight button) ----------

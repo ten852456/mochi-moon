@@ -643,13 +643,31 @@ export const hud = new FightHud();
 /**
  * One row of chips per side, always inside the band: a second row used to spill below it onto the arena (the canvas
  * is placed once and does not follow a taller band). Chips that do not fit fold into a "+N" chip; tapping it opens
- * the whole list over the arena until the next tap elsewhere. Measured only when the set of statuses changes.
+ * the whole list over the arena (the chip turns into a close control) until it or anything else is tapped. Measured
+ * when the set of statuses changes and when the window is resized or turned (wireHud).
  */
 function fitChips(el: HTMLElement) {
   const chips = [...el.querySelectorAll<HTMLElement>('.fh-chip')];
   for (const c of chips) c.classList.remove('fh-hid');
-  el.querySelector('.fh-more')?.remove();
-  if (el.classList.contains('open') || chips.length < 2) return;
+  // one control, kept across re-fits (removing it would drop keyboard focus)
+  let more = el.querySelector<HTMLElement>('.fh-more');
+  const ensure = () => {
+    if (!more) {
+      more = document.createElement('span');
+      more.className = 'fh-more';
+      more.setAttribute('role', 'button');
+      more.tabIndex = 0;
+    }
+    el.append(more); // always last
+    return more;
+  };
+  if (el.classList.contains('open')) {
+    const m = ensure();
+    m.textContent = '✕';
+    m.setAttribute('aria-expanded', 'true');
+    m.setAttribute('aria-label', L('ย่อรายการสถานะ', 'Fold the status list'));
+    return;
+  }
   // the row's content width (scrollWidth never reads below clientWidth); a little slack: values change width in
   // place (2/5 → 12/5) without a re-fit
   const gap = Number.parseFloat(getComputedStyle(el).columnGap) || 0;
@@ -657,20 +675,21 @@ function fitChips(el: HTMLElement) {
     const vis = [...el.children].filter((c) => !c.classList.contains('fh-hid')) as HTMLElement[];
     return vis.reduce((a, c) => a + c.offsetWidth, 0) + gap * (vis.length - 1) > el.clientWidth - 6;
   };
-  if (!el.clientWidth || !over()) return;
-  const more = document.createElement('span');
-  more.className = 'fh-more';
-  more.setAttribute('role', 'button');
-  more.tabIndex = 0;
-  el.append(more);
+  more?.remove();
+  if (chips.length < 2 || !el.clientWidth || !over()) {
+    more = null;
+    return;
+  }
+  const m = ensure();
+  m.setAttribute('aria-expanded', 'false');
   let hid = 0;
   for (let i = chips.length - 1; i > 0; i--) {
     chips[i].classList.add('fh-hid');
     hid++;
-    more.textContent = `+${hid}`;
+    m.textContent = `+${hid}`;
     if (!over()) break;
   }
-  more.setAttribute('aria-label', L(`สถานะอีก ${hid} อย่าง: แตะเพื่อดูทั้งหมด`, `${hid} more status${hid > 1 ? 'es' : ''}: tap to see them all`));
+  m.setAttribute('aria-label', L(`สถานะอีก ${hid} อย่าง: แตะเพื่อดูทั้งหมด`, `${hid} more status${hid > 1 ? 'es' : ''}: tap to see them all`));
 }
 /** open / close a side's folded chips (null: close every open list) */
 function toggleChips(el: HTMLElement | null) {
@@ -689,6 +708,14 @@ let wired = false;
 export function wireHud() {
   if (wired || typeof document === 'undefined') return;
   wired = true;
+  // a turned phone or a resized window: the rows have a new width, fold them again
+  let rt = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = window.setTimeout(() => {
+      for (const el of document.querySelectorAll<HTMLElement>('.fh-chips')) fitChips(el);
+    }, 120);
+  });
   const chipOf = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement>('.fh-chip') : null);
   document.addEventListener('click', (ev) => {
     const t = ev.target as Element;

@@ -201,6 +201,9 @@ export interface Job {
   since: number;
   /** the day-1 hook job: fills its storage in FIRST_SHIFT_MS */
   fast?: true;
+  /** a free-rotation hero (not owned): the last Bangkok day it may work. Kept on the job because the rotation is drawn
+   * from the owned list, so an adoption can redraw it (Codex review 2026-12-01) */
+  until?: string;
 }
 export interface Egg {
   /** work-hours this egg has had (any working hero counts) and needs */
@@ -250,6 +253,8 @@ export interface FarmState {
   firstShift?: true;
   /** when the first job was sent (jobs sent in the next FIRST_SHIFT_WINDOW_MS are fast too) */
   firstShiftAt?: number;
+  /** heroes that already had their fast first shift: one each, a recall and resend does not earn another */
+  fastHeroes?: string[];
   eggs: Egg[];
   /** cosmetics from eggs (ids from EGG_POOL), no duplicates */
   cosmetics: string[];
@@ -380,8 +385,8 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
   if (f.jobs[b].length > slots) f.jobs[b] = f.jobs[b].slice(0, slots);
   // a free-rotation hero works its shift and goes home once the rotation is over (farm-sim 2026-12-01: nothing sent
   // it home, so a few days of rotations filled every slot with heroes the player never adopted)
-  const usable = usableHeroes(f, now);
-  f.jobs[b] = f.jobs[b].filter((j) => usable.includes(j.hero));
+  const today = bkDay(now);
+  f.jobs[b] = f.jobs[b].filter((j) => f.owned.includes(j.hero) || (j.until !== undefined ? today <= j.until : usableHeroes(f, now).includes(j.hero)));
   f.updatedAt = now;
   return got;
 }
@@ -564,7 +569,12 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
         f.firstShift = true;
         f.firstShiftAt = c.now;
       }
-      if (f.firstShiftAt !== undefined && c.now - f.firstShiftAt < FIRST_SHIFT_WINDOW_MS) job.fast = true;
+      if (f.firstShiftAt !== undefined && c.now - f.firstShiftAt < FIRST_SHIFT_WINDOW_MS && !(f.fastHeroes ?? []).includes(o.hero)) {
+        job.fast = true;
+        (f.fastHeroes ??= []).push(o.hero);
+      }
+      // a rotation hero works to the end of its rotation: yesterday's rotation still counts today, today's until tomorrow
+      if (!f.owned.includes(o.hero)) job.until = rotationOf(bkDay(c.now), f.owned).includes(o.hero) ? bkDay(c.now + 24 * H) : bkDay(c.now);
       f.jobs[o.b].push(job);
       return { stardust: 0 };
     }

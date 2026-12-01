@@ -68,6 +68,13 @@ const veteran = () => {
   op(f, { op: 'send', b: 'lumber', hero: 'pyro' }, T0 + 10 * 60_000);
   check('a job sent after the window is a normal shift', !f.jobs.lumber.find((j) => j.hero === 'pyro')?.fast);
 }
+{
+  const f = F.newFarm(T0);
+  op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
+  op(f, { op: 'recall', hero: 'assassin' }, T0 + 20_000);
+  op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0 + 30_000);
+  check('first shift: a recall and resend inside the window gets no second fast shift (Codex review)', !f.jobs.lumber[0]?.fast);
+}
 
 // "Fill jobs" spread: lumber and mine 1:1, the shrine a little less
 {
@@ -96,6 +103,26 @@ const veteran = () => {
   const before = f.res.wood;
   F.collect(f, 'lumber', later);
   check('after the rotation it is paid for its shift and goes home', f.res.wood > before && !f.jobs.lumber.some((j) => j.hero === rot), `${rot}`);
+  {
+    // adopting another hero redraws the rotation (it is drawn from the owned list): find an adoption that drops the
+    // working rotation hero, and check the worker stays to its day's end anyway
+    let hit = '';
+    for (let d = 0; d < 30 && !hit; d++) {
+      const t = T0 + d * 24 * H;
+      for (const r0 of F.todaysRotation(veteran(), t))
+        for (const adopt of ['berserker', 'thornguard', 'witch', 'chrono', 'luckycat', 'sage'].filter((h) => h !== r0)) {
+          const g = veteran();
+          g.lv.lumber = 3;
+          if (typeof op(g, { op: 'send', b: 'lumber', hero: r0 }, t) === 'string') continue;
+          g.owned.push(adopt);
+          if (F.usableHeroes(g, t).includes(r0)) continue; // this adoption does not drop it
+          F.collect(g, 'lumber', t + 2 * H);
+          hit = `${r0} after adopting ${adopt}: ${g.jobs.lumber.some((j) => j.hero === r0) ? 'stays' : 'sent home'}`;
+          break;
+        }
+    }
+    check('a rotation worker stays after an adoption redraws the rotation (Codex review)', hit.endsWith('stays'), hit || 'no case found');
+  }
   check('an owned hero keeps working', typeof op(f, { op: 'send', b: 'lumber', hero: 'knight' }, later) !== 'string' && (F.collect(f, 'lumber', later + 5 * 24 * H), f.jobs.lumber.some((j) => j.hero === 'knight')));
 }
 

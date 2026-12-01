@@ -216,6 +216,7 @@ class HeroRig {
     this.shS = bakedScale(sc, T.shadow, 18);
     this.shadow = sc.add.image(0, 0, T.shadow).setScale(this.shS);
     this.img = sc.add.image(0, 0, '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setVisible(false);
+    if (life.still) this.snap();
     this.c = sc.add.container(start[0], start[1], [this.shadow, this.img]).setDepth(DEPTH.world + Math.round(start[1]));
     this.c.setAlpha(0);
     sc.tweens.add({ targets: this.c, alpha: 1, duration: 400 });
@@ -272,8 +273,23 @@ class HeroRig {
     this.fight = fight;
     if (!changed) return;
     this.endPlay();
+    if (this.life.still) return this.snap();
     if (this.state !== 'walk') this.timer = 0;
     if (this.state !== 'walk' && this.state !== 'work') this.state = 'rest';
+  }
+
+  /**
+   * prefers-reduced-motion: nobody walks, so put the hero straight where it belongs (its job, the arena gate while in
+   * a run, or the plaza). Called on creation and on every reassignment.
+   */
+  snap() {
+    const to = this.fight ? arenaSpot(this.slot) : this.job ? workSpot(this.job, this.slot) : this.life.restSpot();
+    this.walk.stop();
+    this.walk.x = to[0];
+    this.walk.y = to[1];
+    this.at = this.fight ? 'arena' : this.job ?? 'plaza';
+    this.state = this.job && !this.fight ? 'work' : 'rest';
+    this.afterWalk = null;
   }
 
   /** free for a game: an idle hero standing on the plaza */

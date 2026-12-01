@@ -152,7 +152,10 @@ function load(url: string): Promise<AudioBuffer | null> {
       // a missing file can come back as the app's HTML page: treat it as missing (decoding it logs an error)
       .then((r) => (r.ok && !/text\/html/.test(r.headers.get('content-type') ?? '') ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
       .then((b) => new Promise<AudioBuffer>((ok, fail) => ctx!.decodeAudioData(b, ok, fail)))
-      .catch(() => null); // missing or undecodable file: stay silent
+      .catch(() => {
+        buffers.delete(url); // missing or undecodable: stay silent now, but let a later request try again
+        return null;
+      });
     buffers.set(url, p);
   }
   return p;
@@ -589,7 +592,6 @@ function scheduleTown(token: number, file: MusicTrack | 'ambient', dur: number, 
     // load the next file first: if it cannot load, the current one keeps playing and the switch is tried again later
     const url = next === 'ambient' ? musicFileUrl('ambient', ext) : musicUrl('town', ext);
     void load(url).then((buf) => {
-      if (!buf) buffers.delete(url); // a failed load is not cached: the retry really tries again
       if (token !== musicToken || !playing || playing.track !== 'town' || storyOn) return;
       if (!buf) return scheduleTown(token, file, dur, 0);
       fadeOutMusic(playing, 4);

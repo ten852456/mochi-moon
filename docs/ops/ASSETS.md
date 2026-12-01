@@ -214,6 +214,17 @@ node tools/assets/voice.mjs export           # encode the voices chosen in voice
 Tip for Thai: prefer words ASR cannot mishear (e.g. "เริ่มสู้กันเลย" instead of a bare "สู้"); a loanword may come
 back in Latin letters ("Perfect"), which `asr_ok` in the JSON accepts.
 
+**Real heroes in the story (2026-12-01).** The first set drew generic bunnies and cats as the heroes. `story-heroes`,
+`story-rebuild`, `story-arena`, `story-tower` and `story-hope` were redrawn with the game's own hero chibis as
+references: `npx tsx tools/assets/chibi_refs.ts` writes each hero's chibi (look 0) as SVG, a headless page turned them
+into PNGs plus a labelled lineup, and each panel was one Codex run with the old panel (composition and style), the
+lineup and the panel's heroes attached: `codex exec ... "<prompt>" -i old.png lineup.png knight.png ...` (put `-i`
+last: it takes several files and would swallow the prompt). Prompts: `tools/assets/prompts/story-heroes-redo.txt`
+(shared, with a one-line description of each hero's gear) + `story-redo-<panel>.txt`. Heroes shown: heroes =
+assassin, pyro, knight, ice witch, berserker; rebuild = berserker, knight, lucky cat, ice witch, thornguard; arena =
+knight vs pyro; tower = knight, pyro, ice witch; hope = duelist, berserker, lucky cat. Festival, eclipse and ruins
+show townsfolk and the Moon Rabbit only, so they were kept. All five were usable on the first pass; same size budget.
+
 ### Story narration (not voiced yet)
 
 `assets/voice/<th|en>/story/<key>.ogg` + `.mp3`, 12 keys (`p1_festival` … `p8_hope`, `z1_garden` … `z4_summit`), text in

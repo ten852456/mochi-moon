@@ -3575,10 +3575,12 @@ export function startUI(st: Stage) {
     if (view !== 'town') return;
     FU.tickFarm($panel);
     FU.tickWork($panel);
-    // the Today and idle cards show the farm as fetched: fetch again once a minute, or as soon as a storage fills,
-    // while the tab is visible; redraw only when no window is open (a window may hold typed input), else just the map
+    // the Today and idle cards show the farm as fetched (the server decides what is ready): fetch again on every tick
+    // (20 s) while heroes work, else once a minute, and as soon as a storage fills, while the tab is visible; redraw
+    // only when no window is open (a window may hold typed input), else just the map
     const full = FU.nextFullIn();
-    if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < 60_000 && !(full !== null && full <= 0))) return;
+    const every = full !== null ? 19_000 : 60_000;
+    if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < every && !(full !== null && full <= 0))) return;
     farmFetchedAt = Date.now();
     // the farm and the Tower's climbs left (a day may have turned) both feed the Today card: redraw once both are in
     void Promise.all([FU.loadFarm(), TU.loadTower(undefined, true)]).then(() => {

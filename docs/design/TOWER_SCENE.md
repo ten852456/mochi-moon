@@ -64,7 +64,7 @@ the giver to each ally. Hits on a staggered monster show gold numbers; WEAK! / R
 - *Wind-up:* a red ring closes around the monster, with "Break it!"; an interrupt cracks the ring apart.
 - *Monster ultimate:* a red flash over the room, a hard shake and a short camera push-in.
 
-### Big Mama Slime (F5): the first boss with its own art
+### Big Mama Slime (F5): the first boss with its own art (JJ)
 
 `src/web/features/tower/slimeBoss.ts` draws her by hand every frame instead of the emoji blob; the scene keeps an
 invisible anchor image (position, angle, alpha, tint) and the rig follows it (`RIG_H` in `towerScene.ts` lists the
@@ -84,6 +84,42 @@ rigged monsters and their height, 172).
   hard shake), then hops back home.
 - *Beaten:* she melts into a puddle, her crown pops off and rolls, the baby cries.
 - *Result card:* cleared or not, the fight's time, breaks and the MVP (most damage to the monster).
+
+### The other bosses: baked rigs (F10, F15, F20)
+
+Gate Golem, Lantern Wraith and Moon Hydra are rigs in the same style, built differently: every part is painted once
+into a texture and animated with transforms only (`docs/design/RIGS.md`; `golemBoss.ts`, `wraithBoss.ts`,
+`hydraBoss.ts`, the kit in `rigKit.ts`). `bossRig.ts` makes the right rig for a monster (`makeRig`, `RIG_H`: slime
+172, golem 182, wraith 168, hydra 184) and holds each ultimate's cut-scene look (`CUT`). Every monster ultimate of a
+rigged boss is a cut-scene the fight holds for: the band in the boss's colours with its roaring portrait, then the
+move in the room; when it lands, a flash and a shake, rings on the floor (Body Slam, Earthquake), and heroes it hits
+are squashed.
+
+- **Gate Golem (F10).** A mossy boulder body on stubby legs, a block head with glowing rune eyes, two floating fists
+  on springs linked to the shoulders by floating pebbles, a rune on its chest, a bluebird nesting on its head.
+  *Enter:* it stands as a dark statue while the team walks in, then wakes (eyes light, dust falls, a hop and a roar).
+  *Punch:* the front fist flies at the front hero. *Stomp:* a heavy hop that shakes the floor. *Wind-up:* both fists
+  rise overhead, runes turn hot orange, it trembles. *Break:* the fists drop, spiral eyes, the runes flicker.
+  *Earthquake:* fists high, then a pound: cracks race along the floor to the heroes and rock spikes erupt under them.
+  *Harden:* it hunches and crystal armour grows on it; the crystals stay while its shield is up and burst off when it
+  breaks. *Hurt:* stone chips fly, the head knocks back. *Beaten:* it crumbles into a pile of rocks; the bird lands
+  on top with a flower.
+- **Lantern Wraith (F15).** A floating ghost in a tattered violet cloak (the tatters wave), glowing eyes in its hood,
+  a ghostly claw hand, a red paper lantern on a crooked pole swinging on a pendulum, a flickering flame, three soul
+  wisps circling the lantern. *Enter:* the lantern lights, then the wraith fades in. *Claw:* the hand stretches to the
+  front hero and rakes. *Wail:* the hood opens in a howl, sound rings and a green mist fly at the back hero.
+  *Wind-up* (no timed ultimate today; ready if it gets one): the lantern flares red, the cloak puffs. *Break:* spiral
+  eyes, the lantern swings wildly, the flame gutters, the wisps scatter. *Soul Lantern:* it lifts the lantern; souls
+  stream out of the heroes into the flame, then a golden-green burst heals it. *Beaten:* the flame goes out, the empty
+  cloak collapses, the lantern drops and rolls, the wisps drift away.
+- **Moon Hydra (F20).** A round blue serpent body with a curled tail; three long necks (baked segments laid along a
+  curve, with one outline under them so each reads as one tube) carry horned heads with a crescent moon on the
+  forehead, each on its own spring; a hatchling peeks out of a moon egg beside it. *Enter:* the heads rear up one by
+  one. *Bite:* one head strikes the front hero; every head grown by Regrow joins the bite (the fight adds a hit per
+  new head). *Venom Spit:* the heads spit green globs in arcs at everyone; they splash into fizzing puddles.
+  *Wind-up:* three heads rear high with open mouths and red eyes. *Break:* the heads droop to the floor, spiral eyes.
+  *Triple Bite:* three heads strike the front hero one after another. *Regrow:* a new neck bursts out and a head grows
+  (up to 5); moonlight heals it. *Beaten:* the heads flop to the floor one by one; the hatchling cries.
 
 **Entering a floor.** The team still standing walks in through the doorway on the left and takes its places; the
 monster roars (bosses with the intro card).
@@ -108,11 +144,14 @@ icons. Each texture key can be replaced by an image of the same size.
 | `tw_ground` | grass with flowers, stone path, lantern posts | 3000 × 260 |
 | `tw_door` | the front door with the bunny emblem | 130 × 150 |
 | `tw_grave` | gravestone with RIP, grass and a flower | 40 × 50 |
-| `mon_<id>` | a monster: its emoji on a glowing blob in its colour (`MonsterDef.look`); Big Mama Slime is drawn by `slimeBoss.ts` instead | 160 × 160 |
+| `mon_<id>` | a normal monster: its emoji on a glowing blob in its colour (`MonsterDef.look`); the 4 bosses are rigs instead (`bossRig.ts`) | 160 × 160 |
+| `gol<h>_*`, `wra<h>_*`, `hyd<h>_*`, `rig_*` | the boss rigs' baked parts (body, limbs, a face per mood, props, particles) at height h; `rig_*` are shared glows, shadow, puff, dot, star | per part |
 | `mvb_m_<glyph>` / `mvb_u_<glyph>` | a monster move badge (red) / ultimate badge (gold) | 40 × 40 |
 
 ## Next steps (not built)
 
-- Real monster art (idle, attack, staggered, down) in the `mon_<id>` slots; boss-only room dressing.
+- Real art for the normal monsters (idle, attack, staggered, down) in the `mon_<id>` slots, or rigs like the bosses;
+  boss-only room dressing.
+- Phones: the HUD (`drawBars()`) still redraws Graphics every frame; see `docs/design/RIGS.md` (measured).
 - Sound: Tower and boss music, floor-clear and rest sounds.
 - Modifier icons (text today) and Seal effect art (text pop-ups today).

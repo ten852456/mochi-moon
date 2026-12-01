@@ -12,7 +12,8 @@ const post = async (body: unknown) => {
 
 const blk = (id: string) => ({ id, v: '' });
 const buildA: Build = { hero: 'knight', skills: [{ ...blk('shield'), bonus: [{ t: 'strike', e: 'trigger' }] }, { ...blk('strike'), bonus: [{ t: 'line:shield', e: 'dmg' }] }] };
-const buildB: Build = { hero: 'witch', skills: [blk('frost'), blk('shatter')] };
+// B must be a hero a new player can use (a starter: knight, assassin, pyro, duelist)
+const buildB: Build = { hero: 'duelist', skills: [blk('jab'), blk('sidestep')] };
 const tag = Date.now().toString(36);
 
 const a = await post({ runId: 'smoke-a-' + tag, playerId: 'smoke-pa-' + tag, name: 'SmokeA', day: 1, rating: 1000, build: buildA });

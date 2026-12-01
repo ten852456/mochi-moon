@@ -8,7 +8,8 @@
 // Every skill use falls like a rhythm-game note onto a ring above its caster's head and lands with a bang; monster moves
 // lunge at their targets; the stagger bar under the monster fills, wind-ups glow red, breaks knock the monster dizzy.
 // Art is a mock: rooms, walls and the roof are drawn shapes; heroes reuse the chibi art, monsters are an emoji on a
-// glowing blob (MonsterDef.look), except Big Mama Slime (F5), who has a hand-animated rig (slimeBoss.ts). The named slots for real art are listed in docs/design/TOWER_SCENE.md.
+// glowing blob (MonsterDef.look), except the bosses (F5 Big Mama Slime, F10 Gate Golem, F15 Lantern Wraith, F20 Moon
+// Hydra), who have hand-animated rigs (bossRig.ts). The named slots for real art are listed in docs/design/TOWER_SCENE.md.
 import Phaser from 'phaser';
 import { ZOOM } from '../../app/view';
 import { L } from '../../../shared/i18n';
@@ -24,7 +25,7 @@ import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId }
 import { FxLayer, fxPlan, type FxKind } from '../fight/fx';
 import { fightSfx, heroVoice, sfx } from '../../art/audio';
 import { ART, ROOM, paintTowerArt } from './towerArt';
-import { SlimeBoss } from './slimeBoss';
+import { CUT, CUT_NONE, RIG_H, makeRig, type BossRig } from './bossRig';
 import type { Build } from '../../../sim/types';
 import type { TowerClimbView, TowerView } from '../../app/api';
 
@@ -59,8 +60,6 @@ const STAND_Y = ROOM.floorY + 12;
 const HERO_H = 64;
 /** monster height by kind (world units): every monster towers over the heroes, bosses most */
 const FOE_H: Record<MonsterKind, number> = { normal: 124, mini: 150, grand: 178 };
-/** monsters drawn by their own rig, and their height */
-const RIG_H: Record<string, number> = { bigslime: 172 };
 /** inside a room the camera sits this much lower, leaving room for the team panel under the floor */
 const CAM_DY = 26;
 /** team panel cards */
@@ -219,8 +218,8 @@ export class TowerScene extends Phaser.Scene {
   private bars!: Phaser.GameObjects.Graphics;
   /** the fight being played */
   private cur: { res: TowerFightOut; builds: Build[]; ei: number; ni: number; mi: number; clock: number; done: () => void; cutAt?: number } | null = null;
-  /** the monster's own animated rig (Big Mama Slime), if it has one */
-  private rig: SlimeBoss | null = null;
+  /** the monster's own animated rig (the bosses, bossRig.ts), if it has one */
+  private rig: BossRig | null = null;
   private skip = false;
   /** hit-stop: the fight clock waits until this scene time */
   private holdUntil = 0;
@@ -514,7 +513,24 @@ export class TowerScene extends Phaser.Scene {
     g.fillGradientStyle(0x0e0a24, 0x0e0a24, 0x3a2a6a, 0x3a2a6a, 1).fillRect(-1600, -400, W + 3200, WORLD_H + 400);
     let s = 11;
     const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
-    for (let i = 0; i < 320; i++) g.fillStyle(0xffffff, 0.25 + rnd() * 0.6).fillCircle(-1200 + rnd() * 3040, rnd() * BASE, 1.5 + rnd() * 3.5);
+    // stars: one baked dot as Images (a Graphics with 320 circles is re-triangulated every frame in WebGL)
+    if (!this.textures.exists('tw_star')) {
+      const tex = this.textures.createCanvas('tw_star', 16, 16);
+      const c = tex?.getContext();
+      if (tex && c) {
+        c.fillStyle = '#ffffff';
+        c.beginPath();
+        c.arc(8, 8, 7.5, 0, Math.PI * 2);
+        c.fill();
+        tex.refresh();
+      }
+    }
+    for (let i = 0; i < 320; i++) {
+      const a = 0.25 + rnd() * 0.6;
+      const x = -1200 + rnd() * 3040;
+      const y = rnd() * BASE;
+      this.add.image(x, y, 'tw_star').setDisplaySize(1, 1).setScale(((1.5 + rnd() * 3.5) * 2) / 16).setAlpha(a).setDepth(0);
+    }
     // soft clouds drifting past the tower
     for (let i = 0; i < 14; i++) {
       const c = this.add.ellipse(-900 + rnd() * 2440, 300 + rnd() * (BASE - 600), 260 + rnd() * 300, 60 + rnd() * 40, 0xb9a8f0, 0.08).setDepth(0.5);
@@ -670,6 +686,7 @@ export class TowerScene extends Phaser.Scene {
       { x: i.x, y: i.y, rot: i.rotation, alpha: i.alpha, visible: i.visible, tint: i.isTinted ? i.tintTopLeft : null },
       front ? front.homeX : i.x - 100,
       this.bar.stag > 0,
+      foe.sh > 0,
     );
   }
 
@@ -736,8 +753,8 @@ export class TowerScene extends Phaser.Scene {
     const rigged = fl.monster in RIG_H;
     const img = this.add.image(TX + FOE_X, y + 8, rigged ? this.blankTexture() : this.monsterTexture(fl.monster)).setOrigin(0.5, 1).setDisplaySize(fh, fh).setDepth(5.5).setVisible(false);
     if (rigged) {
-      this.rig = new SlimeBoss(this, fh, 5.5);
-      this.rig.hide();
+      this.rig = makeRig(fl.monster, this, fh, 5.5);
+      this.rig?.hide();
     }
     this.foe = {
       id: fl.monster, img, prefix: null, hp: init.hp[MON], max: res.foeMax, sh: init.sh[MON], ult: -1, down: false, slot: 0,
@@ -860,8 +877,8 @@ export class TowerScene extends Phaser.Scene {
     if (!foe) return;
     const boss = fl.kind !== 'normal';
     if (this.rig) {
-      // she drops from the ceiling with a splat
-      this.rig.dropIn();
+      // its entrance (the slime drops from the ceiling, the golem rises, the wraith fades in, the hydra's heads rear up)
+      this.rig.enter();
       await this.wait(this.skip ? 0 : 420, gen);
     }
     if (!this.rig) this.tweens.add({ targets: foe.img, angle: boss ? 6 : 3, duration: 90, yoyo: true, repeat: boss ? 3 : 1, ease: 'Quad.easeOut', onComplete: () => foe.img.setAngle(0) });
@@ -1426,37 +1443,42 @@ export class TowerScene extends Phaser.Scene {
   }
 
   /**
-   * A rigged monster's ultimate (Big Mama Slime's Body Slam) as a cut-scene; the fight holds until it lands.
-   * 1. The room goes dark, a slime-green band slams in with her roaring portrait, her name and the move's name.
-   * 2. She crouches, leaps out of the top of the room, her shadow swells over the team, she crashes down on them:
-   *    a white flash, shockwave rings, goo everywhere and a hard shake; then she hops back home.
+   * A rigged monster's ultimate as a cut-scene; the fight holds until it lands (bossRig.ts CUT has each one's look).
+   * 1. The room goes dark, a band in the boss's colours slams in with its roaring portrait, its name and the move's name.
+   * 2. The rig plays the move in the room (Body Slam: she leaps out of the room and crashes on the team; Earthquake: the
+   *    golem pounds the floor; Soul Lantern: the wraith drinks the team's souls; Triple Bite: three heads strike; ...).
+   *    When it lands: a flash, a shake, rings on the floor, and heroes it hits are squashed.
    */
   private monsterCut(move: string, targets: number[]) {
     const rig = this.rig;
     const foe = this.foe;
     if (!rig || !foe) return;
+    const look = CUT[move] ?? CUT_NONE;
     const now = this.time.now;
     const rt = roomTop(this.roomN);
     const cutMs = this.beat(900);
-    const slamMs = this.beat(1300);
-    this.holdUntil = now + cutMs + slamMs * 0.8;
-    this.busyUntil = Math.max(this.busyUntil, now + cutMs + slamMs);
+    const moveMs = this.beat(look.ms);
+    // the fight waits until the rig says the move landed (its callback); the cap only matters if it never does
+    this.holdUntil = now + cutMs + moveMs + this.beat(400);
+    this.busyUntil = Math.max(this.busyUntil, now + cutMs + moveMs);
     this.bar.wind = null;
     this.intentImg?.setVisible(false);
     const m = MONSTERS_BY_ID[this.foeId];
+    const def = m?.ults?.find((u) => u.id === move);
     // 1. the cut-in
-    const dim = this.add.rectangle(TX, rt, RW, RH, 0x06140a, 0).setOrigin(0, 0).setDepth(25);
-    const band = this.add.rectangle(CX + RW, rt + 112, RW + 160, 92, 0x0f2a18, 0.96).setStrokeStyle(4, 0x8ff0a0, 1).setAngle(5).setDepth(26);
-    const streak = this.add.rectangle(CX + RW, rt + 70, RW + 160, 5, 0xa6eaa0, 0.9).setAngle(5).setDepth(26.5);
-    const streak2 = this.add.rectangle(CX + RW, rt + 154, RW + 160, 5, 0xa6eaa0, 0.9).setAngle(5).setDepth(26.5);
-    const face = new SlimeBoss(this, 120, 27, true);
-    face.portraitFace('roar');
+    const dim = this.add.rectangle(TX, rt, RW, RH, look.dim, 0).setOrigin(0, 0).setDepth(25);
+    const band = this.add.rectangle(CX + RW, rt + 112, RW + 160, 92, look.band, 0.96).setStrokeStyle(4, look.rim, 1).setAngle(5).setDepth(26);
+    const streak = this.add.rectangle(CX + RW, rt + 70, RW + 160, 5, look.rim, 0.9).setAngle(5).setDepth(26.5);
+    const streak2 = this.add.rectangle(CX + RW, rt + 154, RW + 160, 5, look.rim, 0.9).setAngle(5).setDepth(26.5);
+    const face = makeRig(this.foeId, this, 120, 27, true);
+    face?.portraitFace();
     const fp = { x: CX + RW, y: rt + 168 };
-    const drive = (dt: number) => face.update(dt, { x: fp.x, y: fp.y, rot: 0.06, alpha: 1, visible: true, tint: null }, CX - 200, false);
-    const onUpdate = (_: number, dt: number) => drive(dt);
+    // the portrait is destroyed by a tween during the scene's update event, which still calls this listener once after
+    let faceOn = true;
+    const onUpdate = (_: number, dt: number) => faceOn && face?.update(dt, { x: fp.x, y: fp.y, rot: 0.06, alpha: 1, visible: true, tint: null }, CX - 200, false, false);
     this.events.on('update', onUpdate);
     const t1 = this.add
-      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: '16px', color: '#a6eaa0', stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
+      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: '16px', color: look.text, stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(27)
       .setAlpha(0);
@@ -1469,7 +1491,7 @@ export class TowerScene extends Phaser.Scene {
     const objs = [dim, band, streak, streak2, t1, t2];
     this.tweens.add({ targets: dim, fillAlpha: 0.55, duration: cutMs * 0.15 });
     this.tweens.add({ targets: [band, streak, streak2], x: CX, duration: cutMs * 0.22, ease: 'Cubic.easeOut' });
-    this.tweens.add({ targets: fp, x: CX + 140, duration: cutMs * 0.3, ease: 'Back.easeOut', onComplete: () => face.roar() });
+    this.tweens.add({ targets: fp, x: CX + 140, duration: cutMs * 0.3, ease: 'Back.easeOut', onComplete: () => face?.roar() });
     this.tweens.add({ targets: t1, alpha: 1, duration: cutMs * 0.15, delay: cutMs * 0.18 });
     this.tweens.add({
       targets: t2, alpha: 1, scale: 1, duration: cutMs * 0.18, delay: cutMs * 0.24, ease: 'Back.easeOut',
@@ -1486,37 +1508,48 @@ export class TowerScene extends Phaser.Scene {
         targets: objs, alpha: 0, duration: cutMs * 0.15,
         onComplete: () => {
           objs.forEach((o) => o.destroy());
+          faceOn = false;
           this.events.off('update', onUpdate);
-          face.destroy();
+          face?.destroy();
         },
       });
       this.tweens.add({ targets: fp, x: CX + RW, duration: cutMs * 0.15 });
     });
-    // 2. the leap and the slam on the team
+    // 2. the move in the room
     const team = targets.map((w) => this.heroes[w]).filter((h) => h && !h.down);
     const tx = team.length ? team.reduce((s2, h) => s2 + h.homeX, 0) / team.length : foe.homeX - 160;
     this.time.delayedCall(cutMs, () => {
       if (this.rig !== rig) return;
       fightSfx('whoosh', { pitch: -10 });
-      // her shadow swells over the team while she is up there
-      const shadow = this.add.ellipse(tx, this.standY() + 2, 30, 8, 0x000000, 0.0).setDepth(5.2);
-      this.tweens.add({ targets: shadow, width: 200, height: 26, fillAlpha: 0.45, duration: slamMs * 0.6, delay: slamMs * 0.15, ease: 'Quad.easeIn' });
-      for (const h of team) this.time.delayedCall(slamMs * 0.5, () => this.float(h.homeX, h.img.y - h.h - 10, '!', '#ff8a8a', 18));
-      rig.slam(tx, slamMs, () => {
-        shadow.destroy();
+      const y = this.standY();
+      // Body Slam: her shadow swells over the team while she is up there
+      const shadow = look.shadow ? this.add.ellipse(tx, y + 2, 30, 8, 0x000000, 0.0).setDepth(5.2) : null;
+      if (shadow) {
+        this.tweens.add({ targets: shadow, width: 200, height: 26, fillAlpha: 0.45, duration: moveMs * 0.6, delay: moveMs * 0.15, ease: 'Quad.easeIn' });
+        for (const h of team) this.time.delayedCall(moveMs * 0.5, () => this.float(h.homeX, h.img.y - h.h - 10, '!', '#ff8a8a', 18));
+      }
+      rig.ult(move, { targets: team.map((h) => this.chest(h)), teamX: tx, floorY: y }, moveMs, () => {
+        if (this.rig === rig) this.holdUntil = this.time.now;
+        shadow?.destroy();
         const cam = this.cameras.main;
-        cam.shake(520, 0.026);
-        cam.flash(140, 230, 255, 220);
+        cam.shake(look.shake > 0.02 ? 520 : 300, look.shake);
+        cam.flash(140, ...look.flash);
         fightSfx('thump');
-        fightSfx('crack', { pitch: -10 });
-        sfx('ko', { force: true });
-        const y = this.standY();
-        for (let i = 0; i < 3; i++) {
-          const ring = this.add.ellipse(tx, y, 40, 12, 0x000000, 0).setStrokeStyle(5 - i, i ? 0xa6eaa0 : 0xffffff, 0.95).setDepth(5.9);
-          this.tweens.add({ targets: ring, scaleX: 9 + i * 3, scaleY: 5 + i * 2, alpha: 0, duration: 520 + i * 160, delay: i * 90, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+        if (def?.hit) {
+          fightSfx('crack', { pitch: -10 });
+          sfx('ko', { force: true });
+        } else fightSfx('bell', { pitch: 4 });
+        if (look.rings !== undefined) {
+          for (let i = 0; i < 3; i++) {
+            const ring = this.add.ellipse(tx, y, 40, 12, 0x000000, 0).setStrokeStyle(5 - i, i ? look.rings : 0xffffff, 0.95).setDepth(5.9);
+            this.tweens.add({ targets: ring, scaleX: 9 + i * 3, scaleY: 5 + i * 2, alpha: 0, duration: 520 + i * 160, delay: i * 90, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+          }
         }
-        for (const h of team) {
-          this.tweens.add({ targets: h.img, scaleY: h.baseScale * 0.55, scaleX: h.baseScale * 1.3, duration: 90, yoyo: true, hold: 220, ease: 'Quad.easeOut', onComplete: () => h.img.setScale(h.baseScale) });
+        // heroes it hits are squashed flat for a moment
+        if (def?.hit) {
+          for (const h of team) {
+            this.tweens.add({ targets: h.img, scaleY: h.baseScale * 0.55, scaleX: h.baseScale * 1.3, duration: 90, yoyo: true, hold: 220, ease: 'Quad.easeOut', onComplete: () => h.img.setScale(h.baseScale) });
+          }
         }
       });
     });

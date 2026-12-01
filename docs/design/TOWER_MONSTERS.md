@@ -146,5 +146,6 @@ fight rules and results are unchanged.
 
 ## Not built yet
 
-- Monster art (emoji and a colour today), more monsters per floor band, a monster page in the panel beyond the tooltip.
+- Art for the normal monsters (emoji and a colour today; the 4 bosses have rigs, `docs/design/RIGS.md`), more monsters
+  per floor band, a monster page in the panel beyond the tooltip.
 - Tower and boss music.

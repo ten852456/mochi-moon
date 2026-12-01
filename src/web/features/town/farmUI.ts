@@ -9,21 +9,26 @@ import { LINE_ICON } from '../../../sim/skills';
 import * as F from '../../../sim/farm';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
+import { GOLD_LV, MOON_LV } from './townLooks';
 
 export let farm: FarmView | null = null;
 export let feed: FeedRow[] = [];
 /** local time when `farm` arrived (the countdowns run from it) */
 let gotAt = 0;
 let loading: Promise<void> | null = null;
+/** bumped by every farm action: a fetch that started before the latest action must not overwrite its answer */
+let actionGen = 0;
 
 const name = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 
 /** Fetch the farm (the town calls this on entry and the timer refreshes it). */
 export function loadFarm(onDone?: () => void): Promise<void> {
+  const gen = actionGen;
   loading ??= Promise.all([api.farm(M.playerId()), api.feed().catch(() => ({ rows: [] as FeedRow[] }))])
     .then(([f, fd]) => {
-      farm = f;
       feed = fd.rows;
+      if (gen !== actionGen) return; // an action answered meanwhile: its farm is newer than this one
+      farm = f;
       gotAt = Date.now();
     })
     .catch(() => {
@@ -64,30 +69,6 @@ export const costHTML = (c: Partial<Record<string, number>>, have?: Record<strin
     .map(([k, v]) => `<span class="fcost${have && (have[k] ?? 0) < (v ?? 0) ? ' short' : ''}">${resIcon(k)}${v}</span>`)
     .join(' ');
 const have = (f: FarmView) => ({ ...f.res, stardust: f.stardust });
-
-// ---------- resource bar ----------
-export function farmBarHTML(): string {
-  const f = farm;
-  if (!f) return '';
-  const pill = (k: 'wood' | 'ore' | 'crystal') =>
-    `<span class="fpill${f.res[k] >= f.caps[k] ? ' full' : ''}" title="${resName(k)} ${f.res[k]}/${f.caps[k]}">${resIcon(k)}<b>${f.res[k]}</b></span>`;
-  const runs = f.runLimit
-    ? `<span class="fpill runs" title="${L('รอบฟรีที่เหลือ + ตั๋ว', 'free runs left + tickets')}">⚔️<b>${f.free}</b><small>${L('ฟรี', 'free')}</small> ${resIcon('ticket')}<b>${f.tickets}</b></span>`
-    : '';
-  const boost =
-    f.newbie > 0 || f.headStart > 0
-      ? `<span class="fpill boost" title="${L('ผลผลิตเพิ่ม', 'production boost')}">⬆ +${Math.round((f.newbie + f.headStart) * 100)}%</span>`
-      : '';
-  const stamps = `<span class="fpill stamps" title="${L(`การ์ดสะสมวัน: เข้าเล่นวันไหนก็ได้ ${F.STAMPS} วัน (ไม่ต้องติดกัน) ได้คริสตัล ${F.STAMP_REWARD.crystal} + ฟักไข่เร็วขึ้น`, `Day card: play any ${F.STAMPS} days (not in a row) for ${F.STAMP_REWARD.crystal} crystal + egg hours`)}">📅<b>${f.stamps}/${F.STAMPS}</b>${f.stampedToday ? '✓' : ''}</span>`;
-  const ro = f.rollover;
-  const note = ro
-    ? `<p class="fwarn">${L(
-        `ซีซั่น ${esc(ro.from)} จบแล้ว: ของเกินคลังกลายเป็นแต้มอนุสาวรีย์ ${ro.excess} · ตั๋วหมดอายุ ${ro.tickets} ใบ${ro.head ? ` · เริ่มซีซั่นใหม่ผลผลิต +${Math.round(ro.head * 100)}%` : ''}${ro.damaged ? ' · ภัยพิบัติทำให้อาคารเสียหาย 1 แห่ง' : ''}`,
-        `Season ${esc(ro.from)} ended: resources over the warehouse became ${ro.excess} monument points · ${ro.tickets} tickets expired${ro.head ? ` · head start +${Math.round(ro.head * 100)}% output` : ''}${ro.damaged ? ' · the calamity damaged one landmark' : ''}`,
-      )}</p>`
-    : '';
-  return `${note}<div class="farm-bar">${pill('wood')}${pill('ore')}${pill('crystal')}<span class="fpill">${resIcon('stardust')}<b>${f.stardust}</b></span>${runs}${stamps}${boost}</div>`;
-}
 
 // ---------- landmarks ----------
 const fmtLeft = (ms: number) => {
@@ -266,7 +247,9 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
     case 'farmPourFind': ops = [{ op: 'pourFind', id: i }]; break;
     case 'farmHatch':
       try {
+        actionGen++;
         const r = await api.hatch(M.playerId());
+        actionGen++;
         farm = r.farm;
         gotAt = Date.now();
         const it = F.EGG_POOL.find((x) => x.id === r.got);
@@ -279,7 +262,10 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
   }
   try {
     const before = farm;
-    farm = await api.farmOps(M.playerId(), ops);
+    actionGen++;
+    const next = await api.farmOps(M.playerId(), ops);
+    actionGen++; // also drops a fetch that started while this action was on its way
+    farm = next;
     gotAt = Date.now();
     const ot = farm.overtimeGot
       ? L(`⏰ ล่วงเวลาจากตรา: `, `⏰ Seal Overtime: `) + Object.entries(farm.overtimeGot).map(([k, n]) => `${resIcon(k)}+${Math.round(n ?? 0)}`).join(' ')
@@ -349,3 +335,90 @@ export function feedHTML(): string {
 /** a locked hero can be unlocked right now (the Hero Hall badge on the map) */
 export const canUnlockAny = () =>
   !!farm && farm.owned.length < HEROES.length && farm.stardust >= F.adoptCost(farm).stardust && farm.res.crystal >= F.adoptCost(farm).crystal;
+
+// ---------- town screen (2026-12-01 redesign): compact bar, restore %, free-slot bubbles, idle list ----------
+/** the hero working at a landmark, or null */
+const workplace = (f: FarmView, h: string): FarmBuilding | null => F.BUILDING_IDS.find((b) => f.jobs[b].some((j) => j.hero === h)) ?? null;
+export const idleHeroes = (f: FarmView) => f.owned.filter((h) => !workplace(f, h));
+
+/** The compact resource bar of the town screen: wood, ore, crystal, stardust, Ranked tickets (no labels; titles say). */
+export function townResHTML(): string {
+  const f = farm;
+  if (!f) return `<span class="tres-load muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</span>`;
+  const pill = (k: 'wood' | 'ore' | 'crystal') =>
+    `<span class="tres${f.res[k] >= f.caps[k] ? ' full' : ''}" data-res="${k}" title="${esc(`${resName(k)} ${f.res[k]}/${f.caps[k]}`)}">${resIcon(k)}<b>${f.res[k]}</b></span>`;
+  const tickets = f.runLimit
+    ? `<span class="tres" title="${esc(L(`ตั๋วแรงค์: ฟรี ${f.free} + ที่ทำ ${f.tickets} · ทั่วไปเล่นฟรีเสมอ`, `Ranked tickets: ${f.free} free + ${f.tickets} crafted · Casual is always free`))}">${resIcon('ticket')}<b>${f.runsLeft}</b></span>`
+    : '';
+  return `${pill('wood')}${pill('ore')}${pill('crystal')}<span class="tres" title="${esc(resName('stardust'))}">${resIcon('stardust')}<b>${f.stardust}</b></span>${tickets}`;
+}
+
+/**
+ * Town restore % (docs/design/FARM.md, "Town restore"): the producing landmarks' levels, each counted up to its
+ * moon look (MOON_LV = Lv25; the shrine stops at its max level), over the sum of those targets. A ruin (Lv0) counts 0.
+ * The gold / moon levels come from the map's looks (townLooks.ts), where output really doubles.
+ */
+export { GOLD_LV, MOON_LV };
+const restoreTarget = (b: FarmBuilding) => Math.min(F.maxLvOf(b), MOON_LV);
+export function townRestore(f: Pick<FarmView, 'lv'>): number {
+  let got = 0;
+  let need = 0;
+  for (const b of F.BUILDING_IDS) {
+    got += Math.max(0, Math.min(f.lv[b] ?? 0, restoreTarget(b)));
+    need += restoreTarget(b);
+  }
+  return need ? Math.floor((got / need) * 100) : 0;
+}
+export interface Milestone { id: string; th: string; en: string; thWhy: string; enWhy: string; done: boolean }
+/** the restore milestones, in order (FARM.md) */
+export function milestones(f: FarmView): Milestone[] {
+  const lvs = F.BUILDING_IDS.map((b) => f.lv[b] ?? 0);
+  const m = f.monument;
+  return [
+    { id: 'repair', th: 'ซ่อมครบทุกอาคาร', en: 'Every landmark repaired', thWhy: 'ไม่มีซากเหลือ ผลิตเต็มกำลัง', enWhy: 'no ruins left, full output', done: !F.BUILDING_IDS.some((b) => F.isRuin(f, b)) },
+    { id: 'lv5', th: 'ทุกอาคาร Lv5', en: 'Every landmark Lv5', thWhy: 'ช่องงานและคลังเต็มขั้น', enWhy: 'all job slots and storage', done: F.BUILDING_IDS.every((b) => (f.lv[b] ?? 0) >= Math.min(5, F.maxLvOf(b))) },
+    { id: 'gold', th: 'อาคารทองแห่งแรก', en: 'First gold landmark', thWhy: `Lv${GOLD_LV}: ผลผลิต ×2`, enWhy: `Lv${GOLD_LV}: output ×2`, done: lvs.some((x) => x >= GOLD_LV) },
+    { id: 'moon', th: 'อาคารจันทราแห่งแรก', en: 'First moon landmark', thWhy: `Lv${MOON_LV}: ผลผลิต ×2 อีกครั้ง`, enWhy: `Lv${MOON_LV}: output ×2 again`, done: lvs.some((x) => x >= MOON_LV) },
+    { id: 'monument', th: 'อนุสาวรีย์ครบเป้า', en: 'Monument goal reached', thWhy: 'ทุกเมืองรอดภัยพิบัติท้ายซีซั่น', enWhy: "every town survives the season's calamity", done: m.points >= m.goal },
+  ];
+}
+
+/** Landmarks with a free job slot while an idle hero waits: [landmark, the hero who fits it best]. */
+export function freeSlots(): [FarmBuilding, string][] {
+  const f = farm;
+  if (!f) return [];
+  const idle = idleHeroes(f);
+  if (!idle.length) return [];
+  // a ruin shows its Repair tag instead (the map would stack two calls to action on one roof)
+  return F.BUILDING_IDS.filter((b) => f.slots[b] > f.jobs[b].length && !F.isRuin(f, b)).map((b) => [b, [...idle].sort((a, c) => Number(F.fits(c, b)) - Number(F.fits(a, b)))[0]] as [FarmBuilding, string]);
+}
+
+/** "1 h 20 m" / "20 m" */
+export const fmtDur = (ms: number) => {
+  const m = Math.max(1, Math.ceil(ms / 60_000));
+  return m >= 60 ? L(`${Math.floor(m / 60)} ชม. ${m % 60} น.`, `${Math.floor(m / 60)}h ${m % 60}m`) : L(`${m} น.`, `${m}m`);
+};
+/** every owned hero: where it works (progress, time to full) or idle (the landmark "send" would pick) */
+export function workRows(): { hero: string; b: FarmBuilding | null; fill: number; fullAt: number; ready: number; sendTo: FarmBuilding | null }[] {
+  const f = farm;
+  if (!f) return [];
+  const plan = fillOps();
+  return f.owned.map((h) => {
+    const b = workplace(f, h);
+    const j = b ? f.jobs[b].find((x) => x.hero === h) : undefined;
+    const p = plan.find((x) => x.op === 'send' && x.hero === h) as { b: FarmBuilding } | undefined;
+    return { hero: h, b, fill: j?.fill ?? 0, fullAt: j ? gotAt + j.fullIn : 0, ready: j?.ready ?? 0, sendTo: p?.b ?? null };
+  });
+}
+/** the soonest a working hero's storage fills (ms from now), or null */
+export function nextFullIn(): number | null {
+  const rows = workRows().filter((r) => r.b && r.fill < 1);
+  return rows.length ? Math.min(...rows.map((r) => r.fullAt)) - Date.now() : null;
+}
+/** time-left labels of the idle panel tick with the "full in" ones */
+export function tickWork(root: ParentNode) {
+  root.querySelectorAll<HTMLElement>('[data-left-at]').forEach((el) => {
+    const ms = Number(el.dataset.leftAt) - Date.now();
+    el.textContent = ms > 0 ? fmtDur(ms) : L('ครบแล้ว', 'full');
+  });
+}

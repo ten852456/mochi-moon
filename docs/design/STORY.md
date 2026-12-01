@@ -50,6 +50,24 @@ in and a short shake.
   current one shows; a panel waits at most 2.5 s for its image.
 - Voice (`assets/voice/<th|en>/story/<key>`) is fetched when its panel plays; a missing clip is silent.
 
+## Music
+
+Made in code by `tools/assets/story_music.py` from the game's main theme (`tools/assets/theme.py`); what each
+piece is and the numbers from `tools/assets/music_check.py` are in `docs/design/MUSIC.md`. Files in
+`assets/music/story/`, fetched when the story opens and let go when it ends.
+
+- **The prologue score** (`prologue`, one 63 s file): eight sections cut to the panel times (`PANEL_MS` in the script;
+  `tests/story-check.ts` fails if they differ from `storyData.ts`). On every panel change the player checks where the
+  score is: within 0.5 s of the panel's cue it plays on; after a skip or a slow image it fades out in 0.25 s and starts
+  again at the cue (a start that waited for the file begins as much later in the file, so it stays in step).
+- **Zone stingers** (`garden`, `gate`, `lanterns`, `summit`, 3.6-5 s): start with the zone panel; the hit is at
+  0.62 s, when the zone name slams in (`story.css`). A stinger that loads late starts that much into the file, so the hit
+  still lands on the slam.
+- **The game's music**: the loop (town, arena …) fades out when the story opens and comes back when it ends; a loop the
+  game asks for meanwhile waits for the end. Story music goes through its own bus under the music volume (and mute),
+  so the player's settings apply. Under a narration clip that bus ducks to 35 % and comes back after it.
+- Ending: done = a 1.4 s fade (the last chord rings), skipped = 0.8 s.
+
 ## Voice
 
 Lines: `tools/assets/story-voice-lines.json` (written from `storyData.ts` by `npx tsx tests/story-check.ts --write`;

@@ -462,7 +462,7 @@ It prints the first day, a weekly table per kind and these targets with ✓ / �
 
 | Target | Why |
 |---|---|
-| A lumber level past Lv5 costs 13–26 h of its output (median of weeks 2+, no week under 8 h) | about one level a day; the ×2 every 10th level makes the hours saw-tooth |
+| A lumber level past Lv5 costs 13–26 h of its output (median of weeks 2+, no week under 8 h) | about one level a day; the ×2 every 10 levels past Lv5 (Lv15, Lv25, …) makes the hours saw-tooth |
 | Wood burn ÷ mint 0.8–1.05, ore 0.7–1.05 (weeks 2+) | nothing piles up unspent |
 | Crystal stock under 150 at week 6 | crystal stays the scarce key (v5.1) |
 | Under 10% of work time lost to full storage | a player who keeps to their schedule loses nothing |
@@ -512,6 +512,44 @@ the playtest's numbers from /admin.
   lost the day-1 hook. Now a fast shift runs until one storage's worth of game time is used (`Job.fastUsed`), however
   often it is collected: the same total as before, never more.
 - The look of each landmark by level, the level tags and the upgrade moment: `docs/design/TOWN_PROGRESSION.md`.
+
+## Town screen and town restore (2026-12-01, design boards Town / Town-desk / Town-season)
+
+The screen around the map (`src/web/features/town/townHud.ts`, styles at the end of `src/web/styles/farm.css`):
+
+- **Phones upright:** a compact bar (wood, ore, crystal, stardust, Ranked tickets, a settings gear that shows the
+  site header: language, sound, help, version), the restore strip under it, the map (it fills the width and crops; drag
+  to see the rest, `data-pan` in `app/layout.ts`), the **Today** card or the **idle** card, and a bottom nav:
+  เมือง · idle | ฮีโร่ | a big round เล่น (the arena) | หอคอย | ตลาด.
+- **Wide screens:** the map fills the screen; Today on the left, idle work on the right; "เล่น · สนามประลอง" (casual
+  free, ranked ticket) in the bottom centre with the Tower and the Heroes beside it. Phones on their side fold the
+  two cards into two tabs.
+- **Today** (one tap each, done rows greyed with a check and sunk to the bottom): the first-steps card
+  (`firstSteps.ts`), collect what is ready, send idle heroes, a run in progress or the Ranked tickets, the Tower's
+  counted climbs (once the Tower is open to the player), the day card stamp.
+- **Idle card:** every owned hero, where it works, a fill bar and the time until its storage is full (Collect on a
+  full one), or idle with Send (the landmark the "fill jobs" plan would pick).
+- **Map bubbles:** the Phaser ready bubble shows what is ready (tap = collect); an HTML bubble "ว่าง · ส่งฮีโร่" sits over
+  a landmark with a free job slot while a hero idles (tap = send the hero who fits it best). A ruin shows its
+  Repair tag instead (town-progression); the Today card still offers Send.
+- A drag on the map pans it and turns the town scene's input off until the finger lifts, so a pan never taps a
+  building.
+
+**Town restore %** = Σ over the producing landmarks (lumber, mine, shrine) of min(Lv, target) ÷ Σ targets, where the
+target is Lv25 (the moon look, `MOON_LV` in `townLooks.ts`) or the landmark's max level if lower (the shrine stops at
+Lv5). So the total is 25 + 25 + 5 = 55 levels; a town of Lv1 landmarks is 5%, a ruin (Lv0) counts 0. It rounds down, so 100% means every
+target reached. When more landmarks get levels, they join the sum with the same rule.
+
+**Milestones** (the restore window, from the strip):
+
+1. Every landmark repaired (`F.isRuin`: no Lv0 ruin and no calamity damage).
+2. Every landmark Lv5 (the shrine's max).
+3. The first gold landmark (Lv15: the first ×2 output step, `GOLD_LV`).
+4. The first moon landmark (Lv25: ×2 again, `MOON_LV`).
+5. The season monument reaches its goal.
+
+The strip also shows the production boost; the top bar carries the rank pill (tier and Moon Points, a tap opens the
+leaderboard; `rankPillHTML` in `ui.ts`, from the rank feature). Display only: nothing here changes a rule or a fight.
 
 ## Open questions
 

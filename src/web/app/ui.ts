@@ -93,6 +93,8 @@ let scene!: CombatScene;
 let stage!: Stage;
 /** the building whose window is open in town (null = just the map) */
 let selected: string | null = null;
+/** the building whose window already played its pop-in (re-renders while it is open do not replay it) */
+let popped: string | null = null;
 let run: R.RunState | null = null;
 let view: View = 'title';
 /** seed of the next run: it also decides which heroes are offered. Kept until a run starts, so leaving the screen does not re-roll. */
@@ -625,9 +627,19 @@ function render() {
   hideTip();
   // shop → shop: keep each panel's inner scroll (buying or selling must not jump the lists back to the top)
   const keep = view === 'shop' && $panel.querySelector('.shopv') ? [...$panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side')].map((e) => e.scrollTop) : null;
+  // a building's window → the same window: keep its scroll and which folded sections are open (a click inside
+  // re-renders the window, which would otherwise jump back to the top and fold everything again)
+  const box0 = $panel.querySelector<HTMLElement>('.town-box');
+  const boxKeep = box0 ? { b: box0.dataset.b, top: box0.scrollTop, open: [...box0.querySelectorAll('details')].map((d) => d.open) } : null;
   $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML();
   toast = '';
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
+  const box1 = $panel.querySelector<HTMLElement>('.town-box');
+  if (boxKeep && box1 && box1.dataset.b === boxKeep.b) {
+    const ds = box1.querySelectorAll('details');
+    if (ds.length === boxKeep.open.length) ds.forEach((d, k) => (d.open = boxKeep.open[k]));
+    box1.scrollTop = boxKeep.top;
+  }
   clearPick($panel);
   if (view === 'shop' && run) {
     syncChains($panel, run);
@@ -699,7 +711,8 @@ function renderTown() {
   const b = selected ? BUILDING_BY_ID[selected] : null;
   let detail = '';
   if (b) {
-    let body = `<p>${b.desc}</p>`;
+    // the Tower has its own header (towerUI.ts), so its one-line description would only repeat it
+    let body = b.id === 'tower' ? '' : `<p>${b.desc}</p>`;
     if (b.id === 'lumber' || b.id === 'mine' || b.id === 'shrine') body += FU.landmarkHTML(b.id, (h) => heroArt(h, 'small'));
     if (b.id === 'arena') {
       body += FU.arenaGateHTML();
@@ -753,10 +766,14 @@ function renderTown() {
       body += `<p class="muted">${L('เร็วๆ นี้:', 'Coming soon:')} ${b.future}</p>`;
     }
     // v0.0.1 UI cleanup: a building's details open in a window over the map (the left panel is gone)
-    detail = `<div class="modal town-modal" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(b.name)}">
-      <div class="town-box bcard"><div class="town-box-h"><h3>${b.name}${b.open ? '' : ` <span class="mark">${L('เร็วๆ นี้', 'soon')}</span>`}</h3>
+    const pop = popped !== b.id;
+    popped = b.id;
+    const wide = b.id === 'tower' ? ' town-box-wide' : '';
+    detail = `<div class="modal town-modal${pop ? ' pop' : ''}" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(b.name)}">
+      <div class="town-box bcard${wide}" data-b="${b.id}"><div class="town-box-h"><h3>${b.name}${b.open ? '' : ` <span class="mark">${L('เร็วๆ นี้', 'soon')}</span>`}</h3>
       <button class="ghost small" data-a="townClose">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
+  if (!b) popped = null;
   // the whole town on screen; one slim bar over it: resources + collect all + fill jobs + battle
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   return `<div class="town-hud glass">${FU.farmBarHTML()}${townActionsHTML()}</div>${selected ? '' : FS.firstStepsHTML()}

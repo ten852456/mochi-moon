@@ -26,6 +26,7 @@ import '../styles/arenaux.css'; // arena UX pass: decluttered shop and fight in 
 import '../styles/pickux.css'; // card hero select over the arena: radar, platform, Start
 import '../styles/shop2.css'; // one-screen shop: the bunny's stall, hold to buy, skills drawer, day splash
 import '../styles/farm.css'; // idle town: resources, landmarks, eggs, monument (after the UX sheets: the town bar wins)
+import '../styles/tower.css'; // Magic Tower panel (after farm.css)
 import { initCodex } from '../ui/codex';
 import { mountFeedback } from '../app/feedback';
 import { mountVersion, notesOnStart } from '../app/releaseNotes';

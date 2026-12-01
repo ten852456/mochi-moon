@@ -1191,6 +1191,13 @@ function sellSkill(i: number, from: DOMRect | null) {
 /** A card dropped into the skill list (mouse drag) or onto the phone's slot row: buy it at `pos` (null = upgrade). */
 function dragBuy(i: number, pos: number | null) {
   if (!run || view !== 'shop') return;
+  // an upgrade with two branches: the player picks one first (the same branch picker as its button)
+  const o = run.shop[i];
+  if (o && R.upgradeOf(run, o) && R.offerChoices(run, o).length > 1) {
+    branchOpen = i;
+    render();
+    return;
+  }
   const err = buyOffer(i, pos);
   if (err) {
     toast = runErr(err);

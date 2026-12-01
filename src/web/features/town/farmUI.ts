@@ -9,6 +9,7 @@ import { LINE_ICON } from '../../../sim/skills';
 import * as F from '../../../sim/farm';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
+import { GOLD_LV, MOON_LV } from './townLooks';
 
 export let farm: FarmView | null = null;
 export let feed: FeedRow[] = [];
@@ -354,10 +355,10 @@ export function townResHTML(): string {
 
 /**
  * Town restore % (docs/design/FARM.md, "Town restore"): the producing landmarks' levels, each counted up to its
- * moon look (Lv20; the shrine stops at its max level), over the sum of those targets. A ruin (Lv0) counts 0.
+ * moon look (MOON_LV = Lv25; the shrine stops at its max level), over the sum of those targets. A ruin (Lv0) counts 0.
+ * The gold / moon levels come from the map's looks (townLooks.ts), where output really doubles.
  */
-export const GOLD_LV = 10;
-export const MOON_LV = 20;
+export { GOLD_LV, MOON_LV };
 const restoreTarget = (b: FarmBuilding) => Math.min(F.maxLvOf(b), MOON_LV);
 export function townRestore(f: Pick<FarmView, 'lv'>): number {
   let got = 0;

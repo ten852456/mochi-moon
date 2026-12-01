@@ -462,7 +462,7 @@ It prints the first day, a weekly table per kind and these targets with ✓ / �
 
 | Target | Why |
 |---|---|
-| A lumber level past Lv5 costs 13–26 h of its output (median of weeks 2+, no week under 8 h) | about one level a day; the ×2 every 10th level makes the hours saw-tooth |
+| A lumber level past Lv5 costs 13–26 h of its output (median of weeks 2+, no week under 8 h) | about one level a day; the ×2 every 10 levels past Lv5 (Lv15, Lv25, …) makes the hours saw-tooth |
 | Wood burn ÷ mint 0.8–1.05, ore 0.7–1.05 (weeks 2+) | nothing piles up unspent |
 | Crystal stock under 150 at week 6 | crystal stays the scarce key (v5.1) |
 | Under 10% of work time lost to full storage | a player who keeps to their schedule loses nothing |
@@ -536,16 +536,16 @@ The screen around the map (`src/web/features/town/townHud.ts`, styles at the end
   building.
 
 **Town restore %** = Σ over the producing landmarks (lumber, mine, shrine) of min(Lv, target) ÷ Σ targets, where the
-target is Lv20 (the moon look) or the landmark's max level if lower (the shrine stops at Lv5). So the total is
-20 + 20 + 5 = 45 levels; a new town at Lv1 is 6%, a ruin (Lv0) counts 0. It rounds down, so 100% means every
+target is Lv25 (the moon look, `MOON_LV` in `townLooks.ts`) or the landmark's max level if lower (the shrine stops at
+Lv5). So the total is 25 + 25 + 5 = 55 levels; a town of Lv1 landmarks is 5%, a ruin (Lv0) counts 0. It rounds down, so 100% means every
 target reached. When more landmarks get levels, they join the sum with the same rule.
 
 **Milestones** (the restore window, from the strip):
 
 1. Every landmark repaired (`F.isRuin`: no Lv0 ruin and no calamity damage).
 2. Every landmark Lv5 (the shrine's max).
-3. The first gold landmark (Lv10: the first ×2 output step).
-4. The first moon landmark (Lv20: ×2 again).
+3. The first gold landmark (Lv15: the first ×2 output step, `GOLD_LV`).
+4. The first moon landmark (Lv25: ×2 again, `MOON_LV`).
 5. The season monument reaches its goal.
 
 The strip also shows the production boost; the top bar carries the rank pill (tier and Moon Points, a tap opens the

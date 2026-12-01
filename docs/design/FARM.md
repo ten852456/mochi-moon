@@ -447,6 +447,41 @@ Build plan task 4. Rules in `src/shared/vault.ts`, screens in `src/web/features/
 - **Admin:** `POST /api/admin/vault/grant` also takes `{kind:'offer', hero, grade, roll, timing}` for testers.
 - Not yet: merge and dissolve, the first Seal after run 2 (onboarding), Overtime, telemetry events.
 
+## Tuning targets (idle tuning pass, 2026-12-01)
+
+`npm run farm-sim` (`tools/farm-sim.ts`) plays a 6-week season with the real rules in `src/sim/farm.ts` for three
+kinds of player (free 1 h/day with 2 visits, casual 20 min/day with 1 visit, heavy 3 h/day with a visit every 4 h).
+They adopt heroes, craft tickets, claim and merge Seals and craft for the Tower (an accounting model around the town).
+It prints the first day, a weekly table per kind and these targets with ✓ / ✗:
+
+| Target | Why |
+|---|---|
+| A lumber level past Lv5 costs 13–26 h of its output (median of weeks 2+, no week under 8 h) | about one level a day; the ×2 every 10th level makes the hours saw-tooth |
+| Wood burn ÷ mint 0.8–1.05, ore 0.7–1.05 (weeks 2+) | nothing piles up unspent |
+| Crystal stock under 150 at week 6 | crystal stays the scarce key (v5.1) |
+| Under 10% of work time lost to full storage | a player who keeps to their schedule loses nothing |
+| Under 3% of output thrown away by the warehouse | the cap is a safety net, not a wall |
+| At least 1 upgrade every week | always a goal in reach |
+
+What the pass changed (town rules only: no fight or run rule, nothing in Rust):
+- **Day-1 hook for the whole team.** Every job sent within 2 min of the first send (`FIRST_SHIFT_WINDOW_MS`) fills in
+  5 min. Before, only the first job was fast and "Fill jobs" put it on the mine, so the first session made ~2 wood
+  and could not pay the 60 wood of lumber Lv2.
+- **"Fill jobs" spread** (`FILL_WEIGHT`: lumber 1, mine 1, shrine 0.75): 5 heroes go 2 / 2 / 1, 6 go 2 / 2 / 2. The
+  even spread put 2 of 5 on the shrine, ore ran short and the 1-visit player threw away 13–26% of their wood. At
+  0.4 crystal ran out for levels 20+ (each costs `floor(level / 10)` crystal).
+- **Rotation heroes go home.** A free-rotation hero works its shift and leaves at the first collect after the rotation
+  ends. Before, nothing sent it home, so a few days of rotations filled every slot with heroes nobody adopted.
+- The old `farm-sim` stopped levelling at 6/6/5 in week 2: the shrine (capped at Lv5) was always the "cheapest"
+  landmark and its failed upgrade ended the loop. The new harness skips capped landmarks.
+
+Results (seed 1, 40 players a kind): casual player levels lumber 15 → 26 by week 6 and waste at the warehouse
+13–26% → 0% from week 3; a new player's first session (10 min) now pays for lumber Lv2 and mine Lv2. Every
+target passes except the warehouse one, just over the line: the free player throws away 4% (14% in week 5, ore filling
+the warehouse late in the season: Tower climbs pay ore and Kit is the only big ore sink) and the casual player 3%
+(week 2). Open: a later ore sink or Tower rewards in wood (`docs/research/V51_ECONOMY_CHECK.md` point 5). Also by
+design: a 1-visit-a-day player loses 32% of work time in week 1, while storage is 12–16 h (Lv1–3).
+
 ## Open questions
 
 1. Bot quota (vision: resources also pay for bot runs) — later, when bots ship.

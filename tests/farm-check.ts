@@ -56,6 +56,50 @@ const veteran = () => {
   check('newbie boost fades to 0 after 7 days', F.newbieBoost(f, T0 + 8 * 24 * H) === 0 && F.newbieBoost(f, T0) === 1);
 }
 
+// day-1 hook covers the whole starting team: every job sent within FIRST_SHIFT_WINDOW_MS is fast, later ones are not
+{
+  const f = F.newFarm(T0);
+  f.lv = { lumber: 2, mine: 2, shrine: 1 };
+  for (const s of F.fillPlan(f, f.owned)) op(f, { op: 'send', b: s.b, hero: s.hero }, T0 + 30_000);
+  const fast = F.BUILDING_IDS.flatMap((b) => f.jobs[b]).filter((j) => j.fast).length;
+  check('first shift: all 4 starters sent with "Fill jobs" are fast', fast === 4, `fast ${fast}`);
+  op(f, { op: 'collect' }, T0 + 30_000 + 5 * 60_000);
+  check('first session pays for lumber Lv2 and mine Lv2 (120 wood + 80 ore)', f.res.wood >= 120 && f.res.ore >= 80, `wood ${f.res.wood} ore ${f.res.ore}`);
+  op(f, { op: 'recall', hero: 'pyro' }, T0 + 10 * 60_000);
+  op(f, { op: 'send', b: 'lumber', hero: 'pyro' }, T0 + 10 * 60_000);
+  check('a job sent after the window is a normal shift', !f.jobs.lumber.find((j) => j.hero === 'pyro')?.fast);
+}
+
+// "Fill jobs" spread: lumber and mine 1:1, the shrine a little less
+{
+  const f = veteran();
+  f.lv = { lumber: 5, mine: 5, shrine: 5 };
+  const spread = (heroes: string[]) => {
+    const c = { lumber: 0, mine: 0, shrine: 0 };
+    for (const s of F.fillPlan(f, heroes)) c[s.b]++;
+    return `${c.lumber}/${c.mine}/${c.shrine}`;
+  };
+  check('fill: 5 heroes → lumber 2 / mine 2 / shrine 1', spread(['knight', 'assassin', 'pyro', 'duelist', 'berserker']) === '2/2/1', spread(['knight', 'assassin', 'pyro', 'duelist', 'berserker']));
+  check('fill: 6 heroes → 2 / 2 / 2', spread(['knight', 'assassin', 'pyro', 'duelist', 'berserker', 'witch']) === '2/2/2');
+}
+
+// a free-rotation hero works its shift, then goes home at the first collect after the rotation is over
+{
+  const f = veteran();
+  f.lv.lumber = 3;
+  const rot = F.todaysRotation(f, T0)[0];
+  check('a rotation hero can be sent to work', typeof op(f, { op: 'send', b: 'lumber', hero: rot }, T0) !== 'string');
+  F.collect(f, 'lumber', T0 + 3 * H);
+  check('it keeps working on its rotation day', f.jobs.lumber.some((j) => j.hero === rot));
+  // the first day the hero is not in today's or yesterday's rotation (the draw can repeat it)
+  let later = T0 + 2 * 24 * H;
+  while (F.usableHeroes(f, later).includes(rot)) later += 24 * H;
+  const before = f.res.wood;
+  F.collect(f, 'lumber', later);
+  check('after the rotation it is paid for its shift and goes home', f.res.wood > before && !f.jobs.lumber.some((j) => j.hero === rot), `${rot}`);
+  check('an owned hero keeps working', typeof op(f, { op: 'send', b: 'lumber', hero: 'knight' }, later) !== 'string' && (F.collect(f, 'lumber', later + 5 * 24 * H), f.jobs.lumber.some((j) => j.hero === 'knight')));
+}
+
 // warehouse cap
 {
   const f = veteran();

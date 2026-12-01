@@ -152,8 +152,13 @@ export const adoptCost = (f: Pick<FarmState, 'owned'>) => {
   return { stardust: ADOPT_STARDUST[Math.min(n, ADOPT_STARDUST.length - 1)], crystal: ADOPT_CRYSTAL };
 };
 
-/** Day-1 hook: the very first job ever finishes its storage in this long (instead of 8 h). */
+/**
+ * Day-1 hook: the first shift finishes its storage in this long (instead of 12 h). Every job sent within
+ * FIRST_SHIFT_WINDOW_MS of the first send counts, so the whole starting team works it (farm-sim 2026-12-01: with only the
+ * first job fast, "Fill jobs" put it on the mine and the first session could not pay the 60 wood of lumber Lv2).
+ */
 export const FIRST_SHIFT_MS = 5 * 60_000;
+export const FIRST_SHIFT_WINDOW_MS = 2 * 60_000;
 
 /**
  * Work egg: earned by 3-win and 10-win runs, hatched by hero work-hours (every working hero adds its hours).
@@ -243,6 +248,8 @@ export interface FarmState {
   pass?: boolean;
   /** the day-1 hook has been used */
   firstShift?: true;
+  /** when the first job was sent (jobs sent in the next FIRST_SHIFT_WINDOW_MS are fast too) */
+  firstShiftAt?: number;
   eggs: Egg[];
   /** cosmetics from eggs (ids from EGG_POOL), no duplicates */
   cosmetics: string[];
@@ -335,7 +342,7 @@ export function headStart(f: FarmState, now: number): number {
 
 /**
  * What a job has made so far (whole units) and how much game time that used. `scale` speeds the clock up for
- * playtests (FARM_TIME_SCALE). The first job ever fills its storage in FIRST_SHIFT_MS.
+ * playtests (FARM_TIME_SCALE). The first shift (FIRST_SHIFT_WINDOW_MS) fills its storage in FIRST_SHIFT_MS.
  */
 export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 1) {
   const cap = storageMs(f, b);
@@ -371,6 +378,10 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
   // v5.1: a worker past the slots (the pass slot is gone) is paid for its hours above and then goes home (Codex review)
   const slots = slotsOf(f, b);
   if (f.jobs[b].length > slots) f.jobs[b] = f.jobs[b].slice(0, slots);
+  // a free-rotation hero works its shift and goes home once the rotation is over (farm-sim 2026-12-01: nothing sent
+  // it home, so a few days of rotations filled every slot with heroes the player never adopted)
+  const usable = usableHeroes(f, now);
+  f.jobs[b] = f.jobs[b].filter((j) => usable.includes(j.hero));
   f.updatedAt = now;
   return got;
 }
@@ -401,19 +412,27 @@ function hatchHours(f: FarmState, h: number, bonus = false) {
 }
 
 /**
+ * How many workers "Fill jobs" aims to put at each landmark, relative to each other. Lumber and mine 1:1 because a
+ * level costs wood and ore 3:2 and they make 6 and 4 an hour; the shrine 0.75, so 5 heroes go 2 / 2 / 1 and 6 go
+ * 2 / 2 / 2 (farm-sim 2026-12-01: an even spread put 2 of 5 heroes on the shrine, ore ran short and a 1-visit-a-day
+ * player threw away 13-26% of their wood at the warehouse cap; at 0.4 crystal ran out for levels 20+).
+ */
+export const FILL_WEIGHT: Record<Building, number> = { lumber: 1, mine: 1, shrine: 0.75 };
+/**
  * "Fill jobs": every idle hero to a free slot, spreading them so every landmark works (farm-sim: filling one
  * landmark first left the shrine empty, no crystal, upgrades stuck). Each hero goes to the free landmark with the
- * fewest workers, a landmark its line fits winning a tie. Returns the send ops.
+ * fewest workers for its FILL_WEIGHT, a landmark its line fits winning a tie. Returns the send ops.
  */
 export function fillPlan(f: FarmState, idle: string[]): { b: Building; hero: string }[] {
   const count: Record<Building, number> = { lumber: f.jobs.lumber.length, mine: f.jobs.mine.length, shrine: f.jobs.shrine.length };
+  const load = (b: Building) => count[b] / FILL_WEIGHT[b];
   const out: { b: Building; hero: string }[] = [];
   // heroes that fit somewhere first, so they get their landmark
   const order = [...idle].sort((a, c) => Number(BUILDING_IDS.some((x) => fits(c, x))) - Number(BUILDING_IDS.some((x) => fits(a, x))));
   for (const hero of order) {
     const free = BUILDING_IDS.filter((x) => count[x] < slotsOf(f, x));
     if (!free.length) break;
-    free.sort((x, y) => count[x] - count[y] || Number(fits(hero, y)) - Number(fits(hero, x)));
+    free.sort((x, y) => load(x) - load(y) || Number(fits(hero, y)) - Number(fits(hero, x)));
     count[free[0]]++;
     out.push({ b: free[0], hero });
   }
@@ -545,9 +564,10 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       if (f.jobs[o.b].length >= slotsOf(f, o.b)) return 'no free slot';
       const job: Job = { hero: o.hero, since: c.now };
       if (!f.firstShift) {
-        job.fast = true;
         f.firstShift = true;
+        f.firstShiftAt = c.now;
       }
+      if (f.firstShiftAt !== undefined && c.now - f.firstShiftAt < FIRST_SHIFT_WINDOW_MS) job.fast = true;
       f.jobs[o.b].push(job);
       return { stardust: 0 };
     }

@@ -15,15 +15,19 @@ export let feed: FeedRow[] = [];
 /** local time when `farm` arrived (the countdowns run from it) */
 let gotAt = 0;
 let loading: Promise<void> | null = null;
+/** bumped by every farm action: a fetch that started before the latest action must not overwrite its answer */
+let actionGen = 0;
 
 const name = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 
 /** Fetch the farm (the town calls this on entry and the timer refreshes it). */
 export function loadFarm(onDone?: () => void): Promise<void> {
+  const gen = actionGen;
   loading ??= Promise.all([api.farm(M.playerId()), api.feed().catch(() => ({ rows: [] as FeedRow[] }))])
     .then(([f, fd]) => {
-      farm = f;
       feed = fd.rows;
+      if (gen !== actionGen) return; // an action answered meanwhile: its farm is newer than this one
+      farm = f;
       gotAt = Date.now();
     })
     .catch(() => {
@@ -242,7 +246,9 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
     case 'farmPourFind': ops = [{ op: 'pourFind', id: i }]; break;
     case 'farmHatch':
       try {
+        actionGen++;
         const r = await api.hatch(M.playerId());
+        actionGen++;
         farm = r.farm;
         gotAt = Date.now();
         const it = F.EGG_POOL.find((x) => x.id === r.got);
@@ -255,7 +261,10 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
   }
   try {
     const before = farm;
-    farm = await api.farmOps(M.playerId(), ops);
+    actionGen++;
+    const next = await api.farmOps(M.playerId(), ops);
+    actionGen++; // also drops a fetch that started while this action was on its way
+    farm = next;
     gotAt = Date.now();
     const ot = farm.overtimeGot
       ? L(`⏰ ล่วงเวลาจากตรา: `, `⏰ Seal Overtime: `) + Object.entries(farm.overtimeGot).map(([k, n]) => `${resIcon(k)}+${Math.round(n ?? 0)}`).join(' ')

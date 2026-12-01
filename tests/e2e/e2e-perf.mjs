@@ -65,7 +65,8 @@ async function open(name, ctxOpts, initScript) {
   const back = await r.p.evaluate(() => ({ ...window.__perf(), saved: localStorage.getItem('mochi.perf') }));
   ok(back.tier === 'high' && back.saved === null, 'auto again: back to high, choice cleared', `${back.tier} ${back.saved}`);
   const fps2 = await r.p.evaluate(() => new Promise((res) => { const a = window.__perf().stepped; setTimeout(() => res((window.__perf().stepped - a) / 2.5), 2500); }));
-  ok(fps2 > 40, 'auto high: frame cap lifted', String(fps2));
+  // the town caps itself at 30 fps while on screen (perf.ts setSceneCap, docs/design/RIGS.md); the tier cap is lifted
+  ok(fps2 > 40 || (back.sceneCap === 30 && fps2 >= 25), 'auto high: tier frame cap lifted (town scene cap 30 allowed)', `${fps2} sceneCap=${back.sceneCap}`);
   ok(r.errs.length === 0, 'desktop: no page errors', r.errs.join(' | '));
   await r.ctx.close();
 }

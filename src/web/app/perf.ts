@@ -5,7 +5,9 @@
  * - render:   frame cap (low = 30 fps) and canvas scale (low = 1.5× instead of 2×, applied on the next load)
  * - fight fx: how many particles a skill spawns, the victory confetti
  * - arena:    falling petals, bunnies hopping in the stands
- * - town:     the hover glow on buildings (a WebGL shader per building)
+ * - town:     the hover glow on buildings (a WebGL shader per building); how many townsfolk, fireflies and particles
+ *             the living town runs (townLife.ts). The town also caps itself at 30 fps while it is on screen
+ *             (setSceneCap): its motion is slow, so the extra frames only cost battery.
  * - page:     the DOM night sky, glass blur, purely decorative looping CSS animations (html[data-perf])
  *
  * Auto mode: phones start at medium (low if the browser reports ≤ 2 GB memory or data saver), computers start at
@@ -183,10 +185,26 @@ let stepped = 0;
  */
 export const loopLimit = (p: Profile) => (p.fps ? p.fps + 2 : 0);
 
+/** a lower cap the scene on screen asks for (the town: 30), 0 = none */
+let sceneCap = 0;
+/** the tighter of the tier's cap and the scene's cap */
+const capOf = (p: Profile) => {
+  const a = loopLimit(p);
+  const b = sceneCap ? sceneCap + 2 : 0;
+  return a && b ? Math.min(a, b) : a || b;
+};
+
+/** The scene on screen asks for a frame cap (0 = lift it). The tier's own cap still applies when lower. */
+export function setSceneCap(fps: number) {
+  if (fps === sceneCap) return;
+  sceneCap = fps;
+  applyFps(perf());
+}
+
 function applyFps(p: Profile) {
   const loop = game?.loop;
   if (!loop) return;
-  const limit = loopLimit(p);
+  const limit = capOf(p);
   if (loop.fpsLimit === limit) return;
   loop.fpsLimit = limit;
   loop.hasFpsLimit = limit > 0;
@@ -238,6 +256,6 @@ export function attachPerf(g: Phaser.Game) {
 
 /** For the console / tests: what was detected and what is running. */
 export function perfInfo() {
-  return { mode, tier: current, boot: bootProfile.tier, device, learned: readLearned(), fps: game ? Math.round(game.loop.actualFps) : null, stepped };
+  return { mode, tier: current, boot: bootProfile.tier, device, learned: readLearned(), fps: game ? Math.round(game.loop.actualFps) : null, stepped, sceneCap };
 }
 if (typeof window !== 'undefined') (window as unknown as { __perf: typeof perfInfo }).__perf = perfInfo;

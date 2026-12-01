@@ -338,6 +338,15 @@ ranked) and a mockup (claude.ai artifact "Mochi Moon town hub redesign"); owner 
   every landmark on one screen, no scrolling (`src/web/features/town/townScene.ts`, art `town-ground.webp` + `td-*.webp`
   made with Codex). Ready bubbles over producers (tap = collect), worker counts, egg and unlock badges, tap the
   arena = battle. One-tap row in the panel: Collect all, Fill jobs (best free slot per idle hero), BATTLE.
+- **Isometric living town (2026-12-01, replaces the top-down map):** a diamond tile map painted in code
+  (`townIso.ts` layout, `townIsoArt.ts` art and the `TOWN_TEX` key table, `townLife.ts` life), the same `td-*.webp`
+  landmarks on 3×3 plots round a central plaza with the egg nest, the arena at the front. Everything that stands up
+  sorts by its feet. Every owned hero walks the town in its own chibi look: working ones work at their job (and take
+  breaks on the plaza), idle ones wander, run, look round, sit and play together, a hero in a run (`inRun`) walks to
+  the arena gate while a ⚔ badge over its job shows the job keeps producing. Ordinary mochi townsfolk stroll between
+  the buildings, carry things, chat and wave. Lanterns, chimney smoke, fireflies, a night tint from the local clock
+  (moon night always), pops and sounds on collect. Display only: `src/sim/farm.ts` is untouched. Cost rules:
+  [RIGS.md](RIGS.md).
 - **Casual free + Ranked ticket.** Casual: free, unlimited, stardust ×0.5 (×0.25 after 3 a day), an egg and a
   ticket for the first 10-win casual run of a day, off the leaderboard. Ranked: 1 ticket per run, 1 free ticket a
   day (bank 3), crafted tickets (30 wood + 20 ore, 4 a day, hold 8), 7+ wins refunds the ticket, stardust ×1.2,

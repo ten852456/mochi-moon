@@ -80,6 +80,15 @@ The farm set contains `res-wood`, `res-ore`, `res-crystal`, `ticket`, `egg`, and
 
 Prompts are in `tools/assets/prompts/farm-icons.txt`. Generate each PNG on flat magenta, copy it to `tools/assets/.cache/raw/` using the names in that file, then run `python tools/assets/images.py --farm` to key, crop and export just this set. The shrine landmark is drawn in `townArt.ts` rather than exported as an image.
 
+
+**Isometric town (2026-12-01).** The landmarks and the nest are still the `td-*.webp` sprites (`TOWN_TEX.landmark`).
+Everything else in the town is painted in code at load: the tile map, trees, bushes, rocks, lantern posts, glows,
+smoke, sparks, fireflies, the mochi townsfolk parts (body and ears per palette, a face per mood, props, a waving
+hand, chat bubbles), the moon pups and the ⚔ run badge. Their keys and world sizes are the `TOWN_TEX` table in
+`src/web/features/town/townIsoArt.ts`: to replace one with real art, load an image under the same key in
+`TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used by the town (the
+landing page still shows it).
+
 ## Sound effects (`assets/sfx/<name>.ogg` + `.mp3`, mono)
 
 | Name | Use |

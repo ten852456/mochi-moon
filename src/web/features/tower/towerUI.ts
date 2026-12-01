@@ -360,11 +360,15 @@ function resultHTML() {
       return `<details ${f.cleared ? '' : 'open'}><summary>${f.cleared ? '✓' : '✗'} F${f.n} · ${esc(monName(f.monster))}${f.mods.length ? ` · ${f.mods.map((m) => esc(modName(m))).join(', ')}` : ''} <small class="muted">${fightSecs(f)}${L(' วิ', ' s')}</small></summary><ul class="tlog"><li>${team}${foe} · ${L(endWord[f.end][0], endWord[f.end][1])}${tok}</li></ul></details>`;
     })
     .join('');
+  // a double KO below the top ends the climb with no lost floor: the team ran out of heroes (Codex review)
+  const top = c.climb.reached >= (tower?.floors.length ?? 20);
   const why = lost
     ? `<span class="tw-why">${L(`หยุดที่ F${lost.n}`, `Stopped on F${lost.n}`)}${counter.length ? ` · ${L('โดนทาง', 'countered by')} ${counter.map((m) => `<b>${esc(modName(m))}</b> <small class="muted">(${esc(L(MOD_TIP[m][0], MOD_TIP[m][1]))})</small>`).join(', ')}` : ''}</span>`
     : c.taster
       ? `<span class="tw-why">🏆 ${L('ผ่านชั้น 1! ปีนนับผลได้เมื่อมี build ในสมุดฮีโร่ 3 ตัว', 'Floor 1 cleared! Counted climbs open with 3 Hero Book Saves')}</span>`
-      : `<span class="tw-why">🏆 ${L('ผ่านครบทุกชั้น!', 'Every floor cleared!')}</span>`;
+      : top
+        ? `<span class="tw-why">🏆 ${L('ผ่านครบทุกชั้น!', 'Every floor cleared!')}</span>`
+        : `<span class="tw-why">${L(`หยุดหลัง F${c.climb.reached}: ไม่มีฮีโร่เหลือ`, `Stopped after F${c.climb.reached}: no heroes left`)}</span>`;
   const rw = c.rewards;
   const got = [rw.ore ? `⛏ ${rw.ore}` : '', rw.moonstone ? `🌙 ${rw.moonstone}` : '', rw.firstClear.length ? L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`) : '']
     .filter(Boolean)
@@ -386,7 +390,7 @@ function resultHTML() {
     return `<span class="tw-pip${f ? (f.cleared ? ' ok' : ' bad') : ''}${boss}" title="F${i + 1}"></span>`;
   }).join('');
   const kind = c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ปีนนับผล', 'Counted climb') : L('ฝึก', 'Practice');
-  const all = !lost && !c.taster;
+  const all = !lost && !c.taster && top;
   return `<div class="tw-box tw-result${lost ? '' : ' win'}">
     <div class="tw-rhead"><span class="tw-big"><small>${L('ถึงชั้น', 'Reached')}</small>F${c.climb.reached}</span>
       <span class="tw-rinfo"><span class="tw-kind">${kind}</span>${why}${got ? `<span class="tw-got">${got}</span>` : ''}</span>${all ? '<span class="tw-trophy">🏆</span>' : ''}</div>

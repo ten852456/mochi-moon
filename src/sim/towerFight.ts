@@ -983,15 +983,20 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     emit(M, { type: 'move', move: id, ...(ult ? { ult: true } : {}), targets: live.map((x) => x.w) });
     const aoe = e.target === 'all';
     for (const x of live) {
+      // thorns can kill the monster mid-move: the rest of the move does not land (Codex review 2026-12-01)
+      if (M.hp <= 0) return;
       if (e.hit) {
         const one = Math.max(1, mulP(mulP(mBase, P(e.hit)), aoe ? AOE_SHARE : ONE));
-        for (let i = 0; i < times && x.hp > 0; i++) monsterHit(x, one, id);
+        for (let i = 0; i < times && x.hp > 0 && M.hp > 0; i++) monsterHit(x, one, id);
       }
+      if (M.hp <= 0) return;
       if (e.burn && x.hp > 0) addBurn(x, Math.max(1, mulP(mBase, P(e.burn[0]))), P(e.burn[1]), -1, M);
       if (e.poison && x.hp > 0) addPoison(x, Math.max(1, mulP(mBase, P(e.poison[0]))), P(e.poison[1]), -1, M);
       if (e.freeze && x.hp > 0) landFreeze(x, P(e.freeze) * TPS, null, 'none');
       if (e.slow && x.hp > 0) landSlow(x, P(e.slow[0]), P(e.slow[1]));
     }
+    // a fallen monster neither shields nor heals itself (a heal would stand it back up)
+    if (M.hp <= 0) return;
     if (e.shield) giveShield(M, Math.max(1, mulP(M.maxHp, P(e.shield))), null, true, false);
     if (e.heal) {
       const h = Math.min(healCut(M, Math.max(1, mulP(M.maxHp, P(e.heal)))), M.maxHp - M.hp);
@@ -1096,13 +1101,17 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     if (t % TPS === 0) {
       for (const f of H) if (f.hp > 0) f.hooks.onSecond?.(hookApi(f), t / TPS);
       for (const f of ALL) {
-        if (!f.regenP || f.hp <= 0 || f.hp >= f.maxHp) continue;
-        const h = Math.min(Math.max(0, healCut(f, mulP(f.maxHp, f.regenP))), f.maxHp - f.hp);
+        if (!f.regenP || f.hp <= 0) continue;
+        const raw = mulP(f.maxHp, f.regenP);
+        const h = Math.min(Math.max(0, healCut(f, raw)), f.maxHp - f.hp);
         if (h > 0) {
           f.hp += h;
           if (isM(f)) seen.foeHealed += h;
           emit(f, { type: 'heal', amount: h });
         }
+        // a hero's regeneration is a heal it makes on itself: allies get ALLY_SHARE of the raw amount, even when the
+        // hero is full, like every other heal (Codex review 2026-12-01; shareHeal skips the monster)
+        shareHeal(f, raw);
       }
       for (const f of H) if (f.hp > 0 && f.relics.has('oldroots') && (t / TPS) % T['relic.oldroots'] === 0) hookApi(f).grow(1);
       // DoTs: each stack hurts from the one who applied it (their gear, their stats, the burn / poison line on the bar)
@@ -1137,6 +1146,9 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
       deal(M, n * FATIGUE_MONSTER, false, 'fatigue', 'fatigue');
     }
 
+    // the monster falling wins the floor even if the last hero fell on the same tick (fatigue, thorns): a double KO is
+    // the team's, and no Spare Heart is spent on a fight that is already over (Codex review 2026-12-01)
+    if (M.hp <= 0) { end = 'clear'; break; }
     if (standing().length === 0 && hearts > 0) {
       // Spare Heart: the hero with the most max HP stands up (the earliest slot on a tie)
       const up = [...H].sort((a, b) => b.maxHp - a.maxHp || a.w - b.w)[0];
@@ -1149,7 +1161,6 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
       emit(up, { type: 'heart' });
     }
     if (standing().length === 0) { end = 'wipe'; break; }
-    if (M.hp <= 0) { end = 'clear'; break; }
   }
   if (t > MAX_TICKS) t = MAX_TICKS;
   emit(null, { type: 'end', end });

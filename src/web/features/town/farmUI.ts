@@ -129,7 +129,7 @@ export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): 
     })
     .join('');
   const free = f.slots[b] - jobs.length;
-  const idle = f.usable.filter((h) => !f.inRun.includes(h) && !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
+  const idle = f.owned.filter((h) => !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
   // heroes whose line fits this landmark first
   idle.sort((a, c) => Number(F.fits(c, b)) - Number(F.fits(a, b)));
   const send = free > 0 && idle.length
@@ -182,7 +182,7 @@ export function hallFarmHTML(): string {
   const locked = HEROES.filter((h) => !f.owned.includes(h.id));
   if (!locked.length) return `<p class="muted">${L('คุณมีฮีโร่ครบทุกตัวแล้ว', 'You own every hero')}</p>`;
   return `<div class="funlock"><h4>${L('ปลดล็อกฮีโร่', 'Unlock heroes')}</h4>
-    <p class="muted">${L(`ฟรีวันนี้: ${f.rotation.map(name).join(', ')} · ฮีโร่ทุกตัวแรงเท่ากันทุกคน ตัวถัดไปราคาสูงขึ้นทุกครั้ง`, `Free today: ${f.rotation.map(name).join(', ')} · every hero is equally strong for everyone; each adoption costs more than the last`)}</p>
+    <p class="muted">${L(`ฟรีวันนี้: ${f.rotation.map(name).join(', ')} (ใช้เล่นได้ แต่ส่งไปทำงานในเมืองไม่ได้) · ฮีโร่ทุกตัวแรงเท่ากันทุกคน ตัวถัดไปราคาสูงขึ้นทุกครั้ง`, `Free today: ${f.rotation.map(name).join(', ')} (free to play, but they do not work in town) · every hero is equally strong for everyone; each adoption costs more than the last`)}</p>
     ${locked
       .map((h) => `<div class="funl"><b>${h.name}</b>${f.rotation.includes(h.id) ? ` <span class="ffit">${L('ฟรีวันนี้', 'free today')}</span>` : ''}
         <button class="small" data-a="farmUnlock" data-i="${h.id}">${L('ปลดล็อก', 'Unlock')} ${costHTML(F.adoptCost(f), have(f))}</button></div>`)
@@ -234,7 +234,7 @@ export function monumentHTML(): string {
 // ---------- actions ----------
 const ERR_TH: Record<string, string> = {
   'not enough resources': 'ทรัพยากรไม่พอ', 'no free slot': 'ไม่มีช่องว่าง', 'hero already working': 'ฮีโร่ทำงานอยู่แล้ว',
-  'hero is in a run': 'ฮีโร่อยู่ในรอบที่เล่นค้าง', 'craft limit reached today': 'วันนี้ทำตั๋วครบแล้ว', 'ticket bag full': 'ถุงตั๋วเต็ม',
+'craft limit reached today': 'วันนี้ทำตั๋วครบแล้ว', 'ticket bag full': 'ถุงตั๋วเต็ม',
   'max level': 'เลเวลสูงสุดแล้ว', 'already owned': 'มีแล้ว', 'egg not ready': 'ไข่ยังไม่พร้อม', 'no egg': 'ไม่มีไข่',
 };
 const errText = (e: unknown) => {
@@ -304,7 +304,7 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
 export function fillOps(): FarmOpReq[] {
   const f = farm;
   if (!f) return [];
-  const idle = f.usable.filter((h) => !f.inRun.includes(h) && !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
+  const idle = f.owned.filter((h) => !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
   // the same spread as the farm sim: every landmark works (sim/farm.ts fillPlan)
   const plan = F.fillPlan({ ...(F.newFarm(Date.now())), lv: f.lv, pass: f.pass, jobs: f.jobs as unknown as F.FarmState['jobs'] }, idle);
   return plan.map((p) => ({ op: 'send' as const, b: p.b, hero: p.hero }));

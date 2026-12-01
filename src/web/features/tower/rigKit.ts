@@ -1,10 +1,10 @@
 // Shared parts of the Tower bosses' rigs (golemBoss.ts, wraithBoss.ts, hydraBoss.ts; how they work: docs/design/RIGS.md).
 // The approach: every part (body, limbs, each face mood, props, particles) is painted ONCE with Canvas 2D into a texture
-// at ZOOM resolution; the rig animates Images with transforms only (position, scale for squash and stretch, rotation,
+// at BAKE_RES (art/rig.ts); the rig animates Images with transforms only (position, scale for squash and stretch, rotation,
 // alpha, tint, texture swaps for faces and wing frames). No Graphics are redrawn per frame, and nothing is allocated per
 // frame: particles come from a fixed pool. Display only: nothing here touches the fight.
 import Phaser from 'phaser';
-import { ZOOM } from '../../app/view';
+import { BAKE_RES, bake as bakeArt, type Ctx } from '../../art/rig';
 
 /** where the anchor is this frame and how it looks */
 export interface RigPose { x: number; y: number; rot: number; alpha: number; visible: boolean; tint: number | null }
@@ -64,21 +64,13 @@ export const rgba = (c: number, a: number) => `rgba(${(c >> 16) & 255},${(c >> 8
 
 // ---------- baking ----------
 
-export type Ctx = CanvasRenderingContext2D;
+export type { Ctx };
 /** image scale for a baked texture to show at its world size */
-export const S = 1 / ZOOM;
+export const S = 1 / BAKE_RES;
 
-/** paint a texture once (w × h world units, at ZOOM resolution); later calls with the same key reuse it */
+/** paint a texture once (w × h world units, at BAKE_RES: art/rig.ts, shared with the town); returns the key */
 export function bake(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void): string {
-  if (scene.textures.exists(key)) return key;
-  const tex = scene.textures.createCanvas(key, Math.ceil(w * ZOOM), Math.ceil(h * ZOOM));
-  if (!tex) return key;
-  const c = tex.getContext();
-  c.scale(ZOOM, ZOOM);
-  c.lineJoin = 'round';
-  c.lineCap = 'round';
-  draw(c);
-  tex.refresh();
+  bakeArt(scene, key, w, h, draw);
   return key;
 }
 

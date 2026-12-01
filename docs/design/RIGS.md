@@ -1,12 +1,97 @@
-# Character rigs: bake once, animate with transforms
+# Character rigs that stay cheap (bake once, move by transforms)
 
-How the Tower bosses are drawn (2026-12-01, branch on top of `feat/v51-tower-monsters`), so cosmetics (JJ) and other
-agents can make more characters the same way. Code: `src/web/features/tower/rigKit.ts` (the kit),
-`golemBoss.ts`, `wraithBoss.ts`, `hydraBoss.ts` (three rigs), `bossRig.ts` (the factory, heights, cut-scene looks).
-Preview: `npm run dev:client`, then `/rigs/?boss=golem` (every move on a button) and `/rigs/climb.html?f=10` (one boss
-floor in the real climb scene). Neither page is part of the build.
+Written 2026-12-01 with the isometric town (`src/web/features/town/`). For JJ (cosmetics, monsters) and every agent
+who adds something alive to a scene. The look is JJ's Tower v2 style (`slimeBoss.ts`: round jelly bodies, thick
+dark outline, springy squash and stretch, a face per mood, a small companion with personality). This page is about
+drawing that look without burning the player's battery.
 
-## The look (JJ's template: Big Mama Slime, `slimeBoss.ts`)
+## The rule
+
+1. **Paint each part once.** At load, paint every part into a texture with the Canvas 2D API at the canvas
+   resolution (`bake()` in `src/web/art/rig.ts`: `BAKE_RES` = the canvas pixels per world unit, never above 2).
+   A part is a body, ears, a face per mood, a prop, a hand, a bubble. Not a pose of the whole character.
+2. **Animate with transforms only.** Each frame sets numbers on images: `scale` (squash and stretch), `rotation`
+   (lean, ear and prop lag), `x / y` (hop, face lag, look direction), `alpha`, and `setTexture` to swap a face or
+   a pose (only when it changes). Springs (`Spring` in rig.ts) drive the squash, the lag and the overshoot.
+3. **No new objects per frame.** Particles come from one fixed `ParticlePool` (spawn takes the oldest when all are
+   busy); rigs keep plain number fields; paths are planned when a walk starts, not per frame. No `tweens.add` per
+   frame either (a tween is an object).
+4. **Graphics redraw per frame only where nothing else works**, and say where in the pull request. The town has
+   none: the selection outline and the ready bubbles redraw on a change (a tap, a farm refresh), not per frame.
+5. **Depth by the feet, only when it changes.** Phaser re-sorts the whole display list on every `setDepth` call,
+   even with the same value. Use `sortByFeet()` (townLife.ts): round the foot y and set it only when it differs.
+6. **Bake what never moves into the background.** Trees, bushes and rocks that nothing can walk behind are painted
+   into the ground texture (`DECO[].baked`, townIso.ts); only the ones near roads and plots stay sorted sprites.
+7. **Copy big art down to the size it is shown.** chibi.ts paints a hero pose at about 300×350 px; the town shows
+   heroes 30 units tall, so each pose is copied once into a small texture (`shrinkPose`, townLife.ts). Smaller
+   GPU memory, no aliasing, and chibi.ts stays untouched.
+
+## A rig, step by step (the town's mochi folk, `JellyRig`)
+
+```
+container (x, y = the feet; depth = round(y))
+├─ shadow      baked ellipse, scale shrinks while hopping
+├─ ears        optional, rotation = ear-lag spring
+├─ body        baked jelly (dark rim, base, light core, shine, plum outline); scaleX = 1 + sq, scaleY = 1 − 0.85·sq
+├─ face        one baked texture per mood (idle, blink, happy, surprised, sleepy); y follows the squash plus a lag
+│              spring, x slides toward what it looks at
+├─ hand        shown while waving, rotation swings
+├─ prop        basket / parcel / wood / lantern / leaf / flower / bow: rides the head with its own lag spring
+└─ emote       chat bubble (dots or a note), shown in turns while two folk chat
+```
+
+Per frame it steps three springs and sets about ten numbers. Moods are a texture swap. A tap is a squash kick, a
+surprised face, a hop and a heart. The hero rig (`HeroRig`) is the same idea with the chibi poses as frames (idle,
+cast on the work beat, hit when poked, blink, happy).
+
+## Budgets (the town, per graphics tier)
+
+| | high | medium | low |
+|---|---|---|---|
+| frame cap while the town is on screen (`setSceneCap`) | 30 | 30 | 30 |
+| heroes | every owned hero | every owned hero | every owned hero (no blink / happy frames) |
+| townsfolk (drops live when the tier drops) | 12 | 8 | 4 |
+| moon pups | 3 | 3 | 2 |
+| particle pool (smoke, chips, sparks, hearts, pops) | 48 | 32 | 16 |
+| fireflies | 12 | 6 | 0 |
+| work chips | yes | yes | no |
+
+prefers-reduced-motion: nobody moves, no particles, the tint and the lights stay.
+
+A sleeping scene (a fight on screen) is not stepped, and Phaser stops the loop while the tab is hidden. The
+canvas is the world (640×300) × ZOOM (2, or 1.5 on low), so the render resolution is never above 2× whatever
+the device pixel ratio is.
+
+## Measured (2026-12-01, pull request "Isometric living town")
+
+Headless Chromium with the DevTools CPU throttle at 4×, requestAnimationFrame pinned to 60 Hz (headless has no
+vsync), the town at 21:00 with every hero working or idle, sampled by the V8 profiler over about 9 s. Two runs each:
+
+| | phone 844×390 (touch, DPR 3) | desktop 1280×720 |
+|---|---|---|
+| `main` (top-down town): game fps | 52 · 53 | 52 · 52 |
+| `main`: town JS ms per second / per frame | 61 · 56 / 1.2 · 1.1 | 50 · 54 / 1.0 · 1.0 |
+| iso town: game fps (cap 30) | 26 · 25 | 26 · 26 |
+| iso town: town JS ms per second / per frame | 69 · 77 / 2.7 · 3.0 | 69 · 75 / 2.7 · 3.0 |
+| GC ms per second, main → iso | 6.3 · 6.0 → 5.9 · 6.5 | 7.7 · 7.2 → 6.2 · 6.2 |
+| browser-native ms per second (page CSS, compositing), main → iso | 690 · 644 → 631 · 722 | 720 · 826 → 744 · 798 |
+
+The town draws 4 heroes, 12 townsfolk, 3 pups, 12 fireflies and 12 lights (~150 display objects) for about
++15–20 ms of throttled JS a second (≈ +5 ms on the unthrottled device) over the old static map, at half the frames.
+Most of the main thread is the HTML page around the canvas, the same in both. Scripts: `townperf.mjs` / `prof.mjs`
+in the pull request description.
+
+## The Tower bosses (`src/web/features/tower/`, 2026-12-01, PR #25)
+
+Gate Golem (F10), Lantern Wraith (F15) and Moon Hydra (F20) follow the same rule. Their kit is `rigKit.ts` (it bakes
+with `bake()` from `src/web/art/rig.ts`, so the resolution rule is the same as the town's): a `RigBase` with three
+layers (floor, body, companion), the pose it follows from the scene's anchor image, a squash spring, a hop, a face
+timer with blinking, the hit tint, and a particle `Pool`. `bossRig.ts` makes the right rig for a monster (`makeRig`,
+`RIG_H`) and holds each ultimate's cut-scene look (`CUT`). Preview: `npm run dev:client`, then `/rigs/?boss=golem`
+(every move on a button) and `/rigs/climb.html?f=10` (one boss floor in the real climb scene; `&norig=1` shows the
+emoji blob). Neither page is part of the build.
+
+### The look (JJ's template: Big Mama Slime, `slimeBoss.ts`)
 
 - One rig per character. Round, chunky shapes, a thick dark outline, a few flat tones per material (dark rim, base,
   light core, a white shine).
@@ -18,14 +103,14 @@ floor in the real climb scene). Neither page is part of the build.
 - A small companion with its own personality (the slime's baby, the golem's bluebird, the wraith's soul wisps, the
   hydra's hatchling in a moon egg) that cheers, flinches and cries.
 
-## The cost rule
+### The rule, for the bosses
 
-JJ's slime redraws every path with Phaser Graphics every frame. In WebGL Phaser re-triangulates every filled path of a
-Graphics object each frame (earcut), so it costs CPU every frame even when the shape does not change. That is fine
-for one character, not for a scene full of them on a phone. So:
+The town's rule above, as the bosses apply it. Why it matters: JJ's slime redraws every path with Phaser Graphics
+every frame, and in WebGL Phaser re-triangulates every filled path of a Graphics object each frame (earcut), so it
+costs CPU every frame even when the shape does not change. Fine for one character, not for a room full of them.
 
 1. **Bake once.** Every part (body, limbs, the head, each face mood, props, wing and flame frames, particles) is
-   painted once with Canvas 2D into a texture at ZOOM resolution (`bake()`; the key includes the size, so a cut-in
+   painted once with Canvas 2D into a texture at `BAKE_RES` (`bake()` from `art/rig.ts`; the key includes the size, so a cut-in
    portrait at another size bakes its own set once). A rig of the size used in the room bakes in about 10-20 ms, once.
 2. **Animate with transforms only.** Images in Containers: position, scale (squash and stretch is the body
    container's scale), rotation, alpha, tint (the scene's hit and stagger tint is passed to the parts when it
@@ -42,7 +127,7 @@ for one character, not for a scene full of them on a phone. So:
 Budget for a rig: about 50-130 Images (the hydra with 5 heads is the largest), up to 64 pooled particles, under
 0.4 ms of script per frame on a desktop.
 
-## Making a new rig
+### Making a new rig
 
 1. Extend `RigBase` (rigKit.ts). It gives the layers (`under` for the floor, `body` for the character, `pets` for a
    companion, a pooled particle layer above everything), the pose it follows, the squash spring, the hop, a mood timer
@@ -59,7 +144,7 @@ Budget for a rig: about 50-130 Images (the hydra with 5 heads is the largest), u
 bossRig.ts). It could be baked the same way later (its body outline wobbles per frame, so it would need a few baked
 wobble frames, or a mesh).
 
-## Measured (2026-12-01)
+### Measured (2026-12-01)
 
 Headless Chrome, 390 × 844 phone viewport, CPU throttled 4× with CDP (`Emulation.setCPUThrottlingRate`, the same
 throttle as DevTools Performance), 12 s windows after warm-up. "ms/frame" = main-thread task time per rendered frame
@@ -77,7 +162,7 @@ ms/frame. One machine, one or two runs each: differences under ~10% are noise.
 
 **A boss floor in the real climb scene** (`/rigs/climb.html?f=…`, the fight playing):
 
-| Floor | Emoji blob (before) | Rig | Rig + stars baked (this branch) |
+| Floor | Emoji blob (before) | Rig | Rig + stars baked (PR #25) |
 |---|---|---|---|
 | F5 Big Mama Slime | 46.4 ms (21.5 fps) | 59.0 ms (16.9 fps) | 17.7 ms (55.9 fps) |
 | F10 Gate Golem | 50.0 / 67.9 ms | 53.6 / 68.6 ms | 24.2 ms (41 fps) |
@@ -88,8 +173,15 @@ The baked rigs cost about the same as the emoji blob; JJ's slime adds about 12 m
 itself was the big cost. A CPU profile showed most of it in Phaser's Graphics triangulation: the sky's 320 stars
 were one static Graphics, re-triangulated every frame even inside a room. They are now Images of one baked dot.
 
-**Still drawn with Graphics every frame** (the next step for phones, not in this branch): the scene's HUD in
+**Still drawn with Graphics every frame in the climb scene** (the next step for phones): the scene's HUD in
 `drawBars()`: the team panel (about 800 commands a frame), the monster's bars and pie icons (about 440), the floor
 rings and target marks (about 200); plus the short-lived effects in `features/fight/fx.ts` and a few `ultSig`
-effects. Baking the panel's static frame and drawing only the changing fills would take most of what is left.
-Town idle frame cap (30 fps when nothing moves) is also not in this branch.
+effects. Baking the panel's static frame and drawing only the changing fills would take most of what is left. The
+climb scene has no frame cap of its own (the town's `setSceneCap` is 30).
+
+## What it looks like
+
+Night (21:00, the clock tint and the lights) · day · a collect pop · a hero in a run at the arena gate (⚔ over its job)
+· phone landscape in Thai: `docs/design/img/town-iso-*.webp`.
+
+![town at night](img/town-iso-night.webp)

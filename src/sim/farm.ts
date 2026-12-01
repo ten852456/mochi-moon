@@ -658,10 +658,10 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       const cost = adoptCost(f);
       if (!canPay(f, c.stardust, cost)) return 'not enough resources';
       pay(f, cost);
-      // a rotation worker is settled as a rotation worker first (paid to its last day; gone if that has passed), so
-      // adopting it cannot back-pay the time after its rotation (Codex review 2026-12-01)
-      const at = heroBusy(f, o.hero);
-      if (at) collect(f, at, c.now, c.scale, c.rng);
+      // the rotation is drawn from the owned list, so an adoption redraws it for every date: settle every rotation
+      // worker first (paid to now or its last day, which is then stored), so its past days keep the pool that applied
+      // and only the days ahead use the new one; the adopted hero itself cannot be back-paid (Codex review 2026-12-01)
+      for (const b of BUILDING_IDS) if (f.jobs[b].some((j) => !f.owned.includes(j.hero))) collect(f, b, c.now, c.scale, c.rng);
       f.owned.push(o.hero);
       return { stardust: cost.stardust };
     }

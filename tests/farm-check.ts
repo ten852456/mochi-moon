@@ -207,6 +207,19 @@ const veteran = () => {
       check('round 4: adopting an expired rotation worker does not back-pay the gap', typeof r !== 'string' && g.res.wood <= Math.ceil(rate), `${g.res.wood} wood, ${typeof r === 'string' ? r : 'adopted'}`);
     } else check('round 4: adopting an expired rotation worker does not back-pay the gap', false, 'no case found');
   }
+  {
+    // round 5 (Codex review): adopting any hero settles every rotation worker under the pool that applied until now
+    const g = veteran();
+    g.lv.lumber = 3;
+    const [r0, other] = F.todaysRotation(g, T0);
+    op(g, { op: 'send', b: 'lumber', hero: r0 }, T0);
+    const t = T0 + 5 * H;
+    const before = F.rotationEnd(g, g.jobs.lumber[0], t);
+    g.res.crystal = 10;
+    op(g, { op: 'unlock', hero: other }, t, 99_999);
+    const j = g.jobs.lumber.find((x) => x.hero === r0);
+    check('round 5: an adoption settles other rotation workers (paid to now, last day stored)', !!j && j.until === before && j.since > T0, `${j?.until} vs ${before}`);
+  }
   check('an owned hero keeps working', typeof op(f, { op: 'send', b: 'lumber', hero: 'knight' }, later) !== 'string' && (F.collect(f, 'lumber', later + 5 * 24 * H), f.jobs.lumber.some((j) => j.hero === 'knight')));
 }
 

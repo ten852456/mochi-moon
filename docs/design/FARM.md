@@ -495,6 +495,24 @@ in wood (`docs/research/V51_ECONOMY_CHECK.md` point 5). By design a 1-visit-a-da
 week 1, while storage is 12–16 h (Lv1–3). The wins, climbs and visit times of the kinds are guesses [I]: re-run with
 the playtest's numbers from /admin.
 
+## Ruins: a new town starts broken (owner 2026-12-01, town-progression)
+
+- `newFarm()` sets every producer to **Lv0 = a ruin** (`RUIN_LV`) and gives a town gift of **30 wood** (`START_RES`).
+  Towns made before this rule keep their levels (Lv1+): only new towns start ruined.
+- A ruin works like Lv1 (1 slot, 12 h storage) at **half output**, the calamity rule (`isRuin`: Lv0 or `damaged`; the two
+  do not stack). So "Fill jobs" and the day-1 fast shift work on ruins.
+- The **repair is the upgrade from Lv0 to Lv1** (`upgradeCost(0)` = `RUIN_REPAIR_COST` = 30 wood, the same op and
+  button). The gift pays the first one; the first-steps card makes it the lumber yard (step 1). The mine and shrine
+  repairs are paid from the first shift's wood. The season calamity keeps its own repair (`REPAIR_COST`, 100 wood + 60 ore).
+- Proposed costs and timing, checked with `npm run farm-sim` (the harness repairs ruins first, as the card does): the
+  first visit repairs the lumber yard; 10 minutes later the fast shift pays the mine and shrine repairs and lumber Lv2;
+  mine and shrine Lv2 come at the evening visit (before: at the 10-min visit). Every tuning target is as before (the
+  free player's 4% at the warehouse is the same known miss).
+- Fix found on the way: any collect ended the fast first shift, so an upgrade or repair just after sending (its collect)
+  lost the day-1 hook. Now a fast shift runs until one storage's worth of game time is used (`Job.fastUsed`), however
+  often it is collected: the same total as before, never more.
+- The look of each landmark by level, the level tags and the upgrade moment: `docs/design/TOWN_PROGRESSION.md`.
+
 ## Town screen and town restore (2026-12-01, design boards Town / Town-desk / Town-season)
 
 The screen around the map (`src/web/features/town/townHud.ts`, styles at the end of `src/web/styles/farm.css`):
@@ -512,7 +530,8 @@ The screen around the map (`src/web/features/town/townHud.ts`, styles at the end
 - **Idle card:** every owned hero, where it works, a fill bar and the time until its storage is full (Collect on a
   full one), or idle with Send (the landmark the "fill jobs" plan would pick).
 - **Map bubbles:** the Phaser ready bubble shows what is ready (tap = collect); an HTML bubble "ว่าง · ส่งฮีโร่" sits over
-  a landmark with a free job slot while a hero idles (tap = send the hero who fits it best).
+  a landmark with a free job slot while a hero idles (tap = send the hero who fits it best). A ruin shows its
+  Repair tag instead (town-progression); the Today card still offers Send.
 - A drag on the map pans it and turns the town scene's input off until the finger lifts, so a pan never taps a
   building.
 
@@ -523,7 +542,7 @@ target reached. When more landmarks get levels, they join the sum with the same 
 
 **Milestones** (the restore window, from the strip):
 
-1. Every landmark repaired (no Lv0 ruin and no calamity damage).
+1. Every landmark repaired (`F.isRuin`: no Lv0 ruin and no calamity damage).
 2. Every landmark Lv5 (the shrine's max).
 3. The first gold landmark (Lv10: the first ×2 output step).
 4. The first moon landmark (Lv20: ×2 again).

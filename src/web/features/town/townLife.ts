@@ -1009,6 +1009,34 @@ export class TownLife {
     for (const f of [...this.folk, ...this.pups]) if (f.active && dist(f.pos, at) < 140) f.react('happy');
   }
 
+  /** a landmark levelled up: its workers jump for joy (townMoments.ts) */
+  cheer(id: string) {
+    for (const h of this.heroes.values())
+      if (h.job === id) {
+        h.mood('happy', 1.6);
+        h.hop(190);
+      }
+    for (const f of [...this.folk, ...this.pups]) if (f.active && this.spotNear(f.pos, id)) f.react('happy');
+  }
+  private spotNear(p: Pt, id: string) {
+    const b = BUILDINGS.find((x) => x.id === id);
+    return !!b && dist(p, iso(b.pos[0], b.pos[1])) < 150;
+  }
+  /** building dust round a landmark's base (the low tier and reduced motion skip it) */
+  dust(x: number, y: number, n: number) {
+    if (this.still || this.tier === 'low') return;
+    for (let i = 0; i < n; i++) {
+      const s = bakedScale(this.scene, T.puff, rand(14, 22));
+      this.pool.spawn(T.puff, x + rand(-34, 34), y + rand(-6, 6), rand(-30, 30), rand(-34, -14), 10, rand(650, 950), s, s * 1.9, 0.85, 0, DEPTH.pop - 2);
+    }
+  }
+  /** a sparkle burst (the new look's reveal) */
+  sparkle(x: number, y: number, n: number) {
+    if (this.still) return;
+    const s = bakedScale(this.scene, T.spark, 12);
+    for (let i = 0; i < n; i++) this.pool.spawn(T.spark, x + rand(-30, 30), y + rand(-30, 10), rand(-50, 50), rand(-80, -30), 40, rand(600, 900), s, s * 0.2, 1, 3, DEPTH.pop, true);
+  }
+
   // ---------- each frame ----------
 
   update(dt: number) {

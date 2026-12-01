@@ -125,15 +125,19 @@ export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): 
     : lv < F.TABLE_LV
     ? L(`Lv${lv + 1}: ${F.SLOTS[lv]} ช่อง · เก็บได้ ${F.STORAGE_H[lv]} ชม.`, `Lv${lv + 1}: ${F.SLOTS[lv]} slots · holds ${F.STORAGE_H[lv]} h`)
     : L(`Lv${lv + 1}: ผลผลิต ×${multNext.toFixed(2)} (ตอนนี้ ×${multNow.toFixed(2)})${(lv + 1 - F.TABLE_LV) % 10 === 0 ? ' · เลเวลสำคัญ: ×2!' : ''}`, `Lv${lv + 1}: output ×${multNext.toFixed(2)} (now ×${multNow.toFixed(2)})${(lv + 1 - F.TABLE_LV) % 10 === 0 ? ' · milestone: ×2!' : ''}`);
-  const dmg = f.damaged === b
+  // a new town's ruin (Lv0, town-progression): half output; the upgrade to Lv1 is its repair
+  const ruin = lv <= F.RUIN_LV;
+  const dmg = ruin
+    ? `<p class="fwarn">${L('ซากอาคาร: ผลิตได้ครึ่งเดียวจนกว่าจะซ่อม', 'Ruined: half output until repaired')}</p>`
+    : f.damaged === b
     ? `<p class="fwarn">${L('ภัยพิบัติจากซีซั่นก่อน: ผลิตได้ครึ่งเดียวจนกว่าจะซ่อม', "Last season's calamity: half output until repaired")} <button class="small" data-a="farmRepair">${L('ซ่อม', 'Repair')} ${costHTML(F.REPAIR_COST, have(f))}</button></p>`
     : '';
   return `<div class="flandmark">
-    <p class="muted">Lv${lv}${multNow > 1 ? ` · ×${multNow.toFixed(2)}` : ''} · ${L(`${f.slots[b]} ช่อง · เก็บได้ ${F.STORAGE_H[Math.min(lv, F.TABLE_LV) - 1]} ชม. · ถนัด`, `${f.slots[b]} slot${f.slots[b] > 1 ? 's' : ''} · holds ${F.STORAGE_H[Math.min(lv, F.TABLE_LV) - 1]} h · suits`)} ${fitsLines} · ${L('คลัง', 'warehouse')} ${f.res[res]}/${f.caps[res]}</p>
+    <p class="muted">Lv${lv}${multNow > 1 ? ` · ×${multNow.toFixed(2)}` : ''} · ${L(`${f.slots[b]} ช่อง · เก็บได้ ${F.storageHOf(lv)} ชม. · ถนัด`, `${f.slots[b]} slot${f.slots[b] > 1 ? 's' : ''} · holds ${F.storageHOf(lv)} h · suits`)} ${fitsLines} · ${L('คลัง', 'warehouse')} ${f.res[res]}/${f.caps[res]}</p>
     ${dmg}${rows}${send}
     <div class="actions">
       <button class="primary" data-a="farmCollect" data-i="${b}" ${ready ? '' : 'disabled'}>${L('เก็บ', 'Collect')} ${resIcon(res)} ${ready}</button>
-      <button data-a="farmUpgrade" data-i="${b}" title="${next}" ${maxed ? 'disabled' : ''}>${maxed ? L('เลเวลสูงสุด', 'Max level') : `${L('อัปเกรด', 'Upgrade')} ${costHTML(cost, have(f))}`}</button>
+      <button data-a="farmUpgrade" data-i="${b}" title="${next}" ${maxed ? 'disabled' : ''}>${maxed ? L('เลเวลสูงสุด', 'Max level') : `${ruin ? L('ซ่อม', 'Repair') : L('อัปเกรด', 'Upgrade')} ${costHTML(cost, have(f))}`}</button>
     </div>
     <p class="muted small">${next}</p>
   </div>`;
@@ -361,7 +365,7 @@ export function milestones(f: FarmView): Milestone[] {
   const lvs = F.BUILDING_IDS.map((b) => f.lv[b] ?? 0);
   const m = f.monument;
   return [
-    { id: 'repair', th: 'ซ่อมครบทุกอาคาร', en: 'Every landmark repaired', thWhy: 'ไม่มีซากเหลือ ผลิตเต็มกำลัง', enWhy: 'no ruins left, full output', done: lvs.every((x) => x >= 1) && !f.damaged },
+    { id: 'repair', th: 'ซ่อมครบทุกอาคาร', en: 'Every landmark repaired', thWhy: 'ไม่มีซากเหลือ ผลิตเต็มกำลัง', enWhy: 'no ruins left, full output', done: !F.BUILDING_IDS.some((b) => F.isRuin(f, b)) },
     { id: 'lv5', th: 'ทุกอาคาร Lv5', en: 'Every landmark Lv5', thWhy: 'ช่องงานและคลังเต็มขั้น', enWhy: 'all job slots and storage', done: F.BUILDING_IDS.every((b) => (f.lv[b] ?? 0) >= Math.min(5, F.maxLvOf(b))) },
     { id: 'gold', th: 'อาคารทองแห่งแรก', en: 'First gold landmark', thWhy: `Lv${GOLD_LV}: ผลผลิต ×2`, enWhy: `Lv${GOLD_LV}: output ×2`, done: lvs.some((x) => x >= GOLD_LV) },
     { id: 'moon', th: 'อาคารจันทราแห่งแรก', en: 'First moon landmark', thWhy: `Lv${MOON_LV}: ผลผลิต ×2 อีกครั้ง`, enWhy: `Lv${MOON_LV}: output ×2 again`, done: lvs.some((x) => x >= MOON_LV) },
@@ -375,7 +379,8 @@ export function freeSlots(): [FarmBuilding, string][] {
   if (!f) return [];
   const idle = idleHeroes(f);
   if (!idle.length) return [];
-  return F.BUILDING_IDS.filter((b) => f.slots[b] > f.jobs[b].length).map((b) => [b, [...idle].sort((a, c) => Number(F.fits(c, b)) - Number(F.fits(a, b)))[0]] as [FarmBuilding, string]);
+  // a ruin shows its Repair tag instead (the map would stack two calls to action on one roof)
+  return F.BUILDING_IDS.filter((b) => f.slots[b] > f.jobs[b].length && !F.isRuin(f, b)).map((b) => [b, [...idle].sort((a, c) => Number(F.fits(c, b)) - Number(F.fits(a, b)))[0]] as [FarmBuilding, string]);
 }
 
 /** "1 h 20 m" / "20 m" */

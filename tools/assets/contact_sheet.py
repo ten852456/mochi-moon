@@ -1,5 +1,7 @@
 """Review sheet of every skill icon + archetype emblem at 128, 64 and 40 px on the dark UI colour and on light.
-Usage: python tools/assets/contact_sheet.py <out.png>"""
+Usage: python tools/assets/contact_sheet.py <out.png>
+       python tools/assets/contact_sheet.py <out.png> --stages   town landmark looks: full size, then at the map's real
+       size (92 px wide, and 184 px for a 2x screen) on the dark UI colour and on the town's grass"""
 import sys
 from pathlib import Path
 
@@ -9,7 +11,8 @@ IMG = Path(__file__).resolve().parents[2] / "src/web/public/assets/img"
 
 
 def main():
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("icons-contact-sheet.png")
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    out = Path(args[0]) if args else Path("icons-contact-sheet.png")
     icons = sorted((IMG / "skills").glob("*.webp")) + sorted((IMG / "arch").glob("*.webp"))
     cols, cell = 8, 250
     rows = (len(icons) + cols - 1) // cols
@@ -32,5 +35,35 @@ def main():
     print(out)
 
 
+def stages(out: Path):
+    looks = ["", "-ruin", "-repaired", "-gold", "-moon"]
+    rows = [b for b in ("lumber", "mine", "shrine")]
+    cell_w, cell_h = 380, 640
+    sheet = Image.new("RGB", (cell_w * len(looks), cell_h * len(rows)), "#1d1838")
+    d = ImageDraw.Draw(sheet)
+    for r, b in enumerate(rows):
+        for c, look in enumerate(looks):
+            p = IMG / f"td-{b}{look}.webp"
+            x, y = c * cell_w, r * cell_h
+            if not p.exists():
+                d.text((x + 10, y + 10), f"td-{b}{look}: none", fill="#9a92ba")
+                continue
+            im = Image.open(p).convert("RGBA")
+            sheet.paste(im, (x + 10, y + 10), im)
+            d.rectangle((x + 10, y + 420, x + 370, y + 620), fill="#5d7a5a")  # grass check
+            for w, ox, oy, bg in ((92, 20, 430, None), (184, 130, 430, None), (92, 20, 530, "#1d1838")):
+                small = im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
+                if bg:
+                    d.rectangle((x + ox, y + oy, x + ox + w, y + oy + small.height), fill=bg)
+                sheet.paste(small, (x + ox, y + oy), small)
+            d.text((x + 10, y + 624), f"td-{b}{look or ' (complete)'} {im.width}x{im.height} {p.stat().st_size // 1024} KB", fill="#ffffff")
+    sheet.save(out)
+    print(out)
+
+
 if __name__ == "__main__":
-    main()
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if "--stages" in sys.argv:
+        stages(Path(args[0]) if args else Path("stages-contact-sheet.png"))
+    else:
+        main()

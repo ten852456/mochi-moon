@@ -10,6 +10,9 @@ import { DECO, NEST, TH, TW, W, H, iso, tkey, LAYOUT } from './townIso';
 import { TOWN_TEX, bakeTownArt } from './townIsoArt';
 import { DEPTH, TownLife } from './townLife';
 import { BAKE_RES, bakedScale } from '../../art/rig';
+import * as F from '../../../sim/farm';
+import { LOOK_COLOR, canUpgrade, doublings, lookKey, lookOf, lookOriginY, lookUrl, type Look, type Producer } from './townLooks';
+import { TownMoments } from './townMoments';
 
 let resolveTown!: (s: TownScene) => void;
 export const townReady = new Promise<TownScene>((r) => (resolveTown = r));
@@ -19,6 +22,9 @@ const FONT = 'Kanit, sans-serif';
 const WIDTH: Record<string, number> = { mine: 92, shrine: 86, lumber: 92, hall: 92, arena: 118, board: 88, tower: 62, market: 90 };
 const PRODUCER: Record<string, 'wood' | 'ore' | 'crystal'> = { lumber: 'wood', mine: 'ore', shrine: 'crystal' };
 const RES_KEY = { wood: 'resWood', ore: 'resOre', crystal: 'resCrystal' } as const;
+const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
+/** a producer sprite waits this long for the farm (its look) before it shows the complete one (server down) */
+const LOOK_WAIT_MS = 2500;
 /** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
 const TOWN_FPS = 30;
 
@@ -48,6 +54,13 @@ export class TownScene extends Phaser.Scene {
   private ring!: Phaser.GameObjects.Graphics;
   private nest!: Phaser.GameObjects.Image;
   private life!: TownLife;
+  private moments!: TownMoments;
+  /** per producer: the look on screen, its level tag and the "can upgrade" tag */
+  private looks = new Map<Producer, { look: Look; key: string; lv: number }>();
+  private lvTags = new Map<Producer, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; up: Phaser.GameObjects.Container; upText: Phaser.GameObjects.Text; upBg: Phaser.GameObjects.Graphics }>();
+  private loading = new Map<string, Promise<void>>();
+  private lastFarm: FarmView | null = null;
+  private lastUnlock = false;
 
   constructor() {
     super({ key: 'town', active: true });
@@ -83,6 +96,9 @@ export class TownScene extends Phaser.Scene {
       const img = this.add.image(x, y + 12, key).setOrigin(0.5, 0.86).setDepth(DEPTH.world + y + 12);
       img.setScale((WIDTH[b.id] ?? 86) / img.width).setInteractive({ useHandCursor: true });
       if (!b.open) img.setAlpha(0.55);
+      // a producer shows its look by level (townLooks.ts): hidden until the farm says which one (no flash of the
+      // complete building before a new player's ruin)
+      if (PRODUCERS.includes(b.id as Producer)) img.setAlpha(0);
       img.on('pointerover', () => img.setTint(0xfff1c8));
       img.on('pointerout', () => img.clearTint());
       img.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding(b.id));
@@ -100,7 +116,11 @@ export class TownScene extends Phaser.Scene {
       this.subs.set(b.id, sub);
       // the ready bubble sits on the roof, low enough that the top row never clips it
       if (PRODUCER[b.id]) this.makeBubble(b.id, x, Math.max(14, img.y - img.displayHeight * 0.62));
+      if (PRODUCER[b.id]) this.makeLvTag(b.id as Producer, x - img.displayWidth * 0.5, Math.max(30, img.y - img.displayHeight * 0.5)); // the left shoulder, clear of the ready bubble on the roof
     }
+    this.time.delayedCall(LOOK_WAIT_MS, () => {
+      for (const p of PRODUCERS) if (!this.looks.has(p)) this.images.get(p)?.setAlpha(1);
+    });
     const [nx, ny] = iso(NEST[0], NEST[1]);
     this.nest = this.add.image(nx, ny + 4, TOWN_TEX.nest).setOrigin(0.5, 0.7).setDepth(DEPTH.world + ny + 4).setInteractive({ useHandCursor: true });
     this.nest.setScale(40 / this.nest.width);
@@ -121,6 +141,7 @@ export class TownScene extends Phaser.Scene {
       reducedMotion(),
     );
     this.life.onHeroTap = (id) => this.onSelect?.(id);
+    this.moments = new TownMoments(this, this.life, (r) => this.barAt(r), (r) => this.bumpPill(r));
 
     // 30 fps while the town is on screen; the fight lifts the cap (main.ts sleeps one scene and wakes the other)
     setSceneCap(TOWN_FPS);
@@ -128,7 +149,12 @@ export class TownScene extends Phaser.Scene {
     this.events.on(Phaser.Scenes.Events.SLEEP, () => setSceneCap(0));
     this.refreshLabels();
     // for checks and the console: what the living town runs (counts, tier, night)
-    (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length });
+    (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length, looks: Object.fromEntries(this.looks) });
+    // for checks: show a landmark at another level (display only, the next farm refresh puts it back): plays the moment
+    (window as unknown as { __townLv?: (b: Producer, lv: number) => void }).__townLv = (b, lv) => {
+      const f = this.lastFarm;
+      if (f) this.setFarm({ ...f, lv: { ...f.lv, [b]: lv } }, this.lastUnlock);
+    };
     resolveTown(this);
   }
 
@@ -163,12 +189,17 @@ export class TownScene extends Phaser.Scene {
 
   /** Show the farm on the map: ready bubbles, worker counts, badges, the heroes at work. Null hides them. */
   setFarm(f: FarmView | null, canUnlock = false) {
+    this.lastFarm = f;
+    this.lastUnlock = canUnlock;
     for (const [id, b] of this.bubbles) {
       const jobs = f?.jobs[id as 'lumber'] ?? [];
       const ready = jobs.reduce((a, j) => a + j.ready, 0);
       const full = jobs.some((j) => j.fill >= 1);
       // ready went down while the same number of heroes still work there: it was collected (a tap or "Collect all")
-      if (f && b.ready > 0 && ready < b.ready && jobs.length && jobs.length === b.workers) this.life.collected(id, b.ready - ready, [b.box.x, b.box.y]);
+      if (f && b.ready > 0 && ready < b.ready && jobs.length && jobs.length === b.workers) {
+        this.life.collected(id, b.ready - ready, [b.box.x, b.box.y]);
+        this.moments.collected(PRODUCER[id], b.ready - ready, [b.box.x, b.box.y]);
+      }
       b.ready = ready;
       b.workers = jobs.length;
       b.box.setVisible(ready > 0);
@@ -192,6 +223,122 @@ export class TownScene extends Phaser.Scene {
     this.nest.setVisible(!!f?.eggs.length);
     this.badges.get('hall')?.setVisible(canUnlock);
     this.life.setFarm(f);
+    if (f) for (const p of PRODUCERS) this.showLook(p, f);
+    for (const [p, t] of this.lvTags) {
+      t.box.setVisible(!!f);
+      t.up.setVisible(!!f && canUpgrade(f, p));
+    }
+  }
+
+  // ---------- looks by level, level tags, the upgrade moment ----------
+
+  /** Load a look's texture once (only the looks in use are ever fetched). */
+  private ensureTex(key: string): Promise<void> {
+    if (this.textures.exists(key)) return Promise.resolve();
+    let p = this.loading.get(key);
+    if (!p) {
+      p = new Promise<void>((done) => {
+        const url = lookUrl(key);
+        if (!url) return done();
+        this.load.image(key, url);
+        this.load.once(`filecomplete-image-${key}`, () => done());
+        this.load.on('loaderror', (file: { key: string }) => file.key === key && done());
+        this.load.start();
+      });
+      this.loading.set(key, p);
+    }
+    return p;
+  }
+
+  private showLook(p: Producer, f: FarmView) {
+    const lv = f.lv[p];
+    const look = lookOf(p, lv, f.damaged);
+    const was = this.looks.get(p);
+    this.drawLvTag(p, f, look);
+    if (was && was.lv === lv && was.look === look) return;
+    const key = lookKey(p, look);
+    this.looks.set(p, { look, key, lv });
+    const img = this.images.get(p)!;
+    const width = WIDTH[p] ?? 86;
+    void this.ensureTex(key).then(() => {
+      const k = this.textures.exists(key) ? key : (TOWN_TEX.landmark[p] ?? key);
+      if (this.looks.get(p)?.key !== key) return; // a newer look arrived meanwhile
+      // a level gained while the town was watching: the upgrade moment (not on the first load)
+      if (was && lv > was.lv && img.alpha > 0) {
+        this.moments.upgrade({
+          img, fromLv: was.lv, toLv: lv, from: was.look, to: look, key: k, width, id: p,
+          cost: F.upgradeCost(was.lv) as Partial<Record<'wood' | 'ore' | 'crystal', number>>,
+          doubled: doublings(p, lv) > doublings(p, was.lv),
+          keyNow: () => this.looks.get(p)?.key ?? null,
+        });
+        return;
+      }
+      img.setTexture(k).setOrigin(0.5, lookOriginY(img.height)).setScale(width / img.width);
+      if (img.alpha < 1) {
+        if (reducedMotion()) img.setAlpha(1);
+        else this.tweens.add({ targets: img, alpha: 1, duration: 250 });
+      }
+    });
+  }
+
+  private makeLvTag(p: Producer, x: number, y: number) {
+    const bg = this.add.graphics();
+    const text = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '10px', color: '#3a2b48', fontStyle: 'bold' }).setOrigin(0.5);
+    const box = this.add.container(x, y, [bg, text]).setDepth(DEPTH.ui + 8).setVisible(false);
+    const upBg = this.add.graphics();
+    const upText = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '10px', color: '#150e27', fontStyle: 'bold' }).setOrigin(0.5);
+    const up = this.add.container(x, y - 17, [upBg, upText]).setDepth(DEPTH.ui + 9).setVisible(false);
+    for (const c of [box, up]) {
+      c.setSize(44, 16).setInteractive({ useHandCursor: true });
+      c.on('pointerup', (ptr: Phaser.Input.Pointer) => onCanvas(ptr) && this.tapBuilding(p));
+    }
+    // the "can upgrade" tag bounces (board: an arrow that bounces when there is enough)
+    if (!reducedMotion()) this.tweens.add({ targets: up, y: y - 21, duration: 420, yoyo: true, repeat: -1, ease: 'Quad.easeOut' });
+    this.lvTags.set(p, { box, bg, text, up, upText, upBg });
+  }
+
+  private drawLvTag(p: Producer, f: FarmView, look: Look) {
+    const t = this.lvTags.get(p);
+    if (!t) return;
+    const lv = f.lv[p];
+    const c = LOOK_COLOR[look];
+    t.text.setText(look === 'ruin' ? L('ซาก', 'Ruin') : `Lv${lv}`).setColor(c.text);
+    const w = t.text.width + 12;
+    t.bg.clear().fillStyle(c.fill).fillRoundedRect(-w / 2, -8, w, 16, 8).lineStyle(1.5, 0x150e27).strokeRoundedRect(-w / 2, -8, w, 16, 8);
+    t.box.setSize(w, 16);
+    t.upText.setText(lv <= F.RUIN_LV ? L('ซ่อมได้!', 'Repair!') : L('อัปได้!', 'Upgrade!'));
+    const uw = t.upText.width + 14;
+    t.upBg.clear().fillStyle(0xb2ebcb).fillRoundedRect(-uw / 2, -8, uw, 16, 8).lineStyle(1.5, 0x150e27).strokeRoundedRect(-uw / 2, -8, uw, 16, 8);
+    t.up.setSize(uw, 16);
+  }
+
+  /** world point of a resource's pill in the HTML resource bar (the collect icons fly there) */
+  private barAt(r: 'wood' | 'ore' | 'crystal'): [number, number] | null {
+    const el = this.pill(r);
+    const cr = this.game.canvas.getBoundingClientRect();
+    if (!el || !cr.width) return null;
+    const b = el.getBoundingClientRect();
+    const cam = this.cameras.main;
+    const k = (cr.width / this.scale.width) * cam.zoom;
+    const x = cam.scrollX + (b.left + b.width / 2 - cr.left) / k;
+    const y = cam.scrollY + (b.top + b.height / 2 - cr.top) / k;
+    // a bar off the canvas (above it): fly to the canvas edge under it
+    return [Math.max(0, Math.min(W, x)), Math.max(-10, Math.min(H, y))];
+  }
+  private pill(r: 'wood' | 'ore' | 'crystal'): HTMLElement | null {
+    const file = { wood: 'res-wood', ore: 'res-ore', crystal: 'res-crystal' }[r];
+    // the town HUD marks each resource pill with data-res; the older bar is found by its icon
+    return (
+      document.querySelector<HTMLElement>(`[data-res="${r}"]`) ??
+      document.querySelector<HTMLImageElement>(`.farm-bar img[src*="${file}"]`)?.closest<HTMLElement>('.fpill') ??
+      null
+    );
+  }
+  /** the pill bumps when the first icon lands (Web Animations: no stylesheet needed) */
+  private bumpPill(r: 'wood' | 'ore' | 'crystal') {
+    const el = this.pill(r);
+    if (!el || reducedMotion() || typeof el.animate !== 'function') return;
+    el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.22)', filter: 'brightness(1.3)' }, { transform: 'scale(1)' }], { duration: 360, easing: 'ease-out' });
   }
 
   /**

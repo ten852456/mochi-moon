@@ -334,7 +334,7 @@ function capRecord<T>(rec: Record<string, T>, cap: number, time: (x: T) => numbe
 const MONUMENT_MIN = 300; // src/sim/farm.ts MONUMENT_MIN_PERSONAL (store.ts stays free of sim imports)
 const farmValue = (f: FarmState) =>
   Math.max(0, f.owned.length - 4) * 10 + f.cosmetics.length * 5 + f.tickets + f.eggs.length * 3 +
-  Object.values(f.lv).reduce((a, l) => a + (l - 1) * 2, 0) + (f.poured >= MONUMENT_MIN ? 5 : 0);
+  Object.values(f.lv).reduce((a, l) => a + Math.max(0, l - 1) * 2, 0) + (f.poured >= MONUMENT_MIN ? 5 : 0);
 function capFarms() {
   const keys = Object.keys(db.farms);
   if (keys.length <= PLAYER_CAP) return;

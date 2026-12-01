@@ -89,6 +89,25 @@ hand, chat bubbles), the moon pups and the ⚔ run badge. Their keys and world s
 `TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used by the town (the
 landing page still shows it).
 
+### Town stages (2026-12-01): landmark looks by level
+
+`td-<b>-<look>.webp` next to the "complete" `td-<b>.webp` (Lv5): lumber and mine have `ruin`, `repaired`, `gold`, `moon`;
+the shrine (it stops at Lv5) only `ruin` and `repaired`. 360 px wide, 19-47 KB each (limit 60 KB), keys `tdLumberRuin`
+… in `assets.ts`. The scene loads only the looks on screen (`townLooks.ts`, `TownScene.ensureTex`) and anchors each by
+its base (42 px above the image bottom), so a broken roof or moon sparkles above do not move it on its plot.
+
+Made with one Codex run per landmark, the current sprite attached on magenta as the reference so the footprint and camera
+match: prompt and command in `tools/assets/prompts/town-stages.txt` (prompt first, then `-i <ref>`: `-i` takes several
+values and would eat the prompt). Raw PNGs: `tools/assets/.cache/raw/stages/td-<b>-<look>.png` (the shrine's gold and
+moon raws are kept there, not shipped). Then:
+
+```bash
+python tools/assets/images.py --stages                    # key, crop, 360 px, webp ≤ 60 KB
+python tools/assets/contact_sheet.py sheet.png --stages   # every look full size + at the map's 92 / 184 px, dark and grass
+```
+
+All ten were accepted on the first pass (every look reads at 92 px).
+
 ### Set 4: story panels (2026-12-01)
 
 `img/story/*.webp`, 12 files, 1.17 MB in all, ≤ 100 KB each (960–1280 px wide, webp quality 52–60), loaded only when

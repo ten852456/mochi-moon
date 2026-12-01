@@ -2,30 +2,26 @@ import Phaser from 'phaser';
 import { BUILDINGS } from './townData';
 import { IMAGES } from '../../art/assets';
 import { ZOOM } from '../../app/view';
+import { setSceneCap } from '../../app/perf';
 import { L } from '../../../shared/i18n';
 import type { FarmView } from '../../app/api';
+import { reducedMotion } from '../fight/fx';
+import { DECO, NEST, TH, TW, W, H, iso, tkey, LAYOUT } from './townIso';
+import { TOWN_TEX, bakeTownArt } from './townIsoArt';
+import { DEPTH, TownLife } from './townLife';
+import { BAKE_RES, bakedScale } from '../../art/rig';
 
 let resolveTown!: (s: TownScene) => void;
 export const townReady = new Promise<TownScene>((r) => (resolveTown = r));
 
-const W = 640;
-const H = 300;
 const FONT = 'Kanit, sans-serif';
-/** the ground map (16:9) fitted to the full height: the whole town on one screen, no scrolling */
-const MAP_H = H;
-const MAP_W = (MAP_H * 16) / 9;
-const MAP_X = (W - MAP_W) / 2;
-/** sprite key and on-map width per landmark */
-const SPRITE: Record<string, [string, number]> = {
-  mine: ['tdMine', 84], shrine: ['tdShrine', 82], lumber: ['tdLumber', 82], hall: ['tdHall', 80],
-  arena: ['tdArena', 104], board: ['tdBoard', 82], tower: ['tdTower', 58], market: ['tdMarket', 80],
-};
+/** on-map width per landmark sprite (world units) */
+const WIDTH: Record<string, number> = { mine: 92, shrine: 86, lumber: 92, hall: 92, arena: 118, board: 88, tower: 62, market: 90 };
 const PRODUCER: Record<string, 'wood' | 'ore' | 'crystal'> = { lumber: 'wood', mine: 'ore', shrine: 'crystal' };
 const RES_KEY = { wood: 'resWood', ore: 'resOre', crystal: 'resCrystal' } as const;
-/** the egg nest sits on the plaza, in front of the arena */
-const NEST: [number, number] = [0.5, 0.75];
+/** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
+const TOWN_FPS = 30;
 
-const at = (fx: number, fy: number): [number, number] => [MAP_X + fx * MAP_W, fy * MAP_H];
 /**
  * A tap counts on the map only when it landed on the canvas itself: Phaser also hears pointer-ups over HTML laid on
  * top (a building window), and a click on its Upgrade button would otherwise tap the arena underneath.
@@ -33,10 +29,10 @@ const at = (fx: number, fy: number): [number, number] => [MAP_X + fx * MAP_W, fy
 const onCanvas = (p: Phaser.Input.Pointer) => (p.event?.target as Element | null)?.tagName === 'CANVAS';
 
 /**
- * Top-down town (sim farm, 2026-11-26): the ground map with every landmark on its plot, all on one screen.
- * Over each producer a bubble shows what is ready (tap = collect); badges mark an egg to hatch or a hero to
- * unlock; tapping the arena goes straight to battle. Replaces the side-scrolling town (playtest: too much
- * scrolling, nothing on the map showed what was ready).
+ * Isometric town (2026-12-01): a diamond tile map (townIso.ts) with every landmark on its 3×3 plot, all on one screen.
+ * Everything that stands up sorts by its feet (depth = y). Over each producer a bubble shows what is ready (tap =
+ * collect); badges mark an egg to hatch or a hero to unlock; tapping the arena goes straight to battle. The life
+ * layer (townLife.ts) walks the working heroes, townsfolk and critters and tints the night by the local clock.
  */
 export class TownScene extends Phaser.Scene {
   onSelect?: (id: string) => void;
@@ -47,10 +43,11 @@ export class TownScene extends Phaser.Scene {
   private images = new Map<string, Phaser.GameObjects.Image>();
   private labels = new Map<string, Phaser.GameObjects.Text>();
   private subs = new Map<string, Phaser.GameObjects.Text>();
-  private bubbles = new Map<string, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; icon: Phaser.GameObjects.Image; text: Phaser.GameObjects.Text }>();
+  private bubbles = new Map<string, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; icon: Phaser.GameObjects.Image; text: Phaser.GameObjects.Text; ready: number; workers: number }>();
   private badges = new Map<string, Phaser.GameObjects.Container>();
   private ring!: Phaser.GameObjects.Graphics;
   private nest!: Phaser.GameObjects.Image;
+  private life!: TownLife;
 
   constructor() {
     super({ key: 'town', active: true });
@@ -58,51 +55,85 @@ export class TownScene extends Phaser.Scene {
 
   preload() {
     const img = IMAGES as unknown as Record<string, string>;
-    this.load.image('townGround', img.townGround);
-    for (const [k] of Object.values(SPRITE)) this.load.image(k, img[k]);
-    this.load.image('tdNest', img.tdNest);
+    for (const k of Object.values(TOWN_TEX.landmark)) this.load.image(k, img[k]);
+    this.load.image(TOWN_TEX.nest, img.tdNest);
     for (const k of Object.values(RES_KEY)) this.load.image(k, img[k]);
+    // real art for any other TOWN_TEX key goes here (load it under the same key and the painted one is skipped)
   }
 
   create() {
     const cam = this.cameras.main;
     cam.setOrigin(0, 0).setZoom(ZOOM).setBackgroundColor('#1b1433');
-    this.add.image(MAP_X, 0, 'townGround').setOrigin(0, 0).setDisplaySize(MAP_W, MAP_H).setDepth(0);
-
+    bakeTownArt(this);
+    this.add.image(0, 0, TOWN_TEX.ground).setOrigin(0, 0).setDisplaySize(W, H).setDepth(0);
     this.ring = this.add.graphics().setDepth(1);
+
+    // decorations near roads and plots stand up and sort by their feet; the rest are painted into the ground
+    const DECO_KEY = { tree: TOWN_TEX.tree, bush: TOWN_TEX.bush, rock: TOWN_TEX.rock } as const;
+    for (const d of DECO) {
+      if (d.baked) continue;
+      const key = DECO_KEY[d.kind];
+      this.add.image(d.x, d.y, key).setOrigin(0.5, 0.95).setScale(bakedScale(this, key, d.scale * (this.textures.getFrame(key).width / BAKE_RES))).setDepth(DEPTH.world + d.y);
+    }
+
     for (const b of BUILDINGS) {
-      const [key, w] = SPRITE[b.id] ?? ['tdHall', 80];
-      const [x, y] = at(b.pos[0], b.pos[1]);
-      const img = this.add.image(x, y + 12, key).setOrigin(0.5, 0.86).setDepth(2 + y / 1000);
-      img.setScale(w / img.width).setInteractive({ useHandCursor: true });
+      const key = TOWN_TEX.landmark[b.id] ?? TOWN_TEX.landmark.hall;
+      const [x, y] = iso(b.pos[0], b.pos[1]);
+      // the sprite's round base sits on the plot; its feet (y + 12) set the depth
+      const img = this.add.image(x, y + 12, key).setOrigin(0.5, 0.86).setDepth(DEPTH.world + y + 12);
+      img.setScale((WIDTH[b.id] ?? 86) / img.width).setInteractive({ useHandCursor: true });
       if (!b.open) img.setAlpha(0.55);
       img.on('pointerover', () => img.setTint(0xfff1c8));
       img.on('pointerout', () => img.clearTint());
       img.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding(b.id));
       const label = this.add
-        .text(x, y + 16, b.name, { fontFamily: FONT, fontSize: '11px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4 })
+        .text(x, y + 17, b.name, { fontFamily: FONT, fontSize: '11px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4 })
         .setOrigin(0.5, 0)
-        .setDepth(6);
+        .setDepth(DEPTH.ui);
       // workers sit on the label's line ("Mine 1/2"), so nothing reaches into the row below
       const sub = this.add
-        .text(x, y + 17, '', { fontFamily: FONT, fontSize: '9px', color: '#ffe3a3', stroke: '#1d1612', strokeThickness: 3 })
+        .text(x, y + 18, '', { fontFamily: FONT, fontSize: '9px', color: '#ffe3a3', stroke: '#1d1612', strokeThickness: 3 })
         .setOrigin(0, 0)
-        .setDepth(6);
+        .setDepth(DEPTH.ui);
       this.images.set(b.id, img);
       this.labels.set(b.id, label);
       this.subs.set(b.id, sub);
       // the ready bubble sits on the roof, low enough that the top row never clips it
-      if (PRODUCER[b.id]) this.makeBubble(b.id, x, Math.max(14, y - img.displayHeight * 0.55));
+      if (PRODUCER[b.id]) this.makeBubble(b.id, x, Math.max(14, img.y - img.displayHeight * 0.62));
     }
-    const [nx, ny] = at(NEST[0], NEST[1]);
-    this.nest = this.add.image(nx, ny, 'tdNest').setDepth(3).setInteractive({ useHandCursor: true });
+    const [nx, ny] = iso(NEST[0], NEST[1]);
+    this.nest = this.add.image(nx, ny + 4, TOWN_TEX.nest).setOrigin(0.5, 0.7).setDepth(DEPTH.world + ny + 4).setInteractive({ useHandCursor: true });
     this.nest.setScale(40 / this.nest.width);
     this.nest.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding('hall'));
-    this.makeBadge('nest', nx + 14, ny - 12, '!', 0xff7a93);
+    this.makeBadge('nest', nx + 14, ny - 14, '!', 0xff7a93);
     const hall = this.images.get('hall')!;
     this.makeBadge('hall', hall.x + 30, hall.y - hall.displayHeight * 0.8, '↑', 0x8fdcb0);
+
+    this.life = new TownLife(
+      this,
+      (id, fx, fy) => {
+        const im = this.images.get(id);
+        if (!im) return null;
+        const b = im.getBounds();
+        return [b.x + b.width * fx, b.y + b.height * fy];
+      },
+      onCanvas,
+      reducedMotion(),
+    );
+    this.life.onHeroTap = (id) => this.onSelect?.(id);
+
+    // 30 fps while the town is on screen; the fight lifts the cap (main.ts sleeps one scene and wakes the other)
+    setSceneCap(TOWN_FPS);
+    this.events.on(Phaser.Scenes.Events.WAKE, () => setSceneCap(TOWN_FPS));
+    this.events.on(Phaser.Scenes.Events.SLEEP, () => setSceneCap(0));
     this.refreshLabels();
+    // for checks and the console: what the living town runs (counts, tier, night)
+    (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length });
     resolveTown(this);
+  }
+
+  update(_t: number, dt: number) {
+    this.life.update(dt);
   }
 
   private makeBubble(id: string, x: number, y: number) {
@@ -110,18 +141,18 @@ export class TownScene extends Phaser.Scene {
     const icon = this.add.image(-12, 0, RES_KEY[PRODUCER[id]]);
     icon.setScale(14 / Math.max(icon.width, icon.height));
     const text = this.add.text(-3, 0, '', { fontFamily: FONT, fontSize: '11px', color: '#3a2b48', fontStyle: 'bold' }).setOrigin(0, 0.5);
-    const box = this.add.container(x, y, [bg, icon, text]).setDepth(8).setVisible(false);
+    const box = this.add.container(x, y, [bg, icon, text]).setDepth(DEPTH.ui + 10).setVisible(false);
     box.setSize(56, 20).setInteractive({ useHandCursor: true });
     box.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.onCollect?.(id));
-    this.tweens.add({ targets: box, y: y - 3, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    this.bubbles.set(id, { box, bg, icon, text });
+    if (!reducedMotion()) this.tweens.add({ targets: box, y: y - 3, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.bubbles.set(id, { box, bg, icon, text, ready: 0, workers: 0 });
   }
 
   private makeBadge(id: string, x: number, y: number, mark: string, color: number) {
     const g = this.add.graphics().fillStyle(color).fillCircle(0, 0, 7).lineStyle(1.5, 0x1d1612).strokeCircle(0, 0, 7);
     const t = this.add.text(0, 0, mark, { fontFamily: FONT, fontSize: '10px', color: '#1d1612', fontStyle: 'bold' }).setOrigin(0.5);
-    const c = this.add.container(x, y, [g, t]).setDepth(9).setVisible(false);
-    this.tweens.add({ targets: c, scale: 1.15, duration: 600, yoyo: true, repeat: -1 });
+    const c = this.add.container(x, y, [g, t]).setDepth(DEPTH.ui + 20).setVisible(false);
+    if (!reducedMotion()) this.tweens.add({ targets: c, scale: 1.15, duration: 600, yoyo: true, repeat: -1 });
     this.badges.set(id, c);
   }
 
@@ -130,12 +161,16 @@ export class TownScene extends Phaser.Scene {
     this.onSelect?.(id);
   }
 
-  /** Show the farm on the map: ready bubbles, worker counts, badges. Null hides them (no farm data). */
+  /** Show the farm on the map: ready bubbles, worker counts, badges, the heroes at work. Null hides them. */
   setFarm(f: FarmView | null, canUnlock = false) {
     for (const [id, b] of this.bubbles) {
       const jobs = f?.jobs[id as 'lumber'] ?? [];
       const ready = jobs.reduce((a, j) => a + j.ready, 0);
       const full = jobs.some((j) => j.fill >= 1);
+      // ready went down while the same number of heroes still work there: it was collected (a tap or "Collect all")
+      if (f && b.ready > 0 && ready < b.ready && jobs.length && jobs.length === b.workers) this.life.collected(id, b.ready - ready, [b.box.x, b.box.y]);
+      b.ready = ready;
+      b.workers = jobs.length;
       b.box.setVisible(ready > 0);
       if (ready > 0) {
         b.text.setText(`+${ready}${full ? ' ' + L('เต็ม', 'FULL') : ''}`);
@@ -156,6 +191,7 @@ export class TownScene extends Phaser.Scene {
     this.badges.get('nest')?.setVisible(!!f?.eggs[0] && f.eggs[0].h >= f.eggs[0].need);
     this.nest.setVisible(!!f?.eggs.length);
     this.badges.get('hall')?.setVisible(canUnlock);
+    this.life.setFarm(f);
   }
 
   /**
@@ -178,15 +214,26 @@ export class TownScene extends Phaser.Scene {
     for (const b of BUILDINGS) this.labels.get(b.id)?.setText(b.open ? b.name : `${b.name} · ${L('เร็วๆ นี้', 'soon')}`);
   }
 
+  /** Outline the selected landmark's plot (a gold diamond on the ground; drawn once per selection, not per frame). */
   setSelected(id: string | null) {
     this.ring.clear();
-    const img = id ? this.images.get(id) : null;
-    if (!img) return;
-    this.ring.lineStyle(2, 0xffd56b, 0.95).strokeEllipse(img.x, img.y - 2, img.displayWidth * 0.95, img.displayWidth * 0.36);
+    const b = id ? BUILDINGS.find((x) => x.id === id) : null;
+    if (!b) return;
+    const [x, y] = iso(b.pos[0], b.pos[1]);
+    const hw = TW * 1.5;
+    const hh = TH * 1.5;
+    const pts = [new Phaser.Math.Vector2(x, y - hh), new Phaser.Math.Vector2(x + hw, y), new Phaser.Math.Vector2(x, y + hh), new Phaser.Math.Vector2(x - hw, y)];
+    this.ring.fillStyle(0xffd56b, 0.18).fillPoints(pts, true);
+    this.ring.lineStyle(2.5, 0xffd56b, 0.95).strokePoints(pts, true);
   }
 
   /** The whole town is on screen: nothing to scroll to. Kept for callers of the side-view town. */
   focus(id: string) {
     this.setSelected(id);
+  }
+
+  /** for checks and the console: what the living town runs */
+  lifeStats() {
+    return { ...this.life.stats(), tiles: LAYOUT.ground.size, plots: [...LAYOUT.plotOf.keys()].length, nest: tkey(NEST[0], NEST[1]) };
   }
 }

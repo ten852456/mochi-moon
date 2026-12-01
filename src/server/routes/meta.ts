@@ -117,7 +117,9 @@ export function handleFinish(body: any): Res {
   player.updatedAt = run.finishedAt;
   // profile stats (any mode) and, for a Ranked run, Moon Points (the same wins as the stardust: a tutorial win does not count)
   if (countedWins >= WIN_TARGET) player.tenWins = (player.tenWins ?? 0) + 1;
-  player.bestStreak = Math.max(player.bestStreak ?? 0, streakOf(track.days) - tutorialWin);
+  // the tutorial's day-1 win is left out of the streak (not subtracted from it: W-L-W-W-W is 3)
+  const streakDays = tutorialWin ? Object.fromEntries(Object.entries(track.days).filter(([d]) => d !== '1')) : track.days;
+  player.bestStreak = Math.max(player.bestStreak ?? 0, streakOf(streakDays));
   const moon = mode === 'ranked' ? onRankedFinish(player, countedWins - tutorialWin, run.finishedAt) : undefined;
   if (moon) run.moon = moon; // a retried /finish shows the same points
   if (mode === 'ranked' && (!player.best || better(run, player.best) < 0)) {
@@ -224,17 +226,22 @@ export function handleLook(body: any, ip: string): Res {
   const p = db.players[playerId];
   const now = Date.now();
   const v = rankView(playerId, now);
+  // validate the whole look first: a refused request changes nothing (Codex review)
+  let title: RK.TitleId | '' | undefined;
   if (body?.title !== undefined) {
-    if (body.title === '' || body.title === null) p.title = '';
-    else if (RK.isTitle(body.title) && v.titles.includes(body.title)) p.title = body.title;
+    if (body.title === '' || body.title === null) title = '';
+    else if (RK.isTitle(body.title) && v.titles.includes(body.title)) title = body.title;
     else return bad('title not earned');
   }
+  let badges: RK.BadgeId[] | undefined;
   if (body?.badges !== undefined) {
     if (!Array.isArray(body.badges) || body.badges.length > RK.BADGE_SLOTS) return bad('bad badges');
     const ids = [...new Set(body.badges as unknown[])];
     if (!ids.every((b) => RK.isBadge(b) && v.badges.some((x) => x.id === b))) return bad('badge not earned');
-    p.badges = ids as RK.BadgeId[];
+    badges = ids as RK.BadgeId[];
   }
+  if (title !== undefined) p.title = title;
+  if (badges !== undefined) p.badges = badges;
   p.updatedAt = now;
   save();
   return { status: 200, json: { rank: rankView(playerId, now) } };

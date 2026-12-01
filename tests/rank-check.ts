@@ -108,6 +108,13 @@ const G = await import('../src/server/game/rank');
   check('the frame is given once a season', r3.frame === undefined);
   const lose = G.onRankedFinish(p, 0, now);
   check('a lost run stops at the checkpoint', lose.after === 600 && lose.checkpoint === 600, JSON.stringify(lose));
+  p.moon!.pts = 2950;
+  p.moon!.peak = 2950;
+  const k1 = G.onRankedFinish(p, 5, now);
+  check('entering the top 30 with Blood Moon points wins the Sovereign frame', k1.frame === 'king' && p.moon!.frames.includes('king'), JSON.stringify(k1));
+  p.moon!.pts = 2400; // dropped out of the top 30
+  G.moonChanged();
+  check('…and keeps it after dropping out of the top 30', G.cardOf('p39').tier === 'blood' && G.cardOf('p39').frame === 'king');
   p.moon!.season = 'old';
   check('another season counts as none', G.moonOf(p) === null && G.cardOf('p39').pts === 0);
   check('streak of a run: W W L W W W = 3', G.streakOf({ 1: 1, 2: 1, 3: 0, 4: 1, 5: 1, 6: 1 }) === 3);

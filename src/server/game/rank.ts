@@ -147,5 +147,11 @@ export function onRankedFinish(p: Player, wins: number, now: number): MoonResult
     }
   }
   moonChanged();
+  // Moon Sovereign is a place, not points: its frame is won the first time a finish puts the player in the top 30
+  // (kept for the season like every frame, Codex review)
+  if (RK.rankOf(m.pts, placeOf(p.id)).tier === 'king' && !m.frames.includes('king')) {
+    m.frames.push('king');
+    res.frame = 'king';
+  }
   return res;
 }

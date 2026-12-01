@@ -2,7 +2,8 @@
  * Screen layout glue (styles in layout.css):
  * - The one Phaser canvas (#stage) lives in #stage-clip, which is placed over the `.stage-slot` of whatever screen
  *   is showing. `data-stage="fit"` (default) letterboxes the 640×300 arena inside the slot; `"cover"` fills the
- *   slot and crops (the town fills the whole screen). No slot → the canvas is hidden.
+ *   slot and crops (the town fills the whole screen); a slot's CSS can ask for it too (`--stage-fit: cover`).
+ *   No slot → the canvas is hidden.
  * - body[data-view] tells the CSS which screen is up.
  * - A night-sky layer behind the panels (twinkling stars, drifting petals, lantern glow), CSS-only animation.
  * - Phones held upright get a friendly, dismissible "turn your phone" hint.
@@ -38,7 +39,8 @@ export function placeStage() {
     return;
   }
   clip.classList.remove('off');
-  const cover = slot.dataset.stage === 'cover';
+  // a screen's CSS can also ask for cover with --stage-fit: cover (the fight crops the arena's sides on upright phones)
+  const cover = slot.dataset.stage === 'cover' || getComputedStyle(slot).getPropertyValue('--stage-fit').trim() === 'cover';
   // full-bleed slots (town, run-over backdrop) have no frame
   clip.classList.toggle('bleed', slot.classList.contains('bleed'));
   const s = cover ? Math.max(r.width / GW, r.height / GH) : Math.min(r.width / GW, r.height / GH);

@@ -1,11 +1,11 @@
 /**
  * Low-HP warning: the edges of the arena glow red and pulse (faster near death) while OUR fighter (side 0) is low.
- * One radial-gradient canvas texture over the whole arena; fades in below 40% HP, out when the fight ends.
+ * One radial-gradient canvas texture over the whole arena; fades in below 25% HP (the HUD's heart beats then too), out when the fight ends.
  */
 import Phaser from 'phaser';
 
 const KEY = 'danger-vignette';
-const START = 0.4;
+const START = 0.25;
 
 export class DangerVignette {
   private img: Phaser.GameObjects.Image;

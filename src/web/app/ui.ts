@@ -3295,8 +3295,9 @@ function bindSheetGestures() {
     swallowClick = false; // a new gesture: an old long-press never got its click
     if (ev.pointerType === 'mouse') return;
     const t = sheetTarget(ev.target);
-    // "hold to buy" on: holding a shop card buys it (bindHoldBuy); on a phone a held card is picked up (slotRow.ts)
-    if (!t || (t.matches('.card.offer') && (holdToBuy() || phoneShop()))) return;
+    // "hold to buy" on: holding a shop card buys it (bindHoldBuy); on a phone a finger's held card is picked up
+    // (slotRow.ts, touch events only: a pen keeps this long-press for the details)
+    if (!t || (t.matches('.card.offer') && (holdToBuy() || (phoneShop() && ev.pointerType === 'touch')))) return;
     x0 = ev.clientX;
     y0 = ev.clientY;
     cancel();

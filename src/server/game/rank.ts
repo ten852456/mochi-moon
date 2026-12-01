@@ -147,11 +147,14 @@ export function onRankedFinish(p: Player, wins: number, now: number): MoonResult
     }
   }
   moonChanged();
-  // Moon Sovereign is a place, not points: its frame is won the first time a finish puts the player in the top 30
-  // (kept for the season like every frame, Codex review)
-  if (RK.rankOf(m.pts, placeOf(p.id)).tier === 'king' && !m.frames.includes('king')) {
-    m.frames.push('king');
-    res.frame = 'king';
+  // Moon Sovereign is a place, not points: anyone in the top 30 with Blood Moon points after this finish wins its
+  // frame (kept for the season like every frame). Others' places move too (someone above may have dropped), so the
+  // whole top 30 is checked, not only this player (Codex review).
+  for (const id of boardIds().slice(0, RK.KING_TOP)) {
+    const x = moonOf(db.players[id]);
+    if (!x || x.pts < RK.TIER_BY_ID.blood.at || x.frames.includes('king')) continue;
+    x.frames.push('king');
+    if (id === p.id) res.frame = 'king';
   }
   return res;
 }

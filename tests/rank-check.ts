@@ -115,6 +115,7 @@ const G = await import('../src/server/game/rank');
   p.moon!.pts = 2400; // dropped out of the top 30
   G.moonChanged();
   check('…and keeps it after dropping out of the top 30', G.cardOf('p39').tier === 'blood' && G.cardOf('p39').frame === 'king');
+  check("another player's finish gives the Sovereign frame to everyone in the top 30 (p28 never finished)", store.db.players.p28.moon!.frames.includes('king') && !store.db.players.p31.moon!.frames.includes('king'));
   p.moon!.season = 'old';
   check('another season counts as none', G.moonOf(p) === null && G.cardOf('p39').pts === 0);
   check('streak of a run: W W L W W W = 3', G.streakOf({ 1: 1, 2: 1, 3: 0, 4: 1, 5: 1, 6: 1 }) === 3);

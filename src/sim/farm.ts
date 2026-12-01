@@ -213,6 +213,8 @@ export interface Job {
   fast?: true;
   /** game ms the fast shift has run so far: it is one storage's worth in all, however often it is collected */
   fastUsed?: number;
+  /** that storage, fixed when the job was sent (an upgrade during the shift must not stretch it; Codex review) */
+  fastCap?: number;
 }
 export interface Egg {
   /** work-hours this egg has had (any working hero counts) and needs */
@@ -364,10 +366,10 @@ export function headStart(f: FarmState, now: number): number {
  * playtests (FARM_TIME_SCALE). The first shift (FIRST_SHIFT_WINDOW_MS) fills its storage in FIRST_SHIFT_MS.
  */
 export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 1) {
-  const cap = storageMs(f, b);
+  // a fast shift runs on the storage it was sent with, and collected part-way has only the rest of it left
+  const cap = j.fast ? (j.fastCap ?? storageMs(f, b)) : storageMs(f, b);
   const speed = scale * (j.fast ? cap / FIRST_SHIFT_MS : 1);
   const elapsed = Math.max(0, (now - j.since) * speed);
-  // a fast shift collected part-way has only the rest of its one storage left
   const room = j.fast ? Math.max(0, cap - (j.fastUsed ?? 0)) : cap;
   const used = Math.min(elapsed, room);
   const rate = rateOf(f, b, j.hero, now);
@@ -399,9 +401,10 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
     // after "Fill jobs" lost the day-1 hook; Codex review: also a partial collect a minute in)
     if (j.fast) {
       j.fastUsed = (j.fastUsed ?? 0) + (lost ? p.used : hours * H);
-      if (p.full || j.fastUsed >= storageMs(f, b) - 1e-6) {
+      if (p.full || j.fastUsed >= (j.fastCap ?? storageMs(f, b)) - 1e-6) {
         delete j.fast;
         delete j.fastUsed;
+        delete j.fastCap;
       }
     }
   }
@@ -598,6 +601,7 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       // one fast shift per hero: a recall and resend inside the window earns no second one (Codex review)
       if (f.firstShiftAt !== undefined && c.now - f.firstShiftAt < FIRST_SHIFT_WINDOW_MS && !(f.fastHeroes ?? []).includes(o.hero)) {
         job.fast = true;
+        job.fastCap = storageMs(f, o.b);
         (f.fastHeroes ??= []).push(o.hero);
       }
       f.jobs[o.b].push(job);

@@ -312,6 +312,19 @@ const veteran = () => {
     // 11 min at the normal speed: about 11/60 h × ~19/h ≈ 3.5
     check('…then the job works at the normal speed', g.res.wood - total <= 5, `+${g.res.wood - total}`);
   }
+  {
+    // Codex review: an upgrade during the fast shift (12 h storage → 14 h) must not stretch it
+    const g = F.newFarm(T0);
+    op(g, { op: 'upgrade', b: 'lumber' }, T0);
+    op(g, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
+    g.res.wood += 60;
+    g.res.ore += 40;
+    op(g, { op: 'upgrade', b: 'lumber' }, T0 + 60_000);
+    const j = g.jobs.lumber[0];
+    check('an upgrade mid-shift keeps the fast shift on its first storage (12 h, not 14 h)', g.lv.lumber === 2 && !!j?.fast && j.fastCap === 12 * H);
+    F.collect(g, 'lumber', T0 + 30 * 60_000);
+    check('…and it ends after 12 game hours in all', !g.jobs.lumber[0]?.fast);
+  }
   const old = veteran();
   check('an old save keeps its landmarks (no ruins)', F.BUILDING_IDS.every((b) => !F.isRuin(old, b)));
   old.damaged = 'shrine';

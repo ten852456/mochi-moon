@@ -600,6 +600,7 @@ function render() {
   scene?.setPodium(view === 'title'); // hero select: the hero stands forward on a platform
   if (view !== shownView) {
     document.body.classList.remove('hdr-open'); // the town's settings overlay folds on a screen change
+    if (view === 'town') towerAsked = false; // the Today card counts today's Tower climbs: fresh on every visit
     shownView = view;
     onEnterView(view);
   }
@@ -3450,6 +3451,7 @@ export function startUI(st: Stage) {
     const full = FU.nextFullIn();
     if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < 60_000 && !(full !== null && full <= 0))) return;
     farmFetchedAt = Date.now();
+    void TU.loadTower(undefined, true); // the Today card's climbs left (a day may have turned)
     void FU.loadFarm(() => {
       if (view !== 'town') return;
       if (!selected && !restoreOpen) render();

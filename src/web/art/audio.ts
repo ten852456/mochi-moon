@@ -611,12 +611,15 @@ export function musicSting(name: 'defeat') {
     sfx('lose', { force: true }); // (sfx itself stays silent before the first gesture or when muted)
     return;
   }
-  startMusic(null, 0.5);
+  // load first (it was preloaded when the battle started): the battle loop only steps aside once the sting is ready;
+  // if it cannot load in time, the old `lose` sound plays and the loop is left alone
   const asked = performance.now();
-  const token = musicToken; // any music change after this (a new screen) cancels the sting, and stops it if playing
+  const before = musicToken; // any music change meanwhile (a new screen) cancels the sting
   void load(musicFileUrl(name, ext)).then((buf) => {
-    if (!ctx || !gains || storyOn || token !== musicToken) return;
-    if (!buf || performance.now() - asked > 1500) return sfx('lose', { force: true }); // missing or late: the old cue
+    if (!ctx || !gains || storyOn || before !== musicToken) return;
+    if (!buf || performance.now() - asked > 1500) return sfx('lose', { force: true });
+    startMusic(null, 0.5);
+    const token = musicToken;
     const sting = playBuffer(buf, gains.music);
     stingPlay = sting;
     // when it ends, the battle loop comes back (from where it was) unless the music moved on meanwhile: a replay of

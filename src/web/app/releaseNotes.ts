@@ -28,6 +28,7 @@ export const NOTES: Note[] = [
       'แต้มจันทร์ 6 ขั้นและฉายา: แต้มเริ่มนับซีซั่นหน้า ทุกคนเริ่มที่ 0 พร้อมกัน · ฉายาจากหอเวทได้แล้วตั้งแต่วันนี้ · กระดานผู้นำใหม่ (แรงค์ วันนี้ หอเวท) และโปรไฟล์ที่เลือกฉายาและตราโชว์ได้',
       'เพลงใหม่ทั้งเกมจากธีมเดียวกัน: เมืองมีช่วงพักเป็นเสียงลมและจิ้งหรีด เพลงสู้เล่นต่อเนื่องระหว่างไฟต์ และมีเสียงตอนแพ้',
       'icon สถานะและสายใหม่ ไฟ พิษ หลบ และลม ไม่หน้าตาซ้ำกันแล้ว · กด Esc ปิดหน้าต่างได้ · ป้ายหมุนจอเล็กลง',
+      'แก้: กดเล่นหลังโหลดหน้าใหม่จะเปิดผลของรอบที่จบแล้ว · เลือกระดับกราฟิกแล้วแถวตั้งค่าเสียงพากย์ไม่หายไป',
     ],
     en: [
       'A 1-minute prologue: the night the Dark Eclipse swallowed the moon, and the heroes who rebuild the town · skip it any time, replay it from "How to play" · intros for all 4 Tower zones',
@@ -38,6 +39,7 @@ export const NOTES: Note[] = [
       'Moon Points with 6 tiers, and titles: points start counting next season, everyone from 0 · Tower titles work from today · a new leaderboard (Ranked, Today, Tower) and a profile where you pick your title and badges',
       'New music across the game on one theme: the town pauses for wind and crickets, the battle music carries on between fights, and a defeat sting',
       'New status and line icons: burn, poison, dodge and wind no longer look alike · Esc closes windows · a smaller rotate-your-phone hint',
+      'Fixes: Play after a reload opens the results of a finished run · picking a graphics level no longer hides the voice setting',
     ],
   },
   {

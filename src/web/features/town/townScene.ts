@@ -59,6 +59,8 @@ export class TownScene extends Phaser.Scene {
   private looks = new Map<Producer, { look: Look; key: string; lv: number }>();
   private lvTags = new Map<Producer, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; up: Phaser.GameObjects.Container; upText: Phaser.GameObjects.Text; upBg: Phaser.GameObjects.Graphics }>();
   private loading = new Map<string, Promise<void>>();
+  private lastFarm: FarmView | null = null;
+  private lastUnlock = false;
 
   constructor() {
     super({ key: 'town', active: true });
@@ -114,7 +116,7 @@ export class TownScene extends Phaser.Scene {
       this.subs.set(b.id, sub);
       // the ready bubble sits on the roof, low enough that the top row never clips it
       if (PRODUCER[b.id]) this.makeBubble(b.id, x, Math.max(14, img.y - img.displayHeight * 0.62));
-      if (PRODUCER[b.id]) this.makeLvTag(b.id as Producer, x - img.displayWidth * 0.36, Math.max(30, img.y - img.displayHeight * 0.66));
+      if (PRODUCER[b.id]) this.makeLvTag(b.id as Producer, x - img.displayWidth * 0.5, Math.max(30, img.y - img.displayHeight * 0.5)); // the left shoulder, clear of the ready bubble on the roof
     }
     this.time.delayedCall(LOOK_WAIT_MS, () => {
       for (const p of PRODUCERS) if (!this.looks.has(p)) this.images.get(p)?.setAlpha(1);
@@ -147,7 +149,12 @@ export class TownScene extends Phaser.Scene {
     this.events.on(Phaser.Scenes.Events.SLEEP, () => setSceneCap(0));
     this.refreshLabels();
     // for checks and the console: what the living town runs (counts, tier, night)
-    (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length });
+    (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length, looks: Object.fromEntries(this.looks) });
+    // for checks: show a landmark at another level (display only, the next farm refresh puts it back): plays the moment
+    (window as unknown as { __townLv?: (b: Producer, lv: number) => void }).__townLv = (b, lv) => {
+      const f = this.lastFarm;
+      if (f) this.setFarm({ ...f, lv: { ...f.lv, [b]: lv } }, this.lastUnlock);
+    };
     resolveTown(this);
   }
 
@@ -182,6 +189,8 @@ export class TownScene extends Phaser.Scene {
 
   /** Show the farm on the map: ready bubbles, worker counts, badges, the heroes at work. Null hides them. */
   setFarm(f: FarmView | null, canUnlock = false) {
+    this.lastFarm = f;
+    this.lastUnlock = canUnlock;
     for (const [id, b] of this.bubbles) {
       const jobs = f?.jobs[id as 'lumber'] ?? [];
       const ready = jobs.reduce((a, j) => a + j.ready, 0);

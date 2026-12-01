@@ -222,7 +222,8 @@ export class TownMoments {
     const w = Math.max(this.tagBig.width, this.tagSmall.width) + 22;
     const h = small ? 46 : 30;
     this.tagBg.clear().fillStyle(0x150e27, 0.82).fillRoundedRect(-w / 2, -21, w, h, 12).lineStyle(2, c.fill, 1).strokeRoundedRect(-w / 2, -21, w, h, 12);
-    const y = Math.max(26, top - 8);
+    // the tag rises 10 after it lands: keep its top (−21) on the map
+    const y = Math.max(34, top - 8);
     this.tag.setPosition(x, y).setAlpha(1).setScale(this.still ? 1 : 0.6).setVisible(true);
     if (!this.still) this.scene.tweens.add({ targets: this.tag, scale: 1, y: y - 10, duration: 360, ease: 'Back.easeOut' });
   }

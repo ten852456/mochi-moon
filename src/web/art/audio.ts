@@ -511,7 +511,7 @@ function startMusic(track: MusicTrack | null, fade: number) {
   if (!track) return;
   const url = musicUrl(track, ext);
   void load(url).then((buf) => {
-    if (!buf || !ctx || !gains || token !== musicToken) return;
+    if (!buf || !ctx || !gains || token !== musicToken || storyOn) return;
     remember(url);
     const p = playBuffer(buf, gains.music, 0, 1, true);
     const t = ctx.currentTime;
@@ -600,7 +600,8 @@ export function storyMusicStart(preload: string[] = []) {
   if (!storyOn) {
     storyOn = true;
     storyToken++;
-    if (unlocked && playing) startMusic(null, 0.6);
+    // fade the loop out and cancel a loop still loading (its token goes stale), so nothing starts under the story
+    if (unlocked) startMusic(null, 0.6);
   }
   if (ctx) for (const n of preload) void load(storyMusicUrl(n, ext));
 }

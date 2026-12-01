@@ -22,6 +22,11 @@ export const PLAYER_CAP = 20000;
 
 /** Leaderboard season; bump the env var to start a new season (old runs stay in profiles). */
 export const SEASON = (process.env.SEASON ?? 's1').slice(0, 16);
+/**
+ * The Tower board's key in db.towerBoard: Tower v2 (the team against monsters) scores on its own board, so v1 relay
+ * scores from the same season never mix with it (Codex review 2026-12-01). Bump the suffix when the climb rules change.
+ */
+export const TOWER_BOARD = `${SEASON}@v2`;
 
 export type BotTier = 'easy' | 'normal' | 'hard';
 
@@ -365,7 +370,7 @@ export function enforceCaps() {
   // would give the day's climb and the first-clear Moonstone again (Codex review)
   for (const k of Object.keys(db.tower)) if (!Object.hasOwn(db.vaults, k)) delete db.tower[k];
   // boards: this season and the last one only (the next season's F40 boss reads last season's Fair #1)
-  const older = Object.keys(db.towerBoard).filter((k) => k !== SEASON).sort((a, b) => boardT(db.towerBoard[b]) - boardT(db.towerBoard[a]));
+  const older = Object.keys(db.towerBoard).filter((k) => k !== TOWER_BOARD).sort((a, b) => boardT(db.towerBoard[b]) - boardT(db.towerBoard[a]));
   for (const k of older.slice(1)) delete db.towerBoard[k];
   for (const b of Object.values(db.towerBoard)) {
     const n = Object.keys(b).length;

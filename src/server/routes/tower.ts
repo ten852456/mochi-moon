@@ -18,7 +18,7 @@ import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
-import { SEASON, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
+import { SEASON, TOWER_BOARD, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
 import { ev } from './telemetry';
 import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
@@ -91,7 +91,7 @@ const leftOf = (r: TowerRec | null) => ({
 });
 
 function boardOf(): Record<string, TowerRow> {
-  return (db.towerBoard[SEASON] ??= Object.create(null) as Record<string, TowerRow>);
+  return (db.towerBoard[TOWER_BOARD] ??= Object.create(null) as Record<string, TowerRow>);
 }
 /** the Full column: the average of a row's best 7 counted climbs, shown with the team of its best one */
 const fullOf = (row: TowerRow): TowerScore | null =>

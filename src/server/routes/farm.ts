@@ -66,7 +66,7 @@ function seasonTurn(f: F.FarmState, now: number) {
   F.seasonRollover(f, SEASON, goalMet, now, () => F.BUILDING_IDS[randomInt(0, F.BUILDING_IDS.length)]);
 }
 
-/** Heroes in this player's unfinished runs (they cannot go to work). */
+/** Heroes in this player's unfinished runs (display only: they keep working, owner 2026-12-01). */
 function heroesInRun(playerId: string): string[] {
   const out = new Set<string>();
   for (const t of Object.values(db.tracks)) if (t.playerId === playerId && !t.finished && !t.over && t.hero) out.add(t.hero);
@@ -145,7 +145,7 @@ export function handleFarmOps(body: any, ip: string): Res {
   const copy: F.FarmState = structuredClone(f);
   const player = db.players[playerId];
   let stardust = player?.stardust ?? 0;
-  const ctx: F.OpCtx = { now, scale: FARM_TIME_SCALE, stardust, inRun: heroesInRun(playerId), season: SEASON, rng };
+  const ctx: F.OpCtx = { now, scale: FARM_TIME_SCALE, stardust, season: SEASON, rng };
   const poured0 = copy.pouredSeason === SEASON ? copy.poured : 0;
   // mint/burn of this visit (ledger.ts): what collects made, what everything else spent
   const flow: Record<'wood' | 'ore' | 'crystal' | 'tickets', { mint: number; burn: number }> = {
@@ -293,11 +293,8 @@ export function startRunGate(playerId: string, hero: string, tutorial: boolean, 
     F.startCasual(f, now);
     casualNth = f.casualRuns;
   }
-  const at = F.heroBusy(f, hero);
-  if (at) {
-    F.collect(f, at, now, FARM_TIME_SCALE);
-    f.jobs[at] = f.jobs[at].filter((j) => j.hero !== hero);
-  }
+  // a working hero keeps working through the run (owner, 2026-12-01: the Arena hero is a build, not a body; the old
+  // recall left the slot empty until the next visit and fought the server-drawn Ranked offer and Overtime)
   // one shiny roll per run, at most SHINY_ROLLS_PER_DAY a day (casual runs are free: no unlimited rolls)
   const canRoll = (f.shinyRolls ?? 0) < F.SHINY_ROLLS_PER_DAY;
   if (canRoll) f.shinyRolls = (f.shinyRolls ?? 0) + 1;

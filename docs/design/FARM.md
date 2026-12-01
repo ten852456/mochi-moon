@@ -40,17 +40,9 @@ Why a player opens the game: collect twice a day (morning / night), spend, then 
 - Production is deterministic (no RNG): rate × time, capped by storage. Crystal = 1 per full 8 h shift at the shrine.
 - **Line affinity** (+25% at the matching landmark, owner 2026-11-26): lumber = hit, dodge, wind · mine = shield,
   ice, gold · shrine = heal, time · tower research speed = burn, poison.
-- Which heroes: **any hero you can use that is not in an unfinished run**. Starting a run with a working hero recalls
-  it (it keeps what it already made). A hero in a run cannot be sent to work.
-
-| | Lumber Lv1 | Mine Lv1 |
-|---|---|---|
-| Slots | 1 | 1 |
-| Rate per hero | 6 wood/h | 4 ore/h |
-| Storage | 8 h of output | 8 h of output + crystal |
-
-### 2. Arena tickets
-
+- Which heroes: **heroes the player has adopted** (owned). *(Owner, 2026-12-01: free-rotation heroes are for runs and
+  do not work in town; a working hero keeps working through a run, and a hero in a run can be sent to work. See
+  "Decided" 1.)*
 - **3 free runs a day** (reset 00:00 Asia/Bangkok). A run is spent when its day-1 fight is fought (the server first
   sees the run then).
 - More runs need a **ticket**, crafted at the arena gate: **30 wood + 20 ore**. Craft cap **4 a day** for every
@@ -63,7 +55,7 @@ Why a player opens the game: collect twice a day (morning / night), spend, then 
 - New player owns **4 starter heroes: knight, assassin, pyro, duelist** (owner 2026-11-26; berserker sims low at 34%).
 - **Free rotation: 2 heroes a day**, drawn by VRF from the committed season seed, favouring heroes the player does
   not own (try before unlock), at least one fits today's rule (owner 2026-11-26).
-- The hero pick at run start offers 3 from *owned ∪ today's rotation*; working heroes are included (picking one recalls it).
+- The hero pick at run start offers 3 from *owned ∪ today's rotation*; working heroes are included (they keep working).
 - Unlock a hero for good: **300 ผงดาว + 3 crystal** (≈ 8–10 runs and 3 mine shifts). This gives ผงดาว its first use.
   v5.1 (2026-11-28): the stardust rises with each hero adopted beyond the starters, **300 / 700 / 1,400 / 2,400 /
   3,600 / 5,000** (`adoptCost`), always 3 crystal.
@@ -216,6 +208,11 @@ before hatching, no duplicates, fixed pity, VRF roll, hatch speed ignores any pa
 ## Decided (owner, 2026-11-26)
 
 1. A working hero **can** appear in the hero pick; picking it recalls it (it keeps what it made).
+   **Replaced (owner, 2026-12-01):** a working hero keeps working through the run; the Arena hero is a build, not a
+   body. The recall left the slot empty until the next visit (a 2-visit player playing at 08:00 lost 13 h of that
+   slot), the pick screen never warned, the Ranked offer is drawn by the server so a player could not avoid a working
+   hero, and it cut Overtime. The town may show the hero walking to the arena and back (display only; the view's
+   `inRun` list says who is in a run).
 2. Free runs: **3 a day, reset at midnight** (Asia/Bangkok).
 3. **No refund** for a short run (0–2 wins).
 4. Current players are **grandfathered with all 10 heroes**; new players start with 4.
@@ -446,6 +443,48 @@ Build plan task 4. Rules in `src/shared/vault.ts`, screens in `src/web/features/
 - **Hero Hall:** the tray, the Seal stash (equip on an owned hero, 1 each, binds; take off) and the Hero Book.
 - **Admin:** `POST /api/admin/vault/grant` also takes `{kind:'offer', hero, grade, roll, timing}` for testers.
 - Not yet: merge and dissolve, the first Seal after run 2 (onboarding), Overtime, telemetry events.
+
+## Tuning targets (idle tuning pass, 2026-12-01)
+
+`npm run farm-sim` (`tools/farm-sim.ts`) plays a 6-week season with the real rules in `src/sim/farm.ts` for three
+kinds of player (free 1 h/day with 2 visits, casual 20 min/day with 1 visit, heavy 3 h/day with a visit every 4 h).
+They adopt heroes, craft tickets, claim and merge Seals and craft for the Tower (an accounting model around the town).
+It prints the first day, a weekly table per kind and these targets with ✓ / ✗:
+
+| Target | Why |
+|---|---|
+| A lumber level past Lv5 costs 13–26 h of its output (median of weeks 2+, no week under 8 h) | about one level a day; the ×2 every 10th level makes the hours saw-tooth |
+| Wood burn ÷ mint 0.8–1.05, ore 0.7–1.05 (weeks 2+) | nothing piles up unspent |
+| Crystal stock under 150 at week 6 | crystal stays the scarce key (v5.1) |
+| Under 10% of work time lost to full storage | a player who keeps to their schedule loses nothing |
+| Under 3% of output thrown away by the warehouse | the cap is a safety net, not a wall |
+| At least 1 upgrade every week | always a goal in reach |
+
+What the pass changed (town rules only: no fight or run rule, nothing in Rust):
+- **Day-1 hook for the whole team.** Every job sent within 2 min of the first send (`FIRST_SHIFT_WINDOW_MS`) fills in
+  5 min. Before, only the first job was fast and "Fill jobs" put it on the mine, so the first session made ~2 wood
+  and could not pay the 60 wood of lumber Lv2.
+- **"Fill jobs" spread** (`FILL_WEIGHT`: lumber 1, mine 1, shrine 0.75): 5 heroes go 2 / 2 / 1, 6 go 2 / 2 / 2. With
+  the even spread (shrine 1) ore runs short and the 1-visit player throws away 23% of their output at the warehouse cap
+  (weeks 2-6); with 0.75, under 3%.
+  At 0.4 crystal ran out for levels 20+ (each costs `floor(level / 10)` crystal).
+- **Only adopted heroes work** (owner, 2026-12-01). Free-rotation heroes can be played in runs but not sent to work.
+  Before, a rotation hero could be sent and nothing ever sent it home, so a few days of rotations filled every slot
+  with heroes nobody adopted. A rotation worker in an older save is paid for its last shift and goes home at the next
+  collect. (A first version let rotation heroes work to the end of their day; 7 Codex review rounds kept finding edge
+  cases in it, since an adoption redraws the rotation for every date, so the owner chose the simpler rule.)
+- **One fast first shift per hero** (`fastHeroes`): a recall and resend inside the 2-min window earns no second one.
+- The old `farm-sim` stopped levelling at 6/6/5 in week 2: the shrine (capped at Lv5) was always the "cheapest"
+  landmark and its failed upgrade ended the loop. The new harness skips capped landmarks.
+
+Results (seed 1, 40 players a kind; "Fill jobs" in the harness sends owned heroes, as the game's button): every target
+passes except one. By week 6 lumber is Lv31 (free), Lv26 (casual), Lv39 (heavy); crystal stays at 26-28. A new player's
+first session (10 min) pays for lumber Lv2 and mine Lv2.
+Miss: the free player throws away 4% of output at the warehouse (13% in week 5), all of it ore piling up late in the
+season (21k at week 6: Tower climbs pay ore and Kit is the only big ore sink). Open: a later ore sink or Tower rewards
+in wood (`docs/research/V51_ECONOMY_CHECK.md` point 5). By design a 1-visit-a-day player loses ~29% of work time in
+week 1, while storage is 12–16 h (Lv1–3). The wins, climbs and visit times of the kinds are guesses [I]: re-run with
+the playtest's numbers from /admin.
 
 ## Open questions
 

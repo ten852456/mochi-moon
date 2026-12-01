@@ -111,13 +111,20 @@ export function openGlossary() {
   box.innerHTML = `<div class="rn-box"><div class="rn-head"><b>${L('📖 คำศัพท์', '📖 Words')}</b><small>${L('1 คำ 1 ความหมาย', 'one word, one thing')}</small><button class="rn-x small ghost">${L('ปิด ✕', 'Close ✕')}</button></div>
     <div class="rn-body"><section><h3>${L('เริ่มต้น', 'To start')}</h3><ul>${GLOSSARY.filter((t) => t.s1).map(row).join('')}</ul></section>
     <section><h3>${L('หอเวทและตลาด', 'Tower and market')}</h3><ul>${GLOSSARY.filter((t) => !t.s1).map(row).join('')}</ul></section></div></div>`;
+  // closes on ✕, a tap outside the box, or Esc (a modal dialog must close with Esc)
+  const close = () => {
+    box?.remove();
+    box = null;
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') close();
+  };
   box.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t === box || t.closest('.rn-x')) {
-      box?.remove();
-      box = null;
-    }
+    if (t === box || t.closest('.rn-x')) close();
   });
+  document.addEventListener('keydown', onKey);
   document.body.appendChild(box);
   box.querySelector<HTMLButtonElement>('.rn-x')?.focus();
 }

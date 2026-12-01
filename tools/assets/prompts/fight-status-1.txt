@@ -1,0 +1,15 @@
+Generate 6 images. Shared art direction for EVERY image (they form one icon set for the cute mobile game "Mochi Moon"):
+- Square 1024x1024, plain flat pure #ff00ff magenta background (it is keyed out later). Nothing else on the background: no shadow, no gradient, no sparkles outside the badge.
+- A centred round badge filling about 88% of the canvas: outermost thick dark plum outline (#3a2b33, never pure black), then a thick glossy coloured RING in the colour given for that icon, then a thin plum line, then an inner disc of deep indigo night (#2b2455) with a soft lighter glow behind the symbol and 2-3 tiny faint stars.
+- In the middle ONE big simple bold symbol filling about 60% of the inner disc: chunky rounded kawaii shapes, thick dark plum outlines, flat bright pastel colours with light cel shading, strong contrast against the dark disc. It must stay readable when shrunk to 40 px, so no small details and no busy backgrounds.
+- No text, letters or numbers (unless stated), no faces unless stated, no watermark. Avoid colours close to #ff00ff in the badge itself.
+- Same badge construction, line weight, lighting and angle for every icon so they look like one set.
+Use your image generation tool once per image (one badge per image); do not download anything from the internet. Generate them in the listed order. After generating, just reply with a one-line list of what you made, in order.
+For THIS set (tiny status icons shown at 20 px in a fight): keep the ring thinner (about 7% of the radius) and make the
+symbol much bigger, filling about 75% of the inner disc; one single bold silhouette, no small extras, no stars.
+1. Ring colour soft violet #c49cff. Symbol: one big fat purple poison droplet with two small round bubbles rising from it.
+2. Ring colour pastel mint #b6f0c8. Symbol: one big bold bright mint-green curved dash arrow swooshing around to the side (a dodge arc), thick and saturated, with two short speed lines.
+3. Ring colour coral red #ff7b5c. Symbol: one big pink-red heart cracked clean in two by a bold zig-zag crack, the halves slightly apart.
+4. Ring colour warm orange #ffb070. Symbol: one big bold orange and yellow flame (a simple teardrop fire shape, nothing under it).
+5. Ring colour lime green #d8f5a2. Symbol: one bold lime-green wind gust curling round into a big backward (counter-clockwise) rewind arrow.
+6. Ring colour icy blue #9ccbff. Symbol: one big cute snail seen from the side with a bold spiral shell (no face).

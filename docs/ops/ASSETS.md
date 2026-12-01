@@ -74,6 +74,21 @@ Processing: wide backgrounds are centre-cropped to 16:9 and scaled to 1920×1080
 ≤ 450 KB); the game backdrop also gets a light blur, −15 % saturation and −18 % brightness; the panel texture is
 blended with a half-offset copy so it tiles; badges are keyed, cropped square around the badge and scaled to 128 px.
 
+### Fight set (2026-12-01): status icons and the redone line / skill badges
+
+| Files | What |
+|---|---|
+| `status/<id>.webp` (64×64, 12 files) | Status chips in the fight HUD, readable at 16-28 px: poison (purple drop), burn (flame), freeze (ice cube), slow (snail), wound (cracked heart), delay (lime rewind gust), power (flexed arm), charge (lightning bolt), thorns (spiky burr), ironwill (riveted steel heart), dodge (mint dash arrow), haste (fast-forward chevrons). `statusIcon(id)` in `src/web/features/fight/statusInfo.ts` |
+| `line/{dodge,heal,burn,poison,wind}.webp` | New line emblems (they were copies: burn = heal's sprout, dodge = hit's sword, poison = shield, wind = ice's snowflake): mochi dodging, heart with a plus, flame, poison flask, whirlwind. Rings in `LINE_COLORS` |
+| `skills/{venom,plague,sidestep,tailwind,mend,blaze,scorch,icelance,glacier}.webp` | New badges for skills that shared art with another one: snake fang, poison cloud, sidestep boot, leaf on the wind, bandaged heart, fireball, fire claw marks, ice spear, glacier |
+
+Prompts: `python tools/assets/fight_icons.py prompts` writes `tools/assets/prompts/fight-*.txt` (one Codex run
+each; the status runs ask for a thinner ring and a bigger symbol). `fight-redo-*.txt` is the second pass after the
+contact sheet: status dodge (a pale feather, too faint at 20 px), line dodge (a blob), venom (read as a comma) and
+ice lance (too thin); the batch files carry the redone wording. Raw PNGs go to `tools/assets/.cache/raw/fight/
+{status,line,skills}/<id>.png`, then `python tools/assets/fight_icons.py` keys, crops and writes the webp files.
+Known weak spot: at 20 px the dodge arrow and the delay gust are both green arrows (different rings and words).
+
 ### Set 3: farm
 
 The farm set contains `res-wood`, `res-ore`, `res-crystal`, `ticket`, `egg`, and `egg-cracking` (transparent, maximum width 256 px), plus the wider `monument` (maximum width 512 px). The typed keys are `resWood`, `resOre`, `resCrystal`, `ticket`, `egg`, `eggCracking`, and `monument`. The small icons are designed to read at 20–32 px.

@@ -3580,8 +3580,8 @@ export function startUI(st: Stage) {
     const full = FU.nextFullIn();
     if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < 60_000 && !(full !== null && full <= 0))) return;
     farmFetchedAt = Date.now();
-    void TU.loadTower(undefined, true); // the Today card's climbs left (a day may have turned)
-    void FU.loadFarm(() => {
+    // the farm and the Tower's climbs left (a day may have turned) both feed the Today card: redraw once both are in
+    void Promise.all([FU.loadFarm(), TU.loadTower(undefined, true)]).then(() => {
       if (view !== 'town') return;
       if (!selected && !restoreOpen) render();
       else stage.town.setFarm(FU.farm, FU.canUnlockAny());

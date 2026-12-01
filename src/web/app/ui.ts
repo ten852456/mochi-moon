@@ -36,6 +36,7 @@ import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
 import { checkUndo, dropUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNews, nextStepHTML, runPathHTML } from '../features/shop/runPath';
+import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
 import { clearPick, goToPick, picked } from '../features/shop/pick';
 import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
 import { skillIcon } from '../art/assets';
@@ -1169,6 +1170,7 @@ function buyOffer(i: number, pos: number | null, pick?: string): string | null {
     coinFly(goldPillRect(), from);
     popRow($panel.querySelector<HTMLElement>(`.skillrow[data-i="${at}"]`), upIdx >= 0);
     popRow($panel.querySelector<HTMLElement>(`.peek-tab .pt-ico:nth-of-type(${at + 1})`), false);
+    popRow($panel.querySelector<HTMLElement>(`.slot-row .sr-slot[data-si="${at}"]`), false);
   };
   return null;
 }
@@ -1189,6 +1191,27 @@ function sellSkill(i: number, from: DOMRect | null) {
   saveRun();
   render();
   scene.react('sell');
+}
+
+/** A card dropped into the skill list (mouse drag) or onto the phone's slot row: buy it at `pos` (null = upgrade). */
+function dragBuy(i: number, pos: number | null) {
+  if (!run || view !== 'shop') return;
+  // an upgrade with two branches: the player picks one first (the same branch picker as its button)
+  const o = run.shop[i];
+  if (o && R.upgradeOf(run, o) && R.offerChoices(run, o).length > 1) {
+    branchOpen = i;
+    render();
+    return;
+  }
+  const err = buyOffer(i, pos);
+  if (err) {
+    toast = runErr(err);
+    afterRender = null;
+  }
+  sfx(err ? 'click' : 'buy');
+  saveRun();
+  render();
+  if (!err) scene.react('buy');
 }
 
 /** Drop from the drag: move skill `from` to position `to`. */
@@ -1393,6 +1416,7 @@ function renderShop() {
     </section>
 
     <aside class="sv-drawer" id="sv-drawer" aria-label="${esc(L('skill ของฉัน', 'My skills'))}">
+      ${slotRowHTML(r)}
       <button class="peek-tab" data-a="drawer" aria-expanded="${drawerOpen}" aria-controls="sv-drawer" title="${esc(L('skill ของฉัน', 'My skills'))}">
         <span class="pt-n">${nOwn}/${slots}</span>
         ${r.skills.map((k) => `<img class="pt-ico line-${SKILLS[k.id].line}" src="${skillIcon(k.id)}" alt="">`).join('')}
@@ -2709,6 +2733,9 @@ function onClick(ev: Event) {
   // shop: tap (or click) a card to select it → ghost + "+" targets in the list; tap elsewhere to let go
   // shop cards: one tap anywhere on the card buys it (its price button); with "hold to buy" on: tap = details,
   // hold = buy (bindHoldBuy), and the click that follows is not a second action
+  // the phone's slot row with a mouse (touch is handled in slotRow.ts): a click on a skill = its details
+  const srSlot = !el && view === 'shop' ? (ev.target as HTMLElement).closest<HTMLElement>('.slot-row .sr-slot') : null;
+  if (srSlot) return openSheet(`g:${srSlot.dataset.si}`);
   const tapCard = !el && view === 'shop' && run ? (ev.target as HTMLElement).closest<HTMLElement>('.shopv .shop .card.offer') : null;
   if (tapCard) {
     if (holdToBuy() || (ev.target as HTMLElement).closest('.kw, .pchip, [data-kw], [data-ttxt], .cx-q-link')) return;
@@ -3297,7 +3324,10 @@ function bindSheetGestures() {
     swallowClick = false; // a new gesture: an old long-press never got its click
     if (ev.pointerType === 'mouse') return;
     const t = sheetTarget(ev.target);
-    if (!t || (t.matches('.card.offer') && holdToBuy())) return; // "hold to buy" on: holding a shop card buys it (bindHoldBuy)
+    // "hold to buy" on: holding a shop card buys it (bindHoldBuy); on a phone a finger's held card is picked up
+    // (slotRow.ts, touch events only: a pen keeps this long-press for the details)
+    if (!t) return;
+    if (t.matches('.card.offer') && (holdToBuy() || (phoneShop() && ev.pointerType === 'touch' && pickableCard(ev.target as Element)))) return;
     x0 = ev.clientX;
     y0 = ev.clientY;
     cancel();
@@ -3419,7 +3449,8 @@ function bindDrawerPeek() {
   let closeT = 0;
   const inDrawer = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.shopv.shop2 .sv-drawer');
   $panel.addEventListener('pointerover', (ev) => {
-    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || performance.now() < peekBlockedUntil) return;
+    // not on a phone-shaped window: the drawer there is a full sheet that would cover the slot row being pointed at
+    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || performance.now() < peekBlockedUntil || phoneShop()) return;
     clearTimeout(closeT);
     if (!drawerOpen && !dragging && !shopDragging) setDrawer(true);
   });
@@ -3609,17 +3640,25 @@ export function startUI(st: Stage) {
       showHints($panel, run, -1);
       sfx('pickup');
     },
-    onBuy: (i, pos) => {
-      if (!run || view !== 'shop') return;
-      const err = buyOffer(i, pos);
-      if (err) {
-        toast = runErr(err);
-        afterRender = null;
-      }
-      sfx(err ? 'click' : 'buy');
-      saveRun();
+    onBuy: (i, pos) => dragBuy(i, pos),
+  });
+  // the phone's row of round slots: touch drag to reorder / sell, drop a held card on a gap to buy it there
+  initSlotRow($panel, {
+    enabled: () => view === 'shop' && !!run && phoneShop() && !busy,
+    cardDrag: () => !holdToBuy(),
+    run: () => (view === 'shop' ? run : null),
+    why: (i) => (run && view === 'shop' ? offerWhy(run, i) : '-'),
+    onReorder: (from, to) => dropSkill(from, to),
+    onSell: (i, from) => sellSkill(i, from),
+    onBuy: (i, pos) => dragBuy(i, pos),
+    onDetails: (key) => openSheet(key),
+    onRefuse: (text) => {
+      toast = text;
       render();
-      if (!err) scene.react('buy');
+    },
+    onStart: () => {
+      hideTip();
+      clearPick($panel);
     },
   });
   bindChainResize($panel);

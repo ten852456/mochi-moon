@@ -182,7 +182,7 @@ export function hallFarmHTML(): string {
   const locked = HEROES.filter((h) => !f.owned.includes(h.id));
   if (!locked.length) return `<p class="muted">${L('คุณมีฮีโร่ครบทุกตัวแล้ว', 'You own every hero')}</p>`;
   return `<div class="funlock"><h4>${L('ปลดล็อกฮีโร่', 'Unlock heroes')}</h4>
-    <p class="muted">${L(`ฟรีวันนี้: ${f.rotation.map(name).join(', ')} · ฮีโร่ทุกตัวแรงเท่ากันทุกคน ตัวถัดไปราคาสูงขึ้นทุกครั้ง`, `Free today: ${f.rotation.map(name).join(', ')} · every hero is equally strong for everyone; each adoption costs more than the last`)}</p>
+    <p class="muted">${L(`ฟรีวันนี้: ${f.rotation.map(name).join(', ')} (ส่งไปทำงานได้ หมดวันแล้วกลับบ้าน) · ฮีโร่ทุกตัวแรงเท่ากันทุกคน ตัวถัดไปราคาสูงขึ้นทุกครั้ง`, `Free today: ${f.rotation.map(name).join(', ')} (they can work in town and go home when their day ends) · every hero is equally strong for everyone; each adoption costs more than the last`)}</p>
     ${locked
       .map((h) => `<div class="funl"><b>${h.name}</b>${f.rotation.includes(h.id) ? ` <span class="ffit">${L('ฟรีวันนี้', 'free today')}</span>` : ''}
         <button class="small" data-a="farmUnlock" data-i="${h.id}">${L('ปลดล็อก', 'Unlock')} ${costHTML(F.adoptCost(f), have(f))}</button></div>`)

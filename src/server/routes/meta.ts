@@ -13,7 +13,7 @@ import { onVaultRunEnd } from './vault';
 import { ledgerAdd } from '../game/ledger';
 import { bkDay, stardustMult } from '../../sim/farm';
 import * as RK from '../../shared/rank';
-import { boardIds, boardSize, cardOf, moonOf, multNow, onRankedFinish, placeOf, rankView, streakOf } from '../game/rank';
+import { boardIds, boardSize, cardOf, moonGate, moonOf, multNow, onRankedFinish, placeOf, rankView, streakOf } from '../game/rank';
 import { towerFairTop } from './tower';
 
 
@@ -120,7 +120,8 @@ export function handleFinish(body: any): Res {
   // the tutorial's day-1 win is left out of the streak (not subtracted from it: W-L-W-W-W is 3)
   const streakDays = tutorialWin ? Object.fromEntries(Object.entries(track.days).filter(([d]) => d !== '1')) : track.days;
   player.bestStreak = Math.max(player.bestStreak ?? 0, streakOf(streakDays));
-  const moon = mode === 'ranked' ? onRankedFinish(player, countedWins - tutorialWin, run.finishedAt) : undefined;
+  // null before MOON_START: Moon Points are off, the run moves nothing
+  const moon = mode === 'ranked' ? onRankedFinish(player, countedWins - tutorialWin, run.finishedAt) ?? undefined : undefined;
   if (moon) run.moon = moon; // a retried /finish shows the same points
   if (mode === 'ranked' && (!player.best || better(run, player.best) < 0)) {
     player.best = { runId, hero, wins: run.wins, losses: run.losses, day, finishedAt: run.finishedAt };
@@ -143,7 +144,16 @@ export const bangkokDate = bkDay;
 
 export function handleLeaderboard(q: URLSearchParams): Res {
   const period = q.get('period') ?? 'season';
-  if (period === 'moon') return moonBoard(cleanId(q.get('playerId')));
+  if (period === 'moon') {
+    // before MOON_START the Ranked tab is the season's best Ranked runs (the board it was before Moon Points), with
+    // the "Moon Points start next season" line
+    const g = moonGate(Date.now());
+    if (!g.on) {
+      const r = handleLeaderboard(new URLSearchParams({ period: 'season', ...(q.get('playerId') ? { playerId: q.get('playerId')! } : {}) }));
+      return { status: r.status, json: { ...(r.json as object), period: 'moon', moon: g } };
+    }
+    return moonBoard(cleanId(q.get('playerId')));
+  }
   if (period === 'tower') return towerBoard(cleanId(q.get('playerId')));
   if (period !== 'season' && period !== 'day') return bad('period must be moon, tower, season or day');
   const me = cleanId(q.get('playerId'));
@@ -194,7 +204,7 @@ function moonBoard(me: string | null): Res {
   }
   return {
     status: 200,
-    json: { period: 'moon', season: SEASON, mult: multNow(Date.now()), table: RK.MOON_TABLE, players: boardSize(), rows, ...(mine ? { me: mine } : {}) },
+    json: { period: 'moon', moon: moonGate(Date.now()), season: SEASON, mult: multNow(Date.now()), table: RK.MOON_TABLE, players: boardSize(), rows, ...(mine ? { me: mine } : {}) },
   };
 }
 function towerBoard(me: string | null): Res {
@@ -208,9 +218,11 @@ function towerBoard(me: string | null): Res {
 export function handleRank(q: URLSearchParams): Res {
   const now = Date.now();
   const playerId = cleanId(q.get('playerId'));
-  if (!playerId) return { status: 200, json: { season: SEASON, mult: multNow(now), table: RK.MOON_TABLE } };
+  const moon = moonGate(now);
+  // before MOON_START: no points to show (the Ranked card says when they start)
+  if (!playerId || !moon.on) return { status: 200, json: { moon, season: SEASON, mult: multNow(now), table: RK.MOON_TABLE } };
   const v = rankView(playerId, now);
-  return { status: 200, json: { season: SEASON, mult: v.mult, table: RK.MOON_TABLE, pts: v.pts, tier: v.tier, step: v.step, checkpoint: v.checkpoint, next: v.next, place: v.place } };
+  return { status: 200, json: { moon, season: SEASON, mult: v.mult, table: RK.MOON_TABLE, pts: v.pts, tier: v.tier, step: v.step, checkpoint: v.checkpoint, next: v.next, place: v.place } };
 }
 
 /**

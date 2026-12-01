@@ -159,6 +159,8 @@ export interface MoonRec {
   frames: TierId[];
   /** when pts last changed (board tie-break: who got there first) */
   t: number;
+  /** the MOON_START it was made under; a record without one (or from before MOON_START) does not count */
+  since?: number;
 }
 export interface Db {
   snapshots: Snapshot[];
@@ -194,7 +196,7 @@ export interface Db {
   feed: FeedItem[];
   /** mint/burn ledger: Bangkok day → "<resource>:mint|burn" → amount (ledger.ts) */
   ledger: Record<string, Record<string, number>>;
-  /** season → when its first Ranked run finished (the Moon Points start boost counts from it) */
+  /** season → when its first Ranked run finished (no longer written: the boost runs from MOON_START; kept so old files load) */
   seasons: Record<string, { start: number }>;
 }
 export interface TowerRec {

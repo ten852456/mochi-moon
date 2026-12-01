@@ -16,10 +16,30 @@ All numbers live in one file: `src/shared/rank.ts` (the server decides, the brow
   |---|---|---|---|---|---|
   | Points | −30 | 0 | +40 | +80 | +150 |
 
-- **Season start boost:** positive points ×2 on the season's first day, sliding to ×1 over 14 days (losses never
-  boosted). The season starts at `SEASON_START` (ISO date, env) or else at its first Ranked finish (`db.seasons`).
+- **Season start boost:** positive points ×2 on `MOON_START`'s day, sliding to ×1 over 14 days (losses never
+  boosted). (`SEASON_START` and `db.seasons` are no longer used; old files still load.)
 - The table is shown on the Ranked mode button on the hero pick (before a ticket is spent), on the leaderboard and
   on the profile ladder.
+
+## When Moon Points count: `MOON_START`
+
+Owner decision 2026-12-01: Moon Points start with the **next** season, so everyone starts at 0 together; no points
+are given back for the current season's Ranked results.
+
+- `MOON_START` is an ISO date in the server's environment (`.env.example`). The owner sets it in Railway at the
+  season switch; nobody else touches Railway. A restart picks it up (it is read on every call).
+- **Unset, or still ahead = off everywhere:** a Ranked finish moves no points and writes no Moon record; no tiers,
+  checkpoints, rank-ups, frames, tier titles or place titles; name cards carry `off` and show no tier (profile,
+  VS strip, leaderboard rows). The Ranked card on the hero pick, the leaderboard's Ranked tab and the profile say
+  "แต้มจันทร์เริ่มนับซีซั่นหน้า · Moon Points start next season", with the date in Thailand time once `MOON_START`
+  is set (`moonOffText` in `src/shared/rank.ts`). The Ranked tab meanwhile lists the season's best Ranked runs
+  (wins / losses), the board it was before Moon Points.
+- **Passed = on:** points count from `MOON_START`; the ×2 start boost runs from it. A Moon record remembers the
+  `MOON_START` it was made under (`since`): a record from before it (or another season's) counts as none and the
+  player starts again at 0 (the old record stays in the file until the player's next Ranked finish replaces it).
+- Titles that do not come from Moon Points (Tower first clears) work all the time.
+- At every later season switch: bump `SEASON` and set `MOON_START` to the new season's start, together.
+- `/api/rank`, the profile's `rank` and the Moon leaderboard send `moon: { on, start }` so the browser can say it.
 
 ## Tiers and checkpoints
 

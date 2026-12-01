@@ -43,7 +43,7 @@ import { skillIcon } from '../art/assets';
 import { L, getLang } from '../../shared/i18n';
 import { MARKS_EN } from '../i18n/i18n_en';
 import { chipText, displayName, onLang, runErr, withLang } from '../i18n/lang';
-import { setView } from './layout';
+import { onStagePlaced, panToWorld, setPanHooks, setView } from './layout';
 import { bonusRows, detailTipHTML, showingDetail, simpleDeltaHTML, simpleSkillHTML, simpleTipHTML } from '../ui/infoMode';
 import * as D from '../ui/depthUI';
 import { simpleText } from '../ui/skillText';
@@ -57,6 +57,7 @@ import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/sh
 import { saveBuildCard, type BuildCardImage } from '../features/run-end/shareCard';
 import * as FU from '../features/town/farmUI';
 import * as VU from '../features/town/vaultUI';
+import * as TH from '../features/town/townHud';
 import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
@@ -102,6 +103,9 @@ let stage!: Stage;
 let selected: string | null = null;
 /** the building whose window already played its pop-in (re-renders while it is open do not replay it) */
 let popped: string | null = null;
+/** town screen: the card under the map (phones) / the open card (short landscape screens), the restore window */
+let townTab: TH.TownTab | null = typeof matchMedia === 'function' && matchMedia('(max-height: 520px) and (min-aspect-ratio: 1/1)').matches ? null : 'today';
+let restoreOpen = false;
 let run: R.RunState | null = null;
 let view: View = 'title';
 /** seed of the next run: it also decides which heroes are offered. Kept until a run starts, so leaving the screen does not re-roll. */
@@ -601,6 +605,8 @@ function render() {
   if (view !== 'shop') drawerOpen = false;
   scene?.setPodium(view === 'title'); // hero select: the hero stands forward on a platform
   if (view !== shownView) {
+    document.body.classList.remove('hdr-open'); // the town's settings overlay folds on a screen change
+    if (view === 'town') towerAsked = false; // the Today card counts today's Tower climbs: fresh on every visit
     shownView = view;
     onEnterView(view);
   }
@@ -640,9 +646,15 @@ function render() {
   // re-renders the window, which would otherwise jump back to the top and fold everything again)
   const box0 = $panel.querySelector<HTMLElement>('.town-box');
   const boxKeep = box0 ? { b: box0.dataset.b, top: box0.scrollTop, open: [...box0.querySelectorAll('details')].map((d) => d.open) } : null;
+  // the town's Today / idle cards keep their scroll through a redraw (the open town refreshes its farm now and then)
+  const cardKeep = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].map((e) => [e.className, e.scrollTop] as const);
   $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML();
   toast = '';
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
+  for (const [cls, top] of cardKeep) {
+    const c = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].find((e) => e.className === cls);
+    if (c) c.scrollTop = top;
+  }
   const box1 = $panel.querySelector<HTMLElement>('.town-box');
   if (boxKeep && box1 && box1.dataset.b === boxKeep.b) {
     const ds = box1.querySelectorAll('details');
@@ -684,6 +696,8 @@ function render() {
 
 /** the farm is fetched once per town visit (a failed fetch is not retried in a loop) */
 let farmAsked = false;
+/** when the town last fetched the farm (the open town refreshes it now and then) */
+let farmFetchedAt = 0;
 /** v5.1 account store asked for (the Hero Hall and the run-end receipt show it) */
 let vaultAsked = false;
 /** v5.1 Tower page asked for (fresh floors and climbs left each visit) */
@@ -699,19 +713,6 @@ const askVault = (when: View[]) => {
 };
 /** arena mode picked on the hero-pick screen (remembered): casual is free, ranked costs a ticket */
 let pickMode: 'casual' | 'ranked' = fetchStore('mochi.mode') === 'ranked' ? 'ranked' : 'casual';
-/** the town's one-tap row: collect everything, send every idle hero to work, and the big Battle button */
-function townActionsHTML() {
-  const ready = FU.readyTotal();
-  const any = ready.wood + ready.ore + ready.crystal > 0;
-  const idle = FU.idleCount();
-  const tickets = FU.rankedTickets();
-  return `<div class="town-actions">
-    <button class="collect-all" data-a="farmCollectAll" ${any ? '' : 'disabled'}>${L('เก็บทั้งหมด', 'Collect all')} ${(['wood', 'ore', 'crystal'] as const).filter((k) => ready[k]).map((k) => `${FU.resIcon(k)}${ready[k]}`).join(' ')}</button>
-    <button class="fill-jobs" data-a="farmFill" ${idle ? '' : 'disabled'}>${L(`ส่งไปทำงาน · ว่าง ${idle}`, `Fill jobs · ${idle} idle`)}</button>
-    <button class="battle-big" data-a="enterArena"><b>${runActive() ? L('เล่นต่อ ▶', 'CONTINUE ▶') : L('ต่อสู้ ▶', 'BATTLE ▶')}</b><small>${L(`ทั่วไปฟรี · แรงค์ ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`)}</small></button>
-  </div>`;
-}
-
 /** the town's rank pill: tier and Moon Points, one tap to the leaderboard (asks the server once a minute at most) */
 let rankAsked = 0;
 function rankPillHTML() {
@@ -732,6 +733,7 @@ function renderTown() {
   stage.town.setFarm(FU.farm, FU.canUnlockAny());
   if (!farmAsked) {
     farmAsked = true;
+    farmFetchedAt = Date.now();
     void FU.loadFarm(() => {
       if (view === 'town') render();
     });
@@ -802,11 +804,20 @@ function renderTown() {
       <button class="ghost small" data-a="townClose">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
   if (!b) popped = null;
-  // the whole town on screen; one slim bar over it: resources + collect all + fill jobs + battle
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
-  return `<div class="town-hud glass">${rankPillHTML()}${FU.farmBarHTML()}${townActionsHTML()}</div>${selected ? '' : FS.firstStepsHTML()}
-  ${stageSlot(false, 'town-slot')}
-  ${detail}`;
+  // the Today card counts the Tower's climbs left
+  if (!towerAsked) {
+    towerAsked = true;
+    void TU.loadTower(() => {
+      if (view === 'town') render();
+    });
+  }
+  // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
+  return TH.townScreenHTML(
+    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), rank: rankPillHTML() },
+    `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
+    detail,
+  );
 }
 
 /**
@@ -2907,6 +2918,13 @@ function onClick(ev: Event) {
       break;
     case 'townClose':
       selected = null;
+      restoreOpen = false;
+      break;
+    case 'townTab':
+      townTab = arg === 'today' || arg === 'idle' ? arg : null;
+      break;
+    case 'townRestore':
+      restoreOpen = true;
       break;
     case 'goto':
       if (arg === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
@@ -2914,8 +2932,18 @@ function onClick(ev: Event) {
       if (arg === 'market' && selected !== 'market') marketAsked = false; // fresh prices
       selected = arg;
       stage.town.focus(arg);
+      restoreOpen = false;
+      {
+        const w = TH.landmarkWorld(arg);
+        if (w) panToWorld(w[0], w[1]);
+      }
       break;
     case 'enterArena':
+      // the Today card's Ranked row opens the hero pick on Ranked
+      if (arg === 'ranked' && !runActive()) {
+        pickMode = 'ranked';
+        store('mochi.mode', pickMode);
+      }
       view = runActive() ? phaseView(run!) : 'title';
       break;
     case 'buy':
@@ -3538,9 +3566,36 @@ export function startUI(st: Stage) {
     if (view === 'town') render();
   };
   $panel.addEventListener('click', onClick);
+  // town: a drag on the map pans it and must not tap a building; HTML bubbles follow the map
+  setPanHooks({ start: () => (st.town.input.enabled = false), end: () => (st.town.input.enabled = true) });
+  const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.screenRect(id));
+  onStagePlaced(bubbles);
+  // the settings gear shows the site header (language, sound, help) over the town; any other tap folds it
+  // (the header is outside #panel, so using its controls never reaches this listener; the guard says so explicitly)
+  $panel.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('header')) return;
+    const g = (e.target as Element).closest('[data-a="townSettings"]');
+    document.body.classList.toggle('hdr-open', !!g && !document.body.classList.contains('hdr-open'));
+    g?.setAttribute('aria-expanded', String(document.body.classList.contains('hdr-open')));
+  });
   // farm countdowns ("full in 3h 20m") tick between visits
   setInterval(() => {
-    if (view === 'town') FU.tickFarm($panel);
+    if (view !== 'town') return;
+    FU.tickFarm($panel);
+    FU.tickWork($panel);
+    // the Today and idle cards show the farm as fetched (the server decides what is ready): fetch again on every tick
+    // (20 s) while heroes work, else once a minute, and as soon as a storage fills, while the tab is visible; redraw
+    // only when no window is open (a window may hold typed input), else just the map
+    const full = FU.nextFullIn();
+    const every = full !== null ? 19_000 : 60_000;
+    if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < every && !(full !== null && full <= 0))) return;
+    farmFetchedAt = Date.now();
+    // the farm and the Tower's climbs left (a day may have turned) both feed the Today card: redraw once both are in
+    void Promise.all([FU.loadFarm(), TU.loadTower(undefined, true)]).then(() => {
+      if (view !== 'town') return;
+      if (!selected && !restoreOpen) render();
+      else stage.town.setFarm(FU.farm, FU.canUnlockAny());
+    });
   }, 20_000);
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && view === 'title' && pickFocus) {
@@ -3548,8 +3603,9 @@ export function startUI(st: Stage) {
     } else if (e.key === 'Escape' && treeOpen) {
       treeOpen = null;
       render();
-    } else if (e.key === 'Escape' && view === 'town' && selected) {
+    } else if (e.key === 'Escape' && view === 'town' && (selected || restoreOpen)) {
       selected = null;
+      restoreOpen = false;
       render();
     } else if (e.key === 'Escape' && view === 'shop' && $panel.querySelector('.day-splash')) {
       closeSplash();

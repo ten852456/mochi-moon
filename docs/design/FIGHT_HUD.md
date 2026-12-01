@@ -36,6 +36,14 @@ constants, so the cards stay true when numbers are tuned.
 
 Tap a chip (touch) or hover it (mouse; a click pins it) for its card. Enter / Space open it from the keyboard.
 
+One row of chips per side, always inside the band (2026-12-02): a second row used to spill onto the arena, which is
+placed once and does not follow a taller band. Chips that do not fit fold into a "+N" chip (measured only when the
+set of statuses changes, `fitChips`); tapping it opens the full list over the arena until the next tap elsewhere.
+
+PC / tablet arena: the slot may zoom up to 25% past letterboxing (`--stage-zoom: 1.25`, `layout.ts placeStage`),
+cropping a little sky and floor instead of leaving empty sides; the feed keeps one height (124px) so the arena does
+not shrink as lines arrive.
+
 ## Layouts
 
 - Desktop / tablet: run strip and HP band on top, the arena, then my queue | feed + controls | their queue.

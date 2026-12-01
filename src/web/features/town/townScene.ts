@@ -225,8 +225,10 @@ export class TownScene extends Phaser.Scene {
     this.life.setFarm(f);
     if (f) for (const p of PRODUCERS) this.showLook(p, f);
     for (const [p, t] of this.lvTags) {
-      t.box.setVisible(!!f);
-      t.up.setVisible(!!f && canUpgrade(f, p));
+      // one bubble per roof: the "repair / upgrade" call replaces the level tag (two stacked bubbles hid the names)
+      const up = !!f && canUpgrade(f, p);
+      t.box.setVisible(!!f && !up);
+      t.up.setVisible(up);
     }
   }
 
@@ -287,13 +289,13 @@ export class TownScene extends Phaser.Scene {
     const box = this.add.container(x, y, [bg, text]).setDepth(DEPTH.ui + 8).setVisible(false);
     const upBg = this.add.graphics();
     const upText = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '10px', color: '#150e27', fontStyle: 'bold' }).setOrigin(0.5);
-    const up = this.add.container(x, y - 17, [upBg, upText]).setDepth(DEPTH.ui + 9).setVisible(false);
+    const up = this.add.container(x, y, [upBg, upText]).setDepth(DEPTH.ui + 9).setVisible(false);
     for (const c of [box, up]) {
       c.setSize(44, 16).setInteractive({ useHandCursor: true });
       c.on('pointerup', (ptr: Phaser.Input.Pointer) => onCanvas(ptr) && this.tapBuilding(p));
     }
     // the "can upgrade" tag bounces (board: an arrow that bounces when there is enough)
-    if (!reducedMotion()) this.tweens.add({ targets: up, y: y - 21, duration: 420, yoyo: true, repeat: -1, ease: 'Quad.easeOut' });
+    if (!reducedMotion()) this.tweens.add({ targets: up, y: y - 4, duration: 420, yoyo: true, repeat: -1, ease: 'Quad.easeOut' });
     this.lvTags.set(p, { box, bg, text, up, upText, upBg });
   }
 
@@ -306,7 +308,7 @@ export class TownScene extends Phaser.Scene {
     const w = t.text.width + 12;
     t.bg.clear().fillStyle(c.fill).fillRoundedRect(-w / 2, -8, w, 16, 8).lineStyle(1.5, 0x150e27).strokeRoundedRect(-w / 2, -8, w, 16, 8);
     t.box.setSize(w, 16);
-    t.upText.setText(lv <= F.RUIN_LV ? L('ซ่อมได้!', 'Repair!') : L('อัปได้!', 'Upgrade!'));
+    t.upText.setText(look === 'ruin' ? (lv <= F.RUIN_LV ? L('ซาก · ซ่อมได้!', 'Ruin · repair!') : L('ซาก · อัปได้!', 'Ruin · upgrade!')) : L(`Lv${lv} · อัปได้!`, `Lv${lv} · upgrade!`));
     const uw = t.upText.width + 14;
     t.upBg.clear().fillStyle(0xb2ebcb).fillRoundedRect(-uw / 2, -8, uw, 16, 8).lineStyle(1.5, 0x150e27).strokeRoundedRect(-uw / 2, -8, uw, 16, 8);
     t.up.setSize(uw, 16);

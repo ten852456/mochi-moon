@@ -495,6 +495,43 @@ in wood (`docs/research/V51_ECONOMY_CHECK.md` point 5). By design a 1-visit-a-da
 week 1, while storage is 12–16 h (Lv1–3). The wins, climbs and visit times of the kinds are guesses [I]: re-run with
 the playtest's numbers from /admin.
 
+## Town screen and town restore (2026-12-01, design boards Town / Town-desk / Town-season)
+
+The screen around the map (`src/web/features/town/townHud.ts`, styles at the end of `src/web/styles/farm.css`):
+
+- **Phones upright:** a compact bar (wood, ore, crystal, stardust, Ranked tickets, a settings gear that shows the
+  site header: language, sound, help, version), the restore strip under it, the map (it fills the width and crops; drag
+  to see the rest, `data-pan` in `app/layout.ts`), the **Today** card or the **idle** card, and a bottom nav:
+  เมือง · idle | ฮีโร่ | a big round เล่น (the arena) | หอคอย | ตลาด.
+- **Wide screens:** the map fills the screen; Today on the left, idle work on the right; "เล่น · สนามประลอง" (casual
+  free, ranked ticket) in the bottom centre with the Tower and the Heroes beside it. Phones on their side fold the
+  two cards into two tabs.
+- **Today** (one tap each, done rows greyed with a check and sunk to the bottom): the first-steps card
+  (`firstSteps.ts`), collect what is ready, send idle heroes, a run in progress or the Ranked tickets, the Tower's
+  counted climbs (once the Tower is open to the player), the day card stamp.
+- **Idle card:** every owned hero, where it works, a fill bar and the time until its storage is full (Collect on a
+  full one), or idle with Send (the landmark the "fill jobs" plan would pick).
+- **Map bubbles:** the Phaser ready bubble shows what is ready (tap = collect); an HTML bubble "ว่าง · ส่งฮีโร่" sits over
+  a landmark with a free job slot while a hero idles (tap = send the hero who fits it best).
+- A drag on the map pans it and turns the town scene's input off until the finger lifts, so a pan never taps a
+  building.
+
+**Town restore %** = Σ over the producing landmarks (lumber, mine, shrine) of min(Lv, target) ÷ Σ targets, where the
+target is Lv20 (the moon look) or the landmark's max level if lower (the shrine stops at Lv5). So the total is
+20 + 20 + 5 = 45 levels; a new town at Lv1 is 6%, a ruin (Lv0) counts 0. It rounds down, so 100% means every
+target reached. When more landmarks get levels, they join the sum with the same rule.
+
+**Milestones** (the restore window, from the strip):
+
+1. Every landmark repaired (no Lv0 ruin and no calamity damage).
+2. Every landmark Lv5 (the shrine's max).
+3. The first gold landmark (Lv10: the first ×2 output step).
+4. The first moon landmark (Lv20: ×2 again).
+5. The season monument reaches its goal.
+
+The strip also shows the production boost, and a rank badge when the rank feature provides one
+(`setRankBadge()` in `townHud.ts`; empty until then). Display only: nothing here changes a rule or a fight.
+
 ## Open questions
 
 1. Bot quota (vision: resources also pay for bot runs) — later, when bots ship.

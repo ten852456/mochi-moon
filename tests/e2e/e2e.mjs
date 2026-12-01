@@ -1,323 +1,636 @@
-// End-to-end check of the Mochi Moon list build: plays full runs in a real browser (phone + desktop)
-// and checks every screen, the API and the assets. Usage: node e2e.mjs <baseUrl> <outDir>
-import { chromium } from 'playwright';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+// End-to-end check of the game in a real browser at 1280x720, 844x390 and 390x844 (touch): first visit (story,
+// guided tutorial, ruined town, first repair), town, a whole run (hero pick, shop, fight, result, relic, run end),
+// the rank screens, the Tower's zone intro, the one-screen rule, page errors and failed requests, plus the API and
+// asset checks. Usage: node e2e.mjs <baseUrl> <outDir>   (ONLY=<regex> runs some sections, VP=desktop,land,phone)
+// Run it on a fresh local server: it makes players, runs and climbs.
+import { BASE, OUT, VIEWPORTS, ok, only, session, summary } from './lib.mjs';
 
-const BASE = process.argv[2] ?? 'http://localhost:8787';
-const OUT = process.argv[3] ?? '.';
-fs.mkdirSync(OUT, { recursive: true });
-const exe = process.env.CHROME_PATH || path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
-const results = [];
-const ok = (name, pass, info = '') => { results.push({ name, pass, info }); console.log(`${pass ? '✔' : '✘'} ${name}${info ? ' — ' + info : ''}`); };
+const vps = (process.env.VP ?? 'desktop,land,phone').split(',').map((k) => VIEWPORTS[k]).filter(Boolean);
+const rid = () => 'e2e-' + Math.random().toString(36).slice(2, 10);
+/**
+ * Moon Points count only from MOON_START (server env; unset or ahead = off, the release default until the owner sets
+ * it). The rank checks follow what the server says; run once more with MOON_START in the past to check the "on" side.
+ */
+const MOON_ON = await fetch(BASE + '/api/rank').then((r) => r.json()).then((j) => !!j.moon?.on, () => false);
+console.log(`Moon Points are ${MOON_ON ? 'ON' : 'OFF (MOON_START unset or ahead)'} on this server`);
 
-async function play(label, ctxOpts, runs = 1) {
-  const browser = await chromium.launch({ executablePath: exe, headless: true });
-  const ctx = await browser.newContext({ ...ctxOpts, locale: 'th-TH' });
-  // the post-run rating sheet (feedback.ts) is tested on its own: keep it from covering the screens checked here
-  await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
-  // the story (features/story) plays before the guide on a first visit; e2e-guide.mjs checks it, the rest start after it
-  await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1'));
-  const p = await ctx.newPage();
-  const errs = [], bad = [];
-  p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
-  p.on('crash', () => errs.push('PAGE CRASHED'));
-  p.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.text())) errs.push(m.text().slice(0, 200)); });
-  p.on('response', (r) => { if (r.status() >= 400 && !/favicon/.test(r.url())) bad.push(`${r.status()} ${r.url().replace(BASE, '')}`); });
-  const tap = async (sel, wait = 400) => {
-    const l = p.locator(sel).first();
-    if (!(await l.count())) return false;
-    await l.scrollIntoViewIfNeeded().catch(() => {});
-    await l.click({ timeout: 4000 }).catch(() => {});
-    await p.waitForTimeout(wait);
-    return true;
-  };
-  const has = async (sel) => (await p.locator(sel).count()) > 0;
-  const text = async () => (await p.locator('#panel').innerText().catch(() => '')).replace(/\s+/g, ' ');
-  const noHScroll = async () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
-  const shot = (n) => p.screenshot({ path: path.join(OUT, `${label}-${n}.png`) });
+// ---------- API and assets (no browser) ----------
+async function api() {
+  const j = async (u, init) => { const r = await fetch(BASE + u, init); return [r.status, await r.text(), r]; };
+  const post = (u, b) => j(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  ok('api: version answers', (await j('/api/version'))[0] === 200);
+  ok('api: __proto__ run id rejected', (await post('/api/fight', { runId: '__proto__', day: 1, build: {} }))[0] === 400);
+  ok('api: profile with a bad id rejected', (await j('/api/profile?playerId=__proto__'))[0] === 400);
+  for (const period of ['moon', 'day', 'tower', 'season']) ok(`api: leaderboard ${period} answers`, (await j('/api/leaderboard?period=' + period))[0] === 200);
+  ok('api: rank table answers', JSON.parse((await j('/api/rank'))[1]).table?.length === 5);
+  ok('api: scout answers', (await j('/api/scout?day=2&rating=1000'))[0] === 200);
+  ok('api: profile look refuses an unknown player', (await post('/api/profile/look', { playerId: rid(), title: '' }))[0] === 404);
+  for (const [f, type] of [['/assets/img/logo.webp', 'image/webp'], ['/assets/sfx/click.ogg', 'audio/ogg'], ['/assets/voice/en/champion.mp3', 'audio/mpeg'], ['/assets/img/og.jpg', 'image/jpeg']]) {
+    const [st, , r] = await j(f);
+    ok(`api: asset ${f}`, st === 200 && (r.headers.get('content-type') ?? '').startsWith(type), `${st} ${r.headers.get('content-type')}`);
+  }
+  const story = await j('/assets/img/story/p1.webp');
+  ok('api: story art is served', story[0] === 200 || story[0] === 404, String(story[0])); // name may change: only no 5xx
+  const tr = await j('/../../package.json');
+  ok('api: path traversal blocked', !tr[1].includes('"mochi-moon"'), String(tr[0]));
+  ok('api: /play page answers', (await j('/play'))[0] === 200);
+}
 
-  await p.goto(BASE + '/play?chain=0', { waitUntil: 'load' });
-  await p.waitForTimeout(1500);
-  ok(`${label}: title is Mochi Moon`, (await p.title()) === 'Mochi Moon');
-  // tutorial: the guided tutorial offers itself on the first visit (skip it here; e2e-guide.mjs plays it)
-  const tut = await has('.gd-skip');
-  ok(`${label}: guided tutorial is offered on first visit`, tut);
-  await tap('.gd-skip');
-  ok(`${label}: town has no horizontal scroll`, await noHScroll());
-  await tap('[data-lang="en"]');
-  ok(`${label}: English switch changes language`, await p.locator('html').getAttribute('lang') === 'en');
-  await tap('[data-lang="th"]');
-  ok(`${label}: Thai switch changes language`, await p.locator('html').getAttribute('lang') === 'th');
-  await shot('town');
+// ---------- town helpers (PR #31's town screen) ----------
+/** the Today / Idle cards are folded on short screens (the fold buttons) and on upright phones (nav / tip) */
+async function showCard(s, which) {
+  const card = which === 'today' ? '.tn-today' : '.tn-idle';
+  if (await s.visible(card)) return true;
+  if (await s.visible(`.tn-fold-b[data-i="${which}"]`)) await s.tap(`.tn-fold-b[data-i="${which}"]`, 600);
+  else if (await s.visible(`[data-a="townTab"][data-i="${which}"]`)) await s.tap(`[data-a="townTab"][data-i="${which}"]`, 600);
+  return s.visible(card);
+}
+/** the header (language, sound, settings) sits behind a gear in the town and on phones (data-a="townSettings") */
+async function openHeader(s) {
+  if (!(await s.visible('header .vol-btn')) && (await s.visible('[data-a="townSettings"]'))) await s.tap('[data-a="townSettings"]:visible', 500);
+  return s.visible('header .vol-btn');
+}
 
-  // leaderboard + profile pages from the town
-  await tap('[data-a="goto"][data-i="board"]');
-  await tap('[data-a="leaderboard"]', 900);
-  ok(`${label}: leaderboard page opens`, /กระดานผู้นำ/.test(await text()));
-  await tap('[data-a="lbPeriod"][data-i="day"]', 700);
-  await tap('[data-a="profile"]', 900);
-  ok(`${label}: profile page opens`, /โปรไฟล์|ผงดาว|ประวัติ/.test(await text()));
-  await tap('[data-a="town"]');
+// ---------- first visit: story, guide, ruined town, first repair ----------
+async function firstVisit(vp) {
+  const L = vp.label;
+  let s = await session(vp, { first: true });
+  try {
+    await s.open();
+    ok(`${L}: first visit: the story start card shows`, await s.waitFor('.st-root .st-start [data-s="go"]', 6000));
+    await s.shot('story-card');
+    await s.tap('.st-start [data-s="go"]', 1500);
+    const dot0 = await s.p.locator('.st-dots i').evaluateAll((xs) => xs.findIndex((x) => x.classList.contains('on')));
+    ok(`${L}: first visit: Watch plays the prologue (panel dots, subtitles)`, dot0 >= 0 && (await s.has('.st-sub p')), `dot ${dot0}`);
+    ok(`${L}: first visit: the prologue is marked seen once it starts`, (await s.p.evaluate(() => localStorage.getItem('mm.story.prologue.v1'))) === '1');
+    await s.tap('.st-stage', 900);
+    const dot1 = await s.p.locator('.st-dots i').evaluateAll((xs) => xs.findIndex((x) => x.classList.contains('on')));
+    ok(`${L}: first visit: tapping the story moves to the next panel`, dot1 > dot0, `${dot0} → ${dot1}`);
+    await s.shot('story-panel');
+    await s.fits('story');
+    await s.tap('.st-skip', 900);
+    ok(`${L}: first visit: Skip ends the story`, !(await s.has('.st-root')));
+    ok(`${L}: first visit: the guided tutorial starts after the story`, await s.waitFor('.gd-root .gd-bubble', 5000));
+    await s.shot('guide');
+    await s.fits('guide');
+    await s.tap('.gd-skip', 800);
+    ok(`${L}: first visit: the guide can be skipped`, !(await s.has('.gd-root')) && /skipped|done/.test((await s.p.evaluate(() => localStorage.getItem('mm.guide.v1'))) ?? ''));
+    ok(`${L}: first visit: the town shows`, await s.waitView('town'));
+    // the ruined town: the first-steps card asks for the repair (the town's gift pays for it)
+    await s.waitFor('.tn-today', 6000);
+    await showCard(s, 'today');
+    ok(`${L}: first visit: no map bubbles over ruins`, (await s.count('.tn-bub')) === 0);
+    ok(`${L}: first visit: the first-steps card asks to repair the ruined lumber yard`, await s.waitFor('.fsteps [data-a="farmUpgrade"][data-i="lumber"]', 6000), await s.text('.fsteps'));
+    await s.shot('town-ruin');
+    await s.tap('.fsteps [data-a="farmUpgrade"][data-i="lumber"]', 1500);
+    ok(`${L}: first visit: Repair moves the first-steps card to the next step`, !(await s.has('.fsteps [data-a="farmUpgrade"][data-i="lumber"]')) && (await s.has('.fsteps')), await s.text('.fsteps'));
+    const lv = await s.p.evaluate(async () => {
+      const r = await fetch('/api/farm?playerId=' + encodeURIComponent(localStorage.getItem('mochi.pid') ?? ''));
+      return (await r.json()).lv?.lumber;
+    }).catch(() => null);
+    ok(`${L}: first visit: the server has the lumber yard repaired (Lv1)`, lv === 1, String(lv));
+    await s.shot('town-repaired');
+    // the repaired lumber yard has free job slots: a bubble over it sends an idle hero
+    if (await s.waitFor('.tn-bub', 5000)) {
+      const n0 = await s.count('.tn-bub');
+      await s.shot('town-bubble');
+      await s.tap('.tn-bub', 1500);
+      const lj = await s.p.evaluate(async () => {
+        const r = await fetch('/api/farm?playerId=' + encodeURIComponent(localStorage.getItem('mochi.pid') ?? ''));
+        return (await r.json()).jobs?.lumber?.length ?? 0;
+      }).catch(() => 0);
+      ok(`${L}: first visit: a map bubble sends a hero to the repaired lumber yard`, lj >= 1, `bubbles ${n0}, lumber jobs ${lj}`);
+    } else ok(`${L}: first visit: a map bubble shows over the repaired lumber yard`, false, 'no .tn-bub');
+    s.clean('first visit');
+  } finally {
+    await s.close();
+  }
+  // the start card's Skip goes straight to the guide
+  s = await session(vp, { first: true });
+  try {
+    await s.open();
+    await s.waitFor('.st-start [data-s="skip"]', 6000);
+    await s.tap('.st-start [data-s="skip"]', 1200);
+    ok(`${L}: first visit: Skip on the start card goes straight to the guide`, !(await s.has('.st-root')) && (await s.waitFor('.gd-root', 4000)));
+    s.clean('story skip');
+  } finally {
+    await s.close();
+  }
+}
 
-  for (let run = 0; run < runs; run++) {
-    await tap('[data-a="goto"][data-i="arena"]');
-    await tap('[data-a="enterArena"]', 700);
-    ok(`${label} run${run}: hero pick deals 3 hero cards`, (await p.locator('.pk-card').count()) === 3);
-    await tap('.pk-card', 900); // open a hero card (it flips, the hero steps onto the platform)
-    await tap('.pk-start', 900);
-    ok(`${label} run${run}: shop opens`, await has('.shopv'));
-    ok(`${label} run${run}: shop has no horizontal scroll`, await noHScroll());
-    if (run === 0) {
-      // simple / detailed skill info: simple line by default, ⓘ toggle shows every chip, Alt peeks (desktop)
-      const vis = (sel) => p.locator(sel).first().isVisible().catch(() => false);
-      ok(`${label}: simple skill text shows by default`, (await vis('.offer-desc .sk-simple')) && !(await vis('.offer-desc .chips-row')), await p.locator('.offer-desc .sk-simple').first().innerText().catch(() => ''));
-      // the ⓘ header switch (upright phones: the checkbox in the 🎚 settings panel)
-      const toggle = async () => {
-        if (await vis('header .info-btn')) return tap('header .info-btn', 300);
-        await tap('header .vol-btn', 300); await tap('.vol-panel input[data-info]', 300); await tap('.vol-panel .vol-x', 300);
-      };
-      await toggle();
-      ok(`${label}: detailed toggle shows the chips`, (await vis('.offer-desc .chips-row')) && !(await vis('.offer-desc .sk-simple')));
-      ok(`${label}: detailed setting is saved`, (await p.evaluate(() => localStorage.getItem('mochi.infoDetail'))) === '1');
-      await shot(`run${run}-shop-detail`);
-      await toggle();
-      ok(`${label}: toggle back to simple`, (await vis('.offer-desc .sk-simple')) && !(await vis('.offer-desc .chips-row')));
-      if (!ctxOpts.hasTouch) {
-        await p.keyboard.down('Alt'); await p.waitForTimeout(150);
-        const peek = await vis('.offer-desc .chips-row');
-        await p.keyboard.up('Alt'); await p.waitForTimeout(150);
-        ok(`${label}: holding Alt shows detail, releasing goes back`, peek && (await vis('.offer-desc .sk-simple')));
-      }
+// ---------- town ----------
+async function town(vp) {
+  const L = vp.label;
+  const s = await session(vp);
+  try {
+    await s.open();
+    ok(`${L}: town: view is the town`, await s.waitView('town'));
+    await s.waitFor('.tn-res', 6000);
+    await s.p.waitForTimeout(1200);
+    ok(`${L}: town: the top bar has resources, the rank pill, the restore strip and the gear`, (await s.visible('.tn-top .tn-res')) && (await s.visible('.tn-rank .rk-hudbtn')) && (await s.visible('.tn-strip')) && (await s.visible('.tn-gear')));
+    ok(`${L}: town: the map canvas is drawn`, await s.has('#stage canvas'));
+    const phone = vp.opts.viewport.width < 600;
+    ok(`${L}: town: ${phone ? 'the bottom nav with Play' : 'the big Play button'}`, (await s.visible('.tn-nav .tn-play')) && (phone ? !(await s.visible('.tn-play-l')) && (await s.visible('.tn-n-tower')) : await s.visible('.tn-play-l')));
+    await s.fits('town');
+    await s.shot('town');
+    // the restore strip opens its milestones
+    await s.tap('.tn-strip', 700);
+    ok(`${L}: town: the restore strip opens the milestones`, await s.visible('.tn-restore .tn-ms li'));
+    await s.shot('town-restore');
+    await s.tap('.tn-restore .town-box-h [data-a="townClose"]', 500);
+    ok(`${L}: town: the restore window closes`, !(await s.has('.tn-restore')));
+    // Today card: rows with actions (a new town: Repair, Fill jobs, Play)
+    ok(`${L}: town: the Today card shows (opened if folded)`, await showCard(s, 'today'));
+    ok(`${L}: town: the Today card lists what to do with buttons`, (await s.count('.tn-today .tn-row')) >= 3 && (await s.count('.tn-today .tn-act')) >= 1, await s.text('.tn-today'));
+    await s.shot('town-today');
+    if (await s.has('.tn-today .tn-act[data-a="farmFill"]')) {
+      await s.tap('.tn-today .tn-act[data-a="farmFill"]', 1500);
+      const jobs = await s.p.evaluate(async () => {
+        const r = await fetch('/api/farm?playerId=' + encodeURIComponent(localStorage.getItem('mochi.pid') ?? ''));
+        const j = await r.json();
+        return Object.values(j.jobs ?? {}).reduce((n, x) => n + x.length, 0);
+      }).catch(() => 0);
+      ok(`${L}: town: Fill jobs from the Today card sends the idle heroes`, jobs >= 1, `${jobs} jobs`);
     }
-    await shot(`run${run}-shop-d1`);
+    // the first-steps card's glossary
+    if (await s.has('.fsteps [data-a="glossary"]')) {
+      await showCard(s, 'today');
+      await s.tap('.fsteps [data-a="glossary"]', 700);
+      ok(`${L}: town: the glossary opens`, await s.visible('.rn-modal .rn-body'));
+      await s.tap('.rn-modal .rn-x', 400);
+      ok(`${L}: town: the glossary closes`, !(await s.has('.rn-modal')));
+    }
+    // Idle card: every hero with its job
+    ok(`${L}: town: the Idle card shows (opened if folded)`, await showCard(s, 'idle'));
+    ok(`${L}: town: the Idle card lists the heroes and their jobs`, (await s.count('.tn-idle .tn-job')) >= 3, await s.text('.tn-idle'));
+    await s.shot('town-idle');
+    // the gear shows the header: settings (hold-to-buy), language, mute
+    ok(`${L}: town: the gear shows the header`, await openHeader(s));
+    await s.tap('header .vol-btn', 500);
+    ok(`${L}: town: the settings panel opens with the hold-to-buy switch`, (await s.visible('.vol-panel')) && (await s.has('.vol-panel input[data-holdbuy]')));
+    await s.shot('settings');
+    await s.tap('.vol-panel .vol-x', 400);
+    ok(`${L}: town: the settings panel closes`, !(await s.visible('.vol-panel')));
+    await openHeader(s);
+    await s.tap('header [data-lang="en"]', 700);
+    ok(`${L}: town: English switch`, (await s.p.locator('html').getAttribute('lang')) === 'en' && /Play|Today|Idle/.test(await s.text('.tn')), (await s.text('.tn-nav')).slice(0, 60));
+    await openHeader(s);
+    await s.tap('header [data-lang="th"]', 700);
+    ok(`${L}: town: Thai switch`, (await s.p.locator('html').getAttribute('lang')) === 'th');
+    await openHeader(s);
+    const m0 = await s.p.locator('.mute-btn').getAttribute('aria-pressed');
+    await s.tap('.mute-btn', 300);
+    ok(`${L}: town: mute toggles`, m0 !== (await s.p.locator('.mute-btn').getAttribute('aria-pressed')));
+    await s.tap('.mute-btn', 300);
+    if (await s.visible('header .vol-btn')) await s.tap('.tn-gear', 400);
+    // nav: the Heroes button opens the Hero Hall window
+    await s.tap('.tn-n-hero', 1000);
+    ok(`${L}: town: the Heroes button opens the Hero Hall`, (await s.p.locator('.town-box[data-b]').getAttribute('data-b', { timeout: 1000 }).catch(() => null)) === 'hall');
+    await s.tap('.town-box-h [data-a="townClose"]', 500);
+    // the rank pill goes straight to the leaderboard
+    await s.tap('.rk-hudbtn', 1500);
+    ok(`${L}: town: the rank pill opens the leaderboard`, (await s.view()) === 'leaderboard');
+    await s.tap('.page-nav [data-a="town"]', 1200);
+    ok(`${L}: town: back to town`, (await s.view()) === 'town');
+    // Play
+    await s.tap('.tn-play', 1200);
+    ok(`${L}: town: Play opens the hero pick`, (await s.view()) === 'title');
+    s.clean('town');
+  } finally {
+    await s.close();
+  }
+}
 
-    let day = 0, fights = 0, sawLC = false, sawMark = false, triedShopTools = false;
-    for (let guard = 0; guard < 40; guard++) {
-      if (await has('[data-a="lc"]')) { sawLC = true; await tap('[data-a="lc"][data-i="supply"]', 700); continue; }
-      if (await has('[data-a="mark"]')) { sawMark = true; await tap('[data-a="mark"]', 600); continue; }
-      if (await has('.mm-over') || await has('[data-a="replayAgain"]')) break;
-      if (await has('.shopv')) {
-        day++;
-        // shop tools once per run: lock, reroll, drag reorder, tree window, sell + rebuy
-        if (!triedShopTools && day >= 2) {
-          triedShopTools = true;
-          const lockOk = await tap('[data-a="lock"]', 500);
-          ok(`${label} run${run}: lock a card`, lockOk && (await has('[data-a="lock"]')));
-          await tap('[data-a="reroll"]', 500);
-          const rows = p.locator('.skillrow[data-i]');
-          if ((await rows.count()) >= 2) {
-            const before = (await rows.nth(0).innerText()).slice(0, 40);
-            await p.locator('.skillrow[data-i] [data-drag]').nth(0).scrollIntoViewIfNeeded();
-            await p.waitForTimeout(300);
-            const g = await p.locator('.skillrow[data-i] [data-drag]').nth(0).boundingBox();
-            const b = await rows.nth(1).boundingBox();
-            const x = g.x + g.width / 2, y1 = g.y + g.height / 2, y2 = b.y + b.height - 4;
-            if (ctxOpts.hasTouch) {
-              // real touch events through CDP (pointerType = touch)
-              const cdp = await p.context().newCDPSession(p);
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y1 }] });
-              for (let k = 1; k <= 12; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y1 + ((y2 - y1) * k) / 12 }] }); await p.waitForTimeout(30); }
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-            } else {
-              await p.mouse.move(x, y1); await p.mouse.down(); await p.mouse.move(x, y2, { steps: 12 }); await p.mouse.up();
-            }
-            await p.waitForTimeout(600);
-            const after = (await rows.nth(0).innerText()).slice(0, 40);
-            ok(`${label} run${run}: drag (${ctxOpts.hasTouch ? 'touch' : 'mouse'}) reorders the list`, before !== after, `${before} → ${after}`);
-          } else ok(`${label} run${run}: drag test skipped (fewer than 2 skills)`, true);
-          ok(`${label} run${run}: firing timeline visible`, (await text()).includes('วิ') && (await has('.shopv svg, .tl, [class*="timeline"]')));
-          if (await has('.skillrow[data-sheet]')) { await p.locator('.skillrow[data-sheet]').first().click({ button: 'right', position: { x: 60, y: 12 } }).catch(() => {}); await p.waitForTimeout(500); ok(`${label} run${run}: skill tree window opens (detail sheet, right-click)`, (await has('button[data-a="treeClose"]')) && (await has('.sheet-acts [data-a="sheetSell"]'))); await tap('button[data-a="treeClose"]'); ok(`${label} run${run}: skill tree window closes`, !(await has('.modal'))); }
-          // shop HUD + coin pill on the shop panel
-          ok(`${label} run${run}: HUD shows HP, day and 10 win stars`, (await has('[data-hud="hp"]')) && (await has('[data-hud="day"]')) && (await p.locator('.hud-star').count()) === 10);
-          ok(`${label} run${run}: gold coin pill sits on the shop panel`, await has('.sv-shop .gold-pill .gold-n'));
-          const gold = async () => p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || '{}').gold);
-          const nRows = async () => p.locator('.skillrow[data-i]').count();
-          const touch = !!ctxOpts.hasTouch;
-          const cdp = touch ? await p.context().newCDPSession(p) : null;
-          // a drag gesture (real touch events on phones, the mouse on desktop); target() is read once the drag has started
-          const gesture = async (x0, y0, target) => {
-            if (touch) {
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
-              for (let k = 1; k <= 4; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + k * 4, y: y0 - k * 6 }] }); await p.waitForTimeout(30); }
-              const t = await target();
-              for (let k = 1; k <= 14; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (t.x - x0) * k / 14, y: y0 + (t.y - y0) * k / 14 }] }); await p.waitForTimeout(30); }
-              await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-            } else {
-              await p.mouse.move(x0, y0); await p.mouse.down(); await p.mouse.move(x0 + 12, y0 - 12, { steps: 3 });
-              const t = await target();
-              await p.mouse.move(t.x, t.y, { steps: 16 }); await p.waitForTimeout(150); await p.mouse.up();
-            }
-            await p.waitForTimeout(800);
-          };
-          // sell: drag a skill onto the coin jar (shop v2: the jar and the list live in the skills drawer)
-          if (!(await has('.shop2.drawer-open'))) await tap('.peek-tab', 500);
-          {
-            const r0 = await nRows(), g0 = await gold();
-            const grip = p.locator('.skillrow[data-i] [data-drag]').last();
-            await grip.scrollIntoViewIfNeeded(); await p.waitForTimeout(250);
-            const gb = await grip.boundingBox();
-            await gesture(gb.x + gb.width / 2, gb.y + gb.height / 2, async () => {
-              const jb = await p.locator('.sell-jar').boundingBox();
-              return { x: jb.x + jb.width / 2, y: jb.y + jb.height / 2 };
-            });
-            const r1 = await nRows(), g1 = await gold();
-            ok(`${label} run${run}: drag a skill onto the coin jar sells it`, r1 === r0 - 1 && g1 > g0, `rows ${r0}→${r1}, gold ${g0}→${g1}`);
-          }
-          // buy: drag a shop card into the list (mouse) / tap a card, then tap the ghost spot (touch)
-          {
-            const card = p.locator('.card.offer[data-tip^="s:"]:not(.nobuy):not(.can-up)').first();
-            if (await card.count()) {
-              const r0 = await nRows(), g0 = await gold();
-              const bname = (await card.locator('.offer-name').innerText()).trim();
-              await card.scrollIntoViewIfNeeded(); await p.waitForTimeout(200);
-              if (touch) {
-                await tap('.drawer-x', 400);
-                await card.locator('.offer-name').click({ delay: 750, timeout: 4000 }).catch(() => {}); await p.waitForTimeout(700);
-                ok(`${label} run${run}: holding a card buys it and opens the skills drawer`, await has('.shop2.drawer-open'));
-              } else {
-                const cb = await card.locator('.offer-name').boundingBox();
-                await gesture(cb.x + cb.width / 2, cb.y + cb.height / 2, async () => {
-                  const rb = await p.locator('.skillrow[data-i]').first().boundingBox();
-                  return { x: rb.x + rb.width / 2, y: rb.y + 6 };
-                });
-              }
-              const r1 = await nRows(), g1 = await gold();
-              ok(`${label} run${run}: ${touch ? 'hold-to-buy' : 'drag a shop card into the list'} buys it`, r1 === r0 + 1 && g1 < g0, `rows ${r0}→${r1}, gold ${g0}→${g1}`);
-              if (!touch) ok(`${label} run${run}: drag-buy lands where it was dropped (top of the list)`, (await p.locator('.skillrow[data-i="0"] .nm').innerText()).includes(bname), bname);
-            } else ok(`${label} run${run}: buy-by-drag skipped (no affordable new skill)`, true);
-          }
+// ---------- a run ----------
+const rowsN = (s) => s.count('.skillrow[data-i]');
+const gold = (s) => s.p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || '{}').gold);
+/** an affordable shop card that buys a new skill (not an upgrade, not locked out) */
+const buyable = '.card.offer:not(.nobuy):not(.poor):not(.can-up) button.buy[data-a="buy"]:not([disabled])';
+async function closeDrawer(s) {
+  if (await s.has('.shopv.drawer-open')) await s.tap('.drawer-x', 400);
+}
+async function dismissSplash(s) {
+  if (await s.has('.day-splash')) await s.tap('.day-splash .ds-card', 500);
+}
+/** buy by tapping the card (one tap buys); false when nothing is affordable */
+async function tapBuy(s) {
+  await closeDrawer(s);
+  const b = s.p.locator(buyable).first();
+  if (!(await b.count())) return false;
+  await b.scrollIntoViewIfNeeded().catch(() => {});
+  await (s.touch ? b.tap({ timeout: 4000 }) : b.click({ timeout: 4000 })).catch(() => {});
+  await s.p.waitForTimeout(450);
+  return true;
+}
+/** long-press (touch) or right-click (mouse) on an element */
+async function press(s, loc) {
+  await loc.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+  await s.p.waitForTimeout(300);
+  const b = await loc.boundingBox();
+  if (!b) return;
+  const x = b.x + Math.min(60, b.width / 2);
+  const y = b.y + b.height / 2;
+  if (s.touch) {
+    const cdp = await s.ctx.newCDPSession(s.p);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await s.p.waitForTimeout(650);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach().catch(() => {});
+  } else await s.p.mouse.click(x, y, { button: 'right' });
+  await s.p.waitForTimeout(500);
+}
+
+async function shopChecks(s) {
+  const L = s.label;
+  await dismissSplash(s);
+  await s.fits('shop');
+  await s.shot('shop-d1');
+  ok(`${L}: shop: HUD shows HP, day and 10 win stars`, (await s.has('[data-hud="hp"]')) && (await s.has('[data-hud="day"]')) && (await s.count('.hud-star')) === 10);
+  // reroll (day 1's first one is free)
+  const g3 = await gold(s);
+  const names0 = await s.p.locator('.card.offer .offer-name').allInnerTexts();
+  if (await s.tap('.shopv [data-a="reroll"]:visible', 700)) {
+    const names1 = await s.p.locator('.card.offer .offer-name').allInnerTexts();
+    ok(`${L}: shop: reroll changes the cards`, names1.join() !== names0.join() || (await gold(s)) !== g3, `${names0.length} cards`);
+  }
+  // one tap buys, Undo gives it back
+  const r0 = await rowsN(s);
+  const g0 = await gold(s);
+  const bought = await tapBuy(s);
+  const r1 = await rowsN(s);
+  const g1 = await gold(s);
+  ok(`${L}: shop: one tap on a card buys it`, bought && r1 === r0 + 1 && g1 < g0, `rows ${r0}→${r1}, gold ${g0}→${g1}`);
+  ok(`${L}: shop: an Undo toast shows after a buy`, await s.visible('.undo-toast.on .ut-undo'));
+  await s.shot('shop-undo');
+  await s.tap('.undo-toast.on .ut-undo', 600);
+  ok(`${L}: shop: Undo returns the skill and the gold`, (await rowsN(s)) === r0 && (await gold(s)) === g0, `rows ${await rowsN(s)}, gold ${await gold(s)}`);
+  // hold-to-buy setting: a plain tap no longer buys
+  await openHeader(s);
+  await s.tap('header .vol-btn', 400);
+  await s.p.locator('.vol-panel input[data-holdbuy]').check().catch(() => {});
+  await s.tap('.vol-panel .vol-x', 400);
+  ok(`${L}: shop: the hold-to-buy setting is saved`, (await s.p.evaluate(() => localStorage.getItem('mochi.holdBuy'))) === '1');
+  const card = s.p.locator('.card.offer:not(.nobuy):not(.poor):not(.can-up)').first();
+  if (await card.count()) {
+    const ra = await rowsN(s);
+    const nm = card.locator('.offer-name');
+    await (s.touch ? nm.tap({ timeout: 3000 }) : nm.click({ timeout: 3000 })).catch(() => {});
+    await s.p.waitForTimeout(500);
+    ok(`${L}: shop: with hold-to-buy on, a quick tap does not buy`, (await rowsN(s)) === ra);
+    await s.p.keyboard.press('Escape');
+    await closeDrawer(s);
+    await s.p.waitForTimeout(300);
+    const box = await card.locator('.offer-name').boundingBox();
+    if (box) {
+      if (s.touch) {
+        const cdp = await s.ctx.newCDPSession(s.p);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+        await s.p.waitForTimeout(800);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach().catch(() => {});
+      } else await s.p.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { delay: 800 });
+      await s.p.waitForTimeout(600);
+    }
+    ok(`${L}: shop: holding the card buys it`, (await rowsN(s)) === ra + 1, `rows ${ra}→${await rowsN(s)}`);
+  }
+  await s.p.keyboard.press('Escape');
+  await openHeader(s);
+  await s.tap('header .vol-btn', 400);
+  await s.p.locator('.vol-panel input[data-holdbuy]').uncheck().catch(() => {});
+  await s.tap('.vol-panel .vol-x', 400);
+  // carousel (upright phones): swipe to the next page of cards
+  if (await s.has('.shop-pager.carousel')) {
+    const cur0 = await s.p.locator('.shop-page.cur').getAttribute('data-page').catch(() => null);
+    const pb = await s.p.locator('.shop-pager.carousel .shop').boundingBox();
+    if (pb) await s.swipe(pb.x + pb.width * 0.85, pb.y + pb.height / 2, pb.x + pb.width * 0.1, pb.y + pb.height / 2, 12);
+    await s.p.waitForTimeout(500);
+    const cur1 = await s.p.locator('.shop-page.cur').getAttribute('data-page').catch(() => null);
+    ok(`${L}: shop: swiping the card carousel shows the next card`, cur1 !== null && cur1 !== cur0, `${cur0} → ${cur1}`);
+    await s.shot('shop-carousel');
+  }
+  // lock a card
+  const lk = s.p.locator('.card.offer .lock[data-a="lock"]').first();
+  if (await lk.count()) {
+    await lk.scrollIntoViewIfNeeded().catch(() => {});
+    await (s.touch ? lk.tap({ timeout: 3000 }) : lk.click({ timeout: 3000 })).catch(() => {});
+    await s.p.waitForTimeout(400);
+    ok(`${L}: shop: lock a card`, (await s.has('.card.offer .lock.on')) || (await s.has('.card.offer.locked')));
+    await s.p.locator('.card.offer .lock.on').first().click({ timeout: 3000 }).catch(() => {});
+    await s.p.waitForTimeout(300);
+  }
+  // sell from the skill sheet, then Undo
+  await tapBuy(s);
+  await tapBuy(s);
+  await s.p.waitForTimeout(400);
+  if (!(await s.has('.shopv.drawer-open'))) await s.tap('.shopv [data-a="drawer"]:visible', 700);
+  const rows = await rowsN(s);
+  if (rows > 0) {
+    const g2 = await gold(s);
+    await press(s, s.p.locator('.skillrow[data-i]').last());
+    const sheet = await s.has('.sheet-acts [data-a="sheetSell"]');
+    ok(`${L}: shop: ${s.touch ? 'long-press' : 'right-click'} on a skill opens its sheet with Sell`, sheet);
+    if (sheet) {
+      await s.shot('shop-sheet');
+      await s.tap('.sheet-acts [data-a="sheetSell"]', 600);
+      ok(`${L}: shop: Sell removes the skill and pays gold`, (await rowsN(s)) === rows - 1 && (await gold(s)) > g2, `rows ${rows}→${await rowsN(s)}, gold ${g2}→${await gold(s)}`);
+      ok(`${L}: shop: an Undo toast shows after a sell`, await s.visible('.undo-toast.on .ut-undo'));
+      await s.tap('.undo-toast.on .ut-undo', 600);
+      ok(`${L}: shop: Undo puts the sold skill back`, (await rowsN(s)) === rows && (await gold(s)) === g2, `rows ${await rowsN(s)}, gold ${await gold(s)}`);
+    }
+    await s.p.keyboard.press('Escape');
+    await closeDrawer(s);
+  }
+
+}
+
+async function fightChecks(s) {
+  const L = s.label;
+  ok(`${L}: fight: the fight screen shows`, await s.waitView('fighting', 6000));
+  await s.p.waitForTimeout(3500);
+  await s.fits('fight');
+  await s.shot('fight');
+  ok(`${L}: fight: the live feed has lines`, (await s.count('#fh-feed li.fi')) > 0, `${await s.count('#fh-feed li.fi')} lines`);
+  // speed 1x → 2x
+  const sp0 = await s.p.locator('[data-a="speed"]').first().getAttribute('data-i').catch(() => null);
+  await s.tap('[data-a="speed"]', 400);
+  const sp1 = await s.p.locator('[data-a="speed"]').first().getAttribute('data-i').catch(() => null);
+  ok(`${L}: fight: the speed button changes speed`, sp0 !== null && sp1 !== sp0, `${sp0} → ${sp1}`);
+  // a status chip opens its explain card
+  const chip = s.p.locator('.fh-chip').first();
+  if (await chip.count()) {
+    await (s.touch ? chip.tap({ timeout: 3000 }) : chip.click({ timeout: 3000 })).catch(() => {});
+    await s.p.waitForTimeout(400);
+    ok(`${L}: fight: tapping a status chip opens its explain card`, await s.visible('#fh-card'), await s.text('#fh-card'));
+    await s.shot('fight-chip');
+    await s.tap('#fh-card .fc-x', 300);
+    ok(`${L}: fight: the explain card closes`, !(await s.visible('#fh-card')));
+  } else ok(`${L}: fight: no status chip showed in this fight (skipped)`, true);
+  await s.tap('[data-a="skip"]', 1500);
+  ok(`${L}: fight: Skip goes to the result`, await s.waitView('result', 6000));
+}
+
+async function resultChecks(s) {
+  const L = s.label;
+  await s.p.waitForTimeout(600);
+  await s.fits('result');
+  await s.shot('result');
+  const won = await s.has('.mm-result.won, .rc.rc-won');
+  ok(`${L}: result: the result card says why (${won ? 'won' : 'lost'})`, (await s.has('.rc .rc-why')) && (await s.text('.rc .rc-why')).length > 5, await s.text('.rc'));
+  ok(`${L}: result: names you and the opponent`, /คุณ/.test(await s.text()));
+}
+
+async function run(vp, { ranked = false, full = false } = {}) {
+  const L = vp.label;
+  const s = await session(vp);
+  try {
+    await s.open();
+    await s.waitView('town');
+    await s.tap('.tn-play[data-a="enterArena"]', 1200);
+    ok(`${L}: hero pick: opens from the town`, await s.waitView('title'));
+    await s.waitFor('.pk-card', 4000);
+    await s.p.waitForTimeout(700);
+    ok(`${L}: hero pick: deals 3 hero cards`, (await s.count('.pk-card')) === 3);
+    await s.tap('[data-a="pickMode"][data-i="ranked"]', 2000);
+    if (MOON_ON) ok(`${L}: hero pick: the Ranked card shows the Moon Points table`, (await s.count('.mode.ranked .rk-strip .rk-sc')) === 5, await s.text('.mode.ranked'));
+    else ok(`${L}: hero pick: the Ranked card says Moon Points start next season`, (await s.has('.mode.ranked .rk-strip-off')) && /ซีซั่นหน้า/.test(await s.text('.mode.ranked')), await s.text('.mode.ranked'));
+    await s.fits('hero pick');
+    await s.shot('pick-ranked');
+    if (!ranked) await s.tap('[data-a="pickMode"][data-i="casual"]', 1200);
+    await s.waitFor('.pk-card', 4000);
+    await s.p.waitForTimeout(600);
+    await s.tap('.pk-card', 900);
+    ok(`${L}: hero pick: a card opens with Start`, await s.visible('.pk-start'));
+    await s.tap('.pk-start', 1800);
+    ok(`${L}: shop: opens on day 1`, await s.waitView('shop'));
+    if (await s.has('.day-splash')) {
+      ok(`${L}: shop: the day card shows`, true);
+      await s.shot('day-card');
+    }
+    await shopChecks(s);
+    let fights = 0;
+    let relics = 0;
+    let lastDay = 0;
+    const seen = { lc: false, mark: false, branch: false };
+    for (let guard = 0; guard < 80; guard++) {
+      const v = await s.view();
+      if (v === 'over') break;
+      if (v === 'relic') {
+        relics++;
+        const n = await s.count('[data-a="relic"]:not([data-i="-1"])');
+        if (relics === 1) {
+          ok(`${L}: relic: 3 relics and a skip`, n === 3 && (await s.has('[data-a="relic"][data-i="-1"]')), `${n} relics`);
+          await s.fits('relic pick');
+          await s.shot('relic');
         }
-        // buy what we can afford (left to right), then fight
-        for (let i = 0; i < 6; i++) {
-          const btn = p.locator('[data-a="buy"]:not([disabled])').first();
-          if (!(await btn.count())) break;
-          if (await p.locator('.shop2.drawer-open').count()) { await p.locator('.drawer-x').click().catch(() => {}); await p.waitForTimeout(400); } await btn.scrollIntoViewIfNeeded().catch(() => {}); await btn.click({ delay: 750, timeout: 4000 }).catch(() => {}); await p.waitForTimeout(350); // hold to buy
-        }
-        if (day === 2) await shot(`run${run}-shop-d2`);
-        await tap('[data-a="fight"]', 1200);
-        fights++;
-        // skip the replay once the arena is playing
-        await tap('[data-a="skip"]', 900);
-        await p.waitForTimeout(600);
-        if (fights === 1) {
-          const t = await text();
-          ok(`${label} run${run}: result names you vs opponent`, /คุณ/.test(t));
-          await shot(`run${run}-result1`);
-        }
-        await tap('[data-a="next"]', 700);
+        await s.tap('[data-a="relic"][data-i="0"]', 900);
         continue;
       }
-      if (await has('[data-a="next"]')) { await tap('[data-a="next"]', 700); continue; }
-      if (await has('[data-a="skip"]')) { await tap('[data-a="skip"]', 900); continue; }
-      await p.waitForTimeout(800);
+      if (v === 'lastchance') { seen.lc = true; await s.tap('[data-a="lc"][data-i="supply"]', 800); continue; }
+      if (v === 'mark') { seen.mark = true; await s.tap('[data-a="mark"][data-i="0"]', 700); continue; }
+      if (v === 'shop') {
+        await dismissSplash(s);
+        if (await s.has('.bp-modal')) { seen.branch = true; await s.tap('[data-a="branchClose"]', 400); }
+        const day = await s.p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || '{}').day).catch(() => 0);
+        if (day !== lastDay) {
+          lastDay = day;
+          for (let i = 0; i < 6 && (await tapBuy(s)); i++);
+        }
+        // give up after the first relic on the shorter passes (the run end is checked either way)
+        if (!full && relics >= 1 && fights >= 3) {
+          await s.tap('.concede-btn[data-a="concede"], [data-a="concede"]', 500);
+          await s.tap('[data-a="concedeYes"]', 1500);
+          continue;
+        }
+        await s.tap('[data-a="fight"]', 600);
+        if ((await s.view()) === 'shop') await s.tap('[data-a="fight"]', 600); // the first press may only nudge
+        fights++;
+        if (fights === 1) { await fightChecks(s); await resultChecks(s); }
+        else { await s.waitView('fighting', 5000); await s.tap('[data-a="skip"]', 1200); await s.waitView('result', 5000); }
+        await s.tap('[data-a="next"]', 900);
+        continue;
+      }
+      if (v === 'fighting') { await s.tap('[data-a="skip"]', 1000); continue; }
+      if (v === 'result') { await s.tap('[data-a="next"]', 900); continue; }
+      await s.p.waitForTimeout(700);
     }
-    const over = await has('.mm-over');
-    ok(`${label} run${run}: run reaches the end page`, over, `${fights} fights, last chance seen: ${sawLC}, mark seen: ${sawMark}`);
-    await p.waitForTimeout(2500); // finishRun
-    const t = await text();
-    const m = t.match(/(\d+)\s*ชนะ\s*(\d+)\s*แพ้/);
-    ok(`${label} run${run}: end page shows a stardust reward`, /\+\d+\s*ผงดาว/.test(t), m ? `wins ${m[1]} losses ${m[2]}` : t.slice(0, 80));
-    ok(`${label} run${run}: end page has banner image`, await has('.mm-banner'));
-    ok(`${label} run${run}: end page has no horizontal scroll`, await noHScroll());
-    await shot(`run${run}-over`);
-    // open a replay from the run list if there is one
-    const rp = p.locator('.mm-over ~ * a[href*="replay"], a[href*="#replay"], a[href*="replay="]').first();
-    if (await rp.count()) {
-      await rp.click().catch(() => {}); await p.waitForTimeout(2500);
-      ok(`${label} run${run}: replay link opens a fight`, (await has('[data-a="skip"]')) || (await has('[data-a="replayAgain"]')) || (await has('[data-a="leaveReplay"]')));
-      await tap('[data-a="skip"]', 900); await tap('[data-a="leaveReplay"]', 700);
+    ok(`${L}: run end: the run reaches its end page`, await s.waitView('over', 8000), `${fights} fights, ${relics} relics, last chance ${seen.lc}, mark ${seen.mark}`);
+    ok(`${L}: run: a relic day came up`, relics >= 1);
+    await s.p.waitForTimeout(3500); // the staged reveal and the reward call
+    await s.p.locator('.mm-over').first().click({ position: { x: 8, y: 8 }, timeout: 3000 }).catch(() => {}); // a tap skips the reveal
+    await s.p.waitForTimeout(800);
+    await s.fits('run end');
+    await s.shot('run-end');
+    ok(`${L}: run end: shows a stardust reward`, await s.waitFor('.mm-reward-n b', 8000), (await s.text('.re-dust')).slice(0, 120));
+    ok(`${L}: run end: Play again is on screen`, await s.visible('.mm-over [data-a="home"], .re-again'));
+    if (ranked) ok(`${L}: run end: a Ranked run shows its Moon Points line`, await s.has('.mm-over .rk-receipt, .rk-receipt'));
+    // the button pulses (never "stable" for Playwright): a forced click, like a finger's tap
+    for (let i = 0; i < 2 && (await s.view()) === 'over'; i++) {
+      await s.p.locator('.re-again[data-a="home"]').first().click({ force: true, timeout: 3000 }).catch(() => {});
+      await s.p.waitForTimeout(1200);
     }
-    await p.goto(BASE + '/play?chain=0', { waitUntil: 'load' }); await p.waitForTimeout(1200);
+    ok(`${L}: run end: Play again goes to the hero pick`, (await s.view()) === 'title', await s.view());
+    s.clean('run');
+  } finally {
+    await s.close();
   }
-  // profile now has data
-  await tap('[data-a="goto"][data-i="hall"]'); await tap('[data-a="profile"]', 1200);
-  const prof = await text();
-  ok(`${label}: profile shows finished runs from the server`, /ผงดาว/.test(prof) && !/จากเบราว์เซอร์นี้/.test(prof), prof.slice(0, 100));
-  await shot('profile');
-  await tap('[data-a="town"]'); await tap('[data-a="goto"][data-i="board"]'); await tap('[data-a="leaderboard"]', 1200);
-  ok(`${label}: leaderboard lists runs`, /ชนะ/.test(await text()));
-  await shot('leaderboard');
-  // mute toggle
-  const m1 = await p.locator('.mute-btn').getAttribute('aria-pressed');
-  await p.locator('.mute-btn').click(); await p.waitForTimeout(200);
-  ok(`${label}: mute toggles`, m1 !== (await p.locator('.mute-btn').getAttribute('aria-pressed')));
-  ok(`${label}: no emoji left in the UI (icons.ts swaps them)`, !(await p.evaluate(() => /[🌀-🫿]/u.test(document.body.innerText))));
-  ok(`${label}: no page/console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
-  ok(`${label}: no failed requests`, bad.length === 0, bad.slice(0, 5).join(' | '));
-  await browser.close();
 }
 
-async function api() {
-  const j = async (u, init) => { const r = await fetch(BASE + u, init); return [r.status, await r.text()]; };
-  const post = (u, b) => j(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
-  ok('api: __proto__ id rejected', (await post('/api/fight', { runId: '__proto__', day: 1, build: {} }))[0] === 400);
-  ok('api: profile with bad id rejected', (await j('/api/profile?playerId=__proto__'))[0] === 400);
-  ok('api: leaderboard responds', (await j('/api/leaderboard?period=season'))[0] === 200);
-  ok('api: scout responds', (await j('/api/scout?day=2&rating=1000'))[0] === 200);
-  for (const [f, type] of [['/assets/img/logo.webp', 'image/webp'], ['/assets/sfx/click.ogg', 'audio/ogg'], ['/assets/voice/en/champion.mp3', 'audio/mpeg'], ['/assets/img/og.jpg', 'image/jpeg']]) {
-    const r = await fetch(BASE + f);
-    ok(`asset ${f}`, r.status === 200 && (r.headers.get('content-type') ?? '').startsWith(type), `${r.status} ${r.headers.get('content-type')}`);
+/** from an open shop: buy, fight once (the server records the run), then give up; ends on the run end page */
+async function oneFightThenGiveUp(s) {
+  for (let i = 0; i < 4 && (await tapBuy(s)); i++);
+  await s.tap('[data-a="fight"]', 600);
+  if ((await s.view()) === 'shop') await s.tap('[data-a="fight"]', 600);
+  await s.waitView('fighting', 5000);
+  await s.tap('[data-a="skip"]', 1200);
+  await s.waitView('result', 5000);
+  await s.tap('[data-a="next"]', 900);
+  for (let i = 0; i < 5 && (await s.view()) !== 'shop'; i++) {
+    if ((await s.view()) === 'relic') await s.tap('[data-a="relic"][data-i="-1"]', 800);
+    else await s.p.waitForTimeout(600);
   }
-  const tr = await j('/../../package.json');
-  ok('static: path traversal blocked', !tr[1].includes('"arena-poc"'), String(tr[0]));
+  await dismissSplash(s);
+  await s.tap('.concede-btn[data-a="concede"], [data-a="concede"]', 500);
+  await s.tap('[data-a="concedeYes"]', 1500);
+  await s.waitView('over');
 }
 
-// One-screen layout: on PC and phones held sideways no screen may scroll the page (panels scroll inside).
-// Upright phones may scroll only in the shop. Run over is reached by giving up, to keep this quick.
-async function layout(label, ctxOpts, portrait = false) {
-  const browser = await chromium.launch({ executablePath: exe, headless: true });
-  const ctx = await browser.newContext({ ...ctxOpts, locale: 'th-TH' });
-  // the post-run rating sheet (feedback.ts) is tested on its own: keep it from covering the screens checked here
-  await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
-  // the story (features/story) plays before the guide on a first visit; e2e-guide.mjs checks it, the rest start after it
-  await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1'));
-  const p = await ctx.newPage();
-  const tap = async (sel, wait = 500) => {
-    const l = p.locator(sel).first();
-    if (!(await l.count())) return false;
-    await l.click({ timeout: 4000 }).catch(() => {});
-    await p.waitForTimeout(wait);
-    return true;
-  };
-  const fits = async (screen, sel) => {
-    const on = await p.locator(sel).count();
-    const m = await p.evaluate(() => ({ sh: document.documentElement.scrollHeight, ih: innerHeight, sw: document.documentElement.scrollWidth, iw: innerWidth }));
-    const pass = on > 0 && m.sh <= m.ih + 2 && m.sw <= m.iw + 1;
-    ok(`layout ${label}: ${screen} fits one screen (no page scroll)`, pass, `${on ? '' : 'screen not shown · '}${m.sh}/${m.ih} tall, ${m.sw}/${m.iw} wide`);
-    await p.screenshot({ path: path.join(OUT, `layout-${label}-${screen}.png`) });
-  };
-  await p.goto(BASE + '/play?chain=0', { waitUntil: 'load' });
-  await p.waitForTimeout(1500);
-  await tap('.gd-skip');
-  await fits('town', '.town-card');
-  await tap('[data-a="goto"][data-i="arena"]');
-  await tap('[data-a="enterArena"]', 900);
-  await fits('hero pick', '.pk-card');
-  await tap('.pk-card', 900); // open a hero card (it flips, the hero steps onto the platform)
-  await tap('.pk-start', 1000);
-  if (!portrait) await fits('shop', '.shopv');
-  for (let i = 0; i < 4; i++) { if (await p.locator('.shop2.drawer-open').count()) { await p.locator('.drawer-x').click().catch(() => {}); await p.waitForTimeout(400); } await p.locator('[data-a="buy"]:not([disabled])').first().click({ delay: 750, timeout: 4000 }).catch(() => {}); await p.waitForTimeout(300); } // hold to buy
-  await tap('[data-a="fight"]', 1200);
-  await fits('fight', '#log');
-  await tap('[data-a="skip"]', 1800);
-  await fits('result', '.mm-result');
-  await tap('[data-a="next"]', 700);
-  await tap('[data-a="concede"]', 400);
-  await tap('[data-a="concedeYes"]', 1500);
-  await fits('run over', '.mm-over');
-  await browser.close();
+// ---------- ranks: leaderboard tabs, own row, profile, the rank-up screen ----------
+async function ranks(vp, pid) {
+  const L = vp.label;
+  const s = await session(vp, { keys: { 'mochi.pid': pid } });
+  try {
+    // the rank-up ceremony needs a step reached: the run-end claim answer is stubbed with one (the rest is real);
+    // with Moon Points off the answer is left alone and no ceremony may show
+    if (MOON_ON) await s.p.route('**/api/run/finish', async (route) => {
+      const r = await route.fetch();
+      const j = await r.json().catch(() => ({}));
+      j.moon = { before: 590, after: 630, delta: 40, base: 40, mult: 1, checkpoint: 600, up: { from: { tier: 'crescent', step: 3 }, to: { tier: 'half', step: 1 } }, frame: 'half' };
+      await route.fulfill({ response: r, json: j });
+    });
+    await s.open();
+    await s.waitView('town');
+    await s.tap('.tn-play[data-a="enterArena"]', 1200);
+    // a Ranked run (the day's free ticket): the server draws the offer
+    await s.tap('[data-a="pickMode"][data-i="ranked"]', 2500);
+    await s.waitFor('.pk-card', 6000);
+    await s.p.waitForTimeout(700);
+    await s.tap('.pk-card', 800);
+    await s.tap('.pk-start', 1800);
+    ok(`${L}: ranks: a Ranked run starts with the server's offer`, await s.waitView('shop'));
+    await dismissSplash(s);
+    await oneFightThenGiveUp(s);
+    if (MOON_ON) {
+      ok(`${L}: ranks: the rank-up screen shows after a step up`, await s.waitFor('.rk-up', 7000));
+      await s.p.waitForTimeout(800);
+      ok(`${L}: ranks: it names the new tier, the checkpoint and the frame`, /ครึ่งดวง/.test(await s.text('.rk-up')) && (await s.has('.rk-up .rk-up-safe')) && (await s.has('.rk-up .rk-plate')), await s.text('.rk-up'));
+      await s.fits('rank-up');
+      await s.shot('rank-up');
+      await s.tap('.rk-up-ok', 700);
+      ok(`${L}: ranks: Collect closes the rank-up screen`, !(await s.has('.rk-up')));
+    } else {
+      await s.p.waitForTimeout(4000);
+      ok(`${L}: ranks: no rank-up while Moon Points are off`, !(await s.has('.rk-up')));
+      ok(`${L}: ranks: no Moon Points line on the run end while off`, !(await s.has('.rk-receipt')));
+    }
+    // leaderboard
+    await s.tap('header .logo', 1500); // the logo goes back to town
+    ok(`${L}: ranks: the header logo goes back to town`, await s.waitView('town'));
+    await s.tap('.rk-hudbtn', 1800);
+    if (MOON_ON) ok(`${L}: ranks: the leaderboard opens on the Ranked tab with the points table`, (await s.view()) === 'leaderboard' && (await s.has('.mm-tab.on[data-i="moon"]')) && (await s.count('.rk-table .rk-pt')) === 5);
+    else ok(`${L}: ranks: the Ranked tab says Moon Points start next season and lists the best Ranked runs`, (await s.view()) === 'leaderboard' && (await s.has('.mm-tab.on[data-i="moon"]')) && (await s.has('.rk-off')) && ((await s.has('.lb-pod:not(.empty)')) || (await s.has('.lb-row'))), (await s.text('.lb-main')).slice(0, 100));
+    await s.fits('leaderboard');
+    await s.shot('lb-moon');
+    for (const tab of ['day', 'tower', 'moon']) {
+      await s.tap(`[data-a="lbPeriod"][data-i="${tab}"]`, 1300);
+      ok(`${L}: ranks: the ${tab} tab opens`, await s.has(`.mm-tab.on[data-i="${tab}"]`));
+      if (tab === 'day') ok(`${L}: ranks: today's tab lists finished runs (podium or rows)`, (await s.has('.lb-pod:not(.empty)')) || (await s.has('.lb-row')), (await s.text('.lb-main')).slice(0, 80));
+    }
+    ok(`${L}: ranks: the own row is pinned at the bottom`, await s.has('.lb-main .rk-mine'));
+    // profile
+    await s.tap('.page-nav [data-a="profile"]', 1800);
+    if (MOON_ON) ok(`${L}: ranks: the profile shows the name card, ladder and stats`, (await s.has('.rk-card')) && (await s.has('.rk-ladder')) && (await s.count('.rk-stats > div')) === 4);
+    else ok(`${L}: ranks: the profile shows the name card and stats, and says when Moon Points start`, (await s.has('.rk-card')) && (await s.has('.rk-off')) && !(await s.has('.rk-ladder')) && (await s.count('.rk-stats > div')) === 4, (await s.text('.page-profile')).slice(0, 120));
+    ok(`${L}: ranks: the title picker lists every title (earned ones tappable)`, (await s.count('.rk-titles .rk-tt')) >= 13);
+    await s.tap('[data-a="pickTitle"][data-i=""]', 1200);
+    ok(`${L}: ranks: picking "no title" is saved by the server`, /ยังไม่มีฉายา/.test(await s.text('.rk-card')), await s.text('.rk-card'));
+    await s.fits('profile');
+    await s.shot('profile');
+    s.clean('ranks');
+  } finally {
+    await s.close();
+  }
 }
 
-await api();
-await layout('pc-1440x900', { viewport: { width: 1440, height: 900 } });
-await layout('pc-1280x720', { viewport: { width: 1280, height: 720 } });
-await layout('phone-landscape-844x390', { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
-await layout('phone-portrait-390x844', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, true);
-await play('phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, 2);
-await play('desktop', { viewport: { width: 1280, height: 860 } }, 1);
-const failed = results.filter((r) => !r.pass);
-fs.writeFileSync(path.join(OUT, 'e2e.json'), JSON.stringify(results, null, 1));
-console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
-if (failed.length) { console.log('FAILED:\n' + failed.map((f) => `  ${f.name} — ${f.info}`).join('\n')); process.exitCode = 1; }
+/** the Tower's server-side prerequisite: one finished (casual) run for `pid` */
+async function prerequisiteRun(vp, pid) {
+  const s = await session(vp, { keys: { 'mochi.pid': pid } });
+  try {
+    await s.open();
+    await s.waitView('town');
+    await s.tap('.tn-play[data-a="enterArena"]', 1200);
+    await s.waitFor('.pk-card', 6000);
+    await s.p.waitForTimeout(700);
+    await s.tap('.pk-card', 800);
+    await s.tap('.pk-start', 1800);
+    await s.waitView('shop');
+    await dismissSplash(s);
+    await oneFightThenGiveUp(s);
+    ok(`${vp.label}: tower: a first run is finished (the Hero Book exists)`, (await s.view()) === 'over');
+  } finally {
+    await s.close();
+  }
+}
+
+// ---------- Tower: the zone intro on the first climb ----------
+async function tower(vp, pid) {
+  const L = vp.label;
+  const s = await session(vp, { keys: { 'mochi.pid': pid } });
+  try {
+    // the Tower opens in the browser with a first Seal or 3 Hero Book Saves: the vault answer gets 3 Saves (the
+    // free taster itself borrows bot builds on the server, so the climb stays real)
+    await s.p.route('**/api/vault?*', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const r = await route.fetch();
+      const j = await r.json().catch(() => null);
+      if (!j || typeof j !== 'object') return route.fulfill({ response: r });
+      const farm = await fetch(BASE + '/api/farm?playerId=' + encodeURIComponent(pid)).then((x) => x.json()).catch(() => ({}));
+      for (const hero of (farm.owned ?? []).slice(0, 3)) j.saves[hero] ??= { hero, runId: 'e2e-' + hero, build: { hero, skills: [] }, wins: 3, losses: 2, mode: 'casual', at: Date.now() };
+      await route.fulfill({ response: r, json: j });
+    });
+    await s.open();
+    await s.waitView('town');
+    await s.waitFor('.tn-nav', 6000);
+    await s.tap('.tn-n-tower[data-a="goto"]', 2000);
+    ok(`${L}: tower: the Tower window opens with the free taster`, await s.waitFor('[data-a="towerTaster"]', 6000));
+    await s.shot('tower');
+    await s.tap('[data-a="towerTaster"]', 2500);
+    ok(`${L}: tower: the first climb plays the zone intro`, await s.waitFor('.st-root.zone .st-zname', 10000));
+    await s.p.waitForTimeout(700);
+    await s.shot('zone-intro');
+    await s.fits('zone intro');
+    ok(`${L}: tower: the intro names the zone and its boss`, (await s.text('.st-zname')).length > 2 && (await s.has('.st-boss')), await s.text('.st-zone'));
+    await s.tap('.st-skip', 900);
+    ok(`${L}: tower: Skip ends the zone intro`, !(await s.has('.st-root')));
+    ok(`${L}: tower: the zone is remembered as seen`, /garden/.test((await s.p.evaluate(() => localStorage.getItem('mm.story.zones.v1'))) ?? ''));
+    s.clean('tower');
+  } finally {
+    await s.close();
+  }
+}
+
+if (only('api')) await api();
+for (const vp of vps) {
+  const desk = vp === VIEWPORTS.desktop;
+  if (only('first')) await firstVisit(vp);
+  if (only('town')) await town(vp);
+  if (only('run')) await run(vp, { full: desk });
+  // the same player for both: the Tower needs a Hero Book, made when its first run (the Ranked one) ends
+  const pid = rid();
+  if (only('ranks')) await ranks(vp, pid);
+  if (only('tower')) {
+    // run alone (ONLY=tower), the player has no Hero Book yet: one finished run makes it (the ranks section does it otherwise)
+    if (!only('ranks')) await prerequisiteRun(vp, pid);
+    await tower(vp, pid);
+  }
+}
+summary();

@@ -31,10 +31,10 @@ export const NOTES: Note[] = [
     ],
     en: [
       'A 1-minute prologue: the night the Dark Eclipse swallowed the moon, and the heroes who rebuild the town · skip it any time, replay it from "How to play" · intros for all 4 Tower zones',
-      'New towns start in ruins: repairing them is your first job · landmarks change their look as they level, gold at Lv15 and moon at Lv25 · upgrade and collect moments (everyone's existing town stays as it is)',
+      'New towns start in ruins: repairing them is your first job · landmarks change their look as they level, gold at Lv15 and moon at Lv25 · upgrade and collect moments (everyone’s existing town stays as it is)',
       'A new town screen: the map fills the screen, a big Play button, a bottom bar on phones, a "Today" card, an idle panel and a town restore bar',
       'Shop: one tap buys, with undo (hold-to-buy is back in Settings if you prefer) · on phones, swipe through the offers and drag skills in the row to see which chains form or break · a run path shows won and lost days and relic days',
-      'Fights: every status has an icon and a name; tap it to see what it does and what counters it · a live "what happened" feed and both sides' next skill · after a fight: why you won or lost and what to try in the shop',
+      'Fights: every status has an icon and a name; tap it to see what it does and what counters it · a live "what happened" feed and both sides’ next skill · after a fight: why you won or lost and what to try in the shop',
       'Moon Points with 6 tiers, and titles: points start counting next season, everyone from 0 · Tower titles work from today · a new leaderboard (Ranked, Today, Tower) and a profile where you pick your title and badges',
       'New music across the game on one theme: the town pauses for wind and crickets, the battle music carries on between fights, and a defeat sting',
       'New status and line icons: burn, poison, dodge and wind no longer look alike · Esc closes windows · a smaller rotate-your-phone hint',

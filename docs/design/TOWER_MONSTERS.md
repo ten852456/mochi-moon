@@ -62,11 +62,22 @@ never the same one twice in a row. Floor modifiers (F11+) stay and apply to the 
 
 | Kind | When | Stagger |
 |---|---|---|
-| Timed | its cooldown ends (10-12 s [I]), then a 2.5-3 s wind-up | a break during the wind-up interrupts it; any break restarts its cooldown |
+| Timed | its cooldown ends (10-12 s [I]), then a wind-up (Big Slime 1 s, Golem 2.5 s, Hydra 4 s [I]) | while it winds up the monster is open: hits fill the bar ×2.5 [I]; a break during the wind-up interrupts it; any break restarts its cooldown |
 | HP | once at each HP share in its list | cannot be interrupted; it lands even while staggered |
 
 The first tuning had 16-20 s cooldowns: breaks came more often than that, so timed ultimates almost never fired (10
 wind-ups in 180 boss fights). At 10-12 s there were 84 wind-ups and 40 interrupts: the race is real.
+
+Interrupt rate (owner, 2026-12-01: a team that goes for it stops about 2 in 3, and about 1 in 3 lands). Harness, 14
+days × 40 teams, wind-ups interrupted / landed (the rest are cut off when the fight ends):
+
+| Boss | Before (2.5-3 s wind-up, bar ×1) | Now (bar ×2.5 during a wind-up, per-boss wind-up) |
+|---|---|---|
+| Big Slime (F5) | 84% / 16% | 65% / 33% |
+| Golem (F10) | 51% / 42% | 70% / 24% |
+| Hydra (F20) | 22% / 71% | 64% / 29% |
+
+Climb medians and F20 rates did not move (F20: 0-4% by team). `npx tsx tools/sim/tower.ts 14 40` prints these lines.
 
 ## Seals: they fire on a break (owner, 2026-12-01)
 

@@ -42,6 +42,8 @@ export const BAR_CTL = P(0.03);
 /** the bar drains this share of its size a second after BAR_IDLE without filling */
 export const BAR_DRAIN = P(0.05);
 export const BAR_IDLE = 3 * TPS;
+/** a monster winding up a timed ultimate is open: hits fill the bar ×this (the window to interrupt it) */
+export const BAR_WINDUP = P(2.5);
 /** a broken bar's next size ×this */
 export const BAR_GROW = P(1.5);
 /** staggered: no moves for this long, damage taken ×(1 + STAGGER_TAKE) */
@@ -307,7 +309,8 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
   const lineMult = (line: string) => (weak.has(line) ? BAR_WEAK : resist.has(line) ? BAR_RESIST : ONE);
   function fill(n: number, line: string) {
     if (staggerT > 0 || M.hp <= 0 || n <= 0) return;
-    bar += Math.max(1, mulP(n, lineMult(line)));
+    const m = lineMult(line);
+    bar += Math.max(1, mulP(n, ults.some((u) => u.wind > 0) ? mulP(m, BAR_WINDUP) : m));
     lastFill = t;
     if (bar >= barMax) breakBar();
   }

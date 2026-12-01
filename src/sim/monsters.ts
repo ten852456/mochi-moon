@@ -138,7 +138,7 @@ export const MONSTERS: MonsterDef[] = [
       { id: 'bounce', name: n('เด้งใส่', 'Bounce'), cd: 1.5, target: 'front', hit: 0.06 },
       { id: 'splat', name: n('กระเซ็น', 'Splat'), cd: 6, target: 'all', hit: 0.04 },
     ],
-    ults: [{ id: 'bodyslam', name: n('ทับทั้งตัว', 'Body Slam'), kind: 'timed', cd: 10, windup: 2.5, target: 'all', hit: 0.14 }],
+    ults: [{ id: 'bodyslam', name: n('ทับทั้งตัว', 'Body Slam'), kind: 'timed', cd: 10, windup: 1, target: 'all', hit: 0.14 }],
   },
   {
     id: 'wraith', name: n('วิญญาณตะเกียง', 'Lantern Wraith'), kind: 'mini', floors: [15, 15], hp: 3.5, weak: ['wind', 'gold'], resist: ['ice', 'dodge'],
@@ -158,7 +158,7 @@ export const MONSTERS: MonsterDef[] = [
       { id: 'stomp', name: n('กระทืบ', 'Stomp'), cd: 7, first: 4, target: 'all', hit: 0.05 },
     ],
     ults: [
-      { id: 'quake', name: n('แผ่นดินไหว', 'Earthquake'), kind: 'timed', cd: 12, windup: 3, target: 'all', hit: 0.18 },
+      { id: 'quake', name: n('แผ่นดินไหว', 'Earthquake'), kind: 'timed', cd: 12, windup: 2.5, target: 'all', hit: 0.18 },
       { id: 'harden', name: n('หินแกร่ง', 'Harden'), kind: 'hp', at: [0.4], target: 'front', shield: 0.25 },
     ],
   },
@@ -170,7 +170,7 @@ export const MONSTERS: MonsterDef[] = [
       { id: 'spit', name: n('พ่นพิษ', 'Venom Spit'), cd: 6, first: 3, target: 'all', poison: [0.01, 6] },
     ],
     ults: [
-      { id: 'triplebite', name: n('งับสามหัว', 'Triple Bite'), kind: 'timed', cd: 10, windup: 2.5, target: 'front', hit: 0.12, times: 3 },
+      { id: 'triplebite', name: n('งับสามหัว', 'Triple Bite'), kind: 'timed', cd: 10, windup: 4, target: 'front', hit: 0.12, times: 3 },
       { id: 'regrow', name: n('งอกหัวใหม่', 'Regrow'), kind: 'hp', at: [0.66, 0.33], target: 'front', heal: 0.1, addTimes: { move: 'bite', n: 1 } },
     ],
   },

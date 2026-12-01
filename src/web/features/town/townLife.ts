@@ -493,6 +493,13 @@ class HeroRig {
   get pos(): Pt {
     return this.walk.pos;
   }
+  /** it left the town (no longer owned): fade out; the ⚔ badge lives outside the container, so it goes too */
+  leave() {
+    this.endPlay();
+    this.badge?.destroy();
+    this.badge = null;
+    this.life.scene.tweens.add({ targets: this.c, alpha: 0, duration: 400, onComplete: () => this.c.destroy(true) });
+  }
 }
 
 // ---------------------------------------------------------------- jelly rig (mochi townsfolk and moon pups)
@@ -910,7 +917,7 @@ export class TownLife {
     for (const [h, rig] of this.heroes)
       if (!want.has(h)) {
         this.heroes.delete(h);
-        this.scene.tweens.add({ targets: rig.c, alpha: 0, duration: 400, onComplete: () => rig.c.destroy(true) });
+        rig.leave();
       }
     for (const [h, w] of want) {
       const rig = this.heroes.get(h);

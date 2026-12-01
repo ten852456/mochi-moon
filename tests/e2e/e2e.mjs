@@ -475,6 +475,25 @@ async function run(vp, { ranked = false, full = false } = {}) {
   }
 }
 
+/** from an open shop: buy, fight once (the server records the run), then give up; ends on the run end page */
+async function oneFightThenGiveUp(s) {
+  for (let i = 0; i < 4 && (await tapBuy(s)); i++);
+  await s.tap('[data-a="fight"]', 600);
+  if ((await s.view()) === 'shop') await s.tap('[data-a="fight"]', 600);
+  await s.waitView('fighting', 5000);
+  await s.tap('[data-a="skip"]', 1200);
+  await s.waitView('result', 5000);
+  await s.tap('[data-a="next"]', 900);
+  for (let i = 0; i < 5 && (await s.view()) !== 'shop'; i++) {
+    if ((await s.view()) === 'relic') await s.tap('[data-a="relic"][data-i="-1"]', 800);
+    else await s.p.waitForTimeout(600);
+  }
+  await dismissSplash(s);
+  await s.tap('.concede-btn[data-a="concede"], [data-a="concede"]', 500);
+  await s.tap('[data-a="concedeYes"]', 1500);
+  await s.waitView('over');
+}
+
 // ---------- ranks: leaderboard tabs, own row, profile, the rank-up screen ----------
 async function ranks(vp, pid) {
   const L = vp.label;
@@ -499,22 +518,7 @@ async function ranks(vp, pid) {
     await s.tap('.pk-start', 1800);
     ok(`${L}: ranks: a Ranked run starts with the server's offer`, await s.waitView('shop'));
     await dismissSplash(s);
-    // one fight (the server records the run), then give up
-    for (let i = 0; i < 4 && (await tapBuy(s)); i++);
-    await s.tap('[data-a="fight"]', 600);
-    if ((await s.view()) === 'shop') await s.tap('[data-a="fight"]', 600);
-    await s.waitView('fighting', 5000);
-    await s.tap('[data-a="skip"]', 1200);
-    await s.waitView('result', 5000);
-    await s.tap('[data-a="next"]', 900);
-    for (let i = 0; i < 5 && (await s.view()) !== 'shop'; i++) {
-      if ((await s.view()) === 'relic') await s.tap('[data-a="relic"][data-i="-1"]', 800);
-      else await s.p.waitForTimeout(600);
-    }
-    await dismissSplash(s);
-    await s.tap('.concede-btn[data-a="concede"], [data-a="concede"]', 500);
-    await s.tap('[data-a="concedeYes"]', 1500);
-    await s.waitView('over');
+    await oneFightThenGiveUp(s);
     if (MOON_ON) {
       ok(`${L}: ranks: the rank-up screen shows after a step up`, await s.waitFor('.rk-up', 7000));
       await s.p.waitForTimeout(800);
@@ -552,6 +556,26 @@ async function ranks(vp, pid) {
     await s.fits('profile');
     await s.shot('profile');
     s.clean('ranks');
+  } finally {
+    await s.close();
+  }
+}
+
+/** the Tower's server-side prerequisite: one finished (casual) run for `pid` */
+async function prerequisiteRun(vp, pid) {
+  const s = await session(vp, { keys: { 'mochi.pid': pid } });
+  try {
+    await s.open();
+    await s.waitView('town');
+    await s.tap('.tn-play[data-a="enterArena"]', 1200);
+    await s.waitFor('.pk-card', 6000);
+    await s.p.waitForTimeout(700);
+    await s.tap('.pk-card', 800);
+    await s.tap('.pk-start', 1800);
+    await s.waitView('shop');
+    await dismissSplash(s);
+    await oneFightThenGiveUp(s);
+    ok(`${vp.label}: tower: a first run is finished (the Hero Book exists)`, (await s.view()) === 'over');
   } finally {
     await s.close();
   }
@@ -603,6 +627,10 @@ for (const vp of vps) {
   // the same player for both: the Tower needs a Hero Book, made when its first run (the Ranked one) ends
   const pid = rid();
   if (only('ranks')) await ranks(vp, pid);
-  if (only('tower')) await tower(vp, pid);
+  if (only('tower')) {
+    // run alone (ONLY=tower), the player has no Hero Book yet: one finished run makes it (the ranks section does it otherwise)
+    if (!only('ranks')) await prerequisiteRun(vp, pid);
+    await tower(vp, pid);
+  }
 }
 summary();

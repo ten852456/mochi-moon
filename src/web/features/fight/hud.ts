@@ -473,17 +473,20 @@ class FightHud {
         .join('');
     }
     const kids = el.children;
+    // a value whose text gets longer or shorter (9 → 10) changes the chip's width: fold the row again
+    let resized = false;
     list.forEach(([id, v, left], i) => {
       const c = kids[i] as HTMLElement | undefined;
       if (!c) return;
       const b = c.children[2] as HTMLElement;
       if (b.textContent !== v) {
+        if ((b.textContent ?? '').length !== v.length) resized = true;
         b.textContent = v;
         c.setAttribute('aria-label', `${STATUS[id].name()} ${v}`);
       }
       (c.firstElementChild as HTMLElement).style.setProperty('--p', left < 0 ? '1' : left.toFixed(3));
     });
-    if (rebuilt) fitChips(el);
+    if (rebuilt || resized) fitChips(el);
     if (this.cardFor && this.cardFor.s === s && !list.some(([id]) => id === this.cardFor!.st) && !this.cardFor.pinned) this.closeCard();
   }
 

@@ -2,7 +2,8 @@ import { randomAiBuild } from '../../sim/bot';
 import { SIM_VERSION, cdTicks, simulate } from '../../sim/combat';
 import { HEROES, HEROES_BY_ID, inLine, lineAffinity, ultGain, ultLevel, ultRuleText } from '../../sim/heroes';
 import { explain, reflectEvents, skillDamage, type Explanation } from '../../sim/explain';
-import { explainView } from '../features/fight/explainView';
+import { explainView, resultCardHTML } from '../features/fight/explainView';
+import { fightHudHTML, wireHud } from '../features/fight/hud';
 import { fatigueStart } from '../../sim/combat';
 import * as M from '../features/records/meta';
 import * as P from '../features/records/pages';
@@ -122,6 +123,8 @@ let chainStarting = false;
 let last: FightResponse | null = null;
 let lastDay = 0;
 let lastDamage = 0;
+/** run hearts just before the last fight (the run's HP is clamped at 0 after a fatal loss, so it can't be rebuilt) */
+let lastHearts = 0;
 /** skills the last lost fight's explanation advised: the next shop marks their cards (💡) */
 let tipIds: string[] = [];
 /** the day the "you can still buy something" nudge was shown (simple mode: once a day, the next press fights) */
@@ -1688,29 +1691,35 @@ function concedeHTML() {
 }
 
 function renderFighting() {
-  return `<div class="fightv">
-  <div class="fv-arena">
-    ${stageSlot(false, 'fv-slot')}
-    <div class="fv-gloss glass info-det"><b class="fv-gh">${L('📖 คำศัพท์ในไฟต์', '📖 Fight words')}</b><p class="muted small glossary">${L(
-    `<b>พลังโจมตี</b> = ดาเมจเพิ่มให้ทุกการโจมตีของทุก skill · <b>รวมพลัง</b> = การโจมตีครั้งถัดไป 1 ครั้งแรงขึ้น ·
-    <b>หนาม</b> = สะท้อนดาเมจทุกครั้งที่โดนตี · <b>ใจเหล็ก</b> = โดนแช่แข็ง/ช้าน้อยลง 60% · <b>ไฟ</b> = เสียเลือดทุกวิ ไม่สนโล่ ·
-    <b>แช่แข็ง</b> = skill ทุกตัวหยุดนับคูลดาวน์ · <b>ช้า</b> = คูลดาวน์ทุกตัวเดินช้าลง`,
-    `<b>Power</b> = extra damage on every hit of every skill · <b>Charge</b> = the next hit is stronger ·
-    <b>Thorns</b> = reflect damage each time you are hit · <b>Iron Will</b> = freeze/slow 60% weaker on you · <b>Burn</b> = lose HP every second, ignores shields ·
-    <b>Freeze</b> = every skill stops counting its cooldown · <b>Slow</b> = every cooldown runs slower`,
-  )}</p></div>
-  </div>
-  <aside class="fv-side glass">
-  <p class="mm-versus"><span class="who s0">${esc(names[0])}</span> <span class="muted">vs</span> <span class="who s1">${esc(names[1])}</span> ${view === 'fighting' ? `<span class="stats-right">${concedeHTML()}</span>` : ''}</p>
-  <div class="actions mm-speed">
-    <button class="small speed-cycle" data-a="speed" data-i="${scene.speed}" aria-label="${esc(L(`ความเร็ว ${scene.speed}x (กดเพื่อเปลี่ยน)`, `Speed ${scene.speed}x (press to change)`))}">▶ ${scene.speed}x</button>
-    <button class="small" data-a="skip">⏭ ${L('ข้าม', 'Skip')}</button>
-  </div>
-  <div id="fv-dots" class="fv-dots" aria-live="off"></div>
-  <div class="fv-logh info-det">${L('📜 บันทึกการสู้ (ล่าสุดอยู่บน)', '📜 Fight log (newest on top)')}</div>
-  <ol id="log" class="log info-det"></ol>
-  <p class="fv-watch info-simp">${L('นั่งดูได้เลย skill ทำงานเอง ✨', 'Sit back: your skills fire on their own ✨')}</p>
-  </aside>
+  wireHud();
+  const h = fightHudHTML();
+  // the run strip at the top (the site header is hidden during a fight): the numbers from before this fight,
+  // so the bar does not give the result away
+  let top = `<b>${L('รีเพลย์', 'Replay')}</b>`;
+  if (view === 'fighting' && run && last) {
+    const wins = Math.max(0, run.wins - (last.won ? 1 : 0));
+    const hearts = lastHearts;
+    const stars = Array.from({ length: R.WIN_TARGET }, (_, i) => `<i class="${i < wins ? 'on' : ''}"></i>`).join('');
+    top = `<span class="fv-day">${L('วันที่', 'Day')} ${lastDay}</span>
+      <span class="fv-stars" role="img" aria-label="${esc(L(`ชนะ ${wins} จาก ${R.WIN_TARGET}`, `${wins} of ${R.WIN_TARGET} wins`))}">${stars}<small>${wins}/${R.WIN_TARGET}</small></span>
+      <span class="fv-hearts" aria-label="${esc(L(`หัวใจ ${hearts} จาก ${R.START_HP}`, `Hearts ${hearts} of ${R.START_HP}`))}">❤ ${hearts}/${R.START_HP}</span>`;
+  }
+  const ctl = view === 'fighting' && confirmConcede
+    ? `<div class="fv-ctl fv-ctl-ask">${concedeHTML()}</div>`
+    : `<div class="fv-ctl">
+    ${view === 'fighting' && run && run.phase !== 'won' && run.phase !== 'dead' ? `<button class="fv-cc" data-a="concede" aria-label="${esc(L('ยอมแพ้ทั้งรอบ', 'Give up the run'))}" title="${esc(L('ยอมแพ้ทั้งรอบ', 'Give up the run'))}">🏳</button>` : ''}
+    <button class="fv-sp speed-cycle" data-a="speed" data-i="${scene.speed}" aria-label="${esc(L(`ความเร็ว ${scene.speed}x (กดเพื่อเปลี่ยน)`, `Speed ${scene.speed}x (press to change)`))}">▶ ${L('เร็ว', 'Speed')} ${scene.speed}x</button>
+    <button class="fv-sk" data-a="skip">${L('ข้าม »', 'Skip »')}</button>
+  </div>`;
+  return `<div class="fightv fv2">
+  <div class="fv-top">${top}</div>
+  ${h.band}
+  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${h.over}</div>
+  ${h.queues}
+  ${h.feed}
+  ${ctl}
+  <details class="fv-logd info-det"><summary>${L('📜 บันทึกการสู้ทั้งหมด', '📜 Full fight log')}</summary><div id="fv-dots" class="fv-dots" aria-live="off"></div><ol id="log" class="log"></ol></details>
+  ${h.card}
   </div>`;
 }
 
@@ -1952,6 +1961,16 @@ function renderResult() {
   const x = lastBuild ? explain(f.result, [lastBuild, f.opponent.build], 0, [youName(), oname], { drawIsLoss: true }) : null;
   const draw = f.result.winner === -1;
   tipIds = !f.won && x ? x.suggest : [];
+  // the run goes on to tomorrow's shop: the big button says which day
+  const goesOn = r.phase !== 'won' && r.phase !== 'dead';
+  const nextDay = goesOn && r.day > lastDay ? r.day : undefined;
+  const card = lastBuild
+    ? resultCardHTML(f.result, [lastBuild, f.opponent.build], [youName(), oname], {
+      won: f.won, suggest: x?.suggest ?? [], ...(nextDay ? { nextDay } : {}),
+      // losses the run survives at the next day's cost (the one that takes the last heart does not count)
+      hearts: { before: lastHearts, after: Math.max(0, r.hp), lossesLeft: Math.floor(Math.max(0, r.hp - 1) / Math.max(1, R.damageFor(r.day))) },
+    })
+    : '';
   return `<div class="resv">
   <div class="rv-side">
   ${stageSlot(false, 'rv-slot')}
@@ -1960,11 +1979,12 @@ function renderResult() {
     <p>${L('คู่ต่อสู้', 'Opponent')}: <b class="who s1">${esc(oname)}</b> · ${HEROES_BY_ID[f.opponent.build.hero].name}
      ${f.offline ? `<span class="muted">${L('(ออฟไลน์: เซิร์ฟเวอร์ไม่ตอบ สู้กับ AI ในเครื่อง)', '(offline: the server did not answer, so you fought a local AI)')}</span>` : ''}</p>
     <p class="info-det">${f.won ? L(`ชนะแล้ว ${r.wins}/${R.WIN_TARGET}`, `Wins: ${r.wins}/${R.WIN_TARGET}`) : L(`เสียเลือด ${lastDamage} · เหลือ ${Math.max(0, r.hp)}`, `Lost ${lastDamage} HP · ${Math.max(0, r.hp)} left`)} · ${L('คะแนน build ใหม่', 'new build rating')} ${f.rating}</p>
-    ${f.won ? '' : `<p class="rv-hearts info-simp" aria-label="${L(`หัวใจของรอบ เหลือ ${Math.max(0, r.hp)} จาก ${R.START_HP}`, `Run hearts: ${Math.max(0, r.hp)} of ${R.START_HP} left`)}"><span class="rvh-h">❤</span> <s>${Math.max(0, r.hp) + lastDamage}</s> → <b>${Math.max(0, r.hp)}</b><small>${L(`หัวใจของทั้งรอบ (คนละอันกับเลือดในไฟต์) · หมดเมื่อไรจบรอบ`, `hearts for the whole run (not the fight's HP bar) · the run ends at 0`)}</small></p>`}
+    ${card}
+    ${f.won || card ? '' : `<p class="rv-hearts info-simp" aria-label="${L(`หัวใจของรอบ เหลือ ${Math.max(0, r.hp)} จาก ${R.START_HP}`, `Run hearts: ${Math.max(0, r.hp)} of ${R.START_HP} left`)}"><span class="rvh-h">❤</span> <s>${Math.max(0, r.hp) + lastDamage}</s> → <b>${Math.max(0, r.hp)}</b><small>${L(`หัวใจของทั้งรอบ (คนละอันกับเลือดในไฟต์) · หมดเมื่อไรจบรอบ`, `hearts for the whole run (not the fight's HP bar) · the run ends at 0`)}</small></p>`}
   ${f.won ? winRewardHTML(r) : ''}
   ${revealHTML()}
   </div>
-  <div class="actions rv-actions"><button class="primary" data-a="next">${L('ต่อไป ▶', 'Continue ▶')}</button>${x && !x.close ? `<button data-a="rewatch">${L('▶ ดูไฟต์นี้อีกครั้ง', '▶ Watch this fight again')}</button>` : ''}</div>
+  <div class="actions rv-actions"><button class="primary rv-next" data-a="next">${nextDay && r.phase === 'shop' ? L(`ไปวันที่ ${nextDay} »`, `On to day ${nextDay} »`) : L('ต่อไป ▶', 'Continue ▶')}</button>${x && !x.close ? `<button data-a="rewatch">${L('▶ ดูไฟต์นี้อีกครั้ง', '▶ Watch this fight again')}</button>` : ''}</div>
   </div>
   <div class="rv-main glass">
   <div class="rv-more">${x ? P.fightHighlights(x, { replayAction: 'rewatch' }) : ''}</div>
@@ -2460,6 +2480,7 @@ async function doFight() {
   lastBuild = build;
   lastDay = r.day;
   lastDamage = R.damageFor(r.day);
+  lastHearts = Math.max(0, r.hp);
   let res: FightResponse;
   if (C.chainOn()) {
     await chainFightUi(r, build);

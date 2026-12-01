@@ -4,8 +4,10 @@
  * its "what to try" as a callout. The text itself comes unchanged from sim/explain.ts; this only marks spans in it.
  */
 import { L } from '../../../shared/i18n';
-import { SKILLS } from '../../../sim/skills';
+import { SKILLS, nodeOf } from '../../../sim/skills';
 import type { Explanation, LineKind } from '../../../sim/explain';
+import type { BlockStat, Build, CombatResult } from '../../../sim/types';
+import { statusIcon as statusIconSrc } from './statusInfo';
 import { SKILL_ICON_IDS, skillIcon } from '../../art/assets';
 import './explain.css';
 import { esc } from '../../ui/html';
@@ -122,4 +124,190 @@ export function explainView(x: Explanation, won: boolean): string {
     ${otherHTML ? `<ul class="xv-list reasons">${otherHTML}</ul>` : ''}
     <ul class="xv-list xv-facts facts">${x.facts.map((f, i) => line(x.factKinds?.[i] ?? 'damage', mk(f))).join('')}</ul>
   </div>`;
+}
+
+// ---------- result card (design board "Result", 2026-12-01) ----------
+
+export interface ResultCardOpts {
+  /** did side 0 win (a draw counts as a loss) */
+  won: boolean;
+  /** sim/explain suggestions (skill ids), first ones first */
+  suggest: string[];
+  /** the shop day the fixes are for (the next day), when the run goes on */
+  nextDay?: number;
+  /** run hearts before → after this fight, and how many more losses at the next day's cost the run survives */
+  hearts?: { before: number; after: number; lossesLeft: number };
+}
+
+type Kind = 'control' | 'poison' | 'burn' | 'thorns' | 'heal' | 'shield' | 'dodge' | 'damage';
+type Why = { kind: Kind; icon: string; text: string; sub: string; big: string; color: string; score: number };
+
+/** skills that answer a kind of trouble (used when sim/explain has no suggestion of its own) */
+const ANSWERS: Record<Kind, string[]> = {
+  control: ['ironwill', 'cleanse'],
+  poison: ['cleanse', 'sidestep'],
+  burn: ['cleanse', 'tailwind'],
+  thorns: ['ignite', 'venom'],
+  heal: ['dispel', 'scorch'],
+  shield: ['glacier', 'plague'],
+  dodge: ['ignite', 'venom'],
+  damage: ['shield', 'mend'],
+};
+
+const DOT_COLOR = { poison: '#c49cff', burn: '#ffb070', thorns: '#ff9ed2' } as const;
+
+/**
+ * "Why you lost / won" read from the fight log: the 2 biggest concrete reasons (time frozen, damage from poison /
+ * burn / thorns, enemy heals, shields and dodges) plus total damage vs theirs, what to try in tomorrow's shop, the
+ * MVP skill and the run hearts before → after.
+ */
+export function resultCardHTML(r: CombatResult, builds: [Build, Build], names: [string, string], o: ResultCardOpts): string {
+  const me = 0;
+  const foe = 1;
+  const maxFoe = Math.max(1, r.maxHp[foe]);
+  const maxMe = Math.max(1, r.maxHp[me]);
+  const took = { burn: 0, poison: 0, thorns: 0 };
+  const gave = { burn: 0, poison: 0, thorns: 0 };
+  const dealt = [0, 0];
+  let foeBlocked = 0;
+  for (const e of r.events) {
+    if (e.type !== 'damage' || e.src === 'fatigue') continue;
+    const n = e.amount + e.blocked;
+    dealt[1 - e.side] += n;
+    if (e.side === foe) foeBlocked += e.blocked;
+    const k = e.src === 'burn' || e.src === 'poison' ? e.src : e.kind === 'thorns' ? 'thorns' : null;
+    if (k) (e.side === me ? took : gave)[k] += n;
+  }
+  const total = (s: 0 | 1, key: 'h' | 'sh' | 'd') => r.stats[s].reduce((a, b) => a + (b?.[key] ?? 0), 0);
+  const sd = r.sides;
+  const ticks = Math.max(1, r.ticks);
+  const sec = (t: number) => (t / 10).toFixed(1);
+  const S = L(' วิ', 's');
+  const why: Why[] = [];
+  const add = (w: Why) => {
+    if (w.score > 0) why.push(w);
+  };
+  if (!o.won) {
+    const ctl = sd ? sd[me].fr + sd[me].dl : 0;
+    const share = Math.round((100 * ctl) / ticks);
+    add({
+      kind: 'control', icon: statusIconSrc('freeze'), color: '#8fd8ff', big: `${sec(ctl)}${S}`, score: ctl >= 15 ? ctl / ticks : 0,
+      text: L(`โดนแช่แข็ง/ถอยเวลารวม ${sec(ctl)} วิ`, `Frozen / delayed for ${sec(ctl)}s`),
+      sub: L(`skill ของคุณหยุด ${share}% ของการสู้`, `your skills stood still ${share}% of the fight`),
+    });
+    const sl = sd ? sd[me].sl : 0;
+    add({
+      kind: 'control', icon: statusIconSrc('slow'), color: '#d8f5a2', big: `${sec(sl)}${S}`, score: sl >= 30 ? (0.5 * sl) / ticks : 0,
+      text: L(`โดนทำให้ช้า ${sec(sl)} วิ`, `Slowed for ${sec(sl)}s`), sub: L('คูลดาวน์ทุกอันเดินช้าลง', 'every cooldown ran slower'),
+    });
+    for (const k of ['poison', 'burn', 'thorns'] as const) {
+      const n = took[k];
+      add({
+        kind: k, icon: statusIconSrc(k), color: DOT_COLOR[k], big: `−${n}`, score: n / maxMe >= 0.12 ? n / maxMe : 0,
+        text: k === 'poison' ? L(`พิษกินเลือด ${n}`, `Poison took ${n} HP`) : k === 'burn' ? L(`ไฟเผาเลือด ${n}`, `Burn took ${n} HP`) : L(`หนามสะท้อนใส่คุณ ${n}`, `Thorns bounced ${n} back at you`),
+        sub: k === 'thorns' ? L('ทุกการตีของคุณเจ็บตัวเองด้วย', 'every hit you landed hurt you too') : L('ทะลุโล่ของคุณ หลบไม่ได้', 'straight through your shield, no dodging it'),
+      });
+    }
+    const fh = total(foe, 'h');
+    add({
+      kind: 'heal', icon: skillIcon('mend'), color: '#7ee68f', big: `+${fh}`, score: fh / maxFoe >= 0.2 ? (0.8 * fh) / maxFoe : 0,
+      text: L(`${names[foe]} ฮีลรวม ${fh}`, `${names[foe]} healed ${fh}`), sub: L('ดาเมจของคุณถูกฟื้นคืน', 'your damage was healed back'),
+    });
+    add({
+      kind: 'shield', icon: skillIcon('shield'), color: '#9ccbff', big: `${foeBlocked}`, score: foeBlocked / maxFoe >= 0.2 ? (0.8 * foeBlocked) / maxFoe : 0,
+      text: L(`โล่ของ ${names[foe]} กันไว้ ${foeBlocked}`, `Shields of ${names[foe]} blocked ${foeBlocked}`),
+      sub: L('ไฟ พิษ และการตีทะลวง ผ่านโล่ได้', 'burn, poison and piercing hits go through shields'),
+    });
+    const dg = sd?.[foe].dodged ?? 0;
+    add({
+      kind: 'dodge', icon: statusIconSrc('dodge'), color: '#b6f0c8', big: `${dg}×`, score: dg >= 3 ? dg / 12 : 0,
+      text: L(`${names[foe]} หลบได้ ${dg} ครั้ง`, `${names[foe]} dodged ${dg} hits`), sub: L('ไฟและพิษหลบไม่ได้', 'burn and poison cannot be dodged'),
+    });
+  } else {
+    const ctl = sd ? sd[foe].fr + sd[foe].dl : 0;
+    add({
+      kind: 'control', icon: statusIconSrc('freeze'), color: '#8fd8ff', big: `${sec(ctl)}${S}`, score: ctl >= 15 ? ctl / ticks : 0,
+      text: L(`คุณแช่แข็งศัตรูรวม ${sec(ctl)} วิ`, `You froze them for ${sec(ctl)}s`), sub: L('skill ของเขาหยุดเดิน', 'their skills stood still'),
+    });
+    for (const k of ['poison', 'burn', 'thorns'] as const) {
+      const n = gave[k];
+      add({
+        kind: k, icon: statusIconSrc(k), color: DOT_COLOR[k], big: `−${n}`, score: n / maxFoe >= 0.15 ? n / maxFoe : 0,
+        text: k === 'poison' ? L(`พิษของคุณกิน ${n}`, `Your poison took ${n}`) : k === 'burn' ? L(`ไฟของคุณเผา ${n}`, `Your burn took ${n}`) : L(`หนามของคุณสะท้อน ${n}`, `Your thorns bounced back ${n}`),
+        sub: k === 'thorns' ? L('ทุกการตีของเขาเจ็บตัวเอง', 'every hit they landed hurt them') : L('ทะลุโล่ หลบไม่ได้', 'through shields, no dodging it'),
+      });
+    }
+    const mh = total(me, 'h');
+    add({
+      kind: 'heal', icon: skillIcon('mend'), color: '#7ee68f', big: `+${mh}`, score: mh / maxMe >= 0.2 ? (0.8 * mh) / maxMe : 0,
+      text: L(`คุณฮีลรวม ${mh}`, `You healed ${mh}`), sub: L('อยู่รอดได้นานกว่า', 'you outlasted them'),
+    });
+  }
+  why.sort((a, b) => b.score - a.score);
+  // always at least two concrete lines: their hardest-hitting skill (a loss) / the HP you kept (a win)
+  if (why.length < 2) {
+    if (!o.won) {
+      const dmg = r.stats[foe].map((b) => b?.d ?? 0);
+      const i = dmg.indexOf(Math.max(0, ...dmg));
+      const k = i >= 0 && dmg[i] > 0 ? builds[foe].skills[i] : undefined;
+      if (k)
+        why.push({
+          kind: 'damage', icon: skillIcon(k.id), color: '#ffb3c7', big: `${dmg[i]}`, score: 0.01,
+          text: L(`${nodeOf(k).name} ของ ${names[foe]} ทำดาเมจ ${dmg[i]}`, `${names[foe]}'s ${nodeOf(k).name} dealt ${dmg[i]}`),
+          sub: L(`${Math.round((100 * dmg[i]) / Math.max(1, dealt[foe]))}% ของดาเมจที่คุณโดน`, `${Math.round((100 * dmg[i]) / Math.max(1, dealt[foe]))}% of the damage you took`),
+        });
+    } else {
+      const end = r.events.at(-1)?.s.hp[me] ?? 0;
+      why.push({
+        kind: 'damage', icon: statusIconSrc('ironwill'), color: '#7ee68f', big: `${Math.max(0, end)}/${maxMe}`, score: 0.01,
+        text: L(`ยืนจนจบด้วยเลือด ${Math.max(0, end)}`, `Still standing with ${Math.max(0, end)} HP`),
+        sub: L('ล้มเขาได้ก่อน', 'you took them down first'),
+      });
+    }
+  }
+  const top = why.slice(0, 2);
+  const tot = Math.max(1, dealt[0] + dealt[1]);
+  const whyHTML = top
+    .map((w) => `<div class="rc-why"><img src="${w.icon}" alt=""><span>${esc(w.text)}<small>${esc(w.sub)}</small></span><b style="color:${w.color}">${esc(w.big)}</b></div>`)
+    .join('');
+  const bar = `<div class="rc-why rc-tot"><div class="rc-toth"><span>${L('ดาเมจรวม', 'Total damage')}</span><span><b class="s0">${dealt[0]}</b> <small>vs</small> <b class="s1">${dealt[1]}</b></span></div>
+    <div class="rc-bar"><i class="s0" style="width:${((100 * dealt[0]) / tot).toFixed(1)}%"></i><i class="s1" style="width:${((100 * dealt[1]) / tot).toFixed(1)}%"></i></div></div>`;
+  // what to try tomorrow: explain's own suggestions first, then the answers to the top reason
+  const icons = new Set<string>(SKILL_ICON_IDS);
+  const fixIds = [...o.suggest, ...ANSWERS[top[0]?.kind ?? 'damage']].filter((id, i, a) => SKILLS[id] && a.indexOf(id) === i).slice(0, 2);
+  const fixes = !o.won && fixIds.length
+    ? `<div class="rc-fix"><b>${o.nextDay ? L(`ลองแก้ในร้านวันที่ ${o.nextDay}`, `Try in the day ${o.nextDay} shop`) : L('ลองแก้ในร้านรอบหน้า', 'Try in the next shop')}</b><div class="rc-fixes">${fixIds
+      .map((id) => `<span class="rc-fx">${icons.has(id) ? `<img src="${skillIcon(id)}" alt="">` : ''}${esc(SKILLS[id].name)}</span>`)
+      .join('')}</div></div>`
+    : '';
+  // MVP: your skill that did the most (damage, buffs it added, heals, shields)
+  let mvp = -1;
+  let mv = 0;
+  r.stats[me].forEach((b, i) => {
+    const v = (b?.d ?? 0) + (b?.bf ?? 0) + (b?.h ?? 0) + (b?.sh ?? 0);
+    if (v > mv) [mvp, mv] = [i, v];
+  });
+  const mk = mvp >= 0 ? builds[me].skills[mvp] : undefined;
+  const mvpHTML = mk
+    ? `<div class="rc-mvp">${icons.has(mk.id) ? `<img src="${skillIcon(mk.id)}" alt="">` : ''}<span>${L('ตัวเด่นของคุณ', 'Your MVP')}: <b>${esc(nodeOf(mk).name)}</b> ${esc(mvpText(r.stats[me][mvp]))}</span></div>`
+    : '';
+  const h = o.hearts;
+  const hearts = h && h.before !== h.after
+    ? `<div class="rc-hearts" role="img" aria-label="${esc(L(`หัวใจของรอบ ${h.before} เหลือ ${h.after}`, `Run hearts ${h.before} to ${h.after}`))}"><span class="rc-h">❤ ${h.before}</span><span class="rc-arrow" aria-hidden="true">→</span><b>${h.after}</b><small>${
+      h.after <= 0 ? L('(หมดแล้ว)', '(none left)') : h.lossesLeft > 0 ? L(`(แพ้ได้อีก ${h.lossesLeft} ครั้ง)`, `(${h.lossesLeft} more ${h.lossesLeft === 1 ? 'loss' : 'losses'} allowed)`) : L('(แพ้อีกครั้งจบรอบ)', '(the next loss ends the run)')
+    }</small></div>`
+    : '';
+  return `<div class="rc ${o.won ? 'rc-won' : 'rc-lost'}">
+    ${hearts}
+    <div class="rc-box"><b class="rc-t">${o.won ? L('ทำไมชนะ', 'Why you won') : L('ทำไมแพ้', 'Why you lost')}</b>${whyHTML}${bar}</div>
+    ${fixes}${mvpHTML}
+  </div>`;
+}
+
+function mvpText(b: BlockStat | undefined) {
+  if (!b) return '';
+  if (b.d >= Math.max(b.h, b.sh, b.bf)) return L(`${b.d} ดาเมจ`, `${b.d} damage`);
+  if (b.bf >= Math.max(b.h, b.sh)) return L(`บัฟเพิ่ม ${b.bf} ดาเมจ`, `buffs added ${b.bf} damage`);
+  if (b.h >= b.sh) return L(`ฮีล ${b.h}`, `${b.h} healed`);
+  return L(`โล่ ${b.sh}`, `${b.sh} shield`);
 }

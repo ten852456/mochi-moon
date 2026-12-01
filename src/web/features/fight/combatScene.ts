@@ -12,7 +12,8 @@ import { drawArenaBackdrop } from '../town/townArt';
 import { L } from '../../../shared/i18n';
 import { chainPopup } from './fightChain';
 import { ArenaLife, HeroIdle } from './idle';
-import { SKILL_ICON_IDS, skillIcon } from '../../art/assets';
+import { IMAGES, SKILL_ICON_IDS, skillIcon } from '../../art/assets';
+import { hud } from './hud';
 import { FxLayer, fxPlan, reducedMotion } from './fx';
 import { perf } from '../../app/perf';
 import { FighterFx, type FighterState } from './fighterFx';
@@ -31,6 +32,10 @@ const PODIUM_DY = 24;
 /** hero select: the camera looks this much lower (extra sand is painted below the arena), so the hero sits higher on screen */
 const PODIUM_SHIFT = 42;
 const FONT = 'Kanit, sans-serif';
+/** KO close-up zoom (a small push-in: the fighters stay in the shot) */
+const KO_ZOOM = 1.3;
+/** width of the victory / defeat banner art in world units */
+const BANNER_W = 300;
 export const SPEED_KEY = 'mochi.speed';
 function savedSpeed() {
   try {
@@ -73,7 +78,6 @@ export class CombatScene extends Phaser.Scene {
   private dead = [false, false];
   private poseUntil = [0, 0];
   private poseKind: ('cast' | 'hit' | null)[] = [null, null];
-  private bars!: Phaser.GameObjects.Graphics;
   /** skill icons with cooldown wipes on the floor (skillStrip.ts) and the skill effects (fx.ts) */
   private strip!: SkillStrip;
   private fxl!: FxLayer;
@@ -83,18 +87,15 @@ export class CombatScene extends Phaser.Scene {
   private said = new Set<string>();
   /** epic skills that already flashed "◆ EPIC" this fight (side:idx) */
   private epicShown = new Set<string>();
-  private nameTexts!: Phaser.GameObjects.Text[];
-  private hpTexts!: Phaser.GameObjects.Text[];
   private skillText!: Phaser.GameObjects.Text;
-  private clockText!: Phaser.GameObjects.Text;
   private banner!: Phaser.GameObjects.Text;
   private bannerPlate!: Phaser.GameObjects.Graphics;
+  /** the victory / defeat banner art (banner-victory / banner-defeat.webp); the word sits on its ribbon */
+  private bannerArt?: Phaser.GameObjects.Image;
   /** big status over each fighter's head: frozen / cooldowns pushed back / never fired a skill */
   private lockTexts!: Phaser.GameObjects.Text[];
   private casts = [0, 0];
   private delayUntil = [0, 0];
-  /** buff / debuff chips under each HP bar */
-  private chips: Phaser.GameObjects.Text[][] = [[], []];
   private fx: (Fx | null)[] = [null, null];
   private fxT = [0, 0];
   /** per-tick cooldown progress (re-simulated locally) for the clock-wipe */
@@ -182,6 +183,9 @@ export class CombatScene extends Phaser.Scene {
   preload() {
     // round skill badges for the in-fight skill strip and the cast pop
     for (const id of SKILL_ICON_IDS) this.load.image(`sk_${id}`, skillIcon(id));
+    // the end banner art (the word goes on its ribbon)
+    this.load.image('banner_win', IMAGES.bannerVictory);
+    this.load.image('banner_lose', IMAGES.bannerDefeat);
   }
 
   create() {
@@ -191,7 +195,6 @@ export class CombatScene extends Phaser.Scene {
     this.fighters = [0, 1].map((i) =>
       this.add.image(POS[i], GROUND, '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(HERO_S).setFlipX(i === 1).setVisible(false),
     );
-    this.bars = this.add.graphics();
     this.strip = new SkillStrip(this, GROUND + 22);
     this.fxl = new FxLayer(this);
     this.danger = new DangerVignette(this, W, H);
@@ -216,10 +219,7 @@ export class CombatScene extends Phaser.Scene {
       this.add
         .text(x, y, '', { fontFamily: FONT, fontSize: size + 'px', color, stroke: '#000000', strokeThickness: 4 })
         .setOrigin(0.5);
-    this.nameTexts = [txt(145, 48, 16, SIDE_COLOR[0]), txt(495, 48, 16, SIDE_COLOR[1])];
-    this.hpTexts = [txt(145, 24, 14), txt(495, 24, 14)];
     this.skillText = txt(W / 2, 100, 26).setDepth(20);
-    this.clockText = txt(W / 2, 24, 14, '#bbbbbb');
     this.banner = txt(W / 2, 150, 48).setDepth(22);
     this.bannerPlate = this.add.graphics().setDepth(21);
     this.lockTexts = [0, 1].map((i) =>
@@ -232,14 +232,6 @@ export class CombatScene extends Phaser.Scene {
         .setDepth(20)
         .setVisible(false),
     );
-    for (const s of [0, 1])
-      for (let i = 0; i < 8; i++)
-        this.chips[s].push(
-          this.add
-            .text(0, 0, '', { fontFamily: FONT, fontSize: '11px', color: '#ffffff', backgroundColor: '#000000aa', padding: { x: 4, y: 1 } })
-            .setOrigin(0, 0)
-            .setVisible(false),
-        );
     this.heroIdle = new HeroIdle(this);
     this.idle(null);
     resolveReady(this);
@@ -257,21 +249,18 @@ export class CombatScene extends Phaser.Scene {
     this.idleKey = key;
     this.heroIdle?.detach();
     this.playing = false;
+    hud.stop();
+    this.bannerArt?.setVisible(false);
     this.tweens.killAll();
     this.banner.setText('');
     this.bannerPlate.clear();
     this.endWinner = null;
     this.skillText.setText('');
-    this.clockText.setText('');
-    this.bars.clear();
     this.strip.setBuilds(null);
     this.fxl.clear();
     this.ffx.clear();
     this.resetJuice();
-    this.hpTexts.forEach((t) => t.setText(''));
     this.fx = [null, null];
-    this.chips.forEach((row) => row.forEach((c) => c.setVisible(false)));
-    this.nameTexts.forEach((t) => t.setText(''));
     this.lockTexts?.forEach((t) => t.setVisible(false));
     this.casts = [0, 0];
     this.delayUntil = [0, 0];
@@ -352,16 +341,30 @@ export class CombatScene extends Phaser.Scene {
     return w === null ? '' : w === 0 ? L('ชนะ!', 'Victory!') : w === 1 ? L('แพ้', 'Defeat') : L('เสมอ', 'Draw');
   }
 
+  /** win / lose: the banner art with the word on its ribbon; a draw or a Tower end label: the drawn plate */
   private paintPlate() {
     const w = this.endWinner;
     this.banner.setScale(1);
-    drawPlate(this.bannerPlate, this.banner, w === 0 ? 'win' : w === 1 ? 'lose' : 'draw', W);
+    const key = w === 0 ? 'banner_win' : 'banner_lose';
+    if ((w === 0 || w === 1) && !this.endLabel && this.textures.exists(key)) {
+      this.bannerPlate.clear();
+      const img = (this.bannerArt ??= this.add.image(W / 2, 0, key).setDepth(21));
+      img.setTexture(key).setVisible(true).setAlpha(1);
+      const k = BANNER_W / img.width;
+      // the ribbon's centre is 57% (victory) / 50% (defeat) down the art: the word sits there
+      img.setScale(k).setPosition(W / 2, this.banner.y - ((w === 0 ? 0.57 : 0.5) - 0.5) * img.height * k);
+      img.setData('k', k);
+      this.banner.setData('fit', Math.min(0.78, (BANNER_W * 0.6) / Math.max(1, this.banner.width)));
+    } else {
+      this.bannerArt?.setVisible(false);
+      drawPlate(this.bannerPlate, this.banner, w === 0 ? 'win' : w === 1 ? 'lose' : 'draw', W);
+    }
     this.banner.setScale((this.banner.getData('fit') as number) ?? 1);
   }
 
   /** Re-label the fighters and the end banner (language change). */
   setNames(names: [string, string]) {
-    names.forEach((n, i) => this.nameTexts[i]?.text && this.nameTexts[i].setText(n));
+    hud.rename(names);
     if (this.banner?.text) {
       this.banner.setText(this.bannerText());
       this.paintPlate();
@@ -374,12 +377,13 @@ export class CombatScene extends Phaser.Scene {
     this.endLabel = data.endLabel;
     this.fighters.forEach((f) => f.setFlipX(f === this.fighters[1]));
     this.builds = [data.left.build, data.right.build];
-    this.strip.setBuilds([data.left.build, data.right.build]);
+    // the skill queues, HP bars, names, chips and clock are HTML around the arena now (hud.ts)
+    this.strip.setBuilds(null);
+    hud.begin([data.left, data.right].map((side) => ({ name: side.name, hero: side.build.hero, look: lookSeed(side), build: side.build })));
     this.said = new Set();
     this.epicShown = new Set();
     [data.left, data.right].forEach((side, i) => {
       this.show(i, side.build.hero, lookSeed(side), POS[i]);
-      this.nameTexts[i].setText(side.name);
     });
     this.maxHp = [...data.result.maxHp];
     this.hp = [...data.result.init.hp];
@@ -401,7 +405,6 @@ export class CombatScene extends Phaser.Scene {
     this.ending = false;
     this.onEvent = onEvent;
     this.onDone = onDone;
-    this.drawBars();
     this.drawQueue();
     this.playing = true;
     this.startIntro(data);
@@ -619,8 +622,11 @@ export class CombatScene extends Phaser.Scene {
     this.endIntro();
     this.koReset();
     this.quiet = true;
+    hud.setQuiet(true);
+    hud.skipCut();
     while (this.ei < this.evs.length) this.handle(this.evs[this.ei++]);
     this.quiet = false;
+    hud.setQuiet(false);
     this.clock = this.evs.at(-1)?.t ?? 0;
     this.fxl.clear();
     this.holdUntil = this.stopUntil = this.slowUntil = 0;
@@ -650,10 +656,12 @@ export class CombatScene extends Phaser.Scene {
     while (this.ei < this.evs.length && this.evs[this.ei].t <= this.clock && this.time.now >= this.holdUntil && this.time.now >= this.stopUntil)
       this.handle(this.evs[this.ei++]);
     this.drawQueue();
-    this.drawChips();
     this.drawLocks();
     const lastT = this.evs.at(-1)?.t ?? 0;
-    this.clockText.setText((Math.min(this.clock, lastT) / 10).toFixed(1) + L(' วิ', 's'));
+    hud.frame({
+      clock: this.clock, hp: this.hp, maxHp: this.maxHp, sh: this.sh, fx: this.fx, fxT: this.fxT,
+      frozen: this.stripState.frozen, dead: this.dead, ratio: this.stripState.ratio, lastT,
+    });
     const now = this.vnow;
     this.fighters.forEach((f, i) => {
       const key = this.keys[i];
@@ -837,10 +845,10 @@ export class CombatScene extends Phaser.Scene {
     this.koActive = true;
     this.koX = POS[s] + (s === 0 ? 30 : -30); // a little toward the middle: both fighters stay in the shot
     this.koY = GROUND - HERO_H * 0.55;
-    this.tweens.add({ targets: this, koK: 1.45, duration: 260, ease: 'Cubic.Out' });
+    this.tweens.add({ targets: this, koK: KO_ZOOM, duration: 260, ease: 'Cubic.Out' });
     // inside the close-up shot (zoom 1.45 around koX / koY): never above the top edge or past a side
-    const vw = W / 1.45;
-    const vh = H / 1.45;
+    const vw = W / KO_ZOOM;
+    const vh = H / KO_ZOOM;
     const sx = Phaser.Math.Clamp(this.koX - vw / 2, 0, W - vw);
     const sy = Phaser.Math.Clamp(this.koY - vh / 2, 0, H - vh);
     const kx = Phaser.Math.Clamp(POS[s], sx + 70, sx + vw - 70);
@@ -985,9 +993,16 @@ export class CombatScene extends Phaser.Scene {
         // simple ultimate banner in the cast-label spot (gold, bigger, stays a little longer)
         const h = HEROES_BY_ID[e.hero];
         if (!this.quiet && h) {
-          this.skillText.setText(`★ ${h.ult.name} Lv${e.lv} ★`).setColor('#ffd166').setAlpha(1).setScale(1.25);
-          this.tweens.killTweensOf(this.skillText);
-          this.tweens.add({ targets: this.skillText, alpha: 0, scale: 1, delay: this.dur(900), duration: this.dur(500) });
+          // 0.6s cut-in over the arena (portrait + the ultimate's name); shorter at 2x, none at 4x; the replay waits
+          const ms = this.speed >= 4 ? 0 : this.speed >= 2 ? 360 : 600;
+          if (ms) {
+            hud.cutIn(e.side, ms);
+            this.hold(ms);
+          } else {
+            this.skillText.setText(`★ ${h.ult.name} ★`).setColor('#ffd166').setAlpha(1).setScale(1.25);
+            this.tweens.killTweensOf(this.skillText);
+            this.tweens.add({ targets: this.skillText, alpha: 0, scale: 1, delay: this.dur(900), duration: this.dur(500) });
+          }
           this.pose(e.side, 'cast');
           this.float(e.side, L('ท่าไม้ตาย!', 'Ultimate!'), '#ffd166', true);
         }
@@ -1000,15 +1015,34 @@ export class CombatScene extends Phaser.Scene {
           this.banner.setText(this.bannerText()).setColor(w === 0 ? '#3fbf6a' : w === 1 ? '#ff5a72' : '#8f86b8').setStroke('#3a2b48', 6);
           this.paintPlate();
           const fit = (this.banner.getData('fit') as number) ?? 1;
-          this.banner.setScale(0.5 * fit);
-          this.bannerPlate.setScale(0.5);
+          const art = this.bannerArt?.visible ? this.bannerArt : null;
+          if (art && !this.quiet && !this.still) {
+            // the banner art slams in: from big and clear down onto the arena, then a thump
+            const k = art.getData('k') as number;
+            art.setScale(k * 1.8).setAlpha(0);
+            this.banner.setScale(fit * 1.8).setAlpha(0);
+            this.tweens.add({ targets: art, scale: k, alpha: 1, duration: 190, ease: 'Quad.In' });
+            this.tweens.add({
+              targets: this.banner, scale: fit, alpha: 1, duration: 190, ease: 'Quad.In',
+              onComplete: () => {
+                this.shake(6, 280);
+                fightSfx('thump');
+              },
+            });
+          } else {
+            this.banner.setScale(0.5 * fit);
+            this.bannerPlate.setScale(0.5);
+          }
           if (w === 0 && !this.quiet) {
             this.life.cheer();
             confetti(this, POS[0], GROUND - HERO_H - 10, Math.round(46 * perf().confetti));
             this.time.delayedCall(180, () => confetti(this, W / 2, 150, Math.round(30 * perf().confetti)));
           }
-          this.tweens.add({ targets: this.banner, scale: fit, duration: 250, ease: 'Back.Out' });
-          this.tweens.add({ targets: this.bannerPlate, scale: 1, duration: 250, ease: 'Back.Out' });
+          if (!art || this.quiet || this.still) {
+            this.banner.setAlpha(1);
+            this.tweens.add({ targets: this.banner, scale: fit, duration: 250, ease: 'Back.Out' });
+            this.tweens.add({ targets: this.bannerPlate, scale: 1, duration: 250, ease: 'Back.Out' });
+          }
         };
         if (this.koActive && !this.quiet) {
           // the KO close-up: let the slow-mo play out, pull the camera back, then the result
@@ -1032,7 +1066,7 @@ export class CombatScene extends Phaser.Scene {
         break;
       }
     }
-    this.drawBars();
+    hud.event(e);
     if (!this.quiet) combatSfx(e, 0, true);
     this.onEvent?.(e);
   }
@@ -1130,7 +1164,8 @@ export class CombatScene extends Phaser.Scene {
   /** kill blow: long hit-stop then 0.3x slow-mo, big shake (the KO itself plays on the end event) */
   private killBlow(s: number, stop = 180) {
     const hs = Math.max(0.5, this.hs());
-    this.hitStop(Math.max(220, stop) * hs, 950 * hs);
+    // a full 0.25s hit-stop at every speed (the one moment that never gets cut), then the slow-mo
+    this.hitStop(Math.max(250, stop * hs), 950 * hs);
     this.shake(8, 450);
     this.ffx.flash(s);
     this.koZoom(s);
@@ -1160,63 +1195,6 @@ export class CombatScene extends Phaser.Scene {
       }
       if (t.text !== label) t.setText(label).setBackgroundColor(bg);
       t.setVisible(true);
-    }
-  }
-
-  private drawBars() {
-    const g = this.bars.clear();
-    for (const s of [0, 1]) {
-      const x0 = s === 0 ? 20 : 370;
-      const w = 250;
-      const hpW = Math.max(0, Math.round((w * this.hp[s]) / this.maxHp[s]));
-      const shW = Math.min(w, Math.round((w * this.sh[s]) / this.maxHp[s]));
-      g.fillStyle(0x000000).fillRect(x0 - 2, 12, w + 4, 26);
-      g.fillStyle(0x3a1d1d).fillRect(x0, 14, w, 22);
-      g.fillStyle(this.hp[s] / this.maxHp[s] > 0.35 ? 0x4fd16b : 0xe0a030);
-      g.fillRect(s === 0 ? x0 : x0 + w - hpW, 14, hpW, 22);
-      if (shW > 0) {
-        g.fillStyle(0x7fc8ff);
-        g.fillRect(s === 0 ? x0 : x0 + w - shW, 14, shW, 6);
-      }
-      this.hpTexts[s].setText(`${Math.max(0, this.hp[s])}/${this.maxHp[s]}${this.sh[s] ? `  ${L('โล่', 'shield')} ${this.sh[s]}` : ''}`);
-    }
-  }
-
-  /** Buff chips (gold) then debuff chips (red) under each HP bar. Timed debuffs count down. */
-  private drawChips() {
-    for (const s of [0, 1]) {
-      const f = this.fx[s];
-      const row = this.chips[s];
-      const list: [string, string][] = [];
-      if (f) {
-        const since = Math.max(0, this.clock - this.fxT[s]);
-        const fr = Math.max(0, f.fr - since);
-        const slt = Math.max(0, f.slt - since);
-        if (f.g > 0) list.push([`${L('พลัง', 'Power')} +${f.g}`, '#ffd166']);
-        if (f.c > 1) list.push([`${L('รวมพลัง', 'Charge')} x${+f.c.toFixed(2)}`, '#ffd166']);
-        if (f.th > 0) list.push([`${L('หนาม', 'Thorns')} ${f.th}`, '#ffd166']);
-        if (f.sf) list.push([L('ใจเหล็ก', 'Iron Will'), '#ffd166']);
-        if (f.b > 0) list.push([`${L('ไฟ', 'Burn')} ${f.b}${L('/วิ', '/s')}`, '#ff7b5c']);
-        if (fr > 0) list.push([`${L('แช่แข็ง', 'Frozen')} ${(fr / 10).toFixed(1)}`, '#8fd8ff']);
-        if (f.sl > 0 && slt > 0) list.push([`${L('ช้า', 'Slow')} ${f.sl}%`, '#8fd8ff']);
-        if (f.dg > 0) list.push([`💨${L('หลบ', 'Dodge')} ${f.dg}`, '#ffd166']);
-        if (f.hs > 0 && f.hst - since > 0) list.push([`⏩${L('เร่ง', 'Haste')} ${f.hs}%`, '#ffd166']);
-        if (f.p > 0) list.push([`☠${L('พิษ', 'Poison')} ${f.p}${L('/วิ', '/s')}`, '#c49cff']);
-      }
-      let x = s === 0 ? 20 : 370;
-      let y = 62;
-      row.forEach((c, i) => {
-        const item = list[i];
-        if (!item) return c.setVisible(false);
-        const buff = item[1] === '#ffd166';
-        c.setText(item[0]).setColor(item[1]).setBackgroundColor(buff ? '#2a2108dd' : '#2a0b0bdd').setVisible(true);
-        if (x + c.width > (s === 0 ? 270 : 620)) {
-          x = s === 0 ? 20 : 370;
-          y += 18;
-        }
-        c.setPosition(x, y);
-        x += c.width + 4;
-      });
     }
   }
 

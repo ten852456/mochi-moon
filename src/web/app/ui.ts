@@ -3418,7 +3418,8 @@ function bindDrawerPeek() {
   let closeT = 0;
   const inDrawer = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.shopv.shop2 .sv-drawer');
   $panel.addEventListener('pointerover', (ev) => {
-    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || performance.now() < peekBlockedUntil) return;
+    // not on a phone-shaped window: the drawer there is a full sheet that would cover the slot row being pointed at
+    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || performance.now() < peekBlockedUntil || phoneShop()) return;
     clearTimeout(closeT);
     if (!drawerOpen && !dragging && !shopDragging) setDrawer(true);
   });

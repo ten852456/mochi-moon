@@ -267,7 +267,10 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     if (up) {
       if (d.pos !== (d.over ? 0 : -1)) {
         d.pos = d.over ? 0 : -1;
-        live(d.over ? r.skills : null, r.skills.indexOf(up));
+        // the build as it will be after the upgrade (the card's branch, or its star)
+        const at = r.skills.indexOf(up);
+        const next = r.skills.map((k, j) => (j === at ? (o.star ? { ...k, star: o.star } : { ...k, v: o.v }) : k));
+        live(d.over ? next : null, at);
       }
       return;
     }

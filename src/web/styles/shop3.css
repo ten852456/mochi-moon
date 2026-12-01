@@ -1,0 +1,263 @@
+/* ==========================================================================
+   Shop v3 (loaded after shop2.css): one-tap buying with undo, the day card, keyboard hints, and the phone shop.
+   Phone held upright (design board "Shop" / "Shop-ux"): one compact HUD row, the run path, one "ทำต่อ" line,
+   a swipeable card carousel, the skills as a strip of icons (tap = the full list as a bottom sheet), and a bottom
+   bar with Reroll + a big Fight button. Code: ui.ts renderShop, features/shop/{runPath,undo,buyMode}.ts
+   ========================================================================== */
+
+/* ---------- pieces only the phone shows ---------- */
+.shopv.shop2 > .run-path, .shopv .hud .hud-gold, .shopv .fb-reroll, .shopv .fightbtn .fb-lose { display: none; }
+
+/* the card strip is the pages' offsetParent (ui.ts pageLeft measures each page from it) */
+.shopv.shop2 .stall .shop { position: relative; }
+
+/* ---------- the next-step line (every size; it replaces the two hint boxes) ---------- */
+.shopv.shop2 .next-step {
+  flex: none; margin: 0; padding: 6px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.3; font-weight: 600;
+  color: #3a2b48; background: #ffe3a3; box-shadow: 0 3px 0 var(--ink-deep);
+  overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.shopv.shop2 .next-step b { color: #6b3f00; }
+
+/* ---------- keyboard shortcut badges (a mouse that can hover only) ---------- */
+.kb-hint { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .kb-hint {
+    display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px;
+    font: 600 11px/1 Kanit, sans-serif; color: var(--cream); background: rgba(10, 6, 30, 0.6);
+    border: 1px solid rgba(255, 226, 160, 0.45); box-shadow: 0 2px 0 rgba(10, 6, 30, 0.6); vertical-align: middle;
+  }
+  .shopv.shop2 .stall .card.offer > .kb-hint { position: absolute; left: 50%; top: -9px; transform: translateX(-50%); z-index: 3; }
+  .shopv .reroll .kb-hint, .shopv .fightbtn .kb-hint { margin-left: 6px; }
+  .shopv .sv-note kbd { font: 600 11px/1 Kanit, sans-serif; padding: 1px 4px; border-radius: 4px; background: rgba(10, 6, 30, 0.5); border: 1px solid rgba(255, 226, 160, 0.35); }
+}
+
+/* ---------- tap to buy: a pressed card gives a little ---------- */
+.shopv.shop2 .stall .card.offer:not(.nobuy) { cursor: pointer; }
+.shopv.shop2 .stall .card.offer:not(.nobuy):active { transform: scale(0.97); transition: transform 0.08s; }
+
+/* ---------- undo toast ("ซื้อ X −4 · เลิกทำ"): bottom centre, a bar runs out in 4 s ---------- */
+.undo-toast {
+  position: fixed; z-index: 70; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); width: min(420px, calc(100vw - 24px));
+  display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; overflow: hidden;
+  background: #fff4e4; color: #3a2b48; font: 600 14px/1.3 Kanit, sans-serif; box-shadow: 0 4px 0 #43387a, 0 12px 28px rgba(0, 0, 0, 0.4);
+  transform: translate(-50%, 140%); opacity: 0; pointer-events: none; transition: transform 0.22s var(--spring, ease), opacity 0.2s;
+}
+.undo-toast.on { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.undo-toast.out { transform: translate(-50%, 140%); opacity: 0; }
+.undo-toast .ut-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-toast .ut-undo {
+  flex: none; min-height: 40px; min-width: 76px; padding: 0 14px; border: 0; border-radius: 10px; cursor: pointer;
+  background: #3a2b48; color: #ffe3a3; font: 600 14px Kanit, sans-serif;
+}
+.undo-toast .ut-undo:focus-visible { outline: 3px solid #ffd572; outline-offset: 2px; }
+.undo-toast .ut-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #ffd572; transform-origin: 0 50%; }
+.undo-toast.on .ut-bar { animation: ut-run var(--undo-ms, 4000ms) linear forwards; }
+@keyframes ut-run { to { transform: scaleX(0); } }
+
+/* ---------- the day card: small, at the top, fades out by itself, never blocks the shop ---------- */
+.day-splash {
+  position: fixed; inset: auto 0 auto 0; top: calc(var(--hh, 56px) + 8px); z-index: 60; display: flex; justify-content: center;
+  padding: 0 12px; background: none; cursor: default; pointer-events: none; animation: none;
+}
+.day-splash .ds-card {
+  pointer-events: auto; cursor: pointer; position: relative; overflow: hidden; width: min(440px, 100%); min-width: 0; margin: 0;
+  padding: 12px 16px 12px; border-radius: 20px; text-align: left; color: var(--cream);
+  background: #2a2150; border: 3px solid #ffe3a3; box-shadow: 0 6px 0 #150e27, 0 0 34px rgba(255, 227, 163, 0.22);
+  animation: dc-in 0.3s var(--spring, ease) both;
+}
+.day-splash.out { animation: none; }
+.day-splash.out .ds-card { animation: dc-out 0.3s ease-in forwards; }
+.ds-head { display: flex; align-items: center; gap: 12px; }
+.day-splash .ds-moon {
+  position: static; flex: none; width: 40px; height: 40px; margin: 0; border-radius: 50%;
+  background: #ffe3a3; box-shadow: inset -11px 0 0 #2a2150, 0 0 16px rgba(255, 227, 163, 0.6);
+}
+.ds-title { display: flex; flex-direction: column; min-width: 0; }
+.day-splash .ds-day { margin: 0; font: 600 23px/1.1 Mitr, Kanit, sans-serif; color: #ffe3a3; letter-spacing: 0; }
+.ds-title small { font-size: 12.5px; color: #d4c8f7; }
+.day-splash .ds-gold { margin: 0 0 0 auto; display: flex; align-items: center; gap: 4px; font-size: 20px; color: #ffe3a3; animation: none; }
+.day-splash .ds-gold .coin-ico { width: 20px; height: 20px; }
+.ds-list { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid #43387a; display: flex; flex-direction: column; gap: 6px; }
+.ds-list li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; line-height: 1.3; }
+.ds-list li > i { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; font-style: normal; font-size: 13px; background: #43387a; color: #ffe3a3; }
+.ds-list li.lost > i { background: #4a2b3c; color: #ff8fb1; }
+.ds-list li.won > i { background: #1f4a33; color: #b2ebcb; }
+.ds-list li.tmr span { color: #e3d4ff; }
+.ds-neg { color: #ff8f8f; }
+/* the card's time running out: a thin line along its bottom */
+.ds-time { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #ffe3a3; opacity: 0.7; transform-origin: 0 50%; animation: ut-run var(--ds-ms, 2200ms) linear forwards; }
+@keyframes dc-in { from { opacity: 0; transform: translateY(-18px) scale(0.96); } }
+@keyframes dc-out { to { opacity: 0; transform: translateY(-14px); } }
+
+/* ---------- the rotate-phone hint: a small chip (theme.css panels and mochi buttons are too big for it) ---------- */
+@media (orientation: portrait) and (max-width: 760px) and (pointer: coarse) {
+  body .rotate-tip { border: 1.5px solid var(--moon-line, rgba(255, 226, 160, 0.5)); border-radius: 999px; outline: 0; border-image: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45); }
+  body .rotate-tip button.rotate-x { --fill: transparent; --sh: none; border: 0; border-image: none; color: var(--moon); }
+  /* the shop has its own phone layout (and its HUD sits where the chip would) */
+  body[data-view='shop'] .rotate-tip { display: none; }
+}
+
+/* ---------- dragging a skill: which chains form (+) and break (−) ---------- */
+.shopv.shop2 .sv-drawer .sv-mine > .sv-h { flex-wrap: wrap; }
+.chain-diff { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 0; padding: 0; pointer-events: none; }
+.chain-diff:empty { display: none; }
+.chain-diff span { padding: 2px 8px; border-radius: 8px; font: 600 12.5px/1.4 Kanit, sans-serif; box-shadow: 0 2px 0 rgba(10, 6, 30, 0.5); }
+.chain-diff .cd-on { background: #1f4a33; color: #b2ebcb; }
+.chain-diff .cd-off { background: #4a2b2b; color: #ff9f9f; }
+.chain-diff .cd-same { background: rgba(255, 255, 255, 0.08); color: var(--lav, #c9bff0); }
+
+/* ==========================================================================
+   Phone held upright
+   ========================================================================== */
+@media (max-aspect-ratio: 1/1) and (max-width: 640px) {
+  .shopv.shop2 {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'top' 'path' 'stall' 'mine' 'fight'; gap: 6px;
+  }
+  .shopv.shop2 > .sv-side, .shopv.shop2 > .stall-wrap { display: contents; }
+
+  /* one HUD row: hearts, day, wins, gold (+ codex / give up) */
+  .shopv.shop2 > .sv-top.hud { grid-area: top; flex-wrap: nowrap; gap: 5px; min-height: 0; overflow: hidden; }
+  .shopv.shop2 .hud-chip { height: 38px; padding: 0 8px 0 6px; gap: 4px; border-radius: 12px; box-shadow: 0 3px 0 rgba(10, 6, 30, 0.55); }
+  .shopv.shop2 .hud-hp { flex: none; min-width: 0; }
+  .shopv.shop2 .hud-hp .hud-k, .shopv.shop2 .hud-hp .hud-bar, .shopv.shop2 .hud-day .hud-k, .shopv.shop2 .hud-tag { display: none; }
+  .shopv.shop2 .hud-heart { width: 20px; height: 19px; }
+  .shopv.shop2 .hud-moon { width: 22px; height: 22px; }
+  .shopv.shop2 .hud-n { font-size: 19px; }
+  .shopv.shop2 .hud-of { font-size: 11.5px; }
+  .shopv.shop2 .hud-wins { order: 0; flex: none; gap: 3px; }
+  /* ten stars → one star (the path shows the rest) */
+  .shopv.shop2 .hud-stars .hud-star { display: none; }
+  .shopv.shop2 .hud-stars .hud-star:first-child { display: inline-flex; }
+  .shopv.shop2 .hud-stars .hud-star:first-child svg { width: 18px; height: 18px; fill: #ffd34d; stroke: #8a5a00; }
+  .shopv.shop2 .hud .hud-rate, .shopv.shop2 .hud .streak { display: none; }
+  .shopv.shop2 .hud .hud-gold { display: inline-flex; margin-left: auto; }
+  .shopv.shop2 .hud .hud-gold .gold-pill { height: 34px; padding-right: 10px; }
+  .shopv.shop2 .hud .hud-gold .coin-ico { width: 22px; height: 22px; }
+  .shopv.shop2 .hud .hud-gold .gold-n { font-size: 20px; }
+  .shopv.shop2 .hud .stats-right { order: 9; margin-left: 0; display: flex; gap: 4px; }
+  .shopv.shop2 .hud .cx-hud { display: none; } /* the codex is in the header */
+  #panel .shopv.shop2 .hud .stats-right > button { min-width: 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; font-size: 14px; overflow: hidden; }
+  #panel .shopv.shop2 .hud .concede-btn { font-size: 0 !important; }
+  #panel .shopv.shop2 .hud .concede-btn::before { content: '🏳'; font-size: 15px; }
+  .shopv.shop2 .hud .concede-box { position: fixed; left: 12px; right: 12px; top: calc(var(--hh, 56px) + 50px); z-index: 30; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 16px; background: #2a2150; border: 2px solid #ffe3a3; }
+
+  /* the run path */
+  .shopv.shop2 > .run-path { grid-area: path; display: block; padding: 7px 10px 5px; border-radius: 16px; background: #2a2150; border: 2px solid #43387a; }
+  .rp-line { display: flex; align-items: center; }
+  .rp-line > i {
+    flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 700 11px/1 Kanit, sans-serif; font-style: normal;
+    background: #43387a; color: #9a92ba;
+  }
+  .rp-line > i svg { width: 13px; height: 13px; }
+  .rp-line > i.won { background: #5fdc84; color: #150e27; }
+  .rp-line > i.lost { background: #ff7b7b; color: #150e27; }
+  .rp-line > i.draw { background: #9a92ba; color: #150e27; }
+  .rp-line > i.now { width: 32px; height: 32px; font-size: 14px; background: #ffe3a3; color: #3a2b48; box-shadow: 0 0 0 3px #150e27, 0 0 12px rgba(255, 227, 163, 0.8); }
+  .rp-line > i.relic { border: 2px solid #c49cff; color: #c49cff; }
+  .rp-line > i.rp-more { background: none; width: 14px; color: #9a92ba; }
+  .rp-line > i.rp-crown { width: 30px; height: 30px; background: #352b63; border: 2px solid #ffd572; color: #ffd572; }
+  .rp-line > i.rp-crown svg { width: 17px; height: 17px; }
+  .rp-link { flex: 1 1 4px; min-width: 3px; max-width: 12px; height: 3px; background: #4b4175; }
+  .rp-link.rp-fill { max-width: none; flex: 1 1 auto; }
+  .rp-cap { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11.5px; color: #d4c8f7; }
+  .rp-cap span:first-child { color: #e3d4ff; }
+
+  /* the stall: no bunny / header on a phone (gold sits in the HUD, reroll in the bottom bar) */
+  .shopv.shop2 .sv-shop.stall { grid-area: stall; padding: 0 0 6px; gap: 6px; border-radius: 18px; }
+  .shopv.shop2 .sv-shop.stall, .shopv.shop2 .stall-awning { padding-right: 0; margin-right: 0; }
+  .shopv.shop2 .stall-awning { height: 12px; margin: 0; }
+  .shopv.shop2 .stall-awning::after { bottom: -8px; height: 8px; background-size: 40px 8px; }
+  .shopv.shop2 .stall-head, .shopv.shop2 .stall .tip-line, .shopv.shop2 .stall .sv-note { display: none; }
+  .shopv.shop2 .next-step { margin: 10px 10px 0; font-size: 13px; padding: 6px 10px; -webkit-line-clamp: 2; }
+
+  /* the carousel: one big card in the middle, the neighbours peek in at the edges */
+  .shopv.shop2 .shop-pager.carousel { gap: 4px; }
+  .shopv.shop2 .carousel .shop { position: relative; padding: 14px 13% 6px; scroll-padding: 0 13%; scroll-snap-type: x mandatory; gap: 10px; }
+  .shopv.shop2 .carousel .shop-page {
+    flex: 0 0 74%; display: flex; padding: 0; scroll-snap-align: center; scroll-snap-stop: always;
+    transform: scale(0.9); opacity: 0.55; transition: transform 0.22s ease-out, opacity 0.22s;
+  }
+  .shopv.shop2 .carousel .shop-page.cur { transform: none; opacity: 1; }
+  .shopv.shop2 .carousel .shop-page > .card { flex: 1 1 auto; }
+  .shopv.shop2 .carousel .card.offer { flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 14px 12px 12px; }
+  #panel .shopv.shop2 .carousel .card.offer .offer-icon { width: 92px; height: 92px; margin: 18px 0 0; }
+  .shopv.shop2 .carousel .offer-icon .skill-icon { width: 74px; height: 74px; }
+  .shopv.shop2 .carousel .offer-icon.offer-art { font-size: 44px; }
+  .shopv.shop2 .carousel .offer-body { width: 100%; align-items: center; gap: 6px; }
+  .shopv.shop2 .carousel .offer-name { justify-content: center; padding: 0; font-size: 20px; text-align: center; }
+  .shopv.shop2 .carousel .offer-meta { justify-content: center; }
+  .shopv.shop2 .carousel .offer-desc { align-items: center; font-size: 13.5px; overflow: auto; scrollbar-width: none; }
+  .shopv.shop2 .carousel .offer-desc .chips-row, .shopv.shop2 .carousel .offer-desc .sk-simple, .shopv.shop2 .carousel .pairs, .shopv.shop2 .carousel .pairs-s { justify-content: center; text-align: center; }
+  .shopv.shop2 .carousel .up-diff, .shopv.shop2 .carousel .sc-gain { text-align: center; }
+  .shopv.shop2 .carousel .branch-pick .bp-names { justify-content: center; }
+  .shopv.shop2 .carousel .card.offer .buy { min-height: 46px; font-size: 16px; }
+  /* the lock: a 44 px button on the big card's top-left corner */
+  #panel .shopv.shop2 .carousel .card.offer .offer-top { top: 12px; left: 12px; right: auto; }
+  #panel .shopv.shop2 .carousel .card.offer .offer-top button.lock { width: 44px; min-width: 44px; height: 44px; min-height: 44px; font-size: 18px; }
+  body.info-detail #panel .shopv.shop2 .carousel .card.offer .offer-top { left: 12px; right: auto; }
+  .shopv.shop2 .carousel .card.empty { min-height: 200px; }
+  .shopv.shop2 .carousel .pg-nav { gap: 6px; }
+  #panel .shopv.shop2 .carousel .pg-btn { width: 44px; min-width: 44px; height: 34px; min-height: 34px; }
+  #panel .shopv.shop2 .carousel .pg-dot { width: 9px; min-width: 9px; height: 9px; min-height: 9px; }
+  #panel .shopv.shop2 .carousel .pg-dot.on { width: 22px; border-radius: 5px; }
+
+  /* the skills: a strip of icons under the shop (tap = the full list as a bottom sheet) */
+  .shopv.shop2 .sv-drawer {
+    grid-area: mine; position: relative; inset: auto; z-index: 4; width: auto; padding: 0; border-radius: 18px; transform: none !important; transition: none;
+    --peek: 0px; background: #1b1433; box-shadow: 0 4px 0 var(--ink-deep);
+  }
+  #panel .shopv.shop2 .peek-tab {
+    position: static; width: 100%; height: auto; min-height: 60px; padding: 8px 12px; flex-direction: row; justify-content: flex-start; gap: 7px;
+    border-radius: 16px; background: #1b1433 !important; opacity: 1; pointer-events: auto;
+  }
+  .shopv.shop2 .peek-tab .pt-n { order: 9; margin-left: auto; font-size: 12px; }
+  .shopv.shop2 .peek-tab .pt-ico { width: 42px; height: 42px; }
+  .shopv.shop2 .peek-tab .pt-empty { width: 40px; height: 40px; }
+  .shopv.shop2 .peek-tab .pt-link { order: 8; }
+  .shopv.shop2 .peek-tab .pt-arrow { order: 10; margin: 0; transform: rotate(90deg); animation: none; }
+  .shopv.shop2 .sv-drawer .drawer-body { display: none; }
+  /* open: the list slides up as a sheet over the shop (the strip stays where it is) */
+  .shopv.shop2.drawer-open .sv-drawer .drawer-body {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; top: calc(var(--hh, 56px) + 36px); z-index: 50; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    border-radius: 24px 24px 0 0; background: var(--paper) 0 0 / 240px repeat, #221a4e; border: 3px solid var(--ink-deep); border-bottom: 0;
+    box-shadow: 0 -12px 40px rgba(8, 4, 24, 0.6); animation: sheet-up 0.28s cubic-bezier(0.22, 1.15, 0.36, 1) both;
+  }
+  .shopv.shop2.drawer-open .sv-drawer::before { content: ''; position: fixed; inset: 0; z-index: 49; background: rgba(10, 6, 30, 0.55); pointer-events: none; }
+  .shopv.shop2.drawer-open .sv-shop.stall::after { opacity: 0; }
+
+  /* the bottom bar: Reroll, the big Fight button, home */
+  .shopv.shop2 .sv-hero, .shopv.shop2 .sv-scout, .shopv.shop2 .sv-slot { display: none; }
+  .shopv.shop2 .sv-fight { grid-area: fight; flex-direction: row; padding: 6px; gap: 6px; border-radius: 18px; }
+  .shopv.shop2 .sv-fight .fb-reroll { display: flex; order: -1; flex: 0 0 100px; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 60px; padding: 0 4px; font-size: 14px; line-height: 1.15; }
+  .shopv.shop2 .sv-fight .fightbtn { flex: 1 1 auto; min-height: 60px; flex-direction: column; flex-wrap: nowrap; gap: 0; font-size: 22px; }
+  .shopv.shop2 .sv-fight .fightbtn > .info-det, .shopv.shop2 .sv-fight .fightbtn .fb-risk, .shopv.shop2 .sv-fight .fightbtn .warn-empty, .shopv.shop2 .sv-fight .fightbtn .slot-up { display: none; }
+  .shopv.shop2 .sv-fight .fightbtn .fb-word { display: inline; }
+  .shopv.shop2 .sv-fight .fightbtn small.fb-lose { display: block; flex-basis: auto; font-size: 12px; font-weight: 500; }
+  .shopv.shop2 .sv-fight > .ghost { flex: 0 0 44px; width: 44px; min-height: 60px; }
+
+  /* the day card and the undo toast clear the bottom bar */
+  /* the undo toast sits just above the skill strip (where the bought skill lands), the chain toast up top */
+  body[data-view='shop'] .undo-toast { bottom: calc(160px + env(safe-area-inset-bottom, 0px)); }
+  body[data-view='shop'] #chain-toast { bottom: auto; top: calc(var(--hh, 56px) + 120px); }
+}
+@keyframes sheet-up { from { transform: translateY(100%); } }
+
+/* phones sideways: the toast sits low and small */
+@media (orientation: landscape) and (max-height: 500px) {
+  .undo-toast { bottom: 8px; padding: 4px 4px 4px 12px; font-size: 13px; }
+  .undo-toast .ut-undo { min-height: 36px; }
+  .day-splash .ds-card { padding: 8px 12px; }
+  .ds-list { margin-top: 6px; padding-top: 6px; gap: 3px; }
+  /* every pixel goes to the cards here: the bunny's bubble already says what to do */
+  .shopv.shop2 .next-step { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .undo-toast, .shopv.shop2 .carousel .shop-page { transition: none; }
+  .undo-toast.on .ut-bar, .ds-time { animation: none; }
+  .day-splash .ds-card, .day-splash.out .ds-card, .shopv.shop2.drawer-open .sv-drawer .drawer-body { animation: none !important; }
+  .day-splash.out .ds-card { opacity: 0; }
+}
+html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }

@@ -573,9 +573,15 @@ function scheduleTown(token: number, file: MusicTrack | 'ambient', dur: number, 
   const secs = file === 'town' ? TOWN_PASSES * dur - from - 4 : lo + Math.random() * (hi - lo);
   cycleTimer = window.setTimeout(() => {
     if (token !== musicToken || !playing || playing.track !== 'town' || storyOn) return;
-    fadeOutMusic(playing, 4);
-    playing = null;
-    playFile('town', file === 'town' ? 'ambient' : 'town', 0, 3, token);
+    const next = file === 'town' ? 'ambient' : 'town';
+    // load the next file first: if it cannot load, the current one keeps playing and the switch is tried again later
+    void load(next === 'ambient' ? musicFileUrl('ambient', ext) : musicUrl('town', ext)).then((buf) => {
+      if (token !== musicToken || !playing || playing.track !== 'town' || storyOn) return;
+      if (!buf) return scheduleTown(token, file, dur, 0);
+      fadeOutMusic(playing, 4);
+      playing = null;
+      playFile('town', next, 0, 3, token);
+    });
   }, secs * 1000);
 }
 
@@ -592,8 +598,9 @@ export function musicSting(name: 'defeat') {
   }
   startMusic(null, 0.5);
   const asked = performance.now();
+  const token = musicToken; // any music change after this (a new screen) cancels the sting
   void load(musicFileUrl(name, ext)).then((buf) => {
-    if (!buf || !ctx || !gains || storyOn || performance.now() - asked > 1500) return;
+    if (!buf || !ctx || !gains || storyOn || token !== musicToken || performance.now() - asked > 1500) return;
     playBuffer(buf, gains.music);
   });
 }

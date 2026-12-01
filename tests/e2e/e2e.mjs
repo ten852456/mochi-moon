@@ -45,9 +45,9 @@ async function showCard(s, which) {
   else if (await s.visible(`[data-a="townTab"][data-i="${which}"]`)) await s.tap(`[data-a="townTab"][data-i="${which}"]`, 600);
   return s.visible(card);
 }
-/** the header (language, sound, settings) sits behind the town's gear */
+/** the header (language, sound, settings) sits behind a gear in the town and on phones (data-a="townSettings") */
 async function openHeader(s) {
-  if (!(await s.visible('header .vol-btn')) && (await s.visible('.tn-gear'))) await s.tap('.tn-gear', 500);
+  if (!(await s.visible('header .vol-btn')) && (await s.visible('[data-a="townSettings"]'))) await s.tap('[data-a="townSettings"]:visible', 500);
   return s.visible('header .vol-btn');
 }
 
@@ -265,6 +265,7 @@ async function shopChecks(s) {
   await s.tap('.undo-toast.on .ut-undo', 600);
   ok(`${L}: shop: Undo returns the skill and the gold`, (await rowsN(s)) === r0 && (await gold(s)) === g0, `rows ${await rowsN(s)}, gold ${await gold(s)}`);
   // hold-to-buy setting: a plain tap no longer buys
+  await openHeader(s);
   await s.tap('header .vol-btn', 400);
   await s.p.locator('.vol-panel input[data-holdbuy]').check().catch(() => {});
   await s.tap('.vol-panel .vol-x', 400);
@@ -293,6 +294,7 @@ async function shopChecks(s) {
     ok(`${L}: shop: holding the card buys it`, (await rowsN(s)) === ra + 1, `rows ${ra}→${await rowsN(s)}`);
   }
   await s.p.keyboard.press('Escape');
+  await openHeader(s);
   await s.tap('header .vol-btn', 400);
   await s.p.locator('.vol-panel input[data-holdbuy]').uncheck().catch(() => {});
   await s.tap('.vol-panel .vol-x', 400);

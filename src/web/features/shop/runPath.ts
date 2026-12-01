@@ -9,6 +9,9 @@ import { WIN_TARGET, priceOf, slotsFor, slotsOf, upgradeOf, type RunState } from
 
 const GIFT =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v10H4zM2 7h20v3H2zM12 7v13M12 7c-2-4-6-4-6-1s6 1 6 1c0 0 6 2 6-1s-4-3-6 1" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+/** won / lost marks in the Thai UI: a lone "พ" in Kanit reads as a "W" (owner play-through 2026-12-02) */
+const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CROSS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/></svg>';
 const CROWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="currentColor"/></svg>';
 /** most day dots on the path (older days fold into "…") */
 const MAX_DOTS = 9;
@@ -37,7 +40,7 @@ export function runPathHTML(r: RunState) {
     let label = L(`วันที่ ${d}`, `Day ${d}`);
     if (d < r.day && e) {
       cls += e.won ? ' won' : e.draw ? ' draw' : ' lost';
-      txt = e.won ? L('ช', 'W') : e.draw ? '=' : L('พ', 'L');
+      txt = e.won ? L(TICK, 'W') : e.draw ? '=' : L(CROSS, 'L');
       label += `: ${e.won ? L('ชนะ', 'won') : e.draw ? L('เสมอ', 'draw') : L('แพ้', 'lost')}`;
     } else if (d === r.day) {
       cls += ' now';

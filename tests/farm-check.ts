@@ -8,7 +8,7 @@ const check = (name: string, ok: boolean, info = '') => {
   console.log(`${ok ? '✔' : '✘'} ${name} ${info}`);
 };
 const T0 = Date.parse('2026-12-01T08:00:00+07:00');
-const ctx = (now: number, stardust = 0): F.OpCtx => ({ now, scale: 1, stardust, inRun: [], season: 's1' });
+const ctx = (now: number, stardust = 0): F.OpCtx => ({ now, scale: 1, stardust, season: 's1' });
 const op = (f: F.FarmState, o: F.FarmOp, now: number, stardust = 0) => F.applyOp(f, o, ctx(now, stardust));
 /** an old farm (past the newbie boost and the day-1 hook) */
 const veteran = () => {
@@ -41,7 +41,6 @@ const veteran = () => {
   check('storage stops at 12 h of output', f.res.ore === 15 + Math.floor(12 * rate + 1e-9), `ore ${f.res.ore}, rate ${rate.toFixed(2)}/h`);
   check('send the same hero twice → error', op(f, { op: 'send', b: 'lumber', hero: 'knight' }, T0) === 'hero already working');
   check('a second hero at Lv1 (1 slot) → no free slot', op(f, { op: 'send', b: 'mine', hero: 'pyro' }, T0) === 'no free slot');
-  check('a hero in a run cannot work', F.applyOp(f, { op: 'send', b: 'lumber', hero: 'pyro' }, { ...ctx(T0), inRun: ['pyro'] }) === 'hero is in a run');
   check('a locked hero cannot work', op(f, { op: 'send', b: 'lumber', hero: 'sage' }, T0) !== null && typeof op(f, { op: 'send', b: 'lumber', hero: 'luckycat' }, T0) === 'string');
 }
 
@@ -54,6 +53,53 @@ const veteran = () => {
   check('first shift: full storage after 5 min', f.res.wood >= 178 && f.res.wood <= 180, `wood ${f.res.wood}`);
   check('Lv2 lumber is affordable in the first session (needs 60 wood + 40 ore)', f.res.wood >= 60);
   check('newbie boost fades to 0 after 7 days', F.newbieBoost(f, T0 + 8 * 24 * H) === 0 && F.newbieBoost(f, T0) === 1);
+}
+
+// day-1 hook covers the whole starting team: every job sent within FIRST_SHIFT_WINDOW_MS is fast, later ones are not
+{
+  const f = F.newFarm(T0);
+  f.lv = { lumber: 2, mine: 2, shrine: 1 };
+  for (const s of F.fillPlan(f, f.owned)) op(f, { op: 'send', b: s.b, hero: s.hero }, T0 + 30_000);
+  const fast = F.BUILDING_IDS.flatMap((b) => f.jobs[b]).filter((j) => j.fast).length;
+  check('first shift: all 4 starters sent with "Fill jobs" are fast', fast === 4, `fast ${fast}`);
+  op(f, { op: 'collect' }, T0 + 30_000 + 5 * 60_000);
+  check('first session pays for lumber Lv2 and mine Lv2 (120 wood + 80 ore)', f.res.wood >= 120 && f.res.ore >= 80, `wood ${f.res.wood} ore ${f.res.ore}`);
+  op(f, { op: 'recall', hero: 'pyro' }, T0 + 10 * 60_000);
+  op(f, { op: 'send', b: 'lumber', hero: 'pyro' }, T0 + 10 * 60_000);
+  check('a job sent after the window is a normal shift', !f.jobs.lumber.find((j) => j.hero === 'pyro')?.fast);
+}
+
+// "Fill jobs" spread: lumber and mine 1:1, the shrine a little less
+{
+  const f = veteran();
+  f.lv = { lumber: 5, mine: 5, shrine: 5 };
+  const spread = (heroes: string[]) => {
+    const c = { lumber: 0, mine: 0, shrine: 0 };
+    for (const s of F.fillPlan(f, heroes)) c[s.b]++;
+    return `${c.lumber}/${c.mine}/${c.shrine}`;
+  };
+  check('fill: 5 heroes → lumber 2 / mine 2 / shrine 1', spread(['knight', 'assassin', 'pyro', 'duelist', 'berserker']) === '2/2/1', spread(['knight', 'assassin', 'pyro', 'duelist', 'berserker']));
+  check('fill: 6 heroes → 2 / 2 / 2', spread(['knight', 'assassin', 'pyro', 'duelist', 'berserker', 'witch']) === '2/2/2');
+}
+
+// only adopted heroes work (owner, 2026-12-01); a rotation worker from an older save is paid and goes home
+{
+  const f = veteran();
+  f.lv.lumber = 3;
+  const rot = F.todaysRotation(f, T0)[0];
+  check('a free-rotation hero cannot be sent to work', op(f, { op: 'send', b: 'lumber', hero: rot }, T0) === 'hero not owned', rot);
+  f.jobs.lumber.push({ hero: rot, since: T0 }); // an older save, from before this rule
+  op(f, { op: 'send', b: 'lumber', hero: 'knight' }, T0);
+  F.collect(f, 'lumber', T0 + 3 * H);
+  check('an old rotation worker is paid for its shift and goes home; owned heroes stay', f.res.wood > 0 && !f.jobs.lumber.some((j) => j.hero === rot) && f.jobs.lumber.some((j) => j.hero === 'knight'), `${f.res.wood} wood`);
+}
+{
+  // one fast first shift per hero: a recall and resend inside the window earns no second one (Codex review)
+  const f = F.newFarm(T0);
+  op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0);
+  op(f, { op: 'recall', hero: 'assassin' }, T0 + 20_000);
+  op(f, { op: 'send', b: 'lumber', hero: 'assassin' }, T0 + 30_000);
+  check('first shift: a recall and resend inside the window gets no second fast shift', !f.jobs.lumber[0]?.fast);
 }
 
 // warehouse cap

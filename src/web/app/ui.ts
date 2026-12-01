@@ -1931,6 +1931,13 @@ function claimReward(r: R.RunState) {
     bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn,
   };
   M.saveLocalRun(summary);
+  // given up before its first fight: the server has no record of the run (it would answer 404), and there is
+  // nothing to pay, so it is not claimed
+  if (!r.log.length) {
+    pendingClaim.delete(r.id);
+    M.rememberClaim(r.id, { none: true });
+    return;
+  }
   void M.finishRun({
     runId: r.id, playerId: M.playerId(), name: playerName(), hero: r.hero, wins: r.wins, losses: r.losses, day: r.day,
     rating: r.rating, conceded: !!r.conceded, won: r.phase === 'won', build: R.toBuild(r),

@@ -121,6 +121,8 @@ let chainStarting = false;
 let last: FightResponse | null = null;
 let lastDay = 0;
 let lastDamage = 0;
+/** run hearts just before the last fight (the run's HP is clamped at 0 after a fatal loss, so it can't be rebuilt) */
+let lastHearts = 0;
 /** skills the last lost fight's explanation advised: the next shop marks their cards (💡) */
 let tipIds: string[] = [];
 /** the day the "you can still buy something" nudge was shown (simple mode: once a day, the next press fights) */
@@ -1673,7 +1675,7 @@ function renderFighting() {
   let top = `<b>${L('รีเพลย์', 'Replay')}</b>`;
   if (view === 'fighting' && run && last) {
     const wins = Math.max(0, run.wins - (last.won ? 1 : 0));
-    const hearts = Math.max(0, run.hp) + (last.won ? 0 : lastDamage);
+    const hearts = lastHearts;
     const stars = Array.from({ length: R.WIN_TARGET }, (_, i) => `<i class="${i < wins ? 'on' : ''}"></i>`).join('');
     top = `<span class="fv-day">${L('วันที่', 'Day')} ${lastDay}</span>
       <span class="fv-stars" role="img" aria-label="${esc(L(`ชนะ ${wins} จาก ${R.WIN_TARGET}`, `${wins} of ${R.WIN_TARGET} wins`))}">${stars}<small>${wins}/${R.WIN_TARGET}</small></span>
@@ -1910,7 +1912,8 @@ function renderResult() {
   const card = lastBuild
     ? resultCardHTML(f.result, [lastBuild, f.opponent.build], [youName(), oname], {
       won: f.won, suggest: x?.suggest ?? [], ...(nextDay ? { nextDay } : {}),
-      hearts: { before: Math.max(0, r.hp) + (f.won ? 0 : lastDamage), after: Math.max(0, r.hp), lossesLeft: Math.ceil(Math.max(0, r.hp) / Math.max(1, R.damageFor(r.day))) },
+      // losses the run survives at the next day's cost (the one that takes the last heart does not count)
+      hearts: { before: lastHearts, after: Math.max(0, r.hp), lossesLeft: Math.floor(Math.max(0, r.hp - 1) / Math.max(1, R.damageFor(r.day))) },
     })
     : '';
   return `<div class="resv">
@@ -2422,6 +2425,7 @@ async function doFight() {
   lastBuild = build;
   lastDay = r.day;
   lastDamage = R.damageFor(r.day);
+  lastHearts = Math.max(0, r.hp);
   let res: FightResponse;
   if (C.chainOn()) {
     await chainFightUi(r, build);

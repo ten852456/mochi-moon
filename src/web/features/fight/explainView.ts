@@ -135,7 +135,7 @@ export interface ResultCardOpts {
   suggest: string[];
   /** the shop day the fixes are for (the next day), when the run goes on */
   nextDay?: number;
-  /** run hearts before → after this fight, and how many more losses at today's cost the run can take */
+  /** run hearts before → after this fight, and how many more losses at the next day's cost the run survives */
   hearts?: { before: number; after: number; lossesLeft: number };
 }
 
@@ -294,7 +294,7 @@ export function resultCardHTML(r: CombatResult, builds: [Build, Build], names: [
   const h = o.hearts;
   const hearts = h && h.before !== h.after
     ? `<div class="rc-hearts" role="img" aria-label="${esc(L(`หัวใจของรอบ ${h.before} เหลือ ${h.after}`, `Run hearts ${h.before} to ${h.after}`))}"><span class="rc-h">❤ ${h.before}</span><span class="rc-arrow" aria-hidden="true">→</span><b>${h.after}</b><small>${
-      h.after > 0 ? L(`(แพ้ได้อีก ${h.lossesLeft} ครั้ง)`, `(${h.lossesLeft} more ${h.lossesLeft === 1 ? 'loss' : 'losses'} allowed)`) : L('(หมดแล้ว)', '(none left)')
+      h.after <= 0 ? L('(หมดแล้ว)', '(none left)') : h.lossesLeft > 0 ? L(`(แพ้ได้อีก ${h.lossesLeft} ครั้ง)`, `(${h.lossesLeft} more ${h.lossesLeft === 1 ? 'loss' : 'losses'} allowed)`) : L('(แพ้อีกครั้งจบรอบ)', '(the next loss ends the run)')
     }</small></div>`
     : '';
   return `<div class="rc ${o.won ? 'rc-won' : 'rc-lost'}">

@@ -462,7 +462,7 @@ It prints the first day, a weekly table per kind and these targets with ✓ / �
 
 | Target | Why |
 |---|---|
-| A lumber level past Lv5 costs 13–26 h of its output (median of weeks 2+, no week under 8 h) | about one level a day; the ×2 every 10th level makes the hours saw-tooth |
+| A lumber level past Lv5 costs 13–26 h of its output (median of weeks 2+, no week under 8 h) | about one level a day; the ×2 every 10 levels past Lv5 (Lv15, Lv25, …) makes the hours saw-tooth |
 | Wood burn ÷ mint 0.8–1.05, ore 0.7–1.05 (weeks 2+) | nothing piles up unspent |
 | Crystal stock under 150 at week 6 | crystal stays the scarce key (v5.1) |
 | Under 10% of work time lost to full storage | a player who keeps to their schedule loses nothing |

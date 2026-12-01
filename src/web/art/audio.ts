@@ -506,6 +506,8 @@ const resume: Partial<Record<MusicTrack, { pos: number; when: number }>> = {};
 const TOWN_PASSES = 2;
 const QUIET_SECS: [number, number] = [30, 120];
 let cycleTimer = 0;
+/** the defeat sting while it plays (a new screen's music stops it) */
+let stingPlay: { src: AudioBufferSourceNode; g: GainNode } | null = null;
 
 /** Switch the background loop (null = fade out). Safe to call before the first gesture. */
 export function music(track: MusicTrack | null, fade = MUSIC_FADE) {
@@ -535,6 +537,16 @@ function startMusic(track: MusicTrack | null, fade: number) {
   if (!ctx || !gains) return;
   const token = ++musicToken;
   clearTimeout(cycleTimer);
+  if (stingPlay) {
+    const t = ctx.currentTime;
+    stingPlay.g.gain.setTargetAtTime(0, t, 0.1);
+    try {
+      stingPlay.src.stop(t + 0.5);
+    } catch {
+      /* already ended */
+    }
+    stingPlay = null;
+  }
   const old = playing;
   playing = null;
   if (old) fadeOutMusic(old, fade);
@@ -598,10 +610,11 @@ export function musicSting(name: 'defeat') {
   }
   startMusic(null, 0.5);
   const asked = performance.now();
-  const token = musicToken; // any music change after this (a new screen) cancels the sting
+  const token = musicToken; // any music change after this (a new screen) cancels the sting, and stops it if playing
   void load(musicFileUrl(name, ext)).then((buf) => {
-    if (!buf || !ctx || !gains || storyOn || token !== musicToken || performance.now() - asked > 1500) return;
-    playBuffer(buf, gains.music);
+    if (!ctx || !gains || storyOn || token !== musicToken) return;
+    if (!buf || performance.now() - asked > 1500) return sfx('lose', { force: true }); // missing or late: the old cue
+    stingPlay = playBuffer(buf, gains.music);
   });
 }
 

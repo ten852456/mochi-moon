@@ -1,173 +1,131 @@
-# Tower v2: the team against monsters (design)
+# Tower v2: the team against monsters
 
-Status: draft for the owner, 2026-12-01. Branch `feat/v51-tower-monsters`. Replaces the relay in `src/sim/tower.ts`
-(v1: one hero at a time, 1-on-1 against a player's ghost build, Finisher swap, hand-off Seals).
-Numbers marked [I] are first guesses for the harness (`tools/sim/tower.ts`) to tune.
+Status: built on branch `feat/v51-tower-monsters` (2026-12-01), not live. Owner decisions of 2026-12-01 are in.
+Replaces the v1 relay (one hero at a time, 1-on-1 against a player's ghost build, Finisher swap, hand-off Seals).
+Numbers marked [I] are first guesses tuned once with the harness (`npx tsx tools/sim/tower.ts`); monster names and
+moves are placeholders for the owner to change.
+
+Code: `src/sim/towerFight.ts` (the fight), `src/sim/monsters.ts` (the monster list), `src/sim/tower.ts` (floors and
+the climb), `src/server/routes/tower.ts`, `src/web/features/tower/towerUI.ts`, tests in `tests/tower-check.ts`.
 
 ## In one paragraph
 
-All 3 heroes fight together against one designed monster per floor. The player sets the order **Front / Middle /
-Back**: monsters hit the front hero first, and some moves hit everyone. Normal monsters are on most floors, a **mini
-boss** on F5 and F15, a **grand boss** on F10 and F20. Bosses have a **stagger bar** that the team breaks with the
-boss's 2 weak lines (its 2 resisted lines barely move it). A break stuns the boss, makes it take more damage and resets
-its timed ultimate. HP carries from floor to floor and **resets every 5 floors**.
+All 3 heroes fight together against one designed monster per floor. The player sets the order **front / middle /
+back**: monsters hit the front hero first, and some moves hit everyone or jump to the back. Normal monsters on most
+floors, a **mini boss** on F5 and F15, a **grand boss** on F10 and F20. Every monster has a **stagger bar** that the
+team fills with damage; its **weak lines** fill it faster and its **resisted lines** slower (they never change
+damage). A full bar staggers the monster: it stops, takes more damage, and its timed ultimate starts over. Every heal
+and shield a hero makes also gives each ally 50%. HP carries from floor to floor; after every 5th floor the heroes
+still standing heal to full and **the fallen stay down**.
 
 ## The fight
 
-- **Sides.** Left: up to 3 heroes, each runs its own build exactly as in the Arena (same skills, cooldowns, connect
-  bonuses, triggers, engines, marks, relics, hero passives and ultimate). Right: one monster. Everything a hero's skill
-  does to "the enemy" lands on the monster; self effects (shield, heal, haste, dodge) stay on that hero.
-- **Order.** The team is `[front, middle, back]`. A hero who falls leaves the line: the next one moves up.
-- **Monster targets** (per move):
-  - `front`: the front hero standing (most moves).
-  - `all`: every hero standing, at ×0.6 each [I] (AoE).
-  - `back`: the back hero standing (a dive or a sniper move; rare).
-- **Hero-on-hero effects stay simple in v2:** heals and shields are self-only, as in the Arena (no ally targeting yet).
-- **Fatigue** works as in the Arena (from `fatigueStart(TOWER_DAY)`, or earlier on Crumbling), on both sides.
-- **Win / lose.** The floor is cleared when the monster falls. It is lost when all 3 heroes are down (or at the time
-  limit). No more "parts": one floor = one fight.
+- **Sides.** Left: 3 heroes, each runs its build exactly as in the Arena (skills, cooldowns, connect bonuses,
+  triggers, engines, marks, relics, hero passives and ultimate; `towerFight.ts` builds them with `combat.ts`
+  `makeFighter`). Right: one monster. Everything a hero's skill does to "the enemy" lands on the monster.
+- **Order.** `[front, middle, back]`. A hero who falls leaves the line and the next one moves up.
+- **Monster targets** per move: `front` (the front hero standing), `all` (every hero standing, at ×0.6 each [I]),
+  `back` (the back hero standing).
+- **Allies share heals and shields (owner, 2026-12-01).** Every heal and shield a hero makes on itself also gives each
+  other standing ally 50% of it (the ally's own healing cuts apply: poison, wounds). The shared part does not count
+  toward the ally's own ultimate triggers. Start-of-fight shields (hero passives, relics) are not shared.
+- **Fatigue** starts at 60 s in a Tower fight [I] (a boss fight runs longer than an Arena fight); the monster takes ×3.
+- **End.** Cleared when the monster falls; lost when all 3 heroes are down (after any Spare Heart) or at 90 s.
 
 ## Monsters
 
-A monster is not a hero build. It has HP, a damage scale and a list of **moves**:
+A monster has HP and a list of moves (`monsters.ts`): each move has a cooldown, a target and effects (hit, burn,
+poison, freeze, slow, a shield or heal on itself, thorns on itself). Units are shares of a hero's base HP on the
+Tower day, × two global knobs in `towerFight.ts`: `MONSTER_HP` ×2.2 and `MONSTER_ATK` ×3 [I]. Floor scale: HP +5% and
+damage +3.5% per floor [I]. Freeze, slow and delay from heroes work on monsters under the Arena's control caps.
 
-```ts
-interface MonsterMove {
-  id: string;
-  cd: number;          // cooldown, ticks
-  first?: number;      // first use at this tick (default: cd)
-  target: 'front' | 'all' | 'back';
-  hit?: number;        // damage
-  times?: number;      // hits per use
-  burn?: [dps, secs]; poison?: [dps, secs]; freeze?: secs; slow?: [pct, secs];
-  shield?: number;     // on itself
-  heal?: number;       // share of its max HP
-  windup?: number;     // telegraph before it lands (ticks): the scene shows it
-}
-```
-
-Moves run on their own cooldowns like hero skills; ties fire in list order. Freeze, slow and delay from heroes work on
-monsters under the same caps as in the Arena (a boss is not freeze-locked forever).
-
-### Kinds
-
-| Kind | Floors | Stagger bar | Ultimate |
+| Kind | Floors | Weak / resisted lines | Ultimate |
 |---|---|---|---|
-| Normal | every floor not below | no | no (some have one strong move) |
-| Mini boss | F5, F15 | yes | 1 (timed or HP) |
-| Grand boss | F10, F20 | yes | 1–2 (timed and / or HP) |
+| Normal | not below | 1 / 1 | no |
+| Mini boss | F5, F15 | 2 / 2 | 1 (timed or HP) |
+| Grand boss | F10, F20 | 2 / 2 | 2 (timed and HP) |
 
-Which normal monster stands on a floor is drawn daily from a public seed (as the modifiers are), from a pool that
-grows with the floor band (F1-4, F6-9, F11-14, F16-19). Floor modifiers (F11+) stay and apply to the monster.
+Which normal monster stands on a floor is drawn from the public day seed, from the monsters allowed on that floor,
+never the same one twice in a row. Floor modifiers (F11+) stay and apply to the monster.
 
-## Stagger (bosses only)
+## Stagger
 
-- Each boss has **2 weak lines and 2 resisted lines**. They do **not** change damage; they change how fast the bar
-  fills.
-- **Filling.** Damage a hero deals to the boss (hits, DoT ticks, thorns, ultimates) adds the same number to the bar, ×
-  the line of the skill that made it: weak ×2, normal ×1, resisted ×0.25 [I]. Freeze, slow and delay that land add a
-  flat amount per second of control [I].
-- **Bar size.** 30% of the boss's max HP worth of normal damage [I]. After 3 s without filling, the bar drains 5% of
-  its size a second [I].
-- **Break.** When the bar fills, the boss is **staggered** for 4 s [I]:
-  - it does no moves (its move cooldowns pause);
-  - it takes **+30% damage** [I];
-  - its **timed ultimate cooldown starts over**, and a timed ultimate in its wind-up is **interrupted**.
-- After a break the bar empties and the next one is ×1.5 bigger [I] (no chain-stagger).
+- **Filling.** Damage a hero deals to the monster adds to the bar, × the line of what dealt it: weak ×2, normal ×1,
+  resisted ×0.25 [I]. A skill counts as its own line, burn and poison ticks as burn / poison, an ultimate and thorns as
+  the hero's line. Freeze and delay that land add 3% of the bar per second of control [I] (slow does not).
+- **Size.** 50% of max HP for a normal monster, 45% for a boss [I]. After 3 s without filling it drains 5% of its
+  size a second [I].
+- **Break.** The monster is staggered for 4 s [I]: no moves, it takes +30% damage, its timed ultimate's cooldown starts
+  over and a wind-up in progress is interrupted. The next bar is ×1.5 bigger [I].
 
 ## Boss ultimates
 
-A boss can have both kinds.
-
 | Kind | When | Stagger |
 |---|---|---|
-| Timed | its cooldown ends (for example every 20 s [I]), then a 2.5 s wind-up the scene shows | a break during the wind-up interrupts it; any break restarts its cooldown |
-| HP | once, when the boss falls to a share of its HP (for example 50%) | cannot be interrupted; it lands even if the boss is staggered |
+| Timed | its cooldown ends (10-12 s [I]), then a 2.5-3 s wind-up | a break during the wind-up interrupts it; any break restarts its cooldown |
+| HP | once at each HP share in its list | cannot be interrupted; it lands even while staggered |
+
+The first tuning had 16-20 s cooldowns: breaks came more often than that, so timed ultimates almost never fired (10
+wind-ups in 180 boss fights). At 10-12 s there were 84 wind-ups and 40 interrupts: the race is real.
+
+## Seals: they fire on a break (owner, 2026-12-01)
+
+Every Seal of a hero still standing fires when the monster's bar breaks (normal monsters have bars too). Shield, Mend,
+Tick and Coin work around the fight.
+
+| Seal | v2 |
+|---|---|
+| Ignite | on a break: 4 burn stacks on the monster |
+| Venom | on a break: 3 poison stacks; the monster heals 20% less for the rest of the fight |
+| Frost | on a break: the stagger lasts 0.8 s longer |
+| Charge | on a break: each standing hero's next hit ×1.4 |
+| Tailwind | on a break: the team +20% speed for 3 s |
+| Riposte | on a break: the monster loses 5% of its max HP |
+| Shield | at a floor start: the front hero gets a shield of 8% of their max HP |
+| Mend | after a floor: the lowest ally heals |
+| Tick | at a floor start: the holder's top skill starts 30% charged |
+| Coin | +damage per clean floor (no supply used) |
+
+All × the Seal's grade, roll and mutation as before (`sealScale`).
 
 ## The climb
 
-- Floors F1-F20, one fight each, the next floor straight after.
-- **HP carries** floor to floor inside a block of 5; **after F5, F10 and F15 every hero comes back at full HP**,
-  fallen heroes included [I: or do fallen heroes stay down?].
-- **Supplies.** Ration: at a floor start, every hero under half HP heals 30% (1 Ration). Spare Heart: when the last
-  hero falls, the hero with the most max HP stands up at 40% and the fight goes on.
-- **Gone:** the Finisher swap (no relay), the ghost pool (floors are no longer players' builds), the weekly Ruler (the
-  boss's own weak and resisted lines do that job now), Gatekeeper and Hydra as hero builds.
-- **Kept:** Pure / Fair / Full bands and Kit, floor modifiers, daily floors from a public seed, the server seed for a
-  counted climb.
+- 20 floors, one fight each. **HP carries.** After F5, F10 and F15 the heroes still standing heal to full; **the
+  fallen stay down (owner, 2026-12-01)**, so a hero lost on F12 is gone until the end of the climb.
+- **Ration:** at a floor start, one Ration heals every standing hero under half HP by 30%. **Spare Heart:** inside a
+  fight, when the last hero falls, the hero with the most max HP stands up at 40% and the fight goes on.
+- **Gone from v1:** the Finisher swap, the ghost pool (floors are no longer players' builds), the weekly Ruler (each
+  boss's weak and resisted lines do that job), the relay "parts" in the log.
+- **Kept:** Pure / Fair / Full bands and Kit, floor modifiers, daily floors from a public seed, the server's seed for
+  a counted climb, rewards, the board, what-if (Seals moved one slot).
 
-## Seals (proposal: they fire on a break)
+## Harness (first tuning, 7 days × 40 bot teams, Fair band, C7 Seals, T2 Kit, 2 Rations + 1 Spare Heart)
 
-There are no hand-offs any more, so the 5 hand-off Seals need a new trigger. Proposal: **when a boss is staggered,
-every Seal on the team fires once**, from its holder. On normal floors they fire when a hero falls.
-
-| Seal | v1 (hand-off) | v2 proposal |
-|---|---|---|
-| Ignite | burn carries to the next hero | on a break: 4 burn stacks on the boss |
-| Venom | poison carries, enemy heals 20% less | on a break: 3 poison stacks, the boss heals 20% less for the floor |
-| Frost | enemy starts frozen 0.8 s | the stagger lasts 0.8 s longer |
-| Charge | next hero's first hit ×1.4 | on a break: each hero's next hit ×1.4 |
-| Tailwind | next hero +20% speed 3 s | on a break: the team +20% speed for 3 s |
-| Shield | next ally starts with a shield | at a floor start: the front hero gets a shield of 8% of their max HP |
-| Mend | after a floor, the lowest ally heals | same |
-| Tick | holder's top skill starts 30% charged | same |
-| Riposte | enemy loses 5% when the holder tags in | on a break: the boss loses 5% of its max HP |
-| Coin | +damage per clean floor | same |
-
-## The monster list (first set, to change freely)
-
-Names and moves are placeholders for the owner to rename. Art: painted in code first (like `towerArt.ts`).
-
-**Normal**
-
-| Monster | Floors | Moves |
-|---|---|---|
-| Puff Slime | F1-9 | Bounce (front); every 3rd use Splat (all, small) |
-| Moon Bat | F1-9 | fast Bite (front), Evasive by nature (2 dodge) |
-| Spore Cap | F1-14 | Spore cloud (all, poison) |
-| Ember Imp | F1-14 | Fireball (front, burn), Hop (back) |
-| Bone Knight | F6-19 | Slash (front), Guard (shield on itself) |
-| Frost Wisp | F11-19 | Chill (front, slow), Hail (all, small freeze) |
-| Thorn Beast | F11-19 | Maul (front, heavy), thorns on itself |
-
-**Mini bosses**
-
-| Boss | Floor | Weak / resisted | Ultimate |
+| Team (front → back) | Median | F10+ | F20 |
 |---|---|---|---|
-| Big Mama Slime | F5 | weak ice, hit · resists poison, burn | timed: Body Slam (all, heavy) every 18 s |
-| Lantern Wraith | F15 | weak wind, gold · resists ice, dodge | HP 50%: Soul Lantern (heals 15%, all heroes slowed) |
+| burst (duelist, chrono, assassin) | F14 | 86% | 0% |
+| freeze (knight, witch, assassin) | F14 | 95% | 0% |
+| bulwark (knight, sage, berserker) | F14 | 95% | 0% |
+| gold (knight, luckycat, pyro) | F11 | 86% | 0% |
+| rot (thornguard, pyro, assassin) | F8 | 23% | 2% |
 
-**Grand bosses**
+Walls: F10 (Golem), F15 (Wraith), F20 (Hydra; teams arrive with 1-2 heroes because the fallen stay down). Normal
+fights last about 10 s, mini bosses 18 s, grand bosses 30 s, with 1-2 breaks. Rot is weak because both early bosses
+resist burn and poison: by design, but worth a look. v1 had medians F13-15 and F20 in 0-11% of climbs.
 
-| Boss | Floor | Weak / resisted | Ultimates |
-|---|---|---|---|
-| Gate Golem | F10 | weak hit, ice · resists burn, poison | timed: Earthquake (all, heavy) every 20 s · HP 40%: Harden (big shield) |
-| Moon Hydra | F20 | weak burn, wind · resists hit, shield | timed: Triple Bite (front ×3) every 16 s · HP 66% and 33%: Regrow (heals 10%, a new head = +1 Bite per use) |
+## Engine notes
 
-## Engine
+- `combat.ts` only gained `export` on helpers (`makeFighter`, `Fighter`, a few constants); no rule changed, so Arena
+  fights, `SIM_VERSION` and the TS → Rust parity are as before. The Tower is PvE and off-chain: no Rust port.
+- The hero half of `towerFight.ts` follows `simulate()` rule for rule: a fix to a shared fighter rule in `combat.ts`
+  must be copied there by hand. A later refactor can give both one core; it was left out because it would touch the
+  parity-checked code.
+- `TOWER_FIGHT_VERSION` (1) marks the fight rules for saved climbs. A climb log stores each floor's full fight input,
+  so `replayFloor()` re-runs it with every event (for the climb scene).
 
-- New file `src/sim/towerFight.ts`: a 3-against-1 fight loop. The hero side is adapted from `simulate()` in
-  `combat.ts` (the same fighter rules, so a build plays the same as in the Arena), with each hero's foe = the monster
-  and the monster's foe chosen per move. The monster side is new (moves, stagger, ultimates).
-- `combat.ts` does not change: Arena fights, `SIM_VERSION` and the TS → Rust parity stay as they are. The Tower is PvE
-  and off-chain (no Rust port), as in v1. The Tower gets its own `TOWER_VERSION` for climb replays.
-- Deterministic like all `src/sim`: integers (ppm) and `Rng` only, no DOM / Node.
-- Cost of the copy: a fix to a shared fighter rule in `combat.ts` must be copied into `towerFight.ts` by hand. A later
-  refactor can make both use one core; it is not part of this change, because it would touch the parity-checked code.
+## Not built yet
 
-## What else changes
-
-- `src/sim/tower.ts`: floors from the monster list, the climb with HP resets every 5 floors, Seals on a break.
-- Server `routes/tower.ts` and `validate.ts`: the team is `[front, middle, back]`, no Finisher share, no ghost pool.
-- Tower panel (`towerUI.ts`): order picker, monster cards (moves, weak / resisted lines, ultimates), the climb log as
-  one fight per floor.
-- Climb scene (`towerScene.ts`, branch `feat/v51-tower-scene`): 3 heroes in a row facing the monster, the stagger bar,
-  ultimate wind-ups. After the scene branch is merged.
-- `docs/FACTS.md`: the Tower lines (v1 relay, ghost floors, Ruler) when this ships.
-
-## Open questions for the owner
-
-1. Seals on a break (table above): yes, or another idea?
-2. On the 5-floor reset, do fallen heroes come back, or only the ones standing?
-3. Do normal monsters get a small stagger bar too, or only bosses?
-4. The monster names and moves above: OK as placeholders?
+- The climb scene (`feat/v51-tower-scene`) still shows the v1 relay: it needs 3 heroes facing the monster, the
+  stagger bar, wind-ups and breaks, from `replayFloor()` events. The per-fight ▶ (the 1-on-1 replay viewer) was
+  removed from the Tower panel for the same reason.
+- Monster art (emoji and a colour today), more monsters per floor band, a monster page in the panel beyond the tooltip.

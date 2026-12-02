@@ -116,6 +116,43 @@ async function firstVisit(vp) {
   } finally {
     await s.close();
   }
+  // the town's gift may go to the mine first (the sim allows it): the first quest takes any repair, it does not wait
+  // hours for the lumber ruin to make 30 wood
+  s = await session(vp, { first: true });
+  try {
+    await s.open();
+    await s.waitFor('.st-start [data-s="skip"]', 6000);
+    await s.tap('.st-start [data-s="skip"]', 1200);
+    if (await s.waitFor('.gd-skip', 4000)) await s.tap('.gd-skip', 800);
+    await s.waitView('town');
+    await s.waitFor('.tn-today', 6000);
+    await showCard(s, 'today');
+    await s.waitFor('.fsteps [data-a="farmUpgrade"][data-i="lumber"]', 6000);
+    // open the mine (as a tap on the map does) and repair it from its panel
+    await s.p.evaluate(() => {
+      const b = document.createElement('button');
+      b.dataset.a = 'goto';
+      b.dataset.i = 'mine';
+      (document.getElementById('panel') ?? document.body).appendChild(b); // the UI's clicks are delegated on #panel
+      b.click();
+      b.remove();
+    });
+    const btn = '[data-a="farmUpgrade"][data-i="mine"]';
+    ok(`${L}: mine first: the mine's panel offers its repair`, await s.waitFor(btn, 4000));
+    await s.tap(`${btn}:visible`, 1500);
+    const lv = await s.p.evaluate(async () => {
+      const r = await fetch('/api/farm?playerId=' + encodeURIComponent(localStorage.getItem('mochi.pid') ?? ''));
+      return (await r.json()).lv;
+    }).catch(() => null);
+    ok(`${L}: mine first: the server has the mine repaired and the lumber yard still a ruin`, lv?.mine === 1 && lv?.lumber === 0, JSON.stringify(lv));
+    if (await s.visible('button[data-a="townClose"]')) await s.tap('button[data-a="townClose"]:visible', 600);
+    await showCard(s, 'today');
+    ok(`${L}: mine first: the first quest ticks (the card moves to the next step)`, (await s.has('.fsteps')) && !(await s.has('.fsteps [data-a="farmUpgrade"]')) && (await s.has('.fsteps-dots i.on')), await s.text('.fsteps'));
+    await s.shot('town-mine-first');
+    s.clean('mine first');
+  } finally {
+    await s.close();
+  }
 }
 
 // ---------- town ----------

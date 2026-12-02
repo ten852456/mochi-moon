@@ -60,8 +60,6 @@
 .tw-line { display: inline-flex; align-items: center; gap: 3px; font-size: 0.75em; opacity: 0.9; }
 .tw-lic { width: 16px; height: 16px; vertical-align: middle; }
 .tw-gear { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; margin-top: 2px; }
-.tw-badge { padding: 1px 6px; border-radius: 6px; font-size: 0.68em; white-space: nowrap; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.1); opacity: 0.6; }
-.tw-badge.on { opacity: 1; border-color: rgba(255, 213, 107, 0.6); color: #fff3cf; }
 .tw-hint { font-size: 0.68em; opacity: 0.6; line-height: 1.2; min-height: 2.4em; }
 .tw-ctl { display: flex; gap: 4px; margin-top: 2px; }
 #panel .tw .tw-ib { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 6px; border-radius: 8px; font-size: 0.85em; font-weight: 700; line-height: 1; cursor: pointer;
@@ -90,13 +88,11 @@
 .tw-itxt small { display: block; font-size: 0.72em; opacity: 0.7; }
 .tw-count { display: flex; align-items: center; gap: 6px; }
 .tw-count b { min-width: 14px; text-align: center; font-size: 1.15em; }
-.tw-have { grid-column: 3; justify-self: end; font-size: 0.7em; opacity: 0.6; }
 .tw-seg { display: inline-flex; margin-top: 8px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.1); }
 #panel .tw .tw-seg button { padding: 4px 12px; border: 0; border-radius: 8px; cursor: pointer; font-size: 0.85em; color: inherit; --fill: transparent; --sh: none; opacity: 0.75; }
 #panel .tw .tw-seg button.on { opacity: 1; color: #3a2400; font-weight: 700; --fill: linear-gradient(180deg, #ffe7a0, #f0b429); --sh: 0 2px 0 #8a5a00; }
 
 /* climb buttons */
-.tw-go { border-color: rgba(255, 213, 107, 0.55); background: radial-gradient(120% 120% at 50% 0%, rgba(255, 213, 107, 0.12), transparent 60%), var(--tw-bg); }
 .tw-gos { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
 #panel .tw .tw-cta { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 10px 9px; border-radius: 14px; cursor: pointer; color: #3a2400;
   --fill: linear-gradient(180deg, #ffeeb0, #f0b429 55%, #d8941a); --sh: inset 0 3px 0 rgba(255, 255, 255, 0.55), 0 4px 0 #8a5a00, 0 8px 18px rgba(240, 180, 41, 0.35); border: 2.5px solid #5a3a00; }
@@ -126,7 +122,6 @@
 .tw-pip.boss { height: 12px; margin-top: -2px; outline: 1px solid rgba(255, 213, 107, 0.6); }
 .tw-pip.ok { background: var(--tw-green); }
 .tw-pip.bad { background: var(--tw-red); box-shadow: 0 0 8px var(--tw-red); }
-#panel .tw .tw-watch { padding: 7px 16px; border-radius: 12px; cursor: pointer; font-weight: 700; color: #fff; --fill: linear-gradient(180deg, #7c66e0, #4a37a8); border: 1px solid #b6a8ff; --sh: 0 3px 0 #2a1d6a; }
 .tw-log > summary { cursor: pointer; margin-top: 6px; font-size: 0.85em; opacity: 0.8; }
 
 /* today's floors: a little tower */
@@ -153,10 +148,8 @@
 .t-clear .tw-st { color: var(--tw-green); }
 .t-lost .tw-st { color: var(--tw-red); }
 .tw-floor.t-boss .tw-st { right: 18px; }
-.tw-base { margin-top: 2px; padding: 3px; border-radius: 6px; text-align: center; font-size: 0.7em; letter-spacing: 0.1em; opacity: 0.6; background: rgba(0, 0, 0, 0.3); }
 
 .tw-lock { text-align: center; }
-.tw-taster { border-color: var(--tw-gold); }
 
 @media (max-width: 560px) {
   .tw-head { grid-template-columns: 1fr; }
@@ -170,3 +163,187 @@
 @media (prefers-reduced-motion: reduce) {
   .tw-trophy { animation: none; }
 }
+
+/* ---------- v2: tabs, zones, pinned climb bar, result step (docs/design/TOWER_UX.md) ---------- */
+.tw-crest { object-fit: contain; padding: 3px; }
+.tw-title b { font-size: 1.15em; }
+.tw-ticket img { width: 24px; height: 24px; }
+.tw-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+#panel .tw .tw-tab { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 4px 6px; border-radius: 14px; color: #fff4e4; font-size: 14px; --fill: #352b63; --sh: none; border: 2px solid #1b1433; }
+#panel .tw .tw-tab.on { color: #3a2400; --fill: #ffd572; --sh: 0 3px 0 #8a5a00; font-weight: 700; }
+.tw-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a wide window shows the floors beside the team: no tab for them */
+@media (min-width: 901px) { #panel .tw .tw-tab.tw-t-floors { display: none; } .tw-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .tw-wide { display: none; } }
+.tw-strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border-radius: 12px; background: #211a40; font-size: 14px; }
+.tw-equal { margin: 0; padding: 6px 12px; border-radius: 12px; background: #211a40; color: #9ccbff; font-size: 13px; }
+
+/* team card */
+#panel .tw .tw-who { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; min-width: 0; padding: 2px; border: 0; border-radius: 12px; color: inherit; --fill: transparent; --sh: none; }
+#panel .tw .tw-card .tw-ib.x { position: absolute; right: 4px; top: 4px; min-width: 28px; width: 28px; height: 28px; padding: 0; }
+.tw-card.sel { outline: 3px solid #ffd572; outline-offset: 2px; }
+.tw-stats { display: flex; flex-direction: column; align-items: center; gap: 1px; max-width: 100%; }
+.tw-hint { font-size: 12px; opacity: 1; color: #d4c8f7; min-height: 0; }
+#panel .tw .tw-slot { min-height: 28px; padding: 1px 8px; border-radius: 999px; font-size: 12px; color: #fff4e4; --fill: transparent; --sh: none; border: 2px dashed #d4c8f7; }
+.tw-pos { cursor: help; }
+#panel .tw .tw-bench-h .it-ic, #panel .tw .tw-bench-h svg.ic { width: 13px; height: 13px; }
+#panel .tw .tw-bench-h { min-height: 44px; }
+.tw-item { grid-template-rows: auto; }
+.tw-icon { grid-row: auto; }
+.tw-icon .it-ic { width: 34px; height: 34px; }
+.tw-itxt small { opacity: 1; color: #d4c8f7; }
+
+/* the climb bar stays at the bottom of the window (which has 16px of padding under it) */
+.tw-bar { position: sticky; bottom: -16px; z-index: 5; margin: 0 -18px -16px; padding: 8px 18px 14px; background: #2a2150; border-top: 3px solid #1b1433; }
+.tw-bar .tw-gos { grid-template-columns: 1fr 1.6fr; }
+.tw-bar .tw-gos.one { grid-template-columns: 1fr; }
+.tw-costline { margin: 0 0 6px; font-size: 12px; color: #d4c8f7; }
+#panel .tw .tw-bar .tw-cta { padding: 7px 8px; min-height: 52px; }
+#panel .tw .tw-bar .tw-cta small { font-size: 12px; opacity: 1; }
+
+/* lines a monster is weak to or resists */
+.tw-ln { display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px 1px 4px; border-radius: 999px; font-size: 12px; background: #211a40; border: 2px solid var(--c); color: #fff4e4; }
+.tw-ln.ok::after { content: '✓'; color: #b2ebcb; font-weight: 800; }
+.tw-ln.no::after { content: '✗'; color: #ffb3c7; font-weight: 800; }
+.tw-ln.res { opacity: 0.75; border-style: dashed; }
+.tw-match { margin: 3px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
+.tw-match > span:first-child { min-width: 62px; color: #d4c8f7; }
+.tw-cover.ok { color: #b2ebcb; }
+.tw-cover.no { color: #ffb3c7; }
+.tw-modline { margin: 2px 0; font-size: 13px; }
+.tw-modline b { color: #ffb3c7; }
+.tw-cmon, .tw-smon { font-size: 34px; line-height: 1; }
+
+/* floors by zone */
+.tw-map h4 { margin: 0; }
+.tw-map h4 small { opacity: 0.8; font-size: 12px; }
+.tw-tower { gap: 8px; }
+.tw-zone { padding: 4px 6px 6px; border-radius: 12px; border-left: 5px solid var(--z); background: color-mix(in srgb, var(--z) 10%, transparent); }
+.tw-zh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 5px; font-size: 14px; }
+.tw-zh b { color: var(--z); }
+.tw-zh small { color: #d4c8f7; font-size: 12px; }
+.tw-zdone { margin-left: auto; font-size: 12px; color: #b2ebcb; }
+.tw-mname { font-size: 11px; opacity: 1; white-space: normal; line-height: 1.15; }
+.tw-mod { font-size: 11px; }
+.tw-fn { font-size: 11px; opacity: 1; }
+.tw-crown { color: #ffd572; }
+.tw-crown svg { width: 15px; height: 15px; }
+
+/* result: why it stopped and what to try */
+.tw-result h4 { margin: 10px 0 4px; }
+.tw-stop { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.tw-stop > div { flex: 1; min-width: 0; }
+.tw-stop small { display: block; font-size: 12px; color: #d4c8f7; }
+.tw-foe { display: block; height: 10px; margin-top: 4px; border-radius: 6px; overflow: hidden; background: #150e27; border: 2px solid #1b1433; }
+.tw-foe i { display: block; height: 100%; background: #ff9a9a; }
+.tw-tips { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tw-tips li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 10px; border-radius: 12px; background: #211a40; font-size: 14px; }
+.tw-tips svg { flex: none; width: 18px; height: 18px; color: #ffd572; }
+.tw-rw { display: inline-flex; align-items: center; gap: 4px; }
+.tw-cols { display: flex; flex-wrap: wrap; gap: 6px; }
+.tw-cols > span { padding: 1px 10px; border-radius: 999px; background: #211a40; font-size: 13px; }
+
+/* board */
+.tw-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.tw-bcol h4 { margin: 0; }
+.tw-bcol ol { list-style: none; margin: 6px 0 0; padding: 0; }
+.tw-bcol li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 10px; font-size: 14px; }
+.tw-bcol li.me { background: rgba(255, 213, 114, 0.18); }
+.tw-bcol li i { width: 20px; font-style: normal; color: #d4c8f7; }
+.tw-bcol li b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-bcol li em { font-style: normal; font-weight: 700; color: #ffe3a3; }
+.tw-bcol .tw-face { width: 24px; height: 24px; }
+.tw-bteam { display: inline-flex; }
+
+/* not open yet / no team yet */
+.tw-locked { align-items: center; text-align: center; }
+.tw-locked > img { width: 110px; }
+.tw-locked h4, .tw-locked p { margin: 0; }
+.tw-opens { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.tw-opens li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 14px; background: #352b63; }
+.tw-opens .it-seal { width: 40px; height: 40px; }
+.tw-opens small { display: block; color: #d4c8f7; font-size: 13px; }
+.tw-or { width: 40px; text-align: center; color: #d4c8f7; }
+.tw-needs { display: flex; justify-content: center; gap: 14px; margin: 8px 0; }
+.tw-need { display: grid; justify-items: center; gap: 2px; width: 76px; padding: 6px 4px; border-radius: 14px; border: 2px dashed #d4c8f7; }
+.tw-need.on { border-style: solid; border-color: #b2ebcb; }
+.tw-need .tw-face, .tw-need > b { width: 46px; height: 46px; display: grid; place-items: center; font-size: 24px; }
+
+/* beside the climb scene */
+.tc-info { gap: 6px; }
+.tc-info .tw-pips { margin: 2px 0; }
+.tw-pip.now { background: #ffd572; }
+.tw-now { display: flex; align-items: center; gap: 10px; }
+.tw-now b { color: var(--z); display: block; }
+.tw-now small { color: #d4c8f7; }
+.tw-mates { display: flex; flex-wrap: wrap; gap: 6px; }
+.tw-mate { flex: 1 1 0; min-width: 84px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px; border-radius: 12px; background: #352b63; font-size: 13px; }
+.tw-mate small { color: #d4c8f7; font-size: 11px; }
+.tw-mate .tw-face { width: 40px; height: 40px; }
+.tclimbv .fv-side { overflow-y: auto; }
+/* the climb has its own columns in simple mode too (arenaux.css lays a duel's side panel under the arena) */
+@media (min-aspect-ratio: 1/1) {
+  body:not(.info-detail) .fightv.tclimbv { grid-template-columns: minmax(0, 1.9fr) minmax(230px, 1fr); grid-template-rows: minmax(0, 1fr); }
+  body:not(.info-detail) .fightv.tclimbv .fv-side { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; }
+  .tclimbv .fv-slot { --stage-zoom: 1.12; }
+}
+@media (max-aspect-ratio: 1/1) { .tclimbv .fv-slot { --stage-zoom: 1.2; aspect-ratio: 640 / 360; } }
+@media (max-height: 520px), (max-width: 560px) { body[data-view='towerClimb'] header { display: none; } }
+@media (max-height: 520px) {
+  .tc-info .tw-mates, .tc-info .tw-modline { display: none; }
+  .tclimbv .fv-side .actions { margin: 0; }
+  .tw-head { padding: 6px 10px; }
+  .tw-rules { display: none; }
+  .tw-costline { display: none; }
+  #panel .tw .tw-bar .tw-cta { min-height: 42px; padding: 3px 8px; }
+  #panel .tw .tw-tab { min-height: 36px; }
+  .tw-bar { padding-top: 4px; padding-bottom: 10px; }
+}
+@media (max-width: 560px) {
+  .tw-head { grid-template-columns: 1fr auto; padding: 8px 10px; }
+  .tw-title .tw-crest { width: 36px; height: 36px; }
+  .tw-title small { display: none; }
+  .tw-hint { display: block; }
+  .tw-mname { display: block; }
+  .tw-bar .tw-gos { grid-template-columns: 1fr 1.4fr; }
+  .tw-mods { display: flex; }
+  .tw-mod { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #panel .tw .tw-tab { flex-direction: column; gap: 0; font-size: 12px; min-height: 46px; }
+}
+@media (max-width: 900px) { .tw-gearv .tw-col:last-child { order: -1; } }
+.tclimbv .fv-side > .actions:last-child { margin-top: auto; }
+.tclimbv .fv-side > .actions:last-child button { width: 100%; }
+/* upright phone: one row per hero (face, stats and gear, order buttons), front on top */
+@media (max-width: 560px) {
+  .tw-cards { grid-template-columns: 1fr; gap: 12px; }
+  .tw-card { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto; grid-template-areas: 'who stats stats stats' 'who gear gear gear' 'who hint ctl x'; align-items: center; justify-items: start; gap: 2px 8px; padding: 10px 8px 6px; text-align: left; }
+  .tw-card.empty { display: flex; min-height: 70px; align-items: center; }
+  .tw-pos { left: 12px; transform: none; }
+  #panel .tw .tw-who { grid-area: who; }
+  .tw-stats { grid-area: stats; align-items: flex-start; }
+  .tw-card .it-stat { font-size: 12px; }
+  .tw-card .tw-ib { min-height: 32px; height: 32px; }
+  .tw-gear { grid-area: gear; justify-content: flex-start; }
+  .tw-hint { grid-area: hint; }
+  #panel .tw .tw-card .tw-ib.x { position: static; grid-area: x; justify-self: end; }
+  .tw-ctl { grid-area: ctl; justify-self: end; }
+  .tw-ctl .tw-ib { transform: rotate(90deg); }
+}
+/* phone on its side: the hero beside its stats, so a card is one thumb tall */
+@media (max-height: 520px) {
+  .tw-face { width: 44px; height: 44px; }
+  .tw-card { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'who stats' 'gear gear' 'hint ctl'; align-items: center; gap: 2px 6px; padding: 12px 6px 6px; }
+  #panel .tw .tw-who { grid-area: who; }
+  .tw-stats { grid-area: stats; align-items: flex-start; padding-right: 24px; }
+  .tw-stats .it-w { display: none; }
+  .tw-card .tw-gear { grid-area: gear; }
+  .tw-hint { grid-area: hint; text-align: left; }
+  .tw-ctl { grid-area: ctl; justify-self: end; }
+  .tw-card.empty { display: flex; min-height: 90px; }
+}
+/* three narrow cards: the stat's icon stands for its word (the card on tap / hover spells it out) */
+@media (min-width: 561px) { .tw-card .it-w { display: none; } }
+.tw-box > h4 { margin: 0 0 6px; }
+/* the key cap sits in the button's corner, not on a line of its own */
+#panel .tw .tw-cta { position: relative; }
+#panel .tw .tw-cta > .kb-hint { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); margin: 0; }

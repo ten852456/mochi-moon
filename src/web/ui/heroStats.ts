@@ -13,7 +13,7 @@ const AXES: Axis[] = ['hp', 'atk', 'def', 'ctrl', 'late', 'easy'];
 const axisName = (a: Axis) =>
   ({
     hp: L('พลังชีวิต', 'HP'),
-    atk: L('โจมตี', 'Attack'),
+    atk: L('พลังโจมตี', 'Attack'),
     def: L('ป้องกัน', 'Defense'),
     ctrl: L('ควบคุม', 'Control'),
     late: L('โตช่วงท้าย', 'Late game'),

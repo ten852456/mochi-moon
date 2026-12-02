@@ -722,6 +722,24 @@ async function tower(vp, pid) {
     await s.tap('.st-skip', 900);
     ok(`${L}: tower: Skip ends the zone intro`, !(await s.has('.st-root')));
     ok(`${L}: tower: the zone is remembered as seen`, /garden/.test((await s.p.evaluate(() => localStorage.getItem('mm.story.zones.v1'))) ?? ''));
+    // back from the climb: the result comes first, then the team again; a floor and an item explain themselves
+    await s.tap('[data-a="tcBack"]', 1200);
+    ok(`${L}: tower: after the climb the result step shows first`, (await s.visible('.tw-result')) && (await s.visible('[data-a="towerNext"]')));
+    await s.shot('tower-result');
+    await s.fits('tower result');
+    if (await s.p.evaluate(() => innerWidth <= 900)) await s.tap('.tw-t-floors', 600);
+    await s.tap('.tw-floor', 500);
+    ok(`${L}: tower: a tapped floor opens its card`, await s.visible('#ix-card'), await s.text('#ix-card'));
+    await s.shot('tower-floor-card');
+    await s.tap('#ix-card [data-itx]', 400);
+    ok(`${L}: tower: the card's X closes it, the window stays`, !(await s.visible('#ix-card')) && (await s.visible('.town-box')));
+    await s.tap('.tw-t-gear', 600);
+    await s.tap('.it-row .it-big', 500);
+    ok(`${L}: tower: an item's card says where it works (never in Ranked)`, /แรงค์|Ranked/.test(await s.text('#ix-card')), await s.text('#ix-card'));
+    await s.tap('#ix-card [data-itx]', 400);
+    await s.tap('.tw-t-climb', 400);
+    await s.tap('[data-a="towerNext"]', 600);
+    ok(`${L}: tower: next goes back to the team and the climb bar`, !(await s.has('.tw-result')) && (await s.visible('.tw-bar')));
     s.clean('tower');
   } finally {
     await s.close();

@@ -1,0 +1,9 @@
+Create one centered, isolated game item icon for each subject below, one separate square PNG per subject (7 images). Charming hand-drawn 2D Mochi Moon illustration; moon-night lavender and indigo with pastel pink accents, thick dark plum outlines #3a2b33, flat pastel fills with a soft white highlight, one bold simple silhouette that fills about 85% of the frame and still reads at 24 px. No text, no letters, no numbers, no border, no shadow on the ground. Flat solid #ff00ff background for chroma key (no pink-magenta inside the subject).
+
+item-kit1.png: A simple wooden and leather chest-plate armour with one lavender stone rivet in the middle (a beginner's armour).
+item-kit2.png: The same chest-plate armour shape in polished silver-blue metal with gold trim and a glowing violet crystal in the middle.
+item-kit3.png: The same chest-plate armour shape in deep indigo metal with bright gold trim and a glowing golden crescent moon in the middle, small sparkles.
+item-ration.png: A cute white onigiri rice ball with a dark seaweed wrap and a sleepy smiling face.
+item-heart.png: A plump coral-red heart in a small clear glass bottle with a cork, glowing softly.
+item-moonstone.png: A smooth round pale-yellow moon stone with a crescent glow and a few craters, two small sparkles.
+item-seal.png: An empty round golden medallion token with a thick scalloped rim and a plain dark indigo disc in the middle (the middle must be empty).

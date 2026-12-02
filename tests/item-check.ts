@@ -1,0 +1,49 @@
+// Item texts (src/web/features/town/itemFacts.ts): every Seal, Kit, supply, resource and Tower rule has a text in both
+// languages with no hole in it, and the numbers are the sim's. Part of npm test.
+import { setLangValue } from '../src/shared/i18n';
+import { BAND_CAP } from '../src/sim/tower';
+import { LINES } from '../src/sim/types';
+import { withLang } from '../src/web/i18n/lang';
+import * as F from '../src/web/features/town/itemFacts';
+
+let fails = 0;
+const check = (name: string, ok: boolean, info = '') => {
+  if (!ok) fails++;
+  console.log(`${ok ? '✔' : '✘'} ${name} ${info}`);
+};
+const THAI = /[฀-๿]/;
+const run = (lang: 'th' | 'en') => {
+  const texts: string[] = [];
+  const add = (f: F.Facts) => texts.push(f.name, ...f.does, ...(f.get ?? []), ...(f.where ? [f.where] : []));
+  for (const line of LINES)
+    for (const grade of ['D', 'C'] as const)
+      for (const roll of [1, 7, 10]) for (const mutated of [false, true]) add(F.sealFacts({ line, grade, roll, timing: 'late', mutated }));
+  for (const tier of [1, 2] as const) add(F.kitFacts({ tier }));
+  add(F.kitFacts({ tier: 3, line: 'burn' }));
+  for (const s of ['ration', 'spareHeart'] as const) add(F.supplyFacts(s));
+  for (const r of ['moonstone', 'wood', 'ore', 'crystal', 'stardust'] as const) add(F.resFacts(r));
+  for (const r of F.RULE_IDS) add(F.ruleFacts(r));
+  texts.push(...Object.values(F.ACTION).map((f) => f()));
+  const holes = texts.filter((t) => !t.trim() || /undefined|NaN|Infinity|\[object/.test(t));
+  check(`${lang}: no empty or broken text (${texts.length})`, holes.length === 0, holes.slice(0, 2).join(' | '));
+  if (lang === 'en') check('en: no Thai left', !texts.some((t) => THAI.test(t)), texts.find((t) => THAI.test(t)) ?? '');
+};
+run('th');
+withLang('en', () => {
+  setLangValue('en');
+  run('en');
+});
+setLangValue('th');
+const shield = F.sealFx({ line: 'shield', grade: 'C', roll: 7, timing: 'early' });
+check('a C7 Shield Seal gives the 8% of the sim', shield.includes('8%'), shield);
+check('a D7 works at 60% of a C7', Math.abs(F.sealPower({ line: 'hit', grade: 'D', roll: 7, timing: 'early' }) - 0.6) < 0.001);
+check('Kit T2 is +12%', F.kitFx({ tier: 2 }).includes('12%'), F.kitFx({ tier: 2 }));
+check('gear never passes the Full band', F.towerGear({ tier: 3, line: 'hit' }, 'assassin') <= BAND_CAP.full);
+const gear = F.gearText(300, 1_120_000);
+check('geared stats read "base → geared (+%)"', gear === '300 → 336 (+12%)', gear);
+check('no gear shows the plain number', F.gearText(290, 1_000_000) === '290');
+if (fails) {
+  console.error(`${fails} item check(s) failed`);
+  process.exit(1);
+}
+console.log('all item checks passed');

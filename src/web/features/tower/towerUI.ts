@@ -6,17 +6,20 @@
 import { api, type TowerClimbView, type TowerView, type TowerToken } from '../../app/api';
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
-import { MONSTERS_BY_ID, type MonsterDef } from '../../../sim/monsters';
-import { lineLabel } from '../../../sim/skills';
-import { MOD_NAME, climb as runClimb, fightSecs, type ModId, type TowerTeam } from '../../../sim/tower';
-import type { Line } from '../../../sim/types';
+import { MONSTERS_BY_ID, type MonsterDef, type MoveFx } from '../../../sim/monsters';
+import { SKILLS, lineLabel } from '../../../sim/skills';
+import { KIT_MULT, MOD_NAME, climb as runClimb, fightSecs, type ModId, type TowerTeam } from '../../../sim/tower';
+import type { Build, Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from '../town/farmUI';
-import { setVault, vault } from '../town/vaultUI';
+import { baseHp, heroFace, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, supplyIcon, type Card } from '../town/itemCards';
+import { ONLY_TOWER, STAT, SUPPLY_NAME, gearPct, gearText, kitFx, kitName, lineWord, resFacts, ruleFacts, supplyFx, towerGear, type SupplyId } from '../town/itemFacts';
+import { setVault, stashHTML, vault } from '../town/vaultUI';
+import { ZONES } from '../story/storyData';
 import { CRAFT_IDS, type CraftId } from '../../../shared/craft';
-import { renderChibi, rollLook } from '../../art/chibi';
-import { lineIcon, type LineIconId } from '../../art/assets';
+import { IMAGES, LINE_COLORS, lineIcon, type LineIconId } from '../../art/assets';
+import { icon } from '../../ui/icons';
 import { mobPortrait } from './mobArt';
 
 export let tower: TowerView | null = null;
@@ -45,16 +48,6 @@ const monIcon = (id: string) => {
 };
 const KIND: Record<MonsterDef['kind'], [string, string]> = { normal: ['', ''], mini: ['บอสย่อย', 'mini boss'], grand: ['บอสใหญ่', 'grand boss'] };
 const TARGET: Record<string, [string, string]> = { front: ['ตัวหน้า', 'front'], back: ['ตัวหลัง', 'back'], all: ['ทุกตัว', 'all'] };
-/** a monster's moves and ultimates in one line each (the floor card's tooltip and the log) */
-function monsterTip(m: MonsterDef): string {
-  const mv = m.moves.map((x) => `${L(x.name.th, x.name.en)} (${L(TARGET[x.target][0], TARGET[x.target][1])}, ${x.cd}${L(' วิ', ' s')})`);
-  const ult = (m.ults ?? []).map((u) =>
-    u.kind === 'timed'
-      ? `⚡ ${L(u.name.th, u.name.en)}: ${L(`ทุก ${u.cd} วิ (ทำให้เสียหลักเพื่อขัด)`, `every ${u.cd} s (stagger to interrupt)`)}`
-      : `⚡ ${L(u.name.th, u.name.en)}: ${L(`เมื่อเลือดเหลือ ${(u.at ?? []).map((a) => Math.round(a * 100) + '%').join(', ')} (ขัดไม่ได้)`, `at ${(u.at ?? []).map((a) => Math.round(a * 100) + '%').join(', ')} HP (cannot be stopped)`)}`,
-  );
-  return [...mv, ...ult].join('\n');
-}
 const MOD_TIP: Record<ModId, [string, string]> = {
   armored: ['ตีตรงเบาลง 25% · ไฟ/พิษเข้าเต็ม', 'direct hits deal 25% less · burn and poison pass'],
   evasive: ['หลบได้ 3 ครั้งแรก · ไฟ/พิษหลบไม่ได้', 'dodges the first 3 hits · burn and poison cannot be dodged'],
@@ -107,8 +100,6 @@ function roster(): string[] {
   const owned = farm?.owned ?? [];
   return Object.keys(vault?.saves ?? {}).filter((h) => owned.includes(h));
 }
-const sealOn = (h: string) => vault?.seals.find((s) => s.on === h);
-const kitOn = (h: string) => vault?.kit?.find((k) => k.on === h);
 
 /** lines that hold the front well (shields, heals, thorns, dodge): Auto puts one of them in front */
 const FRONT_LINES = new Set<string>(['shield', 'heal', 'poison', 'dodge']);
@@ -122,94 +113,175 @@ function autoTeam() {
   take.spareHeart = Math.min(2, vault?.supplies?.spareHeart ?? 0);
 }
 
-// ---------- look (a game-style panel, styles/tower.css) ----------
+// ---------- look (a game-style panel, styles/tower.css; design notes: docs/design/TOWER_UX.md) ----------
 
-/** a hero's chibi portrait (inline SVG, the class's designed look), cached */
-const faces: Record<string, string> = {};
-const face = (h: string) => `<span class="tw-face" aria-hidden="true">${(faces[h] ??= renderChibi(rollLook(h, 0)))}</span>`;
+type TowerTab = 'climb' | 'floors' | 'gear' | 'board';
+let tab: TowerTab = 'climb';
+/** the result of the last climb is on the screen (step 4) instead of the team (steps 1-3) */
+let showResult = false;
+/** the team slot a tap on a bench hero replaces (a full team) */
+let slot = -1;
+
 const lineOf = (h: string) => (HEROES_BY_ID[h]?.line ?? 'none') as Line;
 const lineImg = (l: string) => `<img class="tw-lic" src="${lineIcon(l as LineIconId)}" alt="">`;
-const lineWord = (l: Line) => lineLabel(l).split(' ').slice(1).join(' ');
+const lineChip = (l: Line, cls = '') => `<span class="tw-ln${cls ? ` ${cls}` : ''}" style="--c:${LINE_COLORS[l]}">${lineImg(l)}${esc(lineWord(l))}</span>`;
+const pct = (a: number, b: number) => `${Math.round((100 * Math.max(0, a)) / Math.max(1, b))}%`;
+const zoneOf = (n: number) => ZONES[Math.min(ZONES.length - 1, Math.floor((n - 1) / 5))];
+
+/** the lines a team's builds deal with: each hero's own line and its skills' lines */
+function linesOf(builds: (Build | undefined)[]): Set<string> {
+  const out = new Set<string>();
+  for (const b of builds) {
+    if (!b) continue;
+    out.add(lineOf(b.hero));
+    for (const s of b.skills) out.add(SKILLS[s.id]?.line ?? 'none');
+  }
+  return out;
+}
+const pickLines = () => linesOf(pick.map((h) => vault?.saves[h]?.build));
 
 function headHTML(t: TowerView) {
-  const rule = (icon: string, th: string, en: string) => `<span class="tw-rule"><i>${icon}</i>${L(th, en)}</span>`;
+  const r = (id: string, ic: string, th: string, en: string) => `<span class="tw-rule"${itemAttr(`rule:${id}`)}><i>${icon(ic)}</i>${L(th, en)}</span>`;
+  const best = t.board.mine ? Math.floor(Math.max(t.board.mine.pure, t.board.mine.fair) / 1e6) : 0;
   return `<div class="tw-head">
-    <div class="tw-title"><span class="tw-crest">🗼</span><div><b>${L('หอเวท', 'Magic Tower')}</b><small>${L(`${t.rules.floors} ชั้น · มอนสเตอร์ชุดเดียวกันทุกคนในวันนี้`, `${t.rules.floors} floors · the same monsters for everyone today`)}</small></div></div>
+    <div class="tw-title"><img class="tw-crest" src="${IMAGES.tdTower}" alt=""><div><small>${L(`${t.rules.floors} ชั้น · มอนสเตอร์ชุดเดียวกันทุกคนในวันนี้`, `${t.rules.floors} floors · the same monsters for everyone today`)}</small>${best ? `<b>${L(`สูงสุดของคุณ F${best}`, `Your best F${best}`)}</b>` : `<b>${L('ปีนให้สูงที่สุด', 'Climb as high as you can')}</b>`}</div></div>
     <div class="tw-tickets">
-      <span class="tw-ticket gold" title="${esc(L('ได้รางวัลและขึ้นกระดาน', 'pays rewards and counts on the board'))}"><i>🎟</i><span><small>${L('ปีนนับผล', 'Counted')}</small><b>${t.left.counted}<small>/${t.left.bankMax}</small></b></span></span>
-      <span class="tw-ticket" title="${esc(L('ฟรี ไม่ได้และไม่เสียอะไร', 'free: no rewards, no cost'))}"><i>🏋</i><span><small>${L('ฝึก', 'Practice')}</small><b>${t.left.practice}</b></span></span>
+      <span class="tw-ticket gold"${itemAttr('rule:counted')}><img src="${IMAGES.ticket}" alt=""><span><small>${L('ปีนนับผล', 'Counted')}</small><b>${t.left.counted}<small>/${t.left.bankMax}</small></b></span></span>
+      <span class="tw-ticket"${itemAttr('rule:practice')}><span><small>${L('ฝึก', 'Practice')}</small><b>${t.left.practice}</b></span></span>
     </div>
-    <div class="tw-rules">
-      ${rule('👥', '3 ฮีโร่สู้พร้อมกัน', '3 heroes fight together')}
-      ${rule('🛡', 'มอนสเตอร์ตีตัวหน้าก่อน', 'monsters hit the front first')}
-      ${rule('❤', `เลือดติดตัว · ฟื้นเต็มทุก ${t.rules.restEvery} ชั้น`, `HP carries · full again every ${t.rules.restEvery} floors`)}
-      ${rule('💫', 'ทำให้เสียหลัก = ตราทำงาน + ขัดท่าไม้ตาย', 'stagger it = Seals fire + its ultimate stops')}
+    <div class="tw-rules" aria-label="${esc(L('กติกา', 'Rules'))}">
+      ${r('front', 'shield', 'ตัวหน้าโดนก่อน', 'Front is hit first')}
+      ${r('weak', 'target', 'จุดอ่อน', 'Weak lines')}
+      ${r('stagger', 'boom', 'เสียหลัก', 'Stagger')}
+      ${r('carry', 'heart', 'เลือดติดตัว', 'HP carries')}
+      ${r('share', 'heal', 'แบ่งฮีล', 'Shared heals')}
+      ${r('fatigue', 'clock', 'ความล้า', 'Fatigue')}
     </div>
   </div>`;
 }
 
-/** today's floors as a little tower: F1 at the bottom, bosses in gold, the last climb's progress marked */
+function tabsHTML() {
+  const tb = (id: TowerTab, ic: string, th: string, en: string) =>
+    `<button class="tw-tab tw-t-${id}${tab === id ? ' on' : ''}" role="tab" aria-selected="${tab === id}" data-a="towerTab" data-i="${id}">${icon(ic)}<span>${L(th, en)}</span></button>`;
+  return `<div class="tw-tabs" role="tablist">${tb('climb', 'swords', 'ปีน', 'Climb')}${tb('floors', 'flag', 'ชั้นวันนี้', 'Floors')}${tb('gear', 'shield', 'ของ', 'Gear')}${tb('board', 'trophy', 'กระดาน', 'Board')}</div>`;
+}
+
+// ---------- today's floors ----------
+/** effects of a move, in words */
+function moveWords(x: MoveFx): string {
+  const w = [
+    x.hit ? (x.times && x.times > 1 ? L(`ตี ×${x.times}`, `hits ×${x.times}`) : L('ตี', 'hits')) : '',
+    x.burn ? L('ติดไฟ', 'burns') : '', x.poison ? L('พิษ', 'poisons') : '', x.freeze ? L('แช่แข็ง', 'freezes') : '', x.slow ? L('ช้าลง', 'slows') : '',
+    x.shield ? L('ได้โล่', 'gains a shield') : '', x.heal ? L('ฟื้นเลือด', 'heals') : '', x.thorns ? L('หนาม', 'thorns') : '', x.addTimes ? L('ตีหลายครั้งขึ้น', 'more hits') : '',
+  ];
+  return w.filter(Boolean).join(L(' + ', ' + '));
+}
+/** a move that only helps the monster has no one to hit */
+const selfOnly = (x: MoveFx) => !x.hit && !x.burn && !x.poison && !x.freeze && !x.slow;
+const targetWord = (x: MoveFx) => (selfOnly(x) ? L('ตัวเอง', 'itself') : L(TARGET[x.target][0], TARGET[x.target][1]));
+
+/** weak lines with ✓ / ✗ for what the team brings, then the resisted lines */
+function matchHTML(m: MonsterDef, have: Set<string> | null): string {
+  const weak = m.weak.map((l) => `${lineChip(l, have ? (have.has(l) ? 'ok' : 'no') : '')}`).join('');
+  const res = m.resist.map((l) => lineChip(l, 'res')).join('');
+  return `<div class="tw-match"><span>${L('จุดอ่อน', 'Weak to')}</span>${weak}</div><div class="tw-match"><span>${L('ต้าน', 'Resists')}</span>${res}</div>`;
+}
+registerCard('floor', ([n]): Card | null => {
+  const f = tower?.floors.find((x) => x.n === Number(n));
+  const m = f && mon(f.monster);
+  if (!f || !m) return null;
+  const z = zoneOf(f.n);
+  const have = pick.length ? pickLines() : null;
+  const hit = have && m.weak.some((l) => have.has(l));
+  const moves = [
+    ...m.moves.map((x) => `${L(x.name.th, x.name.en)}: ${moveWords(x)} → ${targetWord(x)} (${L(`ทุก ${x.cd} วิ`, `every ${x.cd} s`)})`),
+    ...(m.ults ?? []).map((u) => {
+      const when = u.kind === 'timed' ? L(`ทุก ${u.cd} วิ · ทำให้เสียหลักตอนชาร์จ = ขัดได้`, `every ${u.cd} s · stagger it while it charges to stop it`) : L(`เมื่อเลือดเหลือ ${(u.at ?? []).map((a) => `${Math.round(a * 100)}%`).join(', ')} · ขัดไม่ได้`, `at ${(u.at ?? []).map((a) => `${Math.round(a * 100)}%`).join(', ')} HP · cannot be stopped`);
+      return `⚡ ${L(u.name.th, u.name.en)}: ${moveWords(u)} → ${targetWord(u)} (${when})`;
+    }),
+  ];
+  return {
+    name: L(m.name.th, m.name.en),
+    icon: `<span class="tw-cmon" aria-hidden="true">${monIcon(m.id)}</span>`,
+    color: z.accent,
+    sub: `F${f.n} · ${L(z.name.th, z.name.en)}${f.kind === 'normal' ? '' : ` · ${L(KIND[f.kind][0], KIND[f.kind][1])}`}`,
+    does: moves,
+    extra: `${matchHTML(m, have)}${have ? `<p class="tw-cover ${hit ? 'ok' : 'no'}">${hit ? L('ทีมนี้มีสายที่มันแพ้ทาง', 'This team has a line it is weak to') : L('ทีมนี้ไม่มีสายที่มันแพ้ทาง', 'This team has no line it is weak to')}</p>` : ''}${f.mods.map((x) => `<p class="tw-modline"><b>${esc(modName(x))}</b> ${esc(L(MOD_TIP[x][0], MOD_TIP[x][1]))}</p>`).join('')}`,
+  };
+});
+
+/** today's floors by zone, the top zone first: F1 at the bottom, the boss at the end of each zone */
 function floorsHTML(t: TowerView) {
   const tile = (f: TowerView['floors'][number]) => {
     const m = mon(f.monster);
     const done = last?.climb.floors.find((x) => x.n === f.n);
     const st = done ? (done.cleared ? ' t-clear' : ' t-lost') : '';
     const boss = f.kind !== 'normal';
-    const mods = f.mods.map((x) => `<span class="tw-mod" title="${esc(`${modName(x)}: ${L(MOD_TIP[x][0], MOD_TIP[x][1])}`)}">${esc(modName(x))}</span>`).join('');
-    const weak = m ? `<span class="tw-wk" title="${esc(L('เสียหลักง่ายกับสายนี้', 'staggers fast to these lines'))}">${m.weak.map(lineImg).join('')}</span>` : '';
-    const tip = m
-      ? `${L(m.name.th, m.name.en)}${boss ? ` (${L(KIND[f.kind][0], KIND[f.kind][1])})` : ''}\n${L('จุดอ่อน', 'weak')}: ${m.weak.map((l) => lineLabel(l)).join(' ')} · ${L('ต้าน', 'resists')}: ${m.resist.map((l) => lineLabel(l)).join(' ')}\n${monsterTip(m)}`
-      : '';
-    return `<div class="tw-floor${boss ? ` t-boss t-${f.kind}` : ''}${st}" title="${esc(tip)}">
-      <span class="tw-fn">F${f.n}</span>${boss ? '<span class="tw-crown">👑</span>' : ''}
+    const label = `F${f.n} ${m ? L(m.name.th, m.name.en) : f.monster}`;
+    return `<div class="tw-floor${boss ? ` t-boss t-${f.kind}` : ''}${st}"${itemAttr(`floor:${f.n}`)} aria-label="${esc(label)}">
+      <span class="tw-fn">F${f.n}</span>${boss ? `<span class="tw-crown">${icon('crown')}</span>` : ''}
       <span class="tw-mon">${monIcon(f.monster)}</span>
       <span class="tw-mname">${esc(m ? L(m.name.th, m.name.en) : f.monster)}</span>
-      ${weak}${mods ? `<span class="tw-mods">${mods}</span>` : ''}
+      ${m ? `<span class="tw-wk">${m.weak.map(lineImg).join('')}</span>` : ''}
+      ${f.mods.length ? `<span class="tw-mods">${f.mods.map((x) => `<span class="tw-mod">${esc(modName(x))}</span>`).join('')}</span>` : ''}
       ${done ? `<span class="tw-st">${done.cleared ? '✓' : '✗'}</span>` : ''}
     </div>`;
   };
-  // rows of 5 from the top floor down, so the tower reads bottom-up like the climb
-  const rows: string[] = [];
-  for (let top = t.floors.length; top > 0; top -= 5) rows.push(`<div class="tw-row">${t.floors.filter((f) => f.n <= top && f.n > top - 5).map(tile).join('')}</div>`);
-  return `<details class="tw-box tw-map" open><summary><b>🗺 ${L('ชั้นของวันนี้', "Today's floors")}</b> <small>${L('ชี้ที่ชั้นเพื่อดูท่ามอนสเตอร์ · 👑 บอส · ไอคอนสาย = จุดอ่อน · ป้ายแดง = ตัวปรับ', 'hover a floor for its moves · 👑 boss · line icons = weak to · red tags = modifiers')}</small></summary>
-    <div class="tw-tower">${rows.join('')}<div class="tw-base">${L('ทางเข้า', 'Entrance')}</div></div></details>`;
+  const zones = [...ZONES].reverse().map((z) => {
+    const fs = t.floors.filter((f) => f.n >= z.floor && f.n < z.floor + 5);
+    const first = t.firstClears.includes(z.bossFloor);
+    return `<div class="tw-zone" style="--z:${z.accent}"><div class="tw-zh"><b>${esc(L(z.name.th, z.name.en))}</b><small>${esc(L(z.tag.th, z.tag.en))}</small>${first ? `<span class="tw-zdone">${icon('check')} ${L('ผ่านแล้วซีซั่นนี้', 'cleared this season')}</span>` : ''}</div><div class="tw-row">${fs.map(tile).join('')}</div></div>`;
+  });
+  return `<section class="tw-box tw-map"><h4>${L('ชั้นของวันนี้', "Today's floors")} <small>${L('แตะชั้นเพื่อดูท่าและจุดอ่อน', 'tap a floor for its moves and weak lines')}</small></h4>
+    <div class="tw-tower">${zones.join('')}</div></section>`;
 }
 
-const POS: [string, string, string, string][] = [
-  ['หน้า', 'FRONT', 'โดนตีก่อน: ใส่ตัวถึก', 'takes the hits: put a tough one here'],
-  ['กลาง', 'MIDDLE', 'ปลอดภัยที่สุด', 'the safest spot'],
-  ['หลัง', 'BACK', 'บางท่ากระโดดตีตัวหลัง', 'some moves jump to the back'],
+// ---------- step 1: the team ----------
+const POS: ['front' | 'middle' | 'back', string, string][] = [
+  ['front', 'หน้า', 'FRONT'],
+  ['middle', 'กลาง', 'MIDDLE'],
+  ['back', 'หลัง', 'BACK'],
 ];
+/** who gets hit in this place today, with numbers from today's monsters */
+function posHint(i: number, t: TowerView): string {
+  const on = (tg: 'front' | 'back' | 'all') => t.floors.filter((f) => [...(mon(f.monster)?.moves ?? []), ...(mon(f.monster)?.ults ?? [])].some((x) => x.target === tg && !selfOnly(x))).length;
+  if (i === 0) return L('โดนตีก่อนทุกชั้น', 'hit first on every floor');
+  if (i === 1) return L(`โดนเฉพาะท่าตีทุกตัว (${on('all')} ชั้น)`, `only moves on all (${on('all')} floors)`);
+  return L(`โดนท่าตีหลัง ${on('back')} ชั้น`, `back attacks on ${on('back')} floors`);
+}
 
-function teamHTML() {
+/** no team of 3 yet: what the Tower needs and how to get it */
+function needHTML(): string {
+  const r = roster();
+  const dots = [0, 1, 2].map((i) => `<span class="tw-need${r[i] ? ' on' : ''}">${r[i] ? heroFace(r[i]) : '<b>?</b>'}<small>${r[i] ? esc(name(r[i])) : L('ยังไม่มี', 'empty')}</small></span>`).join('');
+  return `<div class="tw-box tw-lock"><b>${L(`ทีมหอเวท ${r.length}/3`, `Tower team ${r.length}/3`)}</b><div class="tw-needs">${dots}</div>
+    <p class="small">${L('ต้องมีฮีโร่ 3 ตัวที่มี build ในสมุดฮีโร่: เล่นรอบในสนามประลองให้จบ แล้วกดเก็บ build', 'You need 3 heroes with a Hero Book Save: finish Arena runs and keep their builds')}</p></div>`;
+}
+
+function teamHTML(t: TowerView) {
   if (!vault || !farm) return `<div class="tw-box"><p class="muted">${L('กำลังโหลดสมุดฮีโร่…', 'Loading your Hero Book…')}</p></div>`;
   const r = roster();
-  if (r.length < 3)
-    return `<div class="tw-box tw-lock"><b>🔒 ${L('ต้องมีฮีโร่ 3 ตัวที่มี build ในสมุดฮีโร่', 'You need 3 heroes with a Hero Book Save')}</b>
-      <p class="small">${L(`ตอนนี้มี ${r.length}/3 · เล่นรอบในสนามประลองให้จบแล้วเก็บ build`, `You have ${r.length}/3 · finish Arena runs and keep their builds`)}</p>
-      <div class="actions"><button class="primary" data-a="enterArena">${L('ไปสนามประลอง', 'To the Arena')}</button></div></div>`;
+  if (r.length < 3) return needHTML();
   if (!pick.length) autoTeam();
   const cards = [0, 1, 2]
     .map((i) => {
-      const [pth, pen, hth, hen] = POS[i];
+      const [pid, pth, pen] = POS[i];
       const h = pick[i];
-      if (!h) return `<div class="tw-card empty"><span class="tw-pos">${L(pth, pen)}</span><span class="tw-plus">＋</span><small>${L('เลือกฮีโร่จากด้านล่าง', 'pick a hero below')}</small></div>`;
+      const pos = `<span class="tw-pos"${itemAttr(`rule:${pid}`)}>${L(pth, pen)}</span>`;
+      if (!h) return `<div class="tw-card empty">${pos}<span class="tw-plus">＋</span><small>${L('เลือกฮีโร่จากด้านล่าง', 'pick a hero below')}</small></div>`;
       const s = sealOn(h);
       const k = kitOn(h);
       const l = lineOf(h);
       const move = (d: number, label: string, title: string) =>
-        `<button class="tw-ib" data-a="towerMove" data-h="${esc(h)}" data-n="${d}" title="${esc(title)}" aria-label="${esc(title)}" ${i + d < 0 || i + d >= pick.length ? 'disabled' : ''}>${label}</button>`;
-      return `<div class="tw-card" style="--pa:var(--p-${l})">
-        <span class="tw-pos" title="${esc(L(hth, hen))}">${L(pth, pen)}</span>
-        ${face(h)}
-        <b class="tw-name">${esc(name(h))}</b>
-        <span class="tw-line">${lineImg(l)}${esc(lineWord(l))}</span>
-        <span class="tw-gear">
-          <span class="tw-badge${s ? ' on' : ''}" title="${esc(L('ตรา: ทำงานเมื่อมอนสเตอร์เสียหลัก', 'Seal: fires when the monster is staggered'))}">✦ ${s ? `${esc(lineWord(s.line))} ${s.grade}${s.roll}` : L('ไม่มีตรา', 'no Seal')}</span>
-          <span class="tw-badge${k ? ' on' : ''}" title="${esc(L('Kit: เลือดและพลังโจมตีเพิ่มในหอเวท', 'Kit: more HP and damage in the Tower'))}">🛠 ${k ? `Kit T${k.tier}` : L('ไม่มี Kit', 'no Kit')}</span>
-        </span>
-        <small class="tw-hint">${L(hth, hen)}</small>
-        <span class="tw-ctl">${move(-1, '◀', L('ไปข้างหน้า', 'Move forward'))}${move(1, '▶', L('ไปข้างหลัง', 'Move back'))}<button class="tw-ib x" data-a="towerPick" data-h="${esc(h)}" title="${esc(L('เอาออก', 'Remove'))}" aria-label="${esc(L('เอาออก', 'Remove'))}">✕</button></span>
+        `<button class="tw-ib" data-a="towerMove" data-h="${esc(h)}" data-n="${d}" aria-label="${esc(title)}" ${i + d < 0 || i + d >= pick.length ? 'disabled' : ''}>${label}</button>`;
+      return `<div class="tw-card${slot === i ? ' sel' : ''}" style="--pa:var(--p-${l})">
+        ${pos}
+        <button class="tw-ib x" data-a="towerPick" data-h="${esc(h)}" aria-label="${esc(L(`เอา${name(h)}ออก`, `Remove ${name(h)}`))}">✕</button>
+        <button class="tw-who" data-a="towerSlot" data-n="${i}" aria-pressed="${slot === i}" aria-label="${esc(L(`เปลี่ยน${name(h)}`, `Swap ${name(h)}`))}">${heroFace(h)}<b class="tw-name">${esc(name(h))}</b><span class="tw-line">${lineImg(l)}${esc(lineWord(l))}</span></button>
+        ${towerStatsHTML(h)}
+        <span class="tw-gear">${s ? sealChip(s) : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${L('ตรา', 'Seal')}</button>`}${k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ Kit</button>`}</span>
+        <small class="tw-hint">${posHint(i, t)}</small>
+        <span class="tw-ctl">${move(-1, '◀', L('ไปข้างหน้า', 'Move forward'))}${move(1, '▶', L('ไปข้างหลัง', 'Move back'))}</span>
       </div>`;
     })
     .join('');
@@ -217,55 +289,60 @@ function teamHTML() {
     .filter((h) => !pick.includes(h))
     .map((h) => {
       const l = lineOf(h);
-      return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}" ${pick.length >= 3 ? 'disabled' : ''}>${face(h)}<b>${esc(name(h))}</b><small>${lineImg(l)} ${L(`ชนะ ${vault!.saves[h].wins}`, `${vault!.saves[h].wins} W`)}</small></button>`;
+      const hp = baseHp(h);
+      return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}">${heroFace(h)}<span><b>${esc(name(h))}</b><small>${lineImg(l)}${esc(lineWord(l))}${hp ? ` · ${icon('heart')}${gearText(hp, towerGear(kitOn(h), h))}` : ''}</small></span></button>`;
     })
     .join('');
-  return `<section class="tw-box tw-step"><h4><span class="tw-num">1</span>${L('จัดทีม 3 ตัวและลำดับ', 'Pick 3 heroes and their order')} <button class="small" data-a="towerAuto" data-key="a" title="${esc(L('3 ตัวที่ชนะเยอะสุด ตัวถึกอยู่หน้า', 'your 3 best Saves, a tough one in front'))}">✨ Auto</button></h4>
+  const tip = slot >= 0 ? L(`แตะฮีโร่ด้านล่างเพื่อใส่แทน${name(pick[slot] ?? '')}`, `Tap a hero below to replace ${name(pick[slot] ?? '')}`) : pick.length < 3 ? L('แตะฮีโร่เพื่อใส่ทีม', 'Tap a hero to add it') : L('ตัวสำรอง: แตะตัวในทีมก่อน แล้วแตะตัวที่จะใส่แทน', 'Bench: tap a team hero, then the one to put in its place');
+  return `<section class="tw-box tw-step"><h4><span class="tw-num">1</span>${L('จัดทีมและลำดับ', 'Team and order')} <button class="small" data-a="towerAuto" data-key="a">${icon('sparkle')} ${L('จัดให้', 'Auto')}</button></h4>
     <div class="tw-cards">${cards}</div>
-    ${bench ? `<p class="tw-sub">${L('ฮีโร่ในสมุด: แตะเพื่อใส่ทีม', 'Your Hero Book: tap one to add it')}</p><div class="tw-bench">${bench}</div>` : ''}
+    ${bench ? `<p class="tw-sub">${tip}</p><div class="tw-bench">${bench}</div>` : ''}
   </section>`;
 }
 
+// ---------- step 2: supplies ----------
 const RULE_HELP: Record<'auto' | 'heartsOnly' | 'none', [string, string]> = {
-  auto: ['ข้าวปั้นให้คนเลือดน้อยก่อนเข้าชั้น · หัวใจเมื่อทีมล้มหมด', 'Rations go to a low-HP hero before a floor · a Heart when the whole team falls'],
-  heartsOnly: ['เก็บข้าวปั้นไว้ · ใช้หัวใจเมื่อทีมล้มหมดเท่านั้น', 'keep the Rations · a Heart only when the whole team falls'],
-  none: ['ไม่ใช้ของเลย (ชั้นที่ไม่ใช้ของนับเป็นชั้นสะอาดของตราทอง)', 'use nothing (floors without supplies count as clean for the Coin Seal)'],
+  auto: ['ใช้ข้าวปั้นและหัวใจเองเมื่อจำเป็น', 'Rations and Hearts are used when needed'],
+  heartsOnly: ['เก็บข้าวปั้นไว้ ใช้หัวใจเมื่อทีมล้มหมดเท่านั้น', 'Keep the Rations; a Heart only when the whole team falls'],
+  none: ['ไม่ใช้ของเลย (ชั้นที่ไม่ใช้ของนับให้ตราทอง)', 'Use nothing (floors without supplies count for the Gold Seal)'],
 };
 
 function suppliesHTML(t: TowerView) {
   if (!vault || !farm || roster().length < 3) return '';
   const have = vault.supplies ?? { ration: 0, spareHeart: 0 };
-  const item = (k: 'ration' | 'spareHeart', icon: string, th: string, en: string, dth: string, den: string) =>
-    `<div class="tw-item"><span class="tw-icon">${icon}</span><span class="tw-itxt"><b>${L(th, en)}</b><small>${L(dth, den)}</small></span>
-      <span class="tw-count"><button class="tw-ib" data-a="towerTake" data-i="${k}" data-n="-1" aria-label="−" ${take[k] ? '' : 'disabled'}>−</button><b>${take[k]}</b><button class="tw-ib" data-a="towerTake" data-i="${k}" data-n="1" aria-label="+" ${take[k] < Math.min(t.rules.supplyMax, have[k]) ? '' : 'disabled'}>+</button></span>
-      <small class="tw-have">${L(`มี ${have[k]}`, `have ${have[k]}`)}</small></div>`;
-  const seg = (v: 'auto' | 'heartsOnly' | 'none', th: string, en: string) => `<button class="${v === rule ? 'on' : ''}" data-a="towerRule" data-i="${v}">${L(th, en)}</button>`;
-  return `<section class="tw-box tw-step"><h4><span class="tw-num">2</span>${L('ของใช้ระหว่างปีน', 'Supplies for the climb')} <small>${L(`สูงสุดอย่างละ ${t.rules.supplyMax}`, `up to ${t.rules.supplyMax} each`)}</small></h4>
-    <div class="tw-items">${item('ration', '🍙', 'ข้าวปั้น', 'Ration', 'ฟื้นเลือดก่อนเข้าชั้น', 'heals before a floor')}${item('spareHeart', '💗', 'หัวใจสำรอง', 'Spare Heart', 'ชุบตัวเมื่อทีมล้มหมด', 'revives when the team falls')}</div>
-    <div class="tw-seg" role="group">${seg('auto', 'ใช้อัตโนมัติ', 'Auto')}${seg('heartsOnly', 'เฉพาะหัวใจ', 'Hearts only')}${seg('none', 'ไม่ใช้', 'None')}</div>
-    <p class="tw-sub">${L(RULE_HELP[rule][0], RULE_HELP[rule][1])}</p>
+  const item = (k: SupplyId) => {
+    const max = Math.min(t.rules.supplyMax, have[k]);
+    return `<div class="tw-item"><span class="tw-icon"${itemAttr(`supply:${k}`)}>${supplyIcon(k)}</span><span class="tw-itxt"><b>${SUPPLY_NAME[k]()} <small>${L(`มี ${have[k]}`, `have ${have[k]}`)}</small></b><small>${supplyFx(k)}</small></span>
+      ${have[k] ? `<span class="tw-count"><button class="tw-ib" data-a="towerTake" data-i="${k}" data-n="-1" aria-label="−" ${take[k] ? '' : 'disabled'}>−</button><b>${take[k]}</b><button class="tw-ib" data-a="towerTake" data-i="${k}" data-n="1" aria-label="+" ${take[k] < max ? '' : 'disabled'}>+</button></span>` : `<button class="small" data-a="towerTab" data-i="gear">${L('ทำเพิ่ม', 'Make one')}</button>`}</div>`;
+  };
+  const seg = (v: 'auto' | 'heartsOnly' | 'none', th: string, en: string) => `<button class="${v === rule ? 'on' : ''}" aria-pressed="${v === rule}" data-a="towerRule" data-i="${v}">${L(th, en)}</button>`;
+  return `<section class="tw-box tw-step"><h4><span class="tw-num">2</span>${L('พกของไปด้วย', 'Bring supplies')} <small>${L(`สูงสุดอย่างละ ${t.rules.supplyMax}`, `up to ${t.rules.supplyMax} each`)}</small></h4>
+    <div class="tw-items">${item('ration')}${item('spareHeart')}</div>
+    ${have.ration + have.spareHeart ? `<div class="tw-seg" role="group">${seg('auto', 'ใช้อัตโนมัติ', 'Auto')}${seg('heartsOnly', 'เฉพาะหัวใจ', 'Hearts only')}${seg('none', 'ไม่ใช้', 'None')}</div><p class="tw-sub">${L(RULE_HELP[rule][0], RULE_HELP[rule][1])}</p>` : ''}
   </section>`;
 }
 
+// ---------- step 3: the climb bar (pinned to the bottom of the window) ----------
 function climbHTML(t: TowerView) {
   if (!vault || !farm) return '';
   const r = roster();
-  if (r.length < 3) return '';
+  if (r.length < 3)
+    return `<div class="tw-bar"><div class="tw-gos">${t.left.taster ? `<button class="tw-cta alt" data-a="enterArena"><b>${L('ไปสนามประลอง', 'To the Arena')}</b><small>${L('เก็บ build เพิ่ม', 'keep more builds')}</small></button>` : ''}
+      ${t.left.taster ? `<button class="tw-cta" data-a="towerTaster" data-key="Enter" ${busy || loading ? 'disabled' : ''}><b>${L('ลองปีน 1 ชั้นฟรี', 'Try 1 floor free')}</b><small>${L('ไม่เสียอะไร ยืม build ของบอทได้', 'costs nothing, borrows bot builds')}</small></button>` : `<button class="tw-cta" data-a="enterArena" data-key="Enter"><b>${L('ไปสนามประลอง', 'To the Arena')}</b><small>${L('เก็บ build ให้ครบ 3 ตัว', 'keep 3 builds')}</small></button>`}</div></div>`;
   const ready = pick.length === 3 && pick.every((h) => r.includes(h)) && !busy && !stale && !loading;
   const more = 3 - pick.length;
-  const need = more > 0 ? `<p class="tw-warn">${L(`เลือกฮีโร่อีก ${more} ตัว`, `pick ${more} more hero${more > 1 ? 'es' : ''}`)}</p>` : '';
-  return `<section class="tw-box tw-step tw-go"><h4><span class="tw-num">3</span>${L('ปีน!', 'Climb!')}</h4>${need}
+  const warn = more > 0 ? L(`เลือกฮีโร่อีก ${more} ตัว`, `Pick ${more} more hero${more > 1 ? 'es' : ''}`) : '';
+  const worn = [pick.some((h) => kitOn(h)) ? `Kit −${t.rules.kitWear}` : '', pick.some((h) => sealOn(h)) ? L(`ตรา −${t.rules.sealWear}`, `Seal −${t.rules.sealWear}`) : ''].filter(Boolean).join(' · ');
+  const cost = t.left.counted ? L(`นับผล: ใช้ 1 จาก ${t.left.counted} ครั้ง${worn ? ` · สึก ${worn}` : ''} · ได้แร่ ${t.rules.orePerFloor} ต่อชั้น (ถึง F${t.rules.oreFloors}) · ผ่าน F${t.rules.moonFloor} ได้หินจันทร์`, `Counted: uses 1 of ${t.left.counted}${worn ? ` · wear ${worn}` : ''} · ${t.rules.orePerFloor} ore a floor (to F${t.rules.oreFloors}) · Moonstone for F${t.rules.moonFloor}`) : L('ปีนนับผลหมดแล้ววันนี้ ได้เพิ่มพรุ่งนี้ 1 ครั้ง · ฝึกได้ฟรี', 'No counted climbs left today, 1 more tomorrow · practice is free');
+  return `<div class="tw-bar">${warn ? `<p class="tw-warn">${warn}</p>` : `<p class="tw-costline">${cost}</p>`}
     <div class="tw-gos">
-      <button class="tw-cta" data-a="towerClimb" data-i="counted" data-key="Enter" ${ready && t.left.counted > 0 ? '' : 'disabled'}>
-        <b>⚔ ${L('ปีนนับผล', 'Counted climb')}</b><small>${L(`เหลือ ${t.left.counted}`, `${t.left.counted} left`)} · ⛏ ${L(`แร่ ${t.rules.orePerFloor}/ชั้น`, `${t.rules.orePerFloor} ore/floor`)} · 🌙 F${t.rules.moonFloor}</small></button>
       <button class="tw-cta alt" data-a="towerClimb" data-i="practice" data-key="p" ${ready && t.left.practice > 0 ? '' : 'disabled'}>
-        <b>🏋 ${L('ฝึก', 'Practice')}</b><small>${L(`เหลือ ${t.left.practice} · ฟรี ไม่มีรางวัล`, `${t.left.practice} left · free, no rewards`)}</small></button>
-    </div>
-    <p class="tw-sub">${L(`ปีนนับผลทำให้ Kit สึก ${t.rules.kitWear} และตราสึก ${t.rules.sealWear} · ฝึกไม่เสียอะไร`, `A counted climb wears Kit by ${t.rules.kitWear} and each Seal by ${t.rules.sealWear} · practice costs nothing`)}</p>
-  </section>`;
+        <b>${L('ฝึก', 'Practice')}</b><small>${L(`ฟรี ไม่นับผล · เหลือ ${t.left.practice}`, `free, not counted · ${t.left.practice} left`)}</small></button>
+      <button class="tw-cta" data-a="towerClimb" data-i="counted" data-key="Enter" ${ready && t.left.counted > 0 ? '' : 'disabled'}>
+        <b>${L('ปีนนับผล', 'Counted climb')}</b><small>${L(`มีรางวัล · เหลือ ${t.left.counted}/${t.left.bankMax}`, `pays rewards · ${t.left.counted}/${t.left.bankMax} left`)}</small></button>
+    </div></div>`;
 }
 
-const pct = (a: number, b: number) => `${Math.round((100 * Math.max(0, a)) / Math.max(1, b))}%`;
 function tokenText(k: TowerToken): string {
   // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check
   switch (k.k) {
@@ -346,11 +423,40 @@ export const lastClimb = () => last;
 
 const endWord: Record<string, [string, string]> = { clear: ['ผ่าน', 'clear'], wipe: ['ทีมล้มหมด', 'team down'], time: ['หมดเวลา', 'time'] };
 
+/** what to try next after a stop, most useful first (at most 3) */
+function tips(c: TowerClimbView): string[] {
+  const lost = c.climb.floors.find((f) => !f.cleared);
+  const m = lost && mon(lost.monster);
+  if (!lost || !m || c.taster) return [];
+  const out: string[] = [];
+  const heroes = c.team.heroes.map((h) => h.build.hero);
+  const have = linesOf(c.team.heroes.map((h) => h.build));
+  if (!m.weak.some((l) => have.has(l))) {
+    const sub = roster().find((h) => !heroes.includes(h) && [...linesOf([vault?.saves[h]?.build])].some((l) => m.weak.includes(l as Line)));
+    const words = m.weak.map((l) => lineWord(l)).join(L(' หรือ ', ' or '));
+    out.push(sub ? L(`ใส่ ${name(sub)} ในทีม: มีสาย${words} ที่มันแพ้ทาง`, `Put ${name(sub)} in the team: it brings ${words}, which it is weak to`) : L(`หา build ที่มี skill สาย${words}: เติมแถบเสียหลักเร็วขึ้น ×2`, `Find a build with ${words} skills: they fill its stagger bar ×2`));
+  }
+  // the first hero who fell in the whole climb, and whether it stood in front
+  const first = c.climb.floors.flatMap((f) => heroes.map((h, i) => ({ h, i, n: f.n, down: f.hp[0][i] > 0 && f.hp[1][i] <= 0 }))).find((x) => x.down);
+  if (first && first.i === 0 && !FRONT_LINES.has(lineOf(first.h))) {
+    const tank = heroes.find((h, i) => i > 0 && FRONT_LINES.has(lineOf(h)));
+    if (tank) out.push(L(`ให้ ${name(tank)} ยืนหน้า: ${name(first.h)} ล้มที่ F${first.n} เพราะโดนตีก่อน`, `Put ${name(tank)} in front: ${name(first.h)} is hit first and fell on F${first.n}`));
+  }
+  const noKit = c.team.heroes.filter((h) => !h.kit).map((h) => name(h.build.hero));
+  const noSeal = c.team.heroes.filter((h) => !h.seal).map((h) => name(h.build.hero));
+  if (noKit.length) out.push(L(`ใส่ Kit ให้ ${noKit.join(', ')}: T1 พลังชีวิตและพลังโจมตี +${gearPct(KIT_MULT[1])}%`, `Give ${noKit.join(', ')} a Kit: T1 is HP and attack +${gearPct(KIT_MULT[1])}%`));
+  if (noSeal.length) out.push(L(`ใส่ตราให้ ${noSeal.join(', ')}`, `Give ${noSeal.join(', ')} a Seal`));
+  const s = c.team.supplies;
+  if (s.ration + s.spareHeart === 0) out.push(L('พกข้าวปั้นหรือหัวใจสำรองไปด้วย', 'Bring a Ration or a Spare Heart'));
+  if (first && !out.length) out.push(L(`หา build ที่ดีกว่าให้ ${name(first.h)} (ล้มคนแรกที่ F${first.n}) จากสนามประลอง`, `Find ${name(first.h)} (first to fall, on F${first.n}) a better Save in the Arena`));
+  return out.slice(0, 3);
+}
+
+/** step 4: how far, why it stopped, what to try */
 function resultHTML() {
   const c = last;
   if (!c) return '';
   const lost = c.climb.floors.find((f) => !f.cleared);
-  const counter = lost ? [...new Set(lost.tokens.filter((k) => k.k === 'countered').map((k) => (k as { mod: ModId }).mod))] : [];
   const heroes = c.team.heroes.map((h) => h.build.hero);
   const lines = c.climb.floors
     .map((f) => {
@@ -368,107 +474,179 @@ function resultHTML() {
     .join('');
   // a double KO below the top ends the climb with no lost floor: the team ran out of heroes (Codex review)
   const top = c.climb.reached >= (tower?.floors.length ?? 20);
-  const why = lost
-    ? `<span class="tw-why">${L(`หยุดที่ F${lost.n}`, `Stopped on F${lost.n}`)}${counter.length ? ` · ${L('โดนทาง', 'countered by')} ${counter.map((m) => `<b>${esc(modName(m))}</b> <small class="muted">(${esc(L(MOD_TIP[m][0], MOD_TIP[m][1]))})</small>`).join(', ')}` : ''}</span>`
+  const head = lost
+    ? L(`หยุดที่ F${lost.n}`, `Stopped on F${lost.n}`)
     : c.taster
-      ? `<span class="tw-why">🏆 ${L('ผ่านชั้น 1! ปีนนับผลได้เมื่อมี build ในสมุดฮีโร่ 3 ตัว', 'Floor 1 cleared! Counted climbs open with 3 Hero Book Saves')}</span>`
+      ? L('ผ่านชั้น 1! ปีนนับผลได้เมื่อมี build ในสมุดฮีโร่ 3 ตัว', 'Floor 1 cleared! Counted climbs open with 3 Hero Book Saves')
       : top
-        ? `<span class="tw-why">🏆 ${L('ผ่านครบทุกชั้น!', 'Every floor cleared!')}</span>`
-        : `<span class="tw-why">${L(`หยุดหลัง F${c.climb.reached}: ไม่มีฮีโร่เหลือ`, `Stopped after F${c.climb.reached}: no heroes left`)}</span>`;
+        ? L('ผ่านครบทุกชั้น!', 'Every floor cleared!')
+        : L(`หยุดหลัง F${c.climb.reached}: ไม่มีฮีโร่เหลือ`, `Stopped after F${c.climb.reached}: no heroes left`);
+  // why: the monster, how close it was, who was already down, the weak lines the team lacked, the modifiers in the way
+  let why = '';
+  if (lost) {
+    const m = mon(lost.monster);
+    const have = linesOf(c.team.heroes.map((h) => h.build));
+    const countered = [...new Set(lost.tokens.filter((k) => k.k === 'countered').map((k) => (k as { mod: ModId }).mod))];
+    const gone = heroes.filter((_, i) => lost.hp[0][i] <= 0).map(name);
+    why = `<div class="tw-stop"><span class="tw-smon"${itemAttr(`floor:${lost.n}`)} aria-label="${esc(m ? L(m.name.th, m.name.en) : '')}">${monIcon(lost.monster)}</span><div>
+      <b>${esc(m ? L(m.name.th, m.name.en) : lost.monster)}</b><small>${L(endWord[lost.end][0], endWord[lost.end][1])} · ${L('มอนสเตอร์เหลือเลือด', 'monster HP left')} ${pct(lost.foe, lost.foeMax)} · ${fightSecs(lost)}${L(' วิ', ' s')}</small>
+      <span class="tw-foe"><i style="width:${pct(lost.foe, lost.foeMax)}"></i></span></div></div>
+      ${m ? matchHTML(m, have) : ''}
+      ${gone.length ? `<p class="tw-modline">${L(`เข้าชั้นนี้โดยไม่มี ${esc(gone.join(', '))} (ล้มไปก่อนแล้ว)`, `Came in without ${esc(gone.join(', '))} (already down)`)}</p>` : ''}
+      ${countered.map((x) => `<p class="tw-modline"><b>${esc(modName(x))}</b> ${esc(L(MOD_TIP[x][0], MOD_TIP[x][1]))}</p>`).join('')}`;
+  }
+  const tp = tips(c);
   const rw = c.rewards;
-  const got = [rw.ore ? `⛏ ${rw.ore}` : '', rw.moonstone ? `🌙 ${rw.moonstone}` : '', rw.firstClear.length ? L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`) : '']
-    .filter(Boolean)
-    .join(' · ');
-  const cols = c.columns ? `<p class="small">Pure F${Math.floor(c.columns.pure / 1e6)} · Fair F${Math.floor(c.columns.fair / 1e6)} · Full F${Math.floor(c.columns.full / 1e6)}</p>` : '';
-  // the hero to train: the first one who fell on the floor that stopped the climb
-  const fell = lost ? heroes.findIndex((_, i) => lost.hp[0][i] > 0 && lost.hp[1][i] <= 0) : -1;
-  const loser = fell >= 0 ? heroes[fell] : undefined;
-  // the Arena trains the hero: a better run there replaces its Save (the Ranked offer still decides who you get)
-  const again = loser
-    ? `<div class="actions"><button data-a="enterArena">${L(`ไปสนามประลอง · หา build ใหม่ให้ ${esc(name(loser))}`, `To the Arena · find ${esc(name(loser))} a better Save`)}</button></div>`
+  const rows = [
+    rw.ore ? `<span class="tw-rw"${itemAttr('res:ore')}>${resImg('ore')}<b>+${rw.ore}</b></span>` : '',
+    rw.moonstone ? `<span class="tw-rw"${itemAttr('res:moonstone')}>${resImg('moonstone')}<b>+${rw.moonstone}</b></span>` : '',
+    rw.firstClear.length ? `<span class="tw-rw">${icon('crown')}${L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`)}</span>` : '',
+  ].filter(Boolean).join('');
+  const cols = c.columns
+    ? `<div class="tw-cols">${(['pure', 'fair', 'full'] as const).map((k) => `<span${itemAttr(`rule:${k}`)}>${k === 'pure' ? 'Pure' : k === 'fair' ? 'Fair' : 'Full'} <b>F${Math.floor(c.columns![k] / 1e6)}</b></span>`).join('')}</div>`
     : '';
-  const watch = c.floorsFull ? `<div class="actions"><button class="tw-watch" data-a="climbShow">🎬 ${L('ดูการปีน', 'Watch the climb')}</button></div>` : '';
   // a strip of pips: one per floor tried, green cleared, red where it stopped, grey the rest of today's tower
+  const kind = c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ปีนนับผล', 'Counted climb') : L('ฝึก (ไม่นับผล)', 'Practice (not counted)');
+  const all = !lost && !c.taster && top;
+  return `<section class="tw-box tw-result${lost ? '' : ' win'}">
+    <div class="tw-rhead"><span class="tw-big"><small>${L('ถึงชั้น', 'Reached')}</small>F${c.climb.reached}</span>
+      <span class="tw-rinfo"><span class="tw-kind">${kind}</span><span class="tw-why">${head}</span>${rows ? `<span class="tw-got">${rows}</span>` : c.counted ? '' : `<small class="muted">${L('ไม่มีรางวัล ไม่เสียอะไร', 'no rewards, nothing spent')}</small>`}</span>${all ? `<span class="tw-trophy">${icon('trophy')}</span>` : ''}</div>
+    ${pipsHTML(c, 20)}${cols}
+    ${why ? `<h4>${L('ทำไมถึงหยุด', 'Why it stopped')}</h4>${why}` : ''}
+    ${tp.length ? `<h4>${L('ลองแบบนี้', 'What to try')}</h4><ul class="tw-tips">${tp.map((x) => `<li>${icon('bulb')}<span>${esc(x)}</span></li>`).join('')}</ul>` : ''}
+    <div class="actions">${c.floorsFull ? `<button class="small" data-a="climbShow">${icon('telescope')} ${L('ดูการปีน', 'Watch the climb')}</button>` : ''}<button class="small" data-a="towerTab" data-i="gear">${icon('shield')} ${L('เปลี่ยนของ', 'Change gear')}</button>${lost ? `<button class="small" data-a="enterArena">${icon('swords')} ${L('หา build ใหม่', 'Find new builds')}</button>` : ''}</div>
+    ${whatIfHTML()}
+    <details class="tw-log"><summary>${L('บันทึกทีละชั้น', 'Floor by floor')}</summary>${lines}</details></section>`;
+}
+function resultBarHTML() {
+  return `<div class="tw-bar"><div class="tw-gos one"><button class="tw-cta" data-a="towerNext" data-key="Enter"><b>${L('จัดทีมแล้วปีนต่อ', 'Set the team and climb again')}</b></button></div></div>`;
+}
+/** one pip per floor: cleared, stopped, not reached; `upto` hides floors the player has not watched yet */
+function pipsHTML(c: TowerClimbView, upto: number, now = 0) {
   const total = tower?.floors.length ?? 20;
   const pips = Array.from({ length: total }, (_, i) => {
-    const f = c.climb.floors.find((x) => x.n === i + 1);
-    const boss = tower?.floors[i]?.kind !== 'normal' && tower?.floors[i] ? ' boss' : '';
-    return `<span class="tw-pip${f ? (f.cleared ? ' ok' : ' bad') : ''}${boss}" title="F${i + 1}"></span>`;
+    const n = i + 1;
+    const f = n <= upto ? c.climb.floors.find((x) => x.n === n) : undefined;
+    const boss = tower?.floors[i] && tower.floors[i].kind !== 'normal' ? ' boss' : '';
+    return `<span class="tw-pip${f ? (f.cleared ? ' ok' : ' bad') : ''}${boss}${n === now ? ' now' : ''}"></span>`;
   }).join('');
-  const kind = c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ปีนนับผล', 'Counted climb') : L('ฝึก', 'Practice');
-  const all = !lost && !c.taster && top;
-  return `<div class="tw-box tw-result${lost ? '' : ' win'}">
-    <div class="tw-rhead"><span class="tw-big"><small>${L('ถึงชั้น', 'Reached')}</small>F${c.climb.reached}</span>
-      <span class="tw-rinfo"><span class="tw-kind">${kind}</span>${why}${got ? `<span class="tw-got">${got}</span>` : ''}</span>${all ? '<span class="tw-trophy">🏆</span>' : ''}</div>
-    <div class="tw-pips">${pips}</div>
-    ${watch}${cols}${again}${whatIfHTML()}
-    <details class="tw-log"><summary>${L('บันทึกทีละชั้น', 'Floor by floor')}</summary>${lines}</details></div>`;
+  return `<div class="tw-pips" aria-hidden="true">${pips}</div>`;
 }
 
-const CRAFT_NAME: Record<CraftId, [string, string]> = {
-  kit1: ['Kit T1 (ผูกบัญชี)', 'Kit T1 (bound)'],
-  kit2: ['Kit T2', 'Kit T2'],
-  ration: ['🍙 ข้าวปั้น', '🍙 Ration'],
-  spareHeart: ['💗 หัวใจสำรอง', '💗 Spare Heart'],
-};
-/** Workshop: craft Kit and supplies from town resources; put a Kit on a hero (+6% / +12% HP and damage in the Tower) */
+/** beside the climb scene: where the climb is, the floor's monster and its lines, the team's order */
+export function climbInfoHTML(mode: 'intro' | 'room' | 'tower' | string, n: number): string {
+  const c = last;
+  if (!c) return '';
+  const kind = c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ปีนนับผล', 'Counted climb') : L('ฝึก', 'Practice');
+  const f = mode === 'room' ? c.climb.floors.find((x) => x.n === n) : undefined;
+  const m = f && mon(f.monster);
+  const done = mode === 'tower';
+  const z = zoneOf(f ? f.n : Math.max(1, c.climb.reached));
+  const monBox = m
+    ? `<div class="tw-now" style="--z:${z.accent}"><span class="tw-smon"${itemAttr(`floor:${f.n}`)} aria-label="${esc(L(m.name.th, m.name.en))}">${monIcon(m.id)}</span><div><b>F${f.n} ${esc(L(m.name.th, m.name.en))}</b><small>${esc(L(z.name.th, z.name.en))}${f.kind === 'normal' ? '' : ` · ${L(KIND[f.kind][0], KIND[f.kind][1])}`}</small></div></div>${matchHTML(m, linesOf(c.team.heroes.map((h) => h.build)))}${f.mods.map((x) => `<p class="tw-modline"><b>${esc(modName(x))}</b> ${esc(L(MOD_TIP[x][0], MOD_TIP[x][1]))}</p>`).join('')}`
+    : done
+      ? `<p class="tw-why">${c.climb.reached ? L(`ถึง F${c.climb.reached}`, `Reached F${c.climb.reached}`) : L('ยังไม่ผ่านชั้นแรก', 'Floor 1 not cleared')}</p>`
+      : '';
+  const team = c.team.heroes
+    .map((h, i) => `<span class="tw-mate"><small>${L(POS[i][1], POS[i][2])}</small>${heroFace(h.build.hero)}<b>${esc(name(h.build.hero))}</b><span class="tw-gear">${h.seal ? sealChip(h.seal) : ''}${h.kit ? `<span class="it-chip"${itemAttr(kitRef(h.kit))} style="--c:#ffd572">${kitIcon(h.kit.tier)}<b>T${h.kit.tier}</b></span>` : ''}</span></span>`)
+    .join('');
+  return `<p class="mm-versus"><b>${L('หอเวท', 'Tower')}</b> · ${kind}</p>${pipsHTML(c, done ? 20 : Math.max(0, n - 1), f ? n : 0)}${monBox}<div class="tw-mates">${team}</div>`;
+}
+
+// ---------- gear: Seals, Kit and the workshop ----------
+const CRAFT_NAME: Record<CraftId, () => string> = { kit1: () => 'Kit T1', kit2: () => 'Kit T2', ration: () => SUPPLY_NAME.ration(), spareHeart: () => SUPPLY_NAME.spareHeart() };
+function kitsHTML() {
+  const r = roster();
+  const kits = vault?.kit ?? [];
+  if (!kits.length) return `<p class="tw-sub">${L('ยังไม่มี Kit: ทำได้ที่โรงช่างด้านล่าง', 'No Kit yet: make one in the workshop below')}</p>`;
+  return kits
+    .map((k) => {
+      const free = r.filter((h) => !kits.some((x) => x.on === h));
+      const gain = k.on ? (() => { const hp = baseHp(k.on!); return hp ? `${STAT.hp.word()} ${gearText(hp, towerGear(k, k.on!))}` : ''; })() : '';
+      const act = k.on
+        ? `<span class="it-on">${heroFace(k.on)}<b>${esc(name(k.on))}</b></span><button class="small" data-a="towerKitOff" data-i="${esc(k.id)}">${L('ถอด', 'Take off')}</button>`
+        : free.length
+          ? `<span class="it-pick"><small>${L('ใส่ให้', 'Put on')}</small>${free.map((h) => `<button class="it-face" data-a="towerKitOn" data-i="${esc(k.id)}" data-h="${esc(h)}" aria-label="${esc(L(`ใส่ให้ ${name(h)}`, `Put on ${name(h)}`))}">${heroFace(h)}<span>${esc(name(h))}</span></button>`).join('')}</span>`
+          : `<small class="muted">${L('ทุกตัวมี Kit แล้ว', 'everyone has one')}</small>`;
+      return `<div class="it-row"><span class="it-big"${itemAttr(kitRef(k))}>${kitIcon(k.tier)}</span><div class="it-txt"><b>${kitName(k)}${k.line ? ` · ${esc(lineWord(k.line))}` : ''}</b><span>${kitFx(k, k.on)}${gain ? ` · ${gain}` : ''}</span><small>${L(`ใช้ได้อีก ${k.uses}`, `${k.uses} uses left`)}${k.tradable ? ` · ${L('ขายได้', 'tradable')}` : k.tier === 1 ? ` · ${L('ผูกบัญชี', 'bound')}` : ''}</small></div><div class="it-act">${act}</div></div>`;
+    })
+    .join('');
+}
+/** Workshop: craft Kit and supplies from town resources */
 function workshopHTML(t: TowerView) {
   const res = farm?.res ?? { wood: 0, ore: 0, crystal: 0 };
   const left = t.left.crafts;
-  const btn = (id: CraftId) => {
+  const row = (id: CraftId) => {
     const c = t.craft.cost[id];
-    const short = (['wood', 'ore', 'crystal'] as const).some((k) => (c[k] ?? 0) > res[k]);
-    return `<button class="small" data-a="towerCraft" data-i="${id}" ${left > 0 && !short && !busy ? '' : 'disabled'}>${L(CRAFT_NAME[id][0], CRAFT_NAME[id][1])} ${costHTML(c, res)}</button>`;
+    const short = (['wood', 'ore', 'crystal'] as const).filter((k) => (c[k] ?? 0) > res[k]);
+    const kit = id === 'kit1' || id === 'kit2';
+    const tier = id === 'kit1' ? 1 : 2;
+    const ref = kit ? `kit:${tier}::` : `supply:${id}`;
+    const n = kit ? (vault?.kit ?? []).filter((k) => k.tier === tier).length : (vault?.supplies?.[id as SupplyId] ?? 0);
+    return `<div class="it-row"><span class="it-big"${itemAttr(ref)}>${kit ? kitIcon(tier) : supplyIcon(id as SupplyId)}</span><div class="it-txt"><b>${CRAFT_NAME[id]()} <small>${L(`มี ${n}`, `have ${n}`)}</small></b><span>${kit ? kitFx({ tier }) : supplyFx(id as SupplyId)}</span>${short.length ? `<small class="it-short">${L('ขาด', 'short of')} ${short.map((k) => resFacts(k).name).join(', ')}</small>` : ''}</div>
+      <div class="it-act"><button class="small" data-a="towerCraft" data-i="${id}" ${left > 0 && !short.length && !busy ? '' : 'disabled'}>${L('ทำ', 'Make')} ${costHTML(c, res)}</button></div></div>`;
   };
-  const r = roster();
-  const kits = (vault?.kit ?? [])
-    .map((k) => {
-      const where = k.on
-        ? `<span class="small">${L('ใส่ให้', 'on')} <b>${esc(name(k.on))}</b></span> <button class="small" data-a="towerKitOff" data-i="${esc(k.id)}">${L('ถอด', 'Take off')}</button>`
-        : r
-            .filter((h) => !vault?.kit.some((x) => x.on === h))
-            .map((h) => `<button class="small" data-a="towerKitOn" data-i="${esc(k.id)}" data-h="${esc(h)}">${esc(name(h))}</button>`)
-            .join('');
-      return `<div class="voffer"><span><b>Kit T${k.tier}</b> <small class="muted">${L(`ใช้ได้อีก ${k.uses}`, `${k.uses} uses`)}${k.tradable ? ` · ${L('ขายได้', 'tradable')}` : ''}</small></span><span class="vbtns">${where}</span></div>`;
-    })
-    .join('');
-  return `<details class="tw-box"><summary><b>🛠 ${L('โรงช่าง', 'Workshop')}</b> <small class="muted">${L(`ทำได้อีก ${left}/${t.craft.perDay} วันนี้`, `${left}/${t.craft.perDay} crafts left today`)}</small></summary>
-    <p class="small muted">${L('Kit เพิ่มเลือดและพลังโจมตีในหอเวท (T1 +6%, T2 +12%) · สึก 2 ครั้งต่อการปีนนับผล', 'Kit adds HP and damage in the Tower (T1 +6%, T2 +12%) · wears 2 uses a counted climb')}</p>
-    <div class="tbench">${CRAFT_IDS.map(btn).join('')}</div>${kits}</details>`;
+  return `<section class="tw-box"><h4>${L('โรงช่าง', 'Workshop')} <small>${left > 0 ? L(`ทำได้อีก ${left}/${t.craft.perDay} วันนี้`, `${left}/${t.craft.perDay} crafts left today`) : L('วันนี้ทำครบแล้ว', 'no crafts left today')}</small></h4>${CRAFT_IDS.map(row).join('')}</section>`;
+}
+function gearHTML(t: TowerView) {
+  if (!vault || !farm) return `<div class="tw-box"><p class="muted">${L('กำลังโหลด…', 'Loading…')}</p></div>`;
+  const stash = stashHTML() || `<p class="tw-sub">${L('ยังไม่มีตรา: ชนะ 3 ครั้งขึ้นไปในรอบเดียวที่สนามประลอง แล้วรับที่หอฮีโร่', 'No Seals yet: win 3+ fights in one Arena run, then claim the Seal in the Hero Hall')}</p>`;
+  return `<p class="tw-equal">${icon('scale')} ${ONLY_TOWER()}</p><div class="tw-main tw-gearv"><div class="tw-col">${stash}</div><div class="tw-col"><section class="tw-box"><h4>Kit</h4>${kitsHTML()}</section>${workshopHTML(t)}</div></div>`;
 }
 
 function boardHTML(t: TowerView) {
-  const col = (title: string, tip: string, rows: TowerView['board']['fair']) =>
-    `<div class="tcol"><b>${title}</b> <small class="muted">${tip}</small><ol>${rows.slice(0, 10).map((r) => `<li class="${r.me ? 'me' : ''}">${esc(r.name)} · F${r.floor} <small class="muted">${r.team.map((h) => esc(name(h))).join(' ')}</small></li>`).join('') || `<li class="muted">—</li>`}</ol></div>`;
-  return `<details class="tw-box"><summary><b>🏆 ${L('กระดานหอเวท', 'Tower board')}</b></summary><div class="tboard">
-    ${col('Pure', L('ไม่มี Kit ไม่มีตรา', 'no Kit, no Seals'), t.board.pure)}
-    ${col('Fair', L('ของ ≤ ×1.18 (กระดานหลัก)', 'gear ≤ ×1.18 (the main one)'), t.board.fair)}
-    ${col('Full', L('ของ ≤ ×1.30 · เฉลี่ย 7 ครั้งที่ดีที่สุด', 'gear ≤ ×1.30 · average of the best 7'), t.board.full)}</div></details>`;
+  const col = (k: 'pure' | 'fair' | 'full', title: string, rows: TowerView['board']['fair']) =>
+    `<section class="tw-box tw-bcol"><h4${itemAttr(`rule:${k}`)}>${title} ${icon('info')}</h4><p class="tw-sub">${esc(ruleFacts(k).does[0])}</p><ol>${rows.slice(0, 10).map((r, i) => `<li class="${r.me ? 'me' : ''}"><i>${i + 1}</i><b>${esc(r.name)}</b><span class="tw-bteam">${r.team.map((h) => heroFace(h)).join('')}</span><em>F${r.floor}</em></li>`).join('') || `<li class="none">${L('ยังไม่มีใครปีน', 'nobody yet')}</li>`}</ol></section>`;
+  return `<div class="tw-board">${col('fair', 'Fair', t.board.fair)}${col('pure', 'Pure', t.board.pure)}${col('full', 'Full', t.board.full)}</div>`;
 }
 
 /** reveal flag: the Tower opens with the first Seal, or with 3 Hero Book Saves */
 export const towerRevealed = () => (vault?.seals.length ?? 0) > 0 || Object.keys(vault?.saves ?? {}).length >= 3;
 
-/** the onboarding taster: 1 free floor, once; heroes without a Save borrow a bot build */
+/** the onboarding taster for a player who can already climb: one line (a player who cannot yet gets it as the big button) */
 function tasterHTML(t: TowerView) {
-  if (!t.left.taster) return '';
-  return `<div class="tw-box tw-taster"><b>${L('🗼 ลองปีน 1 ชั้นฟรี', '🗼 Try 1 floor for free')}</b>
-    <p class="small">${L('ทีม 3 ตัวสู้มอนสเตอร์พร้อมกัน ฮีโร่ที่ยังไม่มี build ในสมุดฮีโร่จะยืม build ของบอทมาลอง ไม่นับผล ไม่เสียอะไร', 'Three heroes fight a monster together. A hero with no Hero Book Save borrows a bot build. It does not count and costs nothing.')}</p>
-    <div class="actions"><button class="primary" data-a="towerTaster" ${busy || loading ? 'disabled' : ''}>${L('ลองเลย', 'Try it')}</button></div></div>`;
+  if (!t.left.taster || !vault || !farm || roster().length < 3) return '';
+  return `<div class="tw-strip"><span>${L('ลองปีน 1 ชั้นฟรี (ครั้งเดียว ไม่นับผล)', 'Try 1 floor for free (once, not counted)')}</span><button class="small" data-a="towerTaster" ${busy || loading ? 'disabled' : ''}>${L('ลองเลย', 'Try it')}</button></div>`;
 }
+/** the last climb in one line, above the team */
+function lastHTML() {
+  if (!last || showResult) return '';
+  const lost = last.climb.floors.find((f) => !f.cleared);
+  return `<div class="tw-strip"><span>${L('ครั้งล่าสุด', 'Last climb')} <b>F${last.climb.reached}</b>${lost ? ` · ${L(`หยุดที่ ${monName(lost.monster)}`, `stopped by ${monName(lost.monster)}`)}` : ''}</span><button class="small" data-a="towerResult">${L('ดูผล', 'See result')}</button></div>`;
+}
+
+/** the Tower is still closed: what opens it, with the player's progress */
+function lockedHTML(): string {
+  const n = Math.min(3, Object.keys(vault?.saves ?? {}).length);
+  return `<div class="tw tw-locked"><img src="${IMAGES.tdTower}" alt=""><h4>${L('หอเวทยังไม่เปิด', 'The Tower is still closed')}</h4>
+    <p>${L('ทีมฮีโร่ 3 ตัวปีน 20 ชั้น สู้มอนสเตอร์ด้วย build ที่คุณทำในสนามประลอง', 'A team of 3 heroes climbs 20 floors of monsters with the builds you made in the Arena')}</p>
+    <ul class="tw-opens"><li>${sealIcon('hit')}<span><b>${L('รับตราใบแรก', 'Claim your first Seal')}</b><small>${L('ชนะ 3 ครั้งขึ้นไปในรอบเดียว แล้วรับที่หอฮีโร่', 'win 3+ fights in one run, then claim it in the Hero Hall')}</small></span></li>
+    <li><span class="tw-or">${L('หรือ', 'or')}</span><span><b>${L(`เก็บ build ฮีโร่ 3 ตัว (${n}/3)`, `Keep 3 heroes' builds (${n}/3)`)}</b><small>${L('เล่นรอบให้จบ แล้วกดเก็บลงสมุดฮีโร่', 'finish runs and keep them in the Hero Book')}</small></span></li></ul>
+    <div class="actions"><button class="primary" data-a="enterArena" data-key="Enter">${L('ไปสนามประลอง', 'To the Arena')}</button></div></div>`;
+}
+
+/** the page of the Tower window on the screen: a new page starts at its top (ui.ts keeps the scroll within one) */
+export const towerPage = () => `tower ${tab}${showResult ? ' result' : ''}`;
 
 export function towerHTML(): string {
   const t = tower;
   const retry = `<button class="small" data-a="towerRetry">${L('ลองใหม่', 'Retry')}</button>`;
   if (!t) return `<p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : `${L('ต่อเซิร์ฟเวอร์ไม่ได้', 'Cannot reach the server')} ${retry}`}</p>`;
-  if (vault && !towerRevealed())
-    return `<p class="muted">🔒 ${L(
-      'หอเวทเปิดเมื่อได้ตราใบแรก: ชนะ 3 ครั้งขึ้นไปในรอบเดียว แล้วรับตราที่หอฮีโร่',
-      'The Tower opens with your first Seal: win 3+ fights in one run, then claim the Seal in the Hero Hall',
-    )}</p>`;
+  if (vault && !towerRevealed()) return lockedHTML();
   reconcile();
+  if (!last) showResult = false;
   const warn = stale && !loading ? `<p class="small">⚠ ${L('ข้อมูลอาจไม่ล่าสุด: ปีนได้เมื่อโหลดใหม่สำเร็จ', 'This may be out of date: climbing opens after a good refresh')} ${retry}</p>` : '';
-  return `<div class="tw">${warn}${headHTML(t)}${tasterHTML(t)}${resultHTML()}<div class="tw-main"><div class="tw-col">${teamHTML()}${suppliesHTML(t)}${climbHTML(t)}</div><div class="tw-col">${floorsHTML(t)}</div></div>${workshopHTML(t)}${boardHTML(t)}</div>`;
+  let body = '';
+  let bar = '';
+  if (tab === 'gear') body = gearHTML(t);
+  else if (tab === 'board') body = boardHTML(t);
+  else if (tab === 'floors') body = floorsHTML(t);
+  else {
+    const left = showResult ? resultHTML() : `${lastHTML()}${teamHTML(t)}${suppliesHTML(t)}${tasterHTML(t)}`;
+    body = `<div class="tw-main"><div class="tw-col">${left}</div><div class="tw-col tw-wide">${floorsHTML(t)}</div></div>`;
+    bar = showResult ? resultBarHTML() : climbHTML(t);
+  }
+  return `<div class="tw">${warn}${showResult || tab !== 'climb' ? '' : headHTML(t)}${tabsHTML()}${body}${bar}</div>`;
 }
 
 const ERR_TH: Record<string, string> = {
@@ -492,12 +670,31 @@ const errText = (e: unknown) => {
 export async function towerAction(a: string, el: HTMLElement): Promise<string> {
   const i = el.dataset.i ?? '';
   switch (a) {
+    case 'towerTab':
+      if (i === 'climb' || i === 'floors' || i === 'gear' || i === 'board') tab = i;
+      slot = -1;
+      return '';
+    case 'towerNext':
+    case 'towerResult':
+      showResult = a === 'towerResult';
+      tab = 'climb';
+      return '';
+    case 'towerSlot': {
+      const n = Number(el.dataset.n);
+      slot = slot === n ? -1 : n;
+      return '';
+    }
     case 'towerAuto':
       autoTeam();
+      slot = -1;
       return '';
     case 'towerPick': {
       const h = el.dataset.h ?? '';
-      pick = pick.includes(h) ? pick.filter((x) => x !== h) : pick.length < 3 ? [...pick, h] : pick;
+      if (pick.includes(h)) pick = pick.filter((x) => x !== h);
+      else if (pick.length < 3) pick = [...pick, h];
+      else if (pick[slot]) pick = pick.map((x, k) => (k === slot ? h : x));
+      else return L('แตะตัวในทีมที่จะเปลี่ยนก่อน', 'Tap the team hero to replace first');
+      slot = -1;
       return '';
     }
     case 'towerMove': {
@@ -509,6 +706,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       const next = [...pick];
       [next[at], next[to]] = [next[to], next[at]];
       pick = next;
+      slot = -1;
       return '';
     }
     case 'towerRule':
@@ -527,7 +725,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
         if (farm) farm.res = { ...farm.res, ...res.res };
         setVault(res.vault);
         if (tower) tower = { ...tower, left: res.left };
-        return L(`ทำ ${CRAFT_NAME[i as CraftId][0]} แล้ว`, `${CRAFT_NAME[i as CraftId][1]} made`);
+        return L(`ทำ ${CRAFT_NAME[i as CraftId]()} แล้ว`, `${CRAFT_NAME[i as CraftId]()} made`);
       } catch (e) {
         return errText(e);
       } finally {
@@ -560,6 +758,8 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
         if (pid !== M.playerId()) return '';
         last = { ...res, pid };
         whatIf = null;
+        showResult = true;
+        tab = 'climb';
         if (tower) tower = { ...tower, left: res.left };
         return res.climb.reached >= 1 ? L('ผ่านชั้น 1 แล้ว! ยิ่งมี build ดีในสมุดฮีโร่ ยิ่งปีนได้สูง', 'Floor 1 cleared! Better Hero Book builds climb higher') : L('ยังไม่ผ่าน: build จากสนามประลองช่วยได้', 'Not yet: builds from the Arena will help');
       } catch (e) {
@@ -581,6 +781,8 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
         if (pid !== M.playerId()) return '';
         last = { ...res, pid };
         whatIf = null;
+        showResult = true;
+        tab = 'climb';
         if (tower) tower = { ...tower, left: res.left };
         if (vault) {
           vault.supplies = last.supplies;

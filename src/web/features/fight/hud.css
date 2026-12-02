@@ -1,8 +1,11 @@
 /* ---------- fight HUD (hud.ts): HP band, chips, queues, feed, explain card, cut-in ---------- */
 .fh-band {
-  display: grid; grid-template-columns: minmax(0, 1fr) 46px minmax(0, 1fr); grid-template-areas: 'f0 clk f1' 'c0 c0 c1';
-  gap: 4px 6px; padding: 6px 8px 6px; background: rgba(21, 14, 39, 0.82); border: 1px solid var(--moon-line, #6a5aa0); border-radius: 16px;
+  position: absolute; left: 0; right: 0; top: 0; z-index: 4; box-sizing: border-box; pointer-events: none;
+  display: grid; grid-template-columns: minmax(0, 1fr) 46px minmax(0, 1fr); grid-template-areas: 'f0 clk f1' 'c0 clk c1';
+  gap: 3px 6px; padding: 8px 8px 6px; border-radius: 18px 18px 0 0;
+  background: linear-gradient(rgba(21, 14, 39, 0.82), rgba(21, 14, 39, 0.55) 70%, rgba(21, 14, 39, 0));
 }
+.fh-band .fh-chip, .fh-band .fh-more { pointer-events: auto; }
 .fh-f { display: flex; align-items: center; gap: 7px; min-width: 0; position: relative; }
 .fh-f.s0 { grid-area: f0; }
 .fh-f.s1 { grid-area: f1; flex-direction: row-reverse; }
@@ -14,29 +17,36 @@
 .fh-f.dead .fh-por { filter: grayscale(1) brightness(0.7); }
 .fh-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .fh-f.s1 .fh-main { align-items: flex-end; }
-.fh-nm { font: 600 13px/1.15 Kanit, sans-serif; color: #9ccbff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.fh-nm small { color: #b9aee0; font-weight: 500; }
+.fh-nm { font: 600 13px/1.15 Kanit, sans-serif; color: #9ccbff; text-shadow: 0 1px 2px #150e27, 0 0 3px #150e27; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.fh-nm small { color: #d4c8f7; font-weight: 500; }
 .fh-f.s1 .fh-nm { color: #ffb3c7; }
-.fh-bar { position: relative; width: 100%; height: 14px; border-radius: 7px; background: #150e27; overflow: hidden; box-shadow: inset 0 0 0 1.5px #150e27; }
-.fh-f.s1 .fh-bar { transform: scaleX(-1); }
+.fh-barw { --bar-h: 20px; position: relative; width: 100%; height: var(--bar-h); }
+.fh-bar { position: absolute; inset: 0; border-radius: 8px; background: #150e27; overflow: hidden; box-shadow: 0 0 0 2px #9ccbff, 0 2px 6px rgba(8, 4, 24, 0.6); }
+.fh-f.s1 .fh-bar { transform: scaleX(-1); box-shadow: 0 0 0 2px #ffb3c7, 0 2px 6px rgba(8, 4, 24, 0.6); }
 .fh-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: 0 50%; }
 .fh-hp { background: linear-gradient(180deg, #7ff0a0, #3fbf6a); transition: transform 0.12s linear; }
 .fh-hp.low { background: linear-gradient(180deg, #ffd27a, #e0a030); }
 .fh-lag { background: #ff6b6b; opacity: 0.75; transition: transform 0.5s ease-in 0.15s; }
 .fh-sh { background: linear-gradient(180deg, #cfe8ff, #7fc8ff); transition: transform 0.15s linear, opacity 0.2s; opacity: 0; }
 .fh-sh.top { height: 5px; bottom: auto; }
-.fh-hpt { font: 600 11px/1.1 Kanit, sans-serif; color: #d4c8f7; }
-.fh-sht { color: #9ccbff; }
+.fh-hpt {
+  position: absolute; inset: 0; padding: 0 8px; display: flex; align-items: center; gap: 4px; white-space: pre; overflow: hidden;
+  font: 700 calc(var(--bar-h) * 0.68)/1 Kanit, sans-serif; color: #fff; text-shadow: 0 0 3px #150e27, 0 1px 2px #150e27, 0 -1px 2px #150e27;
+}
+.fh-f.s1 .fh-hpt { justify-content: flex-end; }
+.fh-sht { color: #d9efff; }
+.fh-sht i { font-style: normal; }
 .fh-clock { grid-area: clk; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .fh-clock b {
   width: 40px; height: 40px; border-radius: 50%; background: #ffe3a3; color: #3a2b48; display: flex; align-items: center; justify-content: center;
   font: 700 13px Kanit, sans-serif; box-shadow: 0 0 12px rgba(255, 227, 163, 0.45);
 }
-.fh-clock small { font-size: 10px; color: #9a92ba; }
 /* near death: a beating heart by our HP bar */
 .fh-beat { position: absolute; left: 30px; top: -4px; font-size: 18px; color: #ff5f7e; opacity: 0; transform: scale(0.6); pointer-events: none; text-shadow: 0 0 8px rgba(255, 60, 90, 0.8); }
 .fh-beat.on { opacity: 1; animation: fh-beat 0.7s ease-in-out infinite; }
 .fh-f.near .fh-por { border-color: #ff5f7e; }
+.fh-f.near .fh-barw::after { content: ''; position: absolute; inset: -4px; border-radius: 12px; border: 3px solid #ff5f7e; pointer-events: none; animation: fh-near 0.55s ease-in-out infinite alternate; }
+@keyframes fh-near { from { opacity: 0.35; } to { opacity: 1; } }
 @keyframes fh-beat { 0%, 100% { transform: scale(0.85); } 15% { transform: scale(1.25); } 30% { transform: scale(0.95); } 45% { transform: scale(1.15); } }
 
 /* status chips */
@@ -151,26 +161,29 @@
 .fh-ctxt b { font: 700 clamp(18px, 4.2vw, 30px) Mitr, Kanit, sans-serif; color: #3a2b48; }
 
 @media (prefers-reduced-motion: reduce) {
-  .fh-beat.on, .fq.fire { animation: none; }
+  .fh-beat.on, .fq.fire, .fh-f.near .fh-barw::after { animation: none; }
   .fh-cut.on { animation: fh-cut-still var(--ms, 600ms) linear both; }
   @keyframes fh-cut-still { 0%, 100% { opacity: 0; transform: none; } 10%, 90% { opacity: 1; transform: none; } }
 }
 
 /* ==================== the fight screen (ui.ts renderFighting, class fv2) ====================
-   desktop / tablet: run strip + HP band on top, the arena, then queues | feed + controls | queues
-   upright phone: run strip, HP band, a taller arena (sides cropped), queues, feed, controls in the thumb zone
-   phone on its side: HP band on top, then queue + feed | arena | queue + strip + controls */
+   the arena takes what the skills, feed and controls leave; the HP band lies on its top edge (stageView.ts frames the
+   shot under it)
+   desktop / tablet: the arena, then one low strip: queue | feed | run strip + controls | queue
+   upright phone: run strip, the arena, queues, feed, controls in the thumb zone
+   phone on its side: the arena from top to bottom between queue + feed | queue + run strip + controls */
 body[data-view='fighting'] header, body[data-view='replay'] header { display: none; }
+body[data-view='fighting'] #panel, body[data-view='replay'] #panel { padding: 10px 12px; }
 #panel .fightv.fv2 {
-  height: 100%; display: grid; gap: 6px; position: relative;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
-  grid-template-areas: 'top top top' 'band band band' 'arena arena arena' 'q0 feed q1' 'q0 ctl q1';
+  height: 100%; display: grid; gap: 4px 8px; position: relative;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(190px, 0.62fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 28px 62px;
+  grid-template-areas: 'arena arena arena arena' 'q0 feed top q1' 'q0 feed ctl q1';
 }
+#panel .fv2 .fv-arena { margin-bottom: 8px; }
 #panel .fv2 .fv-top { grid-area: top; }
-#panel .fv2 .fh-band { grid-area: band; }
 #panel .fv2 .fv-arena { grid-area: arena; position: relative; display: flex; justify-content: center; align-items: center; min-height: 0; gap: 0; }
-#panel .fv2 .fv-slot { width: 100%; height: 100%; aspect-ratio: auto; min-height: 0; flex: 1 1 auto; }
+#panel .fv2 .fv-slot { width: 100%; height: 100%; aspect-ratio: auto; min-height: 0; flex: 1 1 auto; --stage-fit: fill; }
 #panel .fv2 .fh-qs { display: contents; }
 #panel .fv2 .fh-qw.s0 { grid-area: q0; }
 #panel .fv2 .fh-qw.s1 { grid-area: q1; }
@@ -178,7 +191,7 @@ body[data-view='fighting'] header, body[data-view='replay'] header { display: no
 #panel .fv2 .fh-feedw { grid-area: feed; }
 #panel .fv2 .fv-ctl { grid-area: ctl; }
 #panel .fv2 .fv-logd { display: none; }
-body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; right: 0; top: 0; z-index: 5; max-width: 340px; max-height: 60%; overflow: auto; background: #1b1433; border-radius: 12px; padding: 4px 8px; font-size: 12px; }
+body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; right: 8px; top: calc(var(--fh-h, 90px) + 4px); z-index: 5; max-width: 340px; max-height: 60%; overflow: auto; background: #1b1433; border-radius: 12px; padding: 4px 8px; font-size: 12px; }
 #panel .fv2 .fv-logd .log { max-height: none; }
 
 .fv-top { display: flex; align-items: center; justify-content: center; gap: 12px; height: 30px; padding: 0 12px; border-radius: 12px; background: #150e27; font: 600 14px Kanit, sans-serif; }
@@ -200,71 +213,87 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
 
 /* big screens: roomier band */
 @media (min-width: 900px) and (min-height: 600px) {
-  .fh-band { padding: 10px 18px; gap: 6px 20px; grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr); }
-  .fh-por { width: 60px; height: 60px; }
-  .fh-bar { height: 18px; border-radius: 9px; }
+  .fh-band { padding: 10px 14px 8px; gap: 5px 16px; grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr); }
+  .fh-por { width: 54px; height: 54px; }
+  .fh-barw { --bar-h: 26px; }
   .fh-nm { font-size: 15px; }
-  .fh-hpt { font-size: 13px; }
   .fh-clock b { width: 50px; height: 50px; font-size: 16px; }
   .fh-chips { --chip-h: 26px; }
   .fh-chip { height: 26px; font-size: 13px; }
   .fh-ring { width: 22px; height: 22px; }
   .fh-ring img { width: 18px; height: 18px; }
-  .fq { width: 48px; height: 48px; padding: 4px; }
+  .fq { width: 38px; height: 38px; }
   .fi { font-size: 14px; }
-  .fh-beat { left: 46px; }
+  .fh-beat { left: 40px; }
+}
+@media (min-width: 1500px) and (min-height: 800px) {
+  .fh-por { width: 64px; height: 64px; }
+  .fh-barw { --bar-h: 34px; }
+  .fh-nm { font-size: 18px; }
+  .fq { width: 46px; height: 46px; }
+  .fh-beat { left: 50px; }
 }
 
-/* PC / tablet: the arena row takes what the band and the bottom strip leave, and the arena may zoom up to 25% past
-   letterboxing (a little sky and floor cropped, never the fighters) instead of a small box between empty sides; the
-   feed keeps one height so the arena does not shrink as lines arrive (owner play-through 2026-12-02) */
+/* PC / tablet: the strip keeps one height, so the arena does not shrink as feed lines arrive */
 @media (min-aspect-ratio: 1/1) and (min-height: 501px) {
-  #panel .fv2 .fv-slot { --stage-zoom: 1.25; }
-  #panel .fv2 .fh-feedw { height: 124px; overflow: hidden; }
-  #panel .fv2 .fh-feed { -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent); mask-image: linear-gradient(#000 calc(100% - 16px), transparent); }
+  #panel .fv2 .fh-feedw { padding: 5px 10px; }
+  #panel .fv2 .fh-fh { display: none; }
+  #panel .fv2 .fh-feed { -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
+  #panel .fv2 .fv-top { height: auto; gap: 8px; padding: 0 8px; font-size: 13px; }
+  #panel .fv2 .fv-ctl > button { min-height: 0; font-size: 15px; padding: 0 4px; }
+  #panel .fv2 .fv-ctl { grid-template-columns: 38px minmax(0, 1fr) minmax(0, 1fr); gap: 5px; }
+  #panel .fv2 .fv-ctl:not(:has(.fv-cc)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
-/* upright: stacked, the arena taller with its sides cropped */
+/* upright: stacked */
 @media (max-aspect-ratio: 1/1) {
+  body[data-view='fighting'] #panel, body[data-view='replay'] #panel { padding: 8px; }
   #panel .fightv.fv2 {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto clamp(190px, 37dvh, 340px) auto minmax(0, 1fr) auto;
-    grid-template-areas: 'top top' 'band band' 'arena arena' 'q0 q1' 'feed feed' 'ctl ctl';
-    gap: 6px;
+    grid-template-rows: auto clamp(230px, 48dvh, 640px) auto minmax(0, 1fr) auto;
+    grid-template-areas: 'top top' 'arena arena' 'q0 q1' 'feed feed' 'ctl ctl';
+    gap: 8px 6px;
   }
-  #panel .fv2 .fv-slot { --stage-fit: cover; }
+  #panel .fv2 .fv-arena { margin-bottom: 4px; }
+  #panel .fv2 .fv-top { height: 26px; }
+  .fh-sht i { display: none; }
+  .fh-hpt { padding: 0 6px; }
   #panel .fv2 .fh-qw { padding: 5px 6px; }
   .fq { width: 34px; height: 34px; }
   .fv-ctl { padding-bottom: env(safe-area-inset-bottom, 0); }
 }
 
-/* phone on its side: one screen, no scroll */
+/* phone on its side: one screen, no scroll; the arena has the full height */
 @media (orientation: landscape) and (max-height: 500px) {
+  body[data-view='fighting'] #panel, body[data-view='replay'] #panel { padding: 6px 8px; }
   #panel .fightv.fv2 {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
-    grid-template-areas: 'band band band' 'q0 arena q1' 'feed arena top' 'feed arena ctl';
-    gap: 4px 6px;
+    grid-template-columns: 148px minmax(0, 1fr) 148px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'q0 arena q1' 'feed arena top' 'feed arena ctl';
+    gap: 4px 10px;
   }
-  .fh-band { padding: 3px 8px; gap: 2px 8px; }
-  .fh-por { width: 34px; height: 34px; border-width: 2px; }
-  .fh-bar { height: 11px; }
+  #panel .fv2 .fv-arena { margin: 0; }
+  .fh-band { padding: 5px 8px 4px; gap: 2px 8px; grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr); }
+  .fh-por { width: 32px; height: 32px; border-width: 2px; }
+  .fh-barw { --bar-h: 16px; }
+  .fh-nm { font-size: 11.5px; }
   .fh-clock b { width: 32px; height: 32px; font-size: 12px; }
-  .fh-clock small { display: none; }
-  .fh-band { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); grid-template-areas: 'f0 clk f1' 'c0 clk c1'; }
   .fh-chips { --chip-h: 20px; }
   .fh-chip { height: 20px; font-size: 11px; }
   .fh-chip .fh-w { display: none; }
   .fq { width: 30px; height: 30px; padding: 2px; }
+  #panel .fv2 .fh-qw { padding: 4px 6px; }
   .fh-ql { font-size: 10.5px; }
-  .fv-top { height: auto; flex-wrap: wrap; gap: 2px 8px; padding: 3px 6px; font-size: 12px; }
+  #panel .fv2 .fv-top { align-self: end; height: auto; flex-wrap: wrap; gap: 2px 8px; padding: 3px 6px; font-size: 12px; }
   .fv-stars i { width: 7px; height: 7px; }
-  .fh-feedw { padding: 5px 8px; gap: 2px; }
+  .fh-feedw { padding: 5px 7px; gap: 2px; }
   .fh-fh { display: none; }
-  .fi { font-size: 12px; gap: 5px; }
-  .fi > img, .fi-e, .fi-por { width: 20px; height: 20px; }
-  .fi:nth-child(n + 4) { display: none; }
-  .fv-ctl { grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
+  .fi { font-size: 11.5px; gap: 5px; line-height: 1.2; align-items: flex-start; }
+  .fi > img, .fi-e, .fi-por { width: 18px; height: 18px; }
+  .fi:nth-child(n + 6) { display: none; }
+  .fv-ctl { grid-template-columns: 40px minmax(0, 1fr); gap: 4px; }
+  .fv-ctl .fv-sk { grid-column: 1 / -1; }
+  .fv-ctl:not(:has(.fv-cc)) { grid-template-columns: minmax(0, 1fr); }
   #panel .fv-ctl > button { min-height: 40px; font-size: 13px; border-radius: 12px; padding: 0 4px; }
   .fh-beat { left: 22px; font-size: 14px; }
 }

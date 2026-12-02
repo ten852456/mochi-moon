@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { artRes } from '../app/perf';
 import { L as tr } from '../../shared/i18n';
 
 /**
@@ -457,7 +458,7 @@ export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number)
 // ---------------------------------------------------------------- Phaser textures
 
 /** Texture pixels per viewBox unit. */
-const TEX_SCALE = 1.5;
+const TEX_SCALE = artRes() >= 4 ? 2 : 1.5;
 const pending = new Map<string, Promise<string>>();
 
 function svgCanvas(svg: string): Promise<HTMLCanvasElement> {

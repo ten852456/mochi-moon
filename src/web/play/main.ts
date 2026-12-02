@@ -36,7 +36,7 @@ import { mountVersion, notesOnStart } from '../app/releaseNotes';
 import { deviceKind, track } from '../app/track';
 import { playerId } from '../features/records/meta';
 import { initDepthArt } from '../art/depthArt';
-import { attachPerf, bootProfile, loopLimit } from '../app/perf';
+import { attachPerf, bootProfile, loopLimit, perf } from '../app/perf';
 import '../styles/perf.css'; // graphics tiers: after every other sheet so it wins
 
 initIcons();
@@ -97,11 +97,22 @@ async function boot() {
   });
   attachPerf(game); // frame cap follows the tier; auto mode drops a tier if the frame rate stays low
   // re-read #stage's size first: refresh() alone would scale to the stale parent size
-  setGameRefresh(() => {
+  const refresh = () => {
     game.scale.getParentBounds();
     game.scale.refresh();
-  });
+  };
   const [town, combat, tower] = await Promise.all([townReady, sceneReady, towerReady]);
+  setGameRefresh(refresh, (f) => {
+    // the fight's canvas has its slot's shape, one canvas pixel per device pixel (DPR cap 2) within the tier's pixel
+    // budget; every other screen keeps the 640×300 world at ZOOM
+    const k = f ? Math.min(2, window.devicePixelRatio || 1, Math.sqrt(perf().fightPx / (f.w * f.h))) : 0;
+    const [w, h] = f ? [Math.round(f.w * k), Math.round(f.h * k)] : [W * ZOOM, H * ZOOM];
+    if (game.scale.width !== w || game.scale.height !== h) {
+      game.scale.getParentBounds();
+      game.scale.setGameSize(w, h);
+    }
+    combat.setView(f ? { ...f, k } : null);
+  });
   const stage: Stage = {
     town,
     combat,

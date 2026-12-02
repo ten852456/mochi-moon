@@ -7,11 +7,12 @@ Fight, Fight-desk, Result, Moments). Display only: nothing here changes a fight.
 
 | Part | File |
 |---|---|
-| HTML HUD: HP band with portraits, status chips + explain card, skill queues, "what happened" feed, ult cut-in | `src/web/features/fight/hud.ts`, `hud.css` |
+| HTML HUD: HP band (on the arena's top edge) with portraits, status chips + explain card, skill queues, "what happened" feed, ult cut-in | `src/web/features/fight/hud.ts`, `hud.css` |
 | Status rules for the chips and cards (name, colour, what it does, what answers it) | `src/web/features/fight/statusInfo.ts` |
-| Screen markup (run strip, band, arena slot, queues, feed, controls) | `renderFighting()` in `src/web/app/ui.ts` |
+| Screen markup (arena slot with the band on it, run strip, queues, feed, controls) | `renderFighting()` in `src/web/app/ui.ts` |
 | Moments in the arena (cut-in hold, KO hit-stop + zoom, banner art slam) | `src/web/features/fight/combatScene.ts` |
-| HP bars over the fighters' heads (arena) | `src/web/features/fight/overheadHp.ts` |
+| How big the arena is drawn: the shot for a slot of any size | `src/web/features/fight/stageView.ts` |
+| The canvas takes the slot's shape (`--stage-fit: fill`) | `src/web/app/layout.ts`, `src/web/play/main.ts` |
 | Red edge under 25% HP | `src/web/features/fight/danger.ts` (canvas) + `.fh-beat` heart in the HUD |
 | Result card ("why you lost / won", fixes, MVP, hearts) | `resultCardHTML()` in `src/web/features/fight/explainView.ts`, styles in `explain.css` |
 
@@ -41,16 +42,37 @@ One row of chips per side, always inside the band (2026-12-02): a second row use
 placed once and does not follow a taller band. Chips that do not fit fold into a "+N" chip (measured only when the
 set of statuses changes, `fitChips`); tapping it opens the full list over the arena until the next tap elsewhere.
 
-PC / tablet arena: the slot may zoom up to 25% past letterboxing (`--stage-zoom: 1.25`, `layout.ts placeStage`),
-cropping a little sky and floor instead of leaving empty sides; the feed keeps one height (124px) so the arena does
-not shrink as lines arrive.
+## The stage (2026-12-02)
+
+Owner: "make the fight stage bigger and move the HP bars down; the gameplay area should grow into the space that is
+free today." This replaced the small HP bars over the heads (PR #51, `overheadHp.ts`, removed).
+
+- The arena slot takes everything the queues, feed and controls leave, and the canvas takes the slot's exact shape
+  (`--stage-fit: fill`): no letterbox, nothing drawn and then cropped away. `fightView(w, h, hud)` picks the shot: as
+  close as it can be while it holds both fighters, the room for numbers over their heads and the HUD above them, and
+  never past the painted 640x300 arena. On a narrow (upright) screen the fighters stand closer together (150 units
+  apart instead of 230), so they can be drawn big.
+- The HP band lies on the arena's top edge over a soft dark fade: portrait, name, HP bar with the numbers on it, one
+  row of chips with "+N", the clock in the middle. Under 25% HP a bar's frame pulses red (both sides; the heart is
+  ours alone). Only the chips take taps.
+- Canvas pixels: one per device pixel, DPR cap 2, inside the tier's budget (`fightPx` in `perf.ts`: 3.0 M high, 1.0 M
+  medium, 0.432 M low, the old low-tier canvas). Every other screen goes back to 640x300 at `ZOOM`. `artRes()` picks the
+  texture size of the arena and the fighters (2 / 3 / 4 texture px per unit: low / normal / full-HD high tier).
+- `CombatScene.setView()` follows the slot (a turned phone mid-fight too): camera, fighters' places, the red edge, the
+  text resolution, the KO shot. Damage numbers, status words and labels stay inside the shot and under the HUD; they
+  are drawn at 75% of their old world size, so on screen they stay about as big while the fighters grow.
+
+Arena's share of the screen, before → after (and a fighter's height on screen): 390x844 35.5% → 45.6% (121 → 154 px);
+844x390 20.6% → 58.8% (69 → SH844 px); 1280x720 35.4% → 81.0% (169 → SH1280 px); 1440x900 57.7% → 84.6%
+(256 → SH1440 px); 1920x1080 64.8% → 87.2% (343 → SH1920 px).
 
 ## Layouts
 
-- Desktop / tablet: run strip and HP band on top, the arena, then my queue | feed + controls | their queue.
-- Upright phone: run strip, HP band, a taller arena (`--stage-fit: cover` crops its sides; `layout.ts` reads it),
-  queues, feed, controls at the bottom (thumb zone). The site header is hidden during a fight.
-- Phone on its side: HP band on top, then my queue + feed | arena | their queue + run strip + controls.
+- Desktop / tablet: the arena, then one low strip of a fixed height: my queue | feed | run strip + controls | their
+  queue.
+- Upright phone: run strip, the arena (48% of the height), queues, feed, controls at the bottom (thumb zone). The site
+  header is hidden during a fight.
+- Phone on its side: the arena takes the full height between my queue + feed and their queue + run strip + controls.
 
 ## Moments
 
@@ -61,20 +83,4 @@ not shrink as lines arrive.
   slams in with the word on its ribbon and a thump. A draw or a Tower end label keeps the drawn plate.
 - Reduced motion: no zoom, shake or slam; the cut-in only fades.
 
-## HP bars over the heads
-
-Added 2026-12-02 (owner: the HUD band is too far from the fighters to watch HP and the action at once). The HUD band
-stays as it is; a small bar also sits over each fighter's head in the arena (`overheadHp.ts`).
-
-- Fed in the same `update()` call and with the same values as `hud.frame()` (HP, max HP, shields after the held
-  events), so it moves with the HUD bar and the damage numbers; Skip snaps it to the end state.
-- Looks like the HUD bar: green HP, amber at 35% or less, a red trail of recent damage that waits 0.15 s and then
-  catches up, the shield on the bar right after the HP (a strip on top when HP is full). The enemy's bar is mirrored
-  like the HUD's. Frame in the side colour (sky us, pink them). Under 25% HP its frame pulses red, the near-death cue.
-- Follows the fighter's x (lunge, knockback, shiver); the y is fixed over the head (the breathing squash does not
-  bob it). Depth 6: over the fighters and their status looks, under the damage numbers and status words (23), which
-  rise across it and stay readable. Fades out at a KO; hidden outside a fight (shop, hero select).
-- Cheap: seven rectangles per fighter made once; a frame changes only x and the scaleX of a bar still easing.
-  Reduced motion: no easing, no trail, a steady red frame instead of the pulse.
-- The Tower has its own scene and its own bars (a thin line over each hero, the monster's bar placed by its rig
-  height, `drawBars()` in `towerScene.ts`); unchanged.
+The Tower has its own scene and its own bars (`drawBars()` in `towerScene.ts`); unchanged.

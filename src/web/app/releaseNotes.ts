@@ -17,6 +17,26 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.7',
+    date: '2026-12-02',
+    th: [
+      'เมืองเป็นพื้นดวงจันทร์ทั้งเมือง ซูมออกเห็นทั้งแผนที่และท้องฟ้าได้ (ล้อเมาส์ จีบนิ้ว หรือปุ่ม + − ) และลากแผนที่ลื่นขึ้น',
+      'อาคารใหม่ในเมือง: ห้องฟักไข่ (ไข่งานย้ายมาที่นี่) และห้องเปลี่ยนชุด (ลองชุดดูได้ก่อน ยังใส่จริงไม่ได้)',
+      'ฉากสู้ใหญ่ขึ้นเต็มจอ หลอดเลือดย้ายมาอยู่ขอบบนของฉาก',
+      'หอเวท: มอนสเตอร์ทุกตัวมีร่างขยับได้ · จัดทีม ปีน และดูผลเป็นขั้นตอนชัดขึ้น · ไอเทมและค่าพลังบอกผลเป็นตัวเลข',
+      'ร้าน: ซื้อแล้วการ์ดหายไปจากชั้น เลข 1-5 ตรงกับตำแหน่งที่เห็นเสมอ · แถบเลิกทำบนคอมไม่บังปุ่มซื้อ',
+      'เปิดเกมเร็วขึ้น และในการสอนเล่น ปุ่มเริ่มไม่ขยับหนีนิ้วแล้ว',
+    ],
+    en: [
+      'The whole town now stands on the moon. Zoom out to see the whole map and the sky (mouse wheel, pinch or the + − buttons), and panning is smoother',
+      'New in town: the Hatchery (work eggs live there now) and the Dressing Room (try outfits on; wearing them comes later)',
+      'Fights fill the screen: a bigger stage, with the HP bars on its top edge',
+      'Magic Tower: every monster is animated · team, climb and result are clear steps · items and stats show their effect in numbers',
+      'Shop: a bought card leaves the shelf and the keys 1-5 always match the place you see · on computers the Undo toast no longer covers buy buttons',
+      'The game opens faster, and in the tutorial the Start button no longer moves away from your finger',
+    ],
+  },
+  {
     v: '0.0.6',
     date: '2026-12-02',
     th: [

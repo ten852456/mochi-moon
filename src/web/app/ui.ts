@@ -62,6 +62,7 @@ import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
 import { esc } from '../ui/html';
+import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
 
 export interface Stage {
   town: TownScene;
@@ -761,7 +762,7 @@ function renderTown() {
       }
       // a finished run whose end screen was closed (reload / tab closed) keeps its results one tap away
       const done = run && (run.phase === 'won' || run.phase === 'dead');
-      body += `<div class="actions"><button class="primary" data-a="enterArena">${runActive() ? L('เล่นต่อ', 'Continue') : L('เข้าสนามประลอง', 'Enter the Arena')}</button>${
+      body += `<div class="actions"><button class="primary" data-a="enterArena" data-key="Enter">${runActive() ? L('เล่นต่อ', 'Continue') : L('เข้าสนามประลอง', 'Enter the Arena')}</button>${
         done ? `<button data-a="lastResults">${L('ผลรอบล่าสุด', 'Last run results')}</button>` : ''
       }<button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
     } else if (b.id === 'board') {
@@ -807,7 +808,7 @@ function renderTown() {
     const wide = b.id === 'tower' ? ' town-box-wide' : '';
     detail = `<div class="modal town-modal${pop ? ' pop' : ''}" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(b.name)}">
       <div class="town-box bcard${wide}" data-b="${b.id}"><div class="town-box-h"><h3>${b.name}${b.open ? '' : ` <span class="mark">${L('เร็วๆ นี้', 'soon')}</span>`}</h3>
-      <button class="ghost small" data-a="townClose">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
+      <button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
   if (!b) popped = null;
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
@@ -912,8 +913,8 @@ function renderTitle() {
   const modeTabs = runActive()
     ? ''
     : `<div class="mode-tabs" role="tablist">
-      <button role="tab" class="mode casual${pickMode === 'casual' ? ' on' : ''}" aria-selected="${pickMode === 'casual'}" data-a="pickMode" data-i="casual"><b>${L('ทั่วไป', 'Casual')}</b><small>${L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust')}</small></button>
-      <button role="tab" class="mode ranked${pickMode === 'ranked' ? ' on' : ''}" aria-selected="${pickMode === 'ranked'}" data-a="pickMode" data-i="ranked"><b>${L('แรงค์', 'Ranked')} ${FU.resIcon('ticket')}×${tickets}</b><small>${L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes')}</small>${RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank())}</button>
+      <button role="tab" class="mode casual${pickMode === 'casual' ? ' on' : ''}" aria-selected="${pickMode === 'casual'}" data-a="pickMode" data-i="casual" data-key="c"><b>${L('ทั่วไป', 'Casual')}</b><small>${L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust')}</small></button>
+      <button role="tab" class="mode ranked${pickMode === 'ranked' ? ' on' : ''}" aria-selected="${pickMode === 'ranked'}" data-a="pickMode" data-i="ranked" data-key="r"><b>${L('แรงค์', 'Ranked')} ${FU.resIcon('ticket')}×${tickets}</b><small>${L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes')}</small>${RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank())}</button>
     </div>`;
   const look = (id: string) => (C.chainOn() || (pickMode === 'ranked' ? rankedSeed : nextSeed) != null ? offerLook(id) : 0);
   // the arena fills the screen; 3 cards are dealt over it. Tap one → it flips to its details and slides aside while
@@ -925,13 +926,13 @@ function renderTitle() {
   if (offered.length) pickDealt = true; // a Ranked offer still on its way deals its cards when it arrives
   if (scene) scene.idle(runActive() ? run!.hero : pickFocus, runActive() ? R.lookOf(run!) : pickFocus ? look(pickFocus) : 0);
   const resume = runActive()
-    ? `<button class="primary" data-a="resume">${L(
+    ? `<button class="primary" data-a="resume" data-key="Enter">${L(
         `เล่นต่อ: ${HEROES_BY_ID[run!.hero].name} วันที่ ${run!.day} (ชนะ ${run!.wins})`,
         `Continue: ${HEROES_BY_ID[run!.hero].name}, day ${run!.day} (${run!.wins} wins)`,
       )}</button>`
     : '';
   const cards = offered.map(
-    (h, n) => `<div class="pk-card${h.id === pickFocus ? ' focused' : ''}" style="--i:${n};--pa:var(--p-${h.line})" data-a="heroFocus" data-i="${h.id}" role="button" tabindex="0"
+    (h, n) => `<div class="pk-card${h.id === pickFocus ? ' focused' : ''}" style="--i:${n};--pa:var(--p-${h.line})" data-a="heroFocus" data-i="${h.id}" data-key="${n + 1}" role="button" tabindex="0"
         aria-label="${esc(h.name)}" aria-expanded="${h.id === pickFocus}">
       <div class="pk-inner">
         <div class="pk-face pk-front">
@@ -961,7 +962,7 @@ function renderTitle() {
   ${stageSlot(true, 'pick-stage bleed')}
   <div class="pk-veil" aria-hidden="true"></div>
   <div class="pk-top">
-    <button class="ghost back" data-a="town" aria-label="${esc(L('กลับเมือง', 'Back to town'))}">←</button>
+    <button class="ghost back" data-a="town" data-key="Escape" aria-label="${esc(L('กลับเมือง', 'Back to town'))}">←</button>
     <label class="name"><span aria-hidden="true">✏</span> <input id="name" maxlength="24" value="${esc(fetchStore(NAME_KEY) ?? '')}" placeholder="${L('ชื่อของคุณ', 'Your name')}" aria-label="${esc(L('ชื่อของคุณ', 'Your name'))}"></label>
   </div>
   <div class="pk-head">
@@ -973,8 +974,8 @@ function renderTitle() {
   ${modeTabs ? `<div class="pk-modes">${modeTabs}${noRuns ? `<p class="toast">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>` : ''}</div>` : ''}
   <div class="pk-cards">${cards}${!runActive() && !C.chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}</div>
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
-  <button class="primary pk-start" data-a="start" data-i="${pickFocus ?? ''}">${L('เริ่ม!', 'Start!')} ▶</button>
-  <button class="ghost pk-return" data-a="heroBack">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}
+  <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${L('เริ่ม!', 'Start!')} ▶</button>
+  <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}
   </div>`;
 }
 
@@ -1069,7 +1070,7 @@ function slotCard(r: R.RunState) {
     <div class="offer-name"><span class="on-t">${L('ช่อง skill +1', '+1 skill slot')}</span></div>
     <div class="offer-meta"><span class="mark">${L('ถาวรทั้งรอบ', 'whole run')}</span></div>
     <div class="offer-desc">${maxed ? L(`มีครบ ${R.MAX_SLOTS} ช่องแล้ว`, `All ${R.MAX_SLOTS} slots owned`) : L(`ถาวรทั้งรอบ · ${R.slotsOf(r)}/${R.MAX_SLOTS} ช่อง · ถัดไป ${price + 2}`, `Whole run · ${R.slotsOf(r)}/${R.MAX_SLOTS} slots · next ${price + 2}`)}</div>
-    <button class="buy" data-a="slot" ${why ? 'disabled' : ''}>${buyLabel(why, L('ซื้อ', 'Buy'), price, !maxed && r.gold < price)}</button>
+    <button class="buy" data-a="slot" data-key="s" ${why ? 'disabled' : ''}>${buyLabel(why, L('ซื้อ', 'Buy'), price, !maxed && r.gold < price)}</button>
     </div>
   </div>`;
 }
@@ -1106,7 +1107,7 @@ function wishCard(r: R.RunState) {
     <div class="offer-name"><span class="on-t">${L('พรจันทร์', 'Moon Wish')}</span> <button class="cx-q-link" data-codex="shop:wish" aria-label="${esc(L('พรจันทร์ในคู่มือ', 'Moon wish in the codex'))}">?</button></div>
     <div class="offer-meta"><span class="mark">${L('สุ่มให้', 'random')}</span></div>
     <div class="offer-desc">${desc}</div>
-    <button class="buy" data-a="wish" ${why ? 'disabled' : ''}>${buyLabel(why, L('ขอพร', 'Wish'), price, !!kind && r.skills.length > 0 && r.gold < price)}</button>
+    <button class="buy" data-a="wish" data-key="w" ${why ? 'disabled' : ''}>${buyLabel(why, L('ขอพร', 'Wish'), price, !!kind && r.skills.length > 0 && r.gold < price)}</button>
     </div>
   </div>`;
 }
@@ -1274,7 +1275,7 @@ function branchHTML() {
   const poor = r.gold < price;
   const th = getLang() !== 'en';
   const now = simpleText(up);
-  const card = (v: Variant) => {
+  const card = (v: Variant, j: number) => {
     const k = { id: o.id, v };
     const rar = rarityOf(o.id, v);
     const diff = upgradeDiff(nodeOf(up), nodeOf(k), th);
@@ -1287,12 +1288,12 @@ function branchHTML() {
       <div class="bp-simple info-simp">${simpleSkillHTML(k)}</div>
       ${diff.length ? `<div class="bp-diff">${diff.map((d) => `<span class="${d.worse ? 'worse' : ''}">${esc(d.text)}${d.worse ? ' ▼' : ''}</span>`).join('')}</div>` : ''}
       ${nx.length ? `<div class="bp-next info-det">${L('Lv3 ต่อไป', 'Lv3 next')}: ${nx.map((n) => `${esc(nodeOf({ id: o.id, v: n.x }).name)}${n.rar === 'epic' ? ' ◆' : n.rar === 'rare' ? ' ◇' : ''}`).join(L(' หรือ ', ' or '))}</div>` : ''}
-      <button class="buy primary" data-a="buy" data-i="${branchOpen}" data-v="${v}" ${why ? 'disabled' : ''}>${buyLabel(why, L('เลือกทางนี้', 'Take this branch'), price, poor)}</button>
+      <button class="buy primary" data-a="buy" data-i="${branchOpen}" data-v="${v}" data-key-focus="${j + 1} ${j ? 'b ArrowRight' : 'a ArrowLeft'}"${j ? '' : ' data-key-autofocus'} ${why ? 'disabled' : ''}>${buyLabel(why, L('เลือกทางนี้', 'Take this branch'), price, poor)}</button>
     </div>`;
   };
   return `<div class="modal bp-modal" data-a="branchClose"><div class="modal-box bp-box" role="dialog" aria-label="${esc(L('เลือกทางอัปเกรด', 'Pick an upgrade branch'))}">
-    <div class="bp-head"><img class="skill-icon" src="${skillIcon(o.id)}" alt=""><h3>${L('เลือกทาง', 'Pick a branch')}: ${esc(nodeOf(up).name)} Lv${lvOf(up.v)} → Lv${lvOf(o.v)}<small class="info-det">${L('เลือกแล้วย้อนกลับไม่ได้ · ช่องเดิม โบนัสเชื่อมต่อเดิม', 'No going back · same slot, same connect bonuses')}</small></h3>
-      <button class="small ghost" data-a="branchClose">${L('ปิด ✕', 'Close ✕')}</button></div>
+    <div class="bp-head"><img class="skill-icon" src="${skillIcon(o.id)}" alt=""><h3>${L('เลือกทาง', 'Pick a branch')}: ${esc(nodeOf(up).name)} Lv${lvOf(up.v)} → Lv${lvOf(o.v)}<small class="info-det">${L('เลือกแล้วย้อนกลับไม่ได้ · ช่องเดิม โบนัสเชื่อมต่อเดิม', 'No going back · same slot, same connect bonuses')}</small>${finePointer() ? `<small class="bp-keys">${L('<kbd>1</kbd> <kbd>2</kbd> หรือ <kbd>←</kbd> <kbd>→</kbd> เลือก · <kbd>⏎</kbd> ซื้อทางนี้ · <kbd>Esc</kbd> ปิด', '<kbd>1</kbd> <kbd>2</kbd> or <kbd>←</kbd> <kbd>→</kbd> choose · <kbd>⏎</kbd> take it · <kbd>Esc</kbd> close')}</small>` : ''}</h3>
+      <button class="small ghost" data-a="branchClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>
     <div class="bp-opts">${opts.map(card).join('')}</div>
   </div></div>`;
 }
@@ -1310,7 +1311,7 @@ function renderRelic() {
   <p class="rv-lead">${L('เลือก 1 ชิ้น ใช้ได้ทั้งรอบ หรือข้ามไป', 'Pick 1; it lasts the whole run. Or skip')}</p>
   ${relicsHTML(r.relics)}
   <div class="shop relic-shop">${cards}</div>
-  <div class="actions">${R.relicRerollsLeft(r) ? `<button class="relic-re" data-a="relicReroll" title="${esc(L('3 ชิ้นนี้จะหายไป แล้วได้ 3 ชิ้นใหม่ (ฟรี)', 'These 3 go away and you get 3 new ones (free)'))}">🎲 ${L(`สุ่มใหม่ (ฟรี เหลือ ${R.relicRerollsLeft(r)})`, `Reroll (free, ${R.relicRerollsLeft(r)} left)`)}</button>` : ''}<button class="ghost" data-a="relic" data-i="-1">${L('ข้าม ไม่เอาชิ้นไหน', 'Skip, take none')}</button></div>
+  <div class="actions">${R.relicRerollsLeft(r) ? `<button class="relic-re" data-a="relicReroll" data-key="r" title="${esc(L('3 ชิ้นนี้จะหายไป แล้วได้ 3 ชิ้นใหม่ (ฟรี)', 'These 3 go away and you get 3 new ones (free)'))}">🎲 ${L(`สุ่มใหม่ (ฟรี เหลือ ${R.relicRerollsLeft(r)})`, `Reroll (free, ${R.relicRerollsLeft(r)} left)`)}</button>` : ''}<button class="ghost" data-a="relic" data-i="-1" data-key="x">${L('ข้าม ไม่เอาชิ้นไหน', 'Skip, take none')}</button></div>
   ${(r.relicRolls ?? 0) > 0 && !R.relicRerollsLeft(r) ? `<p class="muted small">${L('สุ่มใหม่แล้ว: ชุดนี้คือชุดสุดท้าย', 'Rerolled: this is the last set')}</p>` : ''}
   </section>
   </div>`;
@@ -1655,7 +1656,7 @@ function daySplashHTML(r: R.RunState) {
   clearTimeout(splashTimer);
   splashTimer = window.setTimeout(() => closeSplash(), SPLASH_MS);
   return `<div class="day-splash" role="status" aria-live="polite">
-    <div class="ds-card" data-a="splashClose" style="--ds-ms:${SPLASH_MS}ms">
+    <div class="ds-card" data-a="splashClose" data-key="Enter Space Escape" style="--ds-ms:${SPLASH_MS}ms">
       <div class="ds-head">
         <i class="ds-moon" aria-hidden="true"></i>
         <div class="ds-title"><b class="ds-day">${L('วันที่', 'Day')} ${r.day}</b>
@@ -1729,8 +1730,8 @@ function concedeHTML() {
   if (!run || run.phase === 'won' || run.phase === 'dead') return '';
   return confirmConcede
     ? `<span class="concede-box"><span class="concede-ask">${L('ยอมแพ้แล้วรอบนี้จะจบทันที แน่ใจไหม?', 'Giving up ends this run right away. Are you sure?')}</span>
-       <button class="small danger" data-a="concedeYes">${L('ยืนยันยอมแพ้', 'Yes, give up')}</button>
-       <button class="small ghost" data-a="concedeNo">${L('ไม่ เล่นต่อ', 'No, keep playing')}</button></span>`
+       <button class="small danger" data-a="concedeYes" data-key="Enter">${L('ยืนยันยอมแพ้', 'Yes, give up')}</button>
+       <button class="small ghost" data-a="concedeNo" data-key="Escape">${L('ไม่ เล่นต่อ', 'No, keep playing')}</button></span>`
     : `<button class="small concede-btn" data-a="concede">${L('🏳 ยอมแพ้', '🏳 Give up')}</button>`;
 }
 
@@ -1753,7 +1754,7 @@ function renderFighting() {
     : `<div class="fv-ctl">
     ${view === 'fighting' && run && run.phase !== 'won' && run.phase !== 'dead' ? `<button class="fv-cc" data-a="concede" aria-label="${esc(L('ยอมแพ้ทั้งรอบ', 'Give up the run'))}" title="${esc(L('ยอมแพ้ทั้งรอบ', 'Give up the run'))}">🏳</button>` : ''}
     <button class="fv-sp speed-cycle" data-a="speed" data-i="${scene.speed}" aria-label="${esc(L(`ความเร็ว ${scene.speed}x (กดเพื่อเปลี่ยน)`, `Speed ${scene.speed}x (press to change)`))}">▶ ${L('เร็ว', 'Speed')} ${scene.speed}x</button>
-    <button class="fv-sk" data-a="skip">${L('ข้าม »', 'Skip »')}</button>
+    <button class="fv-sk" data-a="skip" data-key="Space Enter">${L('ข้าม »', 'Skip »')}</button>
   </div>`;
   return `<div class="fightv fv2">
   <div class="fv-top">${top}</div>
@@ -2041,7 +2042,7 @@ function renderResult() {
   ${f.won ? winRewardHTML(r) : ''}
   ${revealHTML()}
   </div>
-  <div class="actions rv-actions"><button class="primary rv-next" data-a="next">${nextDay && r.phase === 'shop' ? L(`ไปวันที่ ${nextDay} »`, `On to day ${nextDay} »`) : L('ต่อไป ▶', 'Continue ▶')}</button>${x && !x.close ? `<button data-a="rewatch">${L('▶ ดูไฟต์นี้อีกครั้ง', '▶ Watch this fight again')}</button>` : ''}</div>
+  <div class="actions rv-actions"><button class="primary rv-next" data-a="next" data-key="Enter Space">${nextDay && r.phase === 'shop' ? L(`ไปวันที่ ${nextDay} »`, `On to day ${nextDay} »`) : L('ต่อไป ▶', 'Continue ▶')}</button>${x && !x.close ? `<button data-a="rewatch">${L('▶ ดูไฟต์นี้อีกครั้ง', '▶ Watch this fight again')}</button>` : ''}</div>
   </div>
   <div class="rv-main glass">
   <div class="rv-more">${x ? P.fightHighlights(x, { replayAction: 'rewatch' }) : ''}</div>
@@ -2139,9 +2140,9 @@ function renderLastChance() {
     'You become a <b>half-spirit</b>: you come back with 1 HP, and one more loss ends the run. Pick one power',
   )}</p>
   <div class="heroes">
-    <button class="hero${best === 'awaken' ? ' lc-best' : ''}" data-a="lc" data-i="awaken">${tag('awaken')}<b>${L('ตื่นพลัง', 'Awaken')}</b><span class="lc-count">${awakenCount()}</span><span>${L('skill Lv1 ทุกใบขึ้นเป็น Lv2 (สุ่มทาง A หรือ B)', 'Every Lv1 skill becomes Lv2 (random branch A or B)')}</span><span class="lc-when">${when.awaken}</span></button>
-    <button class="hero${best === 'mark' ? ' lc-best' : ''}" data-a="lc" data-i="mark">${tag('mark')}<b>${L('ตราวิญญาณ', 'Spirit Mark')}</b><span>${L('สุ่มตราหนึ่งในสี่แบบ แล้วเลือกใส่ skill', 'Get 1 of 4 random marks, then pick a skill for it')}</span><span class="lc-when">${when.mark}</span></button>
-    <button class="hero${best === 'supply' ? ' lc-best' : ''}" data-a="lc" data-i="supply">${tag('supply')}<b>${L('เสบียงสุดท้าย', 'Last Supplies')}</b><span>${R.slotsOf(run!) >= R.MAX_SLOTS ? L(`ช่อง skill เต็ม ${R.MAX_SLOTS} แล้ว: ได้เงิน ${R.SUPPLY_GOLD_FULL} แทน`, `Slots are full (${R.MAX_SLOTS}): ${R.SUPPLY_GOLD_FULL} gold instead`) : L('เงิน 8 และช่อง skill +1 ถาวร', '8 gold and +1 skill slot for good')}</span><span class="lc-when">${when.supply}</span></button>
+    <button class="hero${best === 'awaken' ? ' lc-best' : ''}" data-a="lc" data-i="awaken" data-key="1">${tag('awaken')}<b>${L('ตื่นพลัง', 'Awaken')}</b><span class="lc-count">${awakenCount()}</span><span>${L('skill Lv1 ทุกใบขึ้นเป็น Lv2 (สุ่มทาง A หรือ B)', 'Every Lv1 skill becomes Lv2 (random branch A or B)')}</span><span class="lc-when">${when.awaken}</span></button>
+    <button class="hero${best === 'mark' ? ' lc-best' : ''}" data-a="lc" data-i="mark" data-key="2">${tag('mark')}<b>${L('ตราวิญญาณ', 'Spirit Mark')}</b><span>${L('สุ่มตราหนึ่งในสี่แบบ แล้วเลือกใส่ skill', 'Get 1 of 4 random marks, then pick a skill for it')}</span><span class="lc-when">${when.mark}</span></button>
+    <button class="hero${best === 'supply' ? ' lc-best' : ''}" data-a="lc" data-i="supply" data-key="3">${tag('supply')}<b>${L('เสบียงสุดท้าย', 'Last Supplies')}</b><span>${R.slotsOf(run!) >= R.MAX_SLOTS ? L(`ช่อง skill เต็ม ${R.MAX_SLOTS} แล้ว: ได้เงิน ${R.SUPPLY_GOLD_FULL} แทน`, `Slots are full (${R.MAX_SLOTS}): ${R.SUPPLY_GOLD_FULL} gold instead`) : L('เงิน 8 และช่อง skill +1 ถาวร', '8 gold and +1 skill slot for good')}</span><span class="lc-when">${when.supply}</span></button>
   </div>
   ${lcBuild()}
   </section>
@@ -2166,10 +2167,10 @@ function renderMark() {
       const repl = k.mark && k.mark !== r.pendingMark ? `<span class="lc-fx lc-warn">${L('แทนตราเดิม', 'replaces')} ${R.MARK_INFO[k.mark].name}</span>` : '';
       return `<li class="line-${SKILLS[k.id].line}"><img class="skill-icon" src="${skillIcon(k.id)}" alt=""><div class="sk-text">${skillLine(k, t.on, t.haste)}
         <span class="lc-fx lc-mark">✦ ${m.name}: ${m.desc}</span>${repl}</div>
-        <span class="btns"><button class="primary" data-a="mark" data-i="${i}">${L('ใส่ตรานี้', 'Mark this')}</button></span></li>`;
+        <span class="btns"><button class="primary" data-a="mark" data-i="${i}"${i < 9 ? ` data-key="${i + 1}"` : ''}>${L('ใส่ตรานี้', 'Mark this')}</button></span></li>`;
     })
     .join('')}</ol>
-  <div class="actions"><button class="ghost" data-a="mark" data-i="-1">${L('ไม่ใส่', 'Skip')}</button></div>
+  <div class="actions"><button class="ghost" data-a="mark" data-i="-1" data-key="x">${L('ไม่ใส่', 'Skip')}</button></div>
   </section>
   </div>`;
 }
@@ -2303,8 +2304,8 @@ const cardURLs = new Map<string, string>();
 /** End screen: skip the reveal, or start the next run (Enter / R). */
 function overKey(e: KeyboardEvent) {
   if (view !== 'over' || !run || treeOpen) return;
+  if (typingOrModified(e)) return;
   const t = e.target as HTMLElement | null;
-  if (t?.closest('input, textarea, select')) return;
   const onControl = !!t?.closest('button, a, summary');
   if (RF.revealing() && (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape')) {
     e.preventDefault();
@@ -2312,7 +2313,8 @@ function overKey(e: KeyboardEvent) {
     render();
     return;
   }
-  if ((e.key === 'Enter' && !onControl) || ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+  if (e.repeat) return;
+  if ((e.key === 'Enter' && !onControl) || keyName(e) === 'r') {
     e.preventDefault();
     playAgain();
   }
@@ -2346,7 +2348,7 @@ function renderReplayDone() {
         ? `<p class="small">${L('หมดเวลา: ตัวนี้ถอยให้ตัวถัดไปเข้า', 'Time ran out: this hero stepped back for the next one')}</p>`
         : ''
   }</div>
-  <div class="actions rv-actions"><button data-a="replayAgain">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="leaveReplay">${f.tower ? L('กลับหอเวท', 'Back to the Tower') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
+  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="leaveReplay" data-key="Enter">${f.tower ? L('กลับหอเวท', 'Back to the Tower') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
   </div>
   <div class="rv-main glass">
   ${x ? P.fightHighlights(x) : ''}
@@ -2716,10 +2718,10 @@ function renderTowerClimb() {
   <p id="tc-now" class="small">${esc(climbNow)}</p>${got && t.mode === 'tower' ? `<p class="small">${got}</p>` : ''}
   <div class="actions mm-speed">
     <button class="small speed-cycle" data-a="tcSpeed">▶ ${t.speed}x</button>
-    ${room || t.mode === 'intro' ? `<button class="small" data-a="tcSkip">⏭ ${L('ข้าม', 'Skip')}</button><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button>` : ''}
+    ${room || t.mode === 'intro' ? `<button class="small" data-a="tcSkip" data-key="Space">⏭ ${L('ข้าม', 'Skip')}</button><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button>` : ''}
   </div>
   ${t.mode === 'tower' ? `<p class="small muted">${L('ลากขึ้นลงเพื่อดูแต่ละชั้น · แตะชั้นที่มีไฟเพื่อดูไฟต์', 'Drag up and down to see each floor · tap a lit floor to watch its fight')}</p>` : ''}
-  <div class="actions"><button class="primary" data-a="tcBack">${L('กลับหอเวท (บันทึกและรางวัล)', 'Back to the Tower (log and rewards)')}</button></div>
+  <div class="actions"><button class="primary" data-a="tcBack" data-key="Enter Escape">${L('กลับหอเวท (บันทึกและรางวัล)', 'Back to the Tower (log and rewards)')}</button></div>
   </aside>
   </div>`;
 }
@@ -3505,9 +3507,10 @@ function bindDrawerPeek() {
  * opens the branch picker), R reroll, Space fight. Not while typing, with a window open, or with a modifier key.
  */
 function shopKey(e: KeyboardEvent) {
-  if (view !== 'shop' || !run || busy || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (view !== 'shop' || !run || busy || e.repeat || typingOrModified(e)) return;
   const t = e.target as HTMLElement | null;
-  if (t?.closest?.('input, textarea, select, [contenteditable="true"], .vol-panel, .fb-sheet')) return;
+  if (t?.closest?.('.vol-panel, .fb-sheet')) return;
+  const k = keyName(e); // the physical key: R is R on a Thai layout too
   if ($panel.querySelector('.modal, .concede-box') || treeOpen || branchOpen !== null) return;
   const press = (sel: string) => {
     const b = $panel.querySelector<HTMLButtonElement>(sel);
@@ -3520,11 +3523,11 @@ function shopKey(e: KeyboardEvent) {
     }
     return true;
   };
-  if (/^[1-5]$/.test(e.key)) {
-    if (press(`.shopv .card.offer[data-tip="s:${Number(e.key) - 1}"] button.buy`)) e.preventDefault();
-  } else if (e.key === 'r' || e.key === 'R') {
+  if (/^[1-5]$/.test(k)) {
+    if (press(`.shopv .card.offer[data-tip="s:${Number(k) - 1}"] button.buy`)) e.preventDefault();
+  } else if (k === 'r') {
     if (press('.shopv [data-a="reroll"]')) e.preventDefault();
-  } else if (e.key === ' ' && !t?.closest?.('button, a, summary, [role="button"], [tabindex]')) {
+  } else if (k === 'Space' && !t?.closest?.('button, a, summary, [role="button"], [tabindex]')) {
     e.preventDefault();
     press('.shopv [data-a="fight"]');
   }
@@ -3545,6 +3548,7 @@ function setDrawer(open: boolean, instant = false) {
 }
 
 export function startUI(st: Stage) {
+  initHotkeys($panel); // first: a key that acts on a marked button is not seen by the listeners below
   stage = st;
   scene = st.combat;
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)

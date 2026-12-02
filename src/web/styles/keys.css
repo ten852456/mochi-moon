@@ -1,0 +1,26 @@
+/* Keyboard play (src/web/ui/hotkeys.ts): where the small key caps sit on each screen, and the focus a key moves.
+   The cap itself (.kb-hint) is styled in shop3.css and shows only with a mouse that can hover; never on touch. */
+@media (hover: hover) and (pointer: fine) {
+  #panel .kb-hint { margin-left: 6px; flex: none; align-self: center; pointer-events: none; }
+  #panel .kb-hint:only-child { margin-left: 0; }
+  /* a cap that sits on a card's top edge, like the shop's 1-5 */
+  #panel .pk-card > .kb-hint,
+  #panel .mode-tabs .mode > .kb-hint,
+  #panel .ds-card > .kb-hint,
+  #panel .tn-play > .kb-hint,
+  #panel .tn-nav-i > .kb-hint {
+    position: absolute; left: 50%; top: -9px; transform: translateX(-50%); margin: 0; z-index: 3;
+  }
+  #panel .pk-card > .kb-hint { top: -12px; }
+  #panel .mode-tabs .mode, #panel .tn-play, #panel .tn-nav-i { position: relative; }
+  #panel .mode-tabs .mode > .kb-hint { left: auto; right: 10px; transform: none; }
+  #panel .ds-card > .kb-hint { left: auto; right: 12px; top: auto; bottom: 8px; transform: none; }
+  #panel .tn-nav-i > .kb-hint { top: -6px; left: auto; right: 6px; transform: none; min-width: 16px; height: 16px; font-size: 10px; padding: 0 3px; }
+  #panel .tn-play > .kb-hint { top: auto; bottom: -10px; }
+  /* the branch picker: the branch a key picked glows, and the keys line under the title */
+  #panel .bp-opt:focus-within { box-shadow: 0 0 0 3px var(--m-moon, #ffe3a3), 0 0 22px rgba(255, 227, 163, 0.45); }
+  #panel .bp-keys { display: block; margin-top: 4px; font-size: 12px; font-weight: 500; opacity: 0.9; }
+  #panel .bp-keys kbd { font: 600 11px/1 Kanit, sans-serif; padding: 1px 4px; border-radius: 4px; background: rgba(10, 6, 30, 0.5); border: 1px solid rgba(255, 226, 160, 0.35); }
+  /* hero cards: a card picked with its number shows the same lift as a hovered one */
+  #panel .pk-card:focus-visible { outline: 3px solid var(--m-moon, #ffe3a3); outline-offset: 4px; border-radius: 18px; }
+}

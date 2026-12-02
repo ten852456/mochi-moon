@@ -65,6 +65,10 @@ console errors" and "no failed requests" for what it did.
 - `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
   reveal, tap to skip, reduced motion, records, share card, Enter / R, quick start, the rating sheet). The reward call
   is stubbed.
+- `e2e-keys.mjs`: keyboard-only play (`docs/design/KEYBOARD.md`): a whole run at 1280x720 by keys (Enter = Play,
+  1-3 and Enter at the hero pick, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
+  fight and skip, Enter to go on and a held Enter that must not act twice, relics, the run end and play again), then
+  an upright touch phone shows no key caps and the concede question answers Esc / Enter.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
 - `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page, old `/?replay=` links,

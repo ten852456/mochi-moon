@@ -44,7 +44,7 @@ console errors" and "no failed requests" for what it did.
   leaderboard and back, Play → hero pick.
 - **run**: hero pick (3 cards, the Ranked card's Moon Points table), the day card, the shop (reroll, one tap buys and
   Undo, hold-to-buy on: a tap does not buy and a hold does, the carousel swipe on upright phones, lock, sell from
-  the skill sheet and Undo), the first fight (live feed, speed, a status chip's explain card, Skip), the result (why
+  the skill sheet and Undo), the first fight (the arena's share of the screen, the HP bars on its top edge, live feed, speed, a status chip's explain card, Skip), the result (why
   you won / lost), relic days, last chance and marks as they come, the run end (reward, Play again). The desktop
   plays the whole run; the phones give up after the first relic day.
 - **ranks**: a Ranked run (the server's offer) with one fight, given up; the run-end claim answer is stubbed with a

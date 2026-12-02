@@ -403,6 +403,17 @@ async function fightChecks(s) {
   await s.p.waitForTimeout(3500);
   await s.fits('fight');
   await s.shot('fight');
+  // the big stage: the arena's share of the screen, the HP bars on its top edge, a canvas of the arena's shape
+  const stage = await s.p.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect();
+    const c = box('#stage-clip');
+    const bars = ['#fh-hp0', '#fh-hp1'].map((q) => box(`.fh-barw:has(${q})`));
+    const cv = document.querySelector('#stage canvas');
+    return { share: (c.width * c.height) / (innerWidth * innerHeight), inArena: bars.every((b) => b.top >= c.top && b.bottom < c.top + c.height * 0.3 && b.left >= c.left && b.right <= c.right && b.width > 60), shape: Math.abs(cv.width / cv.height - c.width / c.height) < 0.02, dpr: cv.width / c.width <= 2.01 };
+  });
+  ok(`${L}: fight: the arena has at least ${s.touch ? 44 : 75}% of the screen`, stage.share >= (s.touch ? 0.44 : 0.75), stage.share.toFixed(2));
+  ok(`${L}: fight: both HP bars sit on the arena's top edge`, stage.inArena);
+  ok(`${L}: fight: the canvas has the arena's shape (DPR cap 2)`, stage.shape && stage.dpr);
   ok(`${L}: fight: the live feed has lines`, (await s.count('#fh-feed li.fi')) > 0, `${await s.count('#fh-feed li.fi')} lines`);
   // speed 1x → 2x
   const sp0 = await s.p.locator('[data-a="speed"]').first().getAttribute('data-i').catch(() => null);

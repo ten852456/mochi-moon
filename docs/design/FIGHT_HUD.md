@@ -62,9 +62,11 @@ free today." This replaced the small HP bars over the heads (PR #51, `overheadHp
   text resolution, the KO shot. Damage numbers, status words and labels stay inside the shot and under the HUD; they
   are drawn at 75% of their old world size, so on screen they stay about as big while the fighters grow.
 
-Arena's share of the screen, before → after (and a fighter's height on screen): 390x844 35.5% → 45.6% (121 → 154 px);
-844x390 20.6% → 58.8% (69 → SH844 px); 1280x720 35.4% → 81.0% (169 → SH1280 px); 1440x900 57.7% → 84.6%
-(256 → SH1440 px); 1920x1080 64.8% → 87.2% (343 → SH1920 px).
+Arena's share of the screen, before → after: 390x844 35.5% → 45.6%; 844x390 20.6% → 58.8%; 1280x720 35.4% → 81.0%;
+1440x900 57.7% → 84.6%; 1920x1080 64.8% → 87.2%.
+
+KO: the close-up is only as close as both fighters fit (1.3x at most), and a fallen fighter slides in far enough for
+its body to stay in the shot.
 
 ## Layouts
 

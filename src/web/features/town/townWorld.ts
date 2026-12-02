@@ -145,7 +145,8 @@ function freeArea(slot: DOMRect): FreeRect {
 function place() {
   if (!back) return;
   const v = stageView();
-  const out = !!v && v.k < 0.999;
+  // zoomed out, or dragged past the canvas's bottom edge (out from under the buttons there)
+  const out = !!v && (v.k < 0.999 || v.top + H * v.s < v.rh - 0.5);
   if (back.classList.contains('on') !== out) {
     back.classList.toggle('on', out);
     if (out) {

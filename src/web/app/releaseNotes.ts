@@ -17,6 +17,20 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.8',
+    date: '2026-12-02',
+    th: [
+      'แผนที่เมืองลากขึ้นให้พ้นปุ่มด้านล่างได้แล้ว เข้าห้องฟักไข่และห้องเปลี่ยนชุดได้สะดวกขึ้น',
+      'ฉากสู้บนมือถือแนวตั้ง: ชื่อสกิลไม่ทับคำสถานะแล้ว · ภาพตอนน็อคไม่ตัดหูตัวที่ล้ม',
+      'กดเล่นตอนเน็ตช้า จะขึ้นว่ากำลังเปิดสนามประลอง · หน้าแรกของเว็บเป็นภาพเมืองดวงจันทร์',
+    ],
+    en: [
+      'The town map can be dragged up past the buttons at the bottom, so the Hatchery and the Dressing Room are easy to reach',
+      'Fights on upright phones: the skill name no longer covers status words · the knock-out shot keeps the fallen fighter’s ears in view',
+      'Tapping Play on a slow network now says the Arena is opening · the web front page shows the moon town',
+    ],
+  },
+  {
     v: '0.0.7',
     date: '2026-12-02',
     th: [

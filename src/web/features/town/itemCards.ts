@@ -71,6 +71,8 @@ export function gearSetOn(h: string): GearSet {
   for (const g of vault?.gear?.items ?? []) if (g.on === h && g.left > 0) set[g.slot] = { tier: g.tier, ...(g.special ? { special: g.special } : {}), ...(g.charm ? { charm: g.charm } : {}) };
   return set;
 }
+/** the multiplier on a hero's HP in the Tower (equipment, else its Kit), as Full counts it */
+export const hpGear = (h: string): number => (vault?.gear ? gearFx(gearSetOn(h), 'full').hpP : towerGear(kitOn(h), h));
 export function towerStatsHTML(h: string): string {
   const hp = baseHp(h);
   if (vault?.gear) {

@@ -13,7 +13,7 @@ import type { Build, Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from '../town/farmUI';
-import { baseHp, heroFace, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, supplyIcon, type Card } from '../town/itemCards';
+import { baseHp, heroFace, hpGear, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, supplyIcon, type Card } from '../town/itemCards';
 import { ONLY_TOWER, STAT, SUPPLY_NAME, gearPct, gearText, kitFx, kitName, lineWord, resFacts, ruleFacts, supplyFx, towerGear, type SupplyId } from '../town/itemFacts';
 import { setVault, stashHTML, vault } from '../town/vaultUI';
 import { ZONES } from '../story/storyData';
@@ -297,7 +297,7 @@ function teamHTML(t: TowerView) {
     .map((h) => {
       const l = lineOf(h);
       const hp = baseHp(h);
-      return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}">${heroFace(h)}<span><b>${esc(name(h))}</b><small>${lineImg(l)}${esc(lineWord(l))}${hp ? ` · ${icon('heart')}${gearText(hp, towerGear(kitOn(h), h))}` : ''}</small></span></button>`;
+      return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}">${heroFace(h)}<span><b>${esc(name(h))}</b><small>${lineImg(l)}${esc(lineWord(l))}${hp ? ` · ${icon('heart')}${gearText(hp, hpGear(h))}` : ''}</small></span></button>`;
     })
     .join('');
   const tip = slot >= 0 ? L(`แตะฮีโร่ด้านล่างเพื่อใส่แทน${name(pick[slot] ?? '')}`, `Tap a hero below to replace ${name(pick[slot] ?? '')}`) : pick.length < 3 ? L('แตะฮีโร่เพื่อใส่ทีม', 'Tap a hero to add it') : L('ตัวสำรอง: แตะตัวในทีมก่อน แล้วแตะตัวที่จะใส่แทน', 'Bench: tap a team hero, then the one to put in its place');

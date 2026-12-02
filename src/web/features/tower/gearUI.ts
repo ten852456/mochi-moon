@@ -31,10 +31,10 @@ export const SLOT_ICON: Record<GearSlot, string> = {
 export const gearOpen = () => !!vault?.gear;
 const items = (): GearItem[] => vault?.gear?.items ?? [];
 const owned = () => farm?.owned ?? [];
-/** heroes that can climb (a Hero Book Save), else every owned hero */
+/** every owned hero, the ones that can climb (a Hero Book Save) first */
 function heroes(): string[] {
   const withSave = Object.keys(vault?.saves ?? {}).filter((h) => owned().includes(h));
-  return withSave.length ? withSave : owned();
+  return [...withSave, ...owned().filter((h) => !withSave.includes(h))];
 }
 const heroName = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 export const wornOn = (h: string, slot: GearSlot) => items().find((g) => g.on === h && g.slot === slot);

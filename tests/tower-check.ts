@@ -326,7 +326,6 @@ const floors = TW.floorsFor(1, 1);
 }
 {
   // the specials inside one fight
-  const total = (r: ReturnType<typeof towerFight>, to: (w: number) => boolean, kinds?: string[]) => r.events.filter((e) => e.type === 'damage' && to(e.w) && (!kinds || kinds.includes(e.kind))).reduce((n, e) => n + (e.type === 'damage' ? e.amount + e.blocked : 0), 0);
   const gear = (g: TG.GearFight): Partial<TowerHeroIn>[] => [{ gear: g }, { gear: g }, { gear: g }];
   const firstHit = (r: ReturnType<typeof towerFight>, to: (w: number) => boolean) => r.events.find((e) => e.type === 'damage' && to(e.w) && e.by >= 0);
   const amount = (e: ReturnType<typeof firstHit>) => (e && e.type === 'damage' ? e.amount + e.blocked : 0);
@@ -339,7 +338,9 @@ const floors = TW.floorsFor(1, 1);
   check('normal special: more damage to a normal monster, none to a boss', amount(firstHit(fightOf(heroes, 'boneknight', {}, gear({ normal: P(0.5) })), mon)) > amount(firstHit(plainNormal, mon)) && JSON.stringify(fightOf(heroes, 'golem', {}, gear({ normal: P(0.5) })).events) === JSON.stringify(plainBoss.events));
   const stag = fightOf(heroes, 'golem', {}, gear({ stagger: P(0.5) }));
   const firstBreak = plainBoss.events.findIndex((e) => e.type === 'break');
-  check('stagger special: nothing changes before the first break', firstBreak > 0 && JSON.stringify(stag.events.slice(0, firstBreak)) === JSON.stringify(plainBoss.events.slice(0, firstBreak)) && total(stag, mon) >= 0);
+  check('stagger special: nothing changes before the first break', firstBreak > 0 && JSON.stringify(stag.events.slice(0, firstBreak)) === JSON.stringify(plainBoss.events.slice(0, firstBreak)));
+  const afterBreak = (r: ReturnType<typeof towerFight>) => amount(r.events.slice(firstBreak + 1).find((e) => e.type === 'damage' && mon(e.w) && e.by >= 0));
+  check('stagger special: the first hit on the staggered monster is stronger', afterBreak(stag) > afterBreak(plainBoss) && afterBreak(plainBoss) > 0, `${afterBreak(plainBoss)} → ${afterBreak(stag)}`);
   const hitsOn = (r: ReturnType<typeof towerFight>) => r.events.filter((e) => e.type === 'damage' && hero(e.w) && e.by === 3 && e.kind === 'hit');
   const front = fightOf(heroes, 'golem', {}, gear({ front: P(0.5) }));
   check('front special: the front hero takes less from hits', amount(hitsOn(front)[0]) > 0 && amount(hitsOn(front)[0]) < amount(hitsOn(plainBoss)[0]) && hitsOn(front)[0].w === 0);

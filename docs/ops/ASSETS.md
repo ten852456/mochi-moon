@@ -105,8 +105,8 @@ Everything else in the town is painted in code at load: the moon ground, trees, 
 smoke, sparks, moon motes, the mochi townsfolk parts (body and ears per palette, a face per mood, props, a waving
 hand, chat bubbles), the moon pups and the ⚔ run badge. Their keys and world sizes are the `TOWN_TEX` table in
 `src/web/features/town/townIsoArt.ts`: to replace one with real art, load an image under the same key in
-`TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used by the town (the
-landing page still shows it).
+`TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used (the
+landing page shows `site/game-town.webp`, a screenshot of the moon town, since 2026-12-02).
 
 **Hatchery and Dressing Room (2026-12-02).** `td-hatch.webp`, `td-hatch-egg.webp` (the big egg, a layer of its own: it
 wobbles) and `td-wardrobe.webp`, made with Codex in the `td-*` family. Prompts and command:

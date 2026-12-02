@@ -23,6 +23,14 @@ export const IMAGES = {
   egg: `${BASE}img/egg.webp`,
   eggCracking: `${BASE}img/egg-cracking.webp`,
   monument: `${BASE}img/monument.webp`,
+  /** Tower items, transparent 128x128 (shown at 20-56 px); the Seal is an empty medallion (its line's emblem goes in the middle) */
+  itemKit1: `${BASE}img/items/kit1.webp`,
+  itemKit2: `${BASE}img/items/kit2.webp`,
+  itemKit3: `${BASE}img/items/kit3.webp`,
+  itemRation: `${BASE}img/items/ration.webp`,
+  itemHeart: `${BASE}img/items/heart.webp`,
+  itemMoonstone: `${BASE}img/items/moonstone.webp`,
+  itemSeal: `${BASE}img/items/seal.webp`,
   /** top-down town (farm): the ground map (1600x900) and one sprite per landmark, same 3/4 camera */
   townGround: `${BASE}img/town-ground.webp`,
   tdMine: `${BASE}img/td-mine.webp`,

@@ -11,6 +11,8 @@ import type { Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
+import { heroFace, itemAttr, resImg, sealIcon, sealRef } from './itemCards';
+import { ACTION, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
 
 export let vault: VaultView | null = null;
 /** the Tower screen's craft and Kit buttons answer with a fresh store */
@@ -48,11 +50,10 @@ const hoursLeft = (t: number) => {
   const h = Math.max(0, (t - Date.now()) / 3_600_000);
   return h >= 1 ? L(`${Math.floor(h)} ชม.`, `${Math.floor(h)} h`) : L(`${Math.max(1, Math.round(h * 60))} นาที`, `${Math.max(1, Math.round(h * 60))} min`);
 };
-const gradeHTML = (g: 'D' | 'C') => `<b class="vgrade g-${g}">${g}</b>`;
-const timingWord = (t: 'early' | 'late') => (t === 'early' ? L('ต้นตา', 'early') : L('ท้ายตา', 'late'));
-/** "🛡 Shield Seal C · roll 7 · late" */
-const sealLine = (s: { line: Line; grade: 'D' | 'C'; roll: number; timing: 'early' | 'late' }) =>
-  `${gradeHTML(s.grade)} ${esc(lineLabel(s.line))} ${L('ตรา', 'Seal')} · ${L('ค่า', 'roll')} ${s.roll}/10 · ${timingWord(s.timing)}`;
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+/** one Seal, the same on every screen: icon (tap / hold for its card), name and grade, what it does with real numbers */
+const sealCell = (s: SealLike & { uses?: number; bright?: number }, note: string) =>
+  `<span class="it-big"${itemAttr(sealRef(s))} aria-label="${esc(`${sealName(s)} ${sealGrade(s)}`)}">${sealIcon(s.line)}</span><div class="it-txt"><b>${esc(sealName(s))} <span class="vgrade g-${s.grade}">${sealGrade(s)}</span></b><span>${esc(`${cap(sealWhen(s.line))}: ${sealFx(s)}`)}</span><small>${note}</small></div>`;
 
 function claimBtn(o: SealOfferView, v: VaultView) {
   const free = o.cost.stardust === 0 && o.cost.crystal === 0;
@@ -70,10 +71,10 @@ export function trayHTML(): string {
   )}</small></h4>`;
   const wait = v.claim.left ? '' : `<p class="muted small">${L(`รับวันนี้แล้ว · รับใบต่อไปได้ในอีก ${hoursLeft(v.claim.next)}`, `Claimed today · the next claim opens in ${hoursLeft(v.claim.next)}`)}</p>`;
   const from = (o: SealOfferView) =>
-    `<small class="muted">${L(`จาก ${esc(name(o.hero))} ชนะ ${o.wins} · หมดใน ${hoursLeft(o.exp)}`, `from ${esc(name(o.hero))}, ${o.wins} wins · expires in ${hoursLeft(o.exp)}`)}</small>`;
+    `<span>${L(`จาก ${esc(name(o.hero))} ชนะ ${o.wins} · หมดใน ${hoursLeft(o.exp)}`, `from ${esc(name(o.hero))}, ${o.wins} wins · expires in ${hoursLeft(o.exp)}`)}</span>`;
   const del = (o: SealOfferView) => `<button class="small ghost" data-a="vaultDiscard" data-i="${esc(o.id)}" title="${esc(L('ทิ้งข้อเสนอนี้ (กู้คืนไม่ได้)', 'Delete this offer (cannot be undone)'))}">${L('ทิ้ง', 'Delete')}</button>`;
   const rows = v.tray.length
-    ? v.tray.map((o) => `<div class="voffer line-${o.line}"><span>${sealLine(o)}<br>${from(o)}</span><span class="vbtns">${claimBtn(o, v)}${del(o)}</span></div>`).join('')
+    ? v.tray.map((o) => `<div class="it-row line-${o.line}">${sealCell(o, from(o))}<div class="it-act">${claimBtn(o, v)}${del(o)}</div></div>`).join('')
     : `<p class="muted small">${L(
         `ชนะ ${SEAL_D_WINS}+ ในรอบเดียว ได้ตรา D ของสายฮีโร่ตัวนั้น · ชนะ ${SEAL_C_WINS}+ และสายนั้นแรงค์ ${LINE_RANK_C} ได้ตรา C`,
         `Win ${SEAL_D_WINS}+ fights in a run for a D Seal of that hero's line · ${SEAL_C_WINS}+ wins with line rank ${LINE_RANK_C} for a C`,
@@ -90,34 +91,42 @@ function mailHTML(v: VaultView, from: (o: SealOfferView) => string, del: (o: Sea
     room
       ? L('ถาดมีที่ว่าง: เลือกใส่ถาดได้ 1 ฉบับต่อช่อง', 'the tray has room: move one in per free spot')
       : L(`ถาดเต็ม (${TRAY_MAX}) · ทิ้งข้อเสนอในถาดก่อน จึงจะรับจากจดหมายได้`, `the tray is full (${TRAY_MAX}) · delete an offer there to take one from here`)
-  }</small></h4>${v.mail.map((o) => `<div class="voffer mail line-${o.line}"><span>${sealLine(o)}<br>${from(o)}</span><span class="vbtns">${take(o)}${del(o)}</span></div>`).join('')}</div>`;
+  }</small></h4>${v.mail.map((o) => `<div class="it-row mail line-${o.line}">${sealCell(o, from(o))}<div class="it-act">${take(o)}${del(o)}</div></div>`).join('')}</div>`;
 }
 
 function stashRow(s: SealView, owned: string[], seals: SealView[]) {
   const free = owned.filter((h) => !seals.some((x) => x.on === h));
   const action = s.on
-    ? `<span class="small">${L('ใส่ให้', 'on')} <b>${esc(name(s.on))}</b></span> <button class="small" data-a="vaultUnequip" data-i="${esc(s.id)}">${L('ถอด', 'Take off')}</button>`
+    ? `<span class="it-on">${heroFace(s.on)}<b>${esc(name(s.on))}</b></span><button class="small" data-a="vaultUnequip" data-i="${esc(s.id)}">${L('ถอด', 'Take off')}</button>`
     : free.length
-      ? `<span class="vequip">${free.map((h) => `<button class="small" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}">${esc(name(h))}</button>`).join('')}</span>`
+      ? `<span class="it-pick"><small>${L('ใส่ให้ (แล้วผูกบัญชี)', 'Put on (then bound)')}</small>${free.map((h) => `<button class="it-face" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}" aria-label="${esc(L(`ใส่ให้ ${name(h)}`, `Put on ${name(h)}`))}">${heroFace(h)}<span>${esc(name(h))}</span></button>`).join('')}</span>`
       : `<span class="muted small">${L('ฮีโร่ทุกตัวมีตราแล้ว', 'every hero wears one')}</span>`;
-  const tags = `${s.bright ? `<span class="vbright">✨ Bright #${s.bright}</span> ` : ''}${s.glow ? `<span class="vglow">${L('เรืองแสง', 'glowing')}</span> ` : ''}${s.tradable ? `<span class="ffit">${L('ขายได้', 'tradable')}</span>` : `<span class="muted small">${L('ผูกบัญชี', 'bound')}</span>`} <small class="muted">${L(`ใช้ได้อีก ${s.uses}`, `${s.uses} uses`)}</small>`;
-  return `<div class="voffer line-${s.line}${s.glow ? ' glow' : ''}"><span>${sealLine(s)} ${tags}${crackHTML(s)}</span>${action}</div>`;
+  const note = [
+    s.bright ? `<span class="vbright">Bright #${s.bright}</span>` : '',
+    s.glow ? `<span class="vglow">${L('เรืองแสง', 'glowing')}</span>` : '',
+    L(`ใช้ได้อีก ${s.uses}`, `${s.uses} uses left`),
+    s.tradable ? `<span class="ffit">${L('ขายได้', 'tradable')}</span>` : L('ผูกบัญชี', 'bound'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return `<div class="it-row line-${s.line}${s.glow ? ' glow' : ''}">${sealCell(s, note)}<div class="it-act">${action}</div>${crackHTML(s)}</div>`;
 }
-/** Crack (C Seals, roll 3-9): the odds and the price before you pay; and the glow recipe */
+/** Crack (C Seals, roll 3-9: the odds and the price before you pay), glow and dissolve, folded under the Seal */
 function crackHTML(s: SealView): string {
   const v = vault;
   if (!v) return '';
   const moon = v.moonstone ? v.moonstone.bound + v.moonstone.tradable : 0;
-  let out = '';
+  const rows: string[] = [];
+  const row = (btn: string, why: string) => rows.push(`<p>${btn}<small>${esc(why)}</small></p>`);
   if (s.grade === 'C' && s.roll >= 3 && s.roll < 10) {
     const c = crackCost(s);
     const odds = Math.round((CRACK_ODDS[s.roll] ?? 0) * 100);
     const can = moon >= c.moonstone && v.crystal >= c.crystal;
-    out += `<br><button class="small" data-a="vaultCrack" data-i="${esc(s.id)}" ${can ? '' : 'disabled'} title="${esc(L('ล้มเหลว: ค่าคงเดิม และครั้งถัดไปใช้หินจันทร์ ×2', 'A fail keeps the roll and doubles the next Moonstone'))}">${L('Crack', 'Crack')} ${s.roll}→${s.roll + 1} · ${odds}% · 🌙${c.moonstone} ${costHTML({ crystal: c.crystal }, have())}</button>`;
+    row(`<button class="small" data-a="vaultCrack" data-i="${esc(s.id)}" ${can ? '' : 'disabled'}>Crack ${s.roll}→${s.roll + 1} · ${odds}% · ${resImg('moonstone')}${c.moonstone} ${costHTML({ crystal: c.crystal }, have())}</button>`, ACTION.crack());
   }
-  if (!s.on) out += ` <button class="small ghost" data-a="vaultDissolve" data-i="${esc(s.id)}" title="${esc(L('ตราหายไป ได้ผงดาวคืนครึ่งหนึ่งของที่จ่าย', 'The Seal is gone; half the stardust it cost comes back'))}">${L('ย่อย', 'Dissolve')} ${s.paid ? `+${Math.floor(s.paid * DISSOLVE_SHARE)}` : L('(ไม่คืนผงดาว)', '(no stardust back)')}</button>`;
-  if (!s.glow) out += ` <button class="small ghost" data-a="vaultGlow" data-i="${esc(s.id)}" ${moon >= GLOW_MOON ? '' : 'disabled'}>${L('ทำให้เรืองแสง', 'Glow')} 🌙${GLOW_MOON}</button>`;
-  return out;
+  if (!s.glow) row(`<button class="small ghost" data-a="vaultGlow" data-i="${esc(s.id)}" ${moon >= GLOW_MOON ? '' : 'disabled'}>${L('ทำให้เรืองแสง', 'Glow')} ${resImg('moonstone')}${GLOW_MOON}</button>`, ACTION.glow());
+  if (!s.on) row(`<button class="small ghost" data-a="vaultDissolve" data-i="${esc(s.id)}">${L('ย่อย', 'Dissolve')} ${s.paid ? `+${Math.floor(s.paid * DISSOLVE_SHARE)} ${resImg('stardust')}` : L('(ไม่คืนผงดาว)', '(no stardust back)')}</button>`, ACTION.melt());
+  return rows.length ? `<details class="it-more"><summary>${L('อัปเกรดและย่อย', 'Improve or dissolve')}</summary>${rows.join('')}</details>` : '';
 }
 /** merge: per line with 3+ free Seals, keep the best and use the 2 lowest (result: the best roll +1, at most 9) */
 function mergeHTML(v: VaultView): string {
@@ -131,15 +140,16 @@ function mergeHTML(v: VaultView): string {
     const to = Math.max(best.roll, Math.min(MERGE_MAX_ROLL, best.roll + 1));
     rows.push(`<button class="small" data-a="vaultMerge" data-i="${esc(use.map((s) => s.id).join(','))}" ${v.crystal >= MERGE_CRYSTAL ? '' : 'disabled'}>${esc(lineLabel(line))} ${L(`รวม ${MERGE_N} → ${best.grade}${to}`, `merge ${MERGE_N} → ${best.grade}${to}`)} ${costHTML({ crystal: MERGE_CRYSTAL }, have())}</button>`);
   }
-  return rows.length ? `<p class="small">${L('รวมตรา:', 'Merge:')} ${rows.join(' ')}</p>` : '';
+  return rows.length ? `<div class="it-merge"><small>${esc(ACTION.merge())}</small>${rows.join(' ')}</div>` : '';
 }
 export function stashHTML(): string {
   const v = vault;
   if (!v?.seals.length) return '';
   const owned = farm?.owned ?? [];
   const m = v.moonstone;
-  const moon = m ? ` · 🌙 ${m.bound + m.tradable} ${L('หินจันทร์', 'Moonstone')}` : '';
-  return `<div class="fvault"><h4>${L('ตราที่มี', 'Your Seals')} <small class="muted">${v.seals.length}/30${moon} · ${L('ฮีโร่ 1 ตัวใส่ได้ 1 ตรา · ใส่แล้วผูกบัญชี · ใช้ในหอเวท ไม่เข้าสนามประลอง', '1 per hero · equipping binds it · for the Tower, never in the Arena')}</small></h4>
+  const moon = m ? `<span class="it-res"${itemAttr('res:moonstone')} aria-label="${esc(resFacts('moonstone').name)}">${resImg('moonstone')}<b>${m.bound + m.tradable}</b></span>` : '';
+  return `<div class="fvault it-list"><h4>${L('ตราที่มี', 'Your Seals')} <small class="muted">${v.seals.length}/30</small>${moon}</h4>
+    <p class="muted small">${L('ฮีโร่ 1 ตัวใส่ได้ 1 ใบ · ใช้ในหอเวทและงานในเมือง ไม่เข้าสนามประลองและแรงค์', '1 per hero · for the Tower and town jobs, never in the Arena or Ranked')}</p>
     ${mergeHTML(v)}${v.seals.map((s) => stashRow(s, owned, v.seals)).join('')}</div>`;
 }
 export function bookHTML(): string {
@@ -153,7 +163,7 @@ export function bookHTML(): string {
     const p = v.pending[h];
     const cur = s ? L(`ชนะ ${s.wins} แพ้ ${s.losses} (${s.mode === 'ranked' ? 'แรงค์' : 'ทั่วไป'})`, `${s.wins} W ${s.losses} L (${s.mode})`) : L('ยังไม่มี', 'none yet');
     const ask = p ? replaceAsk(h, s, p, owned.includes(h)) : '';
-    return `<div class="vsave"><b>${esc(name(h))}</b> <span class="small">${cur}</span>${ask}</div>`;
+    return `<div class="vsave">${heroFace(h)}<b>${esc(name(h))}</b> <span class="small">${cur}</span>${ask}</div>`;
   };
   return `<div class="fvault"><h4>${L('สมุดฮีโร่', 'Hero Book')} <small class="muted">${L('build ที่เก็บไว้ของฮีโร่แต่ละตัว ใช้เป็นทีมในหอเวท', 'one kept build per hero: your Tower roster')}</small></h4>${heroes.map(row).join('')}</div>`;
 }
@@ -199,7 +209,7 @@ export function receiptHTML(hero: string, runId: string, r: M.FinishRunResult | 
     const where = mailed || (!v && r.seal.mailed)
       ? L('ไปอยู่ในจดหมายตรา (ถาดเต็ม)', 'sent to your Seal mailbox (the tray is full)')
       : L('ไปอยู่ในถาดตราที่หอฮีโร่แล้ว', 'added to your Seal tray in the Hero Hall');
-    parts.push(`<div class="voffer line-${r.seal.line}"><span>${sealLine(r.seal)}<br><small class="muted">${where}</small></span>${act}</div>`);
+    parts.push(`<div class="it-row line-${r.seal.line}">${sealCell(r.seal, where)}<div class="it-act">${act}</div></div>`);
   }
   if (r.saved) parts.push(`<p>✓ ${L(`เก็บ build นี้ลงสมุดฮีโร่ของ ${esc(name(hero))} แล้ว`, `Saved to ${esc(name(hero))}'s Hero Book page`)}</p>`);
   else if (v?.pending[hero]?.runId === runId) parts.push(replaceAsk(hero, v.saves[hero], v.pending[hero], (farm?.owned ?? []).includes(hero)));

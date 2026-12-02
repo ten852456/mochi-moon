@@ -62,6 +62,7 @@ import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
 import { esc } from '../ui/html';
+import * as IC from '../features/town/itemCards';
 import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
 
 export interface Stage {
@@ -668,6 +669,7 @@ function render() {
     if (ds.length === boxKeep.open.length) ds.forEach((d, k) => (d.open = boxKeep.open[k]));
     box1.scrollTop = boxKeep.top;
   }
+  IC.keepItemCard($panel);
   clearPick($panel);
   if (view === 'shop' && run) {
     syncChains($panel, run);
@@ -807,7 +809,7 @@ function renderTown() {
     popped = b.id;
     const wide = b.id === 'tower' ? ' town-box-wide' : '';
     detail = `<div class="modal town-modal${pop ? ' pop' : ''}" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(b.name)}">
-      <div class="town-box bcard${wide}" data-b="${b.id}"><div class="town-box-h"><h3>${b.name}${b.open ? '' : ` <span class="mark">${L('เร็วๆ นี้', 'soon')}</span>`}</h3>
+      <div class="town-box bcard${wide}" data-b="${b.id === 'tower' ? TU.towerPage() : b.id}"><div class="town-box-h"><h3>${b.name}${b.open ? '' : ` <span class="mark">${L('เร็วๆ นี้', 'soon')}</span>`}</h3>
       <button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
   if (!b) popped = null;
@@ -2707,21 +2709,20 @@ let climbNow = '';
 function renderTowerClimb() {
   const c = TU.lastClimb();
   const t = stage.tower;
-  const kind = c?.taster ? L('ลองปีน', 'Taster') : c?.counted ? L('ปีนนับผล', 'Counted climb') : L('ฝึกปีน', 'Practice climb');
   const rw = c?.rewards;
-  const got = rw ? [rw.ore ? `⛏ ${rw.ore}` : '', rw.moonstone ? `🌙 ${rw.moonstone}` : ''].filter(Boolean).join(' · ') : '';
+  const got = rw && t.mode === 'tower' ? [rw.ore ? `${IC.resImg('ore')} +${rw.ore}` : '', rw.moonstone ? `${IC.resImg('moonstone')} +${rw.moonstone}` : ''].filter(Boolean).join(' · ') : '';
   const room = t.mode === 'room';
   return `<div class="fightv tclimbv">
   <div class="fv-arena">${stageSlot(false, 'fv-slot')}</div>
   <aside class="fv-side glass">
-  <p class="mm-versus"><b>${L('หอเวท', 'Tower')}</b> · ${kind}${c ? ` · <b>F${c.climb.reached}</b>` : ''}</p>
-  <p id="tc-now" class="small">${esc(climbNow)}</p>${got && t.mode === 'tower' ? `<p class="small">${got}</p>` : ''}
+  <div class="tw tc-info">${TU.climbInfoHTML(t.mode, t.roomN)}</div>
+  <p id="tc-now" class="small">${esc(climbNow)}</p>${got ? `<p class="small">${got}</p>` : ''}
   <div class="actions mm-speed">
     <button class="small speed-cycle" data-a="tcSpeed">▶ ${t.speed}x</button>
     ${room || t.mode === 'intro' ? `<button class="small" data-a="tcSkip" data-key="Space">⏭ ${L('ข้าม', 'Skip')}</button><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button>` : ''}
   </div>
   ${t.mode === 'tower' ? `<p class="small muted">${L('ลากขึ้นลงเพื่อดูแต่ละชั้น · แตะชั้นที่มีไฟเพื่อดูไฟต์', 'Drag up and down to see each floor · tap a lit floor to watch its fight')}</p>` : ''}
-  <div class="actions"><button class="primary" data-a="tcBack" data-key="Enter Escape">${L('กลับหอเวท (บันทึกและรางวัล)', 'Back to the Tower (log and rewards)')}</button></div>
+  <div class="actions"><button class="primary" data-a="tcBack" data-key="Enter Escape">${t.mode === 'tower' ? L('ดูผลและรางวัล', 'Result and rewards') : L('ข้ามไปดูผล', 'Skip to the result')}</button></div>
   </aside>
   </div>`;
 }
@@ -3548,6 +3549,7 @@ function setDrawer(open: boolean, instant = false) {
 }
 
 export function startUI(st: Stage) {
+  IC.initItemCards(); // before the keys: Esc closes an open item card first
   initHotkeys($panel); // first: a key that acts on a marked button is not seen by the listeners below
   stage = st;
   scene = st.combat;

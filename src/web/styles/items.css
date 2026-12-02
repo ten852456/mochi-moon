@@ -1,0 +1,69 @@
+/* Items outside a run, the same on every screen (features/town/itemCards.ts): icons, chips, rows, and the explain card
+   (it wears the fight HUD's .fh-card look, features/fight/hud.css). Buttons set --fill / --sh (theme.css contract). */
+.it-ic { width: 1.5em; height: 1.5em; vertical-align: -0.35em; object-fit: contain; }
+.it-seal { position: relative; display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; flex: none; vertical-align: -0.4em; }
+.it-seal .it-ic { position: absolute; inset: 0; width: 100%; height: 100%; }
+.it-seal .it-line { position: relative; z-index: 1; width: 62%; height: 62%; object-fit: contain; border-radius: 50%; }
+[data-item] { cursor: help; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+button[data-item] { cursor: pointer; }
+[data-item]:focus-visible { outline: 3px solid #ffd572; outline-offset: 2px; }
+
+.it-chip { display: inline-flex; align-items: center; gap: 3px; min-height: 26px; padding: 1px 8px 1px 2px; border-radius: 999px; font-size: 13px; line-height: 1; color: #fff4e4; background: #211a40; border: 2px solid var(--c, #ffd572); }
+.it-chip .it-seal, .it-chip .it-ic { width: 22px; height: 22px; }
+.it-seal .it-ic { width: 100%; height: 100%; }
+.it-stat { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; white-space: nowrap; }
+.it-stat b { color: #ffe3a3; font-weight: 600; }
+.it-w { color: #d4c8f7; }
+.it-res { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 10px 1px 4px; border-radius: 999px; background: #211a40; border: 2px solid #ffe3a3; font-size: 14px; }
+
+/* one item in a list: icon · name, what it does, small facts · buttons */
+.it-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 10px; margin: 6px 0; border-radius: 14px; background: #352b63; border: 2px solid #1b1433; }
+.it-row.mail { opacity: 0.85; }
+.it-row.glow { box-shadow: 0 0 12px rgba(180, 160, 255, 0.45); }
+.it-big { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 14px; background: #211a40; }
+.it-big .it-seal, .it-big .it-ic { width: 44px; height: 44px; }
+.it-big .it-seal .it-ic { width: 100%; height: 100%; }
+.it-txt { min-width: 0; line-height: 1.35; }
+.it-txt > b { display: block; font-size: 15px; color: #fff4e4; }
+.it-txt > b small { font-weight: 500; color: #d4c8f7; }
+.it-txt > span { display: block; font-size: 13px; color: #fff4e4; }
+.it-txt > small { display: block; font-size: 12px; color: #d4c8f7; }
+.it-short { color: #ffb3c7 !important; }
+.it-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 320px; }
+.it-on { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.it-on .tw-face, .vsave .tw-face { width: 30px; height: 30px; }
+.vsave { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.it-pick { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.it-pick > small { width: 100%; text-align: right; font-size: 12px; color: #d4c8f7; }
+#panel .it-face { display: inline-flex; align-items: center; gap: 3px; min-height: 36px; padding: 2px 8px 2px 3px; border-radius: 12px; font-size: 12px; color: #fff4e4; --fill: #211a40; --sh: none; }
+#panel .it-face .tw-face { width: 28px; height: 28px; }
+.it-more { grid-column: 1 / -1; }
+.it-more > summary { cursor: pointer; font-size: 13px; color: #d4c8f7; padding: 4px 0; }
+.it-more p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0; }
+.it-more p small { flex: 1 1 200px; font-size: 12px; color: #d4c8f7; }
+.it-merge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; padding: 6px 10px; border-radius: 12px; background: #211a40; }
+.it-merge > small { flex: 1 1 100%; font-size: 12px; color: #d4c8f7; }
+.mlist { display: inline-flex; gap: 4px; align-items: center; }
+.mlist .mprice { width: 116px; min-height: 36px; }
+.it-row:has(.it-pick) > .it-act { grid-column: 1 / -1; max-width: none; justify-content: flex-start; }
+.it-pick { justify-content: flex-start; align-items: center; }
+.it-pick > small { width: auto; margin-right: 4px; }
+@media (max-width: 600px) {
+  .it-row { grid-template-columns: auto minmax(0, 1fr); }
+  .it-act { grid-column: 1 / -1; max-width: none; justify-content: flex-start; }
+  .it-pick { justify-content: flex-start; }
+  .it-pick > small { text-align: left; }
+}
+
+/* explain card: over every window */
+.ix-card { position: fixed; z-index: 200; overflow-y: auto; gap: 6px; }
+.ix-card .fc-x { position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1.5px solid #d4c8f7; background: #1b1433; color: #fff4e4; font-size: 13px; cursor: pointer; }
+.ix-card .fc-h { padding-right: 34px; }
+.ix-card .fc-h .it-ic, .ix-card .fc-h .it-seal { width: 46px; height: 46px; flex: none; }
+.ix-card .fc-h .it-seal .it-ic { width: 100%; height: 100%; }
+.ix-card .fc-h .it-seal .it-line { position: relative; z-index: 1; width: 62%; height: 62%; }
+.ix-card p { margin: 0; }
+.ix-where { color: #9ccbff; }
+.ix-have b { color: #d4c8f7; font-weight: 500; }
+.ix-card .fc-ans ul.ix-get { list-style: disc; padding-left: 18px; }
+.ix-card .fc-ans ul.ix-get li { display: list-item; }

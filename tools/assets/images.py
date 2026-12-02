@@ -224,8 +224,20 @@ def stages_set():
         save_max(fit(img, 360), name, 60, q=86)
 
 
+def items_set():
+    """Tower items (prompts/tower-items.txt): shown at 20-56 px, so 128 px squares. The seal is an empty medallion."""
+    out = OUT / "items"
+    out.mkdir(parents=True, exist_ok=True)
+    for src in sorted((RAW / "items").glob("item-*.png")):
+        p = out / f"{src.stem.removeprefix('item-')}.webp"
+        badge(src, 128).save(p, "WEBP", quality=88, method=6)
+        print(f"{p.name:20s} {p.stat().st_size // 1024} KB")
+
+
 if __name__ == "__main__":
-    if "--wide" in sys.argv:
+    if "--items" in sys.argv:
+        items_set()
+    elif "--wide" in sys.argv:
         wide_set()
     elif "--stages" in sys.argv:
         stages_set()

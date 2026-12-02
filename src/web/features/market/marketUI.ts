@@ -7,6 +7,8 @@ import { lineLabel } from '../../../sim/skills';
 import type { Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
+import { itemAttr, kitIcon, kitRef, resImg, sealIcon, sealRef } from '../town/itemCards';
+import { kitFx, resFacts, sealFx, sealWhen } from '../town/itemFacts';
 import { setVault } from '../town/vaultUI';
 
 export let market: MarketView | null = null;
@@ -32,15 +34,34 @@ export function loadMarket(onDone?: () => void): Promise<void> {
 }
 
 const money = (c: number) => `$${(c / 100).toFixed(2)}`;
-/** "🌙 Moonstone", "Kit T2", "🔥 Burn C8", "✨ Ice Bright" */
+/** "Moonstone", "Kit T2", "🔥 Burn C8", "✨ Ice Bright" */
 export function productName(key: string): string {
-  if (key === 'moonstone') return L('🌙 หินจันทร์', '🌙 Moonstone');
+  if (key === 'moonstone') return resFacts('moonstone').name;
   if (key === 'kit2') return 'Kit T2';
   const [kind, line, roll] = key.split(':');
   if (kind === 'kit3') return `Kit T3 ${esc(lineLabel(line as Line))}`;
   if (kind === 'bright') return `✨ ${esc(lineLabel(line as Line))} Bright`;
   if (kind === 'seal') return `${esc(lineLabel(line as Line))} ${L('ตรา', 'Seal')} C${esc(roll ?? '')}`;
   return esc(key);
+}
+
+interface What { uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number }
+/** icon (its card on hover / hold), name, one line of what it does */
+function productCell(key: string, o: What = {}, note = ''): string {
+  const [kind, line, roll] = key.split(':');
+  const ln = line as Line;
+  let ic = '';
+  let ref = '';
+  let fx = '';
+  if (key === 'moonstone') [ic, ref, fx] = [resImg('moonstone'), 'res:moonstone', resFacts('moonstone').does[0]];
+  else if (key === 'kit2' || kind === 'kit3') {
+    const k = key === 'kit2' ? { tier: 2 as const } : { tier: 3 as const, line: ln };
+    [ic, ref, fx] = [kitIcon(k.tier), kitRef({ ...k, uses: o.uses }), kitFx(k)];
+  } else if (kind === 'seal' || kind === 'bright') {
+    const s = { line: ln, grade: 'C' as const, roll: kind === 'bright' ? 10 : Number(roll), timing: o.timing ?? ('early' as const), mutated: o.mutated, uses: o.uses, bright: o.bright };
+    [ic, ref, fx] = [sealIcon(ln), sealRef(s), `${sealWhen(ln)}: ${sealFx(s)}`];
+  }
+  return `${ref ? `<span class="it-big"${itemAttr(ref)} aria-label="${productName(key)}">${ic}</span>` : ''}<div class="it-txt"><b>${productName(key)}</b><span>${esc(fx)}</span>${note ? `<small>${note}</small>` : ''}</div>`;
 }
 
 export function marketHTML(): string {
@@ -63,19 +84,19 @@ export function marketHTML(): string {
     `not real money · the seller pays a ${fee}% fee · market items work only in the Tower, never in the Arena`,
   )}</small></p>`;
   const bidOf = (key: string) => m.products.find((p) => p.key === key)?.bid;
-  const sellRow = (label: string, item: string, key: string, extra = '') => {
+  const sellRow = (item: string, key: string, o: What = {}, note = '') => {
     const bid = bidOf(key);
     const net = bid !== undefined ? bid - Math.floor(bid * m.fee) : undefined;
-    return `<div class="voffer mrow"><span>${label} ${extra}</span><span class="vbtns">
+    return `<div class="it-row mrow">${productCell(key, o, note)}<div class="it-act">
       ${net !== undefined ? `<button class="small primary" data-a="mktSell" data-i="${esc(item)}" ${busy ? 'disabled' : ''}>${L('ขายทันที', 'Sell now')} ${money(net)}</button>` : ''}
-      <input class="mprice" type="number" min="1" step="1" placeholder="${L('ราคา (เซนต์)', 'price (cents)')}" aria-label="${esc(L('ราคาตั้งขาย (เซนต์)', 'listing price (cents)'))}">
-      <button class="small" data-a="mktList" data-i="${esc(item)}" ${busy ? 'disabled' : ''}>${L('ตั้งขาย', 'List')}</button></span></div>`;
+      <span class="mlist"><input class="mprice" type="number" min="1" step="1" placeholder="${L('ราคา (เซนต์)', 'price (cents)')}" aria-label="${esc(L('ราคาตั้งขาย (เซนต์)', 'listing price (cents)'))}">
+      <button class="small" data-a="mktList" data-i="${esc(item)}" ${busy ? 'disabled' : ''}>${L('ตั้งขาย', 'List')}</button></span></div></div>`;
   };
   const mine = m.mine;
   const sell = [
-    mine.moonstone > 0 ? sellRow(productName('moonstone'), 'moonstone', 'moonstone', `<small class="muted">× ${mine.moonstone}</small>`) : '',
-    ...mine.seals.map((s) => sellRow(productName(s.key), s.id, s.key, s.bright ? `<small>#${s.bright}</small>` : '')),
-    ...mine.kit.map((k) => sellRow(productName(k.key), k.id, k.key, `<small class="muted">${L(`ใช้ได้อีก ${k.uses}`, `${k.uses} uses`)}</small>`)),
+    mine.moonstone > 0 ? sellRow('moonstone', 'moonstone', {}, L(`มี ${mine.moonstone}`, `have ${mine.moonstone}`)) : '',
+    ...mine.seals.map((s) => sellRow(s.id, s.key, { bright: s.bright }, s.bright ? `#${s.bright}` : '')),
+    ...mine.kit.map((k) => sellRow(k.id, k.key, { uses: k.uses }, L(`ใช้ได้อีก ${k.uses}`, `${k.uses} uses left`))),
   ].join('');
   const buy = m.products
     .map((p) => {
@@ -90,8 +111,9 @@ export function marketHTML(): string {
         o.crack ? `Crack ${o.crack}` : '',
         o.bright ? `#${o.bright}` : '',
       ].filter(Boolean).join(' · ');
-      return `<tr><td>${productName(p.key)}${what ? `<br><small class="muted">${esc(what)}</small>` : ''}</td><td>${p.ref !== undefined ? money(p.ref) : '—'}</td><td>${p.listed}</td>
-        <td><button class="small" data-a="mktBuy" data-i="${esc(p.key)}" data-max="${o.price}" data-from="${o.from}" ${o.id ? `data-id="${esc(o.id)}"` : ''} ${busy || m.balance < o.price ? 'disabled' : ''}>${L('ซื้อ', 'Buy')} ${money(o.price)} <small>(${from})</small></button></td></tr>`;
+      const price = [what, p.ref !== undefined ? L(`ราคากลาง ${money(p.ref)}`, `reference ${money(p.ref)}`) : '', p.listed ? L(`ตั้งขาย ${p.listed}`, `${p.listed} listed`) : ''].filter(Boolean).join(' · ');
+      return `<div class="it-row">${productCell(p.key, { uses: o.uses, timing: o.timing, mutated: o.mutated, bright: o.bright }, esc(price))}
+        <div class="it-act"><button class="small" data-a="mktBuy" data-i="${esc(p.key)}" data-max="${o.price}" data-from="${o.from}" ${o.id ? `data-id="${esc(o.id)}"` : ''} ${busy || m.balance < o.price ? 'disabled' : ''}>${L('ซื้อ', 'Buy')} ${money(o.price)} <small>(${from})</small></button></div></div>`;
     })
     .join('');
   const listings = m.listings.length
@@ -101,7 +123,7 @@ export function marketHTML(): string {
     : '';
   return `${head}
     <div class="fvault"><h4>${L('ขาย', 'Sell')}</h4>${sell || `<p class="muted small">${L('ยังไม่มีของที่ขายได้: หินจันทร์จาก F20, Kit T2 ที่ไม่ได้ใส่ และตรา C ค่า 7+ หรือที่ Crack แล้ว', 'Nothing to sell yet: Moonstone from F20, Kit T2 not worn, and C Seals of roll 7+ or Cracked')}</p>`}</div>
-    <div class="fvault"><h4>${L('ซื้อ', 'Buy')}</h4><table class="mtable"><thead><tr><th>${L('ของ', 'Item')}</th><th>${L('ราคากลาง', 'Reference')}</th><th>${L('ตั้งขาย', 'Listed')}</th><th></th></tr></thead><tbody>${buy}</tbody></table></div>
+    <div class="fvault"><h4>${L('ซื้อ', 'Buy')}</h4>${buy}</div>
     ${listings}`;
 }
 

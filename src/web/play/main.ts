@@ -30,6 +30,7 @@ import '../styles/shop3.css'; // tap to buy + undo, day card, key hints, the pho
 import '../styles/keys.css'; // keyboard play: where the key caps sit on each screen
 import '../styles/farm.css'; // idle town: resources, landmarks, eggs, monument (after the UX sheets: the town bar wins)
 import '../styles/tower.css'; // Magic Tower panel (after farm.css)
+import '../styles/items.css'; // item icons, rows and the explain card (after tower.css and the fight HUD)
 import { initCodex } from '../ui/codex';
 import { mountFeedback } from '../app/feedback';
 import { mountVersion, notesOnStart } from '../app/releaseNotes';

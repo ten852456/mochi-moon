@@ -96,6 +96,10 @@ The farm set contains `res-wood`, `res-ore`, `res-crystal`, `ticket`, `egg`, and
 Prompts are in `tools/assets/prompts/farm-icons.txt`. Generate each PNG on flat magenta, copy it to `tools/assets/.cache/raw/` using the names in that file, then run `python tools/assets/images.py --farm` to key, crop and export just this set. The shrine landmark is drawn in `townArt.ts` rather than exported as an image.
 
 
+### Tower items (2026-12-02)
+
+`img/items/`: `kit1`, `kit2`, `kit3`, `ration`, `heart`, `moonstone` and `seal` (128x128 webp, 5-7 KB, shown at 20-56 px; keys `itemKit1` … `itemSeal`). The Seal is an empty gold medallion: its line's emblem (`img/line/`) is drawn in the middle by `itemCards.ts`. Prompts in `tools/assets/prompts/tower-items.txt`; put the PNGs (flat magenta) in `tools/assets/.cache/raw/items/` and run `python tools/assets/images.py --items`.
+
 **Isometric town (2026-12-01).** The landmarks and the nest are still the `td-*.webp` sprites (`TOWN_TEX.landmark`).
 Everything else in the town is painted in code at load: the tile map, trees, bushes, rocks, lantern posts, glows,
 smoke, sparks, fireflies, the mochi townsfolk parts (body and ears per palette, a face per mood, props, a waving

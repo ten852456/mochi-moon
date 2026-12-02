@@ -104,6 +104,11 @@ hand, chat bubbles), the moon pups and the ⚔ run badge. Their keys and world s
 `TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used by the town (the
 landing page still shows it).
 
+**Landscape round the town (2026-12-02, map zoom).** No image files: the moonlit landscape seen when the player zooms
+out (meadow, forest, hills, river, sea, mist) and the cloud-wisp tile are painted in code the first time they are
+needed (`paintLand()` / `cloudTile()` in `src/web/features/town/townWorld.ts`, one low-res canvas each). A painted
+image could replace either later (same size, same world rect `EXTENT`); see `docs/design/TOWN_ZOOM.md`.
+
 ### Town stages (2026-12-01): landmark looks by level
 
 `td-<b>-<look>.webp` next to the "complete" `td-<b>.webp` (Lv5): lumber and mine have `ruin`, `repaired`, `gold`, `moon`;

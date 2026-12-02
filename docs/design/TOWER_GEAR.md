@@ -34,7 +34,7 @@ Only when the server has `TOWER_GEAR=on` (default off). The player ops are in `P
 - Reroll a special: 5 / 10 / 20 ore, keep the old one or take the new one, option to keep the type, the best step is
   certain on the 30th reroll of the piece.
 - Synthesise back (taking a piece off) is free and changes nothing. Wearing a piece binds it. Only T2+ that was never
-  worn or upgraded can be traded.
+  worn or upgraded can be traded (the market part comes later; until then nothing shows as tradable).
 - Upgrades and rerolls: the server rolls, one per request with a request id (a retry gets the same answer), on disk
   before the answer is shown (as for a Crack).
 - With the switch on, climbs use rules 3 floors and the worn equipment; a counted climb takes 1 from every working piece

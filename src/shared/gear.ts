@@ -98,6 +98,7 @@ const newId = (v: Vault) => `g${v.nextId++}`;
 const touch = (v: Vault, now: number) => {
   v.updatedAt = now;
 };
+/** may be listed once the market takes equipment (the market PR); not shown to players before that */
 export const gearTradable = (g: GearItem) => g.tier >= 2 && !g.bound && !g.on;
 export const bagCount = (s: GearStore) => s.items.filter((g) => !g.on).length;
 const addParts = (s: GearStore, slot: GearSlot, n: number) => {
@@ -349,7 +350,7 @@ export function gearView(v: Vault, week: number) {
   const s = v.gear;
   if (!s) return null;
   return {
-    items: s.items.map((g) => ({ ...g, tradable: gearTradable(g) })),
+    items: s.items,
     parts: s.parts,
     tries: s.tries,
     t3Left: T3_WEEK - (s.week === week ? s.t3 : 0),

@@ -243,7 +243,8 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
       rewards.gear = G.climbDrops(v, full.reached, rnd, now);
     }
     for (const g of gear) {
-      if (g.kit) V.wear(v, g.kit.id, KIT_WEAR, now);
+      // a Kit that could not be converted yet (full bag) gives nothing under rules 3, so it wears nothing
+      if (g.kit && !GEAR_ON) V.wear(v, g.kit.id, KIT_WEAR, now);
       if (g.seal) V.wear(v, g.seal.id, SEAL_WEAR, now);
     }
     // ore to the town

@@ -222,6 +222,46 @@ async function phone() {
   }
 }
 
+/** the Tower window by keys: its caps, an explain card (Enter opens, Esc closes only the card), Esc closes the window */
+async function towerKeys() {
+  const vp = VIEWPORTS.desktop;
+  const L = vp.label;
+  const s = await session(vp, { keys: { 'mochi.lang': 'en' } });
+  try {
+    const heroes = ['knight', 'assassin', 'pyro'];
+    const stub = (url, change) =>
+      s.p.route(url, async (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const r = await route.fetch();
+        const j = await r.json().catch(() => null);
+        if (!j || typeof j !== 'object') return route.fulfill({ response: r });
+        change(j);
+        await route.fulfill({ response: r, json: j });
+      });
+    await stub('**/api/farm?*', (j) => { j.owned = heroes; });
+    await stub('**/api/vault?*', (j) => { for (const hero of heroes) (j.saves ??= {})[hero] = { hero, runId: 'e2e-' + hero, build: { hero, skills: [] }, wins: 3, losses: 2, mode: 'casual', at: Date.now() }; });
+    await s.open();
+    await s.waitView('town');
+    await s.p.waitForTimeout(900);
+    await key(s, 't', 1800);
+    ok(`${L}: tower: T opens the Tower with a team of three`, (await s.count('.tw-card .tw-who')) === 3, await s.text('.tw'));
+    const caps = await capsShown(s);
+    ok(`${L}: tower: the climb bar shows Enter, P and A`, ['⏎', 'P', 'A'].every((c) => caps.includes(c)), caps.join(' '));
+    await s.shot('tower-keys');
+    await s.p.locator('.tw-card .it-stat').first().focus();
+    await key(s, 'Enter', 400);
+    ok(`${L}: tower: Enter on a stat opens its card, no climb starts`, (await s.visible('#ix-card')) && (await s.view()) === 'town');
+    await key(s, 'Escape', 400);
+    ok(`${L}: tower: Esc closes the card first`, !(await s.visible('#ix-card')) && (await s.has('.town-box')));
+    await key(s, 'Escape', 600);
+    ok(`${L}: tower: the next Esc closes the window`, !(await s.has('.town-box')));
+    s.clean('tower keys');
+  } finally {
+    await s.close();
+  }
+}
+
 await desktop();
+await towerKeys();
 await phone();
 summary('e2e-keys.json');

@@ -187,7 +187,7 @@ export type FarmOpReq =
 /** v5.1 account store (src/shared/vault.ts, GET/POST /api/vault): what the Hero Hall and the run-end receipt show */
 export type SealGrade = 'D' | 'C';
 export interface SealOfferView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; hero: string; runId: string; wins: number; at: number; exp: number; cost: { stardust: number; crystal: number } }
-export interface SealView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; uses: number; bound: boolean; tradable: boolean; on?: string; crack?: number; crackFail?: number; bright?: number; glow?: true; paid?: number }
+export interface SealView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; uses: number; bound: boolean; tradable: boolean; mutated?: boolean; on?: string; crack?: number; crackFail?: number; bright?: number; glow?: true; paid?: number }
 export interface SaveView { hero: string; runId: string; build: Build; wins: number; losses: number; mode: 'casual' | 'ranked'; at: number }
 export interface VaultView {
   stored: boolean;

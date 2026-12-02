@@ -27,7 +27,10 @@ export const SEASON = (process.env.SEASON ?? 's1').slice(0, 16);
  * The Tower board's key in db.towerBoard: Tower v2 (the team against monsters) scores on its own board, so v1 relay
  * scores from the same season never mix with it (Codex review 2026-12-01). Bump the suffix when the climb rules change.
  */
-export const TOWER_BOARD = `${SEASON}@v2`;
+/** Tower equipment replaces Kit (docs/design/TOWER_GEAR.md). Off until every part of it is merged. */
+export const GEAR_ON = process.env.TOWER_GEAR === 'on';
+/** rules 3 floors score on their own board: their results do not compare with rules 2 */
+export const TOWER_BOARD = `${SEASON}@v${GEAR_ON ? 3 : 2}`;
 
 export type BotTier = 'easy' | 'normal' | 'hard';
 

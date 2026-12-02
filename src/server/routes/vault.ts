@@ -16,14 +16,12 @@ import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
-import { SEASON, db, save, saveNow } from '../store';
+import { GEAR_ON, SEASON, db, save, saveNow } from '../store';
 import { ev } from './telemetry';
 
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
 /** Moon Market open: weekly Moonstone is tradable (before that every piece is bound). Off for the prototype. */
 export const MARKET_OPEN = process.env.MOON_MARKET === 'on';
-/** Tower equipment replaces Kit (docs/design/TOWER_GEAR.md). Off until every part of it is merged. */
-export const GEAR_ON = process.env.TOWER_GEAR === 'on';
 const MAX_OPS = 16;
 
 /** A player's store; `create` makes one (only server-side callers: run end and the admin grant). */
@@ -200,7 +198,7 @@ export function handleVaultOps(raw: unknown): Res {
   return { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}), ...(gearRes ? { gearRes } : {}) } };
 }
 
-const rnd = () => randomInt(0, 2 ** 31) / 2 ** 31;
+export const rnd = () => randomInt(0, 2 ** 31) / 2 ** 31;
 /** Run end (meta.ts /finish): line rank, the Hero Book and the Seal tray offer (`sealWins`: wins the Seal counts). */
 export function onVaultRunEnd(playerId: string, r: Omit<V.RunEnd, 'line'>, sealWins = r.wins): { rank: number; saved: boolean; offer?: V.SealOffer } {
   const line = HEROES_BY_ID[r.hero]?.line as Line | undefined;

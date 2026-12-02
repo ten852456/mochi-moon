@@ -20,6 +20,11 @@ nothing asks for rules 3, sends a `gear` set or passes a `light` yet, and rules 
 
 Only when the server has `TOWER_GEAR=on` (default off). The player ops are in `POST /api/vault`.
 
+- Drops, counted climbs only, server dice: a boss cleared drops a piece 50% of the time. F5 weapon (T1 80 / T2 20%),
+  F10 armour (T1 50 / T2 50%), F15 charm (T2 80 / T3 20%), F20 a piece of a slot the player picks (T2 50 / T3 50%).
+  Each boss floor counts its own clears on the account and is certain every 10th clear (F5 T1, F10 T2, F15 T2), F20
+  every 3rd (T3); the count goes on after a lucky drop. The first F3 clear of an account gives one T1 of a slot the
+  player picks. Ore also on F16-19. Rules 3 scores on its own board (`@v3`).
 - 10 climbs to a piece, then it breaks (stays worn, gives nothing). Repair to full: 14 / 40 / 60 ore by tier [I].
 - The bag holds 30 pieces; worn pieces and parts take no room. A drop into a full bag becomes parts. Taking a piece
   apart gives T1 parts of its slot type: T1 1, T2 3, T3 9.

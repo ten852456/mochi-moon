@@ -24,6 +24,26 @@ export const UPGRADE: Record<1 | 2, { odds: number; sure: number; ore: number }>
 /** successful T2 → T3 upgrades a week */
 export const T3_WEEK = 3;
 
+/** a boss cleared in a counted climb drops a piece this often (owner 2026-12-03); slot null = the player picks the slot */
+export const DROP_ODDS = 0.5;
+export interface BossDrop {
+  slot: GearSlot | null;
+  /** [lower tier, higher tier] and the chance of the higher one */
+  tiers: [GearTier, GearTier];
+  high: number;
+  /** every `sure`-th clear of this floor drops `sureTier` for certain (counted per floor on the account) */
+  sure: number;
+  sureTier: GearTier;
+}
+export const BOSS_DROPS: Record<number, BossDrop> = {
+  5: { slot: 'weapon', tiers: [1, 2], high: 0.2, sure: 10, sureTier: 1 },
+  10: { slot: 'armour', tiers: [1, 2], high: 0.5, sure: 10, sureTier: 2 },
+  15: { slot: 'charm', tiers: [2, 3], high: 0.2, sure: 10, sureTier: 2 },
+  20: { slot: null, tiers: [2, 3], high: 0.5, sure: 3, sureTier: 3 },
+};
+/** the first counted clear of this floor gives one T1 piece of a slot the player picks (once per account) */
+export const GIFT_FLOOR = 3;
+
 export interface GearItem {
   id: string;
   slot: GearSlot;
@@ -55,6 +75,12 @@ export interface GearStore {
   last?: { rid: string; res: unknown };
   /** the Kits this account had before equipment (kept so the conversion can be checked) */
   oldKit: Kit[];
+  /** boss floor → counted clears since its last certain drop */
+  clears: Record<number, number>;
+  /** pieces waiting for the player to pick the slot; the dice were rolled with the drop, so a retry never re-rolls */
+  choices: { id: string; tier: GearTier; dice: [number, number] }[];
+  /** the F3 gift was given */
+  gift?: true;
 }
 
 export const newGear = (): GearStore => ({
@@ -64,6 +90,8 @@ export const newGear = (): GearStore => ({
   week: 0,
   t3: 0,
   oldKit: [],
+  clears: {},
+  choices: [],
 });
 
 const newId = (v: Vault) => `g${v.nextId++}`;
@@ -109,6 +137,40 @@ export function dropGear(v: Vault, slot: GearSlot, tier: GearTier, dice: [number
   const item = makePiece(v, slot, tier, dice, now);
   s.items.push(item);
   return { item };
+}
+
+export type DropOut = { floor: number; sure: boolean } & ({ item: GearItem } | { parts: number; slot: GearSlot } | { choice: string; tier: GearTier });
+/** what a counted climb that reached `reached` drops (server dice) */
+export function climbDrops(v: Vault, reached: number, dice: () => number, now: number): DropOut[] {
+  const s = v.gear;
+  if (!s) return [];
+  const out: DropOut[] = [];
+  const choice = (floor: number, sure: boolean, tier: GearTier) => {
+    const c = { id: `c${v.nextId++}`, tier, dice: [dice(), dice()] as [number, number] };
+    s.choices.push(c);
+    out.push({ floor, sure, choice: c.id, tier });
+  };
+  if (reached >= GIFT_FLOOR && !s.gift) {
+    s.gift = true;
+    choice(GIFT_FLOOR, true, 1);
+  }
+  for (const [f, d] of Object.entries(BOSS_DROPS)) {
+    const floor = Number(f);
+    if (reached < floor) continue;
+    const n = (s.clears[floor] ?? 0) + 1;
+    const sure = n >= d.sure;
+    s.clears[floor] = sure ? 0 : n;
+    const hit = dice();
+    if (!sure && hit >= DROP_ODDS) continue;
+    const tier = sure ? d.sureTier : dice() < d.high ? d.tiers[1] : d.tiers[0];
+    if (!d.slot) choice(floor, sure, tier);
+    else {
+      const r = dropGear(v, d.slot, tier, [dice(), dice()], now);
+      if (typeof r !== 'string') out.push({ floor, sure, ...r });
+    }
+  }
+  touch(v, now);
+  return out;
 }
 
 /** Kit T1 / T2 → weapon + armour of the tier, Kit T3 → weapon T3 + armour T2 (owner 2026-12-03); worn stays worn */
@@ -166,12 +228,14 @@ export type GearOp =
   | { op: 'gearOff'; id: string }
   | { op: 'gearRepair'; id: string }
   | { op: 'gearScrap'; id: string }
+  /** pick the slot of a waiting piece (id = the choice) */
+  | { op: 'gearChoose'; id: string; slot: GearSlot }
   /** random: alone in its request, with a request id */
   | { op: 'gearUp'; id: string }
   | { op: 'gearRoll'; id: string; keep?: boolean }
   /** keep the old special or take the new one */
   | { op: 'gearPick'; id: string; take: boolean };
-export const GEAR_OPS = ['gearEquip', 'gearOff', 'gearRepair', 'gearScrap', 'gearUp', 'gearRoll', 'gearPick'];
+export const GEAR_OPS = ['gearEquip', 'gearOff', 'gearRepair', 'gearScrap', 'gearChoose', 'gearUp', 'gearRoll', 'gearPick'];
 export const GEAR_RANDOM = ['gearUp', 'gearRoll'];
 
 export interface GearOpOut {
@@ -185,6 +249,14 @@ export function applyGearOp(v: Vault, o: GearOp, owned: string[], wallet: { ore:
   const s = v.gear;
   if (!s) return 'no equipment yet';
   if (!o || typeof o.id !== 'string') return 'bad op';
+  if (o.op === 'gearChoose') {
+    const c = s.choices.find((x) => x.id === o.id);
+    if (!c) return 'no such item';
+    if (!GEAR_SLOTS.includes(o.slot)) return 'bad op';
+    s.choices = s.choices.filter((x) => x !== c);
+    const r = dropGear(v, o.slot, c.tier, c.dice, now);
+    return typeof r === 'string' ? r : { ore: 0 };
+  }
   const g = s.items.find((x) => x.id === o.id);
   if (!g) return 'no such item';
   touch(v, now);
@@ -276,6 +348,9 @@ export function gearView(v: Vault, week: number) {
     tries: s.tries,
     t3Left: T3_WEEK - (s.week === week ? s.t3 : 0),
     bag: { n: bagCount(s), max: GEAR_BAG },
+    clears: Object.fromEntries(Object.entries(BOSS_DROPS).map(([f, d]) => [f, { n: s.clears[Number(f)] ?? 0, sure: d.sure }])),
+    /** the dice stay on the server */
+    choices: s.choices.map((c) => ({ id: c.id, tier: c.tier })),
   };
 }
 
@@ -292,5 +367,7 @@ export function loadGear(x: unknown): GearStore | undefined {
     parts: { ...base.parts, ...(s.parts ?? {}) },
     tries: { ...base.tries, ...(s.tries ?? {}) },
     oldKit: Array.isArray(s.oldKit) ? s.oldKit : [],
+    clears: { ...(s.clears ?? {}) },
+    choices: Array.isArray(s.choices) ? s.choices : [],
   };
 }

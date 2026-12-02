@@ -44,6 +44,40 @@ const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W) => G.a
   const over = G.dropGear(full, 'armour', 3, [0, 0], T0);
   check('a full bag turns the drop into parts of its slot (T3 = 9)', typeof over !== 'string' && 'parts' in over && over.parts === 9 && full.gear!.parts.armour === 9 && G.bagCount(full.gear!) === G.GEAR_BAG);
 }
+// what climbs drop
+{
+  const v = open();
+  check('no boss cleared: nothing drops', G.climbDrops(v, 2, yes, T0).length === 0 && v.gear!.choices.length === 0);
+  const first = G.climbDrops(v, 3, no, T0);
+  check('the first F3 clear gives one T1 to pick, once per account', first.length === 1 && 'choice' in first[0] && first[0].tier === 1 && G.climbDrops(v, 4, no, T0).length === 0);
+  const c = v.gear!.choices[0];
+  check('the choice is not shown with its dice, and needs a real slot', !JSON.stringify(G.gearView(v, W)!.choices).includes('dice') && op(v, { op: 'gearChoose', id: c.id, slot: 'ring' as never }) === 'bad op' && v.gear!.choices.length === 1);
+  check('pick the slot: one T1 armour, only once', JSON.stringify(op(v, { op: 'gearChoose', id: c.id, slot: 'armour' })) === '{"ore":0}' && v.gear!.items.length === 1 && v.gear!.items[0].slot === 'armour' && v.gear!.items[0].tier === 1 && op(v, { op: 'gearChoose', id: c.id, slot: 'weapon' }) === 'no such item');
+  const all = G.climbDrops(v, 20, yes, T0);
+  check('a full clear with every roll hitting: F5 weapon, F10 armour, F15 charm, F20 a choice', all.map((d) => d.floor + ('item' in d ? d.item.slot + d.item.tier : 'choice' in d ? 'choice' + d.tier : 'parts')).join(' ') === '5weapon2 10armour2 15charm3 20choice3');
+}
+{
+  // guarantee: every roll fails, each floor counts its own clears
+  const v = open();
+  v.gear!.gift = true;
+  const got: string[] = [];
+  for (let i = 1; i <= 20; i++) for (const d of G.climbDrops(v, 20, no, T0)) got.push(`${i}:${d.floor}:${'item' in d ? d.item.tier : 'choice' in d ? d.tier : 'parts'}`);
+  const at = (f: number) => got.filter((x) => x.split(':')[1] === String(f)).map((x) => x.split(':')[0] + 't' + x.split(':')[2]).join(' ');
+  check('F5 / F10 / F15 are certain on the 10th and 20th clear, F20 on every 3rd', at(5) === '10t1 20t1' && at(10) === '10t2 20t2' && at(15) === '10t2 20t2' && at(20) === '3t3 6t3 9t3 12t3 15t3 18t3', `${at(5)} | ${at(20)}`);
+  check('a climb to F10 counts F5 and F10 only', (() => { const x = open(); G.climbDrops(x, 10, no, T0); return x.gear!.clears[5] === 1 && x.gear!.clears[10] === 1 && !x.gear!.clears[15] && !x.gear!.clears[20]; })());
+}
+{
+  let seed = 12345;
+  const d = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 2 ** 32; };
+  const v = open();
+  let n = 0;
+  for (let i = 0; i < 4000; i++) {
+    v.gear!.clears = {};
+    v.gear!.items = [];
+    n += G.climbDrops(v, 5, d, T0).filter((x) => x.floor === 5).length;
+  }
+  check('a boss drops about half the time', n > 1880 && n < 2120, `${n} of 4000`);
+}
 // wear, equip, synthesise back
 {
   const v = open();

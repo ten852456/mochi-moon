@@ -19,10 +19,10 @@ import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
-import { SEASON, TOWER_BOARD, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
+import { GEAR_ON, SEASON, TOWER_BOARD, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
 import { ev } from './telemetry';
-import { GEAR_ON, MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
+import { MARKET_OPEN, TEST_CLOCK_SCALE, rnd, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
 import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
 
@@ -30,7 +30,8 @@ export const BANK_MAX = 3;
 export const PRACTICE_PER_DAY = 30;
 /** a counted climb pays 2 ore per floor F1-15 (max 30) */
 export const ORE_PER_FLOOR = 2;
-export const ORE_FLOORS = 15;
+/** F16-19 pay too with equipment (owner 2026-12-02) */
+export const ORE_FLOORS = GEAR_ON ? 19 : 15;
 /** weekly Moonstone: clearing F20 in a counted climb (the weekly cap is in vault.ts) */
 export const MOON_FLOOR = 20;
 /** first clears this season: these floors give 1 bound Moonstone each, outside the weekly cap [I] */
@@ -227,7 +228,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   } catch (e) {
     return bad(String((e as Error).message ?? e));
   }
-  const rewards = { ore: 0, moonstone: 0, firstClear: [] as number[] };
+  const rewards: { ore: number; moonstone: number; firstClear: number[]; gear?: G.DropOut[] } = { ore: 0, moonstone: 0, firstClear: [] };
   let columns: { pure: number; fair: number; full: number } | undefined;
   if (counted) {
     r.bank--;
@@ -237,7 +238,10 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
     // wear: supplies used, Kit 2 uses, a Seal 1 use
     for (let i = 0; i < full.used.ration; i++) V.useSupply(v, 'ration', now);
     for (let i = 0; i < full.used.spareHeart; i++) V.useSupply(v, 'spareHeart', now);
-    if (GEAR_ON) G.wearGear(v, ids as string[], now);
+    if (GEAR_ON) {
+      G.wearGear(v, ids as string[], now);
+      rewards.gear = G.climbDrops(v, full.reached, rnd, now);
+    }
     for (const g of gear) {
       if (g.kit) V.wear(v, g.kit.id, KIT_WEAR, now);
       if (g.seal) V.wear(v, g.seal.id, SEAL_WEAR, now);

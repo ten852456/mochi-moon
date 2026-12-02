@@ -76,9 +76,9 @@ the house sells status, volume and looks, never power. No game token. At launch 
 **Moonstone**) is an item players trade with each other on the Moon Market (listings and escrowed buy orders); the
 house never sells it, never promises a price and runs no USDT ↔ Dust exchange; it takes a 10% fee on trades. The
 Moon Fund goes 100% to the Ranked prizes (USDC). After a $1,500 Moon Fund season, 30% of the fund places weekly buy
-orders for Dust at no more than the 7-day median and burns what it buys. Fallback: if demand stays below 0.06 Wants
-per player-week for a season, the house sells bound T3 Kit at 2× the market median. **All planned; nothing of it is
-live.** Other v5 numbers (pass ฿229, Patron ฿690, fee splits, bands ×1.18 / ×1.30) are team proposals the owner has
+orders for Dust at no more than the 7-day median and burns what it buys. The fallback (the house sells bound T3 Kit
+at 2× the market median) was cut by the owner on 2026-12-03: Tower equipment comes from drops only. **All planned;
+nothing of it is live.** Other v5 numbers (pass ฿229, Patron ฿690, fee splits, bands ×1.18 / ×1.30) are team proposals the owner has
 not confirmed yet: do not quote them as decided.
 
 What this replaces: the Build Card / Build Library streams in the table below (18–19 Nov) are no longer the plan.
@@ -162,6 +162,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-03: Tower equipment, engine part (PR feat/tower-gear-engine, off: no player can reach it yet; owner decisions 2026-12-02/03): `src/sim/towerGear.ts` (weapon = attack, armour = HP, charm; T1 +12%, T2 +24%, T3 +38%; random specials), rules 3 floors (`FLOOR_CURVE`, three lighter modifiers), the board bands for equipment (Pure none, Fair base up to T2 and no specials, Full all) and the guiding-lantern floor effect. Rules 2 (Kit) climbs are unchanged (360 of 360 climbs identical to `main`, Pure / Fair / Full), the Arena, `SIM_VERSION` and the Rust parity are untouched. Numbers and simulation results: `docs/design/TOWER_GEAR.md`. The fallback that the house sells T3 Kit is cut (owner 2026-12-03).
 - 2026-12-02: v0.0.9 released to live (tag `v0.0.9`, `release` fast-forwarded to the #72 merge, 0f6b54c): live `/api/version` 0.0.9, live bundle `play-B15-mlGR.js` = the tested build. Checks on the release build: site 60/60, `e2e.mjs` 447/447 (no time limit, no page crash), keys 40/40; Codex clean, CI green. Not tried on a real phone. Open: another worker saw "Page crashed" in full Tower climbs at phone sizes (2 of 7 on #68, 2 of 2 on the build before it), not reproduced here; full climbs were not run on this build.
 - 2026-12-02: v0.0.9 prepared (PR chore/release-0.0.9: version 0.0.9 and the "What's new" notes in Thai and English for #68, the Tower monster looks, and #71, the light landing page; #70 closed, not merged). Client only; `SIM_VERSION` 22 unchanged.
 - 2026-12-02: Tower monster looks (PR feat/monster-variants, not live; owner: reuse the monsters with new colours and slightly changed names instead of showing the same one again): each of the 7 normal monsters has 4 looks (28 names in Thai and English, a palette and at most one small extra each), chosen from the floor and the day's tower so that no look comes back before the other three were met; the floor card names the family. The number of monsters does not change (7 normal + 4 bosses); moves, stats, weak and resisted lines, draws and saved climbs are the same. Monster textures on a 20-floor climb 3.2 → 6.8 MB on average (20 simulated daily towers, headless Chrome). The 4 bosses show a portrait baked from their own rigs instead of the emoji in lists, cards, side panel, log and result (about 30 ms and 0.14 MB for all four), their names in the scene have no emoji, and no monster name is cut on the phone's floor tile. Display only; `SIM_VERSION` unchanged (22).

@@ -1,0 +1,48 @@
+# Tower equipment (rules 3)
+
+Owner decisions 2026-12-02 and 2026-12-03. It replaces Kit in the Tower. Nothing here enters the Arena or Ranked.
+The engine is in `src/sim/towerGear.ts`, `tower.ts` and `towerFight.ts`; **off until every part below is merged**:
+nothing asks for rules 3, sends a `gear` set or passes a `light` yet, and rules 2 (Kit) climbs are unchanged.
+
+## Pieces
+
+- 3 slots per hero: weapon = attack, armour = HP, charm = utility (stagger bar, or Rations heal more). The Seal slot
+  stays. Tiers T1 / T2 / T3. Neutral pieces: worn, a weapon takes the hero's own look and name.
+- Obtained from Tower drops only: no shop, no craft, the house sells none. Upgrade, reroll, repair, synthesise back
+  and taking duplicates apart use town ore and dropped pieces.
+- Base (attack / HP): T1 +12%, T2 +24%, T3 +38%. Charm bar +10 / 15 / 20%, Ration +15 / 24 / 33% (the Ration numbers
+  are [I]: sized to the bar charm by the fitted weights below, not simulated on their own).
+- Specials, random, a better number is rarer (40 / 28 / 18 / 10 / 4%) and min and max rise with the tier. T3 max:
+  boss 18%, staggered 30%, normal monster 36% (weapons); under half HP 15.5%, in front 6.8% (armour, hit damage only).
+  The sizes are balanced so the five are about equal; AoE and boss-ultimate reductions were cut (almost no effect).
+
+## Floors and modifiers (rules 3)
+
+The floor scale × `FLOOR_CURVE` (F5 ×0.42, F10 ×0.44, F15 ×0.70, F20 ×0.86). Regenerating 1.5 → 1.0%, Frenzied 30 →
+20%, Glass attack ×1.3 → ×1.2. The curve and the modifiers were tuned together, not one by one.
+
+## Boards
+
+Pure: no equipment and no Seals. Fair (the main one): base values up to T2, no specials, Seals on. Full: everything.
+A climb with a lantern never counts on a board: the board columns run without it.
+
+## The guiding lantern (server part comes later)
+
+A step weakens the monsters of one 5-floor zone by 6% (HP and damage), max 10. It is crafted, not given for losing: 3
+light shards (floors cleared in the zone you stopped in, plus up to 2 for monster HP taken; a forfeit gives 0), 1 light
+core (a finished Arena run), 20 wood and 20 ore [I]. Beating the zone's boss takes a step off. F15-20 are not
+guaranteed for the weakest teams (owner).
+
+## What the simulations say
+
+600 bot teams (hard bot builds, C7 Seals, 8 days each; the run strength is the team's mean progress without equipment),
+F20 cleared by the top 30% of teams, rules 3 in this engine: none 40%, T2 84%, T3 without specials 96% (scratch run),
+T3 at the lowest specials 98%, T3 at the best 99%. On Fair a T3 team equals a T2 team (84%).
+
+Fitted on the same teams: logit P(F20) = -6.48 + 2.80 z + 7.53 ln(1+HP) + 6.18 ln(1+attack) + 3.84 ln(1+boss) +
+2.38 ln(1+stagger) + 2.25 ln(1+normal) + 4.50 ln(1+low) + 9.89 ln(1+front) + 1.52 ln(1+bar) + 1.06 ln(1+ration),
+where z is the normal quantile of the team's strength.
+
+New-player bots (starters, easy bot, no Seals, builds that never improve) on rules 2 pass F5 in 0-2% of 21-day careers;
+on this curve with the lantern and drop-only equipment at 50% a boss clear (guarantee 10, F20 3) 100% pass F5, F10 60%
+by day 21 and 85% by day 42. These are bots and guesses, not players: measure after the playtest.

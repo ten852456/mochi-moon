@@ -20,8 +20,10 @@ second version; the first one (PR #52: 2.5× past the whole town, forest, river 
 - **Closest view** unchanged: 1.3× the default, never past 3.6 CSS px per world unit (the canvas holds 2 px per unit,
   1.5 on the low tier: past that, text and art turn soft).
 - **The moon round the town**: pale lavender dust with craters, rocks and darker plains, a curved horizon with a starry
-  sky and a blue world over it. The town's own grass (the same tiles, the same trees) carries on past the canvas and
-  ends in a ragged edge in the dust, so the canvas edge cannot be seen. The land wears the town's night tint.
+  sky and a blue world over it. **The town stands on that same ground** (2026-12-02, owner: "the outside is the moon but
+  the inside is ordinary grass; they should be the same"): no grass, no meadow flowers; moon dust, small craters,
+  crystals, glowing sprouts and moon plants, a moonlit pool, pale paths and yards. The pink trees and the buildings are
+  as they were. The land wears the town's night tint.
 - **Same town at every zoom**: names, bubbles, heroes and townsfolk stay (nothing swaps, so nothing pops). Only the
   wide HTML "free · send a hero" bubbles stand down below 1 CSS px per world unit, where they would pile up.
 - **Pan limits** follow the zoom: at 1× and closer, the canvas edges (as before); zoomed out, every edge of the town
@@ -39,6 +41,12 @@ second version; the first one (PR #52: 2.5× past the whole town, forest, river 
 - `src/web/features/town/townWorld.ts`: the land (one canvas under the town's, moved by one transform), its painting,
   the free area, the buttons and keys. `LAND` (1600×780 units) is painted at 1 px per unit (0.75 on low); past it
   (tall, narrow free areas only) the layer's plain sky and dust colours show.
+- `src/web/features/town/moonGround.ts` paints the ground for both: `paintMoonGround(c, rect)` places every crater,
+  speck, crystal and sprout in world units from fixed seeds and draws what reaches into `rect` (the town's canvas or
+  `LAND`), so the two pictures match and the canvas edge needs no mask. Nothing is placed on a road, plot, the plaza or
+  the pool, or under a tree, plant or rock. Roads, plots and the pool that reach past the canvas are painted on the land
+  too (`paintBuilt()`), and so are the trees the edge would cut (`paintEdgeDeco()`). Both have to be painted the same
+  way: change the ground in `moonGround.ts` only.
 - **Painting** runs in idle time after the town is up, in small steps (`paintLand()` is a generator), so it is done
   before anyone zooms out. Someone faster than that gets the rest painted at once.
 - The HTML bubbles over the map (`placeBubbles()`, townHud.ts) are placed from the map's numbers with `translate`;

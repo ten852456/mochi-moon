@@ -83,7 +83,7 @@ export class TownScene extends Phaser.Scene {
     this.ring = this.add.graphics().setDepth(1);
 
     // decorations near roads and plots stand up and sort by their feet; the rest are painted into the ground
-    const DECO_KEY = { tree: TOWN_TEX.tree, bush: TOWN_TEX.bush, rock: TOWN_TEX.rock } as const;
+    const DECO_KEY = { tree: TOWN_TEX.tree, plant: TOWN_TEX.plant, rock: TOWN_TEX.rock } as const;
     for (const d of DECO) {
       if (d.baked) continue;
       const key = DECO_KEY[d.kind];

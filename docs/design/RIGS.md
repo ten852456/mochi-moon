@@ -20,7 +20,7 @@ drawing that look without burning the player's battery.
    none: the selection outline and the ready bubbles redraw on a change (a tap, a farm refresh), not per frame.
 5. **Depth by the feet, only when it changes.** Phaser re-sorts the whole display list on every `setDepth` call,
    even with the same value. Use `sortByFeet()` (townLife.ts): round the foot y and set it only when it differs.
-6. **Bake what never moves into the background.** Trees, bushes and rocks that nothing can walk behind are painted
+6. **Bake what never moves into the background.** Trees, plants and rocks that nothing can walk behind are painted
    into the ground texture (`DECO[].baked`, townIso.ts); only the ones near roads and plots stay sorted sprites.
 7. **Copy big art down to the size it is shown.** chibi.ts paints a hero pose at about 300×350 px; the town shows
    heroes 30 units tall, so each pose is copied once into a small texture (`shrinkPose`, townLife.ts). Smaller
@@ -53,7 +53,7 @@ cast on the work beat, hit when poked, blink, happy).
 | townsfolk (drops live when the tier drops) | 12 | 8 | 4 |
 | moon pups | 3 | 3 | 2 |
 | particle pool (smoke, chips, sparks, hearts, pops) | 48 | 32 | 16 |
-| fireflies | 12 | 6 | 0 |
+| moon motes | 12 | 6 | 0 |
 | work chips | yes | yes | no |
 
 prefers-reduced-motion: nobody moves, no particles, the tint and the lights stay.
@@ -76,7 +76,7 @@ vsync), the town at 21:00 with every hero working or idle, sampled by the V8 pro
 | GC ms per second, main → iso | 6.3 · 6.0 → 5.9 · 6.5 | 7.7 · 7.2 → 6.2 · 6.2 |
 | browser-native ms per second (page CSS, compositing), main → iso | 690 · 644 → 631 · 722 | 720 · 826 → 744 · 798 |
 
-The town draws 4 heroes, 12 townsfolk, 3 pups, 12 fireflies and 12 lights (~150 display objects) for about
+The town draws 4 heroes, 12 townsfolk, 3 pups, 12 moon motes and 12 lights (~150 display objects) for about
 +15–20 ms of throttled JS a second (≈ +5 ms on the unthrottled device) over the old static map, at half the frames.
 Most of the main thread is the HTML page around the canvas, the same in both. Scripts: `townperf.mjs` / `prof.mjs`
 in the pull request description.

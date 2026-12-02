@@ -5,7 +5,7 @@
  * - render:   frame cap (low = 30 fps) and canvas scale (low = 1.5× instead of 2×, applied on the next load)
  * - fight fx: how many particles a skill spawns, the victory confetti
  * - arena:    falling petals, bunnies hopping in the stands
- * - town:     the hover glow on buildings (a WebGL shader per building); how many townsfolk, fireflies and particles
+ * - town:     the hover glow on buildings (a WebGL shader per building); how many townsfolk, moon motes and particles
  *             the living town runs (townLife.ts). The town also caps itself at 30 fps while it is on screen
  *             (setSceneCap): its motion is slow, so the extra frames only cost battery.
  * - page:     the DOM night sky, glass blur, purely decorative looping CSS animations (html[data-perf])

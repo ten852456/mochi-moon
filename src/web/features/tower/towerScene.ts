@@ -1368,6 +1368,7 @@ export class TowerScene extends Phaser.Scene {
         if (e.status === 'freeze' && e.value > 0) fightSfx('crack');
         else if (e.status === 'evade') {
           const a = this.who(e.w);
+          if (a && a === this.foe) this.rig?.dodge?.();
           if (a) this.float(a.homeX, a.img.y - a.h, L('หลบ!', 'Dodge!'), '#cfe8ff', 12);
           fightSfx('whoosh', { pitch: 6, vol: 0.6 });
         }
@@ -1829,6 +1830,8 @@ export class TowerScene extends Phaser.Scene {
     const t0 = targets.length ? this.heroes[targets[0]] : undefined;
     const reach = aoe ? 40 : t0 ? Math.min(90, Math.max(30, foe.homeX - t0.homeX - foe.h * 0.45)) : 30;
     if (this.rig && !ult) this.rig.attack(id, targets.map((w) => this.heroes[w]).filter((h) => h && !h.down).map((h) => this.chest(h)));
+    const th = MONSTERS_BY_ID[this.foeId]?.moves.find((m) => m.id === id)?.thorns;
+    if (th) this.rig?.thorns?.((th[1] * 1000) / this.speed);
     if (!(this.rig && ult)) this.tweens.add({ targets: foe.img, x: foe.homeX - reach, duration: 110, yoyo: true, ease: 'Quad.easeOut', onComplete: () => foe.img.setX(foe.homeX) });
     const lm = 2 / (this.speed + 1);
     const kind: FxKind = glyph === '🔥' ? 'flame' : glyph === '❄' ? 'ice' : glyph === '☠' ? 'bubble' : ult || aoe ? 'impact' : 'slash';

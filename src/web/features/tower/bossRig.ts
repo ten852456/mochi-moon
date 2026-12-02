@@ -1,4 +1,4 @@
-// The Tower bosses drawn by their own hand-animated rig (Big Mama Slime, Gate Golem, Lantern Wraith, Moon Hydra): the
+// The Tower's monsters, each drawn by its own hand-animated rig: the 7 common ones (mobRig.ts) and the bosses (Big Mama Slime, Gate Golem, Lantern Wraith, Moon Hydra): the
 // factory, their heights and their ultimates' cut-scene looks. The scene keeps an invisible anchor image for the monster
 // (position, angle, alpha, tint, visibility); the rig follows it every frame and adds its own motion on top (rigKit.ts,
 // docs/design/RIGS.md).
@@ -9,11 +9,12 @@ import { SlimeBoss } from './slimeBoss';
 import { GolemBoss } from './golemBoss';
 import { WraithBoss } from './wraithBoss';
 import { HydraBoss } from './hydraBoss';
+import { MOB_H, makeMob } from './mobRig';
 
 export type { BossRig, Pt, UltCtx } from './rigKit';
 
 /** monsters drawn by their own rig, and their height (world units) */
-export const RIG_H: Record<string, number> = { bigslime: 172, golem: 182, wraith: 168, hydra: 184 };
+export const RIG_H: Record<string, number> = { bigslime: 172, golem: 182, wraith: 168, hydra: 184, ...MOB_H };
 
 /**
  * Big Mama Slime (JJ's slimeBoss.ts, drawn with Graphics every frame) behind the same interface. slimeBoss.ts itself is
@@ -46,7 +47,7 @@ export function makeRig(id: string, scene: Phaser.Scene, h: number, depth: numbe
   if (id === 'golem') return new GolemBoss(scene, h, depth, portrait);
   if (id === 'wraith') return new WraithBoss(scene, h, depth, portrait);
   if (id === 'hydra') return new HydraBoss(scene, h, depth, portrait);
-  return null;
+  return makeMob(id, scene, h, depth, portrait);
 }
 
 /** an ultimate's cut-scene look: the band's colours, and what the scene adds in the room */

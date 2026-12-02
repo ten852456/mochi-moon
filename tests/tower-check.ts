@@ -3,6 +3,7 @@
 // checks that a FightStart changes nothing it should not, the 3-against-1 fight rules, and that a climb is deterministic.
 import { simulate } from '../src/sim/combat';
 import * as TW from '../src/sim/tower';
+import * as TG from '../src/sim/towerGear';
 import { ONE, P } from '../src/sim/fixed';
 import { aiBuild } from '../src/sim/bot';
 import type { Build, Line } from '../src/sim/types';
@@ -280,6 +281,76 @@ const floors = TW.floorsFor(1, 1);
     threw = true;
   }
   check('a team must be 3 different heroes', threw);
+}
+
+// ---------- equipment (rules 3, docs/design/TOWER_GEAR.md) ----------
+{
+  const full: TG.GearSet = { weapon: { tier: 3, special: { id: 'boss', step: 4 } }, armour: { tier: 3, special: { id: 'low', step: 4 } }, charm: { tier: 3, charm: 'bar' } };
+  const t2: TG.GearSet = { weapon: { tier: 2 }, armour: { tier: 2 }, charm: { tier: 2, charm: 'bar' } };
+  const geared = (g: TG.GearSet | undefined, heroes = ['knight', 'pyro', 'assassin']): TW.TowerTeam => ({ ...team([undefined, undefined, undefined], heroes), heroes: team([undefined, undefined, undefined], heroes).heroes.map((h) => (g ? { ...h, gear: g } : h)) as TW.TowerTeam['heroes'] });
+  const f3 = TW.floorsFor(1, 1, 3);
+  const f2 = TW.floorsFor(1, 1);
+  check('rules 2 stays the default and has no rules mark', f2.every((f) => f.rules === undefined) && JSON.stringify(f2) === JSON.stringify(TW.floorsFor(1, 1, 2)));
+  check('rules 3: the same monsters and modifiers, weaker by the floor curve', f3.every((f, i) => f.monster === f2[i].monster && JSON.stringify(f.mods) === JSON.stringify(f2[i].mods) && f.hpP < f2[i].hpP && f.atkP < f2[i].atkP));
+  check('the floor curve has 20 floors and eases F5 and F10 the most', TG.FLOOR_CURVE.length === 20 && TG.FLOOR_CURVE[4] === Math.min(...TG.FLOOR_CURVE) && TG.FLOOR_CURVE[9] < TG.FLOOR_CURVE[8]);
+
+  const fx = TG.gearFx(full, 'full');
+  check('T3 gives +38% attack and HP, +20% bar and its specials on Full', fx.atkP === P(1.38) && fx.hpP === P(1.38) && fx.fight.bar === P(0.2) && fx.fight.boss === P(0.18) && fx.fight.low === P(0.155));
+  check('Fair: T3 equals T2 and no special counts', JSON.stringify(TG.gearFx(full, 'fair')) === JSON.stringify(TG.gearFx(t2, 'fair')) && TG.gearFx(full, 'fair').fight.boss === undefined);
+  check('Pure: no equipment counts', JSON.stringify(TG.gearFx(full, 'pure')) === JSON.stringify(TG.gearFx(undefined, 'pure')));
+  check('a special on the wrong slot does nothing', TG.gearFx({ armour: { tier: 3, special: { id: 'boss', step: 4 } } }, 'full').fight.boss === undefined);
+  const ids = Object.keys(TG.SPECIAL_RANGE) as TG.GearSpecial[];
+  const vs = (id: TG.GearSpecial, t: TG.GearTier) => Array.from({ length: TG.SPECIAL_STEPS }, (_, s) => TG.specialValue(id, t, s));
+  check('special steps rise, end on the range, and min and max rise with the tier', ids.every((id) => TG.GEAR_TIERS.every((t) => { const v = vs(id, t); return v.every((x, i) => i === 0 || x > v[i - 1]) && v[0] === TG.SPECIAL_RANGE[id][t][0] && v[4] === TG.SPECIAL_RANGE[id][t][1]; }) && [2, 3].every((t) => TG.SPECIAL_RANGE[id][t as TG.GearTier][0] > TG.SPECIAL_RANGE[id][(t - 1) as TG.GearTier][0] && TG.SPECIAL_RANGE[id][t as TG.GearTier][1] > TG.SPECIAL_RANGE[id][(t - 1) as TG.GearTier][1])));
+  check('special odds sum to 100 and a better number is rarer', TG.SPECIAL_ODDS.reduce((a, b) => a + b, 0) === 100 && TG.SPECIAL_ODDS.every((o, i) => i === 0 || o < TG.SPECIAL_ODDS[i - 1]));
+
+  // the climb
+  const bare = TW.climb(geared(undefined), f3, 11, { band: 'full' });
+  const empty = TW.climb(geared({}), f3, 11, { band: 'full' });
+  check('an empty set climbs like no equipment', JSON.stringify(bare) === JSON.stringify(empty));
+  const withGear = TW.climb(geared(full), f3, 11, { band: 'full' });
+  check('a full set goes at least as far, and HP is ×1.38', withGear.reached >= bare.reached && withGear.floors[0].fight.heroes.every((h) => h.start!.hpP === P(1.38)), `F${bare.reached} → F${withGear.reached}`);
+  check('a climb with equipment is deterministic and replays from its log', JSON.stringify(withGear) === JSON.stringify(TW.climb(geared(full), f3, 11, { band: 'full' })) && withGear.floors.every((f) => { const re = TW.replayFloor(f); return re.end === f.end && re.foeHp === f.foe && JSON.stringify(re.hp) === JSON.stringify(f.hp[1]); }));
+  check('Fair: the climb of a T3 team is the climb of a T2 team', JSON.stringify(TW.climb(geared(full), f3, 11, { band: 'fair' })) === JSON.stringify(TW.climb(geared(t2), f3, 11, { band: 'fair' })));
+  check('Pure: the climb of a geared team is the climb of a bare team', JSON.stringify(TW.climb(geared(full), f3, 11, { band: 'pure' }).floors.map((f) => f.hp)) === JSON.stringify(TW.climb(geared(undefined), f3, 11, { band: 'pure' }).floors.map((f) => f.hp)));
+  check('a hero with equipment ignores an old Kit', JSON.stringify(TW.climb({ ...geared(t2), heroes: geared(t2).heroes.map((h) => ({ ...h, kit: { tier: 2 as const } })) as TW.TowerTeam['heroes'] }, f3, 11, { band: 'full' })) === JSON.stringify(TW.climb(geared(t2), f3, 11, { band: 'full' })));
+  const coin: TW.TowerTeam = { ...geared({ weapon: { tier: 3 } }, ['knight', 'luckycat', 'pyro']) };
+  coin.heroes[1].seal = seal('gold');
+  const coinAtk = TW.climb(coin, f3, 11, { band: 'full' }).floors.map((f) => f.fight.heroes[1]).filter((h) => !h.down).map((h) => h.start!.atkP!);
+  check('Coin works on top of a T3 weapon', Math.max(...coinAtk) > P(1.38), `up to ×${(Math.max(...coinAtk) / ONE).toFixed(3)}`);
+
+  // the lantern: weaker monsters in its zone only
+  const lit = TW.climb(geared(undefined), f3, 11, { band: 'full', light: [10, 0, 0, 0] });
+  check('the lantern weakens its own zone by 6% a step (max 10) and no other', lit.floors[0].fight.foe.hpP === TG.scaleFloor(f3[0].hpP, P(0.4)) && lit.floors.filter((f) => f.n > 5).every((f) => f.fight.foe.hpP! >= f3[f.n - 1].hpP * 0.99 || f.mods.length > 0) && TG.lightP([99, 0, 0, 0], 1) === P(0.4) && TG.lightP([-3], 1) === ONE);
+  check('no lantern changes nothing', JSON.stringify(TW.climb(geared(undefined), f3, 11, { band: 'full', light: [0, 0, 0, 0] })) === JSON.stringify(bare));
+}
+{
+  // the specials inside one fight
+  const total = (r: ReturnType<typeof towerFight>, to: (w: number) => boolean, kinds?: string[]) => r.events.filter((e) => e.type === 'damage' && to(e.w) && (!kinds || kinds.includes(e.kind))).reduce((n, e) => n + (e.type === 'damage' ? e.amount + e.blocked : 0), 0);
+  const gear = (g: TG.GearFight): Partial<TowerHeroIn>[] => [{ gear: g }, { gear: g }, { gear: g }];
+  const firstHit = (r: ReturnType<typeof towerFight>, to: (w: number) => boolean) => r.events.find((e) => e.type === 'damage' && to(e.w) && e.by >= 0);
+  const amount = (e: ReturnType<typeof firstHit>) => (e && e.type === 'damage' ? e.amount + e.blocked : 0);
+  const mon = (w: number) => w === 3;
+  const hero = (w: number) => w < 3;
+  const heroes = ['knight', 'pyro', 'witch'];
+  const plainBoss = fightOf(heroes, 'golem');
+  const plainNormal = fightOf(heroes, 'boneknight');
+  check('boss special: more damage to a boss, none to a normal monster', amount(firstHit(fightOf(heroes, 'golem', {}, gear({ boss: P(0.5) })), mon)) > amount(firstHit(plainBoss, mon)) && JSON.stringify(fightOf(heroes, 'boneknight', {}, gear({ boss: P(0.5) })).events) === JSON.stringify(plainNormal.events));
+  check('normal special: more damage to a normal monster, none to a boss', amount(firstHit(fightOf(heroes, 'boneknight', {}, gear({ normal: P(0.5) })), mon)) > amount(firstHit(plainNormal, mon)) && JSON.stringify(fightOf(heroes, 'golem', {}, gear({ normal: P(0.5) })).events) === JSON.stringify(plainBoss.events));
+  const stag = fightOf(heroes, 'golem', {}, gear({ stagger: P(0.5) }));
+  const firstBreak = plainBoss.events.findIndex((e) => e.type === 'break');
+  check('stagger special: nothing changes before the first break', firstBreak > 0 && JSON.stringify(stag.events.slice(0, firstBreak)) === JSON.stringify(plainBoss.events.slice(0, firstBreak)) && total(stag, mon) >= 0);
+  const hitsOn = (r: ReturnType<typeof towerFight>) => r.events.filter((e) => e.type === 'damage' && hero(e.w) && e.by === 3 && e.kind === 'hit');
+  const front = fightOf(heroes, 'golem', {}, gear({ front: P(0.5) }));
+  check('front special: the front hero takes less from hits', amount(hitsOn(front)[0]) > 0 && amount(hitsOn(front)[0]) < amount(hitsOn(plainBoss)[0]) && hitsOn(front)[0].w === 0);
+  const low = fightOf(heroes, 'golem', {}, gear({ low: P(0.5) }));
+  check('low special: the first hit on a full-HP hero is unchanged', amount(hitsOn(low)[0]) === amount(hitsOn(plainBoss)[0]));
+  const hurt = [{ start: { hp: 20 } }, { start: { hp: 20 } }, { start: { hp: 20 } }];
+  const hurtHit = (g: TG.GearFight) => amount(hitsOn(fightOf(heroes, 'golem', {}, hurt.map((h) => ({ ...h, gear: g }))))[0]);
+  check('low special: a hero under half HP takes less', hurtHit({ low: P(0.5) }) > 0 && hurtHit({ low: P(0.5) }) < hurtHit({}));
+  const bar = fightOf(heroes, 'golem', {}, gear({ bar: P(1) }));
+  const breakAt = (r: ReturnType<typeof towerFight>) => r.events.find((e) => e.type === 'break')?.t ?? Infinity;
+  check('bar charm: the monster breaks sooner', breakAt(bar) < breakAt(plainBoss), `${breakAt(plainBoss) / 10}s → ${breakAt(bar) / 10}s`);
 }
 
 if (fails) {

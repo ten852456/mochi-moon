@@ -18,6 +18,7 @@ import { HEROES_BY_ID, ULT_LV2_POW, inLine, ultPow, ultTrig, type HookFighter } 
 import { MONSTERS_BY_ID, type MonsterDef, type MonsterMove, type MonsterUlt, type MoveFx } from './monsters';
 import { Rng } from './rng';
 import { SKILLS, TIME_CAP_S, execNode, lvOf, nodeOf, rarityOf, type Ctx, type FighterView } from './skills';
+import type { GearFight } from './towerGear';
 import { T } from './tuning';
 import type { BlockStat, Build, DamageKind, Fx, Line, StatusKind } from './types';
 
@@ -70,6 +71,8 @@ export interface TowerHeroIn {
   build: Build;
   /** HP, gear (hpP / atkP), Seal start effects (shield, topP, atkP) */
   start?: SideStart;
+  /** what the hero's equipment does inside the fight (towerGear.ts) */
+  gear?: GearFight;
   /** fell on an earlier floor: stays down (a Spare Heart can still raise them) */
   down?: boolean;
 }
@@ -178,6 +181,8 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
   const front = () => standing()[0];
   const back = () => { const s = standing(); return s[s.length - 1]; };
   const isM = (f: TF) => f === M;
+  /** a hero's equipment; the monster has none */
+  const gearOf = (f: TF): GearFight | undefined => (isM(f) ? undefined : input.heroes[f.w]?.gear);
   /** a hero's foe is the monster; the monster's foe (for hooks and views) is the front hero */
   const foeOf = (f: TF): TF => (isM(f) ? (front() ?? H[0]) : M);
 
@@ -277,6 +282,16 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     const atk = kind === 'fatigue' || !by ? undefined : by.atkP;
     let m = mulAll(atk ?? ONE, target.takeP?.[kind] ?? ONE);
     if (isM(target) && staggerT > 0 && kind !== 'fatigue') m = mulP(m, ONE + STAGGER_TAKE);
+    const gear = kind === 'fatigue' || !by ? undefined : isM(target) ? gearOf(by) : kind === 'hit' && isM(by) ? gearOf(target) : undefined;
+    if (gear && isM(target)) {
+      if (gear.boss && def.kind !== 'normal') m = mulP(m, ONE + gear.boss);
+      if (gear.normal && def.kind === 'normal') m = mulP(m, ONE + gear.normal);
+      if (gear.stagger && staggerT > 0) m = mulP(m, ONE + gear.stagger);
+    } else if (gear) {
+      // armour: less damage from the monster's hits (its burn and poison ticks are not reduced)
+      if (gear.front && target === front()) m = mulP(m, ONE - gear.front);
+      if (gear.low && target.hp * 2 < target.maxHp) m = mulP(m, ONE - gear.low);
+    }
     if (m !== ONE) amount = m > 0 ? Math.max(1, mulP(amount, m)) : 0;
     if (amount <= 0) return;
     if (by && kind !== 'fatigue') by.dealtTotal += amount;
@@ -302,7 +317,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     emit(target, { type: 'damage', amount: amount - blocked, blocked, src, kind, by: by ? by.w : -1 });
     if (undying) fireUlt(target);
     target.hooks.onDamaged?.(hookApi(target), amount - blocked, kind);
-    if (isM(target) && by && !isM(by) && kind !== 'fatigue') fill(amount, line);
+    if (isM(target) && by && !isM(by) && kind !== 'fatigue') fill(gear?.bar ? mulP(amount, ONE + gear.bar) : amount, line);
   }
 
   // ---------- stagger ----------

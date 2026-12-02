@@ -12,6 +12,7 @@ import { HEROES_BY_ID } from './heroes';
 import { BOSS_OF, MONSTERS_BY_ID, normalsFor, type MonsterKind } from './monsters';
 import { Rng, hashSeed } from './rng';
 import { towerFight, type BreakSeal, type FightEnd, type TowerFightIn } from './towerFight';
+import { FLOOR_CURVE, gearFx, lightP, scaleFloor, type GearFx, type GearSet } from './towerGear';
 import type { Build, Line } from './types';
 
 export const TOWER_FLOORS = 20;
@@ -110,8 +111,8 @@ export const MOD_NAME: Record<ModId, { th: string; en: string }> = {
   purifying: { th: 'ชำระล้าง', en: 'Purifying' },
   crumbling: { th: 'พังทลาย', en: 'Crumbling' },
 };
-/** what each modifier does to the floor's enemy (or to the fight) [I] */
-function modStart(m: ModId, s: SideStart, fight: { fatigueAt?: number }) {
+/** what each modifier does to the floor's enemy (or to the fight) [I]; soft = rules 3 (the three hardest are lighter) */
+function modStart(m: ModId, s: SideStart, fight: { fatigueAt?: number }, soft = false) {
   switch (m) {
     case 'armored': // direct hits deal 25% less; DoTs pass
       s.takeP = { ...s.takeP, hit: mulP(s.takeP?.hit ?? ONE, P(0.75)), ult: mulP(s.takeP?.ult ?? ONE, P(0.75)) };
@@ -120,10 +121,10 @@ function modStart(m: ModId, s: SideStart, fight: { fatigueAt?: number }) {
       s.dodge = (s.dodge ?? 0) + 3;
       break;
     case 'regenerating':
-      s.regenP = (s.regenP ?? 0) + P(0.015);
+      s.regenP = (s.regenP ?? 0) + (soft ? P(0.01) : P(0.015));
       break;
     case 'frenzied': // fast all fight; freezes answer it
-      s.hasteP = P(0.3);
+      s.hasteP = soft ? P(0.2) : P(0.3);
       s.hasteT = MAX_TICKS;
       break;
     case 'juggernaut':
@@ -132,7 +133,7 @@ function modStart(m: ModId, s: SideStart, fight: { fatigueAt?: number }) {
       break;
     case 'glass':
       s.hpP = mulP(s.hpP ?? ONE, P(0.65));
-      s.atkP = mulP(s.atkP ?? ONE, P(1.3));
+      s.atkP = mulP(s.atkP ?? ONE, soft ? P(1.2) : P(1.3));
       break;
     case 'purifying': // burn and poison deal half
       s.takeP = { ...s.takeP, burn: mulP(s.takeP?.burn ?? ONE, P(0.5)), poison: mulP(s.takeP?.poison ?? ONE, P(0.5)) };
@@ -152,7 +153,11 @@ export interface Floor {
   /** monster HP and damage ×ppm from the floor number */
   hpP: number;
   atkP: number;
+  /** 3 = equipment rules (floor curve, softer modifiers); missing = rules 2 */
+  rules?: 3;
 }
+/** 2 = Kit rules (live); 3 = equipment rules (nothing asks for them until every part is merged) */
+export type TowerRules = 2 | 3;
 
 /** monster scaling by floor [I] */
 export const FLOOR_SCALE = { hpStep: 0.05, atkStep: 0.035 };
@@ -182,7 +187,7 @@ export function drawMods(season: number | string, day: number): ModId[][] {
  * Today's 20 floors: bosses on F5 / F10 / F15 / F20, a normal monster drawn from the floor's pool on the others (never
  * the same one twice in a row). Same season and day → the same floors, for everyone.
  */
-export function floorsFor(season: number | string, day: number): Floor[] {
+export function floorsFor(season: number | string, day: number, rules: TowerRules = 2): Floor[] {
   const rng = new Rng(hashSeed('tower-floors-v2', season, day));
   const mods = drawMods(season, day);
   const out: Floor[] = [];
@@ -195,7 +200,11 @@ export function floorsFor(season: number | string, day: number): Floor[] {
       id = rng.pick(ok.length ? ok : pool);
     }
     prev = id;
-    out.push({ n, mods: mods[n - 1], monster: id, kind: MONSTERS_BY_ID[id].kind, hpP: floorHpP(n), atkP: floorAtkP(n) });
+    const c = FLOOR_CURVE[n - 1];
+    out.push({
+      n, mods: mods[n - 1], monster: id, kind: MONSTERS_BY_ID[id].kind,
+      ...(rules === 3 ? { hpP: scaleFloor(floorHpP(n), c), atkP: scaleFloor(floorAtkP(n), c), rules } : { hpP: floorHpP(n), atkP: floorAtkP(n) }),
+    });
   }
   return out;
 }
@@ -206,6 +215,8 @@ export interface TowerHero {
   build: Build;
   seal?: TowerSeal;
   kit?: TowerKit;
+  /** the equipment worn (rules 3); a hero with a GearSet ignores its Kit */
+  gear?: GearSet;
 }
 export interface TowerTeam {
   /** [front, middle, back]: 3 different heroes; monsters hit the front hero first */
@@ -258,7 +269,11 @@ interface Member {
   h: TowerHero;
   hp: number;
   maxHp: number;
-  g: number;
+  /** gear multipliers on HP and attack */
+  hpP: number;
+  atkP: number;
+  /** equipment (rules 3), or null with a Kit */
+  fx: GearFx | null;
 }
 
 /** max HP of a hero's Tower fighter before gear (same as the fight's start HP: hero passives and relics included) */
@@ -271,6 +286,8 @@ export interface ClimbOpts {
   band: Band;
   /** stop after this floor (a practice climb of 1 floor, the taster) */
   upTo?: number;
+  /** guiding lantern steps per 5-floor zone (towerGear.ts): weaker monsters; never passed for a board column */
+  light?: readonly number[];
 }
 
 /** Seals that fire on a break (the others work around the fight) */
@@ -286,10 +303,15 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
   const cap = BAND_CAP[o.band];
   const seals = o.band === 'pure' ? [undefined, undefined, undefined] : team.heroes.map((h) => h.seal);
   const M: Member[] = team.heroes.map((h, i) => {
+    const fx = h.gear ? gearFx(h.gear, o.band) : null;
     const g = o.band === 'pure' ? ONE : Math.min(cap, kitMult(h.kit, h.build.hero));
-    const maxHp = Math.max(1, mulP(baseMaxHp(h.build), g));
-    return { i, h, hp: maxHp, maxHp, g };
+    const hpP = fx ? fx.hpP : g;
+    const atkP = fx ? fx.atkP : g;
+    const maxHp = Math.max(1, mulP(baseMaxHp(h.build), hpP));
+    return { i, h, hp: maxHp, maxHp, hpP, atkP, fx };
   });
+  // the team's best Ration charm counts
+  const rationP = Math.max(0, ...M.map((m) => m.fx?.ration ?? 0));
   const sup = {
     ration: team.supplyRule === 'auto' ? team.supplies.ration : 0,
     spareHeart: team.supplyRule === 'none' ? 0 : team.supplies.spareHeart,
@@ -313,7 +335,7 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
       used.ration++;
       usedSupply = true;
       for (const m of low) {
-        m.hp = Math.min(m.maxHp, m.hp + mulP(m.maxHp, RATION_HEAL));
+        m.hp = Math.min(m.maxHp, m.hp + mulP(m.maxHp, mulP(RATION_HEAL, ONE + rationP)));
         tokens.push({ k: 'supply', what: 'ration', hero: m.h.build.hero });
       }
     }
@@ -321,11 +343,12 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
     const frontI = M.findIndex((m) => m.hp > 0);
     const heroes = M.map((m, i) => {
       const s = seals[i];
-      const start: SideStart = { hp: Math.max(1, m.hp), hpP: m.g, atkP: m.g };
+      const start: SideStart = { hp: Math.max(1, m.hp), hpP: m.hpP, atkP: m.atkP };
       // Coin: +1.5% damage per clean floor so far (no supply used)
       if (s?.line === 'gold' && cleanFloors > 0 && m.hp > 0) {
         const c = Math.min(mulP(SEAL_C7.coinMax, k(i)), mulP(SEAL_C7.coinStep, k(i)) * cleanFloors);
-        start.atkP = Math.min(cap, mulP(m.g, ONE + c));
+        // rules 2 clamps Kit and Coin together; with equipment the Seal works on top of it
+        start.atkP = m.fx ? mulP(m.atkP, ONE + c) : Math.min(cap, mulP(m.atkP, ONE + c));
         tokens.push({ k: 'fired', seal: 'gold', n: Math.round((c * 100) / ONE) });
       }
       // Tick: the holder's top skill starts charged
@@ -333,7 +356,7 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
         start.topP = mulP(SEAL_C7.tick, k(i));
         tokens.push({ k: 'fired', seal: 'time', n: Math.round((start.topP * 100) / ONE) });
       }
-      return { build: m.h.build, start, ...(m.hp <= 0 ? { down: true } : {}) };
+      return { build: m.h.build, start, ...(m.fx && Object.keys(m.fx.fight).length ? { gear: m.fx.fight } : {}), ...(m.hp <= 0 ? { down: true } : {}) };
     });
     // Shield: the front hero starts every floor with a shield (while its holder stands)
     const si = holder('shield');
@@ -343,8 +366,9 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
       tokens.push({ k: 'fired', seal: 'shield', n: sh });
     }
     const fight: { fatigueAt?: number } = {};
-    const foe: SideStart = { hpP: fl.hpP, atkP: fl.atkP };
-    for (const m of fl.mods) modStart(m, foe, fight);
+    const light = lightP(o.light, n);
+    const foe: SideStart = light === ONE ? { hpP: fl.hpP, atkP: fl.atkP } : { hpP: scaleFloor(fl.hpP, light), atkP: scaleFloor(fl.atkP, light) };
+    for (const m of fl.mods) modStart(m, foe, fight, fl.rules === 3);
     const breakSeals: BreakSeal[] = M.flatMap((_, i) => {
       const s = seals[i];
       return s && BREAK_LINES.has(s.line) ? [{ slot: i, line: s.line, scale: k(i) }] : [];

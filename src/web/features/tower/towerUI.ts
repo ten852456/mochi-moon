@@ -214,7 +214,7 @@ function teamHTML() {
       return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}" ${pick.length >= 3 ? 'disabled' : ''}>${face(h)}<b>${esc(name(h))}</b><small>${lineImg(l)} ${L(`ชนะ ${vault!.saves[h].wins}`, `${vault!.saves[h].wins} W`)}</small></button>`;
     })
     .join('');
-  return `<section class="tw-box tw-step"><h4><span class="tw-num">1</span>${L('จัดทีม 3 ตัวและลำดับ', 'Pick 3 heroes and their order')} <button class="small" data-a="towerAuto" title="${esc(L('3 ตัวที่ชนะเยอะสุด ตัวถึกอยู่หน้า', 'your 3 best Saves, a tough one in front'))}">✨ Auto</button></h4>
+  return `<section class="tw-box tw-step"><h4><span class="tw-num">1</span>${L('จัดทีม 3 ตัวและลำดับ', 'Pick 3 heroes and their order')} <button class="small" data-a="towerAuto" data-key="a" title="${esc(L('3 ตัวที่ชนะเยอะสุด ตัวถึกอยู่หน้า', 'your 3 best Saves, a tough one in front'))}">✨ Auto</button></h4>
     <div class="tw-cards">${cards}</div>
     ${bench ? `<p class="tw-sub">${L('ฮีโร่ในสมุด: แตะเพื่อใส่ทีม', 'Your Hero Book: tap one to add it')}</p><div class="tw-bench">${bench}</div>` : ''}
   </section>`;
@@ -250,9 +250,9 @@ function climbHTML(t: TowerView) {
   const need = more > 0 ? `<p class="tw-warn">${L(`เลือกฮีโร่อีก ${more} ตัว`, `pick ${more} more hero${more > 1 ? 'es' : ''}`)}</p>` : '';
   return `<section class="tw-box tw-step tw-go"><h4><span class="tw-num">3</span>${L('ปีน!', 'Climb!')}</h4>${need}
     <div class="tw-gos">
-      <button class="tw-cta" data-a="towerClimb" data-i="counted" ${ready && t.left.counted > 0 ? '' : 'disabled'}>
+      <button class="tw-cta" data-a="towerClimb" data-i="counted" data-key="Enter" ${ready && t.left.counted > 0 ? '' : 'disabled'}>
         <b>⚔ ${L('ปีนนับผล', 'Counted climb')}</b><small>${L(`เหลือ ${t.left.counted}`, `${t.left.counted} left`)} · ⛏ ${L(`แร่ ${t.rules.orePerFloor}/ชั้น`, `${t.rules.orePerFloor} ore/floor`)} · 🌙 F${t.rules.moonFloor}</small></button>
-      <button class="tw-cta alt" data-a="towerClimb" data-i="practice" ${ready && t.left.practice > 0 ? '' : 'disabled'}>
+      <button class="tw-cta alt" data-a="towerClimb" data-i="practice" data-key="p" ${ready && t.left.practice > 0 ? '' : 'disabled'}>
         <b>🏋 ${L('ฝึก', 'Practice')}</b><small>${L(`เหลือ ${t.left.practice} · ฟรี ไม่มีรางวัล`, `${t.left.practice} left · free, no rewards`)}</small></button>
     </div>
     <p class="tw-sub">${L(`ปีนนับผลทำให้ Kit สึก ${t.rules.kitWear} และตราสึก ${t.rules.sealWear} · ฝึกไม่เสียอะไร`, `A counted climb wears Kit by ${t.rules.kitWear} and each Seal by ${t.rules.sealWear} · practice costs nothing`)}</p>

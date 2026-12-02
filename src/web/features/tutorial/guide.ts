@@ -8,6 +8,7 @@
  * it once per player, on day 1 of a new run, so the first game is a win without any client-side trust.
  */
 import { L } from '../../../shared/i18n';
+import { keyboardDevice } from '../../ui/hotkeys';
 import { onLang } from '../../i18n/lang';
 import { guideHooks as H } from '../../app/ui';
 import { chainPair, partnerOffer, tutorialSeed } from './guidePlan';
@@ -418,6 +419,10 @@ export function openHelp() {
       ${can ? '' : `<p class="muted small">${L('ใช้ได้เมื่อไม่มีรอบที่เล่นค้างอยู่', 'Available when no run is in progress')}</p>`}
       <button type="button" data-h="slides">${L('📖 อ่านกติกา', '📖 Read the rules')}</button>
       <button type="button" data-h="story">${L('🌙 ดูเรื่องเล่า (1 นาที)', '🌙 Watch the story (1 min)')}</button>
+      ${keyboardDevice() ? `<p class="gd-keys small">${L(
+        '⌨ เล่นด้วยคีย์บอร์ดได้ทั้งรอบ: <kbd>⏎</kbd> ไปต่อ / เริ่ม · <kbd>1</kbd>–<kbd>5</kbd> ซื้อ · <kbd>R</kbd> สุ่มใหม่ · <kbd>Space</kbd> สู้ / ข้ามไฟต์ · <kbd>Esc</kbd> ปิด / ย้อนกลับ · ปุ่มที่กดได้มีป้ายคีย์เล็กๆ',
+        '⌨ A whole run plays by keyboard: <kbd>⏎</kbd> go on / start · <kbd>1</kbd>–<kbd>5</kbd> buy · <kbd>R</kbd> reroll · <kbd>Space</kbd> fight / skip it · <kbd>Esc</kbd> close / back · every button with a key shows a small key cap',
+      )}</p>` : ''}
       ${zones.length ? `<div class="gd-zones">${zones.map((z) => `<button type="button" class="small" data-h="zone" data-z="${z.id}">🗼 ${L(z.name.th, z.name.en)}</button>`).join('')}</div>` : ''}
     </div>`;
   };

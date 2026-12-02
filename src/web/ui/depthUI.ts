@@ -105,7 +105,7 @@ export function relicCardHTML(id: string, i: number, skills: SkillInstance[]) {
     <p class="rl-desc">${esc(relicDesc(id))}</p>
     ${hint ? `<p class="rl-hint">${esc(hint)}</p>` : ''}
     ${risk ? `<div class="rl-risk${risk.ok === false ? ' bad' : risk.ok ? ' good' : ''}" role="note"><b>⚠ ${esc(risk.band)}</b><span>${risk.ok === null ? '' : risk.ok ? '✓ ' : '✗ '}${esc(risk.now)}</span></div>` : ''}
-    <button class="buy primary rl-take" data-a="relic" data-i="${i}">${L('เลือกชิ้นนี้', 'Take it')}</button>
+    <button class="buy primary rl-take" data-a="relic" data-i="${i}" data-key="${i + 1}">${L('เลือกชิ้นนี้', 'Take it')}</button>
   </div>`;
 }
 

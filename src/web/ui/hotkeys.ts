@@ -74,10 +74,19 @@ function onKeyDown(e: KeyboardEvent) {
   }
   if (e.defaultPrevented || typingOrModified(e) || document.querySelector(OVERLAYS)) return;
   const t = e.target as Element | null;
-  if ((k === 'Enter' || k === 'Space') && t?.closest?.(NATIVE) && root.contains(t)) return; // the browser presses it
+  if ((k === 'Enter' || k === 'Space') && t?.closest?.(NATIVE) && root.contains(t)) {
+    // the browser presses the focused button, once: a held key's repeats never press it (or the next screen) again
+    if (e.repeat) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    held = k;
+    return;
+  }
   const marked = [...root.querySelectorAll<HTMLElement>('[data-key], [data-key-focus]')];
-  const soft = [...root.querySelectorAll<HTMLElement>(SOFT_LAYERS)].filter(usable).pop();
   const layer = [...root.querySelectorAll<HTMLElement>(LAYERS)].filter((l) => l.getClientRects().length).pop();
+  // an open window (the concede question...) outranks the day card
+  const soft = layer ? undefined : [...root.querySelectorAll<HTMLElement>(SOFT_LAYERS)].filter(usable).pop();
   const pick = (attr: string, inside: HTMLElement | null) =>
     marked.filter((el) => (!inside || inside.contains(el)) && keysOf(el, attr).includes(k) && usable(el)).pop();
   // the last match in page order wins (a window or a later panel sits on top)

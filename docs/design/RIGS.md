@@ -179,6 +179,25 @@ rings and target marks (about 200); plus the short-lived effects in `features/fi
 effects. Baking the panel's static frame and drawing only the changing fills would take most of what is left. The
 climb scene has no frame cap of its own (the town's `setSceneCap` is 30).
 
+## The Tower's common monsters (`mobArt.ts`, `mobRig.ts`, 2026-12-02)
+
+The 7 normal monsters follow the same rule with one small base, `MobRig` (on `RigBase`): idle, attack (wind back, strike,
+optional leap), hurt, dizzy, dodge blur, beaten. About 15-25 Images each, a pool of 24 particles.
+
+- `mobArt.ts` is Canvas 2D paint only: the parts, a face per mood and a rest `layout` (back to front). The rig bakes it,
+  and `mobPortrait(id)` paints the same layout once into a small PNG data URL for HTML (floor list, climb log). A new
+  monster is an entry in `MOB_ART` and a class in `mobRig.ts`.
+- Signatures: Puff Slime's cotton puff and bounces; Moon Bat's wings, and a blur when it dodges (`dodge()`, from the
+  evade event); Spore Cap's spores; Ember Imp's head flame, fireball and the leap to the back hero; Bone Knight's
+  shield, up while it holds a shield (`onShield`); Frost Wisp's mist, shards and hail; Thorn Beast's spikes, up for as
+  long as it reflects (`thorns(ms)`, at the playback speed).
+- Low tier and reduced motion: no particles (read live). Reduced motion also stops bobbing, leaps and the dodge.
+- Preview: `/rigs/?boss=bat` and `/rigs/climb.html?f=1` as for the bosses.
+
+Measured (headless Chrome, 390 × 844 at DPR 3, CPU 4× throttled, rAF held to about 60 Hz, F14 Thorn Beast, 8 s windows
+by the V8 profiler, unminified dev build, two runs each): the rig's code is 0.20-0.22 ms a frame (low tier 0.18). The
+whole scene was 43-46 fps with the rig and 43-45 with the emoji blob: no difference above the noise.
+
 ## What it looks like
 
 Night (21:00, the clock tint and the lights) · day · a collect pop · a hero in a run at the arena gate (⚔ over its job)

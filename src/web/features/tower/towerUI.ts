@@ -17,6 +17,7 @@ import { setVault, vault } from '../town/vaultUI';
 import { CRAFT_IDS, type CraftId } from '../../../shared/craft';
 import { renderChibi, rollLook } from '../../art/chibi';
 import { lineIcon, type LineIconId } from '../../art/assets';
+import { mobPortrait } from './mobArt';
 
 export let tower: TowerView | null = null;
 /** the last climb, for this player and game day only */
@@ -35,7 +36,12 @@ const modName = (m: ModId) => L(MOD_NAME[m].th, MOD_NAME[m].en);
 const mon = (id: string): MonsterDef | undefined => MONSTERS_BY_ID[id];
 const monName = (id: string) => {
   const m = mon(id);
-  return m ? `${m.look.icon} ${L(m.name.th, m.name.en)}` : id;
+  return m ? L(m.name.th, m.name.en) : id;
+};
+/** the monster's small portrait (the bosses keep their emoji) */
+const monIcon = (id: string) => {
+  const src = mobPortrait(id);
+  return src ? `<img class="tw-mimg" src="${src}" alt="">` : esc(mon(id)?.look.icon ?? '?');
 };
 const KIND: Record<MonsterDef['kind'], [string, string]> = { normal: ['', ''], mini: ['บอสย่อย', 'mini boss'], grand: ['บอสใหญ่', 'grand boss'] };
 const TARGET: Record<string, [string, string]> = { front: ['ตัวหน้า', 'front'], back: ['ตัวหลัง', 'back'], all: ['ทุกตัว', 'all'] };
@@ -156,7 +162,7 @@ function floorsHTML(t: TowerView) {
       : '';
     return `<div class="tw-floor${boss ? ` t-boss t-${f.kind}` : ''}${st}" title="${esc(tip)}">
       <span class="tw-fn">F${f.n}</span>${boss ? '<span class="tw-crown">👑</span>' : ''}
-      <span class="tw-mon">${m?.look.icon ?? '?'}</span>
+      <span class="tw-mon">${monIcon(f.monster)}</span>
       <span class="tw-mname">${esc(m ? L(m.name.th, m.name.en) : f.monster)}</span>
       ${weak}${mods ? `<span class="tw-mods">${mods}</span>` : ''}
       ${done ? `<span class="tw-st">${done.cleared ? '✓' : '✗'}</span>` : ''}
@@ -357,7 +363,7 @@ function resultHTML() {
         .join(' · ');
       const foe = f.cleared ? '' : ` · ${L('มอนสเตอร์เหลือ', 'monster at')} ${pct(f.foe, f.foeMax)}`;
       const tok = f.tokens.length ? `<br><small>${f.tokens.map(tokenText).join(' · ')}</small>` : '';
-      return `<details ${f.cleared ? '' : 'open'}><summary>${f.cleared ? '✓' : '✗'} F${f.n} · ${esc(monName(f.monster))}${f.mods.length ? ` · ${f.mods.map((m) => esc(modName(m))).join(', ')}` : ''} <small class="muted">${fightSecs(f)}${L(' วิ', ' s')}</small></summary><ul class="tlog"><li>${team}${foe} · ${L(endWord[f.end][0], endWord[f.end][1])}${tok}</li></ul></details>`;
+      return `<details ${f.cleared ? '' : 'open'}><summary>${f.cleared ? '✓' : '✗'} F${f.n} · ${monIcon(f.monster)} ${esc(monName(f.monster))}${f.mods.length ? ` · ${f.mods.map((m) => esc(modName(m))).join(', ')}` : ''} <small class="muted">${fightSecs(f)}${L(' วิ', ' s')}</small></summary><ul class="tlog"><li>${team}${foe} · ${L(endWord[f.end][0], endWord[f.end][1])}${tok}</li></ul></details>`;
     })
     .join('');
   // a double KO below the top ends the climb with no lost floor: the team ran out of heroes (Codex review)

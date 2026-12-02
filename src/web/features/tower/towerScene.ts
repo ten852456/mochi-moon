@@ -12,6 +12,7 @@
 // (MonsterDef.look). The named slots for real art are listed in docs/design/TOWER_SCENE.md.
 import Phaser from 'phaser';
 import { ZOOM } from '../../app/view';
+import { whenIdle } from '../../app/perf';
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { hashSeed } from '../../../sim/rng';
@@ -233,14 +234,53 @@ export class TowerScene extends Phaser.Scene {
     super({ key: 'tower', active: true });
   }
 
-  create() {
+  private todo: Generator<void> | null = null;
+
+  /** lazy: the caller builds it in idle steps (buildIdle) or all at once when it is needed (finishBuild) */
+  create(data?: { lazy?: boolean }) {
+    this.todo = this.build();
+    if (!data?.lazy) this.finishBuild();
+    resolveReady(this);
+  }
+
+  finishBuild() {
+    while (this.todo && !this.todo.next().done);
+    this.todo = null;
+  }
+
+  private idling = false;
+  buildIdle() {
+    if (this.idling || !this.todo) return;
+    this.idling = true;
+    const step = (d?: { timeRemaining(): number }) => {
+      do {
+        if (!this.todo || this.todo.next().done) {
+          this.todo = null;
+          return;
+        }
+      } while (d && d.timeRemaining() > 8);
+      whenIdle(step);
+    };
+    whenIdle(step);
+  }
+
+  /** everything the scene draws once, one small step at a time */
+  private *build(): Generator<void> {
     this.cameras.main.setBackgroundColor('#1b1433');
-    paintTowerArt(this);
+    yield* paintTowerArt(this);
     this.drawSky();
-    for (let n = 1; n <= TOWER_FLOORS; n++) this.drawRoom(n);
+    yield;
+    for (let n = 1; n <= TOWER_FLOORS; n++) {
+      this.drawRoom(n);
+      yield;
+    }
     this.drawRoofAndGround();
+    yield;
     this.shellLayer = this.add.container(0, 0).setDepth(20);
-    for (let n = 1; n <= TOWER_FLOORS; n++) this.drawShell(n);
+    for (let n = 1; n <= TOWER_FLOORS; n++) {
+      this.drawShell(n);
+      yield;
+    }
     this.hover = this.add.graphics().setDepth(21);
     this.hint = this.add
       .text(CX, 0, '', { fontFamily: FONT, fontSize: '40px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 7, fontStyle: 'bold' })
@@ -279,7 +319,6 @@ export class TowerScene extends Phaser.Scene {
         this.watchFloor(n);
       }
     });
-    resolveReady(this);
   }
 
   // ---------- public controls ----------

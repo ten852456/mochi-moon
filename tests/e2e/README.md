@@ -40,7 +40,8 @@ console errors" and "no failed requests" for what it did.
   Play on upright phones / the big Play button on wider screens, the map zoom (− to the farthest view:
   the whole town clear of the screen's UI with the moon round it, a drag there, + to the closest), the restore milestones, the Today card (rows with
   buttons; Fill jobs sends the heroes), the glossary, the Idle card (every hero and its job), the folds on short
-  screens, the gear → header → settings (hold-to-buy switch), TH / EN, mute, Heroes → the Hero Hall, the rank pill →
+  screens, a map tap on the Hatchery (the odds) and on the Dressing Room (a look goes on the mirror, the Preview note,
+  nothing is sent), the Hero Hall without the egg, the gear → header → settings (hold-to-buy switch), TH / EN, mute, Heroes → the Hero Hall, the rank pill →
   leaderboard and back, Play → hero pick.
 - **run**: hero pick (3 cards, the Ranked card's Moon Points table), the day card, the shop (reroll, one tap buys and
   Undo, hold-to-buy on: a tap does not buy and a hold does, the carousel swipe on upright phones, lock, sell from

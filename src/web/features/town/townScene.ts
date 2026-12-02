@@ -25,6 +25,9 @@ const PRODUCER: Record<string, 'wood' | 'ore' | 'crystal'> = { lumber: 'wood', m
 const RES_KEY = { wood: 'resWood', ore: 'resOre', crystal: 'resCrystal' } as const;
 const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
 /** a producer sprite waits this long for the farm (its look) before it shows the complete one (server down) */
+/** the two front-corner rooms' names stand a little towards the plaza: clear of the zoom buttons and the screen's
+ * edge at the default view (world units) */
+const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
 const LOOK_WAIT_MS = 2500;
 /** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
 const TOWN_FPS = 30;
@@ -107,7 +110,7 @@ export class TownScene extends Phaser.Scene {
       img.on('pointerout', () => img.clearTint());
       img.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding(b.id));
       const label = this.add
-        .text(x, y + 17, b.name, { fontFamily: FONT, fontSize: '11px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4 })
+        .text(x + (LABEL_DX[b.id] ?? 0), y + 17, b.name, { fontFamily: FONT, fontSize: '11px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4 })
         .setOrigin(0.5, 0)
         .setDepth(DEPTH.ui);
       // workers sit on the label's line ("Mine 1/2"), so nothing reaches into the row below

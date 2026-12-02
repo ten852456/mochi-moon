@@ -255,7 +255,33 @@ async function town(vp) {
     // nav: the Heroes button opens the Hero Hall window
     await s.tap('.tn-n-hero', 1000);
     ok(`${L}: town: the Heroes button opens the Hero Hall`, (await s.p.locator('.town-box[data-b]').getAttribute('data-b', { timeout: 1000 }).catch(() => null)) === 'hall');
+    ok(`${L}: town: the Hero Hall no longer shows the egg (it is in the Hatchery)`, !(await s.has('.town-box .fnest')));
     await s.tap('.town-box-h [data-a="townClose"]', 500);
+    // the two rooms: a tap on the building opens its window (farthest view: both are on screen)
+    const tapMap = async (x, y) => {
+      await s.p.evaluate(() => window.__townZoom(0.01));
+      await s.p.waitForTimeout(600);
+      const at = await s.p.evaluate(([a, b]) => { const v = window.__townView(); return [v.clipX + v.left + a * v.s, v.clipY + v.top + b * v.s]; }, [x, y]);
+      await (s.touch ? s.p.touchscreen.tap(at[0], at[1]) : s.p.mouse.click(at[0], at[1]));
+      await s.p.waitForTimeout(900);
+      return s.p.locator('.town-box[data-b]').getAttribute('data-b', { timeout: 1000 }).catch(() => null);
+    };
+    ok(`${L}: town: a tap on the Hatchery opens it with the odds`, (await tapMap(64, 235)) === 'hatch' && (await s.count('.town-box .fodds li')) === 8);
+    await s.fits('hatchery');
+    await s.shot('hatchery');
+    await s.tap('.town-box-h [data-a="townClose"]', 500);
+    ok(`${L}: town: a tap on the Dressing Room opens it, marked as a preview`, (await tapMap(576, 235)) === 'wardrobe' && (await s.visible('.wr-note b')) && (await s.count('.wr-hero')) >= 1);
+    const posts = [];
+    const onReq = (r) => r.method() !== 'GET' && r.url().includes('/api/farm') && posts.push(r.url());
+    s.p.on('request', onReq);
+    const mirror = await s.p.locator('.wr-chibi').innerHTML();
+    await s.tap('.wr-look[data-i="moonrobe"]', 500);
+    ok(`${L}: town: a look goes on in the mirror, every look has its source tag, nothing is sent`, mirror !== (await s.p.locator('.wr-chibi').innerHTML()) && (await s.count('.wr-look')) === 9 && (await s.count('.wr-src')) === 8 && !posts.length, posts.join(' '));
+    s.p.off('request', onReq);
+    await s.fits('dressing room');
+    await s.shot('dressing-room');
+    await s.tap('.town-box-h [data-a="townClose"]', 500);
+    await s.p.evaluate(() => window.__townZoom(1));
     // the rank pill goes straight to the leaderboard
     await s.tap('.rk-hudbtn', 1500);
     ok(`${L}: town: the rank pill opens the leaderboard`, (await s.view()) === 'leaderboard');

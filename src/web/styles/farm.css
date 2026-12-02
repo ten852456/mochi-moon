@@ -395,3 +395,47 @@ body.map-dragged .tn-drag { opacity: 0; }
 @media (min-aspect-ratio: 1/1) and (min-height: 521px) {
   .tn .tn-today { max-height: calc((100dvh - var(--tn-top)) * 0.5 - 30px); }
 }
+
+/* the Dressing Room (features/town/roomsUI.ts) */
+.town-box .wr-note { margin: 4px 0 10px; padding: 5px 10px; border-radius: 10px; background: rgba(255, 227, 163, 0.12); color: var(--m-moon); font-size: 0.88em; }
+.wr-note b { padding: 1px 9px; margin-right: 4px; border-radius: 999px; background: var(--m-moon); color: var(--ink-deep); }
+.wr { display: grid; grid-template-columns: minmax(200px, 270px) 1fr; gap: 16px; align-items: start; }
+.wr-left { text-align: center; position: sticky; top: 0; }
+.wr-name { display: block; margin-top: 6px; }
+.wr-mirror { position: relative; width: 100%; max-width: 230px; aspect-ratio: 5 / 6; margin: 0 auto; border-radius: 50%; overflow: hidden; border: 7px solid var(--m-gold); outline: 3px solid var(--ink-deep); background: linear-gradient(135deg, #cfe6ff 0 30%, #e6f2ff 30% 40%, #b9d6fb 40% 64%, #d6e9ff 64% 70%, #b4cff5 70%); }
+.wr-chibi { position: absolute; inset: 9% 12% 6%; animation: wr-breathe 2.6s ease-in-out infinite; transform-origin: 50% 92%; }
+.wr-chibi > span { position: absolute; inset: 0; display: flex; justify-content: center; }
+.wr-chibi svg { height: 100%; max-width: 100%; }
+.wr-blink, .wr-happy { opacity: 0; }
+.wr-idle { animation: wr-idle 6s steps(1) infinite; }
+.wr-blink { animation: wr-blink 6s steps(1) infinite; }
+.wr-happy { animation: wr-happy 6s steps(1) infinite; }
+@keyframes wr-breathe { 50% { transform: scale(1.025, 0.97); } }
+@keyframes wr-idle { 30%, 33% { opacity: 0; } 33.1%, 69% { opacity: 1; } 70%, 88% { opacity: 0; } 88.1% { opacity: 1; } }
+@keyframes wr-blink { 0% { opacity: 0; } 30% { opacity: 1; } 33.1%, 100% { opacity: 0; } }
+@keyframes wr-happy { 0% { opacity: 0; } 70% { opacity: 1; } 88.1%, 100% { opacity: 0; } }
+.wr-mirror > i { position: absolute; width: 14px; height: 14px; background: #fffbe6; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); left: 20%; top: 22%; animation: wr-glint 3s ease-in-out infinite; }
+.wr-mirror > i + i { left: 74%; top: 62%; animation-delay: 1.4s; }
+@keyframes wr-glint { 0%, 60%, 100% { opacity: 0; transform: scale(0.3); } 30% { opacity: 1; transform: scale(1) rotate(40deg); } }
+.wr-heroes { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; }
+#panel .wr-hero, #panel .wr-look { --fill: #3a2f6b; color: var(--m-cream); flex: none; display: flex; flex-direction: column; align-items: center; padding: 5px 6px; min-width: 0; border-radius: 14px; font-size: 13px; line-height: 1.25; }
+#panel .wr-hero { width: 76px; }
+.wr-hero svg { width: 46px; height: 54px; }
+.wr-hero small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wr-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+#panel .wr-look { position: relative; gap: 3px; justify-content: flex-start; white-space: normal; }
+.wr-look svg { width: 74px; height: 86px; }
+#panel .wr-hero.sel, #panel .wr-look.sel { --fill: #5a4a9c; outline: 3px solid var(--m-gold); }
+.wr-src { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--m-peach); color: var(--ink-deep); }
+.wr-src.tower { background: var(--m-lav); }
+@media (max-width: 620px) {
+  .wr { grid-template-columns: 1fr; gap: 8px; }
+  .wr-left { position: static; }
+  .wr-mirror { max-width: 150px; border-width: 5px; }
+  .wr-looks { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+}
+@media (max-height: 520px) and (min-width: 621px) {
+  .wr { grid-template-columns: 190px 1fr; }
+  .wr-mirror { max-width: 118px; border-width: 5px; }
+}
+@media (prefers-reduced-motion: reduce) { .wr-chibi, .wr-chibi > span, .wr-mirror > i { animation: none; } }

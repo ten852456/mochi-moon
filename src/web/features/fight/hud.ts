@@ -1,5 +1,6 @@
 /**
- * The fight HUD in HTML around the arena canvas (design board "Fight" / "Fight-desk", 2026-12-01):
+ * The fight HUD in HTML on and around the arena canvas (design board "Fight" / "Fight-desk", 2026-12-01; the HP bars
+ * lie on the arena's top edge, just over the fighters, since 2026-12-02):
  * - per fighter: portrait, name, HP bar with the shield on the bar, HP text, status chips (icon + word + value +
  *   countdown ring; buffs in a gold frame, debuffs in the line colour with ▼). Tap / hover a chip for its explain card.
  * - the clock between them, a beating heart when our fighter is under 25% HP
@@ -87,21 +88,20 @@ export function portraitSVG(hero: string, look: number) {
   return s;
 }
 
-/** The HUD markup of the fight screen: band (top), overlay (over the arena slot), queues + feed (below). */
+/** The HUD markup of the fight screen: band (on the arena's top edge), overlay (cut-in), queues + feed (below). */
 export function fightHudHTML() {
   const fighter = (s: number) => `<div class="fh-f s${s}" id="fh-f${s}">
       <div class="fh-por" id="fh-por${s}"></div>
       <div class="fh-main">
         <div class="fh-nm" id="fh-nm${s}"></div>
-        <div class="fh-bar"><i class="fh-lag" id="fh-lag${s}"></i><i class="fh-hp" id="fh-hp${s}"></i><i class="fh-sh" id="fh-sh${s}"></i></div>
-        <div class="fh-hpt" id="fh-hpt${s}"></div>
+        <div class="fh-barw"><div class="fh-bar"><i class="fh-lag" id="fh-lag${s}"></i><i class="fh-hp" id="fh-hp${s}"></i><i class="fh-sh" id="fh-sh${s}"></i></div><div class="fh-hpt" id="fh-hpt${s}"></div></div>
       </div>
       ${s === 0 ? '<span class="fh-beat" id="fh-beat" aria-hidden="true">♥</span>' : ''}
     </div>`;
   return {
     band: `<div class="fh-band" id="fh-band">
       ${fighter(0)}
-      <div class="fh-clock"><b id="fh-clock">0.0</b><small>${L('วินาที', 'sec')}</small></div>
+      <div class="fh-clock" title="${L('วินาที', 'sec')}"><b id="fh-clock">0.0</b></div>
       ${fighter(1)}
       <div class="fh-chips s0" id="fh-chips0"></div>
       <div class="fh-chips s1" id="fh-chips1"></div>
@@ -402,7 +402,7 @@ class FightHud {
       shEl.style.transform = sh > 0.001 ? `translateX(${hp * 100}%) scaleX(${sh})` : `scaleX(${Math.min(1, shAll)})`;
       shEl.classList.toggle('top', sh <= 0.001 && shAll > 0);
       shEl.style.opacity = shAll > 0 ? '1' : '0';
-      const txt = `${Math.max(0, st.hp[s])}/${st.maxHp[s]}${st.sh[s] ? ` · <span class="fh-sht">${L('โล่', 'shield')} ${st.sh[s]}</span>` : ''}`;
+      const txt = `${Math.max(0, st.hp[s])}/${st.maxHp[s]}${st.sh[s] ? ` <span class="fh-sht"><i>${L('โล่', 'shield')} </i>+${st.sh[s]}</span>` : ''}`;
       if (txt !== this.hpShown[s]) {
         this.hpShown[s] = txt;
         $(`fh-hpt${s}`)!.innerHTML = txt;
@@ -412,7 +412,8 @@ class FightHud {
     const beat = $('fh-beat');
     const low = st.hp[0] > 0 && st.hp[0] / Math.max(1, st.maxHp[0]) < 0.25;
     beat?.classList.toggle('on', low);
-    $('fh-f0')?.classList.toggle('near', low);
+    // near death: the bar's frame pulses red on either side (the heart is ours alone)
+    for (const s of [0, 1]) $(`fh-f${s}`)?.classList.toggle('near', st.hp[s] > 0 && st.hp[s] / Math.max(1, st.maxHp[s]) < 0.25);
   }
 
   /** chips now for side s: [id, value text, left 0..1 (−1 = no timer)] */

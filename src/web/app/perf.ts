@@ -27,6 +27,8 @@ export interface Profile {
   fps: number;
   /** canvas pixels per world unit (view.ts ZOOM); read once at boot */
   zoom: number;
+  /** canvas pixels a fight may use (its canvas fills the arena slot at up to 2 px per CSS px) */
+  fightPx: number;
   /** particle count multiplier for skill effects */
   fx: number;
   /** falling petals in the arena (of 12) */
@@ -40,9 +42,9 @@ export interface Profile {
 }
 
 export const PROFILES: Record<Tier, Profile> = {
-  high: { tier: 'high', fps: 0, zoom: 2, fx: 1, petals: 12, hops: true, hoverGlow: true, confetti: 1 },
-  medium: { tier: 'medium', fps: 0, zoom: 2, fx: 0.6, petals: 6, hops: true, hoverGlow: false, confetti: 0.6 },
-  low: { tier: 'low', fps: 30, zoom: 1.5, fx: 0.35, petals: 0, hops: false, hoverGlow: false, confetti: 0.3 },
+  high: { tier: 'high', fps: 0, zoom: 2, fightPx: 3_000_000, fx: 1, petals: 12, hops: true, hoverGlow: true, confetti: 1 },
+  medium: { tier: 'medium', fps: 0, zoom: 2, fightPx: 1_000_000, fx: 0.6, petals: 6, hops: true, hoverGlow: false, confetti: 0.6 },
+  low: { tier: 'low', fps: 30, zoom: 1.5, fightPx: 432_000, fx: 0.35, petals: 0, hops: false, hoverGlow: false, confetti: 0.3 },
 };
 
 const MODE_KEY = 'mochi.perf';
@@ -103,6 +105,16 @@ export function detectDevice(): Device {
 }
 
 export const device = detectDevice();
+
+/**
+ * Texture pixels per world unit for art a fight shows close up (the arena floor, the fighters), from the tier and the
+ * screen this page loaded on: a fight draws about 2.5 canvas px per unit on a phone or laptop, 4 on a full-HD screen.
+ */
+export function artRes(): 2 | 3 | 4 {
+  if (bootProfile.tier === 'low') return 2;
+  const big = typeof screen !== 'undefined' && screen.width * Math.min(2, window.devicePixelRatio || 1) >= 1700;
+  return bootProfile.tier === 'high' && big ? 4 : 3;
+}
 
 // ------------------------------------------------------------------ mode + current tier
 

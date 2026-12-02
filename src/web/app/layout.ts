@@ -3,6 +3,7 @@
  * - The one Phaser canvas (#stage) lives in #stage-clip, which is placed over the `.stage-slot` of whatever screen
  *   is showing. `data-stage="fit"` (default) letterboxes the 640×300 arena inside the slot; `"cover"` fills the
  *   slot and crops (the town fills the whole screen); a slot's CSS can ask for it too (`--stage-fit: cover`).
+ *   `--stage-fit: fill` (the fight) makes the canvas itself the slot's size: the game picks the shot (setGameRefresh).
  *   No slot → the canvas is hidden.
  * - body[data-view] tells the CSS which screen is up.
  * - A slot with `data-pan` (the town) can be dragged: the canvas moves inside the clip (CSS only, no Phaser camera),
@@ -35,6 +36,8 @@ let panX = 0;
 let panY = 0;
 interface Placed { s: number; w: number; h: number; rw: number; rh: number; coverS: number; free: FreeRect }
 let placed: Placed | null = null;
+/** a `fill` slot was placed (its size and element), or any other kind (null): the game sizes its canvas to match */
+let stageFill: (f: { w: number; h: number; slot: HTMLElement } | null) => void = () => {};
 /** the slot on screen pans (the town) */
 let panOn = false;
 /** the scale the canvas is laid out at; while a pinch or an eased zoom runs, a CSS scale shows the rest (moveStage) */
@@ -311,12 +314,10 @@ export function placeStage() {
     return;
   }
   clip.classList.remove('off');
-  // a screen's CSS can also ask for cover with --stage-fit: cover (the fight crops the arena's sides on upright phones)
-  const css = getComputedStyle(slot);
-  const cover = slot.dataset.stage === 'cover' || css.getPropertyValue('--stage-fit').trim() === 'cover';
-  // --stage-zoom: 1.2 lets a fit slot grow up to 20% past letterboxing (never past cover), cropping the overflow
-  // (the PC fight: a wide, short arena row trims a little sky and floor instead of leaving empty sides)
-  const zoom = cover ? 1 : Math.max(1, Number.parseFloat(css.getPropertyValue('--stage-zoom')) || 1);
+  // a screen's CSS can also ask with --stage-fit: cover | fill (the fight fills its slot)
+  const fitCss = getComputedStyle(slot).getPropertyValue('--stage-fit').trim();
+  const cover = slot.dataset.stage === 'cover' || fitCss === 'cover';
+  const fill = fitCss === 'fill';
   const pan = cover && 'pan' in slot.dataset;
   clip.classList.toggle('pan', pan);
   panOn = pan;
@@ -343,23 +344,22 @@ export function placeStage() {
       zk = min;
     } else zk = clampK(zk);
   }
-  const s = pan ? coverS * zk : cover ? coverS : Math.min(coverS, fitS * zoom);
-  const w = Math.round(GW * s);
-  const h = Math.round(GH * s);
+  const s = pan ? coverS * zk : cover ? coverS : fitS;
+  const w = Math.round(fill ? r.width : GW * s);
+  const h = Math.round(fill ? r.height : GH * s);
   placed = { ...placed, s, w, h };
   if (!pan) panX = panY = 0;
   else if (rehome) setCamCentre(placed, ...homeCentre(placed));
   else if (was) setCamCentre(placed, was[0], was[1]);
   clampPan();
-  const key = `${pan},${r.left},${r.top + window.scrollY},${r.width},${r.height},${w},${h},${panX},${panY}`;
+  const key = `${pan},${r.left},${r.top + window.scrollY},${r.width},${r.height},${w},${h},${panX},${panY},${fill}`;
   if (key === last) {
     for (const fn of placedFns) fn(); // the screen's HTML may be new (a re-render): its overlays follow again
     return;
   }
   last = key;
   // cover: the clip is the slot and the canvas overflows it (cropped); fit: the clip hugs the letterboxed canvas,
-  // so its gold frame sits right on the arena's edge; a zoomed fit: the clip hugs the canvas where it fits and the
-  // slot where it overflows
+  // so its gold frame sits right on the arena's edge; fill: canvas, clip and slot are one size
   const cw = cover ? r.width : Math.min(w, Math.round(r.width));
   const ch = cover ? r.height : Math.min(h, Math.round(r.height));
   const dx = Math.round((r.width - cw) / 2);
@@ -385,6 +385,7 @@ export function placeStage() {
     });
     const cv = stageEl.firstElementChild as HTMLElement | null;
     if (cv?.style.transform) cv.style.transform = '';
+    stageFill(fill ? { w, h, slot } : null);
     refreshGame(); // Phaser re-reads the canvas bounds (taps); a drag refreshes once at its end
   }
   if (pan) moveStage();
@@ -523,9 +524,10 @@ export function setView(view: string) {
   schedulePlace();
 }
 
-/** Called once after the Phaser game exists: how to make it re-read its parent size. */
-export function setGameRefresh(fn: () => void) {
+/** Called once after the Phaser game exists: how to make it re-read its parent size and size its canvas for a fill slot. */
+export function setGameRefresh(fn: () => void, fill: typeof stageFill) {
   refreshGame = fn;
+  stageFill = fill;
   last = '';
   placeStage();
 }

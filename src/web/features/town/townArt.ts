@@ -22,12 +22,12 @@ export const FOLK_COLORS = ['#e9b949', '#8fd14f', '#d8504a', '#ff6f8a', '#f08a4b
 
 // ---------------------------------------------------------------- drawing kit
 
-function art(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void) {
+function art(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void, res = R) {
   if (scene.textures.exists(key)) return;
-  const tex = scene.textures.createCanvas(key, Math.ceil(w * R), Math.ceil(h * R));
+  const tex = scene.textures.createCanvas(key, Math.ceil(w * res), Math.ceil(h * res));
   if (!tex) return;
   const c = tex.getContext();
-  c.scale(R, R);
+  c.scale(res, res);
   c.lineJoin = 'round';
   c.lineCap = 'round';
   draw(c);
@@ -125,7 +125,7 @@ export const ARENA_STANDS = { top: 118, step: 20, rows: 5 };
  * Small textures for the living arena (idle.ts): a hanging lantern, a soft glow, a sakura petal, a cheering
  * bunny per scarf colour and a sparkle. Drawn once, at R pixels per world unit like the rest of the art.
  */
-export function makeArenaLifeArt(scene: Phaser.Scene) {
+export function makeArenaLifeArt(scene: Phaser.Scene, res: number) {
   art(scene, 'life_lantern', 14, 22, (c) => {
     line(c, [7, 0, 7, 5], INK, 1.2);
     rr(c, 2, 5, 10, 13, 4.5);
@@ -136,8 +136,8 @@ export function makeArenaLifeArt(scene: Phaser.Scene) {
     rr(c, 3.5, 17, 7, 2.4, 1);
     paint(c, P.gold, 1);
     line(c, [7, 19.5, 7, 22], P.gold, 1.2);
-  });
-  art(scene, 'life_glow', 40, 40, (c) => glow(c, 20, 20, 20, '255,214,140', 0.75));
+  }, res);
+  art(scene, 'life_glow', 40, 40, (c) => glow(c, 20, 20, 20, '255,214,140', 0.75), res);
   art(scene, 'life_petal', 6, 5, (c) => {
     ell(c, 3, 2.5, 2.6, 1.7, 0.4);
     c.fillStyle = '#ffc2d6';
@@ -145,7 +145,7 @@ export function makeArenaLifeArt(scene: Phaser.Scene) {
     ell(c, 2.4, 2.2, 1, 0.6, 0.4);
     c.fillStyle = 'rgba(255,255,255,0.8)';
     c.fill();
-  });
+  }, res);
   art(scene, 'life_spark', 12, 12, (c) => {
     glow(c, 6, 6, 6, '255,240,190', 0.9);
     c.beginPath();
@@ -174,11 +174,12 @@ export function makeArenaLifeArt(scene: Phaser.Scene) {
       c.fillRect(8, 10, 1.1, 1.3);
       blush(c, 4, 12, 1.3);
       blush(c, 10, 12, 1.3);
-    });
+    }, res);
   });
 }
 
-export function drawArenaBackdrop(scene: Phaser.Scene, w: number, h: number, ground: number) {
+/** res: texture pixels per world unit (a fight shows the arena closer than 2 canvas px per unit on big screens) */
+export function drawArenaBackdrop(scene: Phaser.Scene, w: number, h: number, ground: number, res: number = R) {
   art(scene, 'arena_bg', w, h, (c) => {
     const rnd = seeded(7);
     const sky = c.createLinearGradient(0, 0, 0, 140);
@@ -304,6 +305,6 @@ export function drawArenaBackdrop(scene: Phaser.Scene, w: number, h: number, gro
       c.fillStyle = 'rgba(170,150,200,0.35)';
       c.fill();
     }
-  });
-  scene.add.image(0, 0, 'arena_bg').setOrigin(0).setScale(1 / R);
+  }, res);
+  scene.add.image(0, 0, 'arena_bg').setOrigin(0).setScale(1 / res);
 }

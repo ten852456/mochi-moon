@@ -37,7 +37,8 @@ console errors" and "no failed requests" for what it did.
   first visit: Skip on the start card goes straight to the guide. A third one repairs the mine first (the town's gift
   may go anywhere): the server has the mine at Lv1 and the lumber yard still a ruin, and the first quest ticks anyway.
 - **town** (the town screen of PR #31): the top bar (resources, rank pill, restore strip, gear), the bottom nav with
-  Play on upright phones / the big Play button on wider screens, the restore milestones, the Today card (rows with
+  Play on upright phones / the big Play button on wider screens, the map zoom (− to the farthest view with the
+  landscape and pins, + to the closest), the restore milestones, the Today card (rows with
   buttons; Fill jobs sends the heroes), the glossary, the Idle card (every hero and its job), the folds on short
   screens, the gear → header → settings (hold-to-buy switch), TH / EN, mute, Heroes → the Hero Hall, the rank pill →
   leaderboard and back, Play → hero pick.

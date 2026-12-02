@@ -202,6 +202,11 @@ class HeroRig {
   private afterWalk: HeroState | null = null;
   /** the ⚔ badge over its worker spot while it is away fighting (made on first use) */
   private badge: Phaser.GameObjects.Image | null = null;
+  /** hidden while the view is zoomed far out (TownLife.setFar) */
+  setHidden(hide: boolean) {
+    this.c.setVisible(!hide);
+    if (hide) this.badge?.setVisible(false);
+  }
   private badgeAt: Pt = [0, 0];
 
   constructor(private life: TownLife, readonly hero: string, job: Producer | null, slot: number, fight: boolean) {
@@ -601,7 +606,7 @@ class JellyRig {
 
   setActive(on: boolean) {
     this.active = on;
-    this.c.setVisible(on);
+    this.c.setVisible(on && !this.life.isFar);
     if (!on) this.endChat();
   }
   setMood(m: Mood, secs: number) {
@@ -830,6 +835,10 @@ export class TownLife {
   private busy = new Set<string>();
   private popTexts: { txt: Phaser.GameObjects.Text; life: number; y0: number }[] = [];
   private popNext = 0;
+  private far = false;
+  get isFar() {
+    return this.far;
+  }
   /** a hero was tapped: show its job's window */
   onHeroTap?: (id: string) => void;
 
@@ -938,7 +947,11 @@ export class TownLife {
     for (const [h, w] of want) {
       const rig = this.heroes.get(h);
       if (rig) rig.reassign(w.job, w.slot, w.fight);
-      else this.heroes.set(h, new HeroRig(this, h, w.job, w.slot, w.fight));
+      else {
+        const made = new HeroRig(this, h, w.job, w.slot, w.fight);
+        if (this.far) made.setHidden(true);
+        this.heroes.set(h, made);
+      }
     }
   }
 
@@ -1053,11 +1066,13 @@ export class TownLife {
     }
     const L = this.night.light;
     const move = this.still ? 0 : s;
-    for (const h of this.heroes.values()) h.update(move, t);
     const sleepy = L > 0.9;
     const lookX = W / 2;
-    for (const f of this.folk) if (f.active) f.update(move, t, sleepy, lookX);
-    for (const p of this.pups) p.update(move, t, sleepy, lookX);
+    if (!this.far) {
+      for (const h of this.heroes.values()) h.update(move, t);
+      for (const f of this.folk) if (f.active) f.update(move, t, sleepy, lookX);
+      for (const p of this.pups) p.update(move, t, sleepy, lookX);
+    }
     // twice a second: folk standing close start a chat, folk passing a hero or a friend wave
     if (!this.still && t > this.meetAt) {
       this.meetAt = t + 0.5;
@@ -1138,6 +1153,24 @@ export class TownLife {
     const n = this.night;
     this.overlay.setFillStyle(n.color, n.alpha);
     if (this.still) for (const l of this.lights) l.glow.alpha = l.base * (0.3 + 0.7 * n.light);
+  }
+
+  /** the night tint over the town now (the landscape round it wears the same, townWorld.ts) */
+  nightTint() {
+    return { color: this.night.color, alpha: this.night.alpha };
+  }
+
+  /**
+   * Zoomed far out (townWorld.ts): the chibis would be a few pixels tall, so heroes, townsfolk, pups and fireflies
+   * hide and stop updating (cheaper while the view shows the most).
+   */
+  setFar(far: boolean) {
+    if (far === this.far) return;
+    this.far = far;
+    for (const h of this.heroes.values()) h.setHidden(far);
+    this.folk.forEach((f) => f.c.setVisible(!far && f.active));
+    for (const p of this.pups) p.c.setVisible(!far);
+    for (const f of this.flies) f.img.setVisible(!far);
   }
 
   /** how much the town runs (checks, the console, the RIGS.md budget) */

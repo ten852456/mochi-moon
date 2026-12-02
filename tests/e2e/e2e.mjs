@@ -370,6 +370,14 @@ async function shopChecks(s) {
   const g1 = await gold(s);
   ok(`${L}: shop: one tap on a card buys it`, bought && r1 === r0 + 1 && g1 < g0, `rows ${r0}→${r1}, gold ${g0}→${g1}`);
   ok(`${L}: shop: an Undo toast shows after a buy`, await s.visible('.undo-toast.on .ut-undo'));
+  const under = await s.p.evaluate(() => {
+    const t = document.querySelector('.undo-toast.on')?.getBoundingClientRect();
+    return [...document.querySelectorAll('.shopv .shop-page.cur button.buy, .shopv [data-a="reroll"], .shopv [data-a="fight"]')].filter((b) => {
+      const r = b.getBoundingClientRect();
+      return t && r.width && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+    }).length;
+  });
+  ok(`${L}: shop: the Undo toast covers no buy, reroll or Fight button`, under === 0, `${under} covered`);
   await s.shot('shop-undo');
   await s.tap('.undo-toast.on .ut-undo', 600);
   ok(`${L}: shop: Undo returns the skill and the gold`, (await rowsN(s)) === r0 && (await gold(s)) === g0, `rows ${await rowsN(s)}, gold ${await gold(s)}`);
@@ -474,6 +482,17 @@ async function fightChecks(s) {
   await s.p.waitForTimeout(3500);
   await s.fits('fight');
   await s.shot('fight');
+  // the big stage: the arena's share of the screen, the HP bars on its top edge, a canvas of the arena's shape
+  const stage = await s.p.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect();
+    const c = box('#stage-clip');
+    const bars = ['#fh-hp0', '#fh-hp1'].map((q) => box(`.fh-barw:has(${q})`));
+    const cv = document.querySelector('#stage canvas');
+    return { share: (c.width * c.height) / (innerWidth * innerHeight), inArena: bars.every((b) => b.top >= c.top && b.bottom < c.top + c.height * 0.3 && b.left >= c.left && b.right <= c.right && b.width > 60), shape: Math.abs(cv.width / cv.height - c.width / c.height) < 0.02, dpr: cv.width / c.width <= 2.01 };
+  });
+  ok(`${L}: fight: the arena has at least ${s.touch ? 44 : 75}% of the screen`, stage.share >= (s.touch ? 0.44 : 0.75), stage.share.toFixed(2));
+  ok(`${L}: fight: both HP bars sit on the arena's top edge`, stage.inArena);
+  ok(`${L}: fight: the canvas has the arena's shape (DPR cap 2)`, stage.shape && stage.dpr);
   ok(`${L}: fight: the live feed has lines`, (await s.count('#fh-feed li.fi')) > 0, `${await s.count('#fh-feed li.fi')} lines`);
   // speed 1x → 2x
   const sp0 = await s.p.locator('[data-a="speed"]').first().getAttribute('data-i').catch(() => null);

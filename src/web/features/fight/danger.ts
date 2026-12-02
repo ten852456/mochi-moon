@@ -26,6 +26,11 @@ export class DangerVignette {
     this.img = scene.add.image(0, 0, KEY).setOrigin(0, 0).setDepth(30).setAlpha(0).setBlendMode(Phaser.BlendModes.NORMAL);
   }
 
+  /** the visible part of the arena (the glow sits on its edges) */
+  setView(x: number, y: number, w: number, h: number) {
+    this.img.setPosition(x, y).setDisplaySize(w, h);
+  }
+
   /** frac = our HP / max HP; active = a fight is playing */
   update(t: number, delta: number, frac: number, active: boolean) {
     const danger = active ? Math.min(1, Math.max(0, (START - frac) / START)) : 0;

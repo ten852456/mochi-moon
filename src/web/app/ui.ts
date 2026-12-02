@@ -1770,13 +1770,12 @@ function renderFighting() {
     <button class="fv-sk" data-a="skip" data-key="Space Enter">${L('ข้าม »', 'Skip »')}</button>
   </div>`;
   return `<div class="fightv fv2">
+  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${h.over}${h.band}
+  <details class="fv-logd info-det"><summary>${L('📜 บันทึกการสู้ทั้งหมด', '📜 Full fight log')}</summary><div id="fv-dots" class="fv-dots" aria-live="off"></div><ol id="log" class="log"></ol></details></div>
   <div class="fv-top">${top}</div>
-  ${h.band}
-  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${h.over}</div>
   ${h.queues}
   ${h.feed}
   ${ctl}
-  <details class="fv-logd info-det"><summary>${L('📜 บันทึกการสู้ทั้งหมด', '📜 Full fight log')}</summary><div id="fv-dots" class="fv-dots" aria-live="off"></div><ol id="log" class="log"></ol></details>
   ${h.card}
   </div>`;
 }

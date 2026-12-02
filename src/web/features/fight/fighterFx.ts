@@ -76,6 +76,12 @@ export class FighterFx {
   private lastWord = [-1e9, -1e9];
   private wordRow = [0, 0];
   private now = 0;
+  /** visible part of the arena: numbers stay inside its sides and under the HUD (world units) */
+  private x0 = 0;
+  private x1 = 640;
+  private top = 0;
+  /** text size in this shot: a close shot draws everything bigger, the words need not grow as much */
+  private tk = 1;
 
   constructor(
     private scene: Phaser.Scene,
@@ -100,6 +106,16 @@ export class FighterFx {
           .setDepth(23)
           .setVisible(false),
       );
+  }
+
+  /** the shot changed (screen size): the fighters' places (pos) moved with it; res = text pixels per world unit */
+  setView(x0: number, x1: number, top: number, res: number, tk: number) {
+    this.tk = tk;
+    this.x0 = x0;
+    this.x1 = x1;
+    this.top = top;
+    for (let i = 0; i < 2; i++) for (const o of [this.swirl[i], this.thornImg[i], this.cube[i], this.bubble[i]]) o.setX(this.pos[i]);
+    for (const t of this.nums) if (t.style.resolution !== res) t.setResolution(res);
   }
 
   /** Hide everything (new fight, shop, skip). */
@@ -154,20 +170,23 @@ export class FighterFx {
       const near = this.now - this.lastWord[i] < 700;
       this.wordRow[i] = near ? (this.wordRow[i] + 1) % 2 : 0;
       this.lastWord[i] = this.now;
-      x = this.pos[i] + (i === 0 ? -1 : 1) * (this.wordRow[i] * 26);
-      y = this.ground - this.heroH * 0.9 - 30 - this.wordRow[i] * 20;
+      x = this.pos[i] + (i === 0 ? -1 : 1) * (this.wordRow[i] * 26) * this.tk;
+      y = this.ground - this.heroH * 0.9 - (30 + this.wordRow[i] * 20) * this.tk;
     } else {
       const near = this.now - this.lastNum[i] < 280;
       this.stack[i] = near ? (this.stack[i] + 1) % 3 : 0;
       this.lastNum[i] = this.now;
-      x = this.pos[i] + (Math.random() * 16 - 8) + (i === 0 ? 1 : -1) * this.stack[i] * 12;
-      y = this.ground - this.heroH * 0.9 + 10 - this.stack[i] * 17;
+      x = this.pos[i] + (Math.random() * 16 - 8) + (i === 0 ? 1 : -1) * this.stack[i] * 12 * this.tk;
+      y = this.ground - this.heroH * 0.9 + 10 - this.stack[i] * 17 * this.tk;
     }
     t.setText(gold ? text + '!' : text)
-      .setFontSize(Math.round(28 * size))
+      .setFontSize(Math.round(28 * size * this.tk))
       .setColor(gold ? '#ffd84a' : (color ?? NUM_COLOR[kind]))
-      .setStroke(gold ? '#6a2a00' : NUM_STROKE[kind], kind === 'status' ? 4 : 5)
-      .setPosition(x, y)
+      .setStroke(gold ? '#6a2a00' : NUM_STROKE[kind], (kind === 'status' ? 4 : 5) * this.tk);
+    const half = Math.min(t.width / 2, (this.x1 - this.x0) / 2);
+    x = Math.max(this.x0 + half, Math.min(this.x1 - half, x));
+    y = Math.max(this.top + 12, y);
+    t.setPosition(x, y)
       .setScale(this.still ? 1 : 0)
       .setAlpha(1)
       .setVisible(true);
@@ -318,7 +337,7 @@ export class FighterFx {
       let sc = 1;
       if (!this.still) sc = age < 90 ? (age / 90) * 1.4 : age < 150 ? 1.4 - ((age - 90) / 60) * 0.4 : 1;
       const u = age / life;
-      const rise = 40 * (1 - (1 - u) * (1 - u));
+      const rise = Math.min(40, Math.max(4, this.nv[b + 2] - this.top - 12)) * (1 - (1 - u) * (1 - u));
       t.setScale(sc).setY(this.nv[b + 2] - rise).setAlpha(u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4);
     }
   }

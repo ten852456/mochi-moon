@@ -100,11 +100,10 @@ async function desktop() {
         // buy with the number keys: every card the shop lets you buy, the branch picker by keys
         for (let i = 0; i < 8; i++) {
           const idx = await s.p.evaluate(() => {
-            const c = [...document.querySelectorAll('.shopv .card.offer[data-tip^="s:"]')].find((c) => {
+            return [...document.querySelectorAll('.shopv .card.offer[data-tip^="s:"]')].slice(0, 5).findIndex((c) => {
               const b = c.querySelector('button.buy');
-              return b && !b.disabled && Number(c.dataset.tip.slice(2)) < 5;
+              return b && !b.disabled;
             });
-            return c ? Number(c.dataset.tip.slice(2)) : -1;
           });
           if (idx < 0) break;
           const g0 = (await runOf(s)).gold;

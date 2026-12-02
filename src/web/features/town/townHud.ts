@@ -12,7 +12,7 @@ import { BUILDING_BY_ID } from './townData';
 import { iso } from './townIso';
 import * as FU from './farmUI';
 import { tower, towerRevealed } from '../tower/towerUI';
-import { townPinsOn } from './townWorld';
+import { stageView } from '../../app/layout';
 
 export type TownTab = 'today' | 'idle';
 export interface TownHudCtx {
@@ -233,36 +233,42 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
 }
 
 // ---------- bubbles over the map ----------
+/** below this many CSS px per world unit the bubbles (about 140 px wide) would pile up over the landmarks */
+const BUBBLE_MIN_S = 1;
+let bubbleLayer: HTMLElement | null = null;
+let bubbleEls: { el: HTMLElement; b: string }[] = [];
+let bubbleLang = '';
 /**
  * "Free · send a hero" over each landmark with an empty job slot while a hero idles (tap = send the hero who fits
- * best). HTML over the canvas: placed from the scene's screen rectangles, again whenever the map moves.
+ * best). HTML over the canvas, placed from the map's numbers again whenever it moves: while it moves nothing is read
+ * from the page and nothing is rebuilt, the bubbles only get a new `translate`.
  */
-export function placeBubbles(layer: HTMLElement | null, rect: (id: string) => DOMRect | null) {
-  if (!layer) return;
-  const slot = layer.parentElement?.querySelector<HTMLElement>('.town-slot')?.getBoundingClientRect();
-  // zoomed far out the landmarks wear pins (townWorld.ts): the bubbles would pile up over them
-  const free = townPinsOn() ? [] : FU.freeSlots();
-  const html: string[] = [];
-  for (const [b, hero] of free) {
-    const r = rect(b);
-    if (!r || !slot) continue;
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height * 0.12;
+export function placeBubbles(layer: HTMLElement | null, rect: (id: string) => { x: number; y: number; w: number; h: number } | null) {
+  const v = stageView();
+  if (!layer || !v) return;
+  if (layer !== bubbleLayer || !v.moving) {
+    const free = FU.freeSlots();
+    const key = JSON.stringify(free.map(([b, hero]) => [b, hero, L('ไทย', 'English')]));
+    if (layer !== bubbleLayer || key !== bubbleLang) {
+      bubbleLayer = layer;
+      bubbleLang = key;
+      layer.innerHTML = free
+        .map(([b, hero]) => `<button class="tn-bub" data-a="farmSend" data-i="${b}" data-h="${hero}" title="${esc(L(`ส่ง ${hname(hero)} ไป${bname(b)}`, `Send ${hname(hero)} to the ${bname(b)}`))}">${L('ว่าง · ส่งฮีโร่', 'Free · send a hero')}</button>`)
+        .join('');
+      bubbleEls = [...layer.children].map((el, i) => ({ el: el as HTMLElement, b: free[i][0] }));
+    }
+    Object.assign(layer.style, { left: `${v.clipX}px`, top: `${v.clipY}px`, width: `${v.rw}px`, height: `${v.rh}px` });
+  }
+  for (const { el, b } of bubbleEls) {
+    const r = v.s >= BUBBLE_MIN_S ? rect(b) : null;
+    const cx = r ? v.left + (r.x + r.w / 2) * v.s : 0;
+    const cy = r ? v.top + (r.y + r.h * 0.12) * v.s : 0;
     // a landmark scrolled off the map gets no bubble; one near an edge gets its bubble pulled inside (it hangs above
     // its point and is about 140 px wide)
-    if (cx < slot.left || cx > slot.right || r.bottom < slot.top || cy > slot.bottom) continue;
-    const x = Math.max(slot.left + 74, Math.min(slot.right - 74, cx));
-    const y = Math.max(slot.top + 48, cy);
-    html.push(
-      `<button class="tn-bub" style="left:${Math.round(x - slot.left)}px;top:${Math.round(y - slot.top)}px" data-a="farmSend" data-i="${b}" data-h="${hero}" title="${esc(L(`ส่ง ${hname(hero)} ไป${bname(b)}`, `Send ${hname(hero)} to the ${bname(b)}`))}">${L('ว่าง · ส่งฮีโร่', 'Free · send a hero')}</button>`,
-    );
+    const on = !!r && cx >= 0 && cx <= v.rw && v.top + (r.y + r.h) * v.s >= 0 && cy <= v.rh;
+    if (el.hidden === on) el.hidden = !on;
+    if (on) el.style.translate = `${Math.max(74, Math.min(v.rw - 74, cx)).toFixed(1)}px ${Math.max(48, cy).toFixed(1)}px`;
   }
-  const out = html.join('');
-  if (layer.dataset.html !== out) {
-    layer.innerHTML = out;
-    layer.dataset.html = out;
-  }
-  Object.assign(layer.style, slot ? { left: `${slot.left}px`, top: `${slot.top}px`, width: `${slot.width}px`, height: `${slot.height}px` } : {});
 }
 
 /** world point of a landmark (for centring the pannable map on it) */

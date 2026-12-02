@@ -206,11 +206,6 @@ body[data-view='towerClimb'] #stage canvas { touch-action: none; }
 .sv-scout .mm-scout { margin: 0; max-width: none; background: var(--glass-soft); border-color: rgba(255, 217, 138, 0.3); }
 /* skills column: list, timeline, bonuses stacked */
 .shopv .sv-mine .list-wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'list' 'tl' 'panel'; }
-/* sold-out shop slots: a thin strip at the end, not a full card */
-.shopv .shop .card.empty {
-  grid-column: 1 / -1; order: 9; min-height: 0; padding: 2px 12px; border-radius: 999px; font-size: 12px; line-height: 1.6;
-  flex-direction: row; justify-content: center; opacity: 0.7;
-}
 .shopv .card.offer.extra { order: 8; }
 .shopv .card.offer { background: linear-gradient(180deg, rgba(52, 42, 116, 0.95), rgba(36, 29, 84, 0.95)); }
 @media (pointer: fine) {
@@ -315,6 +310,8 @@ ol.build li { background: rgba(26, 20, 64, 0.85); }
   90% { opacity: 0.6; }
   100% { transform: translate3d(-10px, -104vh, 0); opacity: 0; }
 }
+/* the town's map and cards cover the sky: ~35 animated layers nobody sees, off while it is up (the pan needs the frames) */
+body[data-view='town'] #ambient { display: none; }
 body.tab-hidden #ambient *, body.tab-hidden .hero-art svg, body.tab-hidden .rotate-tip img { animation-play-state: paused; }
 
 /* ================= "turn your phone" hint (phones held upright) ================= */

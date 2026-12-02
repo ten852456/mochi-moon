@@ -9,6 +9,10 @@ Design boards: "Before-shop", "Shop", "Shop-ux", "Day" on the owner's design can
 - **One tap buys.** A tap anywhere on a card (not on its lock, chips or ⓘ) presses its price button. A new skill goes
   into the last free slot. Dragging a card into the list with a mouse still picks the spot. A long press (or a
   right-click) opens the detail sheet.
+- **A bought card leaves the shelf** and the cards after it close up, so the +1 slot and moon wish cards come forward
+  (with 1 bought, all 6 cards fit one desktop page). The number keys follow the place on the shelf, counted again
+  after every buy; `data-tip="s:i"` stays the run's own shop index. For 350 ms after a buy the shelf takes no other
+  buy (`SHELF_SETTLE_MS`), so a double tap never buys the card that slid in under the finger.
 - **Undo, 4 s.** After a buy or a sell a toast says "ซื้อ X −4 · เลิกทำ". Undo restores the whole run from a JSON copy
   taken just before the action, so the full price comes back and the card or skill returns as it was.
   - Safe without sim changes: `buy` / `sell` roll no dice, and the server only re-checks the build when a fight
@@ -57,6 +61,6 @@ screen (at the bottom of the short drawer, a downward reorder used to end on the
   closes it.
 - **Reordering:** while a skill is dragged, the list header shows the chains the new order would form (+, green)
   and break (−, red); the firing timeline already moved live.
-- **Desktop keys** (badges on the cards and buttons, mouse only): 1-5 buy that card, R reroll, Space fight.
+- **Desktop keys** (badges on the cards and buttons, mouse only): 1-5 buy the card at that place, R reroll, Space fight.
 - **Rotate hint:** a small "หมุนจอ" chip under the header (not in the shop); ✕ hides it for good.
 - The skills drawer no longer slides open after a buy (it covered the cards); the new icon pops in its tab.

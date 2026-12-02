@@ -1,5 +1,5 @@
 // Dev-only preview of the Tower boss rigs (not part of the build: vite.config.ts lists the pages it builds).
-// `npm run dev:client`, then open /rigs/?boss=golem (golem | wraith | hydra | bigslime). Buttons play every move;
+// `npm run dev:client`, then open /rigs/?boss=golem (or any monster id; &look=0..3 for a common one). Buttons play every move;
 // ?auto=1 loops a scripted fight (used for the performance numbers in docs/design/RIGS.md).
 import Phaser from 'phaser';
 import { ZOOM } from '../app/view';
@@ -14,6 +14,8 @@ const FLOOR = ROOM.floorY + 12;
 const q = new URLSearchParams(location.search);
 const bossId = q.get('boss') ?? 'golem';
 const auto = q.get('auto') === '1';
+// ?look=0..3: a common monster's look (features/tower/mobLooks.ts)
+const look = Number(q.get('look') ?? 0);
 
 class RigPreview extends Phaser.Scene {
   rig: BossRig | null = null;
@@ -43,7 +45,7 @@ class RigPreview extends Phaser.Scene {
 
   spawn() {
     this.rig?.destroy();
-    this.rig = makeRig(bossId, this, RIG_H[bossId] ?? 170, 5.5);
+    this.rig = makeRig(bossId, this, RIG_H[bossId] ?? 170, 5.5, false, look);
     this.rig?.hide();
     this.time.delayedCall(500, () => this.rig?.enter());
   }

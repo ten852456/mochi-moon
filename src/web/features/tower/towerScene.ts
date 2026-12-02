@@ -27,6 +27,7 @@ import { FxLayer, fxPlan, type FxKind } from '../fight/fx';
 import { fightSfx, heroVoice, sfx } from '../../art/audio';
 import { ART, ROOM, paintTowerArt } from './towerArt';
 import { CUT, CUT_NONE, RIG_H, makeRig, type BossRig } from './bossRig';
+import { type MobLook, mobLook } from './mobLooks';
 import { zoneIntro } from '../story/story';
 import type { Build } from '../../../sim/types';
 import type { TowerClimbView, TowerView } from '../../app/api';
@@ -81,11 +82,7 @@ const roomMid = (n: number) => roomTop(n) + RH / 2;
 const floorAt = (y: number) => TOWER_FLOORS - Math.floor((y - ROOF) / RH);
 const heroName = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 const modName = (m: ModId) => L(MOD_NAME[m].th, MOD_NAME[m].en);
-const monName = (id?: string) => {
-  const m = id ? MONSTERS_BY_ID[id] : undefined;
-  // the painted monsters stand in their room: only the bosses keep their emoji in text
-  return m ? `${m.kind === 'normal' ? '' : `${m.look.icon} `}${L(m.name.th, m.name.en)}` : '';
-};
+const monName = (k: MobLook) => (MONSTERS_BY_ID[k.id] ? L(k.name.th, k.name.en) : '');
 const kindTag = (k?: MonsterKind) => (k === 'grand' ? L('👑 บอสใหญ่', '👑 Grand boss') : k === 'mini' ? L('⭐ บอสย่อย', '⭐ Mini boss') : '');
 /** a monster move's or ultimate's name */
 const moveName = (mon: string, id: string) => {
@@ -451,7 +448,7 @@ export class TowerScene extends Phaser.Scene {
     this.hint.setVisible(false);
     this.hover.clear();
     this.marker?.setAlpha(0);
-    this.emit(`F${n} · ${monName(fl.monster)}${fl.kind !== 'normal' ? ' · ' + kindTag(fl.kind) : ''}`);
+    this.emit(`F${n} · ${monName(this.lookOn(fl))}${fl.kind !== 'normal' ? ' · ' + kindTag(fl.kind) : ''}`);
     this.tY = roomMid(n) + CAM_DY;
     this.tZ = Z_ROOM;
     this.tweens.killTweensOf([this.shellLayer, this.roof]);
@@ -636,8 +633,8 @@ export class TowerScene extends Phaser.Scene {
     const floors = s.climb.climb.floors;
     const tried = floors.length;
     for (let n = 1; n <= TOWER_FLOORS; n++) {
-      const f = s.info.find((x) => x.n === n) ?? floors[n - 1];
-      const bits = [f ? monName(f.monster) : '', kindTag(f?.kind), ...(f?.mods ?? []).map(modName)].filter(Boolean).join(' · ');
+      const f = floors[n - 1] ?? s.info.find((x) => x.n === n);
+      const bits = [f ? monName(this.lookOn(f)) : '', kindTag(f?.kind), ...(f?.mods ?? []).map(modName)].filter(Boolean).join(' · ');
       const r = this.rooms[n - 1];
       r.head.setText(`F${n}${bits ? ` · ${bits}` : ''}`);
       const done = floors[n - 1];
@@ -664,6 +661,12 @@ export class TowerScene extends Phaser.Scene {
     this.camZ = this.tZ = Z_TOWER;
     this.camY = this.tY = this.clampY(BASE, Z_TOWER);
     this.applyCam();
+  }
+
+  /** the look and name of a floor's monster: the climb's own floors, then the tower's above them */
+  private lookOn(f: { n: number; monster: string }): MobLook {
+    const log = this.show?.climb.climb.floors ?? [];
+    return mobLook(f.monster, f.n, [...log, ...(this.show?.info ?? []).filter((x) => !log.some((y) => y.n === x.n))]);
   }
 
   /** the heroes who fell on this floor (standing when it began, down when it ended) */
@@ -799,7 +802,7 @@ export class TowerScene extends Phaser.Scene {
     const rigged = fl.monster in RIG_H;
     const img = this.add.image(TX + FOE_X, y + 8, rigged ? this.blankTexture() : this.monsterTexture(fl.monster)).setOrigin(0.5, 1).setDisplaySize(fh, fh).setDepth(5.5).setVisible(false);
     if (rigged) {
-      this.rig = makeRig(fl.monster, this, fh, 5.5);
+      this.rig = makeRig(fl.monster, this, fh, 5.5, false, this.lookOn(fl).v);
       this.rig?.hide();
     }
     this.foe = {
@@ -949,7 +952,7 @@ export class TowerScene extends Phaser.Scene {
     const band = this.add.rectangle(CX, rt + 110, RW + 120, 86, 0x1b1236, 0.92).setStrokeStyle(2, 0xffd56b, 0.8).setAngle(-3).setDepth(26).setScale(1, 0);
     const title = this.add.text(CX, rt + 84, kindTag(fl.kind), { fontFamily: FONT, fontSize: '13px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27).setAlpha(0);
     const name = this.add
-      .text(CX, rt + 108, `${m.look.icon} ${L(m.name.th, m.name.en)}`, { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 7, fontStyle: 'bold' })
+      .text(CX, rt + 108, L(m.name.th, m.name.en), { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 7, fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(27)
       .setScale(1.6)

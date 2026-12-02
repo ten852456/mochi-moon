@@ -41,13 +41,13 @@ class SlimeRig implements BossRig {
   portraitFace() { this.s.portraitFace('roar'); }
 }
 
-/** h = display height; portrait = a cut-in copy (no shadow, pets or puddles) */
-export function makeRig(id: string, scene: Phaser.Scene, h: number, depth: number, portrait = false): BossRig | null {
+/** h = display height; portrait = a cut-in copy (no shadow, pets or puddles); v = a common monster's look (mobLooks.ts) */
+export function makeRig(id: string, scene: Phaser.Scene, h: number, depth: number, portrait = false, v = 0): BossRig | null {
   if (id === 'bigslime') return new SlimeRig(scene, h, depth, portrait);
   if (id === 'golem') return new GolemBoss(scene, h, depth, portrait);
   if (id === 'wraith') return new WraithBoss(scene, h, depth, portrait);
   if (id === 'hydra') return new HydraBoss(scene, h, depth, portrait);
-  return makeMob(id, scene, h, depth, portrait);
+  return makeMob(id, v, scene, h, depth, portrait);
 }
 
 /** an ultimate's cut-scene look: the band's colours, and what the scene adds in the room */

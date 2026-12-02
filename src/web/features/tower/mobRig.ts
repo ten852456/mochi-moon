@@ -7,7 +7,8 @@
 import type Phaser from 'phaser';
 import { perf } from '../../app/perf';
 import { reducedMotion } from '../fight/fx';
-import { type MobArt, type MobFace, FACES, MOB_ART, type Slot, paintWhole } from './mobArt';
+import { type MobArt, type MobFace, FACES, type Slot, mobArt, paintWhole } from './mobArt';
+import { LOOKS } from './mobLooks';
 import { GRAV, type Pt, RigBase, S, type SpawnOpt, TAU, type UltCtx, bake, clamp, rnd } from './rigKit';
 
 type Img = Phaser.GameObjects.Image;
@@ -16,10 +17,10 @@ interface Style { ms: number; hit: number; face: MobFace; squash?: number; leap?
 interface Act extends Style { id: string; t0: number; done: boolean; targets: Pt[] }
 
 function bakeMob(scene: Phaser.Scene, art: MobArt) {
-  const k = `mob_${art.id}`;
+  const k = `mob_${art.key}`;
   if (scene.textures.exists(`${k}_whole`)) return;
   for (const [n, d] of Object.entries(art.parts)) bake(scene, `${k}_${n}`, d.w, d.h, d.draw);
-  for (const f of FACES) bake(scene, `${k}_face_${f}`, art.face.w, art.face.h, (c) => art.face.draw(c, f));
+  for (const f of FACES) bake(scene, `mob_${art.faceKey}_face_${f}`, art.face.w, art.face.h, (c) => art.face.draw(c, f));
   bake(scene, 'mob_slash', 44, 8, (c) => {
     c.beginPath();
     c.moveTo(1, 4);
@@ -35,7 +36,9 @@ function bakeMob(scene: Phaser.Scene, art: MobArt) {
 }
 
 abstract class MobRig extends RigBase {
+  /** texture keys: the look's parts, its faces */
   protected k: string;
+  private fk: string;
   protected p: Record<string, Img> = {};
   protected rest: Record<string, Slot> = {};
   private shadow: Img;
@@ -64,7 +67,8 @@ abstract class MobRig extends RigBase {
 
   constructor(scene: Phaser.Scene, protected art: MobArt, h: number, depth: number, portrait: boolean) {
     super(scene, h, depth, portrait, 24);
-    this.k = `mob_${art.id}`;
+    this.k = `mob_${art.key}`;
+    this.fk = `mob_${art.faceKey}_face_`;
     this.ride = !!art.fly;
     bakeMob(scene, art);
     this.shadow = scene.add.image(0, 0, 'rig_shadow');
@@ -77,7 +81,7 @@ abstract class MobRig extends RigBase {
     for (const s of art.layout) {
       const n = s.name ?? s.key;
       const img = scene.add
-        .image(s.x, s.y, s.key === 'face' ? `${this.k}_face_idle` : `${this.k}_${s.key}`)
+        .image(s.x, s.y, s.key === 'face' ? `${this.fk}idle` : `${this.k}_${s.key}`)
         .setOrigin(s.ox ?? 0.5, s.oy ?? 0.5)
         .setScale(S)
         .setAlpha(s.a ?? 1);
@@ -312,7 +316,7 @@ abstract class MobRig extends RigBase {
     if (face === 'idle' && this.time < this.blinkUntil) face = 'blink';
     if (face !== this.lastFace) {
       this.lastFace = face;
-      this.faceImg.setTexture(`${this.k}_face_${face}`);
+      this.faceImg.setTexture(this.fk + face);
     }
     const f = this.rest.face;
     this.faceImg.setPosition(f.x + this.look * 1.5, f.y);
@@ -556,8 +560,10 @@ class ThornBeast extends MobRig {
 type Ctor = new (scene: Phaser.Scene, art: MobArt, h: number, depth: number, portrait: boolean) => MobRig;
 const RIGS: Record<string, Ctor> = { slime: Slime, bat: Bat, spore: Spore, imp: Imp, boneknight: BoneKnight, wisp: Wisp, thornbeast: ThornBeast };
 /** the monsters' display heights (world units): the art's own size */
-export const MOB_H: Record<string, number> = Object.fromEntries(Object.values(MOB_ART).map((a) => [a.id, a.h]));
-export function makeMob(id: string, scene: Phaser.Scene, h: number, depth: number, portrait: boolean) {
+export const MOB_H: Record<string, number> = Object.fromEntries(Object.keys(LOOKS).map((id) => [id, mobArt(id)!.h]));
+/** v = which look (mobLooks.ts); its textures are baked the first time it is shown */
+export function makeMob(id: string, v: number, scene: Phaser.Scene, h: number, depth: number, portrait: boolean) {
   const R = RIGS[id];
-  return R ? new R(scene, MOB_ART[id], h, depth, portrait) : null;
+  const art = mobArt(id, v);
+  return R && art ? new R(scene, art, h, depth, portrait) : null;
 }

@@ -50,6 +50,49 @@ damage +3.5% per floor [I]. Freeze, slow and delay from heroes work on monsters 
 Which normal monster stands on a floor is drawn from the public day seed, from the monsters allowed on that floor,
 never the same one twice in a row. Floor modifiers (F11+) stay and apply to the monster.
 
+## Looks of the normal monsters (2026-12-02)
+
+The owner asked for new colours and slightly changed names by reuse, instead of the same monster again. Every normal
+monster has 4 looks: the same body, rig, moves, stats, weak and resisted lines; another palette, a name that keeps the
+family word, and at most one small extra part. Display only: the sim, the server, the draw, `SIM_VERSION` and saved
+climbs know only the monster's id. Bosses have one look. The game still has 7 normal monsters and 4 bosses.
+
+One table and one helper, `src/web/features/tower/mobLooks.ts`: `mobLook(monster, floor, tower)` gives the look and the
+name, used by the floor list, the floor card, the climb scene, the room and wall labels, the climb log, the result and
+the panel beside the scene. The floor card and that panel also name the family ("ตระกูลสไลม์ / Slime family"), so what
+a player learned about one look holds for the others.
+
+**Which look.** Going up from F1, each meeting with a monster takes the first look not met yet today: the zone's own
+looks, then the spare, then the others; once all four were met, the one met longest ago. Only the floors below count,
+so a climb's log (which starts at F1) gives the same looks as the whole tower.
+
+| Monster (weak / resists) | Own look | Second | Third | Fourth |
+|---|---|---|---|---|
+| Slime (hit / poison) | สไลม์ฟู · Puff Slime, F1-5 | สไลม์น้ำค้าง · Dew Slime, F1-5: sky blue, a sprout | สไลม์ดินเผา · Clay Slime, F6-10: ochre, two stones | สไลม์หินจันทร์ · Moonstone Slime, F6-10: pearl lavender, a gold crescent |
+| Bat (wind / hit) | ค้างคาวจันทร์ · Moon Bat, F1-5 | ค้างคาวกลีบดอกไม้ · Petal Bat, F1-5: pink, a flower | ค้างคาวถ้ำ · Cave Bat, F6-10: brown, glowing eyes | ค้างคาวราตรี · Midnight Bat, F6-10: navy, stars on the wings |
+| Spore (burn / poison) | เห็ดสปอร์ · Spore Cap, F1-5 | เห็ดมอสผา · Mossy Spore, F6-10: stone grey, moss | เห็ดผี · Ghost Spore, F11-15: pale teal, glowing spots | เห็ดจันทร์เสี้ยว · Crescent Spore, spare: indigo, crescents |
+| Imp (ice / burn) | อิมป์ถ่านไฟ · Ember Imp, F1-5 | อิมป์หินไฟ · Cinder Imp, F6-10: ash grey, glowing cracks | อิมป์โคมไฟ · Lantern Imp, F11-15: gold, a lantern on the tail | อิมป์ทับทิม · Ruby Imp, spare: crimson, a gem |
+| Bone Knight (hit / dodge) | อัศวินกระดูก · Bone Knight, F6-10 | อัศวินกระดูกผี · Spirit Bone Knight, F11-15: teal, a soul in the ribs | อัศวินกระดูกเงิน · Silver Bone Knight, F16-20: silver, a crystal crest | อัศวินกระดูกสนิม · Rusty Bone Knight, spare: rust, dents |
+| Wisp (burn / ice) | ภูตน้ำค้าง · Frost Wisp, F11-15 | ภูตหมอก · Mist Wisp, F11-15: grey lilac, a swirl | ภูตหิมะ · Snow Wisp, F16-20: deep blue, a snow cap | ภูตแสงเหนือ · Aurora Wisp, F16-20: green to violet, a star |
+| Beast (poison / shield) | อสูรหนาม · Thorn Beast, F11-15 | อสูรหนามกุหลาบ · Rose Beast, F11-15: rose, a red rose | อสูรหนามจันทร์ · Moonlit Beast, F16-20: steel blue, a gold crescent | อสูรหนามมุก · Pearl Beast, F16-20: cream, pearls |
+
+Colours must not lie about the element: what is weak to burn never looks made of fire (no warm glow on spores and
+wisps), what is weak to ice never looks frozen (imps stay warm and keep the flame), what is weak to poison never wears
+the game's poison violet (beasts).
+
+**Memory.** A look is baked the first time it is shown; looks share face textures unless the eye colour differs.
+Measured over 20 daily towers (headless Chrome, canvas 2x, 4 bytes a texel, every normal floor's rig built once): 3.2 MB
+of monster textures before (7 sets), 6.8 MB on average and 7.4 MB at most now (16 sets); 0.4 MB on F1 as before. The
+scene's other textures are 35 MB. Bake time for a whole tower 22 → 48 ms, the worst single monster 8 ms.
+
+**The bosses' portraits** (`bossPortrait.ts`): the HTML screens show each boss's own rig instead of its emoji, and the
+scene's texts name a boss without the emoji. The rig is built on a small paper stage (Canvas 2D in place of the Phaser
+scene), posed at rest and painted once into a 96 px picture, the first time a screen asks for it. Measured in headless
+Chrome: 5 to 12 ms a boss, about 30 ms for all four; the rig's textures (at most 1.1 MB, the golem) are let go right
+after; what stays is four 96 px pictures (about 58 KB as data URLs, 0.14 MB decoded).
+
+Test: `tests/mob-looks-check.ts` (part of `npm test`).
+
 ## Stagger
 
 - **Filling.** Damage a hero deals to the monster adds to the bar, × the line of what dealt it: weak ×2, normal ×1,

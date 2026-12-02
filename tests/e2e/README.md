@@ -36,7 +36,8 @@ console errors" and "no failed requests" for what it did.
   repair → Repair (the server's lumber yard is Lv1) → a bubble over the repaired yard sends an idle hero. A second
   first visit: Skip on the start card goes straight to the guide.
 - **town** (the town screen of PR #31): the top bar (resources, rank pill, restore strip, gear), the bottom nav with
-  Play on upright phones / the big Play button on wider screens, the restore milestones, the Today card (rows with
+  Play on upright phones / the big Play button on wider screens, the map zoom (− to the farthest view with the
+  landscape and pins, + to the closest), the restore milestones, the Today card (rows with
   buttons; Fill jobs sends the heroes), the glossary, the Idle card (every hero and its job), the folds on short
   screens, the gear → header → settings (hold-to-buy switch), TH / EN, mute, Heroes → the Hero Hall, the rank pill →
   leaderboard and back, Play → hero pick.

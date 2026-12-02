@@ -133,6 +133,23 @@ async function town(vp) {
     ok(`${L}: town: ${phone ? 'the bottom nav with Play' : 'the big Play button'}`, (await s.visible('.tn-nav .tn-play')) && (phone ? !(await s.visible('.tn-play-l')) && (await s.visible('.tn-n-tower')) : await s.visible('.tn-play-l')));
     await s.fits('town');
     await s.shot('town');
+    // zoom (townWorld.ts): − steps out to the farthest view (the landscape round the town, pins instead of names),
+    // + steps back in; the page still fits
+    {
+      const k0 = await s.p.evaluate(() => window.__townView?.().k);
+      for (let i = 0; i < 6; i++) await s.tap('[data-zoom="out"]', 250);
+      await s.p.waitForTimeout(600);
+      const far = await s.p.evaluate(() => ({ ...window.__townView(), land: !!document.querySelector('.tw-back.on .tw-land'), pins: !!document.querySelector('.tw-pins.on') }));
+      ok(`${L}: town: zoom out reaches the farthest view with the landscape and pins`, k0 === 1 && Math.abs(far.k - far.min) < 0.003 && far.land && far.pins, JSON.stringify({ k0, k: far.k, min: far.min, land: far.land, pins: far.pins }));
+      await s.fits('town');
+      await s.shot('town-zoom-far');
+      for (let i = 0; i < 6; i++) await s.tap('[data-zoom="in"]', 250);
+      await s.p.waitForTimeout(600);
+      const near = await s.p.evaluate(() => ({ ...window.__townView(), pins: !!document.querySelector('.tw-pins.on') }));
+      ok(`${L}: town: zoom in comes back closer than the default, names back`, near.k >= 1 && Math.abs(near.k - near.max) < 0.003 && !near.pins, JSON.stringify({ k: near.k, max: near.max }));
+      await s.p.evaluate(() => window.__townZoom(1));
+      await s.p.waitForTimeout(300);
+    }
     // the restore strip opens its milestones
     await s.tap('.tn-strip', 700);
     ok(`${L}: town: the restore strip opens the milestones`, await s.visible('.tn-restore .tn-ms li'));

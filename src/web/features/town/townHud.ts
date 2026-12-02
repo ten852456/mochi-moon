@@ -12,6 +12,7 @@ import { BUILDING_BY_ID } from './townData';
 import { iso } from './townIso';
 import * as FU from './farmUI';
 import { tower, towerRevealed } from '../tower/towerUI';
+import { townPinsOn } from './townWorld';
 
 export type TownTab = 'today' | 'idle';
 export interface TownHudCtx {
@@ -218,7 +219,11 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
     ${slot}
     ${tipHTML()}
     <div class="tn-bubbles"></div>
-    <span class="tn-drag">${L('ลากเพื่อดูทั้งเมือง', 'Drag to see the whole town')}</span>
+    <span class="tn-drag">${L('ลากเพื่อดูทั้งเมือง · จีบนิ้วเพื่อซูม', 'Drag to look around · pinch to zoom')}</span>
+    <div class="tn-zoom" role="group" aria-label="${esc(L('ซูมแผนที่', 'Map zoom'))}">
+      <button type="button" data-zoom="in" data-key-cap="+" aria-label="${esc(L('ซูมเข้า', 'Zoom in'))}" title="${esc(L('ซูมเข้า (+)', 'Zoom in (+)'))}">+</button>
+      <button type="button" data-zoom="out" data-key-cap="−" aria-label="${esc(L('ซูมออก', 'Zoom out'))}" title="${esc(L('ซูมออก (−)', 'Zoom out (−)'))}">−</button>
+    </div>
     <div class="tn-fold">
       <button class="tn-fold-b${ctx.tab === 'today' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'today' ? '' : 'today'}">${L('วันนี้', 'Today')}${todo ? ` <span class="tn-count">${todo}</span>` : ''}</button>
       <button class="tn-fold-b${ctx.tab === 'idle' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'idle' ? '' : 'idle'}">${L('งาน idle', 'Idle')}</button>
@@ -235,7 +240,8 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
 export function placeBubbles(layer: HTMLElement | null, rect: (id: string) => DOMRect | null) {
   if (!layer) return;
   const slot = layer.parentElement?.querySelector<HTMLElement>('.town-slot')?.getBoundingClientRect();
-  const free = FU.freeSlots();
+  // zoomed far out the landmarks wear pins (townWorld.ts): the bubbles would pile up over them
+  const free = townPinsOn() ? [] : FU.freeSlots();
   const html: string[] = [];
   for (const [b, hero] of free) {
     const r = rect(b);

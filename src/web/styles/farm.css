@@ -387,6 +387,51 @@ body.map-dragged .tn-drag { opacity: 0; }
 /* the town map pans by drag (layout.ts): the browser must not turn the touch into a page gesture */
 #stage-clip.pan, #stage-clip.pan canvas { touch-action: none; cursor: grab; }
 
+/* zoom (layout.ts + townWorld.ts): the +/− buttons, the landscape round the town, the overview look far out */
+.tn-zoom { position: absolute; z-index: 2; right: 10px; top: 100px; display: flex; flex-direction: column; gap: 6px; }
+#panel .tn-zoom button {
+  --fill: rgba(21, 14, 39, 0.85); --sh: 0 2px 0 var(--ink-deep); width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 12px;
+  border: 2px solid #43387a; color: var(--m-cream); font: 600 22px/1 Kanit, system-ui, sans-serif; display: grid; place-items: center;
+}
+#panel .tn-zoom button:hover:not(:disabled) { border-color: var(--m-moon); color: var(--m-moon); }
+@media (min-aspect-ratio: 1/1) {
+  .tn-zoom { top: auto; right: auto; left: 20px; bottom: 24px; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 500px) {
+  .tn-zoom { left: 10px; bottom: 10px; flex-direction: row; }
+}
+.tw-back, .tw-over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; display: none; }
+.tw-back.on, .tw-over.on { display: block; }
+.tw-land { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.tw-night { position: absolute; inset: 0; }
+/* zoomed out past the canvas: its edge melts into the landscape's meadow */
+#stage-clip.far #stage {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent), linear-gradient(180deg, transparent, #000 9%, #000 91%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent), linear-gradient(180deg, transparent, #000 9%, #000 91%, transparent);
+  mask-composite: intersect;
+}
+.tw-clouds { position: absolute; left: 0; top: 0; width: calc(100% + 1280px); height: calc(100% + 1280px); display: none; will-change: transform; }
+.tw-clouds.on { display: block; }
+.tw-clouds-in { position: absolute; top: 0; bottom: 0; left: -640px; right: 0; background-repeat: repeat; background-size: 640px 640px; animation: tw-drift 80s linear infinite; }
+@keyframes tw-drift { to { transform: translateX(640px); } }
+.tw-over.still .tw-clouds-in { animation: none; }
+.tw-vig { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 42%, rgba(14, 9, 32, 0.78) 100%); }
+.tw-pins { position: absolute; inset: 0; display: none; }
+.tw-pins.on { display: block; }
+.tw-pin {
+  position: absolute; left: 0; top: 0; width: 30px; height: 30px; margin: -34px 0 0 -15px; transform-origin: 50% 34px; padding: 0; pointer-events: auto; cursor: pointer;
+  display: grid; place-items: center; border-radius: 50%; border: 2px solid #150e27; background: #fff4e4; box-shadow: 0 2px 0 #150e27;
+  font-size: 15px; line-height: 1;
+}
+.tw-pin::before { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -4px; border: 4px solid transparent; border-top: 5px solid #150e27; }
+.tw-pin:hover, .tw-pin:focus-visible { background: #ffe3a3; outline: none; }
+.tw-pin[data-st='ready']::after, .tw-pin[data-st='up']::after {
+  content: ''; position: absolute; right: -3px; top: -3px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #150e27; background: #ffd572;
+}
+.tw-pin[data-st='up']::after { background: #b2ebcb; }
+html[data-perf='low'] .tw-clouds { display: none; }
+
 /* wide screens: the Today card ends above the Hall's name. The map covers the slot by its height, so the Hall label sits
    at ~52% of the slot's height whatever the window; the card stops just above half and scrolls inside if it must
    (its finished rows sink to the bottom). It used to run over the label at 1280x720. */

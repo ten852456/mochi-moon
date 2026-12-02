@@ -181,12 +181,14 @@ export function setPanZoom(k: number, focal: [number, number] | null = null, ins
   const step = (now: number) => {
     const dt = Math.min(64, Math.max(0, now - zLast));
     zLast = now;
+    // the limits move when the slot resizes (rotation) mid-ease: re-clamp the target, or the ease never arrives
+    zTarget = clampK(zTarget);
     // eased in log space: each frame closes the same share of the gap at any zoom
     const a = Math.log(zk);
     const b = Math.log(zTarget);
     const next = Math.abs(b - a) < 0.004 ? zTarget : Math.exp(a + (b - a) * (1 - Math.exp(-dt / 70)));
     applyZoom(next, zFocal);
-    if (next === zTarget) {
+    if (next === zTarget || Math.abs(zk - zTarget) < 1e-6) {
       zRaf = 0;
       endZoom();
       return;

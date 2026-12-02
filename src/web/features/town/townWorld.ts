@@ -117,6 +117,8 @@ export function initTownWorld(h: TownWorldHost) {
   if (reducedMotion()) over.classList.add('still');
   setPanWorld({ extent: EXTENT, far: FAR, near: NEAR, maxS: MAX_S, key: KEY, instant: reducedMotion });
   onStagePlaced(place);
+  // the town clock moves while the view stands still: follow its tint (cheap: a string compare when unchanged)
+  setInterval(() => land && back.classList.contains('on') && paintNight(), 30_000);
   // for checks and the console: what the map shows (zoom, limits, scale) and a way to set the zoom
   Object.assign(window as unknown as Record<string, unknown>, { __townView: stageView, __townZoom: (k: number) => setPanZoom(k, null, true) });
   document.addEventListener('click', (e) => {
@@ -222,6 +224,11 @@ function placeLand(v: StageView) {
   const x = v.left + (EXTENT.x0 + dx) * v.s;
   const y = v.top + (EXTENT.y0 + dy) * v.s;
   land.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${(v.s / BS).toFixed(4)})`;
+  paintNight();
+}
+
+/** the landscape wears the town's night tint (the town checks its clock once a minute) */
+function paintNight() {
   const n = host?.nightTint();
   const key = n ? `${n.color},${n.alpha.toFixed(3)}` : '';
   if (n && key !== lastNight) {

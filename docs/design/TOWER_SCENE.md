@@ -144,7 +144,7 @@ icons. Each texture key can be replaced by an image of the same size.
 | `tw_ground` | grass with flowers, stone path, lantern posts | 3000 × 260 |
 | `tw_door` | the front door with the bunny emblem | 130 × 150 |
 | `tw_grave` | gravestone with RIP, grass and a flower | 40 × 50 |
-| `mon_<id>` | a normal monster: its emoji on a glowing blob in its colour (`MonsterDef.look`); the 4 bosses are rigs instead (`bossRig.ts`) | 160 × 160 |
+| `mon_<id>` | the fallback for a monster without a rig: its emoji on a glowing blob in its colour (`MonsterDef.look`); all 11 monsters have rigs (`bossRig.ts`, `mobRig.ts`) | 160 × 160 |
 | `gol<h>_*`, `wra<h>_*`, `hyd<h>_*`, `rig_*` | the boss rigs' baked parts (body, limbs, a face per mood, props, particles) at height h; `rig_*` are shared glows, shadow, puff, dot, star | per part |
 | `mvb_m_<glyph>` / `mvb_u_<glyph>` | a monster move badge (red) / ultimate badge (gold) | 40 × 40 |
 

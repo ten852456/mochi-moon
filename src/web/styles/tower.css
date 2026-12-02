@@ -138,6 +138,7 @@
 .tw-crown { position: absolute; top: -8px; right: 3px; font-size: 14px; }
 .tw-mon { font-size: 22px; line-height: 1.1; }
 .tw-floor.t-boss .tw-mon { font-size: 28px; }
+.tw-mimg { width: 1.5em; height: 1.5em; object-fit: contain; vertical-align: -0.4em; }
 .tw-mname { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.66em; opacity: 0.85; }
 .tw-wk { display: flex; gap: 1px; }
 .tw-wk .tw-lic { width: 13px; height: 13px; }

@@ -53,7 +53,8 @@ console errors" and "no failed requests" for what it did.
   saved by the server).
 - **tower**: the same player (it has a Hero Book now) opens the Tower from the nav; the vault answer
   gets 3 Saves so the Tower opens in the browser, the free taster climbs for real, and its first floor plays the
-  zone intro (zone and boss named, Skip, remembered as seen).
+  zone intro (zone and boss named, Skip, remembered as seen). Then the result step, a floor's and an item's explain card
+  (opens on tap, ✕ closes it), and back to the team.
 - **The one-screen rule** is checked on every screen above at every viewport: the page never scrolls
   (`scrollHeight <= innerHeight + 2`, no sideways scroll); panels scroll inside.
 

@@ -11,7 +11,7 @@ import type { Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
-import { heroFace, itemAttr, resImg, sealIcon, sealRef } from './itemCards';
+import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealOn, sealRef, towerStatsHTML } from './itemCards';
 import { ACTION, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
 
 export let vault: VaultView | null = null;
@@ -161,9 +161,10 @@ export function bookHTML(): string {
   const row = (h: string) => {
     const s = v.saves[h];
     const p = v.pending[h];
+    const [seal, kit] = [sealOn(h), kitOn(h)];
     const cur = s ? L(`ชนะ ${s.wins} แพ้ ${s.losses} (${s.mode === 'ranked' ? 'แรงค์' : 'ทั่วไป'})`, `${s.wins} W ${s.losses} L (${s.mode})`) : L('ยังไม่มี', 'none yet');
     const ask = p ? replaceAsk(h, s, p, owned.includes(h)) : '';
-    return `<div class="vsave">${heroFace(h)}<b>${esc(name(h))}</b> <span class="small">${cur}</span>${ask}</div>`;
+    return `<div class="vsave">${heroFace(h)}<b>${esc(name(h))}</b> <span class="small">${cur}</span>${s ? `${towerStatsHTML(h)}<span class="tw-gear">${seal ? sealChip(seal) : ''}${kit ? `<span class="it-chip"${itemAttr(kitRef(kit))} style="--c:#ffd572">${kitIcon(kit.tier)}<b>T${kit.tier}</b></span>` : ''}</span>` : ''}${ask}</div>`;
   };
   return `<div class="fvault"><h4>${L('สมุดฮีโร่', 'Hero Book')} <small class="muted">${L('build ที่เก็บไว้ของฮีโร่แต่ละตัว ใช้เป็นทีมในหอเวท', 'one kept build per hero: your Tower roster')}</small></h4>${heroes.map(row).join('')}</div>`;
 }

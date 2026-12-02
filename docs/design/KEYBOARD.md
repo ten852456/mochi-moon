@@ -49,7 +49,7 @@ listeners: `shopKey`, `overKey`, the Escape chain):
 | Mark | 1-9 the skill, X skip |
 | Concede question | Enter = give up, Esc = keep playing |
 | Run end | Enter / Space / Esc skip the reveal, Enter / R play again |
-| Tower | Enter counted climb, P practice, A auto team; in the climb Space skip, Enter / Esc back |
+| Tower | Enter counted climb, P practice, A auto team; Enter on a focused item, stat or floor opens its card, Esc closes the card first; in the climb Space skip, Enter / Esc to the result; result Enter = back to the team |
 | Replay end | Enter leave, R watch again |
 
 Slot reordering stays mouse / touch (drag) or the skill sheet's buttons (Tab to them).

@@ -7,21 +7,20 @@ import { api, type TowerClimbView, type TowerView, type TowerToken } from '../..
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { MONSTERS_BY_ID, type MonsterDef, type MoveFx } from '../../../sim/monsters';
-import { simulate } from '../../../sim/combat';
-import { ONE } from '../../../sim/fixed';
 import { SKILLS, lineLabel } from '../../../sim/skills';
-import { KIT_MULT, MOD_NAME, TOWER_DAY, climb as runClimb, fightSecs, type ModId, type TowerTeam } from '../../../sim/tower';
+import { KIT_MULT, MOD_NAME, climb as runClimb, fightSecs, type ModId, type TowerTeam } from '../../../sim/tower';
 import type { Build, Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from '../town/farmUI';
-import { heroFace, itemAttr, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, statHTML, supplyIcon, type Card } from '../town/itemCards';
+import { baseHp, heroFace, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, supplyIcon, type Card } from '../town/itemCards';
 import { ONLY_TOWER, STAT, SUPPLY_NAME, gearPct, gearText, kitFx, kitName, lineWord, resFacts, ruleFacts, supplyFx, towerGear, type SupplyId } from '../town/itemFacts';
 import { setVault, stashHTML, vault } from '../town/vaultUI';
 import { ZONES } from '../story/storyData';
 import { CRAFT_IDS, type CraftId } from '../../../shared/craft';
 import { IMAGES, LINE_COLORS, lineIcon, type LineIconId } from '../../art/assets';
 import { icon } from '../../ui/icons';
+import { mobPortrait } from './mobArt';
 
 export let tower: TowerView | null = null;
 /** the last climb, for this player and game day only */
@@ -40,7 +39,12 @@ const modName = (m: ModId) => L(MOD_NAME[m].th, MOD_NAME[m].en);
 const mon = (id: string): MonsterDef | undefined => MONSTERS_BY_ID[id];
 const monName = (id: string) => {
   const m = mon(id);
-  return m ? `${m.look.icon} ${L(m.name.th, m.name.en)}` : id;
+  return m ? L(m.name.th, m.name.en) : id;
+};
+/** the monster's small portrait (the bosses keep their emoji) */
+const monIcon = (id: string) => {
+  const src = mobPortrait(id);
+  return src ? `<img class="tw-mimg" src="${src}" alt="">` : esc(mon(id)?.look.icon ?? '?');
 };
 const KIND: Record<MonsterDef['kind'], [string, string]> = { normal: ['', ''], mini: ['บอสย่อย', 'mini boss'], grand: ['บอสใหญ่', 'grand boss'] };
 const TARGET: Record<string, [string, string]> = { front: ['ตัวหน้า', 'front'], back: ['ตัวหลัง', 'back'], all: ['ทุกตัว', 'all'] };
@@ -96,8 +100,6 @@ function roster(): string[] {
   const owned = farm?.owned ?? [];
   return Object.keys(vault?.saves ?? {}).filter((h) => owned.includes(h));
 }
-const sealOn = (h: string) => vault?.seals.find((s) => s.on === h);
-const kitOn = (h: string) => vault?.kit?.find((k) => k.on === h);
 
 /** lines that hold the front well (shields, heals, thorns, dodge): Auto puts one of them in front */
 const FRONT_LINES = new Set<string>(['shield', 'heal', 'poison', 'dodge']);
@@ -137,31 +139,6 @@ function linesOf(builds: (Build | undefined)[]): Set<string> {
   return out;
 }
 const pickLines = () => linesOf(pick.map((h) => vault?.saves[h]?.build));
-
-/** a Save's max HP in the Tower before gear (as src/sim/tower.ts baseMaxHp: hero passives and relics included) */
-const hpCache = new Map<string, number>();
-function baseHp(h: string): number | null {
-  const s = vault?.saves[h];
-  if (!s) return null;
-  const key = `${h}:${s.runId}:${s.at}`;
-  let v = hpCache.get(key);
-  if (v === undefined) {
-    try {
-      v = simulate(s.build, s.build, 1, TOWER_DAY, { start: [{}, {}], stopAt: [ONE, ONE] }).left?.maxHp[0] ?? 0;
-    } catch {
-      v = 0;
-    }
-    hpCache.set(key, v);
-  }
-  return v || null;
-}
-/** a hero's HP and attack in the Tower, base → with its Kit ("290 → 325 (+12%)") */
-function statsHTML(h: string): string {
-  const hp = baseHp(h);
-  const k = kitOn(h);
-  const g = towerGear(k, h);
-  return `<span class="tw-stats">${hp ? statHTML('hp', gearText(hp, g)) : ''}${statHTML('atk', gearText(100, g, '%'))}</span>`;
-}
 
 function headHTML(t: TowerView) {
   const r = (id: string, ic: string, th: string, en: string) => `<span class="tw-rule"${itemAttr(`rule:${id}`)}><i>${icon(ic)}</i>${L(th, en)}</span>`;
@@ -225,7 +202,7 @@ registerCard('floor', ([n]): Card | null => {
   ];
   return {
     name: L(m.name.th, m.name.en),
-    icon: `<span class="tw-cmon" aria-hidden="true">${m.look.icon}</span>`,
+    icon: `<span class="tw-cmon" aria-hidden="true">${monIcon(m.id)}</span>`,
     color: z.accent,
     sub: `F${f.n} · ${L(z.name.th, z.name.en)}${f.kind === 'normal' ? '' : ` · ${L(KIND[f.kind][0], KIND[f.kind][1])}`}`,
     does: moves,
@@ -243,7 +220,7 @@ function floorsHTML(t: TowerView) {
     const label = `F${f.n} ${m ? L(m.name.th, m.name.en) : f.monster}`;
     return `<div class="tw-floor${boss ? ` t-boss t-${f.kind}` : ''}${st}"${itemAttr(`floor:${f.n}`)} aria-label="${esc(label)}">
       <span class="tw-fn">F${f.n}</span>${boss ? `<span class="tw-crown">${icon('crown')}</span>` : ''}
-      <span class="tw-mon">${m?.look.icon ?? '?'}</span>
+      <span class="tw-mon">${monIcon(f.monster)}</span>
       <span class="tw-mname">${esc(m ? L(m.name.th, m.name.en) : f.monster)}</span>
       ${m ? `<span class="tw-wk">${m.weak.map(lineImg).join('')}</span>` : ''}
       ${f.mods.length ? `<span class="tw-mods">${f.mods.map((x) => `<span class="tw-mod">${esc(modName(x))}</span>`).join('')}</span>` : ''}
@@ -301,7 +278,7 @@ function teamHTML(t: TowerView) {
         ${pos}
         <button class="tw-ib x" data-a="towerPick" data-h="${esc(h)}" aria-label="${esc(L(`เอา${name(h)}ออก`, `Remove ${name(h)}`))}">✕</button>
         <button class="tw-who" data-a="towerSlot" data-n="${i}" aria-pressed="${slot === i}" aria-label="${esc(L(`เปลี่ยน${name(h)}`, `Swap ${name(h)}`))}">${heroFace(h)}<b class="tw-name">${esc(name(h))}</b><span class="tw-line">${lineImg(l)}${esc(lineWord(l))}</span></button>
-        ${statsHTML(h)}
+        ${towerStatsHTML(h)}
         <span class="tw-gear">${s ? sealChip(s) : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${L('ตรา', 'Seal')}</button>`}${k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ Kit</button>`}</span>
         <small class="tw-hint">${posHint(i, t)}</small>
         <span class="tw-ctl">${move(-1, '◀', L('ไปข้างหน้า', 'Move forward'))}${move(1, '▶', L('ไปข้างหลัง', 'Move back'))}</span>
@@ -492,7 +469,7 @@ function resultHTML() {
         .join(' · ');
       const foe = f.cleared ? '' : ` · ${L('มอนสเตอร์เหลือ', 'monster at')} ${pct(f.foe, f.foeMax)}`;
       const tok = f.tokens.length ? `<br><small>${f.tokens.map(tokenText).join(' · ')}</small>` : '';
-      return `<details ${f.cleared ? '' : 'open'}><summary>${f.cleared ? '✓' : '✗'} F${f.n} · ${esc(monName(f.monster))}${f.mods.length ? ` · ${f.mods.map((m) => esc(modName(m))).join(', ')}` : ''} <small class="muted">${fightSecs(f)}${L(' วิ', ' s')}</small></summary><ul class="tlog"><li>${team}${foe} · ${L(endWord[f.end][0], endWord[f.end][1])}${tok}</li></ul></details>`;
+      return `<details ${f.cleared ? '' : 'open'}><summary>${f.cleared ? '✓' : '✗'} F${f.n} · ${monIcon(f.monster)} ${esc(monName(f.monster))}${f.mods.length ? ` · ${f.mods.map((m) => esc(modName(m))).join(', ')}` : ''} <small class="muted">${fightSecs(f)}${L(' วิ', ' s')}</small></summary><ul class="tlog"><li>${team}${foe} · ${L(endWord[f.end][0], endWord[f.end][1])}${tok}</li></ul></details>`;
     })
     .join('');
   // a double KO below the top ends the climb with no lost floor: the team ran out of heroes (Codex review)
@@ -511,7 +488,7 @@ function resultHTML() {
     const have = linesOf(c.team.heroes.map((h) => h.build));
     const countered = [...new Set(lost.tokens.filter((k) => k.k === 'countered').map((k) => (k as { mod: ModId }).mod))];
     const gone = heroes.filter((_, i) => lost.hp[0][i] <= 0).map(name);
-    why = `<div class="tw-stop"><span class="tw-smon"${itemAttr(`floor:${lost.n}`)} aria-label="${esc(m ? L(m.name.th, m.name.en) : '')}">${m?.look.icon ?? '?'}</span><div>
+    why = `<div class="tw-stop"><span class="tw-smon"${itemAttr(`floor:${lost.n}`)} aria-label="${esc(m ? L(m.name.th, m.name.en) : '')}">${monIcon(lost.monster)}</span><div>
       <b>${esc(m ? L(m.name.th, m.name.en) : lost.monster)}</b><small>${L(endWord[lost.end][0], endWord[lost.end][1])} · ${L('มอนสเตอร์เหลือเลือด', 'monster HP left')} ${pct(lost.foe, lost.foeMax)} · ${fightSecs(lost)}${L(' วิ', ' s')}</small>
       <span class="tw-foe"><i style="width:${pct(lost.foe, lost.foeMax)}"></i></span></div></div>
       ${m ? matchHTML(m, have) : ''}
@@ -566,7 +543,7 @@ export function climbInfoHTML(mode: 'intro' | 'room' | 'tower' | string, n: numb
   const done = mode === 'tower';
   const z = zoneOf(f ? f.n : Math.max(1, c.climb.reached));
   const monBox = m
-    ? `<div class="tw-now" style="--z:${z.accent}"><span class="tw-smon"${itemAttr(`floor:${f.n}`)} aria-label="${esc(L(m.name.th, m.name.en))}">${m.look.icon}</span><div><b>F${f.n} ${esc(L(m.name.th, m.name.en))}</b><small>${esc(L(z.name.th, z.name.en))}${f.kind === 'normal' ? '' : ` · ${L(KIND[f.kind][0], KIND[f.kind][1])}`}</small></div></div>${matchHTML(m, linesOf(c.team.heroes.map((h) => h.build)))}${f.mods.map((x) => `<p class="tw-modline"><b>${esc(modName(x))}</b> ${esc(L(MOD_TIP[x][0], MOD_TIP[x][1]))}</p>`).join('')}`
+    ? `<div class="tw-now" style="--z:${z.accent}"><span class="tw-smon"${itemAttr(`floor:${f.n}`)} aria-label="${esc(L(m.name.th, m.name.en))}">${monIcon(m.id)}</span><div><b>F${f.n} ${esc(L(m.name.th, m.name.en))}</b><small>${esc(L(z.name.th, z.name.en))}${f.kind === 'normal' ? '' : ` · ${L(KIND[f.kind][0], KIND[f.kind][1])}`}</small></div></div>${matchHTML(m, linesOf(c.team.heroes.map((h) => h.build)))}${f.mods.map((x) => `<p class="tw-modline"><b>${esc(modName(x))}</b> ${esc(L(MOD_TIP[x][0], MOD_TIP[x][1]))}</p>`).join('')}`
     : done
       ? `<p class="tw-why">${c.climb.reached ? L(`ถึง F${c.climb.reached}`, `Reached F${c.climb.reached}`) : L('ยังไม่ผ่านชั้นแรก', 'Floor 1 not cleared')}</p>`
       : '';

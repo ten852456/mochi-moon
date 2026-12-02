@@ -10,8 +10,11 @@ import { IMAGES, LINE_COLORS, lineIcon } from '../../art/assets';
 import { renderChibi, rollLook } from '../../art/chibi';
 import { esc } from '../../ui/html';
 import { icon } from '../../ui/icons';
+import { simulate } from '../../../sim/combat';
+import { ONE } from '../../../sim/fixed';
+import { TOWER_DAY } from '../../../sim/tower';
 import type { Line } from '../../../sim/types';
-import { STAT, kitFacts, resFacts, ruleFacts, sealFacts, sealGrade, sealName, supplyFacts, type Facts, type ResId, type RuleId, type SealLike, type SupplyId } from './itemFacts';
+import { STAT, gearText, kitFacts, resFacts, ruleFacts, sealFacts, sealGrade, sealName, supplyFacts, towerGear, type Facts, type ResId, type RuleId, type SealLike, type SupplyId } from './itemFacts';
 import { vault } from './vaultUI';
 
 // ---------- icons ----------
@@ -39,6 +42,35 @@ export const itemAttr = (ref: string, button = false) => ` data-item="${esc(ref)
 export const sealChip = (s: SealRef) => `<span class="it-chip"${itemAttr(sealRef(s))} aria-label="${esc(`${sealName(s)} ${sealGrade(s)}`)}" style="--c:${LINE_COLORS[s.line]}">${sealIcon(s.line)}<b>${sealGrade(s)}</b></span>`;
 /** a small stat: icon, word, value */
 export const statHTML = (k: 'hp' | 'atk', value: string) => `<span class="it-stat"${itemAttr(`rule:${k}`)}>${icon(STAT[k].icon)}<span class="it-w">${STAT[k].word()}</span> <b>${esc(value)}</b></span>`;
+
+// ---------- a hero in the Tower ----------
+export const sealOn = (h: string) => vault?.seals.find((s) => s.on === h);
+export const kitOn = (h: string) => vault?.kit?.find((k) => k.on === h);
+/** a Save's max HP in the Tower before gear (as src/sim/tower.ts baseMaxHp: hero passives and relics included) */
+const hpCache = new Map<string, number>();
+export function baseHp(h: string): number | null {
+  const s = vault?.saves[h];
+  if (!s) return null;
+  const key = `${h}:${s.runId}:${s.at}`;
+  let v = hpCache.get(key);
+  if (v === undefined) {
+    try {
+      v = simulate(s.build, s.build, 1, TOWER_DAY, { start: [{}, {}], stopAt: [ONE, ONE] }).left?.maxHp[0] ?? 0;
+    } catch {
+      v = 0;
+    }
+    hpCache.set(key, v);
+  }
+  return v || null;
+}
+/** a hero's HP and attack in the Tower, base → with its Kit ("290 → 325 (+12%)") */
+export function towerStatsHTML(h: string): string {
+  const hp = baseHp(h);
+  const k = kitOn(h);
+  const g = towerGear(k, h);
+  return `<span class="tw-stats">${hp ? statHTML('hp', gearText(hp, g)) : ''}${statHTML('atk', gearText(100, g, '%'))}</span>`;
+}
+
 
 // ---------- cards ----------
 export interface Card extends Facts {

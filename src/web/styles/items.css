@@ -32,6 +32,7 @@ button[data-item] { cursor: pointer; }
 .it-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 320px; }
 .it-on { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .it-on .tw-face, .vsave .tw-face { width: 30px; height: 30px; }
+.vsave .tw-stats { flex-direction: row; flex-wrap: wrap; gap: 2px 10px; }
 .vsave { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .it-pick { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .it-pick > small { width: 100%; text-align: right; font-size: 12px; color: #d4c8f7; }

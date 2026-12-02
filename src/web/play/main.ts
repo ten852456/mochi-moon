@@ -37,7 +37,7 @@ import { mountVersion, notesOnStart } from '../app/releaseNotes';
 import { deviceKind, track } from '../app/track';
 import { playerId } from '../features/records/meta';
 import { initDepthArt } from '../art/depthArt';
-import { attachPerf, bootProfile, loopLimit, perf } from '../app/perf';
+import { attachPerf, bootProfile, loopLimit, perf, whenIdle } from '../app/perf';
 import '../styles/perf.css'; // graphics tiers: after every other sheet so it wins
 
 initIcons();
@@ -94,7 +94,7 @@ async function boot() {
     antialias: true,
     fps: { limit: loopLimit(bootProfile) }, // graphics tier (perf.ts): low caps at 30 fps
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.NO_CENTER }, // #stage always has the game's aspect (layout.ts)
-    scene: [TownScene, CombatScene, TowerScene], // all start; the UI keeps one awake and sleeps the others
+    scene: [TownScene], // the arena and the Tower are added below, when they are needed; the UI keeps one awake
   });
   attachPerf(game); // frame cap follows the tier; auto mode drops a tier if the frame rate stays low
   // re-read #stage's size first: refresh() alone would scale to the stale parent size
@@ -102,7 +102,8 @@ async function boot() {
     game.scale.getParentBounds();
     game.scale.refresh();
   };
-  const [town, combat, tower] = await Promise.all([townReady, sceneReady, towerReady]);
+  const town = await townReady;
+  let shown: 'town' | 'combat' | 'tower' = 'town';
   setGameRefresh(refresh, (f) => {
     // the fight's canvas has its slot's shape, one canvas pixel per device pixel (DPR cap 2) within the tier's pixel
     // budget; every other screen keeps the 640×300 world at ZOOM
@@ -112,18 +113,43 @@ async function boot() {
       game.scale.getParentBounds();
       game.scale.setGameSize(w, h);
     }
-    combat.setView(f ? { ...f, k } : null);
+    stage.combat?.setView(f ? { ...f, k } : null);
   });
   const stage: Stage = {
     town,
-    combat,
-    tower,
+    combat: null,
+    tower: null,
+    needCombat() {
+      if (!game.scene.getScene('combat')) game.scene.add('combat', CombatScene, true);
+      return sceneReady.then((s) => {
+        if (stage.combat) return s;
+        stage.combat = s;
+        if (shown !== 'combat') game.scene.sleep('combat');
+        return s;
+      });
+    },
+    needTower(finish = true) {
+      if (!game.scene.getScene('tower')) game.scene.add('tower', TowerScene, true, { lazy: true });
+      return towerReady.then((s) => {
+        if (!stage.tower) {
+          stage.tower = s;
+          if (shown !== 'tower') game.scene.sleep('tower');
+        }
+        if (finish) s.finishBuild();
+        else s.buildIdle();
+        return s;
+      });
+    },
     show(key) {
-      for (const other of ['town', 'combat', 'tower'] as const) if (other !== key && !game.scene.isSleeping(other)) game.scene.sleep(other);
+      shown = key;
+      for (const other of ['town', 'combat', 'tower'] as const)
+        if (other !== key && game.scene.getScene(other) && !game.scene.isSleeping(other)) game.scene.sleep(other);
       if (game.scene.isSleeping(key)) game.scene.wake(key);
     },
   };
   startUI(stage);
+  // the arena is the next screen most players open: built once the town is up and the page has nothing else to do
+  whenIdle(() => void stage.needCombat());
   initTutorial({ onHelp: openHelp });
   initCodex(); // 📖 คู่มือ in the header + every [data-codex] link
   initDepthArt(); // painted depth frames (border-image variables)
@@ -149,7 +175,8 @@ function paintTagline() {
   if (small) small.textContent = L('ศึกโมจิใต้แสงจันทร์ · prototype', 'Mochi battles under the moon · prototype');
 }
 
-// Text is rasterised at ZOOM x so it stays sharp on the zoomed cameras.
+// Text is rasterised at ZOOM x so it stays sharp on the zoomed cameras (set in the style, so it is drawn once, not
+// first at 1x).
 type TextFactory = { text: (...a: unknown[]) => Phaser.GameObjects.Text };
 const factory = Phaser.GameObjects.GameObjectFactory.prototype as unknown as TextFactory;
 const addText = factory.text;
@@ -158,8 +185,8 @@ const addText = factory.text;
 const TEST = '|MÉqsแพ้ชนะปุ่มฎฐิ์ืู';
 factory.text = function (this: unknown, ...a: unknown[]) {
   const style = (a[3] ?? {}) as Record<string, unknown>;
-  if (!style.testString) a[3] = { ...style, testString: TEST };
-  return addText.apply(this, a).setResolution(ZOOM);
+  a[3] = { testString: TEST, resolution: ZOOM, ...style };
+  return addText.apply(this, a);
 };
 
 void boot();

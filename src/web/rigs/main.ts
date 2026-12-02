@@ -32,7 +32,7 @@ class RigPreview extends Phaser.Scene {
     cam.setZoom(ZOOM);
     cam.centerOn(W / 2, H / 2 - 10);
     cam.setBackgroundColor('#1b1433');
-    paintTowerArt(this);
+    for (const step = paintTowerArt(this); !step.next().done; );
     this.add.image(TX, 0, 'tw_room_boss').setOrigin(0).setScale(1 / ZOOM);
     for (const [i, x] of [300, 258, 218].entries()) this.heroes.push(this.add.circle(TX + x, FLOOR - 30, 16, [0xffb0c8, 0xb0e0ff, 0xffe3a3][i]).setDepth(6).setStrokeStyle(3, 0x1d1612));
     this.anchor = this.add.image(TX + 446, FLOOR + 8, '__DEFAULT').setVisible(true).setAlpha(1);

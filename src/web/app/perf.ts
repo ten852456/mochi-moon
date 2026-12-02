@@ -266,6 +266,13 @@ export function attachPerf(g: Phaser.Game) {
   document.addEventListener('visibilitychange', () => watchdog.reset());
 }
 
+/** Run `f` when the page has nothing else to do (at the latest after 2 s). */
+export function whenIdle(f: (d?: { timeRemaining(): number }) => void) {
+  const w = window as unknown as { requestIdleCallback?: (f: (d?: { timeRemaining(): number }) => void, o?: { timeout: number }) => void };
+  if (w.requestIdleCallback) w.requestIdleCallback(f, { timeout: 2000 });
+  else setTimeout(f, 200);
+}
+
 /** For the console / tests: what was detected and what is running. */
 export function perfInfo() {
   return { mode, tier: current, boot: bootProfile.tier, device, learned: readLearned(), fps: game ? Math.round(game.loop.actualFps) : null, stepped, sceneCap };

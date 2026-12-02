@@ -170,20 +170,35 @@ async function town(vp) {
     ok(`${L}: town: ${phone ? 'the bottom nav with Play' : 'the big Play button'}`, (await s.visible('.tn-nav .tn-play')) && (phone ? !(await s.visible('.tn-play-l')) && (await s.visible('.tn-n-tower')) : await s.visible('.tn-play-l')));
     await s.fits('town');
     await s.shot('town');
-    // zoom (townWorld.ts): − steps out to the farthest view (the landscape round the town, pins instead of names),
-    // + steps back in; the page still fits
+    // zoom (townWorld.ts): − steps out to the farthest view (the whole town clear of the screen's UI, the moon round
+    // it), + steps back in; the page still fits
     {
       const k0 = await s.p.evaluate(() => window.__townView?.().k);
       for (let i = 0; i < 6; i++) await s.tap('[data-zoom="out"]', 250);
       await s.p.waitForTimeout(600);
-      const far = await s.p.evaluate(() => ({ ...window.__townView(), land: !!document.querySelector('.tw-back.on .tw-land'), pins: !!document.querySelector('.tw-pins.on') }));
-      ok(`${L}: town: zoom out reaches the farthest view with the landscape and pins`, k0 === 1 && Math.abs(far.k - far.min) < 0.003 && far.land && far.pins, JSON.stringify({ k0, k: far.k, min: far.min, land: far.land, pins: far.pins }));
+      const farView = () => s.p.evaluate(() => {
+        const c = document.querySelector('#stage canvas').getBoundingClientRect();
+        const over = [...document.querySelectorAll('.tn .tn-top, .tn .tn-card, .tn .tn-nav > *, .tn .tn-zoom, .tn .tn-tip, .tn .tn-fold')].filter((e) => {
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && r.left < c.right - 1 && r.right > c.left + 1 && r.top < c.bottom - 1 && r.bottom > c.top + 1;
+        }).map((e) => e.className);
+        const v = window.__townView();
+        return { k: v.k, min: v.min, land: !!document.querySelector('.tw-back.on .tw-land'), over };
+      });
+      const far = await farView();
+      ok(`${L}: town: zoom out reaches the farthest view: the whole town clear of the UI, the moon round it`, k0 === 1 && far.min < 1 && Math.abs(far.k - far.min) < 0.003 && far.land && !far.over.length, JSON.stringify({ k0, ...far }));
       await s.fits('town');
       await s.shot('town-zoom-far');
       for (let i = 0; i < 6; i++) await s.tap('[data-zoom="in"]', 250);
       await s.p.waitForTimeout(600);
-      const near = await s.p.evaluate(() => ({ ...window.__townView(), pins: !!document.querySelector('.tw-pins.on') }));
-      ok(`${L}: town: zoom in comes back closer than the default, names back`, near.k >= 1 && Math.abs(near.k - near.max) < 0.003 && !near.pins, JSON.stringify({ k: near.k, max: near.max }));
+      const near = await s.p.evaluate(() => ({ ...window.__townView(), land: !!document.querySelector('.tw-back.on') }));
+      ok(`${L}: town: zoom in comes back closer than the default, the land put away`, near.k >= 1 && Math.abs(near.k - near.max) < 0.003 && !near.land, JSON.stringify({ k: near.k, max: near.max }));
+      // a drag at the farthest view leaves the page where it is and opens nothing
+      await s.p.evaluate(() => window.__townZoom(0.01));
+      await s.p.waitForTimeout(300);
+      const at = await s.p.evaluate(() => { const v = window.__townView(); return [v.clipX + v.free.x + v.free.w / 2, v.clipY + v.free.y + v.free.h / 2]; });
+      await s.swipe(at[0], at[1], at[0] - 60, at[1]);
+      ok(`${L}: town: a drag at the farthest view pans and opens nothing`, !(await s.has('.town-box')) && (await s.p.evaluate(() => window.__townView().k === window.__townView().min)));
       await s.p.evaluate(() => window.__townZoom(1));
       await s.p.waitForTimeout(300);
     }
@@ -310,7 +325,21 @@ async function shopChecks(s) {
   // one tap buys, Undo gives it back
   const r0 = await rowsN(s);
   const g0 = await gold(s);
+  const shelf = () => s.p.evaluate(() => {
+    const cards = [...document.querySelectorAll('.shopv .shop .card.offer[data-tip^="s:"]')];
+    return {
+      n: cards.length,
+      caps: cards.map((c) => c.querySelector('.kbd, .kb-hint')?.textContent ?? '').join(''),
+      pages: document.querySelectorAll('.shopv .shop-page').length,
+      wishPage: Number(document.querySelector('.shopv .card.wish')?.closest('.shop-page')?.dataset.page ?? -1),
+      sold: document.querySelectorAll('.shopv .shop .card.empty').length,
+    };
+  });
+  const sh0 = await shelf();
   const bought = await tapBuy(s);
+  const sh1 = await shelf();
+  ok(`${L}: shop: the bought card leaves the shelf, the number keys count again from 1`, bought && sh1.n === sh0.n - 1 && sh1.sold === 0 && sh1.caps === '12345'.slice(0, sh1.n), `${sh0.n}→${sh1.n} cards, keys ${sh1.caps}`);
+  ok(`${L}: shop: the moon wish comes forward`, sh1.wishPage <= sh0.wishPage && sh1.wishPage === sh1.pages - 1, `page ${sh0.wishPage + 1} of ${sh0.pages} → ${sh1.wishPage + 1} of ${sh1.pages}`);
   const r1 = await rowsN(s);
   const g1 = await gold(s);
   ok(`${L}: shop: one tap on a card buys it`, bought && r1 === r0 + 1 && g1 < g0, `rows ${r0}→${r1}, gold ${g0}→${g1}`);
@@ -318,6 +347,22 @@ async function shopChecks(s) {
   await s.shot('shop-undo');
   await s.tap('.undo-toast.on .ut-undo', 600);
   ok(`${L}: shop: Undo returns the skill and the gold`, (await rowsN(s)) === r0 && (await gold(s)) === g0, `rows ${await rowsN(s)}, gold ${await gold(s)}`);
+  const sh2 = await shelf();
+  ok(`${L}: shop: Undo puts the card back on the shelf`, sh2.n === sh0.n && sh2.caps === '12345'.slice(0, sh2.n), `${sh2.n} cards, keys ${sh2.caps}`);
+  // two quick presses on the same place: the card that slid in under the finger is not bought
+  const two = await s.p.evaluate(async (sel) => {
+    const run = () => JSON.parse(localStorage.getItem('arena.run.v7'));
+    const n0 = run().skills.length;
+    const press = () => document.querySelector(sel)?.click();
+    press();
+    await new Promise((r) => setTimeout(r, 120));
+    press();
+    await new Promise((r) => setTimeout(r, 300));
+    return run().skills.length - n0;
+  }, buyable);
+  ok(`${L}: shop: a double tap buys one card, not the next one too`, two === 1, `${two} bought`);
+  await s.tap('.undo-toast.on .ut-undo', 600);
+  ok(`${L}: shop: that buy is undone too`, (await rowsN(s)) === r0 && (await gold(s)) === g0);
   // hold-to-buy setting: a plain tap no longer buys
   await openHeader(s);
   await s.tap('header .vol-btn', 400);

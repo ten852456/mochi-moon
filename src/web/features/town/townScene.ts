@@ -13,7 +13,7 @@ import { BAKE_RES, bakedScale } from '../../art/rig';
 import * as F from '../../../sim/farm';
 import { LOOK_COLOR, canUpgrade, doublings, lookKey, lookOf, lookOriginY, lookUrl, type Look, type Producer } from './townLooks';
 import { TownMoments } from './townMoments';
-import { initTownWorld, paintPinNames, refreshPins, type TownWorldHost } from './townWorld';
+import { initTownWorld } from './townWorld';
 
 let resolveTown!: (s: TownScene) => void;
 export const townReady = new Promise<TownScene>((r) => (resolveTown = r));
@@ -41,7 +41,7 @@ const onCanvas = (p: Phaser.Input.Pointer) => (p.event?.target as Element | null
  * collect); badges mark an egg to hatch or a hero to unlock; tapping the arena goes straight to battle. The life
  * layer (townLife.ts) walks the working heroes, townsfolk and critters and tints the night by the local clock.
  */
-export class TownScene extends Phaser.Scene implements TownWorldHost {
+export class TownScene extends Phaser.Scene {
   onSelect?: (id: string) => void;
   /** the arena was tapped */
   onEnter?: (id: string) => void;
@@ -62,8 +62,6 @@ export class TownScene extends Phaser.Scene implements TownWorldHost {
   private loading = new Map<string, Promise<void>>();
   private lastFarm: FarmView | null = null;
   private lastUnlock = false;
-  /** zoomed out (townWorld.ts): names, tags and bubbles give way to HTML pins; heroes hidden */
-  private noLabels = false;
 
   constructor() {
     super({ key: 'town', active: true });
@@ -158,7 +156,7 @@ export class TownScene extends Phaser.Scene implements TownWorldHost {
       const f = this.lastFarm;
       if (f) this.setFarm({ ...f, lv: { ...f.lv, [b]: lv } }, this.lastUnlock);
     };
-    initTownWorld(this);
+    initTownWorld(() => this.life.nightTint());
     resolveTown(this);
   }
 
@@ -234,44 +232,6 @@ export class TownScene extends Phaser.Scene implements TownWorldHost {
       t.box.setVisible(!!f && !up);
       t.up.setVisible(up);
     }
-    if (this.noLabels) this.hideMapLabels();
-    refreshPins();
-  }
-
-  // ---------- zoomed out (townWorld.ts) ----------
-
-  setOverview(labels: boolean, life: boolean) {
-    this.life.setFar(!life);
-    if (labels === !this.noLabels) return;
-    this.noLabels = !labels;
-    for (const t of [...this.labels.values(), ...this.subs.values()]) t.setVisible(labels);
-    // back from the overview: the farm decides again what shows (ready bubbles, tags, badges)
-    if (labels) this.setFarm(this.lastFarm, this.lastUnlock);
-    else this.hideMapLabels();
-  }
-  private hideMapLabels() {
-    for (const b of this.bubbles.values()) b.box.setVisible(false);
-    for (const t of this.lvTags.values()) {
-      t.box.setVisible(false);
-      t.up.setVisible(false);
-    }
-    for (const b of this.badges.values()) b.setVisible(false);
-  }
-  pick(id: string) {
-    this.tapBuilding(id);
-  }
-  nightTint() {
-    return this.life.nightTint();
-  }
-  pinState(id: string): 'ready' | 'up' | null {
-    if ((this.bubbles.get(id)?.ready ?? 0) > 0) return 'ready';
-    const f = this.lastFarm;
-    // the nest stands by the hall (a tap on it opens the hall): an egg ready to hatch dots the hall pin, as its badge does
-    const egg = f?.eggs[0];
-    if (id === 'hall' && egg && egg.h >= egg.need) return 'ready';
-    if (f && PRODUCERS.includes(id as Producer) && canUpgrade(f, id as Producer)) return 'up';
-    if (id === 'hall' && this.lastUnlock) return 'up';
-    return null;
   }
 
   // ---------- looks by level, level tags, the upgrade moment ----------
@@ -400,10 +360,15 @@ export class TownScene extends Phaser.Scene implements TownWorldHost {
     return new DOMRect(cr.left + (b.x - cam.scrollX) * cam.zoom * k, cr.top + (b.y - cam.scrollY) * cam.zoom * k, b.width * cam.zoom * k, b.height * cam.zoom * k);
   }
 
+  /** A landmark's rectangle in world units (HTML that follows the map while it moves: no page reads). */
+  worldRect(id: string): { x: number; y: number; w: number; h: number } | null {
+    const b = this.images.get(id)?.getBounds();
+    return b && this.sys.isActive() ? { x: b.x, y: b.y, w: b.width, h: b.height } : null;
+  }
+
   /** Re-draw the building labels after a language change. */
   refreshLabels() {
     for (const b of BUILDINGS) this.labels.get(b.id)?.setText(b.open ? b.name : `${b.name} · ${L('เร็วๆ นี้', 'soon')}`);
-    paintPinNames();
   }
 
   /** Outline the selected landmark's plot (a gold diamond on the ground; drawn once per selection, not per frame). */

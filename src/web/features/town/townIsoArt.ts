@@ -141,6 +141,8 @@ const PLAZA = ['#cdc1e8', '#c4b7e1'];
 const SOIL = ['#c9ab8f', '#c3a488'];
 const WATER = ['#5a7fc4', '#5479bf'];
 
+const DECO_PAINT = { tree: [paintTree, 48, 60], bush: [paintBush, 26, 18], rock: [paintRock, 20, 14] } as const;
+
 function paintGround(c: Ctx) {
   const rnd = seeded(77);
   c.fillStyle = GRASS[0];
@@ -314,10 +316,9 @@ function paintGround(c: Ctx) {
     });
   }
   // decorations nothing walks behind are painted right into the ground (back to front): no sprites, no sorting
-  const PAINT = { tree: [paintTree, 48, 60], bush: [paintBush, 26, 18], rock: [paintRock, 20, 14] } as const;
   for (const d of DECO) {
     if (!d.baked) continue;
-    const [draw, w, h] = PAINT[d.kind];
+    const [draw, w, h] = DECO_PAINT[d.kind];
     c.save();
     c.translate(d.x - (w / 2) * d.scale, d.y - h * 0.95 * d.scale);
     c.scale(d.scale, d.scale);
@@ -339,6 +340,43 @@ function paintGround(c: Ctx) {
     ell(c, mx, my, 7, 3);
     c.fillStyle = 'rgba(255,246,220,0.8)';
     c.fill();
+  }
+}
+
+/**
+ * The town's ground carried on past the canvas, for the land painted under its edge (townWorld.ts): the same tiles
+ * and the same half-cut trees, so the edge of the canvas cannot be seen. The caller fades it out.
+ */
+export function paintGroundBeyond(c: Ctx, pad: number) {
+  const rnd = seeded(31);
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  const own = new Set(visibleTiles().map(([x, y]) => tkey(x, y)));
+  for (let gx = -22; gx <= 22; gx++)
+    for (let gy = -22; gy <= 22; gy++) {
+      const [x, y] = iso(gx, gy);
+      if (own.has(tkey(gx, gy)) || x < -pad - TW || x > W + pad + TW || y < -pad - TH || y > H + pad + TH) continue;
+      diamond(c, x, y, TW / 2 + 0.4, TH / 2 + 0.4);
+      c.fillStyle = GRASS[Math.floor(rnd() * GRASS.length)];
+      c.fill();
+      diamond(c, x, y, TW / 2 - 0.5, TH / 2 - 0.5);
+      c.lineWidth = 0.8;
+      c.strokeStyle = 'rgba(30,50,45,0.16)';
+      c.stroke();
+    }
+  paintGround(c);
+}
+/** the decorations that stand across the canvas edge (feet on either side), whole */
+export function paintEdgeDeco(c: Ctx) {
+  for (const d of DECO) {
+    const [draw, w, h] = DECO_PAINT[d.kind];
+    const hw = (w / 2) * d.scale;
+    if (d.x - hw > 2 && d.x + hw < W - 2 && d.y - h * d.scale > 2 && d.y + 4 < H) continue;
+    c.save();
+    c.translate(d.x - hw, d.y - h * 0.95 * d.scale);
+    c.scale(d.scale, d.scale);
+    draw(c);
+    c.restore();
   }
 }
 
@@ -399,7 +437,7 @@ function paintBush(c: Ctx) {
   }
 }
 
-function paintRock(c: Ctx) {
+export function paintRock(c: Ctx) {
   ell(c, 10, 12, 8, 2);
   c.fillStyle = 'rgba(25,20,45,0.25)';
   c.fill();

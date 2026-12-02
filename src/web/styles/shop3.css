@@ -197,7 +197,6 @@
   #panel .shopv.shop2 .carousel .card.offer .offer-top { top: 12px; left: 12px; right: auto; }
   #panel .shopv.shop2 .carousel .card.offer .offer-top button.lock { width: 44px; min-width: 44px; height: 44px; min-height: 44px; font-size: 18px; }
   body.info-detail #panel .shopv.shop2 .carousel .card.offer .offer-top { left: 12px; right: auto; }
-  .shopv.shop2 .carousel .card.empty { min-height: 200px; }
   .shopv.shop2 .carousel .pg-nav { gap: 6px; }
   #panel .shopv.shop2 .carousel .pg-btn { width: 44px; min-width: 44px; height: 34px; min-height: 34px; }
   #panel .shopv.shop2 .carousel .pg-dot { width: 9px; min-width: 9px; height: 9px; min-height: 9px; }

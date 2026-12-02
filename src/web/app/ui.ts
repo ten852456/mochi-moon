@@ -43,7 +43,7 @@ import { skillIcon } from '../art/assets';
 import { L, getLang } from '../../shared/i18n';
 import { MARKS_EN } from '../i18n/i18n_en';
 import { chipText, displayName, onLang, runErr, withLang } from '../i18n/lang';
-import { onStagePlaced, panToWorld, setPanHooks, setView } from './layout';
+import { onStagePlaced, panToWorld, setPanHooks, setView, stageView } from './layout';
 import { bonusRows, detailTipHTML, showingDetail, simpleDeltaHTML, simpleSkillHTML, simpleTipHTML } from '../ui/infoMode';
 import * as D from '../ui/depthUI';
 import { simpleText } from '../ui/skillText';
@@ -1172,6 +1172,7 @@ function buyOffer(i: number, pos: number | null, pick?: string): string | null {
   const price = R.priceOf(o);
   const err = R.buy(r, i, pick);
   if (err) return err;
+  shelfMovedAt = performance.now();
   if (o.v === '') for (let k = r.skills.length - 1; k > at; k--) R.moveSkill(r, k, -1);
   coachDone('buy');
   navigator.vibrate?.(12);
@@ -1338,9 +1339,13 @@ function renderShop() {
   scene.idle(r.hero, R.lookOf(r));
   const hero = HEROES_BY_ID[r.hero];
   const slots = R.slotsOf(r);
+  // a bought card leaves the shelf and the cards after it close up (moon wish comes forward), so the number key of a
+  // card is its place on the shelf now; data-tip / data-i stay the run's own shop index
+  let place = 0;
   const shop = r.shop
     .map((o, i) => {
-      if (!o) return `<div class="card empty">${L('ซื้อแล้ว', 'Bought')}</div>`;
+      if (!o) return '';
+      const no = ++place;
       const d = SKILLS[o.id];
       const node = d.tree[o.v as '' | 'a'];
       const up = R.upgradeOf(r, o);
@@ -1362,7 +1367,7 @@ function renderShop() {
       const tipped = tipIds.includes(o.id);
       // simple mode: the level line and ⓘ step back (the ▲ badge, the star pips and the detail sheet carry them)
       return `<div class="card offer line-${d.line}${tipped ? ' tip-pick' : ''}${d.hero ? ' uniq' : ''}${o.v ? ' upgrade' : ''}${o.star ? ' star-card' : ''}${isUp ? ' can-up' : ''}${locked ? ' locked' : ''}${poor ? ' poor' : ''}${why ? ' nobuy' : ''}" data-tip="s:${i}" data-sheet="s:${i}">
-        ${badge}${i < 5 ? kbd(String(i + 1)) : ''}${tipped ? `<span class="tip-badge">💡 ${L('ไฟต์ที่แล้วแนะนำ', 'Last fight’s tip')}</span>` : ''}<div class="offer-top">${lockBtn}<span class="offer-lv${o.star && up ? '' : ' info-det'}">${o.star && up ? `<span class="sc-head">${D.starPips(up.star ?? 0, true)} <b>+★</b></span>` : isUp ? `Lv${lvOf(up.v)} → <b>Lv${lvOf(o.v)}</b>` : `Lv${lvOf(o.v)}`}</span><span class="info-det">${treeBtn(o.id, up ? up.v : null, o.v)}</span></div>
+        ${badge}${no <= 5 ? kbd(String(no)) : ''}${tipped ? `<span class="tip-badge">💡 ${L('ไฟต์ที่แล้วแนะนำ', 'Last fight’s tip')}</span>` : ''}<div class="offer-top">${lockBtn}<span class="offer-lv${o.star && up ? '' : ' info-det'}">${o.star && up ? `<span class="sc-head">${D.starPips(up.star ?? 0, true)} <b>+★</b></span>` : isUp ? `Lv${lvOf(up.v)} → <b>Lv${lvOf(o.v)}</b>` : `Lv${lvOf(o.v)}`}</span><span class="info-det">${treeBtn(o.id, up ? up.v : null, o.v)}</span></div>
         <div class="offer-icon"><img class="skill-icon" src="${skillIcon(o.id)}" alt="" draggable="false"></div>
         <div class="offer-body">
         <div class="offer-name"><span class="on-t">${o.star ? `${node.name}` : up && R.offerChoices(r, o).length > 1 ? nodeOf(up).name : node.name}</span></div>
@@ -1428,7 +1433,7 @@ function renderShop() {
       ${nextStepHTML(r, r.shop.some((o) => !!o && tipIds.includes(o.id)))}
       <p class="sv-note info-det">${holdToBuy() ? L('<b>กดค้าง</b>ที่การ์ดเพื่อซื้อ', '<b>Hold</b> a card to buy it') : L('<b>แตะ</b>การ์ดเพื่อซื้อ (เข้าช่องท้าย) · ลากลงรายการเพื่อเลือกช่อง', '<b>Tap</b> a card to buy it (goes last) · drag it into your list to pick the spot')} · ${L('การ์ด <b>▲</b> = อัปเกรด', 'a <b>▲</b> card = an upgrade')} · 🔓 ${L('ล็อกไว้ถึงพรุ่งนี้ฟรี', 'lock until tomorrow for free')}${nLocked ? L(` (ล็อกอยู่ ${nLocked})`, ` (${nLocked} locked)`) : ''}${finePointer() ? ` · ${L('คีย์ลัด: <kbd>1</kbd>–<kbd>5</kbd> ซื้อ <kbd>R</kbd> สุ่ม <kbd>Space</kbd> สู้', 'keys: <kbd>1</kbd>–<kbd>5</kbd> buy, <kbd>R</kbd> reroll, <kbd>Space</kbd> fight')}` : ''}</p>
       ${tipLineHTML(r)}
-      ${shopPagesHTML([...shop, slotCard(r), wishCard(r)])}
+      ${shopPagesHTML([...shop.filter(Boolean), slotCard(r), wishCard(r)])}
     </section>
 
     <aside class="sv-drawer" id="sv-drawer" aria-label="${esc(L('skill ของฉัน', 'My skills'))}">
@@ -2874,6 +2879,7 @@ function onClick(ev: Event) {
     nudgeHold(el.closest<HTMLElement>('.card'));
     return;
   }
+  if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && performance.now() - shelfMovedAt < SHELF_SETTLE_MS) return;
   // the tree window closes from its button or a click on the dark backdrop, not from clicks inside it
   if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose') && el.classList.contains('modal') && ev.target !== el) return;
   const arg = el.dataset.i ?? '';
@@ -3049,6 +3055,7 @@ function onClick(ev: Event) {
       const w = R.wish(run!);
       if ('err' in w) err = w.err;
       else {
+        shelfMovedAt = performance.now(); // an upgrade wish can take its skill's card off the shelf
         const k = run!.skills[w.idx];
         const nm = run!.skills.filter((x) => x.mark || x.markHidden).length;
         toast = k.markHidden
@@ -3399,6 +3406,12 @@ function bindSheetGestures() {
 /** card actions bought by holding (the same buttons; keyboard Enter / Space still clicks them at once) */
 const HOLD_ACTIONS = new Set(['buy', 'slot', 'wish', 'branchOpen']);
 const HOLD_MS = 560;
+/**
+ * A bought card leaves the shelf, so another one is under the finger (or on the same number key) at once: for this
+ * long after a buy the shelf takes no other buy, and a double tap never spends gold on the next card.
+ */
+const SHELF_SETTLE_MS = 350;
+let shelfMovedAt = -Infinity;
 const TAP_MS = 260;
 /** the hold handler is clicking the card's button itself: let that one click through */
 let holdPass = false;
@@ -3502,8 +3515,8 @@ function bindDrawerPeek() {
 }
 
 /**
- * Shop keyboard shortcuts (desktop; shown as small key badges): 1-5 buy that card (an upgrade with two branches
- * opens the branch picker), R reroll, Space fight. Not while typing, with a window open, or with a modifier key.
+ * Shop keyboard shortcuts (desktop; shown as small key badges): 1-5 buy the card at that place on the shelf (counted
+ * again after every buy, as the badges show; an upgrade with two branches opens the branch picker), R reroll, Space fight. Not while typing, with a window open, or with a modifier key.
  */
 function shopKey(e: KeyboardEvent) {
   if (view !== 'shop' || !run || busy || e.repeat || typingOrModified(e)) return;
@@ -3523,7 +3536,8 @@ function shopKey(e: KeyboardEvent) {
     return true;
   };
   if (/^[1-5]$/.test(k)) {
-    if (press(`.shopv .card.offer[data-tip="s:${Number(k) - 1}"] button.buy`)) e.preventDefault();
+    const card = $panel.querySelectorAll<HTMLElement>('.shopv .card.offer[data-tip^="s:"]')[Number(k) - 1];
+    if (card && press(`.shopv .card.offer[data-tip="${card.dataset.tip}"] button.buy`)) e.preventDefault();
   } else if (k === 'r') {
     if (press('.shopv [data-a="reroll"]')) e.preventDefault();
   } else if (k === 'Space' && !t?.closest?.('button, a, summary, [role="button"], [tabindex]')) {
@@ -3595,7 +3609,7 @@ export function startUI(st: Stage) {
   $panel.addEventListener('click', onClick);
   // town: a drag on the map pans it and must not tap a building; HTML bubbles follow the map
   setPanHooks({ start: () => (st.town.input.enabled = false), end: () => (st.town.input.enabled = true) });
-  const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.screenRect(id));
+  const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.worldRect(id));
   onStagePlaced(bubbles);
   // the settings gear shows the site header (language, sound, help) over the town; any other tap folds it
   // (the header is outside #panel, so using its controls never reaches this listener; the guard says so explicitly)
@@ -3618,11 +3632,13 @@ export function startUI(st: Stage) {
     if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < every && !(full !== null && full <= 0))) return;
     farmFetchedAt = Date.now();
     // the farm and the Tower's climbs left (a day may have turned) both feed the Today card: redraw once both are in
-    void Promise.all([FU.loadFarm(), TU.loadTower(undefined, true)]).then(() => {
+    const redraw = () => {
       if (view !== 'town') return;
+      if (stageView()?.moving) return void setTimeout(redraw, 300); // not under a finger: a redraw mid-drag is a stutter
       if (!selected && !restoreOpen) render();
       else stage.town.setFarm(FU.farm, FU.canUnlockAny());
-    });
+    };
+    void Promise.all([FU.loadFarm(), TU.loadTower(undefined, true)]).then(redraw);
   }, 20_000);
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && view === 'title' && pickFocus) {

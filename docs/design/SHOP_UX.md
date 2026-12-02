@@ -19,6 +19,7 @@ Design boards: "Before-shop", "Shop", "Shop-ux", "Day" on the owner's design can
     starts (`src/server/game/validate.ts`), so a state from before a buy is a state the player could have had anyway.
   - It only works while the run is still exactly what the action left: any other action (reroll, lock, move,
     fight, another buy) drops it (`checkUndo` after each render).
+  - On wide screens it sits on the stall's awning: at the bottom centre it covered the bottom row's buy buttons.
   - Not in chain mode (`?chain=1`): the action is already queued for the on-chain program.
 - **Setting "กดค้างเพื่อซื้อ / Hold to buy"** (🎚 panel, off by default, `mochi.holdBuy`) brings back the old
   press-and-hold (tap = details).

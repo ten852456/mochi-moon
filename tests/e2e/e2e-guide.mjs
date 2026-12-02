@@ -124,6 +124,8 @@ async function playGuide(label, ctxOpts, lang = 'th-TH') {
     const c = await card.boundingBox();
     await tapAt(p, touch, c.x + c.width / 2, c.y + c.height / 2);
     await p.waitForTimeout(900);
+    const moved = await p.evaluate(() => { const v = document.querySelector('.pickv'); return v ? `${v.scrollLeft},${v.scrollTop}` : 'no hero select'; });
+    ok(`${label}: the guide does not scroll the hero select`, moved === '0,0', moved);
     const b = await p.locator('.pk-start').boundingBox();
     await tapAt(p, touch, b.x + b.width / 2, b.y + b.height / 2);
   }

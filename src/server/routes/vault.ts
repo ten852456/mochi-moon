@@ -50,10 +50,12 @@ export function vaultViewFor(playerId: string, now: number) {
 function view(v: V.Vault | null, playerId: string, now: number) {
   // the wallet a Seal claim pays from: the profile's stardust and the town's crystal
   const crystal = Object.hasOwn(db.farms, playerId) ? db.farms[playerId].res.crystal : 0;
+  // equipment ops pay ore: the client's town shows what is left
+  const ore = GEAR_ON && Object.hasOwn(db.farms, playerId) ? db.farms[playerId].res.ore : undefined;
   const stardust = Object.hasOwn(db.players, playerId) ? db.players[playerId].stardust : 0;
   // runs finished on this account (the first-steps card counts them; the browser's own history is per device)
   const runs = Object.hasOwn(db.players, playerId) ? db.players[playerId].runs : 0;
-  return { stored: !!v, ...V.vaultView(v ?? V.newVault(now, TEST_CLOCK_SCALE), now, TEST_CLOCK_SCALE), crystal, stardust, runs, marketOpen: MARKET_OPEN };
+  return { stored: !!v, ...V.vaultView(v ?? V.newVault(now, TEST_CLOCK_SCALE), now, TEST_CLOCK_SCALE), crystal, stardust, runs, marketOpen: MARKET_OPEN, ...(ore !== undefined ? { ore } : {}) };
 }
 
 export function handleVaultGet(q: URLSearchParams): Res {

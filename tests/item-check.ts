@@ -2,6 +2,9 @@
 // languages with no hole in it, and the numbers are the sim's. Part of npm test.
 import { setLangValue } from '../src/shared/i18n';
 import { BAND_CAP } from '../src/sim/tower';
+import * as GF from '../src/web/features/tower/gearFacts';
+import { HEROES } from '../src/sim/heroes';
+import { GEAR_SLOTS, GEAR_TIERS, SPECIAL_RANGE, specialsOf } from '../src/sim/towerGear';
 import { LINES } from '../src/sim/types';
 import { withLang } from '../src/web/i18n/lang';
 import * as F from '../src/web/features/town/itemFacts';
@@ -24,6 +27,16 @@ const run = (lang: 'th' | 'en') => {
   for (const r of ['moonstone', 'wood', 'ore', 'crystal', 'stardust'] as const) add(F.resFacts(r));
   for (const r of F.RULE_IDS) add(F.ruleFacts(r));
   texts.push(...Object.values(F.ACTION).map((f) => f()));
+  // equipment: every piece, on every hero, with every special
+  for (const slot of GEAR_SLOTS)
+    for (const tier of GEAR_TIERS) {
+      for (const charm of slot === 'charm' ? (['bar', 'ration'] as const) : [undefined]) {
+        texts.push(GF.gearName({ slot, tier, charm }), GF.baseFx({ slot, tier, charm }), GF.scrapText({ slot, tier }), GF.repairText(tier));
+        for (const h of HEROES) texts.push(GF.gearName({ slot, tier, charm, on: h.id }));
+      }
+      for (const id of specialsOf(slot)) for (const step of [0, 4]) texts.push(GF.specialFx({ id, step }, tier));
+    }
+  texts.push(GF.leftText(0), GF.leftText(4), GF.leftShort(0), GF.leftShort(4), ...GEAR_SLOTS.map((s) => GF.SLOT_WORD[s]()));
   const holes = texts.filter((t) => !t.trim() || /undefined|NaN|Infinity|\[object/.test(t));
   check(`${lang}: no empty or broken text (${texts.length})`, holes.length === 0, holes.slice(0, 2).join(' | '));
   if (lang === 'en') check('en: no Thai left', !texts.some((t) => THAI.test(t)), texts.find((t) => THAI.test(t)) ?? '');
@@ -41,6 +54,9 @@ check('Kit T2 is +12%', F.kitFx({ tier: 2 }).includes('12%'), F.kitFx({ tier: 2 
 check('gear never passes the Full band', F.towerGear({ tier: 3, line: 'hit' }, 'assassin') <= BAND_CAP.full);
 const gear = F.gearText(300, 1_120_000);
 check('geared stats read "base → geared (+%)"', gear === '300 → 336 (+12%)', gear);
+check('every hero has its own weapon name at every tier', HEROES.every((h) => GEAR_TIERS.every((tier) => GF.gearName({ slot: 'weapon', tier, on: h.id }) !== GF.gearName({ slot: 'weapon', tier }))));
+check('T3 weapon reads +38%, best boss special +18%, front special −6.8%', GF.baseFx({ slot: 'weapon', tier: 3 }).includes('38%') && GF.specialFx({ id: 'boss', step: 4 }, 3).includes('+18%') && GF.specialFx({ id: 'front', step: 4 }, 3).includes('−6.8%'));
+check('every special has words and a colour', (Object.keys(SPECIAL_RANGE) as (keyof typeof SPECIAL_RANGE)[]).every((id) => !!GF.SPECIAL_COL[id]));
 check('no gear shows the plain number', F.gearText(290, 1_000_000) === '290');
 if (fails) {
   console.error(`${fails} item check(s) failed`);

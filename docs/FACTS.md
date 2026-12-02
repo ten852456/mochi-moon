@@ -162,6 +162,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-02: v0.0.8 prepared (PR chore/release-0.0.8: version 0.0.8 and the "What's new" notes in Thai and English for #66, the 0.0.7 loose ends). Client only; `SIM_VERSION` 22 unchanged.
 - 2026-12-02: 0.0.7 loose ends (PR fix/007-loose-ends, not live): the town map's bottom can be dragged clear of the buttons (Hatchery, Dressing Room), the skill name sits on the floor on upright phones (it overlapped status words), the KO close-up leaves room for the fallen fighter, a note while the Arena still loads after an early Play tap, and the landing page shows the moon town. Display only.
 - 2026-12-02: v0.0.7 released to live (tag `v0.0.7`, `release` fast-forwarded to the #64 merge, 5c57fef): live `/api/version` 0.0.7, the live bundle is the tested build (`play-Cih0gLV2.js`). Checks before the push, on the release build: Codex clean, CI green, `e2e.mjs` 443/443, `e2e-keys.mjs` 40/40, `e2e-guide.mjs` 218/218, `e2e-run-end.mjs` 236/236, `e2e-perf.mjs` all OK, on fresh local servers. Not tried on a real phone.
 - 2026-12-02: v0.0.7 prepared (PR chore/release-0.0.7: version 0.0.7 and the "What's new" notes in Thai and English for #55 Tower monster rigs, #56 shop shelf, #57 Tower UX, #58 town zoom (replaces #52), #59 bigger fight stage, #60 guide Start and Undo toast, #61 moon ground, #62 faster start, #63 Hatchery and preview-only Dressing Room). Client only: no src/sim, server or onchain change since v0.0.6; `SIM_VERSION` 22 unchanged. The owner saw the final map shots and passed them.

@@ -1,124 +1,69 @@
-// The world around the town (2026-12-02, owner: "make the map zoom out too", then "higher up and farther"): the
-// zoom gestures and buttons, the moonlit landscape painted around the 640×300 town canvas, and the overview look
-// as the player zooms out (a soft vignette, low cloud wisps passing under the camera, the landscape moving a little
-// slower than the town, landmark names turning into small pins, heroes hidden). Design note: docs/design/TOWN_ZOOM.md.
+// The moon round the town (2026-12-02, owner: "zoom out only a little, enough to see the whole map and what is around
+// it", "keep the theme of being on the moon", "panning must be seamless"): the zoom buttons and keys, how much of the
+// screen the town screen's UI leaves free (the farthest zoom fits the town in it), and the moon surface painted once
+// round the 640×300 town canvas. Design note: docs/design/TOWN_ZOOM.md.
 //
-// All of it is HTML laid around and over the canvas (layout.ts places the canvas; stageView() says where): the
-// Phaser camera never changes, so zooming redraws no texture. The landscape is painted once, the first time the
-// player zooms out past the canvas, into one low-resolution canvas; clouds are one baked tile moved by transforms.
-import { L } from '../../../shared/i18n';
-import { onStagePlaced, panZoomBy, setPanWorld, setPanZoom, stageView, type StageView } from '../../app/layout';
-import { onPerf, type Tier } from '../../app/perf';
+// The land is one canvas under the town's own (layout.ts places that one; stageView() says where). It is painted in
+// small steps while the page is idle, before anyone zooms out, and then only moved by a transform. It carries the
+// town's ground on past the canvas edge, so the edge needs no mask and cannot be seen.
+import { onStagePlaced, panZoomBy, setPanWorld, setPanZoom, stageView, type FreeRect, type StageView } from '../../app/layout';
+import { bootProfile } from '../../app/perf';
 import { reducedMotion } from '../fight/fx';
 import { typingOrModified } from '../../ui/hotkeys';
-import { BUILDINGS } from './townData';
-import { H, W, iso } from './townIso';
+import { H, W } from './townIso';
+import { paintEdgeDeco, paintGroundBeyond, paintRock } from './townIsoArt';
 
-/** what the scene does when the overview look turns on / off (TownScene implements it) */
-export interface TownWorldHost {
-  /** names, level tags and ready bubbles on the map (off = pins instead); heroes and townsfolk walking */
-  setOverview(labels: boolean, life: boolean): void;
-  /** a pin was tapped: what a tap on the landmark does */
-  pick(id: string): void;
-  /** the night tint the town canvas wears now (the landscape wears the same) */
-  nightTint(): { color: number; alpha: number };
-  /** a landmark has something to collect or can be upgraded (its pin gets a dot) */
-  pinState(id: string): 'ready' | 'up' | null;
-}
-
-/** the world rect the farthest view may show (world units, the town canvas is [0, W] × [0, H] in the middle) */
-export const EXTENT = { x0: W / 2 - 1700, y0: H / 2 - 1450, x1: W / 2 + 1700, y1: H / 2 + 1450 };
-/** the farthest zoom is this many times farther than "the whole town with a small margin" */
-const FAR = 2.5;
+/** the painted land (world units; the town canvas is [0, W] × [0, H] in the middle): what the farthest view shows */
+const LAND = { x0: -480, y0: -240, x1: 1120, y1: 540 };
+/** plain sky over it and plain dust under it (the layer's own background): only tall, narrow free areas get there */
+const EXTENT = { ...LAND, y0: -460, y1: 760 };
+const SKY = '#150e27';
+const DUST = '#a196cc';
+/** the farthest view keeps this much round the town (above it more: the horizon and some sky); a drag may move it this
+ * far off its place (world units) */
+const MARGIN = { side: 20, top: 70 };
+const SLACK = 40;
 /** the closest zoom (× the default view): a little closer. The canvas holds 2 px per world unit (1.5 on low), so past
  * MAX_S CSS px per unit text and art turn soft: big screens (already near that at 1×) get less or no extra zoom */
 const NEAR = 1.3;
 const MAX_S = 3.6;
-/** landscape pixels per world unit (low-res on purpose: it is far away and soft) */
-const BS = 0.4;
-/** below this many CSS px per world unit the 11 px names cannot be read: pins instead; also past PIN_FAR of the way
- * to the farthest zoom on any screen (the overview look) */
-const PIN_S = 1.0;
-const PIN_FAR = 0.7;
-/** below this the chibis are a few px tall: hide them (and stop walking them); also past LIFE_FAR of the way out */
-const LIFE_S = 0.8;
-const LIFE_FAR = 0.85;
-/** the landscape moves this share of a pan (less than the town: it reads as farther below) */
-const PARALLAX = 0.92;
-/** the clouds move faster than the town (they pass under the camera) */
-const CLOUD_PARALLAX = 1.35;
+/** land pixels per world unit */
+const BS = bootProfile.tier === 'low' ? 0.75 : 1;
 /** zoom step for the buttons and the keys */
 const STEP = 1.45;
 const KEY = 'mochi.townZoom';
 
-const PIN_ICON: Record<string, string> = { mine: '⛏️', shrine: '⛩️', lumber: '🪵', tower: '🗼', hall: '🏯', board: '📜', market: '🏪', arena: '⚔️' };
-
-let host: TownWorldHost | null = null;
+type Night = () => { color: number; alpha: number };
+let nightOf: Night | null = null;
 let back: HTMLElement;
-let land: HTMLCanvasElement | null = null;
+let land: HTMLCanvasElement;
 let night: HTMLElement;
-let over: HTMLElement;
-let clouds: HTMLElement;
-let cloudsIn: HTMLElement;
-let vig: HTMLElement;
-let pinsEl: HTMLElement;
-const pins = new Map<string, HTMLButtonElement>();
-let tier: Tier = 'medium';
-let labelsOn = true;
-let lifeOn = true;
 let lastNight = '';
-let lastPins = '';
-const CLOUD_TILE = 640;
+/** what is left to paint (null = done) */
+let todo: Generator<void> | null = null;
 
-/** pins are up (the names are too small to read): the HTML "send a hero" bubbles stand down too */
-export const townPinsOn = () => !labelsOn && !!stageView();
-/** share of the way from the default view (0) to the farthest zoom (1) */
-const farOf = (v: StageView) => clamp01((1 - v.k) / Math.max(0.001, 1 - v.min));
-
-/** Mount the layers, give the slot its world, bind the buttons and keys. Once, from TownScene.create(). */
-export function initTownWorld(h: TownWorldHost) {
-  host = h;
+/** Mount the land, give the slot its world, bind the buttons and keys. Once, from TownScene.create(). */
+export function initTownWorld(n: Night) {
+  nightOf = n;
   const clip = document.getElementById('stage-clip');
   const stage = document.getElementById('stage');
   if (!clip || !stage || document.querySelector('.tw-back')) return;
   back = el('div', 'tw-back');
+  back.style.background = `linear-gradient(${SKY} 50%, ${DUST} 50%)`;
   night = el('div', 'tw-night');
-  back.append(night);
-  over = el('div', 'tw-over');
-  clouds = el('div', 'tw-clouds');
-  cloudsIn = el('div', 'tw-clouds-in');
-  clouds.append(cloudsIn);
-  vig = el('div', 'tw-vig');
-  pinsEl = el('div', 'tw-pins');
-  // the layer and its pins are controls (screen readers reach them while they show); clouds and vignette stay hidden
-  over.removeAttribute('aria-hidden');
-  pinsEl.removeAttribute('aria-hidden');
-  pinsEl.setAttribute('role', 'group');
-  pinsEl.setAttribute('aria-label', L('อาคารในเมือง', 'Town landmarks'));
-  over.append(clouds, vig, pinsEl);
+  land = document.createElement('canvas');
+  land.className = 'tw-land';
+  land.width = Math.ceil((LAND.x1 - LAND.x0) * BS);
+  land.height = Math.ceil((LAND.y1 - LAND.y0) * BS);
+  back.append(land, night);
   clip.insertBefore(back, stage);
-  stage.after(over);
-  for (const b of BUILDINGS) {
-    const p = document.createElement('button');
-    p.type = 'button';
-    p.className = 'tw-pin';
-    p.dataset.pin = b.id;
-    p.innerHTML = `<span aria-hidden="true">${PIN_ICON[b.id] ?? '•'}</span>`;
-    p.addEventListener('click', () => pickPin(b.id));
-    pins.set(b.id, p);
-    pinsEl.append(p);
-  }
-  paintPinNames();
-  onPerf((p) => {
-    tier = p.tier;
-    over.dataset.tier = tier;
-    place();
-  });
-  if (reducedMotion()) over.classList.add('still');
-  setPanWorld({ extent: EXTENT, far: FAR, near: NEAR, maxS: MAX_S, key: KEY, instant: reducedMotion });
+  const c = land.getContext('2d');
+  todo = c ? paintLand(c) : null;
+  paintIdle();
+  setPanWorld({ extent: EXTENT, free: freeArea, margin: MARGIN, slack: SLACK, near: NEAR, maxS: MAX_S, key: KEY, instant: reducedMotion });
   onStagePlaced(place);
   // the town clock moves while the view stands still: follow its tint (cheap: a string compare when unchanged)
-  setInterval(() => land && back.classList.contains('on') && paintNight(), 30_000);
+  setInterval(() => back.classList.contains('on') && paintNight(), 30_000);
   // for checks and the console: what the map shows (zoom, limits, scale) and a way to set the zoom
   Object.assign(window as unknown as Record<string, unknown>, { __townView: stageView, __townZoom: (k: number) => setPanZoom(k, null, true) });
   document.addEventListener('click', (e) => {
@@ -147,89 +92,81 @@ export function zoomStep(k: 'in' | 'out' | 'reset') {
   else panZoomBy(k === 'in' ? STEP : 1 / STEP);
 }
 
-/** a pin: zoom back to the default view around it, then do what a tap on the landmark does */
-function pickPin(id: string) {
-  const v = stageView();
-  if (v?.moving) return; // the end of a drag that started on the pin
-  const p = pins.get(id);
-  if (v && p) {
-    const [x, y] = pinWorld(id);
-    setPanZoom(Math.max(1, v.k), [v.left + x * v.s, v.top + y * v.s]);
-  }
-  host?.pick(id);
-}
-
-export function paintPinNames() {
-  pinsEl?.setAttribute('aria-label', L('อาคารในเมือง', 'Town landmarks'));
-  for (const b of BUILDINGS) {
-    const p = pins.get(b.id);
-    if (!p) continue;
-    const name = b.name;
-    p.title = name;
-    p.setAttribute('aria-label', L(`${name} · แตะเพื่อซูมเข้า`, `${name} · tap to zoom in`));
-  }
-}
-
-function pinWorld(id: string): [number, number] {
-  const b = BUILDINGS.find((x) => x.id === id);
-  if (!b) return [W / 2, H / 2];
-  const [x, y] = iso(b.pos[0], b.pos[1]);
-  return [x, y - 22];
-}
-
 function el(tag: string, cls: string) {
   const e = document.createElement(tag);
   e.className = cls;
   e.setAttribute('aria-hidden', 'true');
   return e;
 }
-
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const rgba = (c: number, a: number) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a.toFixed(3)})`;
 
-/** Follow the canvas: called on every placement (drag, pinch, eased zoom, resize). Transforms and opacity only. */
-function place() {
-  if (!host || !back) return;
-  const v = stageView();
-  // the overview look: from 1× (none) to the farthest zoom (full)
-  const far = v ? farOf(v) : 0;
-  const out = !!v && v.k < 0.999;
-  back.classList.toggle('on', out);
-  over.classList.toggle('on', !!v);
-  if (!v) return setLook(true, true);
-  if (out) placeLand(v);
-  placeClouds(v, far);
-  vig.style.opacity = (far * 0.9).toFixed(3);
-  setLook(v.s >= PIN_S && far < PIN_FAR, v.s >= LIFE_S && far < LIFE_FAR);
-  placePins(v);
-}
+// ---------------------------------------------------------------- the screen
 
-function setLook(labels: boolean, life: boolean) {
-  if (labels === labelsOn && life === lifeOn) return;
-  labelsOn = labels;
-  lifeOn = life;
-  host?.setOverview(labels, life);
-  pinsEl?.classList.toggle('on', !labels);
-}
+/** what lies over the map: its boxes are never over the town at the farthest zoom */
+const UI = '.tn-top, .tn-card, .tn-nav > *, .tn-zoom, .tn-tip, .tn-fold';
+let freeKey = '';
+let freeWas: FreeRect = { x: 0, y: 0, w: 1, h: 1 };
 
-function placeLand(v: StageView) {
-  if (!land) {
-    land = paintLand();
-    back.prepend(land);
+/** The empty part of the slot where the town fits biggest (layout.ts asks on a full placement, never mid-drag). */
+function freeArea(slot: DOMRect): FreeRect {
+  const boxes: number[][] = [];
+  for (const e of document.querySelectorAll<HTMLElement>('.tn')) {
+    for (const u of e.querySelectorAll<HTMLElement>(UI)) {
+      const r = u.getBoundingClientRect();
+      const b = [r.left - slot.left, r.top - slot.top, r.right - slot.left, r.bottom - slot.top].map(Math.round);
+      if (r.width > 0 && r.height > 0 && b[2] > 0 && b[3] > 0 && b[0] < slot.width && b[1] < slot.height) boxes.push(b);
+    }
   }
-  // the landscape slides a little less than the town (parallax); the low tier keeps it locked to the town
-  const p = tier === 'low' ? 1 : PARALLAX;
-  const dx = (v.cx - W / 2) * (1 - p);
-  const dy = (v.cy - H / 2) * (1 - p);
-  const x = v.left + (EXTENT.x0 + dx) * v.s;
-  const y = v.top + (EXTENT.y0 + dy) * v.s;
-  land.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${(v.s / BS).toFixed(4)})`;
-  paintNight();
+  const key = `${slot.width},${slot.height},${boxes.join(';')}`;
+  if (key === freeKey) return freeWas;
+  freeKey = key;
+  // every rectangle between two box edges, the one that shows the town biggest (a tie: nearest the middle)
+  const xs = [0, slot.width, ...boxes.flatMap((b) => [b[0], b[2]])].filter((v) => v >= 0 && v <= slot.width).sort((a, b) => a - b);
+  const ys = [0, slot.height, ...boxes.flatMap((b) => [b[1], b[3]])].filter((v) => v >= 0 && v <= slot.height).sort((a, b) => a - b);
+  let best: FreeRect = { x: 0, y: 0, w: slot.width, h: slot.height };
+  let bestV = -1;
+  for (const x0 of xs)
+    for (const x1 of xs) {
+      if (x1 - x0 < 40) continue;
+      for (const y0 of ys)
+        for (const y1 of ys) {
+          if (y1 - y0 < 40) continue;
+          const s = Math.min((x1 - x0) / (W + 2 * MARGIN.side), (y1 - y0) / (H + MARGIN.side + MARGIN.top));
+          const off = Math.hypot((x0 + x1) / 2 - slot.width / 2, (y0 + y1) / 2 - slot.height / 2);
+          const v = s * 1000 - off * 0.01;
+          if (v <= bestV || boxes.some((b) => b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0)) continue;
+          bestV = v;
+          best = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+        }
+    }
+  freeWas = best;
+  return best;
 }
 
-/** the landscape wears the town's night tint (the town checks its clock once a minute) */
+/** Follow the canvas: called on every placement (drag, pinch, eased zoom, resize). A transform, nothing else. */
+function place() {
+  if (!back) return;
+  const v = stageView();
+  const out = !!v && v.k < 0.999;
+  if (back.classList.contains('on') !== out) {
+    back.classList.toggle('on', out);
+    if (out) {
+      // zoomed out before the idle painting got there: finish it now rather than show a bare ground
+      while (todo && !todo.next().done);
+      todo = null;
+      paintNight();
+    }
+  }
+  if (v && out) placeLand(v);
+}
+function placeLand(v: StageView) {
+  land.style.transform = `translate3d(${(v.left + LAND.x0 * v.s).toFixed(2)}px,${(v.top + LAND.y0 * v.s).toFixed(2)}px,0) scale(${(v.s / BS).toFixed(5)})`;
+}
+
+/** the land wears the town's night tint (the town checks its clock once a minute) */
 function paintNight() {
-  const n = host?.nightTint();
+  const n = nightOf?.();
   const key = n ? `${n.color},${n.alpha.toFixed(3)}` : '';
   if (n && key !== lastNight) {
     lastNight = key;
@@ -237,49 +174,28 @@ function paintNight() {
   }
 }
 
-function placeClouds(v: StageView, far: number) {
-  // clouds come in past a quarter of the way out; the low tier has none (perf.css hides the layer too)
-  const a = tier === 'low' ? 0 : clamp01((far - 0.25) / 0.6) * 0.85;
-  clouds.style.opacity = a.toFixed(3);
-  clouds.classList.toggle('on', a > 0.01);
-  if (a <= 0.01) return;
-  if (!cloudsIn.style.backgroundImage) cloudsIn.style.backgroundImage = `url(${cloudTile()})`;
-  // the tile repeats: move it by the pan (faster than the town), wrapped to one tile
-  const ox = -((v.cx - W / 2) * v.s * (CLOUD_PARALLAX - 1));
-  const oy = -((v.cy - H / 2) * v.s * (CLOUD_PARALLAX - 1));
-  const m = (n: number) => ((n % CLOUD_TILE) + CLOUD_TILE) % CLOUD_TILE;
-  clouds.style.transform = `translate(${(m(ox) - CLOUD_TILE).toFixed(1)}px,${(m(oy) - CLOUD_TILE).toFixed(1)}px)`;
-}
+// ---------------------------------------------------------------- painting (once, in idle time)
 
-function placePins(v: StageView) {
-  if (labelsOn) return;
-  let key = '';
-  // pins shrink with the town far out (neighbours stay apart), never below about 17 px
-  const ps = Math.max(0.56, Math.min(1, v.s / 0.55)).toFixed(3);
-  for (const [id, p] of pins) {
-    const [x, y] = pinWorld(id);
-    const sx = v.left + x * v.s;
-    const sy = v.top + y * v.s;
-    p.style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${ps})`;
-    const st = host?.pinState(id) ?? '';
-    key += st;
-    if ((p.dataset.st ?? '') !== st) p.dataset.st = st;
-  }
-  lastPins = key;
+/** paint the next steps while the page has nothing to do */
+function paintIdle() {
+  const w = window as unknown as { requestIdleCallback?: (f: (d?: { timeRemaining(): number }) => void, o?: { timeout: number }) => void };
+  const next = (f: (d?: { timeRemaining(): number }) => void) => (w.requestIdleCallback ? w.requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 60));
+  const step = (d?: { timeRemaining(): number }) => {
+    const t0 = performance.now();
+    do {
+      if (!todo || todo.next().done) {
+        todo = null;
+        return;
+      }
+    } while (d && d.timeRemaining() > 6 && performance.now() - t0 < 6);
+    next(step);
+  };
+  next(step);
 }
-
-/** re-read the pins' dots (the farm changed) */
-export function refreshPins() {
-  const v = stageView();
-  if (v && !labelsOn) placePins(v);
-  return lastPins;
-}
-
-// ---------------------------------------------------------------- painting (once)
 
 const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-/** smooth value noise in [0, 1] (forest clumps and clearings) */
+/** smooth value noise in [0, 1] */
 function noise(x: number, y: number) {
   const h = (i: number, j: number) => {
     const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
@@ -298,256 +214,312 @@ function noise(x: number, y: number) {
 
 /** distance (world units) from a point to the town canvas rect (0 inside) */
 const outside = (x: number, y: number) => Math.hypot(Math.max(0, -x, x - W), Math.max(0, -y, y - H));
+/** the moon's horizon: a wide curve behind the town, with low rolling hills */
+const horizon = (x: number) => -52 + ((x - W / 2) / 800) ** 2 * 120 - 5 * Math.sin(x / 63) - 3 * Math.sin(x / 27 + 1.3);
+/** things get smaller toward the horizon */
+const depthOf = (x: number, y: number) => 0.35 + 0.65 * clamp01((y - horizon(x)) / 300);
 
-/** the river: from the hills (top left) round the north of the town, down the east side into the sea */
-const RIVER: [number, number][] = [
-  [-1500, -900], [-1000, -640], [-560, -420], [-160, -300], [260, -280], [660, -230], [900, -60], [960, 200], [900, 420], [980, 640], [1100, 900],
-];
-/** the coast: the sea fills the bottom right below this line */
-const COAST: [number, number][] = [
-  [-1500, 1150], [-1000, 1000], [-560, 880], [-160, 760], [240, 640], [620, 600], [960, 540], [1300, 380], [1700, 220], [2200, 120],
-];
-const coastY = (x: number) => {
-  for (let i = 0; i < COAST.length - 1; i++) {
-    const [x0, y0] = COAST[i];
-    const [x1, y1] = COAST[i + 1];
-    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
-  }
-  return COAST[COAST.length - 1][1];
-};
-const riverD = (x: number, y: number) => {
-  let d = Infinity;
-  for (let i = 0; i < RIVER.length - 1; i++) {
-    const [ax, ay] = RIVER[i];
-    const [bx, by] = RIVER[i + 1];
-    const t = clamp01(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2));
-    d = Math.min(d, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)));
-  }
-  return d;
-};
+type C2 = CanvasRenderingContext2D;
+function ellipse(c: C2, x: number, y: number, rx: number, ry: number) {
+  c.beginPath();
+  c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+}
 
-function smooth(c: CanvasRenderingContext2D, pts: [number, number][]) {
-  c.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length - 1; i++) {
-    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
-    const my = (pts[i][1] + pts[i + 1][1]) / 2;
-    c.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+/** A crater seen from the town's angle, lit from the upper left like everything else (DESIGN §5). */
+function crater(c: C2, x: number, y: number, r: number) {
+  const q = r * 0.52;
+  // thrown-out dust round it, the raised rim, the bowl: shaded at the near-light wall, lit at the far one
+  const g = c.createRadialGradient(x, y, r * 0.8, x, y, r * 1.7);
+  g.addColorStop(0, 'rgba(222,214,246,0.5)');
+  g.addColorStop(1, 'rgba(222,214,246,0)');
+  c.save();
+  c.translate(x, y);
+  c.scale(1, 0.52);
+  c.translate(-x, -y);
+  c.fillStyle = g;
+  c.fillRect(x - r * 1.8, y - r * 1.8, r * 3.6, r * 3.6);
+  c.restore();
+  ellipse(c, x + r * 0.05, y + q * 0.12, r * 1.1, q * 1.12);
+  c.fillStyle = 'rgba(58,43,90,0.22)';
+  c.fill();
+  ellipse(c, x, y, r * 1.06, q * 1.08);
+  c.fillStyle = '#d3caf0';
+  c.fill();
+  c.lineWidth = Math.max(0.8, r * 0.035);
+  c.strokeStyle = 'rgba(58,43,70,0.55)';
+  c.stroke();
+  c.save();
+  ellipse(c, x + r * 0.03, y + q * 0.06, r * 0.88, q * 0.86);
+  c.fillStyle = '#6f6499';
+  c.fill();
+  c.clip();
+  ellipse(c, x + r * 0.16, y + q * 0.26, r * 0.84, q * 0.8);
+  c.fillStyle = '#8d82b6';
+  c.fill();
+  ellipse(c, x + r * 0.24, y + q * 0.5, r * 0.66, q * 0.6);
+  c.fillStyle = '#a69bcc';
+  c.fill();
+  c.restore();
+}
+
+function rock(c: C2, x: number, y: number, k: number) {
+  c.save();
+  c.translate(x - 10 * k, y - 12 * k);
+  c.scale(k, k);
+  paintRock(c);
+  c.restore();
+}
+
+/** the edge of the town's grass: ragged, up to 80 units out (less toward the horizon), one small alpha picture */
+const PAD = 110;
+const MS = 0.5;
+function* grassMask(): Generator<void, HTMLCanvasElement> {
+  const m = document.createElement('canvas');
+  m.width = Math.ceil((W + PAD * 2) * MS);
+  m.height = Math.ceil((H + PAD * 2) * MS);
+  const c = m.getContext('2d');
+  if (!c) return m;
+  const img = c.createImageData(m.width, m.height);
+  for (let j = 0; j < m.height; j++) {
+    for (let i = 0; i < m.width; i++) {
+      const x = i / MS - PAD;
+      const y = j / MS - PAD;
+      const d = outside(x, y);
+      let a = 1;
+      if (d > 8) {
+        const edge = (24 + 44 * noise(x / 58 + 3, y / 44) + 14 * noise(x / 15, y / 12 + 9)) * (y < 0 ? 0.55 : 1);
+        a = clamp01((edge - d) / 12);
+      }
+      img.data[(j * m.width + i) * 4 + 3] = Math.round(a * 255);
+    }
+    if (j % 24 === 23) yield;
   }
-  const e = pts[pts.length - 1];
-  c.lineTo(e[0], e[1]);
+  c.putImageData(img, 0, 0);
+  return m;
 }
 
 /**
- * The landscape, seen from high above in the town's colours with no ink outline (far layers read as distant,
- * townArt.ts): the meadow the town stands on, forest all round, lavender hills behind, a river, a moonlit sea in
- * front, low mist. The meadow next to the canvas is the town's own grass, so the canvas edge (feathered in CSS) melts in.
+ * The moon the town stands on: a starry sky over a curved horizon, pale lavender dust with craters, rocks and darker
+ * plains, and the town's own ground carried on past the canvas until its ragged edge fades into the dust.
+ * A generator: each step is a few ms, so the idle painting never holds a frame.
  */
-function paintLand(): HTMLCanvasElement {
-  const cv = document.createElement('canvas');
-  cv.className = 'tw-land';
-  const ew = EXTENT.x1 - EXTENT.x0;
-  const eh = EXTENT.y1 - EXTENT.y0;
-  cv.width = Math.ceil(ew * BS);
-  cv.height = Math.ceil(eh * BS);
-  const c = cv.getContext('2d');
-  if (!c) return cv;
+function* paintLand(c: C2): Generator<void> {
   const rnd = seeded(2026);
+  const ew = LAND.x1 - LAND.x0;
+  const eh = LAND.y1 - LAND.y0;
   c.scale(BS, BS);
-  c.translate(-EXTENT.x0, -EXTENT.y0);
-  const cx = W / 2;
-  const cy = H / 2;
-
-  // ground: the town's grass, darker and bluer farther out
-  const g = c.createRadialGradient(cx, cy, 200, cx, cy, 1900);
-  g.addColorStop(0, '#6a9c7b');
-  g.addColorStop(0.35, '#5f9173');
-  g.addColorStop(0.7, '#4d7a66');
-  g.addColorStop(1, '#3d5f5a');
-  c.fillStyle = g;
-  c.fillRect(EXTENT.x0, EXTENT.y0, ew, eh);
-  // the meadow under and round the canvas: exactly the town's grass, fading out
-  for (let i = 10; i >= 0; i--) {
-    const m = 40 + i * 22;
-    c.fillStyle = `rgba(106,156,123,${(0.16 + (10 - i) * 0.06).toFixed(3)})`;
-    c.beginPath();
-    c.roundRect(-m, -m * 0.7, W + m * 2, H + m * 1.4, m);
-    c.fill();
-  }
-  // field patches west of the town (soft stripes, a farming valley)
-  for (let i = 0; i < 9; i++) {
-    const fx = -760 + rnd() * 380;
-    const fy = -120 + rnd() * 520;
-    const fw = 90 + rnd() * 90;
-    const fh = 50 + rnd() * 50;
-    const col = ['#8fb47a', '#a9bf7f', '#c7c08a', '#7fa877'][Math.floor(rnd() * 4)];
-    c.save();
-    c.translate(fx, fy);
-    c.transform(1, 0.5, -1, 0.5, 0, 0); // iso diamond, like the town's tiles
-    c.fillStyle = col;
-    c.fillRect(-fw / 2, -fh / 2, fw, fh);
-    c.strokeStyle = 'rgba(60,80,60,0.18)';
-    c.lineWidth = 3;
-    for (let k = -fh / 2 + 8; k < fh / 2; k += 10) {
-      c.beginPath();
-      c.moveTo(-fw / 2, k);
-      c.lineTo(fw / 2, k);
-      c.stroke();
-    }
-    c.restore();
-  }
-
-  // the sea in front (bottom right), with a sandy shore
-  c.beginPath();
-  smooth(c, COAST);
-  c.lineTo(EXTENT.x1 + 10, EXTENT.y1 + 10);
-  c.lineTo(EXTENT.x0 - 10, EXTENT.y1 + 10);
-  c.closePath();
-  c.strokeStyle = '#e0c6a6';
-  c.lineWidth = 40;
-  c.stroke();
-  const sea = c.createLinearGradient(0, 700, 400, 1700);
-  sea.addColorStop(0, '#5a7fc4');
-  sea.addColorStop(0.5, '#3f5ea8');
-  sea.addColorStop(1, '#2b3c7c');
-  c.fillStyle = sea;
-  c.fill();
-  // moonlight on the water: a broken path of cream glints, and small star glints all over
-  for (let i = 0; i < 70; i++) {
-    const t = rnd();
-    const x = 700 + t * 1000 + (rnd() - 0.5) * 160;
-    const y = coastY(x) + 50 + t * 800 + (rnd() - 0.5) * 80;
-    if (y < coastY(x) + 30) continue;
-    c.fillStyle = `rgba(255,244,228,${(0.25 + rnd() * 0.45).toFixed(2)})`;
-    c.beginPath();
-    c.ellipse(x, y, 10 + rnd() * 26, 2 + rnd() * 2, 0, 0, Math.PI * 2);
-    c.fill();
-  }
-  for (let i = 0; i < 160; i++) {
-    const x = EXTENT.x0 + rnd() * ew;
-    const y = coastY(x) + 40 + rnd() * 1400;
-    if (y > EXTENT.y1) continue;
-    c.fillStyle = rnd() < 0.3 ? 'rgba(255,227,163,0.8)' : 'rgba(255,255,255,0.55)';
-    c.beginPath();
-    c.arc(x, y, 1.5 + rnd() * 2.5, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  // the river: banks, water, a light middle
-  c.lineCap = 'round';
+  c.translate(-LAND.x0, -LAND.y0);
   c.lineJoin = 'round';
-  for (const [w, col] of [[70, 'rgba(201,171,143,0.55)'], [52, '#5a7fc4'], [18, 'rgba(156,203,255,0.55)']] as const) {
-    c.beginPath();
-    smooth(c, RIVER);
-    c.lineWidth = w;
-    c.strokeStyle = col;
-    c.stroke();
-  }
+  c.lineCap = 'round';
 
-  // lavender hills behind (top), back to front, lit from the upper left; no outline
-  const HILLS = ['#5d5097', '#6c5fa8', '#7d6ec8', '#8c7fd0'];
-  for (let row = 0; row < 4; row++) {
-    const yb = -1150 + row * 200;
-    for (let x = EXTENT.x0 - 200; x < EXTENT.x1 + 200; x += 200 + rnd() * 160) {
-      const r = 200 + rnd() * 200 - row * 20;
-      const y = yb + rnd() * 90;
-      if (riverD(x, y) < 60) continue;
-      const hg = c.createRadialGradient(x - r * 0.35, y - r * 0.3, r * 0.1, x, y, r);
-      hg.addColorStop(0, '#b9adec');
-      hg.addColorStop(0.45, HILLS[row]);
-      hg.addColorStop(1, 'rgba(61,79,90,0)');
-      c.fillStyle = hg;
-      c.beginPath();
-      c.ellipse(x, y, r, r * 0.55, 0, 0, Math.PI * 2);
+  // ---- the sky
+  const sky = c.createLinearGradient(0, LAND.y0, 0, 20);
+  sky.addColorStop(0, SKY);
+  sky.addColorStop(0.55, '#211a40');
+  sky.addColorStop(1, '#453a7e');
+  c.fillStyle = sky;
+  c.fillRect(LAND.x0, LAND.y0, ew, 420);
+  for (let i = 0; i < 260; i++) {
+    const x = LAND.x0 + rnd() * ew;
+    const y = LAND.y0 + rnd() ** 0.8 * 310;
+    const r = 0.5 + rnd() ** 3 * 1.3;
+    c.fillStyle = ['#fff4e4', '#ffe3a3', '#cbbcf5', '#9ccbff'][Math.floor(rnd() * 4)];
+    c.globalAlpha = 0.45 + rnd() * 0.55;
+    ellipse(c, x, y, r, r);
+    c.fill();
+  }
+  c.globalAlpha = 1;
+  // a few four-point sparkles
+  for (let i = 0; i < 16; i++) {
+    const x = LAND.x0 + rnd() * ew;
+    const y = LAND.y0 + 8 + rnd() * 200;
+    const r = 2.4 + rnd() * 2.6;
+    c.fillStyle = '#fff4e4';
+    c.beginPath();
+    c.moveTo(x, y - r);
+    c.quadraticCurveTo(x, y, x + r, y);
+    c.quadraticCurveTo(x, y, x, y + r);
+    c.quadraticCurveTo(x, y, x - r, y);
+    c.quadraticCurveTo(x, y, x, y - r);
+    c.fill();
+  }
+  // the blue world this moon goes round, low over the horizon
+  for (const [px, py, pr] of [[104, -112, 25]] as const) {
+    const g = c.createRadialGradient(px, py, pr * 0.9, px, py, pr * 2.1);
+    g.addColorStop(0, 'rgba(156,203,255,0.4)');
+    g.addColorStop(1, 'rgba(156,203,255,0)');
+    c.fillStyle = g;
+    c.fillRect(px - pr * 2.2, py - pr * 2.2, pr * 4.4, pr * 4.4);
+    c.save();
+    ellipse(c, px, py, pr, pr);
+    c.fillStyle = '#7fb2ee';
+    c.fill();
+    c.clip();
+    c.fillStyle = '#b2ebcb';
+    for (const [x, y, rx, ry] of [[-10, -8, 11, 7], [2, -15, 8, 4], [9, 7, 10, 8], [-13, 14, 8, 5]] as const) {
+      ellipse(c, px + x, py + y, rx, ry);
       c.fill();
     }
-  }
-
-  // forest all round (not on the meadow, the river or the sea): clumps of small round crowns that overlap into
-  // woods, with clearings; mostly green, some sakura and lilac
-  const trees: [number, number, number, number][] = [];
-  for (let i = 0; i < 26000; i++) {
-    const x = EXTENT.x0 + rnd() * ew;
-    const y = EXTENT.y0 + rnd() * eh;
-    const d = outside(x, y);
-    if (d < 110 || y > coastY(x) - 24 || riverD(x, y) < 44) continue;
-    const clump = noise(x / 260, y / 260) * 0.7 + noise(x / 90 + 7, y / 90) * 0.3;
-    const near = clamp01((d - 110) / 260);
-    if (rnd() > near * clamp01((clump - 0.32) * 2.6)) continue;
-    trees.push([x, y, 8 + rnd() * 6, rnd()]);
-  }
-  trees.sort((p, q) => p[1] - q[1]);
-  const GREEN = [['#4f8a72', '#629c82'], ['#558f77', '#6aa58a'], ['#4a826c', '#5d957d'], ['#447a66', '#578d77']];
-  // shadows first (one pass), then the crowns back to front
-  c.fillStyle = 'rgba(28,38,48,0.30)';
-  for (const [x, y, r] of trees) {
-    c.beginPath();
-    c.ellipse(x + r * 0.35, y + r * 0.5, r, r * 0.55, 0, 0, Math.PI * 2);
-    c.fill();
-  }
-  for (const [x, y, r, k] of trees) {
-    const [base, lite] = k < 0.06 ? ['#e3a0b9', '#f6c2d4'] : k < 0.08 ? ['#a397d6', '#c4b8ef'] : GREEN[Math.floor(k * 40) % 4];
-    c.fillStyle = base;
-    c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = lite;
-    c.beginPath();
-    c.arc(x - r * 0.28, y - r * 0.3, r * 0.55, 0, Math.PI * 2);
-    c.fill();
-  }
-
-  // low mist: soft lavender banks over the hills and the far forest, thicker at the world's edge
-  for (let i = 0; i < 26; i++) {
-    const a = rnd() * Math.PI * 2;
-    const rr = 900 + rnd() * 700;
-    const x = cx + Math.cos(a) * rr * 1.1;
-    const y = cy + Math.sin(a) * rr * 0.85;
-    const r = 260 + rnd() * 260;
-    const mg = c.createRadialGradient(x, y, 0, x, y, r);
-    mg.addColorStop(0, 'rgba(214,204,246,0.30)');
-    mg.addColorStop(1, 'rgba(214,204,246,0)');
-    c.fillStyle = mg;
-    c.beginPath();
-    c.ellipse(x, y, r * 1.6, r * 0.6, 0, 0, Math.PI * 2);
-    c.fill();
-  }
-  // the night closes in at the world's edge (the farthest view only just reaches it)
-  const edge = c.createRadialGradient(cx, cy, 1100, cx, cy, 2300);
-  edge.addColorStop(0, 'rgba(42,33,80,0)');
-  edge.addColorStop(1, 'rgba(42,33,80,0.85)');
-  c.fillStyle = edge;
-  c.fillRect(EXTENT.x0, EXTENT.y0, ew, eh);
-  return cv;
-}
-
-/** one repeating tile of thin cloud wisps (white, soft), baked once */
-function cloudTile(): string {
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = CLOUD_TILE;
-  const c = cv.getContext('2d');
-  if (!c) return '';
-  const rnd = seeded(91);
-  const T = CLOUD_TILE;
-  for (let i = 0; i < 5; i++) {
-    const x0 = rnd() * T;
-    const y0 = rnd() * T;
-    const n = 6 + Math.floor(rnd() * 6);
-    for (let k = 0; k < n; k++) {
-      const x = x0 + (k - n / 2) * 26 + rnd() * 20;
-      const y = y0 + (rnd() - 0.5) * 30;
-      const r = 30 + rnd() * 40;
-      // drawn 9 times round the tile so a wisp across an edge wraps
-      for (const ox of [-T, 0, T])
-        for (const oy of [-T, 0, T]) {
-          const g = c.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-          g.addColorStop(0, 'rgba(255,250,255,0.42)');
-          g.addColorStop(1, 'rgba(255,250,255,0)');
-          c.fillStyle = g;
-          c.beginPath();
-          c.ellipse(x + ox, y + oy, r * 1.8, r * 0.7, 0, 0, Math.PI * 2);
-          c.fill();
-        }
+    c.fillStyle = 'rgba(255,255,255,0.75)';
+    for (const [x, y, rx, ry] of [[6, -6, 12, 2.4], [-8, 4, 11, 2.2], [4, 18, 9, 2]] as const) {
+      ellipse(c, px + x, py + y, rx, ry);
+      c.fill();
     }
+    const sh = c.createRadialGradient(px - pr * 0.4, py - pr * 0.4, pr * 0.5, px, py, pr * 1.25);
+    sh.addColorStop(0, 'rgba(33,26,64,0)');
+    sh.addColorStop(1, 'rgba(33,26,64,0.62)');
+    c.fillStyle = sh;
+    c.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    c.restore();
+    ellipse(c, px, py, pr, pr);
+    c.lineWidth = 1.6;
+    c.strokeStyle = '#2a2150';
+    c.stroke();
   }
-  return cv.toDataURL('image/png');
+  yield;
+
+  // ---- the ground, up to the horizon
+  const land = () => {
+    c.beginPath();
+    c.moveTo(LAND.x0, LAND.y1);
+    for (let x = LAND.x0; x <= LAND.x1; x += 8) c.lineTo(x, horizon(x));
+    c.lineTo(LAND.x1, LAND.y1);
+    c.closePath();
+  };
+  // a soft glow of dust light over the edge of the world
+  c.save();
+  c.translate(0, -5);
+  land();
+  c.shadowColor = 'rgba(203,188,245,0.9)';
+  c.shadowBlur = 26 * BS;
+  c.fillStyle = '#8378b4';
+  c.fill();
+  c.restore();
+  land();
+  const g = c.createLinearGradient(0, -60, 0, LAND.y1);
+  g.addColorStop(0, '#8378b4');
+  g.addColorStop(0.2, '#9a8fc6');
+  g.addColorStop(0.5, '#aea4d6');
+  g.addColorStop(1, DUST);
+  c.fillStyle = g;
+  c.fill();
+  c.lineWidth = 1.6;
+  c.strokeStyle = 'rgba(58,43,90,0.8)';
+  c.stroke();
+  c.save();
+  land();
+  c.clip();
+  yield;
+  // hills just under the horizon, back to front
+  for (const [off, col] of [[12, '#8c81bd'], [24, '#958ac4'], [40, '#9f94cb']] as const) {
+    c.beginPath();
+    c.moveTo(LAND.x0, LAND.y1);
+    for (let x = LAND.x0; x <= LAND.x1; x += 8) c.lineTo(x, horizon(x) + off + 7 * Math.sin(x / (40 + off) + off) + 4 * Math.sin(x / 19 + off * 2));
+    c.lineTo(LAND.x1, LAND.y1);
+    c.closePath();
+    c.fillStyle = col;
+    c.globalAlpha = 0.7;
+    c.fill();
+    c.globalAlpha = 0.35;
+    c.lineWidth = 1.2;
+    c.strokeStyle = '#efe9ff';
+    c.stroke();
+    c.globalAlpha = 1;
+  }
+  // darker plains and pale drifts
+  for (let i = 0; i < 46; i++) {
+    const x = LAND.x0 + rnd() * ew;
+    const y = horizon(x) + 30 + rnd() * 620;
+    const k = depthOf(x, y);
+    const r = (50 + rnd() * 110) * k;
+    const dark = rnd() < 0.5;
+    const m = c.createRadialGradient(x, y, 0, x, y, r);
+    m.addColorStop(0, dark ? 'rgba(104,92,158,0.34)' : 'rgba(228,221,250,0.34)');
+    m.addColorStop(1, dark ? 'rgba(104,92,158,0)' : 'rgba(228,221,250,0)');
+    c.save();
+    c.translate(x, y);
+    c.scale(1.5, 0.55);
+    c.translate(-x, -y);
+    c.fillStyle = m;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+    c.restore();
+    if (i % 16 === 15) yield;
+  }
+  // specks of dust and pebbles
+  for (let i = 0; i < 1500; i++) {
+    const x = LAND.x0 + rnd() * ew;
+    const y = horizon(x) + 14 + rnd() * 660;
+    const k = depthOf(x, y);
+    c.fillStyle = rnd() < 0.5 ? 'rgba(84,72,132,0.35)' : 'rgba(244,239,255,0.45)';
+    ellipse(c, x, y, (0.8 + rnd() * 1.6) * k, (0.5 + rnd() * 0.9) * k);
+    c.fill();
+    if (i % 400 === 399) yield;
+  }
+  // craters: none over the town's grass, none over each other
+  const spots: [number, number, number][] = [];
+  for (let i = 0; i < 900 && spots.length < 74; i++) {
+    const x = LAND.x0 + rnd() * ew;
+    const y = horizon(x) + 12 + rnd() * 640;
+    const r = (6 + rnd() ** 2.2 * 48) * depthOf(x, y);
+    if (outside(x, y) < 74 + r * 1.2 || y - r * 0.6 < horizon(x) + 4) continue;
+    if (spots.some(([a, b, q]) => Math.hypot(a - x, (b - y) * 1.9) < (q + r) * 1.2)) continue;
+    spots.push([x, y, r]);
+  }
+  spots.sort((a, b) => a[1] - b[1]);
+  yield;
+  for (let i = 0; i < spots.length; i++) {
+    crater(c, ...spots[i]);
+    if (i % 12 === 11) yield;
+  }
+  // moon rocks, alone and in little heaps
+  for (let i = 0; i < 70; i++) {
+    const x = LAND.x0 + rnd() * ew;
+    const y = horizon(x) + 18 + rnd() * 620;
+    if (outside(x, y) < 96 || spots.some(([a, b, q]) => Math.hypot(a - x, (b - y) * 1.9) < q * 1.15)) continue;
+    const k = (0.7 + rnd() * 1.5) * depthOf(x, y);
+    if (rnd() < 0.5) rock(c, x - 15 * k, y - 3 * k, k * 0.6);
+    rock(c, x, y, k);
+    if (rnd() < 0.4) rock(c, x + 13 * k, y + 4 * k, k * 0.45);
+  }
+  yield;
+
+  // ---- the town's ground, past the canvas, cut to its ragged edge
+  const mask = yield* grassMask();
+  const patch = document.createElement('canvas');
+  patch.width = Math.ceil((W + PAD * 2) * BS);
+  patch.height = Math.ceil((H + PAD * 2) * BS);
+  const p = patch.getContext('2d');
+  if (!p) return;
+  // mossy dust first: the same shape, a little bigger
+  p.drawImage(mask, 0, 0, patch.width, patch.height);
+  p.globalCompositeOperation = 'source-in';
+  p.fillStyle = '#7c8fa3';
+  p.fillRect(0, 0, patch.width, patch.height);
+  for (const [grow, a] of [[30, 0.3], [18, 0.4], [8, 0.5]] as const) {
+    c.globalAlpha = a;
+    c.drawImage(patch, -PAD - grow, -PAD - grow * 0.7, W + (PAD + grow) * 2, H + PAD * 2 + grow * 1.4);
+  }
+  c.globalAlpha = 1;
+  yield;
+  p.globalCompositeOperation = 'source-over';
+  p.clearRect(0, 0, patch.width, patch.height);
+  p.save();
+  p.scale(BS, BS);
+  p.translate(PAD, PAD);
+  paintGroundBeyond(p, PAD);
+  p.restore();
+  yield;
+  p.globalCompositeOperation = 'destination-in';
+  p.drawImage(mask, 0, 0, patch.width, patch.height);
+  c.drawImage(patch, -PAD, -PAD, W + PAD * 2, H + PAD * 2);
+  c.restore(); // off the ground: trees may stand against the sky
+  // craters and rocks fade out into plain dust at the land's bottom edge (rgba of DUST)
+  const fade = c.createLinearGradient(0, LAND.y1 - 60, 0, LAND.y1);
+  fade.addColorStop(0, 'rgba(161,150,204,0)');
+  fade.addColorStop(1, DUST);
+  c.fillStyle = fade;
+  c.fillRect(LAND.x0, LAND.y1 - 60, ew, 60);
+  // the trees and rocks the canvas edge would cut, whole
+  paintEdgeDeco(c);
+  patch.width = patch.height = mask.width = mask.height = 0;
 }

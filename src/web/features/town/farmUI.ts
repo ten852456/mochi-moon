@@ -175,14 +175,14 @@ export function hallFarmHTML(): string {
 }
 
 // ---------- work egg ----------
-export function eggHTML(): string {
+export function eggHTML(open = false): string {
   const f = farm;
   if (!f) return '';
   const egg = f.eggs[0];
   const odds = f.odds;
   const item = (id: string) => F.EGG_POOL.find((x) => x.id === id);
   const oddsHTML = odds.length
-    ? `<details><summary>${L('ดูโอกาส (ไม่มีของซ้ำ)', 'See the odds (no duplicates)')}</summary><ul class="fodds">${odds
+    ? `<details${open ? ' open' : ''}><summary>${L('ดูโอกาส (ไม่มีของซ้ำ)', 'See the odds (no duplicates)')}</summary><ul class="fodds">${odds
         .map((o) => `<li>${item(o.id)?.rare ? '⭐ ' : ''}${esc(L(item(o.id)?.th ?? o.id, item(o.id)?.en ?? o.id))}: ${(o.p * 100).toFixed(1)}%</li>`)
         .join('')}</ul><p class="muted small">${L(`การันตีของหายากภายใน ${F.EGG_PITY} ฟอง (ตอนนี้ ${f.pity}) · ไข่ได้จากการเล่นเท่านั้น ไม่ขาย ไม่แลก`, `A rare is guaranteed within ${F.EGG_PITY} eggs (now ${f.pity}) · eggs come from play only, never sold or traded`)}</p></details>`
     : `<p class="muted">${L('สะสมครบทุกชิ้นแล้ว!', 'Collection complete!')}</p>`;

@@ -6,7 +6,7 @@ import { setSceneCap } from '../../app/perf';
 import { L } from '../../../shared/i18n';
 import type { FarmView } from '../../app/api';
 import { reducedMotion } from '../fight/fx';
-import { DECO, NEST, TH, TW, W, H, iso, tkey, LAYOUT } from './townIso';
+import { DECO, NEST, TH, TW, W, H, iso, LAYOUT } from './townIso';
 import { TOWN_TEX, bakeTownArt } from './townIsoArt';
 import { DEPTH, TownLife } from './townLife';
 import { BAKE_RES, bakedScale } from '../../art/rig';
@@ -20,11 +20,14 @@ export const townReady = new Promise<TownScene>((r) => (resolveTown = r));
 
 const FONT = 'Kanit, sans-serif';
 /** on-map width per landmark sprite (world units) */
-const WIDTH: Record<string, number> = { mine: 92, shrine: 86, lumber: 92, hall: 92, arena: 118, board: 88, tower: 62, market: 90 };
+const WIDTH: Record<string, number> = { mine: 92, shrine: 86, lumber: 92, hall: 92, arena: 118, board: 88, tower: 62, market: 90, hatch: 108, wardrobe: 92 };
 const PRODUCER: Record<string, 'wood' | 'ore' | 'crystal'> = { lumber: 'wood', mine: 'ore', shrine: 'crystal' };
 const RES_KEY = { wood: 'resWood', ore: 'resOre', crystal: 'resCrystal' } as const;
 const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
 /** a producer sprite waits this long for the farm (its look) before it shows the complete one (server down) */
+/** the two front-corner rooms' names stand a little towards the plaza: clear of the zoom buttons and the screen's
+ * edge at the default view (world units) */
+const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
 const LOOK_WAIT_MS = 2500;
 /** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
 const TOWN_FPS = 30;
@@ -54,6 +57,8 @@ export class TownScene extends Phaser.Scene {
   private badges = new Map<string, Phaser.GameObjects.Container>();
   private ring!: Phaser.GameObjects.Graphics;
   private nest!: Phaser.GameObjects.Image;
+  /** the Hatchery's big egg */
+  private egg!: Phaser.GameObjects.Image;
   private life!: TownLife;
   private moments!: TownMoments;
   /** per producer: the look on screen, its level tag and the "can upgrade" tag */
@@ -71,6 +76,7 @@ export class TownScene extends Phaser.Scene {
     const img = IMAGES as unknown as Record<string, string>;
     for (const k of Object.values(TOWN_TEX.landmark)) this.load.image(k, img[k]);
     this.load.image(TOWN_TEX.nest, img.tdNest);
+    this.load.image(TOWN_TEX.hatchEgg, img.tdHatchEgg);
     for (const k of Object.values(RES_KEY)) this.load.image(k, img[k]);
     // real art for any other TOWN_TEX key goes here (load it under the same key and the painted one is skipped)
   }
@@ -104,7 +110,7 @@ export class TownScene extends Phaser.Scene {
       img.on('pointerout', () => img.clearTint());
       img.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding(b.id));
       const label = this.add
-        .text(x, y + 17, b.name, { fontFamily: FONT, fontSize: '11px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4 })
+        .text(x + (LABEL_DX[b.id] ?? 0), y + 17, b.name, { fontFamily: FONT, fontSize: '11px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4 })
         .setOrigin(0.5, 0)
         .setDepth(DEPTH.ui);
       // workers sit on the label's line ("Mine 1/2"), so nothing reaches into the row below
@@ -124,9 +130,9 @@ export class TownScene extends Phaser.Scene {
     });
     const [nx, ny] = iso(NEST[0], NEST[1]);
     this.nest = this.add.image(nx, ny + 4, TOWN_TEX.nest).setOrigin(0.5, 0.7).setDepth(DEPTH.world + ny + 4).setInteractive({ useHandCursor: true });
-    this.nest.setScale(40 / this.nest.width);
-    this.nest.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding('hall'));
-    this.makeBadge('nest', nx + 14, ny - 14, '!', 0xff7a93);
+    this.nest.setScale(30 / this.nest.width);
+    this.nest.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding('hatch'));
+    this.makeRoomLife();
     const hall = this.images.get('hall')!;
     this.makeBadge('hall', hall.x + 30, hall.y - hall.displayHeight * 0.8, '↑', 0x8fdcb0);
 
@@ -162,6 +168,38 @@ export class TownScene extends Phaser.Scene {
 
   update(_t: number, dt: number) {
     this.life.update(dt);
+  }
+
+  /** The Hatchery's egg wobbles behind its straw roof, the Dressing Room's mirror glints (transforms and alpha only). */
+  private makeRoomLife() {
+    const h = this.images.get('hatch')!;
+    const k = h.scaleX;
+    // td-hatch-egg.webp is the 120×120 piece of the 360 px sprite at (119, 0); it turns round the egg's foot
+    const left = h.x - h.displayWidth * h.originX;
+    const top = h.y - h.displayHeight * h.originY;
+    this.egg = this.add.image(left + 179 * k, top + 97 * k, TOWN_TEX.hatchEgg).setOrigin(60 / 120, 97 / 120).setScale(k).setDepth(h.depth - 0.1).setInteractive({ useHandCursor: true });
+    const tint = (on: boolean) => {
+      for (const o of [this.egg, h]) if (on) o.setTint(0xfff1c8); else o.clearTint();
+    };
+    for (const o of [this.egg, h]) o.on('pointerover', () => tint(true)).on('pointerout', () => tint(false));
+    this.egg.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding('hatch'));
+    this.makeBadge('nest', this.egg.x + 22, this.egg.y - 22, '!', 0xff7a93);
+    if (reducedMotion()) return;
+    this.tweens.chain({
+      targets: this.egg, loop: -1, loopDelay: 2200,
+      tweens: [
+        { rotation: 0.05, duration: 130, ease: 'Sine.easeOut' },
+        { rotation: -0.05, duration: 220, ease: 'Sine.easeInOut' },
+        { rotation: 0.03, duration: 180, ease: 'Sine.easeInOut' },
+        { rotation: 0, duration: 150, ease: 'Sine.easeInOut' },
+      ],
+    });
+    const b = this.images.get('wardrobe')!.getBounds();
+    for (const [fx, fy, delay] of [[0.44, 0.46, 0], [0.55, 0.6, 1300]]) {
+      const s = bakedScale(this, TOWN_TEX.spark, 13);
+      const glint = this.add.image(b.x + b.width * fx, b.y + b.height * fy, TOWN_TEX.spark).setScale(s * 0.2).setAlpha(0).setDepth(DEPTH.light);
+      this.tweens.add({ targets: glint, alpha: 1, scale: s, rotation: 0.8, duration: 450, yoyo: true, repeat: -1, delay, repeatDelay: 1900, ease: 'Sine.easeInOut' });
+    }
   }
 
   private makeBubble(id: string, x: number, y: number) {
@@ -391,6 +429,6 @@ export class TownScene extends Phaser.Scene {
 
   /** for checks and the console: what the living town runs */
   lifeStats() {
-    return { ...this.life.stats(), tiles: LAYOUT.ground.size, plots: [...LAYOUT.plotOf.keys()].length, nest: tkey(NEST[0], NEST[1]) };
+    return { ...this.life.stats(), tiles: LAYOUT.ground.size, plots: [...LAYOUT.plotOf.keys()].length, nest: `${NEST[0]},${NEST[1]}` };
   }
 }

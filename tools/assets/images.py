@@ -2,13 +2,14 @@
 Usage: python tools/assets/images.py [raw_dir] [--wide]   (default tools/assets/.cache/raw)
 --wide only rebuilds set 2 (wide backgrounds, panel texture, rotate hint, skill icons, archetype emblems).
 --stages only rebuilds the town landmark looks (td-<b>-<look>.webp).
+--rooms only rebuilds the Hatchery and the Dressing Room (td-hatch, td-wardrobe).
 raw_dir must hold the source PNGs named as in SOURCES below (see docs/ops/ASSETS.md for the prompts).
 Magenta (#ff00ff) backgrounds are keyed out to alpha with spill removal."""
 import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -224,6 +225,44 @@ def stages_set():
         save_max(fit(img, 360), name, 60, q=86)
 
 
+def rooms_set():
+    """The Hatchery and the Dressing Room (prompts/town-rooms.txt): one look each, the same size as the other landmarks."""
+    for name in ("td-hatch", "td-wardrobe"):
+        img = key_magenta(Image.open(RAW / "rooms" / f"{name}.png"))
+        bb = img.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+        pad = 8
+        img = img.crop((max(0, bb[0] - pad), max(0, bb[1] - pad), min(img.width, bb[2] + pad), min(img.height, bb[3] + pad)))
+        img = fit(img, 360)
+        if name == "td-hatch":
+            img, egg = split_egg(img)
+            save_max(egg, "td-hatch-egg", 60, q=86)
+        save_max(img, name, 60, q=86)
+
+
+def split_egg(img):
+    """The Hatchery's big egg on its own layer (it wobbles behind the straw): the house without it, and the egg with the
+    part under the straw filled in. line = the straw's front edge in this raw at 360 px wide: redo it with a new raw."""
+    line = [(124, 79), (130, 81), (139, 82), (147, 88), (152, 94), (158, 92), (167, 91), (174, 92), (177, 95), (182, 93),
+            (186, 94), (193, 91), (202, 91), (210, 93), (213, 93), (219, 88), (227, 82), (234, 80)]
+    s = 4
+    big = (img.width * s, img.height * s)
+    mask = Image.new("L", big, 0)
+    ImageDraw.Draw(mask).ellipse([125.6 * s, 2 * s, 232.4 * s, 140 * s], fill=255)  # just outside the egg's outline
+    keep = Image.new("L", big, 0)
+    ImageDraw.Draw(keep).polygon([(124 * s, 0), *[(x * s, y * s) for x, y in line], (234 * s, 0)], fill=255)
+    mask = ImageChops.multiply(mask, keep).resize(img.size, Image.LANCZOS)
+    house = img.copy()
+    house.putalpha(ImageChops.multiply(img.getchannel("A"), ImageChops.invert(mask)))
+    top = img.copy()
+    top.putalpha(ImageChops.multiply(img.getchannel("A"), mask))
+    under = Image.new("RGBA", big, (0, 0, 0, 0))
+    ud = ImageDraw.Draw(under)
+    ud.ellipse([127 * s, 50 * s, 231 * s, 118 * s], fill="#fdebe0", outline="#4a1f3d", width=2 * s)
+    ud.rectangle([0, 0, big[0], 78 * s], fill=(0, 0, 0, 0))
+    egg = Image.alpha_composite(under.resize(img.size, Image.LANCZOS), top)
+    return house, egg.crop((119, 0, 239, 120))
+
+
 def items_set():
     """Tower items (prompts/tower-items.txt): shown at 20-56 px, so 128 px squares. The seal is an empty medallion."""
     out = OUT / "items"
@@ -239,6 +278,8 @@ if __name__ == "__main__":
         items_set()
     elif "--wide" in sys.argv:
         wide_set()
+    elif "--rooms" in sys.argv:
+        rooms_set()
     elif "--stages" in sys.argv:
         stages_set()
     else:

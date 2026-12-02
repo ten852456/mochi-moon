@@ -286,6 +286,14 @@ export const BUILDINGS_EN: Record<string, { name: string; desc: string; future?:
     desc: 'Leaderboard of mochi fighters, for the season and for today · Coming soon: daily decrees from the arena rulers',
     future: '20–30 rotating daily rules that change which heroes and builds shine that day',
   },
+  hatch: {
+    name: 'Hatchery',
+    desc: 'Work eggs hatch here with the work-hours of the heroes in your town · cosmetics only inside',
+  },
+  wardrobe: {
+    name: 'Dressing Room',
+    desc: 'Try looks on your heroes in front of the mirror · for looks only, no effect on fights',
+  },
   market: {
     name: 'Market',
     desc: 'Moon Market (playtest): trade Moonstone, Kit and tradable Seals with other players for test money',

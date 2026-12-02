@@ -108,7 +108,13 @@ hand, chat bubbles), the moon pups and the ⚔ run badge. Their keys and world s
 `TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used by the town (the
 landing page still shows it).
 
-**The moon round the town (2026-12-02, map zoom).** No image files: the moon surface seen when the player zooms out
+**Hatchery and Dressing Room (2026-12-02).** `td-hatch.webp`, `td-hatch-egg.webp` (the big egg, a layer of its own: it
+wobbles) and `td-wardrobe.webp`, made with Codex in the `td-*` family. Prompts and command:
+`tools/assets/prompts/town-rooms.txt`; raw PNGs in `tools/assets/.cache/raw/rooms/`; export (with the egg split) with
+`python tools/assets/images.py --rooms`. The Dressing Room's looks are no files: `src/web/art/outfits.ts` combines parts
+and colours `chibi.ts` already draws.
+
+**The moon round the town (2026-12-02, map zoom). No image files: the moon surface seen when the player zooms out
 (starry sky, the blue world, dust, craters, rocks) is painted in code in idle time (`paintLand()` in
 `src/web/features/town/townWorld.ts`, one canvas); its ground and the town's own come from one painter,
 `src/web/features/town/moonGround.ts`. A painted image could replace it later

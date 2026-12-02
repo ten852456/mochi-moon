@@ -46,6 +46,14 @@ export const BUILDINGS: BuildingInfo[] = [
     id: 'arena', name: 'สนามประลอง', pos: [3, 3], open: true,
     desc: 'ทางเดียวที่จะได้ของจากผู้ปกครอง ชนะ 10 ครั้งก่อนเลือดหมด',
   },
+  {
+    id: 'hatch', name: 'ห้องฟักไข่', pos: [-1, 7], open: true,
+    desc: 'ไข่งานฟักที่นี่ด้วยชั่วโมงทำงานของฮีโร่ในเมือง · ข้างในมีแต่ของแต่งตัว',
+  },
+  {
+    id: 'wardrobe', name: 'ห้องเปลี่ยนชุด', pos: [7, -1], open: true,
+    desc: 'ลองชุดให้ฮีโร่ของคุณหน้ากระจก · เพื่อความสวยเท่านั้น ไม่มีผลกับการต่อสู้',
+  },
 ];
 
 export const BUILDING_BY_ID: Record<string, BuildingInfo> = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));

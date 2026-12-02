@@ -57,6 +57,7 @@ import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/sh
 import { saveBuildCard, type BuildCardImage } from '../features/run-end/shareCard';
 import * as FU from '../features/town/farmUI';
 import * as VU from '../features/town/vaultUI';
+import * as RM from '../features/town/roomsUI';
 import * as TH from '../features/town/townHud';
 import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
@@ -811,7 +812,7 @@ function renderTown() {
     } else if (b.id === 'hall') {
       body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
       askVault(['town']);
-      body += VU.hallVaultHTML() + FU.eggHTML() + FU.findsHTML() + FU.hallFarmHTML();
+      body += VU.hallVaultHTML() + FU.findsHTML() + FU.hallFarmHTML();
       body += `<p class="muted">${L(
         `ฮีโร่ทั้งหมด ${HEROES.length} ตัว · แต่ละรอบสุ่มให้เลือก ${R.HERO_CHOICES} ตัวจากคนละสาย`,
         `${HEROES.length} heroes · each run offers ${R.HERO_CHOICES} at random, from different styles`,
@@ -822,13 +823,18 @@ function renderTown() {
           <div class="desc">${ultHTML(h)}</div>
           <div class="desc muted">${L('skill เฉพาะ:', 'Unique skill:')} <b>${SKILLS[h.unique].name}</b> ${treeBtn(h.unique, null, null)} ${chipsHTML({ id: h.unique, v: '' })}</div></div>`,
       ).join('')}</div>`;
+    } else if (b.id === 'hatch') {
+      body += RM.hatcheryHTML();
+    } else if (b.id === 'wardrobe') {
+      if (popped !== 'wardrobe') RM.wardrobeAction('enter');
+      body += RM.wardrobeHTML();
     } else if (b.future) {
       body += `<p class="muted">${L('เร็วๆ นี้:', 'Coming soon:')} ${b.future}</p>`;
     }
     // v0.0.1 UI cleanup: a building's details open in a window over the map (the left panel is gone)
     const pop = popped !== b.id;
     popped = b.id;
-    const wide = b.id === 'tower' ? ' town-box-wide' : '';
+    const wide = b.id === 'tower' || b.id === 'wardrobe' ? ' town-box-wide' : '';
     detail = `<div class="modal town-modal${pop ? ' pop' : ''}" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(b.name)}">
       <div class="town-box bcard${wide}" data-b="${b.id === 'tower' ? TU.towerPage() : b.id}"><div class="town-box-h"><h3>${b.name}${b.open ? '' : ` <span class="mark">${L('เร็วๆ นี้', 'soon')}</span>`}</h3>
       <button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
@@ -2976,6 +2982,10 @@ function onClick(ev: Event) {
       break;
     case 'townTab':
       townTab = arg === 'today' || arg === 'idle' ? arg : null;
+      break;
+    case 'wrHero':
+    case 'wrLook':
+      RM.wardrobeAction(a, arg);
       break;
     case 'townRestore':
       restoreOpen = true;

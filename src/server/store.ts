@@ -27,7 +27,10 @@ export const SEASON = (process.env.SEASON ?? 's1').slice(0, 16);
  * The Tower board's key in db.towerBoard: Tower v2 (the team against monsters) scores on its own board, so v1 relay
  * scores from the same season never mix with it (Codex review 2026-12-01). Bump the suffix when the climb rules change.
  */
-export const TOWER_BOARD = `${SEASON}@v2`;
+/** Tower equipment replaces Kit (docs/design/TOWER_GEAR.md). Off until every part of it is merged. */
+export const GEAR_ON = process.env.TOWER_GEAR === 'on';
+/** rules 3 floors score on their own board: their results do not compare with rules 2 */
+export const TOWER_BOARD = `${SEASON}@v${GEAR_ON ? 3 : 2}`;
 
 export type BotTier = 'easy' | 'normal' | 'hard';
 
@@ -351,7 +354,7 @@ function capFarms() {
  */
 const vaultValue = (v: Vault) =>
   Object.values(v.lineRank ?? {}).reduce((a, x) => a + (Number(x) || 0), 0) + Object.keys(v.saves ?? {}).length * 5 +
-  ((v.seals?.length ?? 0) + (v.kit?.length ?? 0)) * 3 + (v.moonstone ? v.moonstone.bound + v.moonstone.tradable : 0) * 5 +
+  ((v.seals?.length ?? 0) + (v.kit?.length ?? 0) + (v.gear?.items?.length ?? 0)) * 3 + (v.moonstone ? v.moonstone.bound + v.moonstone.tradable : 0) * 5 +
   (v.testBalance !== undefined && v.testBalance !== 1000 ? 5 : 0) +
   (v.supplies ? (Number(v.supplies.ration) || 0) + (Number(v.supplies.spareHeart) || 0) : 0);
 function capVaults() {

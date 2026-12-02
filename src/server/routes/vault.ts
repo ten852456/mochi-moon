@@ -11,11 +11,12 @@ import * as F from '../../sim/farm';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { LINES, type Line } from '../../sim/types';
 import { aiBuild } from '../../sim/bot';
+import * as G from '../../shared/gear';
 import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
-import { SEASON, db, save, saveNow } from '../store';
+import { GEAR_ON, SEASON, db, save, saveNow } from '../store';
 import { ev } from './telemetry';
 
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
@@ -25,6 +26,12 @@ const MAX_OPS = 16;
 
 /** A player's store; `create` makes one (only server-side callers: run end and the admin grant). */
 export function vaultOf(playerId: string, now: number, create = true): V.Vault | null {
+  const v = storedVault(playerId, now, create);
+  // equipment on: the store opens once and every Kit (also a later one) becomes equipment
+  if (v && GEAR_ON && (!v.gear || v.kit.length)) G.openGear(v, now);
+  return v;
+}
+function storedVault(playerId: string, now: number, create: boolean): V.Vault | null {
   if (Object.hasOwn(db.vaults, playerId)) {
     const v = db.vaults[playerId];
     return v.v === V.VAULT_V ? v : (db.vaults[playerId] = V.loadVault(v, now, TEST_CLOCK_SCALE));
@@ -74,13 +81,20 @@ export function handleVaultOps(raw: unknown): Res {
   const rid = isCrack ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (isCrack && (typeof rid !== 'string' || !/^[\w-]{8,64}$/.test(rid))) return { status: 400, json: { error: 'a crack needs a request id', at: 0 } };
   if (isCrack && v.lastCrack && v.lastCrack.rid === rid) return { status: 200, json: { ...view(v, playerId, now), cracks: [v.lastCrack.res] } };
+  // an equipment upgrade or reroll is random too: the same rules as a Crack
+  const gearRandom = ops.some((o) => G.GEAR_RANDOM.includes((o as { op?: unknown } | null)?.op as string));
+  if (gearRandom && ops.length > 1) return { status: 409, json: { error: 'a roll goes alone', at: 0 } };
+  const gearRid = gearRandom ? (ops[0] as { rid?: unknown }).rid : undefined;
+  if (gearRandom && (typeof gearRid !== 'string' || !/^[\w-]{8,64}$/.test(gearRid))) return { status: 400, json: { error: 'a roll needs a request id', at: 0 } };
+  if (gearRandom && v.gear?.last && v.gear.last.rid === gearRid) return { status: 200, json: { ...view(v, playerId, now), gearRes: v.gear.last.res } };
   const copy = structuredClone(v);
   const owned = ownedOf(playerId);
   // a Seal claim pays from the profile's stardust and the town's crystal: counted here, taken once every op passed
   const player = Object.hasOwn(db.players, playerId) ? db.players[playerId] : undefined;
   const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
-  const wallet = { stardust: player?.stardust ?? 0, crystal: farm?.res.crystal ?? 0 };
-  const spent = { stardust: 0, crystal: 0 };
+  const wallet = { stardust: player?.stardust ?? 0, crystal: farm?.res.crystal ?? 0, ore: farm?.res.ore ?? 0 };
+  const spent = { stardust: 0, crystal: 0, ore: 0 };
+  let gearRes: G.GearOpOut['res'];
   let refund = 0;
   const moonBefore = copy.moonstone.bound + copy.moonstone.tradable;
   // Bright serials handed out by this request (kept only if every op passes)
@@ -96,6 +110,17 @@ export function handleVaultOps(raw: unknown): Res {
       spent.crystal += r.cost.crystal;
       cracks.push(r);
       copy.lastCrack = { rid: rid as string, res: r };
+      continue;
+    }
+    if (G.GEAR_OPS.includes(o?.op as string)) {
+      if (!GEAR_ON) return { status: 409, json: { error: 'bad op', at: i } };
+      const r = G.applyGearOp(copy, o as G.GearOp, owned, { ore: wallet.ore - spent.ore }, rnd, now, V.weekOf(now, TEST_CLOCK_SCALE));
+      if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
+      spent.ore += r.ore;
+      if (r.res) {
+        gearRes = r.res;
+        copy.gear!.last = { rid: gearRid as string, res: r.res };
+      }
       continue;
     }
     if (o?.op === 'glow') {
@@ -140,11 +165,15 @@ export function handleVaultOps(raw: unknown): Res {
     ledgerAdd('stardust', 'mint', refund);
   }
   if (farm && spent.crystal) farm.res.crystal -= spent.crystal;
+  if (farm && spent.ore) farm.res.ore -= spent.ore;
   // a Crack's roll is shown only once it is on disk: a crash cannot undo a bad roll (Codex review)
-  if (isCrack && !saveNow()) {
+  if ((isCrack || gearRandom) && !saveNow()) {
     db.vaults[playerId] = v;
     if (player) player.stardust += spent.stardust;
-    if (farm) farm.res.crystal += spent.crystal;
+    if (farm) {
+      farm.res.crystal += spent.crystal;
+      farm.res.ore += spent.ore;
+    }
     if (serialBefore === undefined) delete db.brights[SEASON];
     else db.brights[SEASON] = serialBefore;
     return { status: 503, json: { error: 'could not save, try again', at: 0 } };
@@ -153,6 +182,7 @@ export function handleVaultOps(raw: unknown): Res {
   if (moonSpent > 0) ledgerAdd('moonstone', 'burn', moonSpent);
   if (spent.stardust) ledgerAdd('stardust', 'burn', spent.stardust);
   if (spent.crystal) ledgerAdd('crystal', 'burn', spent.crystal);
+  if (spent.ore) ledgerAdd('ore', 'burn', spent.ore);
   // telemetry: what the player did (after it is kept)
   for (const o of ops as { op?: string; hero?: string }[]) {
     if (o?.op === 'claim') ev('seal_claim', playerId);
@@ -161,13 +191,14 @@ export function handleVaultOps(raw: unknown): Res {
     else if (o?.op === 'merge') ev('seal_merge', playerId);
     else if (o?.op === 'dissolve') ev('seal_dissolve', playerId);
   }
+  if (gearRes) ev(gearRes.kind === 'up' ? 'gear_up' : 'gear_roll', playerId, gearRes.kind === 'up' ? { ok: gearRes.ok, tier: gearRes.tier } : { step: gearRes.next.step });
   for (const k of keeps) ev('save_keep', playerId, k);
   for (const c of cracks as { ok: boolean; to: number; bright?: number }[]) ev('crack', playerId, { ok: c.ok, roll: c.to, ...(c.bright ? { bright: c.bright } : {}) });
   save();
-  return { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}) } };
+  return { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}), ...(gearRes ? { gearRes } : {}) } };
 }
 
-const rnd = () => randomInt(0, 2 ** 31) / 2 ** 31;
+export const rnd = () => randomInt(0, 2 ** 31) / 2 ** 31;
 /** Run end (meta.ts /finish): line rank, the Hero Book and the Seal tray offer (`sealWins`: wins the Seal counts). */
 export function onVaultRunEnd(playerId: string, r: Omit<V.RunEnd, 'line'>, sealWins = r.wins): { rank: number; saved: boolean; offer?: V.SealOffer } {
   const line = HEROES_BY_ID[r.hero]?.line as Line | undefined;
@@ -192,6 +223,7 @@ export function adminVaultGrant(raw: unknown): Res {
   if (!playerId || !Array.isArray(grants) || !grants.length || grants.length > 50) return bad('bad request');
   const now = Date.now();
   const v = structuredClone(vaultOf(playerId, now, false) ?? V.newVault(now, TEST_CLOCK_SCALE));
+  if (GEAR_ON && !v.gear) G.openGear(v, now);
   const given: unknown[] = [];
   for (let i = 0; i < grants.length; i++) {
     const g = (grants[i] ?? {}) as Record<string, unknown>;
@@ -202,6 +234,10 @@ export function adminVaultGrant(raw: unknown): Res {
         break;
       case 'kit':
         r = V.addKit(v, { tier: g.tier as V.KitTier, ...(g.line !== undefined ? { line: g.line as Line } : {}) }, now);
+        break;
+      case 'gear':
+        // an equipment drop (testers and bots), as the Tower would make it
+        r = GEAR_ON ? G.dropGear(v, g.slot as 'weapon', g.tier as 1, [rnd(), rnd()], now) : 'bad grant';
         break;
       case 'supply':
         r = V.addSupply(v, g.id as V.Supply, g.n as number, now) ?? { supply: g.id, n: g.n };

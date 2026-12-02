@@ -36,8 +36,8 @@ guaranteed for the weakest teams (owner).
 ## What the simulations say
 
 600 bot teams (hard bot builds, C7 Seals, 8 days each; the run strength is the team's mean progress without equipment),
-F20 cleared by the top 30% of teams, rules 3 in this engine: none 40%, T2 83%, T3 without specials 96% (scratch run),
-T3 at the lowest specials 98%, T3 at the best 99%. On Fair a T3 team equals a T2 team (83%).
+F20 cleared by the top 30% of teams, rules 3 in this engine: none 40%, T2 84%, T3 without specials 96% (scratch run),
+T3 at the lowest specials 98%, T3 at the best 99%. On Fair a T3 team equals a T2 team (84%).
 
 Fitted on the same teams: logit P(F20) = -6.48 + 2.80 z + 7.53 ln(1+HP) + 6.18 ln(1+attack) + 3.84 ln(1+boss) +
 2.38 ln(1+stagger) + 2.25 ln(1+normal) + 4.50 ln(1+low) + 9.89 ln(1+front) + 1.52 ln(1+bar) + 1.06 ln(1+ration),

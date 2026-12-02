@@ -215,7 +215,7 @@ export interface TowerHero {
   build: Build;
   seal?: TowerSeal;
   kit?: TowerKit;
-  /** the equipment worn (rules 3); a hero with a GearSet ignores its Kit */
+  /** the equipment worn: counts on rules 3 floors only (a Kit counts on rules 2 floors only) */
   gear?: GearSet;
 }
 export interface TowerTeam {
@@ -272,7 +272,7 @@ interface Member {
   /** gear multipliers on HP and attack */
   hpP: number;
   atkP: number;
-  /** equipment (rules 3), or null with a Kit */
+  /** equipment (rules 3), or null on rules 2 (Kit) */
   fx: GearFx | null;
 }
 
@@ -301,9 +301,11 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
   const ids = team.heroes.map((h) => h.build.hero);
   if (new Set(ids).size !== 3) throw new Error('tower: a team is 3 different heroes');
   const cap = BAND_CAP[o.band];
+  // the floors decide: rules 3 = equipment, rules 2 = Kit (never both)
+  const rules3 = floors[0]?.rules === 3;
   const seals = o.band === 'pure' ? [undefined, undefined, undefined] : team.heroes.map((h) => h.seal);
   const M: Member[] = team.heroes.map((h, i) => {
-    const fx = h.gear ? gearFx(h.gear, o.band) : null;
+    const fx = rules3 ? gearFx(h.gear, o.band) : null;
     const g = o.band === 'pure' ? ONE : Math.min(cap, kitMult(h.kit, h.build.hero));
     const hpP = fx ? fx.hpP : g;
     const atkP = fx ? fx.atkP : g;

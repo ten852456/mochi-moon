@@ -1,4 +1,4 @@
-// The Tower's 7 common monsters, painted (docs/design/TOWER_MOBS.md). Each monster is a few parts painted once with
+// The Tower's 7 common monsters, painted (docs/design/RIGS.md). Each monster is a few parts painted once with
 // Canvas 2D (no Phaser here): the rig (mobRig.ts) bakes them into textures and moves them with transforms, and the HTML
 // screens get a small portrait painted from the same parts in the same layout (`mobPortrait`), so the floor list and
 // the climb log show the same monster as the room.
@@ -76,6 +76,15 @@ function bone(c: Ctx, a: Pt, b: Pt, w: number, col: number) {
   line(c, [a, b], LINE, w + 3);
   for (const p of [a, b]) ellipse(c, p.x, p.y, w * 0.75, w * 0.75, col, LINE, 2);
   line(c, [a, b], col, w);
+}
+/** a moon crescent, open to the right (a path: nothing under it is cut out) */
+function crescent(c: Ctx, x: number, y: number, r: number, col: number) {
+  c.beginPath();
+  c.arc(x, y, r, TAU * 0.14, TAU * 0.86);
+  c.arc(x + r * 0.55, y, r * 0.78, TAU * 0.8, TAU * 0.2, true);
+  c.closePath();
+  c.fillStyle = rgba(col, 1);
+  c.fill();
 }
 function snowflake(c: Ctx, x: number, y: number, r: number, col: number | string, lw: number) {
   for (let i = 0; i < 6; i++) {
@@ -234,34 +243,25 @@ const bat: MobArt = {
         }
         // fuzzy round body
         const pts = lumpy(29, 40, 23, 21, 3, 34, 1, 0.05);
-        shape(c, pts, jellyFill(c, 27, 36, 24, BAT.light, BAT.base, BAT.dark), LINE, 3);
+        shape(c, pts, jellyFill(c, 26, 36, 30, BAT.light, BAT.base, BAT.dark), LINE, 3);
         // tufts on the top
         line(c, [{ x: 24, y: 20 }, { x: 27, y: 15 }, { x: 29, y: 20 }, { x: 32, y: 14 }, { x: 34, y: 20 }], LINE, 2.2);
-        ellipse(c, 29, 48, 12, 9, BAT.belly, LINE, 2);
+        ellipse(c, 28, 53, 9, 6.5, BAT.belly, LINE, 2);
         // the gold crescent on the belly
-        c.save();
-        c.beginPath();
-        c.arc(28, 48, 5, 0, TAU);
-        c.fillStyle = rgba(BAT.gold, 1);
-        c.fill();
-        c.globalCompositeOperation = 'destination-out';
-        c.beginPath();
-        c.arc(30.5, 46.5, 4.2, 0, TAU);
-        c.fill();
-        c.restore();
+        crescent(c, 28, 53, 4, BAT.gold);
         shine(c, 18, 30, 4.5, 2.6);
       },
     },
     feet: { w: 22, h: 10, draw: (c) => { for (const x of [7, 15]) { line(c, [{ x, y: 1 }, { x, y: 7 }], LINE, 3.2); line(c, [{ x: x - 2, y: 8 }, { x, y: 6 }, { x: x + 2, y: 8 }], LINE, 1.6); } } },
     ring: { w: 30, h: 30, draw: (c) => { c.beginPath(); c.arc(15, 15, 12, Math.PI * 0.62, Math.PI * 1.38); c.lineWidth = 3; c.strokeStyle = '#ffffff'; c.stroke(); } },
   },
-  face: { w: 36, h: 24, draw: (c, f) => paintFace(c, f, 36, 24, { gap: 8, r: 3.8, blush: true, fang: true, cat: true, my: 6 }) },
+  face: { w: 36, h: 24, draw: (c, f) => paintFace(c, f, 36, 24, { gap: 8.5, r: 4.4, blush: true, fang: true, cat: true, my: 6 }) },
   layout: [
     { key: 'wingR', x: 14, y: -64, ox: 0.04, oy: 0.26 },
+    { key: 'wingL', x: -14, y: -64, ox: 0.96, oy: 0.26 },
     { key: 'feet', x: 0, y: -40, ox: 0.5, oy: 0 },
     { key: 'body', x: 0, y: -60, ox: 0.5, oy: 0.62 },
-    { key: 'face', x: -3, y: -58 },
-    { key: 'wingL', x: -14, y: -64, ox: 0.96, oy: 0.26 },
+    { key: 'face', x: -4, y: -62 },
   ],
   head: { x: -2, y: -92 },
   crop: { x: 0, y: -64, r: 40 },
@@ -306,16 +306,16 @@ const spore: MobArt = {
         c.fillStyle = jellyFill(c, 42, 20, 46, SPORE.light, SPORE.base, SPORE.dark);
         c.fill();
         outline(c, 3.2);
-        for (const [x, y, r] of [[24, 24, 7], [48, 13, 6.5], [68, 26, 8], [40, 32, 4.5], [80, 36, 4]] as const) ellipse(c, x, y, r, r * 0.85, SPORE.spot, rgba(SPORE.dark, 0.7), 1.4);
+        for (const [x, y, r] of [[24, 24, 7], [48, 13, 6.5], [68, 26, 8], [40, 32, 4.5], [80, 36, 4]] as const) ellipse(c, x, y, r, r * 0.85, SPORE.spot, SPORE.dark, 1.4);
         shine(c, 22, 14, 7, 3.4);
       },
     },
     spore: { w: 10, h: 10, draw: (c) => { softGlow(c, 5, 5, 5, SPORE.spore, 0.8); ellipse(c, 5, 5, 2.4, 2.4, 0xf4ffd8); } },
   },
-  face: { w: 38, h: 22, draw: (c, f) => paintFace(c, f, 38, 22, { gap: 8, r: 3.8, blush: true, my: 6 }) },
+  face: { w: 38, h: 22, draw: (c, f) => paintFace(c, f, 38, 22, { gap: 7, r: 3.8, blush: true, my: 6 }) },
   layout: [
     { key: 'stem', x: 0, y: 0, ox: 0.5, oy: 1 },
-    { key: 'face', x: -4, y: -22 },
+    { key: 'face', x: -2, y: -22 },
     { key: 'cap', x: 0, y: -38, ox: 0.5, oy: 0.85 },
   ],
   head: { x: 0, y: -92 },
@@ -385,7 +385,7 @@ const imp: MobArt = {
     { key: 'legs', x: 0, y: 0, ox: 0.5, oy: 1 },
     { key: 'body', x: 0, y: -6, ox: 0.5, oy: 1 },
     { key: 'face', x: -4, y: -34 },
-    { key: 'fl0', name: 'flame', x: 1, y: -58, ox: 0.5, oy: 0.95, add: true },
+    { key: 'fl0', name: 'flame', x: 1, y: -48, ox: 0.5, oy: 0.95, add: true },
     { key: 'hand', x: -24, y: -26 },
   ],
   head: { x: 0, y: -84 },
@@ -488,16 +488,7 @@ const boneknight: MobArt = {
         const inner: Pt[] = [{ x: 9, y: 10 }, { x: 21, y: 7 }, { x: 33, y: 10 }, { x: 32, y: 26 }, { x: 21, y: 40 }, { x: 10, y: 26 }];
         shape(c, inner, BONE.field);
         // the gold crescent moon
-        c.save();
-        c.beginPath();
-        c.arc(20, 22, 8, 0, TAU);
-        c.fillStyle = rgba(BONE.gold, 1);
-        c.fill();
-        c.globalCompositeOperation = 'destination-out';
-        c.beginPath();
-        c.arc(24, 19, 7, 0, TAU);
-        c.fill();
-        c.restore();
+        crescent(c, 21, 22, 8, BONE.gold);
         twinklePath(c, 28, 28, 3, 0xfff4e4);
         ellipse(c, 12, 11, 3.5, 2, 'rgba(255,255,255,0.6)');
       },
@@ -513,7 +504,7 @@ const boneknight: MobArt = {
     { key: 'plume', x: 8, y: -94, ox: 0.2, oy: 0.95 },
     { key: 'jaw', x: -3, y: -60, ox: 0.5, oy: 0 },
     { key: 'head', x: -2, y: -60, ox: 0.5, oy: 0.82 },
-    { key: 'face', x: -5, y: -73 },
+    { key: 'face', x: -5, y: -68 },
     { key: 'shield', x: -24, y: -42 },
   ],
   head: { x: -2, y: -104 },
@@ -544,7 +535,7 @@ function wispTail(c: Ctx, f: number) {
   shape(c, pts, g);
 }
 const wisp: MobArt = {
-  id: 'wisp', w: 108, h: 110, fly: true,
+  id: 'wisp', w: 108, h: 124, fly: true,
   parts: {
     aura: { w: 110, h: 110, draw: (c) => softGlow(c, 55, 55, 55, 0x9fe6ff, 0.55) },
     t0: { w: 46, h: 40, draw: (c) => wispTail(c, 0) },
@@ -576,7 +567,7 @@ const wisp: MobArt = {
   face: { w: 38, h: 22, draw: (c, f) => paintFace(c, f, 38, 22, { gap: 8, r: 3.8, eye: 0x1f3a6a, blush: true, my: 6 }) },
   layout: [
     { key: 'aura', x: 0, y: -60, add: true, a: 0.7 },
-    { key: 't0', name: 'tail', x: 2, y: -38, ox: 0.5, oy: 0.05, a: 0.9 },
+    { key: 't0', name: 'tail', x: 1, y: -44, ox: 0.5, oy: 0.05, a: 0.9 },
     { key: 'shard', name: 'sh0', x: 30, y: -74 },
     { key: 'body', x: 0, y: -32, ox: 0.5, oy: 1 },
     { key: 'face', x: -3, y: -50 },
@@ -598,14 +589,14 @@ const thornbeast: MobArt = {
     spikes: {
       w: 104, h: 74, draw: (c) => {
         // thorns fanned over the back (centre near the bottom middle)
-        const cx = 56;
+        const cx = 50;
         const cy = 70;
         const n = 11;
         for (let pass = 0; pass < 2; pass++) {
           for (let i = 0; i < n; i++) {
-            const an = Math.PI * (1.08 + (i / (n - 1)) * 0.92) + (pass ? 0.07 : 0);
+            const an = Math.PI * (1.22 + (i / (n - 1)) * 0.66) + (pass ? 0.07 : 0);
             const r0 = 34 - pass * 2;
-            const r1 = (pass ? 58 : 66) - (i % 2) * 6;
+            const r1 = (pass ? 50 : 58) - (i % 2) * 6;
             const bx = cx + Math.cos(an) * r0;
             const by = cy + Math.sin(an) * r0 * 0.9;
             const tx = cx + Math.cos(an) * r1;
@@ -653,13 +644,13 @@ const thornbeast: MobArt = {
     },
     thorn: { w: 16, h: 6, draw: (c) => { shape(c, [{ x: 1, y: 3 }, { x: 15, y: 1 }, { x: 15, y: 5 }], THORN.spike, LINE, 1.2); shape(c, [{ x: 1, y: 3 }, { x: 6, y: 2.2 }, { x: 6, y: 3.8 }], THORN.tip); } },
   },
-  face: { w: 40, h: 24, draw: (c, f) => paintFace(c, f, 40, 24, { gap: 8, r: 3.8, blush: true, my: 9 }) },
+  face: { w: 40, h: 48, draw: (c, f) => paintFace(c, f, 40, 48, { gap: 9, r: 4.2, blush: true, my: 20 }) },
   layout: [
     { key: 'spikes', x: 10, y: -20, ox: 0.54, oy: 0.95 },
     { key: 'flower', x: 18, y: -74 },
     { key: 'feet', x: 2, y: 0, ox: 0.5, oy: 1 },
     { key: 'body', x: 0, y: -4, ox: 0.5, oy: 1 },
-    { key: 'face', x: -18, y: -44 },
+    { key: 'face', x: -19, y: -44 },
     { key: 'paw', x: -30, y: -12 },
   ],
   head: { x: -14, y: -76 },

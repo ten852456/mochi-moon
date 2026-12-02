@@ -13,7 +13,7 @@ import { BAKE_RES, bakedScale } from '../../art/rig';
 import * as F from '../../../sim/farm';
 import { LOOK_COLOR, canUpgrade, doublings, lookKey, lookOf, lookOriginY, lookUrl, type Look, type Producer } from './townLooks';
 import { TownMoments } from './townMoments';
-import { initTownWorld, refreshPins, type TownWorldHost } from './townWorld';
+import { initTownWorld, paintPinNames, refreshPins, type TownWorldHost } from './townWorld';
 
 let resolveTown!: (s: TownScene) => void;
 export const townReady = new Promise<TownScene>((r) => (resolveTown = r));
@@ -400,6 +400,7 @@ export class TownScene extends Phaser.Scene implements TownWorldHost {
   /** Re-draw the building labels after a language change. */
   refreshLabels() {
     for (const b of BUILDINGS) this.labels.get(b.id)?.setText(b.open ? b.name : `${b.name} · ${L('เร็วๆ นี้', 'soon')}`);
+    paintPinNames();
   }
 
   /** Outline the selected landmark's plot (a gold diamond on the ground; drawn once per selection, not per frame). */

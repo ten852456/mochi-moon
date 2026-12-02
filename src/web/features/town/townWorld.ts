@@ -90,6 +90,11 @@ export function initTownWorld(h: TownWorldHost) {
   clouds.append(cloudsIn);
   vig = el('div', 'tw-vig');
   pinsEl = el('div', 'tw-pins');
+  // the layer and its pins are controls (screen readers reach them while they show); clouds and vignette stay hidden
+  over.removeAttribute('aria-hidden');
+  pinsEl.removeAttribute('aria-hidden');
+  pinsEl.setAttribute('role', 'group');
+  pinsEl.setAttribute('aria-label', L('อาคารในเมือง', 'Town landmarks'));
   over.append(clouds, vig, pinsEl);
   clip.insertBefore(back, stage);
   stage.after(over);
@@ -153,6 +158,7 @@ function pickPin(id: string) {
 }
 
 export function paintPinNames() {
+  pinsEl?.setAttribute('aria-label', L('อาคารในเมือง', 'Town landmarks'));
   for (const b of BUILDINGS) {
     const p = pins.get(b.id);
     if (!p) continue;

@@ -322,6 +322,11 @@ function pinchMid(): { mid: [number, number]; d: number } {
 function bindPan() {
   clip.addEventListener('pointerdown', (e) => {
     if (!clip.classList.contains('pan') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // the first pointer of a new gesture: forget any finger whose release never arrived (it would turn a tap into a pinch)
+    if (e.isPrimary) {
+      fingers.clear();
+      pinch = null;
+    }
     fingers.set(e.pointerId, [e.clientX, e.clientY]);
     if (fingers.size === 2 && placed && world) {
       // a second finger: a pinch from here on (and never a tap: map input stays off until every finger is up)

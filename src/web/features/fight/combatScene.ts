@@ -188,9 +188,16 @@ export class CombatScene extends Phaser.Scene {
   preload() {
     // round skill badges for the in-fight skill strip and the cast pop
     for (const id of SKILL_ICON_IDS) this.load.image(`sk_${id}`, skillIcon(id));
-    // the end banner art (the word goes on its ribbon)
+  }
+
+  private bannersAsked = false;
+  /** the end banner art (the word goes on its ribbon): not needed before the first fight is near */
+  private loadBanners() {
+    if (this.bannersAsked) return;
+    this.bannersAsked = true;
     this.load.image('banner_win', IMAGES.bannerVictory);
     this.load.image('banner_lose', IMAGES.bannerDefeat);
+    this.load.start();
   }
 
   create() {
@@ -326,7 +333,10 @@ export class CombatScene extends Phaser.Scene {
       this.podiumGlow.setAlpha(1).setScale(1);
       this.tweens.add({ targets: this.podiumGlow, alpha: 0.35, scaleX: 1.08, scaleY: 1.08, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
-    if (hero) this.show(0, hero, look, W / 2);
+    if (hero) {
+      this.loadBanners();
+      this.show(0, hero, look, W / 2);
+    }
   }
 
   /**
@@ -422,6 +432,7 @@ export class CombatScene extends Phaser.Scene {
 
   play(data: PlayData, onEvent: (e: CombatEvent) => void, onDone: () => void) {
     this.idle(null);
+    this.loadBanners();
     this.endLabel = data.endLabel;
     this.fighters.forEach((f) => f.setFlipX(f === this.fighters[1]));
     this.builds = [data.left.build, data.right.build];

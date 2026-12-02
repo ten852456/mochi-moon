@@ -67,8 +67,12 @@ import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
 
 export interface Stage {
   town: TownScene;
-  combat: CombatScene;
-  tower: TowerScene;
+  /** null until needed (the arena: built in idle time after the town came up) */
+  combat: CombatScene | null;
+  tower: TowerScene | null;
+  needCombat(): Promise<CombatScene>;
+  /** finish = false: build it in small idle steps instead of at once */
+  needTower(finish?: boolean): Promise<TowerScene>;
   show(key: 'town' | 'combat' | 'tower'): void;
 }
 
@@ -604,7 +608,23 @@ const runActive = () => !!run && (run.phase === 'shop' || run.phase === 'relic' 
  */
 const arenaView = (): View => (runActive() ? phaseView(run!) : run && (run.phase === 'won' || run.phase === 'dead') ? 'over' : 'title');
 
+const arenaAwaited = new Set<() => void>();
+/** The arena scene is up. If not (a tap right after the page opened), `then` runs once it is. */
+function arenaUp(then: () => void): boolean {
+  if (stage.combat) scene = stage.combat;
+  if (scene) return true;
+  arenaAwaited.add(then);
+  if (arenaAwaited.size === 1)
+    void stage.needCombat().then(() => {
+      const fs = [...arenaAwaited];
+      arenaAwaited.clear();
+      fs.forEach((f) => f());
+    });
+  return false;
+}
+
 function render() {
+  if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && !arenaUp(render)) return;
   // leaving the hero select resets it: the next visit deals the 3 cards again, nothing open
   if (view !== 'title') {
     pickDealt = false;
@@ -618,7 +638,8 @@ function render() {
     shownView = view;
     onEnterView(view);
   }
-  if (view !== 'towerClimb') stage.tower.stop();
+  if (view !== 'towerClimb') stage.tower?.stop();
+  if (view === 'town' && selected === 'tower') void stage.needTower(false);
   stage.show(view === 'town' || view === 'profile' || view === 'leaderboard' ? 'town' : view === 'towerClimb' ? 'tower' : 'combat');
   // low run HP: the screen edges glow red in the shop (the fight has its own red vignette)
   const hpFrac = run && runActive() && view === 'shop' ? run.hp / R.START_HP : 1;
@@ -2692,13 +2713,15 @@ async function openReplay(id: string) {
   playReplay();
 }
 /** Show the last Tower climb in the Tower scene: the tower from outside, the last floor's fight, then the tower view. */
-function openClimbShow() {
+async function openClimbShow() {
   const c = TU.lastClimb();
   if (!c || !TU.tower) return;
+  const tower = await stage.needTower();
+  if (view !== 'town' || !TU.tower) return;
   view = 'towerClimb';
   climbNow = '';
   render();
-  stage.tower.play(
+  tower.play(
     { climb: c, info: TU.tower.floors },
     {
       onMode: (_mode, _n, text) => {
@@ -2712,7 +2735,7 @@ let climbNow = '';
 
 function renderTowerClimb() {
   const c = TU.lastClimb();
-  const t = stage.tower;
+  const t = stage.tower!;
   const rw = c?.rewards;
   const got = rw && t.mode === 'tower' ? [rw.ore ? `${IC.resImg('ore')} +${rw.ore}` : '', rw.moonstone ? `${IC.resImg('moonstone')} +${rw.moonstone}` : ''].filter(Boolean).join(' · ') : '';
   const room = t.mode === 'room';
@@ -2732,6 +2755,7 @@ function renderTowerClimb() {
 }
 
 function playReplay() {
+  if (!arenaUp(playReplay)) return;
   const f = replay!;
   if (f.v !== SIM_VERSION) {
     toast = L('replay นี้มาจากเกมเวอร์ชันเก่า ดูซ้ำไม่ได้แล้ว', 'This replay is from an older version of the game and can no longer be played');
@@ -2812,22 +2836,22 @@ function onClick(ev: Event) {
     return;
   }
   if (a === 'climbShow') {
-    openClimbShow();
+    void openClimbShow();
     return;
   }
   if (a === 'tcSpeed') {
-    const t = stage.tower;
+    const t = stage.tower!;
     t.speed = t.speed >= 4 ? 1 : t.speed * 2;
     render();
     return;
   }
   if (a === 'tcSkip') {
-    if (stage.tower.mode === 'intro') stage.tower.toTower();
-    else stage.tower.skipFight();
+    if (stage.tower?.mode === 'intro') stage.tower.toTower();
+    else stage.tower?.skipFight();
     return;
   }
   if (a === 'tcTower') {
-    stage.tower.toTower();
+    stage.tower?.toTower();
     return;
   }
   if (a === 'tcBack') {
@@ -2848,7 +2872,7 @@ function onClick(ev: Event) {
         }, true);
       }
       // a new climb (or the taster) plays in the Tower scene
-      if ((a === 'towerClimb' || a === 'towerTaster') && TU.lastClimb() !== before && view === 'town') openClimbShow();
+      if ((a === 'towerClimb' || a === 'towerTaster') && TU.lastClimb() !== before && view === 'town') void openClimbShow();
       else render();
     });
     if (a !== 'towerClimb') render();
@@ -3565,7 +3589,6 @@ export function startUI(st: Stage) {
   IC.initItemCards(); // before the keys: Esc closes an open item card first
   initHotkeys($panel); // first: a key that acts on a marked button is not seen by the listeners below
   stage = st;
-  scene = st.combat;
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)
   const logo = document.querySelector<HTMLElement>('header .logo');
   const goHome = () => {
@@ -3723,7 +3746,7 @@ export function startUI(st: Stage) {
   // language switch: re-label the fighters, re-render the panel, and re-write the fight log in the new language
   onLang(() => {
     names = namesFn();
-    scene.setNames(names);
+    scene?.setNames(names);
     if (!stage || !$panel.firstChild) return;
     render();
     if (view === 'fighting' || view === 'replay') logHist.slice(-80).forEach(writeLog);

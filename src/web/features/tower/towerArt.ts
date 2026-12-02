@@ -652,14 +652,26 @@ function paintGrave(c: Ctx) {
   flower(c, 10, h - 9, 2.2, '#f6b8d6');
 }
 
-/** paint every Tower texture once (keys: tw_room, tw_room_boss, tw_shell0-2, tw_win_off/on/lost, tw_roof, tw_ground, tw_door, tw_grave) */
-export function paintTowerArt(scene: Phaser.Scene) {
+/** paint every Tower texture once, one per step (keys: tw_room, tw_room_boss, tw_shell0-2, tw_win_off/on/lost, tw_roof, tw_ground, tw_door, tw_grave) */
+export function* paintTowerArt(scene: Phaser.Scene): Generator<void> {
   paint(scene, 'tw_room', ART.room.w, ART.room.h, (c) => paintRoom(c, false));
+  yield;
   paint(scene, 'tw_room_boss', ART.room.w, ART.room.h, (c) => paintRoom(c, true));
-  for (let v = 0; v < 3; v++) paint(scene, `tw_shell${v}`, ART.shell.w, ART.shell.h, (c) => paintShell(c, v));
-  for (const s of ['off', 'on', 'lost'] as const) paint(scene, `tw_win_${s}`, ART.win.w, ART.win.h, (c) => paintWindow(c, s));
+  yield;
+  for (let v = 0; v < 3; v++) {
+    paint(scene, `tw_shell${v}`, ART.shell.w, ART.shell.h, (c) => paintShell(c, v));
+    yield;
+  }
+  for (const s of ['off', 'on', 'lost'] as const) {
+    paint(scene, `tw_win_${s}`, ART.win.w, ART.win.h, (c) => paintWindow(c, s));
+    yield;
+  }
   paint(scene, 'tw_roof', ART.roof.w, ART.roof.h, paintRoof);
+  yield;
   paint(scene, 'tw_ground', ART.ground.w, ART.ground.h, paintGround);
+  yield;
   paint(scene, 'tw_door', 130, 150, paintDoor);
+  yield;
   paint(scene, 'tw_grave', ART.grave.w, ART.grave.h, paintGrave);
+  yield;
 }

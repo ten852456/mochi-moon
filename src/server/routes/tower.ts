@@ -21,7 +21,7 @@ import { bad, type Res } from '../http/http';
 import { SEASON, TOWER_BOARD, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
 import { ev } from './telemetry';
-import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
+import { GEAR_ON, MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
 import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
 
@@ -293,6 +293,8 @@ export function handleTowerCraft(raw: unknown, ip: string): Res {
   if (!allow('towercraft:' + ip, CLIMBS_PER_MIN, 60_000)) return bad('too many requests, slow down', 429);
   const item = body.item as CraftId;
   if (!CRAFT_IDS.includes(item)) return bad('bad item');
+  // equipment comes from Tower drops only (owner 2026-12-03)
+  if (GEAR_ON && (item === 'kit1' || item === 'kit2')) return bad('bad item');
   const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
   if (!farm) return { status: 409, json: { error: 'no town yet' } };
   const now = Date.now();

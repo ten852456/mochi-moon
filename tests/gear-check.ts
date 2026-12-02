@@ -1,0 +1,163 @@
+// Tower equipment in the account store (src/shared/gear.ts, docs/design/TOWER_GEAR.md). Part of npm test.
+import * as G from '../src/shared/gear';
+import * as V from '../src/shared/vault';
+import { SPECIAL_ODDS, SPECIAL_STEPS, specialsOf, type GearSlot, type GearTier } from '../src/sim/towerGear';
+
+let fails = 0;
+const check = (name: string, ok: boolean, info = '') => {
+  if (!ok) fails++;
+  console.log(`${ok ? '✔' : '✘'} ${name} ${info}`);
+};
+const T0 = Date.parse('2026-12-01T08:00:00+07:00');
+const W = V.weekOf(T0);
+const OWNED = ['knight', 'pyro', 'witch'];
+const open = () => {
+  const v = V.newVault(T0);
+  G.openGear(v, T0);
+  return v;
+};
+const RICH = { ore: 1e9 };
+const no = () => 0.999;
+const yes = () => 0;
+const give = (v: V.Vault, slot: GearSlot, tier: GearTier, dice: [number, number] = [0, 0]) => (G.dropGear(v, slot, tier, dice, T0) as { item: G.GearItem }).item;
+const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W) => G.applyGearOp(v, o, OWNED, { ore }, dice, T0, week);
+
+// the switch: nothing exists until the server opens it
+{
+  const v = V.newVault(T0);
+  check('a store has no equipment until the server opens it', v.gear === undefined && !('gear' in V.vaultView(v, T0)) && op(v, { op: 'gearOff', id: 'g1' }) === 'no equipment yet' && G.dropGear(v, 'weapon', 1, [0, 0], T0) === 'no equipment yet');
+}
+// drops
+{
+  const v = open();
+  const w = give(v, 'weapon', 2, [0.99, 0.99]);
+  check('a drop: full, special of its slot, best step on the best roll', w.left === G.GEAR_RUNS && specialsOf('weapon').includes(w.special!.id as never) && w.special!.step === SPECIAL_STEPS - 1);
+  check('T1 is bound; a T2 drop can be traded while never worn', give(v, 'armour', 1).bound && !G.gearTradable(give(v, 'armour', 1)) && G.gearTradable(w));
+  const c = give(v, 'charm', 1);
+  check('a charm has a kind and no special', !!c.charm && !c.special);
+  check('bad drops are refused', G.dropGear(v, 'ring' as never, 1, [0, 0], T0) === 'bad gear' && G.dropGear(v, 'weapon', 4 as never, [0, 0], T0) === 'bad gear');
+  const n = [0, 0, 0, 0, 0];
+  for (let i = 0; i < 10000; i++) n[G.rollStep((i + 0.5) / 10000)]++;
+  check('special steps follow the shown odds exactly', n.every((x, i) => x === SPECIAL_ODDS[i] * 100), n.join('/'));
+  const full = open();
+  for (let i = 0; i < G.GEAR_BAG; i++) give(full, 'weapon', 1);
+  const over = G.dropGear(full, 'armour', 3, [0, 0], T0);
+  check('a full bag turns the drop into parts of its slot (T3 = 9)', typeof over !== 'string' && 'parts' in over && over.parts === 9 && full.gear!.parts.armour === 9 && G.bagCount(full.gear!) === G.GEAR_BAG);
+}
+// wear, equip, synthesise back
+{
+  const v = open();
+  const a = give(v, 'weapon', 2);
+  const b = give(v, 'weapon', 2);
+  check('equip needs an owned hero and an existing piece', op(v, { op: 'gearEquip', id: a.id, hero: 'sage' }) === 'hero not owned' && op(v, { op: 'gearEquip', id: 'nope', hero: 'knight' }) === 'no such item');
+  check('equip: free, worn, bound', JSON.stringify(op(v, { op: 'gearEquip', id: a.id, hero: 'knight' })) === '{"ore":0}' && a.on === 'knight' && a.bound);
+  op(v, { op: 'gearEquip', id: b.id, hero: 'knight' });
+  check('a second weapon swaps the first back to the bag', b.on === 'knight' && a.on === undefined);
+  const before = JSON.stringify({ ...b, on: undefined });
+  check('synthesise back is free and changes nothing but the hero', JSON.stringify(op(v, { op: 'gearOff', id: b.id })) === '{"ore":0}' && JSON.stringify({ ...b, on: undefined }) === before && b.on === undefined && b.bound);
+  op(v, { op: 'gearEquip', id: b.id, hero: 'knight' });
+  op(v, { op: 'gearEquip', id: give(v, 'armour', 1).id, hero: 'knight' });
+  check('the engine gets what the hero wears', G.gearSetOf(v, 'knight').weapon?.tier === 2 && G.gearSetOf(v, 'knight').armour?.tier === 1 && !G.gearSetOf(v, 'knight').charm && JSON.stringify(G.gearSetOf(v, 'pyro')) === '{}');
+  let broke: string[] = [];
+  for (let i = 0; i < G.GEAR_RUNS; i++) broke = G.wearGear(v, ['knight'], T0);
+  check('after 10 climbs it breaks: still worn, gives nothing', broke.length === 2 && b.left === 0 && b.on === 'knight' && JSON.stringify(G.gearSetOf(v, 'knight')) === '{}' && G.wearGear(v, ['knight'], T0).length === 0 && b.left === 0);
+  check('repair needs the ore of its tier', op(v, { op: 'gearRepair', id: b.id }, no, 39) === 'not enough ore' && (op(v, { op: 'gearRepair', id: b.id }, no, 40) as G.GearOpOut).ore === 40 && b.left === 10 && op(v, { op: 'gearRepair', id: b.id }) === 'not worn out');
+  check('the piece works again after a repair', G.gearSetOf(v, 'knight').weapon?.tier === 2);
+}
+{
+  const v = open();
+  const x = give(v, 'weapon', 1);
+  const y = give(v, 'weapon', 1);
+  op(v, { op: 'gearEquip', id: x.id, hero: 'knight' });
+  op(v, { op: 'gearEquip', id: y.id, hero: 'pyro' });
+  for (let i = 0; i < G.GEAR_BAG; i++) give(v, 'armour', 1);
+  check('a full bag blocks taking off and a move that sends a piece to it', op(v, { op: 'gearOff', id: x.id }) === 'bag full' && op(v, { op: 'gearEquip', id: x.id, hero: 'pyro' }) === 'bag full' && x.on === 'knight' && y.on === 'pyro');
+}
+// taking apart
+{
+  const v = open();
+  const w = give(v, 'weapon', 3);
+  op(v, { op: 'gearEquip', id: w.id, hero: 'knight' });
+  check('a worn piece cannot be taken apart', op(v, { op: 'gearScrap', id: w.id }) === 'worn');
+  op(v, { op: 'gearOff', id: w.id });
+  op(v, { op: 'gearScrap', id: w.id });
+  op(v, { op: 'gearScrap', id: give(v, 'weapon', 2).id });
+  op(v, { op: 'gearScrap', id: give(v, 'weapon', 1).id });
+  check('parts: T3 9, T2 3, T1 1, same slot only', v.gear!.parts.weapon === 13 && v.gear!.parts.armour === 0 && v.gear!.items.length === 0);
+  v.gear!.parts.weapon = G.PARTS_MAX;
+  check('full parts block taking apart (nothing is lost)', op(v, { op: 'gearScrap', id: give(v, 'weapon', 2).id }) === 'parts full' && v.gear!.items.length === 1);
+}
+// upgrade
+{
+  const v = open();
+  const w = give(v, 'weapon', 1, [0, 0.5]);
+  check('an upgrade needs a part of its slot and ore', op(v, { op: 'gearUp', id: w.id }) === 'not enough parts' && ((v.gear!.parts.weapon = 50), op(v, { op: 'gearUp', id: w.id }, no, 9)) === 'not enough ore' && v.gear!.parts.weapon === 50);
+  const fails4 = [1, 2, 3, 4].map(() => (op(v, { op: 'gearUp', id: w.id }) as G.GearOpOut).res as { ok: boolean; tries: number });
+  check('4 failed tries: the piece stays, parts burn, the counter climbs', fails4.every((r) => !r.ok) && fails4[3].tries === 4 && w.tier === 1 && v.gear!.parts.weapon === 46 && v.gear!.items.includes(w));
+  const step = w.special!.step;
+  const fifth = op(v, { op: 'gearUp', id: w.id }) as G.GearOpOut;
+  check('the 5th is certain, costs 10 ore, keeps the special step, binds and resets the counter', fifth.ore === 10 && w.tier === 2 && w.special!.step === step && w.bound && v.gear!.tries.weapon[0] === 0);
+  let n = 0;
+  while ((w.tier as number) < 3 && n < 25) { op(v, { op: 'gearUp', id: w.id }); n++; }
+  check('T2 → T3 with every roll failing: certain on the 20th', n === 20 && (w.tier as number) === 3 && v.gear!.t3 === 1);
+  check('T3 is the top', op(v, { op: 'gearUp', id: w.id }) === 'top tier');
+  check('counters are per slot type', v.gear!.tries.armour[0] === 0 && v.gear!.tries.weapon[1] === 0);
+}
+{
+  const v = open();
+  v.gear!.parts.weapon = 20;
+  for (let i = 0; i < 3; i++) op(v, { op: 'gearUp', id: give(v, 'weapon', 2).id }, yes);
+  const last = give(v, 'weapon', 2);
+  check('3 T3 upgrades a week, then the limit', v.gear!.t3 === 3 && op(v, { op: 'gearUp', id: last.id }, yes) === 'weekly T3 limit' && v.gear!.parts.weapon === 17 && G.gearView(v, W)!.t3Left === 0);
+  check('a new week counts again', (op(v, { op: 'gearUp', id: last.id }, yes, RICH.ore, W + 1) as G.GearOpOut).res !== undefined && last.tier === 3);
+  check('T1 → T2 has no weekly limit', (op(v, { op: 'gearUp', id: give(v, 'weapon', 1).id }, yes, RICH.ore, W + 1) as G.GearOpOut).res !== undefined);
+}
+// reroll
+{
+  const v = open();
+  const w = give(v, 'weapon', 2, [0, 0]);
+  const charm = give(v, 'charm', 2);
+  check('a charm has no special to reroll', op(v, { op: 'gearRoll', id: charm.id }) === 'no special');
+  const r = op(v, { op: 'gearRoll', id: w.id, keep: true }, () => 0.5) as G.GearOpOut;
+  check('a reroll costs 10 ore at T2 and waits for a choice', r.ore === 10 && w.next?.id === 'boss' && w.special!.step === 0 && op(v, { op: 'gearRoll', id: w.id }) === 'pick a special first' && op(v, { op: 'gearUp', id: w.id }) === 'pick a special first');
+  op(v, { op: 'gearPick', id: w.id, take: false });
+  check('keep the old one', !w.next && w.special!.step === 0 && op(v, { op: 'gearPick', id: w.id, take: true }) === 'nothing to pick');
+  for (let i = 1; i < G.REROLL_SURE; i++) {
+    op(v, { op: 'gearRoll', id: w.id, keep: true }, yes);
+    if (i < G.REROLL_SURE - 1) op(v, { op: 'gearPick', id: w.id, take: false });
+  }
+  check('the 30th reroll is the best step, and the count restarts', w.next?.step === SPECIAL_STEPS - 1 && w.rolls === 0);
+  op(v, { op: 'gearPick', id: w.id, take: true });
+  check('take the new one', w.special?.step === SPECIAL_STEPS - 1 && !w.next);
+}
+// the old Kits
+{
+  const v = V.newVault(T0);
+  V.addKit(v, { tier: 1 }, T0);
+  V.addKit(v, { tier: 2 }, T0);
+  V.addKit(v, { tier: 3, line: 'hit' }, T0);
+  v.kit[1].on = 'knight';
+  v.kit[1].uses = 7;
+  const again = structuredClone(v);
+  G.openGear(v, T0);
+  G.openGear(again, T0);
+  const items = v.gear!.items;
+  check('Kit T1 → T1 + T1, T2 → T2 + T2, T3 → weapon T3 + armour T2', items.map((g) => g.slot[0] + g.tier).join(' ') === 'w1 a1 w2 a2 w3 a2');
+  check('worn stays worn, the uses left become climbs left (7 of 20 → 4 of 10)', items[2].on === 'knight' && items[3].on === 'knight' && items[2].left === 4 && items[2].bound && items[0].on === undefined && items[0].left === 10);
+  check('no Kit is left, the old ones are kept on record, and it converts the same way again', v.kit.length === 0 && v.gear!.oldKit.length === 3 && JSON.stringify(v.gear) === JSON.stringify(again.gear));
+  G.openGear(v, T0);
+  check('opening twice changes nothing', v.gear!.items.length === 6);
+  V.addKit(v, { tier: 2 }, T0);
+  G.openGear(v, T0);
+  check('a Kit that arrives later is converted too', v.kit.length === 0 && v.gear!.items.length === 8);
+  const loaded = V.loadVault(JSON.parse(JSON.stringify(v)), T0);
+  check('a saved store loads the same equipment', JSON.stringify(loaded.gear) === JSON.stringify(v.gear));
+  check('a broken stored part never throws', G.loadGear({ items: [null, { id: 'g1', slot: 'ring', tier: 9 }], parts: null })!.items.length === 0 && G.loadGear(7) === undefined);
+  check('the view shows the bag and the weekly limit', G.gearView(v, W)!.bag.max === G.GEAR_BAG && G.gearView(v, W)!.t3Left === G.T3_WEEK);
+}
+
+if (fails) {
+  console.error(`${fails} gear check(s) failed`);
+  process.exit(1);
+}
+console.log('all gear checks passed');

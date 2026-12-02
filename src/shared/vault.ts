@@ -5,6 +5,7 @@
 // Pure functions: the caller passes the time and the clock scale; no Date.now(), no Math.random().
 import type { Build, Line } from '../sim/types';
 import { LINES } from '../sim/types';
+import { gearView, loadGear, type GearStore } from './gear';
 
 export const VAULT_V = 3;
 
@@ -111,6 +112,8 @@ export interface Vault {
   v: number;
   seals: Seal[];
   kit: Kit[];
+  /** Tower equipment (src/shared/gear.ts): only once the server opened it (TOWER_GEAR) */
+  gear?: GearStore;
   /** hero → its Save (only owned heroes) */
   saves: Record<string, Save>;
   /** hero → the newest run that could replace its Save ("Replace Witch's Save with this run?") */
@@ -601,6 +604,7 @@ export function vaultView(v: Vault, now: number, scale = 1) {
     v: v.v,
     seals: v.seals.map((s) => ({ ...s, tradable: sealTradable(s) })),
     kit: v.kit.map((k) => ({ ...k, tradable: kitTradable(k) })),
+    ...(v.gear ? { gear: gearView(v, week) } : {}),
     saves: v.saves,
     pending: v.pending,
     supplies: v.supplies,
@@ -630,6 +634,7 @@ export function loadVault(x: unknown, now: number, scale = 1): Vault {
     lineRank: { ...base.lineRank, ...(v.lineRank ?? {}) },
     seals: Array.isArray(v.seals) ? v.seals : [],
     kit: Array.isArray(v.kit) ? v.kit : [],
+    ...(v.gear ? { gear: loadGear(v.gear) } : {}),
     tray: Array.isArray(v.tray) ? v.tray : [],
     mail: Array.isArray(v.mail) ? v.mail : [],
     claimDay: typeof v.claimDay === 'number' ? v.claimDay : -1,

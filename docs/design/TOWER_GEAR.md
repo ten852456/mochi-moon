@@ -16,6 +16,26 @@ nothing asks for rules 3, sends a `gear` set or passes a `light` yet, and rules 
   boss 18%, staggered 30%, normal monster 36% (weapons); under half HP 15.5%, in front 6.8% (armour, hit damage only).
   The sizes are balanced so the five are about equal; AoE and boss-ultimate reductions were cut (almost no effect).
 
+## The account store (`src/shared/gear.ts`)
+
+Only when the server has `TOWER_GEAR=on` (default off). The player ops are in `POST /api/vault`.
+
+- 10 climbs to a piece, then it breaks (stays worn, gives nothing). Repair to full: 14 / 40 / 60 ore by tier [I].
+- The bag holds 30 pieces; worn pieces and parts take no room. A drop into a full bag becomes parts. Taking a piece
+  apart gives T1 parts of its slot type: T1 1, T2 3, T3 9.
+- Upgrade: the main piece is never lost. A try burns 1 part of the slot type and 10 ore (T1 to T2, 50%, certain on the
+  5th) or 20 ore (T2 to T3, 15%, certain on the 20th). The counters are per slot type on the account. 3 T3 upgrades a
+  week. The special keeps its step, so its number never goes down; an upgraded piece is bound.
+- Reroll a special: 5 / 10 / 20 ore, keep the old one or take the new one, option to keep the type, the best step is
+  certain on the 30th reroll of the piece.
+- Synthesise back (taking a piece off) is free and changes nothing. Wearing a piece binds it. Only T2+ that was never
+  worn or upgraded can be traded.
+- Upgrades and rerolls: the server rolls, one per request with a request id (a retry gets the same answer), on disk
+  before the answer is shown (as for a Crack).
+- Old Kits are converted when the store opens: Kit T1 / T2 to weapon + armour of the tier, Kit T3 to weapon T3 +
+  armour T2, the uses left become climbs left, worn stays worn. The old list is kept in `oldKit`. With the switch on,
+  Kit cannot be crafted.
+
 ## Floors and modifiers (rules 3)
 
 The floor scale × `FLOOR_CURVE` (F5 ×0.42, F10 ×0.44, F15 ×0.70, F20 ×0.86). Regenerating 1.5 → 1.0%, Frenzied 30 →

@@ -351,7 +351,7 @@ function capFarms() {
  */
 const vaultValue = (v: Vault) =>
   Object.values(v.lineRank ?? {}).reduce((a, x) => a + (Number(x) || 0), 0) + Object.keys(v.saves ?? {}).length * 5 +
-  ((v.seals?.length ?? 0) + (v.kit?.length ?? 0)) * 3 + (v.moonstone ? v.moonstone.bound + v.moonstone.tradable : 0) * 5 +
+  ((v.seals?.length ?? 0) + (v.kit?.length ?? 0) + (v.gear?.items?.length ?? 0)) * 3 + (v.moonstone ? v.moonstone.bound + v.moonstone.tradable : 0) * 5 +
   (v.testBalance !== undefined && v.testBalance !== 1000 ? 5 : 0) +
   (v.supplies ? (Number(v.supplies.ration) || 0) + (Number(v.supplies.spareHeart) || 0) : 0);
 function capVaults() {

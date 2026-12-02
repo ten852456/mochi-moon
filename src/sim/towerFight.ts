@@ -317,20 +317,23 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     emit(target, { type: 'damage', amount: amount - blocked, blocked, src, kind, by: by ? by.w : -1 });
     if (undying) fireUlt(target);
     target.hooks.onDamaged?.(hookApi(target), amount - blocked, kind);
-    if (isM(target) && by && !isM(by) && kind !== 'fatigue') fill(gear?.bar ? mulP(amount, ONE + gear.bar) : amount, line);
+    if (isM(target) && by && !isM(by) && kind !== 'fatigue') fill(amount, line, by);
   }
 
   // ---------- stagger ----------
   const lineMult = (line: string) => (weak.has(line) ? BAR_WEAK : resist.has(line) ? BAR_RESIST : ONE);
-  function fill(n: number, line: string) {
+  /** by = the hero who fills it (their bar charm counts), or null */
+  function fill(n: number, line: string, by: TF | null) {
     if (staggerT > 0 || M.hp <= 0 || n <= 0) return;
+    const charm = by ? gearOf(by)?.bar : undefined;
+    if (charm) n = mulP(n, ONE + charm);
     const m = lineMult(line);
     bar += Math.max(1, mulP(n, ults.some((u) => u.wind > 0) ? mulP(m, BAR_WINDUP) : m));
     lastFill = t;
     if (bar >= barMax) breakBar();
   }
   /** control that landed on the monster fills the bar too */
-  const fillCtl = (ticks: number, line: string) => fill(rdiv(mulP(barMax, BAR_CTL) * ticks, TPS), line);
+  const fillCtl = (ticks: number, line: string, by: TF | null) => fill(rdiv(mulP(barMax, BAR_CTL) * ticks, TPS), line, by);
   function breakBar() {
     breaks++;
     bar = 0;
@@ -493,7 +496,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     }
   }
   /** a freeze of tP ppm ticks (the caster's modifiers already in) lands on foe; returns the ticks added */
-  function landFreeze(foe: TF, tP: number, st: BlockStat | null, line: string): number {
+  function landFreeze(foe: TF, tP: number, st: BlockStat | null, line: string, by: TF | null): number {
     if (!canControl(foe)) {
       emit(foe, { type: 'status', status: 'freeze', value: 0 });
       return 0;
@@ -517,7 +520,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     }
     emit(foe, { type: 'status', status: 'freeze', value: ticks });
     if (ticks >= REACT_MIN) controlled(foe);
-    if (isM(foe) && added > 0) fillCtl(added, line);
+    if (isM(foe) && added > 0) fillCtl(added, line, by);
     return added;
   }
   /** a slow of p (ppm share) for secs (ppm seconds, the caster's modifiers already in); returns ticks added */
@@ -598,7 +601,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
           foe.frozen = ticks;
           emit(foe, { type: 'status', status: 'freeze', value: ticks });
           if (ticks >= REACT_MIN) controlled(foe);
-          fillCtl(added, line);
+          fillCtl(added, line, f);
         } else {
           foe.side_.resisted++;
           emit(foe, { type: 'status', status: 'freeze', value: 0 });
@@ -776,7 +779,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
       freeze(secs) {
         let tP = mulP((P(secs) + (f.relics.has('permafrost') ? P(T['relic.permafrost']) : 0)) * TPS, ctl);
         if (f.hooks.freezeTicks) tP = f.hooks.freezeTicks(tP);
-        landFreeze(foe, tP, st, line);
+        landFreeze(foe, tP, st, line, f);
       },
       slow(pct0, secs0) {
         let p0 = P(pct0);
@@ -803,7 +806,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
           for (const u of ults) if (u.u.kind === 'timed' && u.wind === 0) u.prog = Math.max(0, u.prog - ticks * ONE);
           foe.immuneUntil = t + CTL_IMMUNE;
           f.ctlLanded++;
-          fillCtl(ticks, line);
+          fillCtl(ticks, line, f);
         } else foe.side_.resisted++;
         emit(foe, { type: 'status', status: 'delay', value: ticks });
       },
@@ -1007,7 +1010,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
       if (M.hp <= 0) return;
       if (e.burn && x.hp > 0) addBurn(x, Math.max(1, mulP(mBase, P(e.burn[0]))), P(e.burn[1]), -1, M);
       if (e.poison && x.hp > 0) addPoison(x, Math.max(1, mulP(mBase, P(e.poison[0]))), P(e.poison[1]), -1, M);
-      if (e.freeze && x.hp > 0) landFreeze(x, P(e.freeze) * TPS, null, 'none');
+      if (e.freeze && x.hp > 0) landFreeze(x, P(e.freeze) * TPS, null, 'none', null);
       if (e.slow && x.hp > 0) landSlow(x, P(e.slow[0]), P(e.slow[1]));
     }
     // a fallen monster neither shields nor heals itself (a heal would stand it back up)

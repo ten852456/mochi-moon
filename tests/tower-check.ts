@@ -350,6 +350,19 @@ const floors = TW.floorsFor(1, 1);
   const hurtHit = (g: TG.GearFight) => amount(hitsOn(fightOf(heroes, 'golem', {}, hurt.map((h) => ({ ...h, gear: g }))))[0]);
   check('low special: a hero under half HP takes less', hurtHit({ low: P(0.5) }) > 0 && hurtHit({ low: P(0.5) }) < hurtHit({}));
   const bar = fightOf(heroes, 'golem', {}, gear({ bar: P(1) }));
+  // control fills the bar too: the same freeze fills twice as much with a ×2 charm (Codex review)
+  const frost = (g: TG.GearFight) => {
+    for (let s = 1; s < 40; s++) {
+      const r = fightOf(['witch'], 'golem', { seed: s }, [{ gear: g }]);
+      const i = r.events.findIndex((e) => e.type === 'status' && e.status === 'freeze' && e.w === 3 && e.value > 0);
+      const next = r.events[i + 1];
+      if (i > 0 && next && !r.events.slice(0, i + 1).some((e) => e.type === 'break') && next.t === r.events[i].t && next.type !== 'damage' && next.s.bar[0] > r.events[i].s.bar[0]) return { s, add: next.s.bar[0] - r.events[i].s.bar[0] };
+    }
+    return { s: 0, add: 0 };
+  };
+  const cold = frost({});
+  const charmed = frost({ bar: P(1) });
+  check('bar charm: control fills the bar faster too', cold.add > 0 && cold.s === charmed.s && Math.abs(charmed.add - 2 * cold.add) <= 2, `${cold.add} → ${charmed.add}`);
   const breakAt = (r: ReturnType<typeof towerFight>) => r.events.find((e) => e.type === 'break')?.t ?? Infinity;
   check('bar charm: the monster breaks sooner', breakAt(bar) < breakAt(plainBoss), `${breakAt(plainBoss) / 10}s → ${breakAt(bar) / 10}s`);
 }

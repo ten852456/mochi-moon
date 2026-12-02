@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { siteFacts } from './src/web/landing/siteFacts';
 
 /** the game version (package.json) for the client: release notes and the "new version" banner */
 const VERSION = JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8')).version as string;
@@ -9,7 +10,8 @@ const page = (p: string) => resolve(import.meta.dirname, 'src/web', p);
 
 export default defineConfig({
   root: 'src/web',
-  define: { __APP_VERSION__: JSON.stringify(VERSION) },
+  // __SITE__: what the landing page quotes from the game code (its browser bundle has no sim in it)
+  define: { __APP_VERSION__: JSON.stringify(VERSION), __SITE__: JSON.stringify(siteFacts()) },
   plugins: [
     {
       // dev only: /play and /admin (no trailing slash, query kept) are their pages, as the production server does;

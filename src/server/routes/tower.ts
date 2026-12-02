@@ -14,6 +14,7 @@ import { HEROES_BY_ID } from '../../sim/heroes';
 import { hashSeed } from '../../sim/rng';
 import * as TW from '../../sim/tower';
 import { LINES } from '../../sim/types';
+import * as G from '../../shared/gear';
 import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
@@ -60,7 +61,8 @@ export function floorsToday(now: number): TW.Floor[] {
   const key = `${SEASON}:${day}`;
   const hit = floorCache.get(key);
   if (hit) return hit;
-  const floors = TW.floorsFor(SEASON, day);
+  // equipment rules (docs/design/TOWER_GEAR.md) come with the equipment switch
+  const floors = TW.floorsFor(SEASON, day, GEAR_ON ? 3 : 2);
   floorCache.set(key, floors);
   if (floorCache.size > 4) floorCache.delete(floorCache.keys().next().value!);
   return floors;
@@ -210,6 +212,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
     heroes: (ids as string[]).map((h, i) => ({
       build: v.saves[h]?.build ?? loaner(h),
       ...(gear[i].seal ? { seal: { line: gear[i].seal!.line, grade: gear[i].seal!.grade, roll: gear[i].seal!.roll, timing: gear[i].seal!.timing, ...(gear[i].seal!.mutated ? { mutated: true } : {}) } } : {}),
+      ...(GEAR_ON ? { gear: G.gearSetOf(v, h) } : {}),
       ...(gear[i].kit ? { kit: { tier: gear[i].kit!.tier, ...(gear[i].kit!.line ? { line: gear[i].kit!.line } : {}) } } : {}),
     })) as TW.TowerTeam['heroes'],
     supplyRule: rule,
@@ -234,6 +237,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
     // wear: supplies used, Kit 2 uses, a Seal 1 use
     for (let i = 0; i < full.used.ration; i++) V.useSupply(v, 'ration', now);
     for (let i = 0; i < full.used.spareHeart; i++) V.useSupply(v, 'spareHeart', now);
+    if (GEAR_ON) G.wearGear(v, ids as string[], now);
     for (const g of gear) {
       if (g.kit) V.wear(v, g.kit.id, KIT_WEAR, now);
       if (g.seal) V.wear(v, g.seal.id, SEAL_WEAR, now);

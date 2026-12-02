@@ -32,6 +32,8 @@ Only when the server has `TOWER_GEAR=on` (default off). The player ops are in `P
   worn or upgraded can be traded.
 - Upgrades and rerolls: the server rolls, one per request with a request id (a retry gets the same answer), on disk
   before the answer is shown (as for a Crack).
+- With the switch on, climbs use rules 3 floors and the worn equipment; a counted climb takes 1 from every working piece
+  the three heroes wear, practice and the taster take nothing.
 - Old Kits are converted when the store opens: Kit T1 / T2 to weapon + armour of the tier, Kit T3 to weapon T3 +
   armour T2, the uses left become climbs left, worn stays worn. The old list is kept in `oldKit`. With the switch on,
   Kit cannot be crafted.

@@ -84,8 +84,12 @@ const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W) => G.a
   op(v, { op: 'gearScrap', id: give(v, 'weapon', 2).id });
   op(v, { op: 'gearScrap', id: give(v, 'weapon', 1).id });
   check('parts: T3 9, T2 3, T1 1, same slot only', v.gear!.parts.weapon === 13 && v.gear!.parts.armour === 0 && v.gear!.items.length === 0);
-  v.gear!.parts.weapon = G.PARTS_MAX;
-  check('full parts block taking apart (nothing is lost)', op(v, { op: 'gearScrap', id: give(v, 'weapon', 2).id }) === 'parts full' && v.gear!.items.length === 1);
+  // parts have no cap: a drop into a full bag never loses any (Codex review)
+  const many = open();
+  many.gear!.parts.armour = 998;
+  for (let i = 0; i < G.GEAR_BAG; i++) give(many, 'weapon', 1);
+  const late = G.dropGear(many, 'armour', 3, [0, 0], T0);
+  check('a drop into a full bag credits every part it reports', typeof late !== 'string' && 'parts' in late && many.gear!.parts.armour === 998 + late.parts && late.parts === 9);
 }
 // upgrade
 {

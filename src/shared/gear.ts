@@ -9,8 +9,6 @@ import type { Kit, Vault } from './vault';
 export const GEAR_RUNS = 10;
 /** pieces in the bag (worn pieces and parts take no room) */
 export const GEAR_BAG = 30;
-/** spare T1 material per slot type */
-export const PARTS_MAX = 999;
 /** ore to repair a piece to full, and to reroll its special */
 export const REPAIR_ORE: Record<GearTier, number> = { 1: 14, 2: 40, 3: 60 };
 export const REROLL_ORE: Record<GearTier, number> = { 1: 5, 2: 10, 3: 20 };
@@ -75,7 +73,7 @@ const touch = (v: Vault, now: number) => {
 export const gearTradable = (g: GearItem) => g.tier >= 2 && !g.bound && !g.on;
 export const bagCount = (s: GearStore) => s.items.filter((g) => !g.on).length;
 const addParts = (s: GearStore, slot: GearSlot, n: number) => {
-  s.parts[slot] = Math.min(PARTS_MAX, s.parts[slot] + n);
+  s.parts[slot] += n;
 };
 
 /** one roll (0 ≤ r < 1) → a special's step: the better, the rarer */
@@ -217,7 +215,6 @@ export function applyGearOp(v: Vault, o: GearOp, owned: string[], wallet: { ore:
     }
     case 'gearScrap': {
       if (g.on) return 'worn';
-      if (s.parts[g.slot] + SCRAP_PARTS[g.tier] > PARTS_MAX) return 'parts full';
       s.items = s.items.filter((x) => x !== g);
       addParts(s, g.slot, SCRAP_PARTS[g.tier]);
       return { ore: 0 };

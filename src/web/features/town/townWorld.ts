@@ -4,21 +4,19 @@
 // round the 640×300 town canvas. Design note: docs/design/TOWN_ZOOM.md.
 //
 // The land is one canvas under the town's own (layout.ts places that one; stageView() says where). It is painted in
-// small steps while the page is idle, before anyone zooms out, and then only moved by a transform. It carries the
-// town's ground on past the canvas edge, so the edge needs no mask and cannot be seen.
+// small steps while the page is idle, before anyone zooms out, and then only moved by a transform. Its
+// ground is the town's own (moonGround.ts paints both from the same numbers), so the canvas edge cannot be seen.
 import { onStagePlaced, panZoomBy, setPanWorld, setPanZoom, stageView, type FreeRect, type StageView } from '../../app/layout';
 import { bootProfile } from '../../app/perf';
 import { reducedMotion } from '../fight/fx';
 import { typingOrModified } from '../../ui/hotkeys';
+import { DUST, LAND, depthOf, ellipse, horizon, inCrater, outside, paintMoonGround, seeded, type C2 } from './moonGround';
 import { H, W } from './townIso';
-import { paintEdgeDeco, paintGroundBeyond, paintRock } from './townIsoArt';
+import { paintBuilt, paintEdgeDeco, paintRock } from './townIsoArt';
 
-/** the painted land (world units; the town canvas is [0, W] × [0, H] in the middle): what the farthest view shows */
-const LAND = { x0: -480, y0: -240, x1: 1120, y1: 540 };
 /** plain sky over it and plain dust under it (the layer's own background): only tall, narrow free areas get there */
 const EXTENT = { ...LAND, y0: -460, y1: 760 };
 const SKY = '#150e27';
-const DUST = '#a196cc';
 /** the farthest view keeps this much round the town (above it more: the horizon and some sky); a drag may move it this
  * far off its place (world units) */
 const MARGIN = { side: 20, top: 70 };
@@ -98,7 +96,6 @@ function el(tag: string, cls: string) {
   e.setAttribute('aria-hidden', 'true');
   return e;
 }
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const rgba = (c: number, a: number) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a.toFixed(3)})`;
 
 // ---------------------------------------------------------------- the screen
@@ -193,75 +190,6 @@ function paintIdle() {
   next(step);
 }
 
-const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-
-/** smooth value noise in [0, 1] */
-function noise(x: number, y: number) {
-  const h = (i: number, j: number) => {
-    const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
-    return n - Math.floor(n);
-  };
-  const i = Math.floor(x);
-  const j = Math.floor(y);
-  const fx = x - i;
-  const fy = y - j;
-  const u = fx * fx * (3 - 2 * fx);
-  const v = fy * fy * (3 - 2 * fy);
-  const a = h(i, j) + (h(i + 1, j) - h(i, j)) * u;
-  const b = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * u;
-  return a + (b - a) * v;
-}
-
-/** distance (world units) from a point to the town canvas rect (0 inside) */
-const outside = (x: number, y: number) => Math.hypot(Math.max(0, -x, x - W), Math.max(0, -y, y - H));
-/** the moon's horizon: a wide curve behind the town, with low rolling hills */
-const horizon = (x: number) => -52 + ((x - W / 2) / 800) ** 2 * 120 - 5 * Math.sin(x / 63) - 3 * Math.sin(x / 27 + 1.3);
-/** things get smaller toward the horizon */
-const depthOf = (x: number, y: number) => 0.35 + 0.65 * clamp01((y - horizon(x)) / 300);
-
-type C2 = CanvasRenderingContext2D;
-function ellipse(c: C2, x: number, y: number, rx: number, ry: number) {
-  c.beginPath();
-  c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-}
-
-/** A crater seen from the town's angle, lit from the upper left like everything else (DESIGN §5). */
-function crater(c: C2, x: number, y: number, r: number) {
-  const q = r * 0.52;
-  // thrown-out dust round it, the raised rim, the bowl: shaded at the near-light wall, lit at the far one
-  const g = c.createRadialGradient(x, y, r * 0.8, x, y, r * 1.7);
-  g.addColorStop(0, 'rgba(222,214,246,0.5)');
-  g.addColorStop(1, 'rgba(222,214,246,0)');
-  c.save();
-  c.translate(x, y);
-  c.scale(1, 0.52);
-  c.translate(-x, -y);
-  c.fillStyle = g;
-  c.fillRect(x - r * 1.8, y - r * 1.8, r * 3.6, r * 3.6);
-  c.restore();
-  ellipse(c, x + r * 0.05, y + q * 0.12, r * 1.1, q * 1.12);
-  c.fillStyle = 'rgba(58,43,90,0.22)';
-  c.fill();
-  ellipse(c, x, y, r * 1.06, q * 1.08);
-  c.fillStyle = '#d3caf0';
-  c.fill();
-  c.lineWidth = Math.max(0.8, r * 0.035);
-  c.strokeStyle = 'rgba(58,43,70,0.55)';
-  c.stroke();
-  c.save();
-  ellipse(c, x + r * 0.03, y + q * 0.06, r * 0.88, q * 0.86);
-  c.fillStyle = '#6f6499';
-  c.fill();
-  c.clip();
-  ellipse(c, x + r * 0.16, y + q * 0.26, r * 0.84, q * 0.8);
-  c.fillStyle = '#8d82b6';
-  c.fill();
-  ellipse(c, x + r * 0.24, y + q * 0.5, r * 0.66, q * 0.6);
-  c.fillStyle = '#a69bcc';
-  c.fill();
-  c.restore();
-}
-
 function rock(c: C2, x: number, y: number, k: number) {
   c.save();
   c.translate(x - 10 * k, y - 12 * k);
@@ -270,43 +198,13 @@ function rock(c: C2, x: number, y: number, k: number) {
   c.restore();
 }
 
-/** the edge of the town's grass: ragged, up to 80 units out (less toward the horizon), one small alpha picture */
-const PAD = 110;
-const MS = 0.5;
-function* grassMask(): Generator<void, HTMLCanvasElement> {
-  const m = document.createElement('canvas');
-  m.width = Math.ceil((W + PAD * 2) * MS);
-  m.height = Math.ceil((H + PAD * 2) * MS);
-  const c = m.getContext('2d');
-  if (!c) return m;
-  const img = c.createImageData(m.width, m.height);
-  for (let j = 0; j < m.height; j++) {
-    for (let i = 0; i < m.width; i++) {
-      const x = i / MS - PAD;
-      const y = j / MS - PAD;
-      const d = outside(x, y);
-      let a = 1;
-      if (d > 8) {
-        const edge = (24 + 44 * noise(x / 58 + 3, y / 44) + 14 * noise(x / 15, y / 12 + 9)) * (y < 0 ? 0.55 : 1);
-        a = clamp01((edge - d) / 12);
-      }
-      img.data[(j * m.width + i) * 4 + 3] = Math.round(a * 255);
-    }
-    if (j % 24 === 23) yield;
-  }
-  c.putImageData(img, 0, 0);
-  return m;
-}
-
 /**
- * The moon the town stands on: a starry sky over a curved horizon, pale lavender dust with craters, rocks and darker
- * plains, and the town's own ground carried on past the canvas until its ragged edge fades into the dust.
+ * The moon the town stands on: a starry sky over a curved horizon, the moon's ground (the same as the town's) and rocks.
  * A generator: each step is a few ms, so the idle painting never holds a frame.
  */
 function* paintLand(c: C2): Generator<void> {
   const rnd = seeded(2026);
   const ew = LAND.x1 - LAND.x0;
-  const eh = LAND.y1 - LAND.y0;
   c.scale(BS, BS);
   c.translate(-LAND.x0, -LAND.y0);
   c.lineJoin = 'round';
@@ -395,123 +293,28 @@ function* paintLand(c: C2): Generator<void> {
   c.fillStyle = '#8378b4';
   c.fill();
   c.restore();
-  land();
-  const g = c.createLinearGradient(0, -60, 0, LAND.y1);
-  g.addColorStop(0, '#8378b4');
-  g.addColorStop(0.2, '#9a8fc6');
-  g.addColorStop(0.5, '#aea4d6');
-  g.addColorStop(1, DUST);
-  c.fillStyle = g;
-  c.fill();
-  c.lineWidth = 1.6;
-  c.strokeStyle = 'rgba(58,43,90,0.8)';
-  c.stroke();
   c.save();
   land();
   c.clip();
   yield;
-  // hills just under the horizon, back to front
-  for (const [off, col] of [[12, '#8c81bd'], [24, '#958ac4'], [40, '#9f94cb']] as const) {
-    c.beginPath();
-    c.moveTo(LAND.x0, LAND.y1);
-    for (let x = LAND.x0; x <= LAND.x1; x += 8) c.lineTo(x, horizon(x) + off + 7 * Math.sin(x / (40 + off) + off) + 4 * Math.sin(x / 19 + off * 2));
-    c.lineTo(LAND.x1, LAND.y1);
-    c.closePath();
-    c.fillStyle = col;
-    c.globalAlpha = 0.7;
-    c.fill();
-    c.globalAlpha = 0.35;
-    c.lineWidth = 1.2;
-    c.strokeStyle = '#efe9ff';
-    c.stroke();
-    c.globalAlpha = 1;
-  }
-  // darker plains and pale drifts
-  for (let i = 0; i < 46; i++) {
-    const x = LAND.x0 + rnd() * ew;
-    const y = horizon(x) + 30 + rnd() * 620;
-    const k = depthOf(x, y);
-    const r = (50 + rnd() * 110) * k;
-    const dark = rnd() < 0.5;
-    const m = c.createRadialGradient(x, y, 0, x, y, r);
-    m.addColorStop(0, dark ? 'rgba(104,92,158,0.34)' : 'rgba(228,221,250,0.34)');
-    m.addColorStop(1, dark ? 'rgba(104,92,158,0)' : 'rgba(228,221,250,0)');
-    c.save();
-    c.translate(x, y);
-    c.scale(1.5, 0.55);
-    c.translate(-x, -y);
-    c.fillStyle = m;
-    c.fillRect(x - r, y - r, r * 2, r * 2);
-    c.restore();
-    if (i % 16 === 15) yield;
-  }
-  // specks of dust and pebbles
-  for (let i = 0; i < 1500; i++) {
-    const x = LAND.x0 + rnd() * ew;
-    const y = horizon(x) + 14 + rnd() * 660;
-    const k = depthOf(x, y);
-    c.fillStyle = rnd() < 0.5 ? 'rgba(84,72,132,0.35)' : 'rgba(244,239,255,0.45)';
-    ellipse(c, x, y, (0.8 + rnd() * 1.6) * k, (0.5 + rnd() * 0.9) * k);
-    c.fill();
-    if (i % 400 === 399) yield;
-  }
-  // craters: none over the town's grass, none over each other
-  const spots: [number, number, number][] = [];
-  for (let i = 0; i < 900 && spots.length < 74; i++) {
-    const x = LAND.x0 + rnd() * ew;
-    const y = horizon(x) + 12 + rnd() * 640;
-    const r = (6 + rnd() ** 2.2 * 48) * depthOf(x, y);
-    if (outside(x, y) < 74 + r * 1.2 || y - r * 0.6 < horizon(x) + 4) continue;
-    if (spots.some(([a, b, q]) => Math.hypot(a - x, (b - y) * 1.9) < (q + r) * 1.2)) continue;
-    spots.push([x, y, r]);
-  }
-  spots.sort((a, b) => a[1] - b[1]);
-  yield;
-  for (let i = 0; i < spots.length; i++) {
-    crater(c, ...spots[i]);
-    if (i % 12 === 11) yield;
-  }
+  yield* paintMoonGround(c, LAND);
+  land();
+  c.lineWidth = 1.6;
+  c.strokeStyle = 'rgba(58,43,90,0.8)';
+  c.stroke();
   // moon rocks, alone and in little heaps
   for (let i = 0; i < 70; i++) {
     const x = LAND.x0 + rnd() * ew;
     const y = horizon(x) + 18 + rnd() * 620;
-    if (outside(x, y) < 96 || spots.some(([a, b, q]) => Math.hypot(a - x, (b - y) * 1.9) < q * 1.15)) continue;
+    if (outside(x, y) < 24 || inCrater(x, y)) continue;
     const k = (0.7 + rnd() * 1.5) * depthOf(x, y);
     if (rnd() < 0.5) rock(c, x - 15 * k, y - 3 * k, k * 0.6);
     rock(c, x, y, k);
     if (rnd() < 0.4) rock(c, x + 13 * k, y + 4 * k, k * 0.45);
   }
   yield;
-
-  // ---- the town's ground, past the canvas, cut to its ragged edge
-  const mask = yield* grassMask();
-  const patch = document.createElement('canvas');
-  patch.width = Math.ceil((W + PAD * 2) * BS);
-  patch.height = Math.ceil((H + PAD * 2) * BS);
-  const p = patch.getContext('2d');
-  if (!p) return;
-  // mossy dust first: the same shape, a little bigger
-  p.drawImage(mask, 0, 0, patch.width, patch.height);
-  p.globalCompositeOperation = 'source-in';
-  p.fillStyle = '#7c8fa3';
-  p.fillRect(0, 0, patch.width, patch.height);
-  for (const [grow, a] of [[30, 0.3], [18, 0.4], [8, 0.5]] as const) {
-    c.globalAlpha = a;
-    c.drawImage(patch, -PAD - grow, -PAD - grow * 0.7, W + (PAD + grow) * 2, H + PAD * 2 + grow * 1.4);
-  }
-  c.globalAlpha = 1;
-  yield;
-  p.globalCompositeOperation = 'source-over';
-  p.clearRect(0, 0, patch.width, patch.height);
-  p.save();
-  p.scale(BS, BS);
-  p.translate(PAD, PAD);
-  paintGroundBeyond(p, PAD);
-  p.restore();
-  yield;
-  p.globalCompositeOperation = 'destination-in';
-  p.drawImage(mask, 0, 0, patch.width, patch.height);
-  c.drawImage(patch, -PAD, -PAD, W + PAD * 2, H + PAD * 2);
+  // what the town built where the canvas edge would cut it (plots, roads, the pool)
+  paintBuilt(c);
   c.restore(); // off the ground: trees may stand against the sky
   // craters and rocks fade out into plain dust at the land's bottom edge (rgba of DUST)
   const fade = c.createLinearGradient(0, LAND.y1 - 60, 0, LAND.y1);
@@ -521,5 +324,4 @@ function* paintLand(c: C2): Generator<void> {
   c.fillRect(LAND.x0, LAND.y1 - 60, ew, 60);
   // the trees and rocks the canvas edge would cut, whole
   paintEdgeDeco(c);
-  patch.width = patch.height = mask.width = mask.height = 0;
 }

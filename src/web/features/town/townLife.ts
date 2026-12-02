@@ -1,7 +1,7 @@
 // Town life (2026-12-01): every hero the player owns lives in the town as its own chibi (working at its job, idling
 // on the plaza: wander, run, look around, sit, play together; walking to the arena while it is in a run), plus
 // ordinary mochi townsfolk who stroll between the buildings, carry things, chat in pairs and wave, moon pups,
-// lantern light, chimney smoke, fireflies, a gentle night tint from the local clock, and the pops when a job is
+// lantern light, chimney smoke, moon motes, a gentle night tint from the local clock, and the pops when a job is
 // collected. Display only: it reads the farm the server sent and never changes it.
 //
 // Cost rules (docs/design/RIGS.md): every part is a texture baked once (townIsoArt.ts; the heroes are small copies of
@@ -16,7 +16,7 @@ import { onPerf, perf, type Tier } from '../../app/perf';
 import type { FarmView } from '../../app/api';
 import { BUILDINGS } from './townData';
 import { FOLK_PAL, PROPS, TOWN_TEX as T, type Mood, type PropId } from './townIsoArt';
-import { LANTERNS, LAYOUT, POND_HOME, PUP_TREE, W, arenaSpot, iso, walkPath, workSpot, type Pt } from './townIso';
+import { LANTERNS, LAYOUT, POOL_HOME, PUP_TREE, W, arenaSpot, iso, walkPath, workSpot, type Pt } from './townIso';
 
 /** depth bands: world objects sort by their feet (y); lights and UI float above */
 export const DEPTH = { world: 10, night: 900, light: 950, ui: 1000, pop: 1100 } as const;
@@ -872,13 +872,13 @@ export class TownLife {
       const p = spot(id, fx, fy);
       if (p) this.emitters.push({ id, x: p[0], y: p[1], kind, every: every * (tier === 'low' ? 2 : 1), next: Math.random() * every, needsWork });
     }
-    // fireflies over the grass, brighter at night
+    // moon motes over the trees and plants, brighter at night
     const nFly = still ? 0 : tier === 'high' ? 12 : tier === 'medium' ? 6 : 0;
-    const grass = [...LAYOUT.trees, ...LAYOUT.bushes];
-    for (let i = 0; i < nFly && grass.length; i++) {
-      const [gx, gy] = pick(grass);
+    const growth = [...LAYOUT.trees, ...LAYOUT.plants];
+    for (let i = 0; i < nFly && growth.length; i++) {
+      const [gx, gy] = pick(growth);
       const [x, y] = iso(gx, gy);
-      const img = scene.add.image(x, y - 10, T.firefly).setScale(bakedScale(scene, T.firefly, 8)).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.light);
+      const img = scene.add.image(x, y - 10, T.mote).setScale(bakedScale(scene, T.mote, 8)).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.light);
       this.flies.push({ img, bx: x, by: y - 14, ph: Math.random() * 6, sp: rand(0.6, 1.3) });
     }
     // ordinary townsfolk: plain round mochi in a few pastel colours and sizes, some carrying things
@@ -889,14 +889,14 @@ export class TownLife {
       const prop = i % 3 === 2 ? null : PROPS[i % PROPS.length];
       this.folk.push(new JellyRig(this, [x + rand(-6, 6), y], { pal: i % FOLK_PAL.length, prop, ears: i % 4 === 1, size: [1, 0.85, 1.12, 0.92, 1.05][i % 5] }));
     }
-    // moon pups: one trots after a folk, one by the pond, one under a tree
+    // moon pups: one trots after a folk, one by the pool, one under a tree
     if (this.folk[1]) {
       const f = this.folk[1];
       const pup = new JellyRig(this, [f.pos[0] - 12, f.pos[1] + 3], { pup: true, prop: 'bow' });
       pup.follow = f;
       this.pups.push(pup);
     }
-    this.pups.push(new JellyRig(this, POND_HOME, { pup: true, prop: 'leaf' }));
+    this.pups.push(new JellyRig(this, POOL_HOME, { pup: true, prop: 'leaf' }));
     if (tier !== 'low' && PUP_TREE) this.pups.push(new JellyRig(this, iso(PUP_TREE[0] + 0.6, PUP_TREE[1] + 0.6), { pup: true }));
     // pooled "+N" labels for collects
     for (let i = 0; i < 3; i++) {

@@ -344,7 +344,7 @@ ranked) and a mockup (claude.ai artifact "Mochi Moon town hub redesign"); owner 
   sorts by its feet. Every owned hero walks the town in its own chibi look: working ones work at their job (and take
   breaks on the plaza), idle ones wander, run, look round, sit and play together, a hero in a run (`inRun`) walks to
   the arena gate while a ⚔ badge over its job shows the job keeps producing. Ordinary mochi townsfolk stroll between
-  the buildings, carry things, chat and wave. Lanterns, chimney smoke, fireflies, a night tint from the local clock
+  the buildings, carry things, chat and wave. Lanterns, chimney smoke, moon motes, a night tint from the local clock
   (moon night always), pops and sounds on collect. Display only: `src/sim/farm.ts` is untouched. Cost rules:
   [RIGS.md](RIGS.md).
 - **Casual free + Ranked ticket.** Casual: free, unlimited, stardust ×0.5 (×0.25 after 3 a day), an egg and a

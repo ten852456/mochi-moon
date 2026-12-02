@@ -344,6 +344,14 @@ async function shopChecks(s) {
   const g1 = await gold(s);
   ok(`${L}: shop: one tap on a card buys it`, bought && r1 === r0 + 1 && g1 < g0, `rows ${r0}→${r1}, gold ${g0}→${g1}`);
   ok(`${L}: shop: an Undo toast shows after a buy`, await s.visible('.undo-toast.on .ut-undo'));
+  const under = await s.p.evaluate(() => {
+    const t = document.querySelector('.undo-toast.on')?.getBoundingClientRect();
+    return [...document.querySelectorAll('.shopv .shop-page.cur button.buy, .shopv [data-a="reroll"], .shopv [data-a="fight"]')].filter((b) => {
+      const r = b.getBoundingClientRect();
+      return t && r.width && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+    }).length;
+  });
+  ok(`${L}: shop: the Undo toast covers no buy, reroll or Fight button`, under === 0, `${under} covered`);
   await s.shot('shop-undo');
   await s.tap('.undo-toast.on .ut-undo', 600);
   ok(`${L}: shop: Undo returns the skill and the gold`, (await rowsN(s)) === r0 && (await gold(s)) === g0, `rows ${await rowsN(s)}, gold ${await gold(s)}`);

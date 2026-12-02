@@ -35,6 +35,8 @@ interface Step {
   done?: () => boolean;
   /** no dimming and no click blocking (the fight plays) */
   passive?: boolean;
+  /** the screen does not scroll: leave it where it is even while the target is off screen */
+  noScroll?: boolean;
   enter?: () => void;
 }
 
@@ -81,6 +83,7 @@ const STEPS: Step[] = [
   {
     id: 'hero',
     view: 'title',
+    noScroll: true, // the hero select fills the screen: scrolling it to a card still flying in would move Start away from the finger
     // the card hero select: first the 3 cards, then (one card open) the open card and the Start button under the hero
     target: () =>
       $('.pk-card.focused') ? [$('.pk-card.focused'), $('.pk-start')].filter((e): e is Element => !!e) : ($('.pk-cards') ?? $('.heroes.pick3')),
@@ -316,7 +319,7 @@ function tick() {
   // bring the target on screen (a few tries per step: the screen may still be settling; never fights the player for long)
   if (scrolledFor !== idx) [scrolledFor, scrollTries, lastScroll] = [idx, 0, 0];
   const now = performance.now();
-  if (els[0] && rect && scrollTries < 3 && now - lastScroll > 700) {
+  if (!step.noScroll && els[0] && rect && scrollTries < 3 && now - lastScroll > 700) {
     const fits = rect.height < innerHeight * 0.8;
     const off = fits ? rect.top < 0 || rect.bottom > innerHeight - 70 : rect.top < 0 || rect.top > innerHeight * 0.5;
     if (off || rect.left < 0 || rect.right > innerWidth) {

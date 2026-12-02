@@ -54,6 +54,13 @@
 .undo-toast .ut-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #ffd572; transform-origin: 0 50%; }
 .undo-toast.on .ut-bar { animation: ut-run var(--undo-ms, 4000ms) linear forwards; }
 @keyframes ut-run { to { transform: scaleX(0); } }
+/* wide screens: on the stall's awning, because the bottom row of cards (and their buy buttons) is at the bottom centre */
+@media (min-aspect-ratio: 1/1) and (min-height: 501px) {
+  body[data-view='shop'] .undo-toast { top: 72px; bottom: auto; transform: translate(-50%, -140%); }
+  body[data-view='shop'] .undo-toast.on { transform: translate(-50%, 0); }
+}
+/* taller than 820px the page header shows above the shop (layout.css) */
+@media (min-aspect-ratio: 1/1) and (min-height: 821px) { body[data-view='shop'] .undo-toast { top: calc(var(--hh) + 72px); } }
 
 /* ---------- the day card: small, at the top, fades out by itself, never blocks the shop ---------- */
 .day-splash {

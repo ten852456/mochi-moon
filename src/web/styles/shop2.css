@@ -51,7 +51,6 @@
   align-content: start; gap: 10px; padding: 6px 2px 4px; margin: 0;
 }
 .shopv.shop2 .stall .shop .card.offer { min-height: 0; }
-.shopv.shop2 .stall .shop .card.empty { grid-column: auto; order: 9; min-height: 0; border-radius: 20px; font-size: 13px; }
 /* ---- the shop bunny ---- */
 .keeper { display: flex; align-items: flex-end; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .keeper-bun { flex: none; width: 92px; height: 92px; margin-top: -8px; overflow: visible; transform-origin: 50% 100%; animation: kb-bob 2.6s ease-in-out infinite; }
@@ -234,13 +233,12 @@ html[data-perf='low'] .keeper-bun, html[data-perf='low'] .kb-ear-r { animation: 
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px 10px;
 }
 /* every card the same size: the cell decides, the card fills it */
-.shopv.shop2 .stall .card.offer, .shopv.shop2 .stall .card.empty {
+.shopv.shop2 .stall .card.offer {
   min-width: 0; min-height: 0; height: 100%; margin: 0;
 }
 .shopv.shop2 .stall .card.offer {
   position: relative; display: flex; flex-direction: row; align-items: stretch; gap: 10px; text-align: left; padding: 12px 10px 10px 10px;
 }
-.shopv.shop2 .stall .card.empty { display: grid; place-items: center; order: 0; grid-column: auto; padding: 0; border-radius: 20px; font-size: 13px; }
 /* lock (and in detailed mode Lv / ⓘ): small, in the top corners, never pushing the layout */
 .shopv.shop2 .stall .card.offer .offer-top { position: absolute; top: 12px; left: 8px; z-index: 2; margin: 0; display: flex; align-items: center; gap: 4px; }
 body.info-detail .shopv.shop2 .stall .card.offer .offer-top { left: auto; right: 8px; }

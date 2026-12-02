@@ -59,7 +59,6 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .heroes, .shop { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .hero { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px; border-left: 4px solid var(--none); }
 .card { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--none); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
-.card.empty { color: var(--muted); align-items: center; justify-content: center; min-height: 120px; border-left-color: var(--line); }
 .card button { margin-top: auto; }
 .nm { font-weight: 600; }
 .tag { font-size: 12px; color: var(--muted); }
@@ -413,7 +412,6 @@ button.info { min-width: 28px; padding: 2px 6px; font-weight: 700; }
 .shopv .card.offer:hover, .shopv .card.offer.hinting { box-shadow: 0 0 0 1px var(--pa, var(--mn-moon)), 0 0 18px var(--mn-glow); }
 .shopv .card.offer.upgrade { border-style: dashed; border-color: var(--mn-moon); }
 .shopv .card.offer.locked { background: linear-gradient(180deg, #3a3170, var(--mn-card)); border-color: var(--mn-moon); }
-.shopv .card.empty { min-height: 150px; border-radius: 20px; background: transparent; border: 1px dashed var(--mn-line); border-left: 1px dashed var(--mn-line); color: var(--mn-mute); }
 .offer-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .offer-lv { font-size: 12px; color: var(--mn-mute); }
 .shopv .card.offer .offer-top button { width: 44px; min-width: 44px; height: 44px; padding: 0; margin: 0; border-radius: 50%; background: transparent; }

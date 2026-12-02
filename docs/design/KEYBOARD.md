@@ -40,7 +40,7 @@ listeners: `shopKey`, `overKey`, the Escape chain):
 | Town | Enter = Play (the big button, or Enter the Arena in its window), T Tower, H Heroes, M Market, Esc closes a window |
 | Hero pick | 1-3 open a hero (Start takes the focus), Enter = Start / Continue, C Casual, R Ranked, Esc = other heroes / back to town |
 | Day card | Enter / Space / Esc close it |
-| Shop | 1-5 buy (a two-branch upgrade opens the picker), S +1 slot, W moon wish, R reroll, Space fight |
+| Shop | 1-5 buy the card at that place (counted again after every buy; a two-branch upgrade opens the picker), S +1 slot, W moon wish, R reroll, Space fight |
 | Branch picker | 1 / 2, A / B or ← / → highlight a branch, Enter takes it, Esc closes |
 | Fight | Space / Enter skip to the result |
 | Result | Enter / Space = next day (or the run end) |

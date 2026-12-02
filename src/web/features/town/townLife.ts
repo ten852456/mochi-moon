@@ -856,6 +856,7 @@ export class TownLife {
     const WIN: [string, number, number, number][] = [
       ['hall', 0.5, 0.72, 0.7], ['lumber', 0.48, 0.66, 0.6], ['mine', 0.5, 0.66, 0.8], ['shrine', 0.5, 0.62, 0.6],
       ['market', 0.5, 0.55, 0.6], ['tower', 0.5, 0.78, 0.7], ['board', 0.5, 0.6, 0.5], ['arena', 0.5, 0.78, 0.5],
+      ['hatch', 0.5, 0.68, 0.8], ['wardrobe', 0.5, 0.56, 0.6],
     ];
     for (const [id, fx, fy, a] of WIN) {
       const p = spot(id, fx, fy);

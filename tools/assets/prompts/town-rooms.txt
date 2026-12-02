@@ -1,0 +1,25 @@
+# Town rooms (2026-12-02, sample): the Hatchery and the Dressing Room, one look each (owner: no levels, no repair).
+# One Codex run per landmark, two existing sprites attached as style references:
+#   codex exec --skip-git-repo-check -s workspace-write --enable image_generation -C <scratch>/<b> "<PROMPT>" -i <refs>
+# Raw PNGs go to tools/assets/.cache/raw/rooms/td-<b>.png, then: python tools/assets/images.py --rooms
+
+PROMPT (replace <SUBJECT>):
+The attached images are game sprites of two buildings of a cozy isometric moon-night town (lavender/indigo palette,
+cream, pastel pink, moon gold, thick dark plum #3a2b33 outlines, flat pastel cel shading, cute mochi-bunny details),
+each on a small round base, on a flat #ff00ff magenta background. Make 1 NEW square image: a new building of the SAME
+family, same camera angle, same outline weight, same round grassy base size and position, on the SAME flat pure
+#ff00ff magenta background (no shadow on the background, no text, no border, nothing else in the picture). Big simple
+shapes that still read when the picture is only 92 pixels wide. No magenta or hot pink inside the building (pastel pink
+is fine). Save it as complete.png.
+The building: <SUBJECT>
+
+<SUBJECT> hatch: a cosy moon-egg hatchery: a small round house whose roof is a big woven straw nest holding one BIG
+cream-white moon egg with large lavender speckles (the egg is the main shape, about half of the building's height, fully
+visible, upright, nothing in front of its upper two thirds); below it a rounded lavender-plaster house with a warm glowing
+arched doorway showing two small golden nests with little eggs inside, round yellow windows, two hanging paper lanterns,
+a small crescent-moon ornament over the door, pink flowers on the base.
+
+<SUBJECT> wardrobe: a cute dressing-room boutique: a small lavender shop with a scalloped ribbon awning in pastel pink and
+cream with one big pink ribbon bow on top of the roof, a BIG oval standing mirror with a gold frame and pale-blue glass in
+the middle of the open front (the mirror is the clearest shape), rolls of fabric in pastel colours on one side, a hat stand
+with a cute bunny-ear hat and a little wizard hat on the other side, two warm lanterns, flowers on the round base.

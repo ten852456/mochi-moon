@@ -48,8 +48,11 @@ export const TOWN_TEX = {
   /** landmarks and the nest: the generated webp sprites (docs/ops/ASSETS.md "Set 3: farm") */
   landmark: {
     mine: 'tdMine', shrine: 'tdShrine', lumber: 'tdLumber', hall: 'tdHall', arena: 'tdArena', board: 'tdBoard', tower: 'tdTower', market: 'tdMarket',
+    hatch: 'tdHatch', wardrobe: 'tdWardrobe',
   } as Record<string, string>,
   nest: 'tdNest',
+  /** the Hatchery's big egg (behind its straw roof) */
+  hatchEgg: 'tdHatchEgg',
 } as const;
 
 export const MOODS = ['idle', 'blink', 'happy', 'surprised', 'sleepy'] as const;
@@ -280,7 +283,7 @@ export function paintBuilt(c: Ctx) {
       c.stroke();
     });
   }
-  // the plaza's moon ring round the nest
+  // the plaza's moon ring
   const [px, py] = iso(0, 0);
   ell(c, px, py, 46, 23);
   c.lineWidth = 2;

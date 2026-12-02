@@ -42,6 +42,10 @@ export const IMAGES = {
   tdTower: `${BASE}img/td-tower.webp`,
   tdMarket: `${BASE}img/td-market.webp`,
   tdNest: `${BASE}img/td-nest.webp`,
+  /** the Hatchery (its big egg is a layer of its own: it wobbles) and the Dressing Room */
+  tdHatch: `${BASE}img/td-hatch.webp`,
+  tdHatchEgg: `${BASE}img/td-hatch-egg.webp`,
+  tdWardrobe: `${BASE}img/td-wardrobe.webp`,
   /** landmark looks by level (features/town/townLooks.ts; the plain td-<b> above is "complete", Lv5); loaded only when shown */
   tdLumberRuin: `${BASE}img/td-lumber-ruin.webp`,
   tdLumberRepaired: `${BASE}img/td-lumber-repaired.webp`,

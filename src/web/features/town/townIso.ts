@@ -9,7 +9,7 @@ export const H = 300;
 /** one tile: a 2:1 diamond */
 export const TW = 64;
 export const TH = 32;
-/** screen position of tile (0, 0): the plaza centre, where the egg nest sits */
+/** screen position of tile (0, 0): the plaza centre */
 export const OX = 320;
 export const OY = 160;
 
@@ -30,15 +30,15 @@ const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1]
 
 /** plaza: the 3×3 tiles round the centre */
 export const PLAZA_R = 1;
-/** the egg nest stands in the middle of the plaza */
-export const NEST: Tile = [0, 0];
+/** the egg nest stands in the Hatchery's yard (tile fractions: right of the house) */
+export const NEST: Pt = [-0.15, 6.55];
 /** lantern posts at the plaza corners and by the arena gate (tile fractions) */
 export const LANTERNS: Pt[] = [
   [-1.5, 1.5], [1.5, -1.5], [-1.5, -1.5], [2.2, 1.2],
 ];
-/** the moonlit pool in the front-right corner */
-const POOL: Tile = [7, -2];
-const inPool = (gx: number, gy: number) => (gx - POOL[0]) ** 2 + (gy - POOL[1]) ** 2 <= 2.3;
+/** the moonlit pool: 2×2 tiles at the right edge, a tile clear of the board's and the Dressing Room's plots */
+const POOL: Tile[] = [[6, -5], [7, -5], [6, -4], [7, -4]];
+const inPool = (gx: number, gy: number) => POOL.some(([x, y]) => x === gx && y === gy);
 
 export interface Layout {
   ground: Map<string, Ground>;
@@ -50,7 +50,7 @@ export interface Layout {
   paths: Record<string, Tile[]>;
   /** tiles townsfolk may walk on (roads + plaza) */
   walk: Tile[];
-  /** plaza and near-road tiles where idle heroes and folk stand around (not the nest, not hidden behind the arena) */
+  /** plaza and near-road tiles where idle heroes and folk stand around (not the plaza's centre, not hidden behind the arena) */
   rest: Tile[];
   /** decoration tiles: trees, plants and rocks (stable, seeded) */
   trees: Tile[];
@@ -58,7 +58,7 @@ export interface Layout {
   rocks: Tile[];
 }
 
-/** tile range that covers the screen, with a margin */
+/** tile range that covers the screen, with a margin (and the whole pool, which reaches past it) */
 export function visibleTiles(): Tile[] {
   const out: Tile[] = [];
   for (let gx = -14; gx <= 14; gx++)
@@ -66,6 +66,8 @@ export function visibleTiles(): Tile[] {
       const [x, y] = iso(gx, gy);
       if (x > -TW && x < W + TW && y > -TH && y < H + TH) out.push([gx, gy]);
     }
+  // last, so every other tile keeps its place in the decorations' seeded rolls
+  for (const t of POOL) if (!out.some((o) => o[0] === t[0] && o[1] === t[1])) out.push(t);
   return out;
 }
 
@@ -136,7 +138,7 @@ function build(): Layout {
     return Math.abs(x - ax) < 52 && y < ay && y > ay - 84;
   };
   // the plaza and the first stretch of each road: room for every idle hero to run about
-  const rest = walk.filter(([gx, gy]) => cheb([gx, gy], [0, 0]) <= PLAZA_R + 2 && !(gx === NEST[0] && gy === NEST[1]) && !behindArena([gx, gy]));
+  const rest = walk.filter(([gx, gy]) => cheb([gx, gy], [0, 0]) <= PLAZA_R + 2 && !(gx === 0 && gy === 0) && !behindArena([gx, gy]));
   // decorations: on dust, clear of plots, roads and the labels under each landmark
   const rnd = seeded(20261201);
   const nearRoad = (t: Tile) => walk.some((w) => cheb(w, t) <= 1);
@@ -177,7 +179,7 @@ export const PUP_TREE: Tile | null =
     return x > 40 && x < W - 40 && y > 60 && y < H - 30;
   }) ?? null;
 /** where the other moon pup hops: the near bank of the pool */
-export const POOL_HOME: Pt = iso(POOL[0] - 1.6, POOL[1] - 0.2);
+export const POOL_HOME: Pt = iso(5.3, -3.1);
 
 /** One decoration: where it stands (feet), its scale against its texture's world size, and whether it is painted
  * into the ground texture. Baked ones are where nothing can ever walk behind them, so they need no depth sort and

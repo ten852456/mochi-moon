@@ -44,7 +44,7 @@ button { font: inherit; color: inherit; }
 @media (max-width: 860px) { .nav-links { display: none; } }
 
 /* first screen */
-.hero { position: relative; height: 100vh; height: 100svh; min-height: 330px; max-height: 1100px; overflow: hidden; isolation: isolate; --px: 0; --py: 0; --sy: 0px; }
+.hero { position: relative; height: 100svh; min-height: 330px; max-height: 1100px; overflow: hidden; isolation: isolate; --px: 0; --py: 0; --sy: 0px; }
 .hero::after { content: ''; position: absolute; inset: auto 0 0; height: 110px; z-index: 1; background: linear-gradient(0deg, var(--bg), rgba(33, 26, 64, 0)); pointer-events: none; }
 .sky { position: absolute; inset: -3%; z-index: 0; transform: translate3d(calc(var(--px) * -10px), calc(var(--sy) * 0.28 + var(--py) * -6px), 0); }
 .sky img { width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: 50% 78%; }
@@ -148,7 +148,7 @@ button { font: inherit; color: inherit; }
   .ar-f[data-side='1'] { right: 5%; }
   .ar-say { bottom: calc(101% + 38px); font-size: 0.8rem; }
   .pick { bottom: 6px; }
-  .pick-cap { display: none; }
+  .pick-cap { margin-bottom: 5px; font-size: 0.78rem; line-height: 1.3; }
   .pick-row button { width: 46px; height: 48px; border-radius: 13px; }
   .pick-row img { width: 36px; height: 42px; }
 }

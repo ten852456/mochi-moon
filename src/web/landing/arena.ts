@@ -130,7 +130,9 @@ export class Arena {
           this.builds = [A, B];
           this.fight = simulate(A, B, seed, DAY);
           this.i = 0;
-          this.clock = -600;
+          // the first seconds of a fight are only cooldowns: start just before the first blow
+          const first = this.fight.events.find((e) => e.type === 'cast' || e.type === 'damage' || e.type === 'ult');
+          this.clock = (first?.t ?? 0) * TICK_MS - 350;
           this.ending = false;
           this.f[0].maxHp = this.fight.maxHp[0];
           this.f[1].maxHp = this.fight.maxHp[1];
@@ -142,6 +144,8 @@ export class Arena {
   }
 
   private dress() {
+    // nothing of the fight before stays on the new fighters
+    for (const el of [...this.f.flatMap((f) => [f.say, f.body, ...f.pops]), ...this.shots, this.band]) for (const a of el.getAnimations()) a.cancel();
     for (const s of [0, 1] as Side[]) {
       const f = this.f[s];
       const h = this.heroes[s];

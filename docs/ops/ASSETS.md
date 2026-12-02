@@ -105,8 +105,13 @@ Everything else in the town is painted in code at load: the moon ground, trees, 
 smoke, sparks, moon motes, the mochi townsfolk parts (body and ears per palette, a face per mood, props, a waving
 hand, chat bubbles), the moon pups and the ⚔ run badge. Their keys and world sizes are the `TOWN_TEX` table in
 `src/web/features/town/townIsoArt.ts`: to replace one with real art, load an image under the same key in
-`TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used (the
-landing page shows `site/game-town.webp`, a screenshot of the moon town, since 2026-12-02).
+`TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used.
+
+**Landing page (2026-12-02).** `site/clips/<town|shop|fight|tower|reward>-<en|th>.webm` (VP9, 768x432, 20 fps, no
+sound) and the `.webp` still of each, recorded from the real game by `tools/assets/landing_clips.mjs` on a local
+server only (crf 41, fight and Tower 48). `site/rigs/<monster>-<idle|act>.webp`: the eleven Tower monsters' own rigs
+as strips (idle 5 frames, act 10), by `landing_rigs.mjs` then `landing_rigs.py`. The old landing screenshots
+(`game-*`, `key-*`, `week1-cover`) are gone. Design: `docs/design/LANDING.md`.
 
 **Hatchery and Dressing Room (2026-12-02).** `td-hatch.webp`, `td-hatch-egg.webp` (the big egg, a layer of its own: it
 wobbles) and `td-wardrobe.webp`, made with Codex in the `td-*` family. Prompts and command:

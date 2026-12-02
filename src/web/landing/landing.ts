@@ -75,7 +75,7 @@ const DONE: Item[] = [
 ];
 const NOW: Item[] = [
   [`Prototype v${VERSION}, free to play`, `ต้นแบบ v${VERSION} เล่นฟรี`],
-  ['Tuning heroes and the Tower', 'จูนสมดุลฮีโร่และหอเวท'],
+  ['Tuning the Tower from real climbs', 'จูนหอเวทจากการปีนจริง'],
 ];
 const NEXT: Item[] = [
   ['More Tower monsters', 'มอนสเตอร์ในหอเวทเพิ่มขึ้น'],

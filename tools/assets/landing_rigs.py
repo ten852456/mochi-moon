@@ -2,7 +2,7 @@
 
     python tools/assets/landing_rigs.py <frames dir>
 
-Every strip is frames side by side; src/web/landing/cast.ts knows how many. Idle plays there and back, so it has no seam.
+Every strip is frames side by side; src/web/landing/landing.css knows how many. Idle plays there and back, so it has no seam.
 """
 import glob
 import os

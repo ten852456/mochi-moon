@@ -78,6 +78,11 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
     posters: document.querySelectorAll('.screen img').length,
   }));
   ok('reduced motion: nothing moves, the stills are there', st.running === 0 && st.vids === 0 && st.posters === 5 && !/0\./.test(st.hp), JSON.stringify(st));
+  for (const [w, h] of [[390, 844], [844, 390], [1280, 720], [1920, 1080]]) {
+    await p.setViewportSize({ width: w, height: h });
+    const b = await p.locator('.hero [data-play]').boundingBox();
+    ok(`Play is on the first screen at ${w}x${h}`, !!b && b.y >= 0 && b.y + b.height <= h, JSON.stringify(b));
+  }
   await ctx.close();
 }
 

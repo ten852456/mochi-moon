@@ -10,8 +10,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const [BASE, TOKEN, OUT, LANG = 'en', ONLY] = process.argv.slice(2);
-if (!/localhost|127\.0\.0\.1/.test(BASE)) throw new Error('local server only');
+const [URL_ARG, TOKEN, OUT, LANG = 'en', ONLY] = process.argv.slice(2);
+const url = new URL(URL_ARG);
+if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname) || url.username || url.password) throw new Error('local server only');
+const BASE = url.origin; // the admin token only ever goes to this machine
 fs.mkdirSync(OUT, { recursive: true });
 const pinned = path.join(os.homedir(), 'AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe');
 const exe = process.env.CHROME_PATH || (fs.existsSync(pinned) ? pinned : undefined);

@@ -615,12 +615,21 @@ function arenaUp(then: () => void): boolean {
   if (stage.combat) scene = stage.combat;
   if (scene) return true;
   arenaAwaited.add(then);
-  if (arenaAwaited.size === 1)
+  if (arenaAwaited.size === 1) {
+    // a slow network: say that the tap was heard
+    const note = document.createElement('div');
+    note.className = 'arena-wait';
+    note.setAttribute('role', 'status');
+    note.textContent = L('กำลังเปิดสนามประลอง…', 'Opening the Arena…');
+    const show = setTimeout(() => document.body.appendChild(note), 200);
     void stage.needCombat().then(() => {
+      clearTimeout(show);
+      note.remove();
       const fs = [...arenaAwaited];
       arenaAwaited.clear();
       fs.forEach((f) => f());
     });
+  }
   return false;
 }
 

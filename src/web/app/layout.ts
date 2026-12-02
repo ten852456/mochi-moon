@@ -124,14 +124,14 @@ const homeCentre = (p: Placed): [number, number] => [
 ];
 
 /** Keep one axis of the camera inside what may be seen (`t`: 0 = 1x or closer, 1 = the farthest zoom). */
-function clampAxis(c: number, size: number, margins: number, view: number, free: number, home: number, e0: number, e1: number, t: number) {
-  // 1x: the canvas edges (as before zoom existed)
+function clampAxis(c: number, size: number, margins: number, view: number, free: number, home: number, e0: number, e1: number, t: number, under = 0) {
+  // 1x: the canvas edges (as before zoom existed); its far edge can also be dragged out from `under` the UI there
   const lo0 = Math.min(size / 2, view / 2);
-  const hi0 = size - lo0;
+  const hi0 = size - lo0 + under;
   // zoomed out: every edge of the canvas (and its margin) can be brought into the free area, or a little slack
   const over = Math.max(world?.slack ?? 0, (size + margins - free) / 2);
   const at = clampTo(c, lerp(lo0, home - over, t), lerp(hi0, home + over, t));
-  return t > 0 ? clampTo(at, e0 + view / 2, e1 - view / 2) : at;
+  return t > 0 || under > 0 ? clampTo(at, e0 + view / 2, e1 - view / 2) : at;
 }
 const clampPan = () => {
   if (!placed) return;
@@ -142,10 +142,12 @@ const clampPan = () => {
   const [cx, cy] = camCentre(p);
   const [hx, hy] = homeCentre(p);
   const m = world?.margin ?? { side: 0, top: 0 };
+  // what the buttons along the bottom cover (world units)
+  const under = world ? Math.min(p.rh * 0.35, Math.max(0, p.rh - p.free.y - p.free.h)) / p.s : 0;
   setCamCentre(
     p,
     clampAxis(cx, GW, 2 * m.side, p.rw / p.s, p.free.w / p.s, hx, e.x0, e.x1, t),
-    clampAxis(cy, GH, m.side + m.top, p.rh / p.s, p.free.h / p.s, hy, e.y0, e.y1, t),
+    clampAxis(cy, GH, m.side + m.top, p.rh / p.s, p.free.h / p.s, hy, e.y0, e.y1, t, under),
   );
 };
 /** Zooming out from `k0` to `zk`: the view drifts to its place at the farthest zoom, and is there when it arrives. */

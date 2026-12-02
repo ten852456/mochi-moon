@@ -32,7 +32,6 @@ export const IMAGES = {
   itemMoonstone: `${BASE}img/items/moonstone.webp`,
   itemSeal: `${BASE}img/items/seal.webp`,
   /** top-down town (farm): the ground map (1600x900) and one sprite per landmark, same 3/4 camera */
-  townGround: `${BASE}img/town-ground.webp`,
   tdMine: `${BASE}img/td-mine.webp`,
   tdShrine: `${BASE}img/td-shrine.webp`,
   tdLumber: `${BASE}img/td-lumber.webp`,

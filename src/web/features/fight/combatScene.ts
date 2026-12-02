@@ -279,7 +279,8 @@ export class CombatScene extends Phaser.Scene {
     this.danger.setView(v.x, v.y, v.w, v.h);
     const res = f ? Math.max(ZOOM, Math.min(4, Math.ceil(this.px))) : ZOOM;
     this.ffx.setView(v.x, v.x + v.w, v.hud, res, f ? 0.75 : 1);
-    this.skillText.setFontSize(f ? 18 : 26).setY(f ? v.hud + 12 : 100);
+    // an upright phone's shot is too narrow for the skill's name beside the status words: it goes on the floor there
+    this.skillText.setFontSize(f ? 18 : 26).setY(!f ? 100 : v.w < 340 ? Math.min(v.y + v.h - 16, GROUND + 34) : v.hud + 12);
     for (const t of [this.skillText, this.banner, ...this.lockTexts]) if (t.style.resolution !== res) t.setResolution(res);
     if (!this.idleKey) this.fighters.forEach((x, i) => x.setX(this.dead[i] ? this.fallX(i) : POS[i]));
     if (this.endWinner !== null && this.banner.text) this.paintPlate();
@@ -917,11 +918,15 @@ export class CombatScene extends Phaser.Scene {
     this.koActive = true;
     // as close as both fighters fit, toward the one going down
     const v = this.view;
-    const span = POS[1] - POS[0] + 2 * KO_SIDE;
+    // (the one going down falls outward: it needs more room on its side)
+    const [left, right] = s === 0 ? [FALLEN, KO_SIDE] : [KO_SIDE, FALLEN];
+    const span = POS[1] - POS[0] + left + right;
     const k = Math.max(1, Math.min(KO_ZOOM, v.w / span));
     const vw = v.w / k;
     const vh = v.h / k;
-    this.koX = Phaser.Math.Clamp(POS[s] + (s === 0 ? 30 : -30), POS[1] + KO_SIDE - vw / 2, Math.max(POS[1] + KO_SIDE - vw / 2, POS[0] - KO_SIDE + vw / 2));
+    const lo = POS[1] + right - vw / 2;
+    const hi = POS[0] - left + vw / 2;
+    this.koX = Phaser.Math.Clamp(POS[s] + (s === 0 ? 30 : -30), Math.min(lo, hi), Math.max(lo, hi));
     this.koY = GROUND - HERO_H * 0.55;
     this.tweens.add({ targets: this, koK: k, duration: 260, ease: 'Cubic.Out' });
     // inside the close-up shot: never above the top edge or past a side

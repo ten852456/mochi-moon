@@ -450,6 +450,15 @@ function bindPan() {
     const dx = e.clientX - press.x;
     const dy = e.clientY - press.y;
     if (!dragging && Math.hypot(dx, dy) < DRAG_PX) return;
+    if (zRaf) {
+      // a drag that starts during an eased zoom takes over from where the view is (both moving it would jump)
+      cancelAnimationFrame(zRaf);
+      zRaf = 0;
+      zooming = false;
+      keepZoom();
+      press.px = panX - dx;
+      press.py = panY - dy;
+    }
     startDrag();
     panX = press.px + dx;
     panY = press.py + dy;
@@ -489,6 +498,7 @@ function bindPan() {
     (e) => {
       if (!clip.classList.contains('pan') || !world || !e.deltaY) return;
       e.preventDefault();
+      if (dragging) return; // the pointer holds the map
       const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
       const f = Math.exp(-Math.max(-300, Math.min(300, dy)) * (e.ctrlKey ? 0.01 : 0.0018));
       panZoomBy(f, clipPt(e.clientX, e.clientY), e.ctrlKey);

@@ -5,6 +5,7 @@
 // monsters (round jelly bodies, dark rim + light core, thick outline, a face per mood).
 import type Phaser from 'phaser';
 import { bake, type Ctx } from '../../art/rig';
+import { TOWN, paintMoonGround, seeded } from './moonGround';
 import { DECO, LAYOUT, TH, TW, W, H, iso, tkey, visibleTiles } from './townIso';
 import { BUILDINGS } from './townData';
 
@@ -16,16 +17,16 @@ export const TOWN_TEX = {
   ground: 'iso_ground',
   /** decorations, feet at the bottom centre */
   tree: 'iso_tree', // 48×60
-  bush: 'iso_bush', // 26×18
+  plant: 'iso_plant', // 26×18
   rock: 'iso_rock', // 20×14
   /** lantern post (feet at the bottom), its hanging lantern (pivot at the hook) and the warm light (ADD) */
   post: 'iso_post', // 18×46
   lantern: 'iso_lantern', // 10×15
   glow: 'iso_glow', // 48×48
-  /** particles (one pool): chimney smoke, star sparkle, firefly, heart, sweat drop */
+  /** particles (one pool): chimney smoke, star sparkle, moon mote, heart, sweat drop */
   puff: 'iso_puff', // 16×16
   spark: 'iso_spark', // 12×12
-  firefly: 'iso_firefly', // 8×8
+  mote: 'iso_mote', // 8×8
   heart: 'iso_heart', // 10×9
   sweat: 'iso_sweat', // 6×8
   shadow: 'iso_shadow', // 22×8
@@ -95,7 +96,6 @@ function diamond(c: Ctx, x: number, y: number, hw = TW / 2, hh = TH / 2) {
   c.lineTo(x - hw, y);
   c.closePath();
 }
-const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 /** A jelly blob like JJ's slimes: dark rim, base, light core, highlight, thick outline. Feet at (cx, base). */
 function jelly(c: Ctx, cx: number, base: number, w: number, h: number, pal: [string, string, string], lw = 1.8) {
@@ -135,96 +135,61 @@ function jelly(c: Ctx, cx: number, base: number, w: number, h: number, pal: [str
 
 // ---------------------------------------------------------------- the ground
 
-const GRASS = ['#6a9c7b', '#659677', '#70a380', '#68997a'];
-const ROAD = ['#dcc0a0', '#d6b996', '#e0c6a6'];
+const ROAD = ['#ead9cf', '#f6ebe2'];
 const PLAZA = ['#cdc1e8', '#c4b7e1'];
-const SOIL = ['#c9ab8f', '#c3a488'];
-const WATER = ['#5a7fc4', '#5479bf'];
+const SOIL = ['#e9d8d0', '#d8c3c4'];
+const POOL = ['#5a6cc2', '#5467bc'];
 
-const DECO_PAINT = { tree: [paintTree, 48, 60], bush: [paintBush, 26, 18], rock: [paintRock, 20, 14] } as const;
+const DECO_PAINT = { tree: [paintTree, 48, 60], plant: [paintPlant, 26, 18], rock: [paintRock, 20, 14] } as const;
 
+/** the ground texture: the moon's dust, the same as outside the town (moonGround.ts), what the town built, what grows */
 function paintGround(c: Ctx) {
+  for (const _ of paintMoonGround(c, TOWN));
+  paintBuilt(c);
+  // decorations nothing walks behind are painted right into the ground (back to front): no sprites, no sorting
+  for (const d of DECO) if (d.baked) paintDeco(c, d);
+}
+
+/** Roads, plots, the plaza and the pool, whole: some reach past the canvas, where the land shows the rest of them. */
+export function paintBuilt(c: Ctx) {
   const rnd = seeded(77);
-  c.fillStyle = GRASS[0];
-  c.fillRect(0, 0, W, H);
   const tiles = visibleTiles().sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
-  const kind = (gx: number, gy: number) => LAYOUT.ground.get(tkey(gx, gy)) ?? 'grass';
+  const kind = (gx: number, gy: number) => LAYOUT.ground.get(tkey(gx, gy)) ?? 'dust';
   for (const [gx, gy] of tiles) {
     const [x, y] = iso(gx, gy);
-    const g0 = kind(gx, gy);
-    // roads and plots are painted on top of the grass afterwards (winding paths, one rimmed yard per plot)
-    const g = g0 === 'road' || g0 === 'plot' ? 'grass' : g0;
-    const odd = (gx + gy) & 1;
-    const col = g === 'plaza' ? PLAZA[odd] : g === 'water' ? WATER[odd] : GRASS[Math.floor(rnd() * GRASS.length)];
+    const g = kind(gx, gy);
+    if (g !== 'plaza' && g !== 'water') continue;
     diamond(c, x, y, TW / 2 + 0.4, TH / 2 + 0.4);
-    c.fillStyle = col;
+    c.fillStyle = (g === 'plaza' ? PLAZA : POOL)[(gx + gy) & 1];
     c.fill();
-    if (g !== 'water') {
-      // the grid: a faint edge, lighter on the top-left (light from the upper left, DESIGN §5)
+    if (g === 'plaza') {
+      // the paving: an edge, lighter on the top-left (light from the upper left, DESIGN §5), and a small highlight
       diamond(c, x, y, TW / 2 - 0.5, TH / 2 - 0.5);
       c.lineWidth = 0.8;
-      c.strokeStyle = g === 'grass' ? 'rgba(30,50,45,0.16)' : g === 'plaza' ? 'rgba(110,95,160,0.45)' : 'rgba(110,80,60,0.25)';
+      c.strokeStyle = 'rgba(110,95,160,0.45)';
       c.stroke();
       c.beginPath();
       c.moveTo(x - TW / 2 + 3, y);
       c.lineTo(x, y - TH / 2 + 1.5);
       c.lineTo(x + TW / 2 - 3, y);
-      c.lineWidth = 0.8;
       c.strokeStyle = 'rgba(255,255,255,0.16)';
       c.stroke();
-    }
-    if (g === 'grass' && g0 === 'grass') {
-      // flowers and tufts
-      const n = rnd() < 0.45 ? 1 + Math.floor(rnd() * 3) : 0;
-      for (let i = 0; i < n; i++) {
-        const fx = x + (rnd() - 0.5) * TW * 0.6;
-        const fy = y + (rnd() - 0.5) * TH * 0.5;
-        const fc = ['#fff3f8', '#ffc4d6', '#ffe7a3', '#d9ccff'][Math.floor(rnd() * 4)];
-        for (let k = 0; k < 4; k++) {
-          ell(c, fx + Math.cos((k * Math.PI) / 2) * 1.2, fy + Math.sin((k * Math.PI) / 2) * 0.8, 1, 0.8);
-          c.fillStyle = fc;
-          c.fill();
-        }
-        ell(c, fx, fy, 0.6, 0.5);
-        c.fillStyle = '#ffd56b';
-        c.fill();
-      }
-      if (rnd() < 0.5) {
-        const tx = x + (rnd() - 0.5) * TW * 0.5;
-        const ty = y + (rnd() - 0.5) * TH * 0.4;
-        c.beginPath();
-        c.moveTo(tx - 2, ty);
-        c.lineTo(tx - 1, ty - 3);
-        c.moveTo(tx, ty);
-        c.lineTo(tx, ty - 4);
-        c.moveTo(tx + 2, ty);
-        c.lineTo(tx + 1, ty - 3);
-        c.lineWidth = 0.9;
-        c.strokeStyle = 'rgba(40,80,60,0.55)';
-        c.stroke();
-      }
-    } else if (g === 'plaza') {
-      // cobbles: a small inner diamond highlight
       diamond(c, x - 2, y - 1, TW / 4, TH / 4);
       c.fillStyle = 'rgba(255,255,255,0.12)';
       c.fill();
-    } else if (g === 'water' && rnd() < 0.5) {
-      // lily pad
+    } else if (rnd() < 0.5) {
+      // a floating moon bloom: a pale pad with a light on it
       const lx = x + (rnd() - 0.5) * 20;
       const ly = y + (rnd() - 0.5) * 8;
-      c.beginPath();
-      c.ellipse(lx, ly, 5, 2.6, 0, 0.3, Math.PI * 2 - 0.1);
-      c.lineTo(lx, ly);
-      c.closePath();
-      fillInk(c, '#7fc79a', 0.8);
-      if (rnd() < 0.5) {
-        ell(c, lx + 1, ly - 1, 1.6, 1.2);
-        c.fillStyle = '#ffc4d6';
-        c.fill();
-      }
+      glow(c, lx, ly, 8, '190,255,236', 0.3);
+      ell(c, lx, ly, 4.6, 2.3);
+      fillInk(c, '#b9acdf', 0.8);
+      ell(c, lx, ly - 1, 1.7, 1.3);
+      c.fillStyle = '#d8fff2';
+      c.fill();
     }
   }
-  // roads: a sandy path along the tile centres, plaza → plot, with an ink edge and pebbles
+  // roads: a pale path along the tile centres, plaza → plot, with an ink edge and pebbles
   for (const b of BUILDINGS) {
     const path = LAYOUT.paths[b.id] ?? [];
     let from = 0;
@@ -243,14 +208,14 @@ function paintGround(c: Ctx) {
     };
     stroke(17, INK);
     stroke(14, ROAD[0]);
-    stroke(6, ROAD[2]);
+    stroke(6, ROAD[1]);
     for (let i = 1; i < pts.length; i++) {
       const [x0, y0] = pts[i - 1];
       const [x1, y1] = pts[i];
       for (let k = 0; k < 3; k++) {
         const f = rnd();
         ell(c, x0 + (x1 - x0) * f + (rnd() - 0.5) * 8, y0 + (y1 - y0) * f + (rnd() - 0.5) * 4, 1.3, 0.8);
-        c.fillStyle = 'rgba(150,115,90,0.45)';
+        c.fillStyle = 'rgba(140,115,140,0.4)';
         c.fill();
       }
     }
@@ -280,7 +245,7 @@ function paintGround(c: Ctx) {
     c.strokeStyle = '#ddd3f2';
     c.stroke();
   }
-  // edges: a stone rim round the pond and the plaza
+  // edges: a stone rim round the pool and the plaza
   const edges: [number, number, number, number, number, number][] = [
     [-1, 0, -1, 0, 0, -1], // top-left edge: left corner → top corner
     [0, -1, 0, -1, 1, 0], // top-right
@@ -315,68 +280,45 @@ function paintGround(c: Ctx) {
       c.stroke();
     });
   }
-  // decorations nothing walks behind are painted right into the ground (back to front): no sprites, no sorting
-  for (const d of DECO) {
-    if (!d.baked) continue;
-    const [draw, w, h] = DECO_PAINT[d.kind];
-    c.save();
-    c.translate(d.x - (w / 2) * d.scale, d.y - h * 0.95 * d.scale);
-    c.scale(d.scale, d.scale);
-    draw(c);
-    c.restore();
-  }
   // the plaza's moon ring round the nest
   const [px, py] = iso(0, 0);
   ell(c, px, py, 46, 23);
   c.lineWidth = 2;
   c.strokeStyle = 'rgba(255,244,228,0.55)';
   c.stroke();
-  // a moon reflection in the pond
-  const pond = [...LAYOUT.ground].filter(([, g]) => g === 'water').map(([k]) => k.split(',').map(Number));
-  if (pond.length) {
-    const mx = pond.reduce((a, t) => a + iso(t[0], t[1])[0], 0) / pond.length;
-    const my = pond.reduce((a, t) => a + iso(t[0], t[1])[1], 0) / pond.length;
-    glow(c, mx, my, 22, '255,240,200', 0.35);
+  // a moon reflection in the pool
+  const pool = [...LAYOUT.ground].filter(([, g]) => g === 'water').map(([k]) => k.split(',').map(Number));
+  if (pool.length) {
+    const mx = pool.reduce((a, t) => a + iso(t[0], t[1])[0], 0) / pool.length;
+    const my = pool.reduce((a, t) => a + iso(t[0], t[1])[1], 0) / pool.length;
+    glow(c, mx, my, 34, '255,240,200', 0.4);
+    for (const [rx, a] of [[13, 0.4], [21, 0.22]] as const) {
+      ell(c, mx, my, rx, rx * 0.45);
+      c.lineWidth = 0.9;
+      c.strokeStyle = `rgba(226,236,255,${a})`;
+      c.stroke();
+    }
     ell(c, mx, my, 7, 3);
     c.fillStyle = 'rgba(255,246,220,0.8)';
     c.fill();
   }
 }
 
-/**
- * The town's ground carried on past the canvas, for the land painted under its edge (townWorld.ts): the same tiles
- * and the same half-cut trees, so the edge of the canvas cannot be seen. The caller fades it out.
- */
-export function paintGroundBeyond(c: Ctx, pad: number) {
-  const rnd = seeded(31);
-  c.lineJoin = 'round';
-  c.lineCap = 'round';
-  const own = new Set(visibleTiles().map(([x, y]) => tkey(x, y)));
-  for (let gx = -22; gx <= 22; gx++)
-    for (let gy = -22; gy <= 22; gy++) {
-      const [x, y] = iso(gx, gy);
-      if (own.has(tkey(gx, gy)) || x < -pad - TW || x > W + pad + TW || y < -pad - TH || y > H + pad + TH) continue;
-      diamond(c, x, y, TW / 2 + 0.4, TH / 2 + 0.4);
-      c.fillStyle = GRASS[Math.floor(rnd() * GRASS.length)];
-      c.fill();
-      diamond(c, x, y, TW / 2 - 0.5, TH / 2 - 0.5);
-      c.lineWidth = 0.8;
-      c.strokeStyle = 'rgba(30,50,45,0.16)';
-      c.stroke();
-    }
-  paintGround(c);
+function paintDeco(c: Ctx, d: (typeof DECO)[number]) {
+  const [draw, w, h] = DECO_PAINT[d.kind];
+  c.save();
+  c.translate(d.x - (w / 2) * d.scale, d.y - h * 0.95 * d.scale);
+  c.scale(d.scale, d.scale);
+  draw(c);
+  c.restore();
 }
 /** the decorations that stand across the canvas edge (feet on either side), whole */
 export function paintEdgeDeco(c: Ctx) {
   for (const d of DECO) {
-    const [draw, w, h] = DECO_PAINT[d.kind];
+    const [, w, h] = DECO_PAINT[d.kind];
     const hw = (w / 2) * d.scale;
     if (d.x - hw > 2 && d.x + hw < W - 2 && d.y - h * d.scale > 2 && d.y + 4 < H) continue;
-    c.save();
-    c.translate(d.x - hw, d.y - h * 0.95 * d.scale);
-    c.scale(d.scale, d.scale);
-    draw(c);
-    c.restore();
+    paintDeco(c, d);
   }
 }
 
@@ -417,22 +359,32 @@ function paintTree(c: Ctx) {
   }
 }
 
-function paintBush(c: Ctx) {
+/** a glowing moon plant: round lilac pods on a low clump, a light in each */
+function paintPlant(c: Ctx) {
   ell(c, 13, 16, 11, 2.6);
   c.fillStyle = 'rgba(25,20,45,0.28)';
   c.fill();
-  for (const [x, y, r] of [[8, 11, 6], [18, 11, 6], [13, 7, 6]] as const) {
-    ell(c, x, y, r, r * 0.85);
-    fillInk(c, '#4f8a72', 1.5);
+  const pods: [number, number, number][] = [[7, 11.5, 5], [19, 11.5, 5], [13, 8, 6]];
+  for (const [x, y, r] of pods) {
+    c.beginPath();
+    c.moveTo(x - 1.5, 16);
+    c.lineTo(x, y);
+    c.lineTo(x + 1.5, 16);
+    c.closePath();
+    fillInk(c, '#7d6ec8', 1);
+    ell(c, x, y, r, r * 0.95);
+    fillInk(c, '#8f7fd6', 1.5);
   }
-  for (const [x, y, r] of [[8, 11, 6], [18, 11, 6], [13, 7, 6]] as const) {
-    ell(c, x, y, r - 1.2, r * 0.85 - 1.2);
-    c.fillStyle = '#5c9a7f';
+  for (const [x, y, r] of pods) {
+    ell(c, x, y, r - 1.2, r * 0.95 - 1.2);
+    c.fillStyle = '#a695e6';
     c.fill();
-  }
-  for (const [x, y] of [[9, 8], [15, 6], [18, 11], [11, 12]]) {
-    ell(c, x, y, 1.3, 1.1);
-    c.fillStyle = '#ffd1e0';
+    glow(c, x, y, r * 0.9, '190,255,236', 0.5);
+    ell(c, x, y + 0.4, r * 0.34, r * 0.34);
+    c.fillStyle = '#e2fff6';
+    c.fill();
+    ell(c, x - r * 0.4, y - r * 0.45, r * 0.22, r * 0.14);
+    c.fillStyle = 'rgba(255,255,255,0.8)';
     c.fill();
   }
 }
@@ -670,7 +622,7 @@ export function bakeTownArt(scene: Phaser.Scene) {
   const T = TOWN_TEX;
   bake(scene, T.ground, W, H, paintGround);
   bake(scene, T.tree, 48, 60, paintTree);
-  bake(scene, T.bush, 26, 18, paintBush);
+  bake(scene, T.plant, 26, 18, paintPlant);
   bake(scene, T.rock, 20, 14, paintRock);
   bake(scene, T.post, 18, 46, paintPost);
   bake(scene, T.lantern, 10, 15, paintLantern);
@@ -694,10 +646,10 @@ export function bakeTownArt(scene: Phaser.Scene) {
     c.fillStyle = '#fff7d6';
     c.fill();
   });
-  bake(scene, T.firefly, 8, 8, (c) => {
-    glow(c, 4, 4, 4, '220,255,170', 0.95);
+  bake(scene, T.mote, 8, 8, (c) => {
+    glow(c, 4, 4, 4, '190,225,255', 0.95);
     ell(c, 4, 4, 1, 1);
-    c.fillStyle = '#f8ffe0';
+    c.fillStyle = '#f4f9ff';
     c.fill();
   });
   bake(scene, T.heart, 10, 9, (c) => {

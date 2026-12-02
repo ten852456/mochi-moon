@@ -1,4 +1,4 @@
-// Isometric town layout (2026-12-01): the diamond tile grid, which tile is grass / road / plaza / plot / water, the
+// Isometric town layout (2026-12-01): the diamond tile grid, which tile is dust / road / plaza / plot / water, the
 // roads from the plaza to every landmark, and the spots where heroes work and rest. Pure maths, no Phaser and no DOM,
 // so the painter (townIsoArt.ts), the life layer (townLife.ts) and the scene all read the same map.
 import { BUILDINGS } from './townData';
@@ -15,7 +15,7 @@ export const OY = 160;
 
 export type Tile = [number, number];
 export type Pt = [number, number];
-export type Ground = 'grass' | 'road' | 'plaza' | 'plot' | 'water';
+export type Ground = 'dust' | 'road' | 'plaza' | 'plot' | 'water';
 
 /** Screen position (world units) of a tile's centre; fractions give points between tiles. */
 export const iso = (gx: number, gy: number): Pt => [OX + ((gx - gy) * TW) / 2, OY + ((gx + gy) * TH) / 2];
@@ -36,9 +36,9 @@ export const NEST: Tile = [0, 0];
 export const LANTERNS: Pt[] = [
   [-1.5, 1.5], [1.5, -1.5], [-1.5, -1.5], [2.2, 1.2],
 ];
-/** the moon pond in the front-right corner */
-const POND: Tile = [7, -2];
-const inPond = (gx: number, gy: number) => (gx - POND[0]) ** 2 + (gy - POND[1]) ** 2 <= 2.3;
+/** the moonlit pool in the front-right corner */
+const POOL: Tile = [7, -2];
+const inPool = (gx: number, gy: number) => (gx - POOL[0]) ** 2 + (gy - POOL[1]) ** 2 <= 2.3;
 
 export interface Layout {
   ground: Map<string, Ground>;
@@ -52,9 +52,9 @@ export interface Layout {
   walk: Tile[];
   /** plaza and near-road tiles where idle heroes and folk stand around (not the nest, not hidden behind the arena) */
   rest: Tile[];
-  /** decoration tiles: trees, bushes and rocks (stable, seeded) */
+  /** decoration tiles: trees, plants and rocks (stable, seeded) */
   trees: Tile[];
-  bushes: Tile[];
+  plants: Tile[];
   rocks: Tile[];
 }
 
@@ -103,7 +103,7 @@ function build(): Layout {
   const roads: Record<string, Tile[]> = {};
   const paths: Record<string, Tile[]> = {};
   const tiles = visibleTiles();
-  for (const [gx, gy] of tiles) ground.set(tkey(gx, gy), inPond(gx, gy) ? 'water' : 'grass');
+  for (const [gx, gy] of tiles) ground.set(tkey(gx, gy), inPool(gx, gy) ? 'water' : 'dust');
   for (const [gx, gy] of tiles) if (cheb([gx, gy], [0, 0]) <= PLAZA_R) ground.set(tkey(gx, gy), 'plaza');
   for (const b of BUILDINGS)
     for (let dx = -1; dx <= 1; dx++)
@@ -112,11 +112,11 @@ function build(): Layout {
         ground.set(k, 'plot');
         plotOf.set(k, b.id);
       }
-  // a road from the plaza to each plot, round the other plots and the pond
+  // a road from the plaza to each plot, round the other plots and the pool
   for (const b of BUILDINGS) {
     const free = (t: Tile) => {
       const g = ground.get(tkey(t[0], t[1]));
-      return g === 'grass' || g === 'road' || g === 'plaza' || plotOf.get(tkey(t[0], t[1])) === b.id;
+      return g === 'dust' || g === 'road' || g === 'plaza' || plotOf.get(tkey(t[0], t[1])) === b.id;
     };
     const p = findPath([0, 0], b.pos, free) ?? [];
     paths[b.id] = p;
@@ -137,7 +137,7 @@ function build(): Layout {
   };
   // the plaza and the first stretch of each road: room for every idle hero to run about
   const rest = walk.filter(([gx, gy]) => cheb([gx, gy], [0, 0]) <= PLAZA_R + 2 && !(gx === NEST[0] && gy === NEST[1]) && !behindArena([gx, gy]));
-  // decorations: on grass, clear of plots, roads and the labels under each landmark
+  // decorations: on dust, clear of plots, roads and the labels under each landmark
   const rnd = seeded(20261201);
   const nearRoad = (t: Tile) => walk.some((w) => cheb(w, t) <= 1);
   const labelZone = ([gx, gy]: Tile) => {
@@ -148,24 +148,24 @@ function build(): Layout {
     });
   };
   const trees: Tile[] = [];
-  const bushes: Tile[] = [];
+  const plants: Tile[] = [];
   const rocks: Tile[] = [];
   for (const t of tiles) {
     const roll = rnd();
-    if (ground.get(tkey(t[0], t[1])) !== 'grass' || labelZone(t)) continue;
+    if (ground.get(tkey(t[0], t[1])) !== 'dust' || labelZone(t)) continue;
     const [x, y] = iso(t[0], t[1]);
     const nearPlot = BUILDINGS.some((b) => cheb(t, b.pos) <= 2);
     if (nearPlot || nearRoad(t) || y > H - 10) {
-      if (roll < 0.2) (roll < 0.11 ? bushes : rocks).push(t);
+      if (roll < 0.2) (roll < 0.11 ? plants : rocks).push(t);
       continue;
     }
     // trees mostly round the edges, so they frame the town and never hide a landmark
     const edge = x < 70 || x > W - 70 || y < 40 || y > H - 50;
     if (roll < (edge ? 0.55 : 0.3)) trees.push(t);
-    else if (roll < 0.7) bushes.push(t);
+    else if (roll < 0.7) plants.push(t);
     else if (roll < 0.78) rocks.push(t);
   }
-  return { ground, plotOf, roads, paths, walk, rest, trees, bushes, rocks };
+  return { ground, plotOf, roads, paths, walk, rest, trees, plants, rocks };
 }
 
 export const LAYOUT: Layout = build();
@@ -176,25 +176,25 @@ export const PUP_TREE: Tile | null =
     const [x, y] = iso(gx, gy);
     return x > 40 && x < W - 40 && y > 60 && y < H - 30;
   }) ?? null;
-/** where the other moon pup hops: the near bank of the pond */
-export const POND_HOME: Pt = iso(POND[0] - 1.6, POND[1] - 0.2);
+/** where the other moon pup hops: the near bank of the pool */
+export const POOL_HOME: Pt = iso(POOL[0] - 1.6, POOL[1] - 0.2);
 
 /** One decoration: where it stands (feet), its scale against its texture's world size, and whether it is painted
  * into the ground texture. Baked ones are where nothing can ever walk behind them, so they need no depth sort and
  * cost nothing per frame (the rest stay sprites sorted by their feet). */
 export interface Deco {
-  kind: 'tree' | 'bush' | 'rock';
+  kind: 'tree' | 'plant' | 'rock';
   x: number;
   y: number;
-  /** size against the texture's own world size (tree 48×60, bush 26×18, rock 20×14) */
+  /** size against the texture's own world size (tree 48×60, plant 26×18, rock 20×14) */
   scale: number;
   baked: boolean;
 }
-const TEX_W = { tree: 48, bush: 26, rock: 20 };
-const SHOW_W = { tree: 48, bush: 24, rock: 18 };
+const TEX_W = { tree: 48, plant: 26, rock: 20 };
+const SHOW_W = { tree: 48, plant: 24, rock: 18 };
 function decos(): Deco[] {
   const out: Deco[] = [];
-  const movers = [...LAYOUT.walk, ...BUILDINGS.map((b) => b.pos), ...(PUP_TREE ? [PUP_TREE] : []), tileAt(POND_HOME[0], POND_HOME[1])];
+  const movers = [...LAYOUT.walk, ...BUILDINGS.map((b) => b.pos), ...(PUP_TREE ? [PUP_TREE] : []), tileAt(POOL_HOME[0], POOL_HOME[1])];
   const add = (kind: Deco['kind'], tiles: Tile[]) =>
     tiles.forEach((t, i) => {
       const [x, y] = iso(t[0], t[1]);
@@ -204,7 +204,7 @@ function decos(): Deco[] {
       out.push({ kind, x: x + ox * 2, y: y + oy, scale: (SHOW_W[kind] / TEX_W[kind]) * (0.9 + ((i * 13) % 5) * 0.05), baked: far });
     });
   add('tree', LAYOUT.trees);
-  add('bush', LAYOUT.bushes);
+  add('plant', LAYOUT.plants);
   add('rock', LAYOUT.rocks);
   return out.sort((a, b) => a.y - b.y);
 }

@@ -1,7 +1,7 @@
 """Review sheet of every skill icon + archetype emblem at 128, 64 and 40 px on the dark UI colour and on light.
 Usage: python tools/assets/contact_sheet.py <out.png>
        python tools/assets/contact_sheet.py <out.png> --stages   town landmark looks: full size, then at the map's real
-       size (92 px wide, and 184 px for a 2x screen) on the dark UI colour and on the town's grass"""
+       size (92 px wide, and 184 px for a 2x screen) on the dark UI colour and on the town's moon ground"""
 import sys
 from pathlib import Path
 
@@ -50,7 +50,7 @@ def stages(out: Path):
                 continue
             im = Image.open(p).convert("RGBA")
             sheet.paste(im, (x + 10, y + 10), im)
-            d.rectangle((x + 10, y + 420, x + 370, y + 620), fill="#5d7a5a")  # grass check
+            d.rectangle((x + 10, y + 420, x + 370, y + 620), fill="#a096cc")  # moon ground check
             for w, ox, oy, bg in ((92, 20, 430, None), (184, 130, 430, None), (92, 20, 530, "#1d1838")):
                 small = im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
                 if bg:

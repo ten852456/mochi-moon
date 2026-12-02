@@ -101,16 +101,17 @@ Prompts are in `tools/assets/prompts/farm-icons.txt`. Generate each PNG on flat 
 `img/items/`: `kit1`, `kit2`, `kit3`, `ration`, `heart`, `moonstone` and `seal` (128x128 webp, 5-7 KB, shown at 20-56 px; keys `itemKit1` … `itemSeal`). The Seal is an empty gold medallion: its line's emblem (`img/line/`) is drawn in the middle by `itemCards.ts`. Prompts in `tools/assets/prompts/tower-items.txt`; put the PNGs (flat magenta) in `tools/assets/.cache/raw/items/` and run `python tools/assets/images.py --items`.
 
 **Isometric town (2026-12-01).** The landmarks and the nest are still the `td-*.webp` sprites (`TOWN_TEX.landmark`).
-Everything else in the town is painted in code at load: the tile map, trees, bushes, rocks, lantern posts, glows,
-smoke, sparks, fireflies, the mochi townsfolk parts (body and ears per palette, a face per mood, props, a waving
+Everything else in the town is painted in code at load: the moon ground, trees, moon plants, rocks, lantern posts, glows,
+smoke, sparks, moon motes, the mochi townsfolk parts (body and ears per palette, a face per mood, props, a waving
 hand, chat bubbles), the moon pups and the ⚔ run badge. Their keys and world sizes are the `TOWN_TEX` table in
 `src/web/features/town/townIsoArt.ts`: to replace one with real art, load an image under the same key in
 `TownScene.preload()` (the painter skips a key that exists). `town-ground.webp` is no longer used by the town (the
 landing page still shows it).
 
 **The moon round the town (2026-12-02, map zoom).** No image files: the moon surface seen when the player zooms out
-(starry sky, the blue world, dust, craters, rocks, the town's grass carried on past the canvas) is painted in code in
-idle time (`paintLand()` in `src/web/features/town/townWorld.ts`, one canvas). A painted image could replace it later
+(starry sky, the blue world, dust, craters, rocks) is painted in code in idle time (`paintLand()` in
+`src/web/features/town/townWorld.ts`, one canvas); its ground and the town's own come from one painter,
+`src/web/features/town/moonGround.ts`. A painted image could replace it later
 (same world rect `LAND`); see `docs/design/TOWN_ZOOM.md`.
 
 ### Town stages (2026-12-01): landmark looks by level
@@ -127,7 +128,7 @@ moon raws are kept there, not shipped). Then:
 
 ```bash
 python tools/assets/images.py --stages                    # key, crop, 360 px, webp ≤ 60 KB
-python tools/assets/contact_sheet.py sheet.png --stages   # every look full size + at the map's 92 / 184 px, dark and grass
+python tools/assets/contact_sheet.py sheet.png --stages   # every look full size + at the map's 92 / 184 px, dark and moon ground
 ```
 
 All ten were accepted on the first pass (every look reads at 92 px).

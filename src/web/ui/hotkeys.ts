@@ -74,7 +74,12 @@ function onKeyDown(e: KeyboardEvent) {
   }
   if (e.defaultPrevented || typingOrModified(e) || document.querySelector(OVERLAYS)) return;
   const t = e.target as Element | null;
-  if ((k === 'Enter' || k === 'Space') && t?.closest?.(NATIVE) && root.contains(t)) {
+  const layer = [...root.querySelectorAll<HTMLElement>(LAYERS)].filter((l) => l.getClientRects().length).pop();
+  // an open window (the concede question...) outranks the day card
+  const soft = layer ? undefined : [...root.querySelectorAll<HTMLElement>(SOFT_LAYERS)].filter(usable).pop();
+  const top = layer ?? soft;
+  // a focused button is left to the browser only when nothing sits on top of it (else the window's keys answer)
+  if ((k === 'Enter' || k === 'Space') && t?.closest?.(NATIVE) && root.contains(t) && (!top || top.contains(t))) {
     // the browser presses the focused button, once: a held key's repeats never press it (or the next screen) again
     if (e.repeat) {
       e.preventDefault();
@@ -84,16 +89,17 @@ function onKeyDown(e: KeyboardEvent) {
     return;
   }
   const marked = [...root.querySelectorAll<HTMLElement>('[data-key], [data-key-focus]')];
-  const layer = [...root.querySelectorAll<HTMLElement>(LAYERS)].filter((l) => l.getClientRects().length).pop();
-  // an open window (the concede question...) outranks the day card
-  const soft = layer ? undefined : [...root.querySelectorAll<HTMLElement>(SOFT_LAYERS)].filter(usable).pop();
   const pick = (attr: string, inside: HTMLElement | null) =>
     marked.filter((el) => (!inside || inside.contains(el)) && keysOf(el, attr).includes(k) && usable(el)).pop();
   // the last match in page order wins (a window or a later panel sits on top)
   const scope = layer ?? null;
   const press = (soft && pick('data-key', soft)) || pick('data-key', scope);
   const focus = press ? null : pick('data-key-focus', scope);
-  if (!press && !focus) return;
+  if (!press && !focus) {
+    // under an open window, Enter / Space never reach a focused control beneath it
+    if (layer && (k === 'Enter' || k === 'Space') && t && !layer.contains(t)) e.preventDefault();
+    return;
+  }
   e.preventDefault();
   e.stopImmediatePropagation();
   held = k;

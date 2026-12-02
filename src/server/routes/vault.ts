@@ -28,7 +28,7 @@ const MAX_OPS = 16;
 export function vaultOf(playerId: string, now: number, create = true): V.Vault | null {
   const v = storedVault(playerId, now, create);
   // equipment on: the store opens once and every Kit (also a later one) becomes equipment
-  if (v && GEAR_ON && (!v.gear || v.kit.length)) G.openGear(v, now);
+  if (v && GEAR_ON) G.openGear(v, now);
   return v;
 }
 function storedVault(playerId: string, now: number, create: boolean): V.Vault | null {
@@ -92,8 +92,8 @@ export function handleVaultOps(raw: unknown): Res {
   // a Seal claim pays from the profile's stardust and the town's crystal: counted here, taken once every op passed
   const player = Object.hasOwn(db.players, playerId) ? db.players[playerId] : undefined;
   const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
-  const wallet = { stardust: player?.stardust ?? 0, crystal: farm?.res.crystal ?? 0, ore: farm?.res.ore ?? 0 };
-  const spent = { stardust: 0, crystal: 0, ore: 0 };
+  const wallet = { stardust: player?.stardust ?? 0, crystal: farm?.res.crystal ?? 0, ore: farm?.res.ore ?? 0, wood: farm?.res.wood ?? 0 };
+  const spent = { stardust: 0, crystal: 0, ore: 0, wood: 0 };
   let gearRes: G.GearOpOut['res'];
   let refund = 0;
   const moonBefore = copy.moonstone.bound + copy.moonstone.tradable;
@@ -114,9 +114,10 @@ export function handleVaultOps(raw: unknown): Res {
     }
     if (G.GEAR_OPS.includes(o?.op as string)) {
       if (!GEAR_ON) return { status: 409, json: { error: 'bad op', at: i } };
-      const r = G.applyGearOp(copy, o as G.GearOp, owned, { ore: wallet.ore - spent.ore }, rnd, now, V.weekOf(now, TEST_CLOCK_SCALE));
+      const r = G.applyGearOp(copy, o as G.GearOp, owned, { ore: wallet.ore - spent.ore, wood: wallet.wood - spent.wood }, rnd, now, V.weekOf(now, TEST_CLOCK_SCALE));
       if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
       spent.ore += r.ore;
+      spent.wood += r.wood ?? 0;
       if (r.res) {
         gearRes = r.res;
         copy.gear!.last = { rid: gearRid as string, res: r.res };
@@ -166,6 +167,7 @@ export function handleVaultOps(raw: unknown): Res {
   }
   if (farm && spent.crystal) farm.res.crystal -= spent.crystal;
   if (farm && spent.ore) farm.res.ore -= spent.ore;
+  if (farm && spent.wood) farm.res.wood -= spent.wood;
   // a Crack's roll is shown only once it is on disk: a crash cannot undo a bad roll (Codex review)
   if ((isCrack || gearRandom) && !saveNow()) {
     db.vaults[playerId] = v;
@@ -173,6 +175,7 @@ export function handleVaultOps(raw: unknown): Res {
     if (farm) {
       farm.res.crystal += spent.crystal;
       farm.res.ore += spent.ore;
+      farm.res.wood += spent.wood;
     }
     if (serialBefore === undefined) delete db.brights[SEASON];
     else db.brights[SEASON] = serialBefore;
@@ -183,6 +186,7 @@ export function handleVaultOps(raw: unknown): Res {
   if (spent.stardust) ledgerAdd('stardust', 'burn', spent.stardust);
   if (spent.crystal) ledgerAdd('crystal', 'burn', spent.crystal);
   if (spent.ore) ledgerAdd('ore', 'burn', spent.ore);
+  if (spent.wood) ledgerAdd('wood', 'burn', spent.wood);
   // telemetry: what the player did (after it is kept)
   for (const o of ops as { op?: string; hero?: string }[]) {
     if (o?.op === 'claim') ev('seal_claim', playerId);
@@ -206,6 +210,7 @@ export function onVaultRunEnd(playerId: string, r: Omit<V.RunEnd, 'line'>, sealW
   const now = Date.now();
   const v = vaultOf(playerId, now)!;
   const out = V.onRunEnd(v, { ...r, line }, ownedOf(playerId).includes(r.hero), now, TEST_CLOCK_SCALE, [rnd(), rnd()], sealWins);
+  if (GEAR_ON) G.lightCore(v, V.dayOf(now, TEST_CLOCK_SCALE), now);
   save();
   return out;
 }

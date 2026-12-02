@@ -399,7 +399,7 @@ function runWhatIf() {
         heroes[i] = rest;
       }
       heroes[j] = { ...heroes[j], seal: a };
-      const r = runClimb({ ...c.team, heroes }, c.floorsFull, c.seed, { band: 'full' });
+      const r = runClimb({ ...c.team, heroes }, c.floorsFull, c.seed, { band: 'full', ...(c.light ? { light: c.light } : {}) });
       // the floors after the one that stopped the climb were not sent: a variant that clears them all reached "at least"
       // when both heroes had a Seal they trade places: name both, so a gain is not pinned on the wrong one
       out.push({ seal: s.line, ...(b ? { other: b.line } : {}), from: hs[i].build.hero, to: hs[j].build.hero, reached: r.reached, more: r.reached >= c.floorsFull.length && c.floorsFull.length < 20 });

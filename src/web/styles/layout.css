@@ -310,6 +310,8 @@ ol.build li { background: rgba(26, 20, 64, 0.85); }
   90% { opacity: 0.6; }
   100% { transform: translate3d(-10px, -104vh, 0); opacity: 0; }
 }
+/* the town's map and cards cover the sky: ~35 animated layers nobody sees, off while it is up (the pan needs the frames) */
+body[data-view='town'] #ambient { display: none; }
 body.tab-hidden #ambient *, body.tab-hidden .hero-art svg, body.tab-hidden .rotate-tip img { animation-play-state: paused; }
 
 /* ================= "turn your phone" hint (phones held upright) ================= */

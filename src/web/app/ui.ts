@@ -43,7 +43,7 @@ import { skillIcon } from '../art/assets';
 import { L, getLang } from '../../shared/i18n';
 import { MARKS_EN } from '../i18n/i18n_en';
 import { chipText, displayName, onLang, runErr, withLang } from '../i18n/lang';
-import { onStagePlaced, panToWorld, setPanHooks, setView } from './layout';
+import { onStagePlaced, panToWorld, setPanHooks, setView, stageView } from './layout';
 import { bonusRows, detailTipHTML, showingDetail, simpleDeltaHTML, simpleSkillHTML, simpleTipHTML } from '../ui/infoMode';
 import * as D from '../ui/depthUI';
 import { simpleText } from '../ui/skillText';
@@ -3610,7 +3610,7 @@ export function startUI(st: Stage) {
   $panel.addEventListener('click', onClick);
   // town: a drag on the map pans it and must not tap a building; HTML bubbles follow the map
   setPanHooks({ start: () => (st.town.input.enabled = false), end: () => (st.town.input.enabled = true) });
-  const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.screenRect(id));
+  const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.worldRect(id));
   onStagePlaced(bubbles);
   // the settings gear shows the site header (language, sound, help) over the town; any other tap folds it
   // (the header is outside #panel, so using its controls never reaches this listener; the guard says so explicitly)
@@ -3633,11 +3633,13 @@ export function startUI(st: Stage) {
     if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < every && !(full !== null && full <= 0))) return;
     farmFetchedAt = Date.now();
     // the farm and the Tower's climbs left (a day may have turned) both feed the Today card: redraw once both are in
-    void Promise.all([FU.loadFarm(), TU.loadTower(undefined, true)]).then(() => {
+    const redraw = () => {
       if (view !== 'town') return;
+      if (stageView()?.moving) return void setTimeout(redraw, 300); // not under a finger: a redraw mid-drag is a stutter
       if (!selected && !restoreOpen) render();
       else stage.town.setFarm(FU.farm, FU.canUnlockAny());
-    });
+    };
+    void Promise.all([FU.loadFarm(), TU.loadTower(undefined, true)]).then(redraw);
   }, 20_000);
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && view === 'title' && pickFocus) {

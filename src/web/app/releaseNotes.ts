@@ -17,6 +17,20 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.6',
+    date: '2026-12-02',
+    th: [
+      'เล่นด้วยคีย์บอร์ดได้ทั้งรอบ: 1-5 ซื้อ · Space สู้ · Enter ไปวันถัดไป · เลือกทางอัปสกิลด้วย 1/2 หรือ ←/→ แล้ว Enter · ปุ่มมีป้ายบอกคีย์ (เฉพาะคอม) และดูรายการปุ่มทั้งหมดได้ใน "วิธีเล่น"',
+      'สนามสู้: มีหลอดเลือดบนหัวฮีโร่และศัตรู ดูเลือดกับฉากสู้ได้พร้อมกัน (หลอดด้านบนยังอยู่)',
+      'ภารกิจแรกในเมืองนับการซ่อมซากแห่งไหนก็ได้ ไม่ต้องเป็นลานตัดไม้ (ยังแนะนำลานตัดไม้อยู่)',
+    ],
+    en: [
+      'Play a whole run with the keyboard: 1-5 buy · Space fights · Enter goes to the next day · pick an upgrade branch with 1/2 or ←/→ and Enter · buttons show their key (on computers), and "How to play" lists every key',
+      'Fights: an HP bar over each fighter’s head, so you can watch HP and the action at once (the top bar stays)',
+      'The first town quest counts any repaired landmark, not only the lumber yard (the lumber yard is still the suggested pick)',
+    ],
+  },
+  {
     v: '0.0.5',
     date: '2026-12-02',
     th: [

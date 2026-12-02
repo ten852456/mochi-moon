@@ -17,6 +17,7 @@ import { hud } from './hud';
 import { FxLayer, fxPlan, reducedMotion } from './fx';
 import { perf } from '../../app/perf';
 import { FighterFx, type FighterState } from './fighterFx';
+import { OverheadHp } from './overheadHp';
 import { LINE_HEX, SkillStrip, type StripState } from './skillStrip';
 import { BADGE_INFO, TITLE_BY_ID, TIER_BY_ID, rankName, type NameCard, type TierId } from '../../../shared/rank';
 
@@ -52,6 +53,8 @@ const HERO_H = 116;
 const HERO_S = chibiScale(HERO_H);
 /** a fighter's chest height, where skill effects play */
 const CHEST = GROUND - Math.round(HERO_H * 0.45);
+/** the over-head HP bar's centre line: just above the chibi's head */
+const OHP_Y = GROUND - HERO_H + 2;
 
 /** Look seed of a fighter: the one saved in the build, else one made from the player name (old builds, AI). */
 /** seedName (the untranslated name) keeps a look stable when the language changes */
@@ -144,6 +147,8 @@ export class CombatScene extends Phaser.Scene {
   // ---------- combat juice (see the recipe in docs/research/RESEARCH_UI.md)
   /** status looks on the fighters + damage numbers (fighterFx.ts) */
   private ffx!: FighterFx;
+  /** small HP bars over the fighters' heads (overheadHp.ts), fed the same values as the HUD bar */
+  private ohp!: OverheadHp;
   private fstate: FighterState[] = [0, 1].map(() => ({ frozen: false, burning: false, slowed: false, shield: false, thorns: false, dead: false }));
   private readonly still = reducedMotion();
   /**
@@ -200,6 +205,8 @@ export class CombatScene extends Phaser.Scene {
     this.danger = new DangerVignette(this, W, H);
     this.fighters.forEach((f) => f.setDepth(2));
     this.ffx = new FighterFx(this, this.fxl, POS, GROUND, HERO_H);
+    // over the heads, under the damage numbers and status words (depth 23): numbers rise across it and stay on top
+    this.ohp = new OverheadHp(this, POS, OHP_Y, 6, this.still);
     const trace = () => this.trace;
     const tickNow = () => Math.max(0, Math.min(this.lastTick, Math.floor(this.clock)));
     this.stripState = {
@@ -262,6 +269,7 @@ export class CombatScene extends Phaser.Scene {
     this.resetJuice();
     this.fx = [null, null];
     this.lockTexts?.forEach((t) => t.setVisible(false));
+    this.ohp.hide();
     this.casts = [0, 0];
     this.delayUntil = [0, 0];
     this.fighters.forEach((f, i) => {
@@ -390,6 +398,7 @@ export class CombatScene extends Phaser.Scene {
     this.sh = [...data.result.init.sh];
     this.fx = [...data.result.init.fx];
     this.fxT = [0, 0];
+    this.ohp.begin(this.hp, this.maxHp, this.sh);
     this.glow = [new Map(), new Map()];
     this.chainFlash = [[], []];
     this.stripState.glow = this.glow;
@@ -637,6 +646,8 @@ export class CombatScene extends Phaser.Scene {
     this.fxl.clear();
     this.holdUntil = this.stopUntil = this.slowUntil = 0;
     this.ffx.settle();
+    this.ohp.set(this.hp, this.maxHp, this.sh, this.dead);
+    this.ohp.snap();
     const end = this.evs.at(-1);
     if (end?.type === 'end') combatSfx(end, 0); // skipped to the end: still play the KO and the result jingle
   }
@@ -732,6 +743,8 @@ export class CombatScene extends Phaser.Scene {
       st.dead = this.dead[s];
     }
     this.ffx.update(vdt, this.fighters, this.fstate, this.speed);
+    this.ohp.set(this.hp, this.maxHp, this.sh, this.dead);
+    this.ohp.update(delta, this.fighters);
     if (this.ei >= this.evs.length && !this.ending) {
       this.ending = true;
       this.time.delayedCall(1400 + this.endDelay, () => {

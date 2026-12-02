@@ -27,8 +27,6 @@ button { font: inherit; color: inherit; }
 .fine { color: var(--muted); font-size: 0.92rem; }
 .sub { color: var(--muted); margin: 8px 0 28px; max-width: 60ch; }
 .sec { max-width: 1120px; margin: 0 auto; padding: clamp(56px, 8vw, 96px) clamp(16px, 4vw, 40px) 0; }
-/* sections below the first screen are laid out when they come near (a font that arrives late then costs little) */
-#site > section { content-visibility: auto; contain-intrinsic-size: auto 900px; }
 .off, .off * { animation-play-state: paused !important; }
 
 /* nav */

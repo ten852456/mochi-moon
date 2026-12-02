@@ -44,14 +44,16 @@ videos were not watched. cookierunkingdom.com did not resolve.
 
 | | before | after | budget |
 | --- | --- | --- | --- |
-| own transfer, first view (external fonts on top) | 582 KB (+78) | 509-524 KB (+99) | 900 KB |
-| first paint | 912-1176 ms | 1032-1428 ms | |
-| interactive | 1176-1372 ms | 1084-1862 ms | about 3 s |
-| long tasks starting after load | none | up to 54 ms | none over 100 ms |
+| own transfer, first view (external fonts on top) | 582 KB (+78) | 491-522 KB (+99) | 900 KB |
+| first paint | 912-1176 ms | 1068-1308 ms | |
+| interactive | 1176-1372 ms | 1437-2616 ms | about 3 s |
+| long tasks starting after load | none | up to 61 ms | none over 100 ms |
 | layout shift | 0.001 | 0.026 | < 0.1 |
 | whole page scrolled, own transfer | 967 KB | about 2,080 KB | |
 | page height | 15,886 px | 8,614 px | |
 
-Not better: first paint is a little slower, layout shift is higher, and scrolling the whole page costs twice as much
-(the five clips load as they come near). The long tasks at start (about 500-600 ms at 4x) are about as they were. Desktop
+Not better: interactive is later (a first-fight task of 51-61 ms lands about 1 s after load, which the measure counts),
+first paint is a little slower, layout shift is higher, and scrolling the whole page costs twice as much
+(the five clips load as they come near). The long tasks at start (about 640-740 ms at 4x) and around load (146-241 ms, was 174-265) are about as they were.
+Picking a hero at 4x: tasks of 56-74 ms. Desktop
 scroll: 172-180 fps headless (not locked to a screen), p95 5.7 ms, about the same as before.

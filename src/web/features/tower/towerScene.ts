@@ -7,9 +7,9 @@
 // the browser with replayFloor() (towerFight with events) from the climb log, so what you see is the server's climb.
 // Every skill use falls like a rhythm-game note onto a ring above its caster's head and lands with a bang; monster moves
 // lunge at their targets; the stagger bar under the monster fills, wind-ups glow red, breaks knock the monster dizzy.
-// Art is a mock: rooms, walls and the roof are drawn shapes; heroes reuse the chibi art, monsters are an emoji on a
-// glowing blob (MonsterDef.look), except the bosses (F5 Big Mama Slime, F10 Gate Golem, F15 Lantern Wraith, F20 Moon
-// Hydra), who have hand-animated rigs (bossRig.ts). The named slots for real art are listed in docs/design/TOWER_SCENE.md.
+// Art is a mock: rooms, walls and the roof are drawn shapes; heroes reuse the chibi art, monsters have hand-animated
+// rigs (bossRig.ts: the 4 bosses; mobRig.ts: the 7 common ones); one without a rig would be an emoji on a blob
+// (MonsterDef.look). The named slots for real art are listed in docs/design/TOWER_SCENE.md.
 import Phaser from 'phaser';
 import { ZOOM } from '../../app/view';
 import { L } from '../../../shared/i18n';
@@ -82,7 +82,8 @@ const heroName = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 const modName = (m: ModId) => L(MOD_NAME[m].th, MOD_NAME[m].en);
 const monName = (id?: string) => {
   const m = id ? MONSTERS_BY_ID[id] : undefined;
-  return m ? `${m.look.icon} ${L(m.name.th, m.name.en)}` : '';
+  // the painted monsters stand in their room: only the bosses keep their emoji in text
+  return m ? `${m.kind === 'normal' ? '' : `${m.look.icon} `}${L(m.name.th, m.name.en)}` : '';
 };
 const kindTag = (k?: MonsterKind) => (k === 'grand' ? L('👑 บอสใหญ่', '👑 Grand boss') : k === 'mini' ? L('⭐ บอสย่อย', '⭐ Mini boss') : '');
 /** a monster move's or ultimate's name */
@@ -632,7 +633,7 @@ export class TowerScene extends Phaser.Scene {
     return team.filter((_, i) => f.hp[0][i] > 0 && f.hp[1][i] <= 0).map((h) => h.build.hero);
   }
 
-  /** placeholder monster art: its emoji on a glowing blob in its colour (texture `mon_<id>`, 160 × 160 world units) */
+  /** the art of a monster without a rig: its emoji on a glowing blob in its colour (texture `mon_<id>`, 160 × 160 world units) */
   private monsterTexture(id: string) {
     const key = `mon_${id}`;
     if (this.textures.exists(key)) return key;
@@ -1368,6 +1369,7 @@ export class TowerScene extends Phaser.Scene {
         if (e.status === 'freeze' && e.value > 0) fightSfx('crack');
         else if (e.status === 'evade') {
           const a = this.who(e.w);
+          if (a && a === this.foe) this.rig?.dodge?.();
           if (a) this.float(a.homeX, a.img.y - a.h, L('หลบ!', 'Dodge!'), '#cfe8ff', 12);
           fightSfx('whoosh', { pitch: 6, vol: 0.6 });
         }
@@ -1829,6 +1831,8 @@ export class TowerScene extends Phaser.Scene {
     const t0 = targets.length ? this.heroes[targets[0]] : undefined;
     const reach = aoe ? 40 : t0 ? Math.min(90, Math.max(30, foe.homeX - t0.homeX - foe.h * 0.45)) : 30;
     if (this.rig && !ult) this.rig.attack(id, targets.map((w) => this.heroes[w]).filter((h) => h && !h.down).map((h) => this.chest(h)));
+    const th = MONSTERS_BY_ID[this.foeId]?.moves.find((m) => m.id === id)?.thorns;
+    if (th) this.rig?.thorns?.((th[1] * 1000) / this.speed);
     if (!(this.rig && ult)) this.tweens.add({ targets: foe.img, x: foe.homeX - reach, duration: 110, yoyo: true, ease: 'Quad.easeOut', onComplete: () => foe.img.setX(foe.homeX) });
     const lm = 2 / (this.speed + 1);
     const kind: FxKind = glyph === '🔥' ? 'flame' : glyph === '❄' ? 'ice' : glyph === '☠' ? 'bubble' : ult || aoe ? 'impact' : 'slash';

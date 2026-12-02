@@ -44,6 +44,10 @@ export interface BossRig {
   destroy(): void;
   /** freeze on its cut-in portrait face (roaring) */
   portraitFace(): void;
+  /** it dodged a hit (only monsters with dodge charges: the Moon Bat) */
+  dodge?(): void;
+  /** it reflects hits for ms (the Thorn Beast bristles) */
+  thorns?(ms: number): void;
 }
 
 // ---------- small helpers ----------
@@ -382,12 +386,13 @@ export abstract class RigBase implements BossRig {
   /** -1..1: where it looks (the front hero is to its left) */
   protected look = -1;
 
-  constructor(protected scene: Phaser.Scene, protected h: number, depth: number, protected portrait: boolean) {
+  /** poolCap = most pooled particles (64 for a boss, fewer for a common monster) */
+  constructor(protected scene: Phaser.Scene, protected h: number, depth: number, protected portrait: boolean, poolCap = 64) {
     bakeShared(scene);
     this.under = scene.add.container(0, 0).setDepth(depth - 0.2);
     this.body = scene.add.container(0, 0).setDepth(depth);
     this.pets = scene.add.container(0, 0).setDepth(depth + 0.05);
-    this.pool = new Pool(scene, portrait ? depth + 0.1 : 11.2, portrait ? 8 : 64);
+    this.pool = new Pool(scene, portrait ? depth + 0.1 : 11.2, portrait ? 8 : poolCap);
   }
 
   setDepth(d: number) {

@@ -20,6 +20,7 @@ import { ZONES } from '../story/storyData';
 import { CRAFT_IDS, type CraftId } from '../../../shared/craft';
 import { IMAGES, LINE_COLORS, lineIcon, type LineIconId } from '../../art/assets';
 import { icon } from '../../ui/icons';
+import { bossPortrait } from './bossPortrait';
 import { mobPortrait } from './mobArt';
 import { type MobLook, mobLook } from './mobLooks';
 
@@ -41,9 +42,9 @@ const mon = (id: string): MonsterDef | undefined => MONSTERS_BY_ID[id];
 /** the look of a floor's monster: on one of today's floors, or on a floor of a climb (`of`: its log) */
 const lookOn = (f: { n: number; monster: string }, of?: TowerClimbView): MobLook => mobLook(f.monster, f.n, of ? of.climb.floors : (tower?.floors ?? []));
 const monName = (k: MobLook) => L(k.name.th, k.name.en);
-/** the monster's small portrait (the bosses keep their emoji) */
+/** the monster's small portrait, a boss's too (the emoji is only for a monster without art) */
 const monIcon = (k: MobLook) => {
-  const src = mobPortrait(k.id, k.v);
+  const src = mobPortrait(k.id, k.v) || bossPortrait(k.id);
   return src ? `<img class="tw-mimg" src="${src}" alt="">` : esc(mon(k.id)?.look.icon ?? '?');
 };
 /** whose family it is: what a player learned about one look holds for the others (bosses: none) */

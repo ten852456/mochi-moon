@@ -85,6 +85,12 @@ Measured over 20 daily towers (headless Chrome, canvas 2x, 4 bytes a texel, ever
 of monster textures before (7 sets), 6.8 MB on average and 7.4 MB at most now (16 sets); 0.4 MB on F1 as before. The
 scene's other textures are 35 MB. Bake time for a whole tower 22 → 48 ms, the worst single monster 8 ms.
 
+**The bosses' portraits** (`bossPortrait.ts`): the HTML screens show each boss's own rig instead of its emoji, and the
+scene's texts name a boss without the emoji. The rig is built on a small paper stage (Canvas 2D in place of the Phaser
+scene), posed at rest and painted once into a 96 px picture, the first time a screen asks for it. Measured in headless
+Chrome: 5 to 12 ms a boss, about 30 ms for all four; the rig's textures (at most 1.1 MB, the golem) are let go right
+after; what stays is four 96 px pictures (about 58 KB as data URLs, 0.14 MB decoded).
+
 Test: `tests/mob-looks-check.ts` (part of `npm test`).
 
 ## Stagger

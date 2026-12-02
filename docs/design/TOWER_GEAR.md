@@ -40,8 +40,9 @@ Only when the server has `TOWER_GEAR=on` (default off). The player ops are in `P
 - With the switch on, climbs use rules 3 floors and the worn equipment; a counted climb takes 1 from every working piece
   the three heroes wear, practice and the taster take nothing.
 - Old Kits are converted when the store opens: Kit T1 / T2 to weapon + armour of the tier, Kit T3 to weapon T3 +
-  armour T2, the uses left become climbs left, worn stays worn. The old list is kept in `oldKit`. With the switch on,
-  Kit cannot be crafted.
+  armour T2, the uses left become climbs left, worn stays worn. The old list is kept in `oldKit`. A Kit that
+  does not fit the bag waits as a Kit until there is room. With the switch on, Kit cannot be crafted, bought or sold;
+  a seller can still cancel a Kit listing (it comes back and is converted).
 
 ## Floors and modifiers (rules 3)
 

@@ -177,26 +177,32 @@ export function climbDrops(v: Vault, reached: number, dice: () => number, now: n
 const KIT_TO: Record<1 | 2 | 3, [GearTier, GearTier]> = { 1: [1, 1], 2: [2, 2], 3: [3, 2] };
 /**
  * Opens the equipment store and turns every Kit into equipment (also one that arrives later, e.g. a Kit listing that
- * comes back). Deterministic (dice from the Kit's id), so the same store always converts the same way.
+ * comes back). Deterministic (dice from the Kit's id), so the same store always converts the same way. Worn Kits go
+ * first; a Kit whose pieces do not fit the bag stays a Kit and is converted once there is room (nothing is lost).
  */
 export function openGear(v: Vault, now: number): void {
   const s = (v.gear ??= newGear());
-  if (!v.kit.length) return;
-  for (const k of v.kit) {
+  const done: Kit[] = [];
+  for (const k of [...v.kit].sort((a, b) => Number(!!b.on) - Number(!!a.on))) {
+    const wears = (slot: GearSlot) => !!k.on && !s.items.some((x) => x.on === k.on && x.slot === slot);
+    const room = (['weapon', 'armour'] as const).filter((slot) => !wears(slot)).length;
+    if (bagCount(s) + room > GEAR_BAG) continue;
     const left = Math.max(1, Math.min(GEAR_RUNS, Math.ceil(k.uses / 2)));
     (['weapon', 'armour'] as const).forEach((slot, i) => {
       const dice: [number, number] = [hashSeed('kit', k.id, slot, 'id') / 2 ** 32, hashSeed('kit', k.id, slot, 'step') / 2 ** 32];
       const g = makePiece(v, slot, KIT_TO[k.tier][i], dice, k.madeAt);
       g.left = left;
-      if (k.on && !s.items.some((x) => x.on === k.on && x.slot === slot)) {
+      if (wears(slot)) {
         g.on = k.on;
         g.bound = true;
       }
       s.items.push(g);
     });
+    done.push(k);
   }
-  s.oldKit.push(...v.kit);
-  v.kit = [];
+  if (!done.length) return;
+  s.oldKit.push(...done);
+  v.kit = v.kit.filter((k) => !done.includes(k));
   touch(v, now);
 }
 

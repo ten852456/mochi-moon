@@ -180,10 +180,22 @@ const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W) => G.a
   G.openGear(v, T0);
   G.openGear(again, T0);
   const items = v.gear!.items;
-  check('Kit T1 → T1 + T1, T2 → T2 + T2, T3 → weapon T3 + armour T2', items.map((g) => g.slot[0] + g.tier).join(' ') === 'w1 a1 w2 a2 w3 a2');
-  check('worn stays worn, the uses left become climbs left (7 of 20 → 4 of 10)', items[2].on === 'knight' && items[3].on === 'knight' && items[2].left === 4 && items[2].bound && items[0].on === undefined && items[0].left === 10);
+  check('Kit T1 → T1 + T1, T2 → T2 + T2, T3 → weapon T3 + armour T2', items.map((g) => g.slot[0] + g.tier).sort().join(' ') === 'a1 a2 a2 w1 w2 w3');
+  check('worn stays worn, the uses left become climbs left (7 of 20 → 4 of 10)', (() => { const on = items.filter((g) => g.on === 'knight'); const off = items.filter((g) => !g.on); return on.length === 2 && on.every((g) => g.tier === 2 && g.left === 4 && g.bound) && on[0].slot !== on[1].slot && off.length === 4 && off.every((g) => g.left === 10); })());
   check('no Kit is left, the old ones are kept on record, and it converts the same way again', v.kit.length === 0 && v.gear!.oldKit.length === 3 && JSON.stringify(v.gear) === JSON.stringify(again.gear));
   G.openGear(v, T0);
+  {
+    // 18 unworn Kits and a worn one: 15 fit the bag, the rest wait as Kits and convert once there is room (Codex review)
+    const w = V.newVault(T0);
+    for (let i = 0; i < 19; i++) V.addKit(w, { tier: 2 }, T0);
+    w.kit[18].on = 'knight';
+    G.openGear(w, T0);
+    const worn = w.gear!.items.filter((g) => g.on === 'knight').length;
+    check('Kits that do not fit the bag stay Kits (worn first, the bag is never overfull)', worn === 2 && G.bagCount(w.gear!) === G.GEAR_BAG && w.kit.length === 3 && w.gear!.oldKit.length === 16);
+    for (const g of w.gear!.items.filter((x) => !x.on).slice(0, 6)) op(w, { op: 'gearScrap', id: g.id });
+    G.openGear(w, T0);
+    check('…and convert when there is room', w.kit.length === 0 && G.bagCount(w.gear!) === G.GEAR_BAG && w.gear!.oldKit.length === 19);
+  }
   check('opening twice changes nothing', v.gear!.items.length === 6);
   V.addKit(v, { tier: 2 }, T0);
   G.openGear(v, T0);

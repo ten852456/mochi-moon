@@ -232,6 +232,8 @@ export interface TowerClimbView {
   climb: import('../../sim/tower').Climb;
   /** the team as climbed and the floors met (replay and what-if run them again in the browser) */
   team: import('../../sim/tower').TowerTeam;
+  /** lantern steps per zone the climb ran with (equipment rules) */
+  light?: number[];
   floorsFull: import('../../sim/tower').Floor[];
   columns?: { pure: number; fair: number; full: number };
   rewards: { ore: number; moonstone: number; firstClear: number[] };

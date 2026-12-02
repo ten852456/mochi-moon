@@ -16,11 +16,11 @@ const open = () => {
   G.openGear(v, T0);
   return v;
 };
-const RICH = { ore: 1e9 };
+const RICH = { ore: 1e9, wood: 1e9 };
 const no = () => 0.999;
 const yes = () => 0;
 const give = (v: V.Vault, slot: GearSlot, tier: GearTier, dice: [number, number] = [0, 0]) => (G.dropGear(v, slot, tier, dice, T0) as { item: G.GearItem }).item;
-const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W) => G.applyGearOp(v, o, OWNED, { ore }, dice, T0, week);
+const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W, wood = RICH.wood) => G.applyGearOp(v, o, OWNED, { ore, wood }, dice, T0, week);
 
 // the switch: nothing exists until the server opens it
 {
@@ -168,6 +168,36 @@ const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W) => G.a
   op(v, { op: 'gearPick', id: w.id, take: true });
   check('take the new one', w.special?.step === SPECIAL_STEPS - 1 && !w.next);
 }
+// the guiding lantern
+{
+  const v = open();
+  const L = () => v.gear!.light;
+  const stop = (foe: number, foeMax = 100) => ({ foe, foeMax });
+  check('no lantern: the engine gets none', G.lightOf(v) === undefined);
+  check('shards: floors cleared in the zone that stopped you', JSON.stringify(G.lightAfterClimb(v, { reached: 8 }, T0)) === '{"zone":1,"shards":3}' && L().shards.join() === '0,3,0,0');
+  check('…plus up to 2 by damage to the monster that stopped you', G.lightAfterClimb(v, { reached: 5, stop: stop(40) }, T0)!.shards === 1 && G.lightAfterClimb(v, { reached: 5, stop: stop(1) }, T0)!.shards === 1 && G.lightAfterClimb(v, { reached: 5, stop: stop(0) }, T0)!.shards === 2);
+  check('giving up at once gives nothing', G.lightAfterClimb(v, { reached: 10, stop: stop(100) }, T0)!.shards === 0 && G.lightAfterClimb(v, { reached: 10, stop: stop(51) }, T0)!.shards === 0);
+  check('a full clear gives no shards', G.lightAfterClimb(v, { reached: 20 }, T0) === null);
+  check('a run core: one a game day', G.lightCore(v, 7, T0) && !G.lightCore(v, 7, T0) && L().cores === 1 && G.lightCore(v, 8, T0) && L().cores === 2);
+}
+{
+  const v = open();
+  const L = v.gear!.light;
+  const make = (zone: number, ore = RICH.ore, wood = RICH.wood) => op(v, { op: 'lightMake', zone }, no, ore, W, wood);
+  check('a step needs shards of its own zone', make(0) === 'not enough light shards' && ((L.shards = [0, 9, 0, 0]), make(0)) === 'not enough light shards');
+  L.shards = [9, 0, 0, 0];
+  check('…a core', make(0) === 'no light core');
+  L.cores = 3;
+  check('…20 wood and 20 ore', make(0, 20, 19) === 'not enough wood' && make(0, 19, 20) === 'not enough ore' && L.shards[0] === 9 && L.cores === 3);
+  const r = make(0, 20, 20);
+  check('a step: 3 shards, 1 core, 20 wood, 20 ore', JSON.stringify(r) === '{"ore":20,"wood":20}' && L.shards[0] === 6 && L.cores === 2 && L.steps.join() === '1,0,0,0' && G.lightOf(v)!.join() === '1,0,0,0');
+  check('bad zones are refused', make(4) === 'bad op' && make(-1) === 'bad op' && make(0.5) === 'bad op' && make('0' as never) === 'bad op');
+  L.steps = [10, 0, 0, 0];
+  check('the lantern stops at 10', make(0) === 'lantern full');
+  L.steps = [3, 2, 0, 1];
+  G.lightAfterClimb(v, { reached: 10 }, T0);
+  check('beating a zone boss burns one step of that zone only', L.steps.join() === '2,1,0,1');
+}
 // the old Kits
 {
   const v = V.newVault(T0);
@@ -196,6 +226,13 @@ const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W) => G.a
     G.openGear(w, T0);
     check('…and convert when there is room', w.kit.length === 0 && G.bagCount(w.gear!) === G.GEAR_BAG && w.gear!.oldKit.length === 19);
   }
+  {
+    const old = open();
+    delete (old.gear as Partial<G.GearStore>).light;
+    delete (old.gear as Partial<G.GearStore>).choices;
+    G.openGear(old, T0);
+    check('an earlier store without a lantern is filled in on open', old.gear!.light.steps.length === 4 && old.gear!.choices.length === 0);
+  }
   check('opening twice changes nothing', v.gear!.items.length === 6);
   V.addKit(v, { tier: 2 }, T0);
   G.openGear(v, T0);
@@ -204,6 +241,7 @@ const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W) => G.a
   check('a saved store loads the same equipment', JSON.stringify(loaded.gear) === JSON.stringify(v.gear));
   check('a broken stored part never throws', G.loadGear({ items: [null, { id: 'g1', slot: 'ring', tier: 9 }], parts: null })!.items.length === 0 && G.loadGear(7) === undefined);
   check('the view shows the bag and the weekly limit', G.gearView(v, W)!.bag.max === G.GEAR_BAG && G.gearView(v, W)!.t3Left === G.T3_WEEK);
+  check('a store saved before the lantern loads with an empty one', G.loadGear({ items: [] })!.light.steps.length === 4 && G.loadGear({ items: [] })!.light.cores === 0);
 }
 
 if (fails) {

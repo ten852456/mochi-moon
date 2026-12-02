@@ -54,11 +54,14 @@ The floor scale × `FLOOR_CURVE` (F5 ×0.42, F10 ×0.44, F15 ×0.70, F20 ×0.86)
 Pure: no equipment and no Seals. Fair (the main one): base values up to T2, no specials, Seals on. Full: everything.
 A climb with a lantern never counts on a board: the board columns run without it.
 
-## The guiding lantern (server part comes later)
+## The guiding lantern
 
 A step weakens the monsters of one 5-floor zone by 6% (HP and damage), max 10. It is crafted, not given for losing: 3
 light shards (floors cleared in the zone you stopped in, plus up to 2 for monster HP taken; a forfeit gives 0), 1 light
-core (a finished Arena run), 20 wood and 20 ore [I]. Beating the zone's boss takes a step off. F15-20 are not
+core (a finished Arena run), 20 wood and 20 ore [I]. Beating the zone's boss takes a step off.
+One core a game day. Shards come from counted climbs only, from the zone the team stopped in. The lantern also works in
+practice (not the taster); boards and the weekly Moonstone run the same climb at full strength. Cores and shards are on
+the account and are not traded. F15-20 are not
 guaranteed for the weakest teams (owner).
 
 ## What the simulations say

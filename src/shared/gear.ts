@@ -2,7 +2,7 @@
 // Equipment is made by the server only (Tower drops, the old-Kit conversion, the admin grant). Nothing here ever enters
 // RunState or a Build (Arena equality). Pure functions: the caller passes the time, the dice and the ore it may spend.
 import { hashSeed } from '../sim/rng';
-import { CHARM_KINDS, GEAR_SLOTS, SPECIAL_ODDS, SPECIAL_STEPS, specialsOf, type CharmKind, type GearSet, type GearSlot, type GearSpecial, type GearTier } from '../sim/towerGear';
+import { CHARM_KINDS, GEAR_SLOTS, LIGHT_MAX, SPECIAL_ODDS, SPECIAL_STEPS, ZONE_FLOORS, specialsOf, type CharmKind, type GearSet, type GearSlot, type GearSpecial, type GearTier } from '../sim/towerGear';
 import type { Kit, Vault } from './vault';
 
 /** climbs before a piece breaks; a broken piece stays worn but gives nothing until repaired */
@@ -41,6 +41,11 @@ export const BOSS_DROPS: Record<number, BossDrop> = {
   15: { slot: 'charm', tiers: [2, 3], high: 0.2, sure: 10, sureTier: 2 },
   20: { slot: null, tiers: [2, 3], high: 0.5, sure: 3, sureTier: 3 },
 };
+/** one step of the guiding lantern (crafted, never given for losing; owner 2026-12-02): light shards of the zone, a core, wood, ore */
+export const LIGHT_COST = { shards: 3, core: 1, wood: 20, ore: 20 };
+export const LIGHT_ZONES = 4;
+/** the floor that stopped the team adds up to this many shards, by the share of its monster's HP taken */
+export const SHARDS_BY_DAMAGE = 2;
 /** the first counted clear of this floor gives one T1 piece of a slot the player picks (once per account) */
 export const GIFT_FLOOR = 3;
 
@@ -81,8 +86,11 @@ export interface GearStore {
   choices: { id: string; tier: GearTier; dice: [number, number] }[];
   /** the F3 gift was given */
   gift?: true;
+  /** the guiding lantern: shards and steps per 5-floor zone, cores, the game day of the last core */
+  light: { shards: number[]; steps: number[]; cores: number; coreDay: number };
 }
 
+const newLight = () => ({ shards: [0, 0, 0, 0], steps: [0, 0, 0, 0], cores: 0, coreDay: -1 });
 export const newGear = (): GearStore => ({
   items: [],
   parts: { weapon: 0, armour: 0, charm: 0 },
@@ -92,6 +100,7 @@ export const newGear = (): GearStore => ({
   oldKit: [],
   clears: {},
   choices: [],
+  light: newLight(),
 });
 
 const newId = (v: Vault) => `g${v.nextId++}`;
@@ -174,6 +183,35 @@ export function climbDrops(v: Vault, reached: number, dice: () => number, now: n
   return out;
 }
 
+/** lantern steps the engine uses (`light` of a climb); undefined when none */
+export const lightOf = (v: Vault): number[] | undefined => (v.gear && v.gear.light.steps.some((x) => x > 0) ? [...v.gear.light.steps] : undefined);
+/**
+ * The lantern after a counted climb. Shards come from the zone the team stopped in: one per floor cleared there, and up
+ * to SHARDS_BY_DAMAGE for the HP taken off the monster that stopped it (nothing taken = none). Clearing a zone's boss
+ * burns one step of that zone.
+ */
+export function lightAfterClimb(v: Vault, c: { reached: number; stop?: { foe: number; foeMax: number } }, now: number): { zone: number; shards: number } | null {
+  const s = v.gear;
+  if (!s) return null;
+  for (let z = 0; z < LIGHT_ZONES; z++) if (c.reached >= ZONE_FLOORS * (z + 1) && s.light.steps[z] > 0) s.light.steps[z]--;
+  touch(v, now);
+  if (c.reached >= ZONE_FLOORS * LIGHT_ZONES) return null;
+  const zone = Math.floor(c.reached / ZONE_FLOORS);
+  const taken = c.stop && c.stop.foeMax > 0 ? Math.max(0, Math.min(c.stop.foeMax, c.stop.foeMax - c.stop.foe)) : 0;
+  const shards = c.reached - zone * ZONE_FLOORS + (taken > 0 ? Math.floor((SHARDS_BY_DAMAGE * taken) / c.stop!.foeMax) : 0);
+  s.light.shards[zone] += shards;
+  return { zone, shards };
+}
+/** a finished Arena run: one core a game day */
+export function lightCore(v: Vault, day: number, now: number): boolean {
+  const s = v.gear;
+  if (!s || s.light.coreDay === day) return false;
+  s.light.coreDay = day;
+  s.light.cores++;
+  touch(v, now);
+  return true;
+}
+
 /** Kit T1 / T2 → weapon + armour of the tier, Kit T3 → weapon T3 + armour T2 (owner 2026-12-03); worn stays worn */
 const KIT_TO: Record<1 | 2 | 3, [GearTier, GearTier]> = { 1: [1, 1], 2: [2, 2], 3: [3, 2] };
 /**
@@ -183,6 +221,10 @@ const KIT_TO: Record<1 | 2 | 3, [GearTier, GearTier]> = { 1: [1, 1], 2: [2, 2], 
  */
 export function openGear(v: Vault, now: number): void {
   const s = (v.gear ??= newGear());
+  // a store saved by an earlier build
+  s.clears ??= {};
+  s.choices ??= [];
+  s.light ??= newLight();
   const done: Kit[] = [];
   for (const k of [...v.kit].sort((a, b) => Number(!!b.on) - Number(!!a.on))) {
     const wears = (slot: GearSlot) => !!k.on && !s.items.some((x) => x.on === k.on && x.slot === slot);
@@ -237,24 +279,41 @@ export type GearOp =
   | { op: 'gearScrap'; id: string }
   /** pick the slot of a waiting piece (id = the choice) */
   | { op: 'gearChoose'; id: string; slot: GearSlot }
+  /** one lantern step for a zone (0-3) */
+  | { op: 'lightMake'; zone: number }
   /** random: alone in its request, with a request id */
   | { op: 'gearUp'; id: string }
   | { op: 'gearRoll'; id: string; keep?: boolean }
   /** keep the old special or take the new one */
   | { op: 'gearPick'; id: string; take: boolean };
-export const GEAR_OPS = ['gearEquip', 'gearOff', 'gearRepair', 'gearScrap', 'gearChoose', 'gearUp', 'gearRoll', 'gearPick'];
+export const GEAR_OPS = ['gearEquip', 'gearOff', 'gearRepair', 'gearScrap', 'gearChoose', 'lightMake', 'gearUp', 'gearRoll', 'gearPick'];
 export const GEAR_RANDOM = ['gearUp', 'gearRoll'];
 
 export interface GearOpOut {
   ore: number;
+  wood?: number;
   /** upgrade or reroll answer */
   res?: { kind: 'up'; ok: boolean; tier: GearTier; tries: number } | { kind: 'roll'; next: { id: GearSpecial; step: number } };
 }
 
 /** One player op: an error string, or the ore it costs. `dice` is read only by the random ops. */
-export function applyGearOp(v: Vault, o: GearOp, owned: string[], wallet: { ore: number }, dice: () => number, now: number, week: number): GearOpOut | string {
+export function applyGearOp(v: Vault, o: GearOp, owned: string[], wallet: { ore: number; wood: number }, dice: () => number, now: number, week: number): GearOpOut | string {
   const s = v.gear;
   if (!s) return 'no equipment yet';
+  if (o?.op === 'lightMake') {
+    const z = o.zone;
+    if (!Number.isInteger(z) || z < 0 || z >= LIGHT_ZONES) return 'bad op';
+    if (s.light.steps[z] >= LIGHT_MAX) return 'lantern full';
+    if (s.light.shards[z] < LIGHT_COST.shards) return 'not enough light shards';
+    if (s.light.cores < LIGHT_COST.core) return 'no light core';
+    if (wallet.wood < LIGHT_COST.wood) return 'not enough wood';
+    if (wallet.ore < LIGHT_COST.ore) return 'not enough ore';
+    s.light.shards[z] -= LIGHT_COST.shards;
+    s.light.cores -= LIGHT_COST.core;
+    s.light.steps[z]++;
+    touch(v, now);
+    return { ore: LIGHT_COST.ore, wood: LIGHT_COST.wood };
+  }
   if (!o || typeof o.id !== 'string') return 'bad op';
   if (o.op === 'gearChoose') {
     const c = s.choices.find((x) => x.id === o.id);
@@ -356,6 +415,7 @@ export function gearView(v: Vault, week: number) {
     t3Left: T3_WEEK - (s.week === week ? s.t3 : 0),
     bag: { n: bagCount(s), max: GEAR_BAG },
     clears: Object.fromEntries(Object.entries(BOSS_DROPS).map(([f, d]) => [f, { n: s.clears[Number(f)] ?? 0, sure: d.sure }])),
+    light: { ...s.light, max: LIGHT_MAX, cost: LIGHT_COST },
     /** the dice stay on the server */
     choices: s.choices.map((c) => ({ id: c.id, tier: c.tier })),
   };
@@ -376,5 +436,6 @@ export function loadGear(x: unknown): GearStore | undefined {
     oldKit: Array.isArray(s.oldKit) ? s.oldKit : [],
     clears: { ...(s.clears ?? {}) },
     choices: Array.isArray(s.choices) ? s.choices : [],
+    light: { ...base.light, ...(s.light ?? {}) },
   };
 }

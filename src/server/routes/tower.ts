@@ -23,6 +23,7 @@ import { allow } from './site';
 import { ev } from './telemetry';
 import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
+import type { EggKind } from '../../sim/cosmetics';
 import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
 
 export const BANK_MAX = 3;
@@ -224,7 +225,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   } catch (e) {
     return bad(String((e as Error).message ?? e));
   }
-  const rewards = { ore: 0, moonstone: 0, firstClear: [] as number[] };
+  const rewards = { ore: 0, moonstone: 0, firstClear: [] as number[], eggs: [] as EggKind[], eggsMissed: 0 };
   let columns: { pure: number; fair: number; full: number } | undefined;
   if (counted) {
     r.bank--;
@@ -246,6 +247,10 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
         farm.res.ore += rewards.ore;
         ledgerAdd('ore', 'mint', rewards.ore);
       }
+      // eggs: each cleared floor may drop one (a Tower egg from a monster, a Boss egg from a boss), more often higher up
+      const drop = F.towerEggs(farm, full.floors.map((x) => ({ n: x.n, boss: x.kind !== 'normal', cleared: x.cleared })), () => randomInt(0, 1_000_000) / 1_000_000, now);
+      rewards.eggs = drop.got;
+      rewards.eggsMissed = drop.missed;
     }
     if (full.reached >= MOON_FLOOR) rewards.moonstone += V.grantMoonstone(v, 1, 'weekly', MARKET_OPEN, now, TEST_CLOCK_SCALE);
     for (const n of FIRST_CLEARS) {

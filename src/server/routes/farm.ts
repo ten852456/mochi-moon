@@ -5,6 +5,7 @@
 // The server's clock is the only clock. FARM_TIME_SCALE (playtests only) speeds production up.
 import { randomInt } from 'node:crypto';
 import * as F from '../../sim/farm';
+import type { EggKind } from '../../sim/cosmetics';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { cleanId, cleanName } from '../game/validate';
 import { FEED_CAP, SEASON, db, save, type MonumentRec } from '../store';
@@ -112,7 +113,12 @@ export function farmView(f: F.FarmState, playerId: string, now: number) {
     stardust: db.players[playerId]?.stardust ?? 0, pass: !!f.pass,
     finds: f.finds ?? {}, shinies: f.shinies ?? [], findRolls: f.findRolls ?? 0,
     casualRuns: f.casualRuns ?? 0, casualTicket: !!f.casualTicket,
-    eggs: f.eggs.map((e) => ({ h: Math.round(e.h * 10) / 10, need: e.need })), odds: F.eggOdds(f), cosmetics: f.cosmetics, pity: f.pity,
+    eggs: f.eggs.map((e) => ({ kind: F.eggKind(e), hours: F.INC_HOURS[F.eggKind(e)] })), cosmetics: f.cosmetics,
+    odds: { 3: F.eggOdds(f, 3), 10: F.eggOdds(f, 10), tower: F.eggOdds(f, 'tower'), boss: F.eggOdds(f, 'boss') },
+    // hatching machines: real ms left and in all (the client counts down from `now`)
+    machines: F.machineSlots(f).map((m) => (m ? { kind: F.eggKind(m.egg), left: Math.ceil(F.incLeft(m, now, FARM_TIME_SCALE) / FARM_TIME_SCALE), total: Math.ceil(m.ms / FARM_TIME_SCALE) } : null)),
+    machineCost: F.machinesOf(f) < F.MACHINES_MAX ? F.MACHINE_COST[F.machinesOf(f)] : null,
+    pity: f.pity, pityLeg: f.pityLeg ?? 0, wear: f.wear ?? {},
     headStart: Math.round(F.headStart(f, now) * 1000) / 1000,
     newbie: Math.round(F.newbieBoost(f, now) * 100) / 100,
     ...(f.rollover ? { rollover: f.rollover } : {}),
@@ -144,7 +150,8 @@ export function handleFarmOps(body: any, ip: string): Res {
   // all-or-nothing: run the batch on a copy, keep it only if every op worked
   const copy: F.FarmState = structuredClone(f);
   const player = db.players[playerId];
-  let stardust = player?.stardust ?? 0;
+  const stardust0 = player?.stardust ?? 0;
+  let stardust = stardust0;
   const ctx: F.OpCtx = { now, scale: FARM_TIME_SCALE, stardust, season: SEASON, rng };
   const poured0 = copy.pouredSeason === SEASON ? copy.poured : 0;
   // mint/burn of this visit (ledger.ts): what collects made, what everything else spent
@@ -190,7 +197,7 @@ export function handleFarmOps(body: any, ip: string): Res {
     ledgerAdd(k, 'mint', flow[k].mint);
     ledgerAdd(k, 'burn', flow[k].burn);
   }
-  ledgerAdd('stardust', 'burn', (player?.stardust ?? 0) - stardust);
+  ledgerAdd('stardust', 'burn', stardust0 - stardust); // (player.stardust is already the new value here)
   copy.updatedAt = now;
   delete copy.rollover; // the "season ended" note is shown until the player's next action
   // lucky finds of this visit: to the town feed, and back to the client once
@@ -227,15 +234,21 @@ export function handleHatch(body: any): Res {
   if (!playerId) return bad('bad request');
   if (!allow('hatch:' + playerId, 30, 3_600_000)) return bad('too many requests', 429);
   const now = Date.now();
+  const slot = body?.slot;
+  if (!Number.isInteger(slot) || slot < 0 || slot >= F.MACHINES_MAX) return bad('bad request');
   const f = farmOf(playerId, now, false);
   if (!f) return bad('no egg', 409);
-  F.collect(f, 'lumber', now, FARM_TIME_SCALE); // bring work-hours up to date
-  F.collect(f, 'mine', now, FARM_TIME_SCALE);
-  F.collect(f, 'shrine', now, FARM_TIME_SCALE);
-  const r = F.hatch(f, randomInt(0, 1_000_000) / 1_000_000);
+  const r = F.hatch(f, slot, now, FARM_TIME_SCALE, randomInt(0, 1_000_000) / 1_000_000, randomInt(0, 1_000_000) / 1_000_000);
   if (typeof r === 'string') return bad(r, 409);
+  // a variant already owned pays stardust (it lives on the player record)
+  const player = db.players[playerId];
+  if (r.dupe && player) {
+    player.stardust = (player.stardust ?? 0) + r.dupe;
+    player.updatedAt = now;
+    ledgerAdd('stardust', 'mint', r.dupe);
+  }
   save();
-  return { status: 200, json: { got: r.got, farm: farmView(f, playerId, now) } };
+  return { status: 200, json: { got: r.got, rarity: r.rarity, dupe: player ? r.dupe : 0, farm: farmView(f, playerId, now) } };
 }
 
 const rng = () => randomInt(0, 2 ** 31) / 2 ** 31;
@@ -309,10 +322,10 @@ export function startRunGate(playerId: string, hero: string, tutorial: boolean, 
 }
 
 /** A run ended: eggs and tickets by mode. */
-export function onRunFinished(playerId: string, wins: number, mode: F.Mode): { eggs: number; ticket: boolean } {
+export function onRunFinished(playerId: string, wins: number, mode: F.Mode): { eggs: number; kinds: EggKind[]; missed: number; ticket: boolean } {
   const now = Date.now();
   const f = farmOf(playerId, now, false);
-  if (!f) return { eggs: 0, ticket: false };
+  if (!f) return { eggs: 0, kinds: [], missed: 0, ticket: false };
   const r = F.runEnded(f, mode, wins, now);
   if (r.ticket) ledgerAdd('tickets', 'mint', 1);
   if (r.eggs || r.ticket) save();

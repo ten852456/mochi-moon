@@ -288,7 +288,7 @@ export const BUILDINGS_EN: Record<string, { name: string; desc: string; future?:
   },
   hatch: {
     name: 'Hatchery',
-    desc: 'Work eggs hatch here with the work-hours of the heroes in your town · cosmetics only inside',
+    desc: 'Drag a work egg into a hatching machine and wait for its timer · hero outfit parts inside',
   },
   wardrobe: {
     name: 'Dressing Room',

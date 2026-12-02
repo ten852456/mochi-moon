@@ -2,6 +2,7 @@
 // season monument. Design: docs/design/FARM.md. Pure and deterministic: every function takes `now` (ms) and a time scale,
 // so the server (authoritative clock), the client (display) and later the onchain program share one rulebook.
 // Numbers are starting values, tuned later; this file owns them (like tuning.ts for fights).
+import * as C from './cosmetics';
 import { HEROES, HEROES_BY_ID } from './heroes';
 import { Rng, hashSeed } from './rng';
 import type { Line } from './types';
@@ -171,15 +172,21 @@ export const FIRST_SHIFT_MS = 5 * 60_000;
 export const FIRST_SHIFT_WINDOW_MS = 2 * 60_000;
 
 /**
- * Work egg: earned by 3-win and 10-win runs, hatched by hero work-hours (every working hero adds its hours).
- * Cosmetic only, never sold or traded. One egg incubates; up to NEST − 1 wait in line.
+ * Work egg: earned by 3-win and 10-win runs. Eggs wait in the bag (up to NEST); the player puts one in a hatching
+ * machine and it hatches after a real-time timer (owner 2026-12-02: was hero work-hours). Machine 1 is free,
+ * machines 2 and 3 are built with town resources. Cosmetic only, never sold or traded.
  */
 export const EGG_WINS = [3, 10];
+/** game hours an egg takes in a machine, by its win mark (numbers to tune) */
+export const INC_HOURS: Record<C.EggKind, number> = { 3: 12, 10: 24, tower: 16, boss: 24 };
+/** what machine 2 and 3 cost to build (machine 1 is free; numbers to tune) */
+export const MACHINE_COST: Partial<Record<Res, number>>[] = [{}, { wood: 300, ore: 200 }, { wood: 800, ore: 600, crystal: 20 }];
+export const MACHINES_MAX = 3;
 export const EGG_HOURS: Record<number, number> = { 3: 48, 10: 120 };
 /** v5.1: the pass no longer hatches eggs faster (was 1.5) */
 export const EGG_PASS_SPEED = 1;
-export const NEST = 4;
-export const EGG_PITY = 10;
+/** the egg bag (was 4; 8 since the Tower drops eggs too, 2026-12-02) */
+export const NEST = 8;
 
 /** Stamp card, counted by total days played (never consecutive, never resets on a break). */
 export const STAMPS = 7;
@@ -217,10 +224,18 @@ export interface Job {
   fastCap?: number;
 }
 export interface Egg {
-  /** work-hours this egg has had (any working hero counts) and needs */
+  /** work-hours (before 2026-12-02 eggs hatched by them; kept so old eggs still read; no longer counted) */
   h: number;
   need: number;
   from: number;
+  /** the win mark that earned it (its rarity table); eggs laid before 2026-12-02 have none: read from `need` */
+  kind?: C.EggKind;
+}
+/** an egg in a hatching machine: `start` = when it went in, `ms` = the game time it needs (stamps take some off) */
+export interface Inc {
+  egg: Egg;
+  start: number;
+  ms: number;
 }
 export interface FarmState {
   v: number;
@@ -266,11 +281,19 @@ export interface FarmState {
   firstShiftAt?: number;
   /** heroes that already had their fast first shift: one each */
   fastHeroes?: string[];
+  /** the egg bag (waiting, not hatching) */
   eggs: Egg[];
-  /** cosmetics from eggs (ids from EGG_POOL), no duplicates */
+  /** hatching machines built (missing = 1) and what each holds: an egg and when it went in (game ms) */
+  machines?: number;
+  inc?: (Inc | null)[];
+  /** cosmetics from eggs: hero part variants ("kimono#7", cosmetics.ts); before 2026-12-02 frames and titles (EGG_POOL) */
   cosmetics: string[];
-  /** eggs hatched since the last rare one (pity) */
+  /** eggs hatched since the last Epic-or-better one (pity) */
   pity: number;
+  /** eggs hatched since the last Legendary one */
+  pityLeg?: number;
+  /** what each owned hero wears (cosmetics.ts); a missing hero or slot = the class default */
+  wear?: Record<string, C.Wear>;
   /** season monument: points poured this season */
   poured: number;
   pouredSeason: string;
@@ -325,7 +348,7 @@ export function stamp(f: FarmState, now: number): boolean {
   if (++f.stamps < STAMPS) return false;
   f.stamps = 0;
   f.res.crystal += STAMP_REWARD.crystal; // a reward may go past the warehouse cap
-  hatchHours(f, STAMP_REWARD.eggHours, true);
+  hatchHours(f, STAMP_REWARD.eggHours);
   return true;
 }
 
@@ -388,9 +411,8 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
     f.res[r] += take;
     got += take;
     const lost = p.full || take < p.n;
-    // work-hours hatch eggs: only the game hours this collect used up (a part-unit carried over counts next time)
+    // the game hours this collect used up (a part-unit carried over counts next time): mastery and lucky finds
     const hours = lost ? p.used / H : p.rate > 0 ? take / p.rate : 0;
-    hatchHours(f, hours);
     const mk = masteryKey(j.hero, b);
     (f.mastery ??= {})[mk] = Math.min(XP_TABLE.at(MASTERY_MAX)!, (f.mastery[mk] ?? 0) + hours * MASTERY_XP_PER_HOUR);
     if (rng) rollFinds(f, b, hours, rng);
@@ -439,10 +461,20 @@ export function rollFinds(f: FarmState, b: Building, hours: number, rng: () => n
   return got;
 }
 
-function hatchHours(f: FarmState, h: number, bonus = false) {
-  const egg = f.eggs[0];
-  if (egg) egg.h = Math.min(egg.need, egg.h + h * (f.pass && !bonus ? EGG_PASS_SPEED : 1));
+/** a stamp-card reward: every hatching egg needs `h` game hours less */
+function hatchHours(f: FarmState, h: number) {
+  for (const m of f.inc ?? []) if (m) m.ms = Math.max(0, m.ms - h * H);
 }
+/** machines built, and the machine slots (one per machine; empty = null) */
+export const machinesOf = (f: FarmState) => Math.max(1, Math.min(MACHINES_MAX, f.machines ?? 1));
+export function machineSlots(f: FarmState): (Inc | null)[] {
+  const n = machinesOf(f);
+  const inc = (f.inc ??= []);
+  while (inc.length < n) inc.push(null);
+  return inc;
+}
+/** game ms left before the egg in a machine hatches (0 = ready) */
+export const incLeft = (m: Inc, now: number, scale = 1) => Math.max(0, m.ms - (now - m.start) * scale);
 
 /**
  * How many workers "Fill jobs" aims to put at each landmark, relative to each other. Lumber and mine 1:1 because a
@@ -526,16 +558,20 @@ export const stardustMult = (mode: Mode, nth: number) =>
  * A run ended: tickets and eggs by mode. Ranked: eggs at the 3 and 10 win marks, the ticket back at 7+ wins.
  * Casual: an egg only for a 10-win run, once a day; the first 10-win casual run of the day earns a ticket.
  */
-export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): { eggs: number; ticket: boolean } {
+export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): { eggs: number; kinds: C.EggKind[]; missed: number; ticket: boolean } {
   rollDay(f, now);
+  const bag0 = f.eggs.length;
   let ticket = false;
   let eggs = 0;
+  let earned = 0;
   if (mode === 'ranked') {
     eggs = eggsFor(f, wins, now);
+    earned = EGG_WINS.filter((w) => wins >= w).length;
     if (wins >= RANKED_REFUND_WINS && f.tickets < TICKET_HOLD) (f.tickets++, (ticket = true));
   } else if (wins >= CASUAL_TICKET_WINS) {
+    if (!f.casualEgg) earned = 1;
     if (!f.casualEgg && f.eggs.length < NEST) {
-      f.eggs.push({ h: 0, need: EGG_HOURS[10], from: now });
+      f.eggs.push({ h: 0, need: EGG_HOURS[10], from: now, kind: 10 });
       f.casualEgg = true;
       eggs = 1;
     }
@@ -546,7 +582,7 @@ export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): {
     }
   }
   f.updatedAt = now;
-  return { eggs, ticket };
+  return { eggs, kinds: f.eggs.slice(bag0).map(eggKind), missed: earned - eggs, ticket };
 }
 
 const canPay = (f: FarmState, stardust: number, cost: Partial<Record<Res | 'stardust', number>>) =>
@@ -566,7 +602,11 @@ export type FarmOp =
   | { op: 'unlock'; hero: string }
   | { op: 'pour'; res: Res; n: number }
   | { op: 'pourFind'; id: string }
-  | { op: 'repair' };
+  | { op: 'repair' }
+  | { op: 'wear'; hero: string; look: Partial<Record<C.CosSlot, string | null>> }
+  /** put the bag's egg `egg` (index) into empty machine `slot` */
+  | { op: 'incubate'; egg: number; slot: number }
+  | { op: 'buildMachine' };
 
 /** repairing last season's calamity damage */
 export const REPAIR_COST: Partial<Record<Res, number>> = { wood: 100, ore: 60 };
@@ -670,12 +710,58 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       f.poured += FIND_POINTS[o.id];
       return { stardust: 0 };
     }
+    case 'wear': {
+      // a saved look for an owned hero (looks only, never read by a fight): every piece owned and allowed in its slot
+      if (typeof o.hero !== 'string' || !HEROES_BY_ID[o.hero] || !o.look || typeof o.look !== 'object') return 'bad op';
+      if (!f.owned.includes(o.hero)) return 'hero not owned';
+      const before: C.Wear = f.wear && Object.hasOwn(f.wear, o.hero) ? f.wear[o.hero] : {};
+      const after: C.Wear = { ...before };
+      for (const [k, id] of Object.entries(o.look)) {
+        const slot = k as C.CosSlot;
+        if (!C.COS_SLOTS.includes(slot)) return 'bad op';
+        if (id === null) {
+          delete after[slot];
+          continue;
+        }
+        if (typeof id !== 'string' || !C.fits(o.hero, slot, id)) return 'does not fit';
+        if (!C.owns(f.cosmetics, id)) return 'not owned';
+        // a class part in its class colour is the default: nothing to keep
+        if (C.parseVariant(id)!.part.cls && id.endsWith('#1')) delete after[slot];
+        else after[slot] = id;
+      }
+      const cost = C.wearCost(before, after);
+      if (!cost) return 'nothing changed';
+      if (c.stardust < cost) return 'not enough resources';
+      (f.wear ??= {})[o.hero] = after;
+      if (!Object.keys(after).length) delete f.wear[o.hero];
+      return { stardust: cost };
+    }
     case 'repair': {
       if (!f.damaged) return 'nothing to repair';
       if (!canPay(f, 0, REPAIR_COST)) return 'not enough resources';
       collect(f, f.damaged, c.now, c.scale);
       pay(f, REPAIR_COST);
       delete f.damaged;
+      return { stardust: 0 };
+    }
+    case 'incubate': {
+      const slots = machineSlots(f);
+      if (!Number.isInteger(o.egg) || !Number.isInteger(o.slot) || o.slot < 0 || o.slot >= slots.length) return 'bad op';
+      const egg = f.eggs[o.egg];
+      if (!egg) return 'no egg';
+      if (slots[o.slot]) return 'machine busy';
+      f.eggs.splice(o.egg, 1);
+      slots[o.slot] = { egg, start: c.now, ms: INC_HOURS[eggKind(egg)] * H };
+      return { stardust: 0 };
+    }
+    case 'buildMachine': {
+      const n = machinesOf(f);
+      if (n >= MACHINES_MAX) return 'max level';
+      const cost = MACHINE_COST[n];
+      if (!canPay(f, c.stardust, cost)) return 'not enough resources';
+      pay(f, cost);
+      f.machines = n + 1;
+      machineSlots(f);
       return { stardust: 0 };
     }
     default:
@@ -719,7 +805,7 @@ export const headStartFor = (points: number) => HEADSTART_MAX * Math.min(1, Math
 
 // ---------- work egg ----------
 
-/** Cosmetic pool (profile frames and titles for now; hero looks later). `rare` ones are guaranteed by EGG_PITY. */
+/** Profile frames and titles the egg gave before 2026-12-02. No longer dropped (global cosmetics come later); kept for names. */
 export const EGG_POOL: { id: string; rare?: true; th: string; en: string }[] = [
   { id: 'frame_sakura', th: 'กรอบซากุระ', en: 'Sakura frame' },
   { id: 'frame_lantern', th: 'กรอบโคมไฟ', en: 'Lantern frame' },
@@ -730,38 +816,81 @@ export const EGG_POOL: { id: string; rare?: true; th: string; en: string }[] = [
   { id: 'frame_gold', rare: true, th: 'กรอบทองจันทร์ (หายาก)', en: 'Golden moon frame (rare)' },
   { id: 'title_legend', rare: true, th: 'ฉายา: ตำนานแห่งเมือง (หายาก)', en: 'Title: Town Legend (rare)' },
 ];
-export const EGG_RARE_CHANCE = 0.1;
 
-/** Odds shown before hatching (no duplicates: only what the player does not own yet). */
-export function eggOdds(f: FarmState): { id: string; p: number }[] {
-  const left = EGG_POOL.filter((x) => !f.cosmetics.includes(x.id));
-  const rare = left.filter((x) => x.rare);
-  const common = left.filter((x) => !x.rare);
-  if (!left.length) return [];
-  const pity = f.pity + 1 >= EGG_PITY && rare.length;
-  const pr = !rare.length ? 0 : !common.length || pity ? 1 : EGG_RARE_CHANCE;
-  return [...rare.map((x) => ({ id: x.id, p: pr / rare.length })), ...common.map((x) => ({ id: x.id, p: (1 - pr) / common.length }))];
+/** the rarity table of an egg (old eggs: by their work-hours) */
+export const eggKind = (e: Egg): C.EggKind => e.kind ?? (e.need >= EGG_HOURS[10] ? 10 : 3);
+
+/** Odds of an egg kind, shown before hatching: per rarity, its chance (pity applied), how many variants are new and in all. */
+export function eggOdds(f: FarmState, kind: C.EggKind = 3): { rarity: C.Rarity; p: number; left: number; total: number; dupe: number }[] {
+  const t = C.EGG_TABLE[kind];
+  const pool = C.eggPool(f.owned);
+  const p = rarityOdds(f, t);
+  return C.RARITIES.map((r) => {
+    const all = pool.filter((id) => C.rarityOf(C.parseVariant(id)!.n) === r);
+    return { rarity: r, p: p[r], left: all.filter((id) => !f.cosmetics.includes(id)).length, total: all.length, dupe: C.DUPE_STARDUST[r] };
+  });
 }
 
-/** A run ended with `wins`: an egg for each EGG_WINS mark it reached, while the nest has room. */
+/** the table with pity applied: Legendary is sure at PITY_LEGEND, Epic-or-better at PITY_EPIC */
+function rarityOdds(f: FarmState, t: Record<C.Rarity, number>): Record<C.Rarity, number> {
+  if ((f.pityLeg ?? 0) + 1 >= C.PITY_LEGEND) return { common: 0, rare: 0, epic: 0, legendary: 1 };
+  if (f.pity + 1 >= C.PITY_EPIC) {
+    const hi = t.epic + t.legendary;
+    return hi > 0 ? { common: 0, rare: 0, epic: t.epic / hi, legendary: t.legendary / hi } : { common: 0, rare: 0, epic: 1, legendary: 0 };
+  }
+  return { ...t };
+}
+
+/**
+ * A counted Tower climb: each cleared floor rolls once (`roll` in [0,1), server randomness) for a Tower egg (a monster)
+ * or a Boss egg (a boss), the chance rising with the floor up to 25%. Eggs go in the bag while it has room.
+ */
+export function towerEggs(f: FarmState, floors: { n: number; boss: boolean; cleared: boolean }[], roll: () => number, now: number): { got: C.EggKind[]; missed: number } {
+  const got: C.EggKind[] = [];
+  let missed = 0;
+  for (const fl of floors) {
+    if (!fl.cleared || roll() >= C.towerDropChance(fl.n, fl.boss)) continue;
+    const kind: C.EggKind = fl.boss ? 'boss' : 'tower';
+    if (f.eggs.length >= NEST) {
+      missed++;
+      continue;
+    }
+    f.eggs.push({ h: 0, need: 0, from: now, kind });
+    got.push(kind);
+  }
+  return { got, missed };
+}
+
+/** A run ended with `wins`: an egg for each EGG_WINS mark it reached, while the bag has room. */
 export function eggsFor(f: FarmState, wins: number, now: number): number {
   let n = 0;
-  for (const w of EGG_WINS) if (wins >= w && f.eggs.length < NEST) (f.eggs.push({ h: 0, need: EGG_HOURS[w], from: now }), n++);
+  for (const w of EGG_WINS) if (wins >= w && f.eggs.length < NEST) (f.eggs.push({ h: 0, need: EGG_HOURS[w], from: now, kind: w as 3 | 10 }), n++);
   return n;
 }
 
-/** Hatch the first egg if it has its work-hours. `roll` in [0,1) (server randomness now, VRF onchain later). */
-export function hatch(f: FarmState, roll: number): string | { got: string } {
-  const egg = f.eggs[0];
-  if (!egg) return 'no egg';
-  if (egg.h < egg.need) return 'egg not ready';
-  const odds = eggOdds(f);
-  f.eggs.shift();
-  if (!odds.length) return { got: '' }; // collection complete: the egg is just a cheer
+/**
+ * Hatch the egg in machine `slot` once its timer has run out: one part in one colour. `roll` picks the rarity, `pick`
+ * the variant, both in [0,1) (server randomness now, VRF onchain later). A variant already owned pays `dupe` stardust.
+ */
+export function hatch(f: FarmState, slot: number, now: number, scale: number, roll: number, pick = roll): string | { got: string; rarity: C.Rarity; dupe: number } {
+  const slots = machineSlots(f);
+  const m = Number.isInteger(slot) ? slots[slot] : undefined;
+  if (!m) return 'no egg';
+  if (incLeft(m, now, scale) > 0) return 'egg not ready';
+  const odds = rarityOdds(f, C.EGG_TABLE[eggKind(m.egg)]);
+  slots[slot] = null;
   let acc = 0;
-  let got = odds[odds.length - 1].id;
-  for (const o of odds) if (roll < (acc += o.p)) { got = o.id; break; }
-  f.cosmetics.push(got);
-  f.pity = EGG_POOL.find((x) => x.id === got)?.rare ? 0 : f.pity + 1;
-  return { got };
+  let rarity: C.Rarity = 'common';
+  for (const r of C.RARITIES) {
+    if (odds[r] <= 0) continue;
+    rarity = r;
+    if (roll < (acc += odds[r])) break;
+  }
+  const pool = C.eggPool(f.owned).filter((id) => C.rarityOf(C.parseVariant(id)!.n) === rarity);
+  const got = pool[Math.min(pool.length - 1, Math.floor(pick * pool.length))];
+  const dupe = f.cosmetics.includes(got) ? C.DUPE_STARDUST[rarity] : 0;
+  if (!dupe) f.cosmetics.push(got);
+  f.pity = rarity === 'epic' || rarity === 'legendary' ? 0 : f.pity + 1;
+  f.pityLeg = rarity === 'legendary' ? 0 : (f.pityLeg ?? 0) + 1;
+  return { got, rarity, dupe };
 }

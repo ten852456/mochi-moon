@@ -259,8 +259,9 @@ export class TownScene extends Phaser.Scene {
         sub.setX(label.x + label.width);
       }
     }
-    this.badges.get('nest')?.setVisible(!!f?.eggs[0] && f.eggs[0].h >= f.eggs[0].need);
-    this.nest.setVisible(!!f?.eggs.length);
+    // the "!" on the Hatchery: an egg is ready to hatch, or one waits in the bag while a machine stands empty
+    this.badges.get('nest')?.setVisible(!!f && (f.machines.some((m) => m && m.left <= 0) || (f.eggs.length > 0 && f.machines.some((m) => !m))));
+    this.nest.setVisible(!!f && (f.eggs.length > 0 || f.machines.some(Boolean)));
     this.badges.get('hall')?.setVisible(canUnlock);
     this.life.setFarm(f);
     if (f) for (const p of PRODUCERS) this.showLook(p, f);

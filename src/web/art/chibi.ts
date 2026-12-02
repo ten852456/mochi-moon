@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import { artRes } from '../app/perf';
 import { L as tr } from '../../shared/i18n';
+import * as C from '../../sim/cosmetics';
 
 /**
  * Mochi chibi heroes, built from layered SVG parts (ported from the chibi template).
@@ -39,6 +40,8 @@ export interface Look {
   hero: string;
   parts: Record<Slot, string>;
   pal: Pal;
+  /** per-part colours (a worn colour variant): merged over `pal` for that part only */
+  pp?: Partial<Record<Slot, Partial<Pal>>>;
   /** meme face (replaces eyes + mouth) and prop; normal odds like every other part */
   meme?: { face?: string; extra?: string };
 }
@@ -58,6 +61,7 @@ const P: Record<Slot, Record<string, Part>> = {
         `<ellipse cx="74" cy="30" rx="14" ry="36" transform="rotate(-14 74 30)" fill="${p.body}" ${st()}/><ellipse cx="74" cy="33" rx="6.5" ry="25" transform="rotate(-14 74 33)" fill="${p.inner}"/>` +
         `<path d="M118 56 C 120 30 134 16 150 14 C 170 12 182 26 176 40 C 166 34 150 36 140 50 C 136 56 130 62 118 56 Z" fill="${p.body}" ${st()}/><path d="M134 44 C 142 30 156 26 168 30" fill="none" stroke="${p.inner}" stroke-width="6" stroke-linecap="round"/>`,
     },
+    fox: { d: (p) => both(`<path d="M50 74 L46 14 L94 48 Z" fill="${p.body}" ${st()}/><path d="M56 60 L54 28 L80 47 Z" fill="${p.inner}"/><path d="M46 14 L52 30 L60 26 Z" fill="${L}" opacity=".55"/>`) },
     floppy: { front: true, d: (p) => both(`<path d="M46 64 C 22 70 16 114 28 132 C 38 144 54 130 55 110 C 56 92 58 72 46 64 Z" fill="${shade(p.body, -0.1)}" ${st()}/><path d="M42 80 C 32 92 30 112 34 124" fill="none" stroke="${p.inner}" stroke-width="5" stroke-linecap="round"/>`) },
   },
   eyes: {
@@ -102,6 +106,21 @@ const P: Record<Slot, Record<string, Part>> = {
     scarf: { d: (p) => `<path d="M62 148 Q100 136 138 148 L142 188 Q100 200 58 188 Z" fill="${p.outfit}" ${st()}/><path d="M124 150 L152 182 L138 188 L114 158 Z" fill="${p.trim}" ${st(3.5)}/><path d="M58 140 Q100 158 142 140 L142 153 Q100 171 58 153 Z" fill="${p.trim}" ${st(3.5)}/>` },
     vest: { d: (p) => both(`<path d="M62 150 Q76 141 92 143 L90 192 Q74 193 60 186 Z" fill="${p.outfit}" ${st()}/>`) + `<circle cx="84" cy="160" r="3" fill="${p.trim}"/><circle cx="84" cy="175" r="3" fill="${p.trim}"/><path d="M84 141 Q100 154 116 141 Q100 148 84 141 Z" fill="#fff" ${st(3)}/>` },
     strap: { d: (p) => `<path d="M62 176 Q100 190 138 176 L142 192 Q100 206 58 192 Z" fill="${p.outfit}" ${st()}/><path d="M68 146 L136 182 L130 191 L62 155 Z" fill="${p.trim}" ${st(3.5)}/><path d="M48 156 q2 -14 16 -10 q8 -10 18 -2 q6 10 -4 14 q-16 10 -30 -2z" fill="${p.trim}" ${st(3.5)}/>` },
+    kimono: {
+      d: (p) =>
+        `<path d="M60 146 Q100 136 140 146 L148 196 Q100 208 52 196 Z" fill="${p.outfit}" ${st()}/>` +
+        `<path d="M78 142 L100 176 L122 142" fill="none" stroke="${p.trim}" stroke-width="7" stroke-linejoin="round"/>` +
+        `<path d="M56 170 Q100 182 144 170 L145 182 Q100 194 55 182 Z" fill="${p.accent}" ${st(3)}/>` +
+        `<path d="M118 182 l14 14 l-4 6 l-12 -12 z" fill="${p.accent}" ${st(2.5)}/>` +
+        [70, 94, 120].map((x, i) => `<circle cx="${x}" cy="${158 + (i % 2) * 6}" r="3.2" fill="${p.trim}"/>`).join(''),
+    },
+    hoodie: {
+      d: (p) =>
+        `<path d="M48 150 C 46 132 74 128 100 132 C 126 128 154 132 152 150 L144 150 Q100 140 56 150 Z" fill="${shade(p.outfit, -0.15)}" ${st(3.5)}/>` +
+        `<path d="M60 148 Q100 136 140 148 L144 190 Q100 202 56 190 Z" fill="${p.outfit}" ${st()}/>` +
+        `<path d="M78 172 Q100 178 122 172 L120 188 Q100 192 80 188 Z" fill="${shade(p.outfit, -0.12)}" ${st(3)}/>` +
+        `<path d="M92 146 L90 164 M108 146 L110 164" stroke="${p.trim}" stroke-width="3.5" stroke-linecap="round"/><circle cx="90" cy="166" r="3" fill="${p.trim}"/><circle cx="110" cy="166" r="3" fill="${p.trim}"/>`,
+    },
     robe: { d: (p) => `<path d="M60 146 Q100 134 140 146 L150 196 Q100 210 50 196 Z" fill="${p.outfit}" ${st()}/><path d="M52 187 Q100 201 148 187 L150 196 Q100 210 50 196 Z" fill="${p.trim}" ${st(3)}/><path d="M80 144 L100 162 L120 144" fill="none" stroke="${p.trim}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` },
   },
   back: {
@@ -111,6 +130,20 @@ const P: Record<Slot, Record<string, Part>> = {
         `<ellipse cx="100" cy="150" rx="74" ry="58" fill="#7cc46a" ${st()}/><ellipse cx="100" cy="150" rx="56" ry="42" fill="#9edb83" ${st(3)}/>` +
         `<path d="M100 112 L124 128 L120 158 L80 158 L76 128 Z" fill="none" stroke="#5a9a4a" stroke-width="4" stroke-linejoin="round"/>` +
         `<path d="M76 128 L50 120 M124 128 L150 120 M80 158 L64 182 M120 158 L136 182" stroke="#5a9a4a" stroke-width="4" stroke-linecap="round"/>`,
+    },
+    wings: {
+      d: (p) =>
+        both(
+          `<path d="M70 150 C 40 110 6 104 10 132 C 14 154 40 162 70 160 Z" fill="${p.trim}" fill-opacity=".92" ${st(3.5)}/>` +
+            `<path d="M70 162 C 44 166 22 182 32 196 C 42 206 62 190 72 170 Z" fill="${p.outfit}" fill-opacity=".85" ${st(3.5)}/>` +
+            `<path d="M66 152 C 46 136 26 128 18 134" fill="none" stroke="${p.accent}" stroke-width="3" stroke-linecap="round"/>`,
+        ),
+    },
+    bow: {
+      d: (p) =>
+        `<path d="M100 150 C 78 128 46 130 50 150 C 54 170 82 166 100 154 Z" fill="${p.outfit}" ${st()}/>` +
+        `<path d="M100 150 C 122 128 154 130 150 150 C 146 170 118 166 100 154 Z" fill="${p.outfit}" ${st()}/>` +
+        `<path d="M94 156 L80 192 L92 188 L100 160 L108 188 L120 192 L106 156 Z" fill="${p.trim}" ${st(3)}/>`,
     },
     cape: { d: (p) => `<path d="M64 140 C 50 168 44 192 34 207 Q100 194 166 207 C 156 192 150 168 136 140 Z" fill="${shade(p.outfit, -0.28)}" ${st()}/>` },
     thorns: {
@@ -184,6 +217,20 @@ const P: Record<Slot, Record<string, Part>> = {
     },
     dagger: { d: (p) => `<path d="M53 158 L40 124 L48 121 L61 155 Z" fill="${p.metal}" ${st(3.5)}/><rect x="46" y="152" width="22" height="7" rx="3.5" transform="rotate(-22 57 155)" fill="${p.trim}" ${st(3)}/>` },
     tome: { d: (p) => `<rect x="30" y="146" width="32" height="38" rx="5" transform="rotate(-10 46 165)" fill="${shade(p.outfit, -0.25)}" ${st()}/><rect x="56" y="150" width="6" height="32" rx="2" transform="rotate(-10 46 165)" fill="${p.trim}"/>` + star4(45, 165, 8, p.accent) },
+    lantern: {
+      d: (p) =>
+        `<path d="M50 128 L50 138" ${st(3)}/><rect x="36" y="138" width="28" height="36" rx="10" fill="${p.trim}" ${st()}/>` +
+        `<rect x="42" y="144" width="16" height="24" rx="7" fill="${p.accent}" fill-opacity=".85"/><path d="M38 140 L62 140 M38 172 L62 172" stroke="${p.outfit}" stroke-width="5" stroke-linecap="round"/>`,
+    },
+    flower: {
+      d: (p) =>
+        `<path d="M50 176 Q46 156 52 136" fill="none" stroke="#5fae5a" stroke-width="4" stroke-linecap="round"/>` +
+        Array.from({ length: 5 }, (_, i) => {
+          const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+          return `<circle cx="${(52 + 10 * Math.cos(a)).toFixed(1)}" cy="${(130 + 10 * Math.sin(a)).toFixed(1)}" r="8" fill="${p.outfit}" ${st(2.5)}/>`;
+        }).join('') +
+        `<circle cx="52" cy="130" r="6" fill="${p.trim}" ${st(2.5)}/>`,
+    },
     orb: { d: (p) => `<circle cx="50" cy="146" r="15" fill="${p.accent}" fill-opacity=".9" ${st()}/><circle cx="45" cy="141" r="4.5" fill="#fff"/>` },
   },
   fx: {
@@ -193,6 +240,12 @@ const P: Record<Slot, Record<string, Part>> = {
     embers: { d: (p) => ([[36, 140], [166, 116], [58, 58], [152, 52], [24, 98], [180, 170]] as const).map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i % 2 ? 4 : 5.5}" fill="${i % 2 ? p.trim : p.accent}" ${st(2)}/>`).join('') },
     frost: { d: (p) => ([[26, 70, 8], [176, 44, 6], [182, 140, 7], [18, 156, 5]] as const).map(([x, y, r]) => [0, 60, 120].map((a) => `<path d="M${x} ${y - r} L${x} ${y + r}" transform="rotate(${a} ${x} ${y})" stroke="${p.accent}" stroke-width="3" stroke-linecap="round"/>`).join('')).join('') },
     shine: { d: (p) => star4(168, 80, 9, '#fff') + star4(30, 124, 6, p.trim) + star4(176, 150, 5, '#fff') },
+    petals: {
+      d: (p) =>
+        ([[30, 64, 20], [172, 44, -30], [182, 138, 60], [20, 150, -10], [160, 186, 40]] as const)
+          .map(([x, y, r], i) => `<path d="M${x} ${y} c -6 -8 -2 -16 6 -14 c 8 -2 10 8 4 14 l -5 4 z" transform="rotate(${r} ${x} ${y})" fill="${i % 2 ? p.trim : p.accent}" ${st(2)}/>`)
+          .join(''),
+    },
   },
 };
 
@@ -375,6 +428,7 @@ function rng(seed: number) {
 
 /** The look for a hero and look seed. Seed 0 = the designed default; any other seed rolls everything non-iconic. */
 export function rollLook(hero: string, seed: number): Look {
+  if (seed === MY_LOOK) return wearLook(hero, myWear.get(hero) ?? {});
   const c = CLASSES[hero] ?? CLASSES.knight;
   if (!seed) return { hero, parts: { ...c.base.parts }, pal: { ...c.base.pal } };
   const pick = rng(seed);
@@ -419,8 +473,11 @@ export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number)
   const p = look.pal;
   const q = look.parts;
   const hit = pose === 'hit';
-  const part = (k: Slot) => (P[k][q[k]] ?? P[k][Object.keys(P[k])[0]]).d(p);
+  const pk = (k: Slot): Pal => (look.pp?.[k] ? { ...p, ...look.pp[k] } : p);
+  const part = (k: Slot) => (P[k][q[k]] ?? P[k][Object.keys(P[k])[0]]).d(pk(k));
   const ear = P.ears[q.ears] ?? P.ears.bunny;
+  const pe = pk('ears');
+  const pf = pk('eyes');
   // a meme face keeps its own eyes and mouth in every pose but 'hit' (no blink/happy frames for it)
   const face = look.meme?.face && MEME_FACE[look.meme.face];
   const eyes = hit
@@ -430,17 +487,17 @@ export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number)
       : pose === 'blink'
         ? [78, 122].map((x) => `<path d="M${x - 7} 101 Q${x} 105 ${x + 7} 101" fill="none" ${st(4)}/>`).join('')
         : pose === 'happy'
-          ? P.eyes.happy.d(p)
+          ? P.eyes.happy.d(pf)
           : part('eyes');
-  const mouth = hit ? P.mouth.wobble.d(p) : face ? '' : pose === 'happy' ? P.mouth.open.d(p) : part('mouth');
+  const mouth = hit ? P.mouth.wobble.d(pf) : face ? '' : pose === 'happy' ? P.mouth.open.d(pf) : (P.mouth[q.mouth] ?? P.mouth.smile).d(pf);
   const extra = look.meme?.extra && MEME_PROP[look.meme.extra] ? MEME_PROP[look.meme.extra]() : '';
   const layers = [
     part('back'),
-    ear.front ? '' : ear.d(p),
+    ear.front ? '' : ear.d(pe),
     `<ellipse cx="100" cy="166" rx="40" ry="32" fill="${p.body}" ${st()}/><ellipse cx="81" cy="199" rx="15" ry="9" fill="${shade(p.body, -0.07)}" ${st()}/><ellipse cx="119" cy="199" rx="15" ry="9" fill="${shade(p.body, -0.07)}" ${st()}/>`,
     part('outfit'),
-    `<path d="${HEAD}" fill="${p.body}" ${st()}/>` + (ear.front ? ear.d(p) : ''),
-    `<ellipse cx="63" cy="116" rx="9.5" ry="5.5" fill="${p.inner}" opacity=".8"/><ellipse cx="137" cy="116" rx="9.5" ry="5.5" fill="${p.inner}" opacity=".8"/>` + eyes + mouth,
+    `<path d="${HEAD}" fill="${p.body}" ${st()}/>` + (ear.front ? ear.d(pe) : ''),
+    `<ellipse cx="63" cy="116" rx="9.5" ry="5.5" fill="${pf.inner}" opacity=".8"/><ellipse cx="137" cy="116" rx="9.5" ry="5.5" fill="${pf.inner}" opacity=".8"/>` + eyes + mouth,
     part('headgear') + extra,
     part('weapon') + `<ellipse cx="142" cy="166" rx="12" ry="11" fill="${p.body}" ${st()}/>`,
     `<ellipse cx="58" cy="166" rx="12" ry="11" fill="${p.body}" ${st()}/>`,
@@ -481,7 +538,7 @@ function svgCanvas(svg: string): Promise<HTMLCanvasElement> {
  * textures are `${prefix}_idle`, `${prefix}_cast`, `${prefix}_hit`.
  */
 export function ensureChibi(scene: Phaser.Scene, hero: string, seed: number): Promise<string> {
-  const prefix = `chibi_${hero}_${seed >>> 0}`;
+  const prefix = texPrefix(hero, seed);
   if (scene.textures.exists(prefix + '_idle')) return Promise.resolve(prefix);
   let p = pending.get(prefix);
   if (!p) {
@@ -503,7 +560,7 @@ export function ensureChibi(scene: Phaser.Scene, hero: string, seed: number): Pr
  * resolves when `${prefix}_blink` and `${prefix}_happy` exist.
  */
 export function ensureChibiExtras(scene: Phaser.Scene, hero: string, seed: number): Promise<string> {
-  const prefix = `chibi_${hero}_${seed >>> 0}`;
+  const prefix = texPrefix(hero, seed);
   const key = prefix + ':extra';
   if (scene.textures.exists(prefix + '_happy')) return Promise.resolve(prefix);
   let p = pending.get(key);
@@ -525,3 +582,83 @@ export function ensureChibiExtras(scene: Phaser.Scene, hero: string, seed: numbe
 export const chibiScale = (height: number) => height / (VIEW.h * TEX_SCALE);
 /** Origin y that puts the feet on the sprite's y. */
 export const CHIBI_ORIGIN_Y = (VIEW.feet - VIEW.top) / VIEW.h;
+
+// ---------------------------------------------------------------- worn looks (src/sim/cosmetics.ts)
+
+/** A part's 16 colours. Colour 1 = the hero's own (class) colours: no override. [main, trim, metal, glow] */
+export const COLOUR_SETS: { th: string; en: string; c: [string, string, string, string] | null }[] = [
+  { th: 'สีประจำคลาส', en: 'Class', c: null },
+  { th: 'หิมะ', en: 'Snow', c: ['#f4f1ff', '#9aa7ff', '#e3e7ef', '#c8eeff'] },
+  { th: 'ซากุระ', en: 'Sakura', c: ['#ff9dbb', '#fff1f4', '#ffd6e2', '#ff6f8a'] },
+  { th: 'มิ้นต์', en: 'Mint', c: ['#7fd8b4', '#e9fff6', '#c9f2e2', '#3fbf94'] },
+  { th: 'ฟ้าใส', en: 'Sky', c: ['#7fb8ff', '#eaf4ff', '#cfe3ff', '#4f8fe8'] },
+  { th: 'มะนาว', en: 'Lemon', c: ['#ffe27a', '#fff9dc', '#fff0b0', '#f2b632'] },
+  { th: 'โกโก้', en: 'Cocoa', c: ['#9a6a46', '#f4ead2', '#c9a27e', '#6b4130'] },
+  { th: 'ราตรี', en: 'Night', c: ['#3f3a86', '#ffd36e', '#9aa0d6', '#8fe8ff'] },
+  { th: 'ถ่านไฟ', en: 'Ember', c: ['#e2533d', '#ffc857', '#f3a38a', '#ff8a3d'] },
+  { th: 'ป่าลึก', en: 'Forest', c: ['#3f7d4f', '#d8f0b0', '#9cc79a', '#b4e36e'] },
+  { th: 'มหาสมุทร', en: 'Ocean', c: ['#2f6f86', '#8fe8ff', '#8ab8c8', '#4fd1e8'] },
+  { th: 'เบอร์รี่', en: 'Berry', c: ['#9a4f8f', '#ffd1e0', '#d6a0cc', '#ff6fb5'] },
+  { th: 'แสงดาว', en: 'Starlight', c: ['#2f2f5a', '#fff1d0', '#c8b6ff', '#ffd95e'] },
+  { th: 'ออโรร่า', en: 'Aurora', c: ['#4fb8a8', '#f0c8ff', '#b8f0e0', '#c49bff'] },
+  { th: 'จันทร์สีเลือด', en: 'Blood Moon', c: ['#8a1f3a', '#ffd36e', '#e8a0b0', '#ff4d6d'] },
+  { th: 'ทองจันทร์', en: 'Moon Gold', c: ['#8a4fb8', '#fff1d0', '#ffd95e', '#ffe9a0'] },
+];
+export const RARITY_COLOUR: Record<C.Rarity, string> = { common: '#b9b4c8', rare: '#6fb3ff', epic: '#c08bff', legendary: '#ffcf4d' };
+
+/** the chibi slot a cosmetic slot draws into (fur only recolours the body) */
+const DRAW: Record<C.CosSlot, Slot | null> = { outfit: 'outfit', back: 'back', charm: 'offhand', face: 'eyes', ears: 'ears', fur: null, aura: 'fx', headgear: 'headgear', weapon: 'weapon' };
+const FACES: Record<string, [string, string]> = { face_sleepy: ['sleepy', 'smile'], face_sparkle: ['sparkle', 'open'], face_happy: ['happy', 'cat'], face_brave: ['brave', 'fang'], face_dot: ['dot', 'smile'] };
+
+/** The class default look with these parts worn, each in its own colour. A piece the hero may not wear is skipped. */
+export function wearLook(hero: string, wear: C.Wear): Look {
+  const look = rollLook(hero, 0);
+  const pp: Partial<Record<Slot, Partial<Pal>>> = {};
+  for (const s of C.COS_SLOTS) {
+    const id = wear[s];
+    const v = id ? C.parseVariant(id) : null;
+    if (!v || !C.fits(hero, s, id!)) continue;
+    const set = COLOUR_SETS[v.n - 1]?.c;
+    const slot = DRAW[s];
+    if (!v.part.cls) {
+      if (s === 'face') {
+        const [e, m] = FACES[v.part.id] ?? ['dot', 'smile'];
+        look.parts.eyes = e;
+        look.parts.mouth = m;
+        delete look.meme;
+      } else if (slot) look.parts[slot] = v.part.id;
+    }
+    if (!set) continue;
+    const [main, trim, metal, glow] = set;
+    if (s === 'fur') look.pal = { ...look.pal, body: shade(main, 0.82), inner: shade(main, 0.35) };
+    else if (s === 'face' || s === 'ears') pp[slot!] = { inner: shade(main, 0.25) };
+    else if (s === 'aura') pp.fx = { accent: glow, trim };
+    else if (slot) pp[slot] = { outfit: main, trim, metal, accent: glow };
+  }
+  return Object.keys(pp).length ? { ...look, pp } : look;
+}
+
+/** what the player's own heroes wear (from the farm view); a hero not in it keeps its usual look */
+const myWear = new Map<string, C.Wear>();
+let wearSig = '';
+/** look seed meaning "this player's worn look" (never a real look seed) */
+export const MY_LOOK = 0xfffffffe;
+/** Remember the player's worn looks. Returns true when they changed. */
+export function setMyWear(w: Record<string, C.Wear> | undefined): boolean {
+  const sig = JSON.stringify(w ?? {});
+  if (sig === wearSig) return false;
+  wearSig = sig;
+  myWear.clear();
+  for (const [h, x] of Object.entries(w ?? {})) if (Object.keys(x).length) myWear.set(h, x);
+  return true;
+}
+/** The look seed to draw one of the player's own heroes with: its worn look when it has one, else `seed`. */
+export const myLook = (hero: string, seed: number) => (myWear.has(hero) ? MY_LOOK : seed);
+/** a cache key for a hero + look seed (saving a new worn look gives a new key) */
+export const lookKey = (hero: string, seed: number) => (seed === MY_LOOK ? `${hero}_w${hashStr(JSON.stringify(myWear.get(hero) ?? {}))}` : `${hero}_${seed >>> 0}`);
+const texPrefix = (hero: string, seed: number) => `chibi_${lookKey(hero, seed)}`;
+function hashStr(x: string) {
+  let h = 2166136261;
+  for (let i = 0; i < x.length; i++) h = Math.imul(h ^ x.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}

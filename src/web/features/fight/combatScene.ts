@@ -7,7 +7,7 @@ import { HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '../../../sim/types';
 import { hashSeed } from '../../../sim/rng';
-import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi } from '../../art/chibi';
+import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
 import { drawArenaBackdrop } from '../town/townArt';
 import { L } from '../../../shared/i18n';
 import { chainPopup } from './fightChain';
@@ -64,7 +64,8 @@ const lookSeed = (side: { name: string; seedName?: string; build: Build }) => si
 
 export interface PlayData {
   result: CombatResult;
-  left: { name: string; seedName?: string; build: Build; card?: NameCard | null };
+  /** `mine`: the player's own fight (their hero shows its Dressing Room look) */
+  left: { name: string; seedName?: string; build: Build; card?: NameCard | null; mine?: boolean };
   right: { name: string; seedName?: string; build: Build; card?: NameCard | null };
   /** the end banner instead of Victory / Defeat / Draw (a Tower part that ended in a Finisher swap or on time) */
   endLabel?: string;
@@ -335,7 +336,7 @@ export class CombatScene extends Phaser.Scene {
     }
     if (hero) {
       this.loadBanners();
-      this.show(0, hero, look, W / 2);
+      this.show(0, hero, myLook(hero, look), W / 2);
     }
   }
 
@@ -438,11 +439,13 @@ export class CombatScene extends Phaser.Scene {
     this.builds = [data.left.build, data.right.build];
     // the skill queues, HP bars, names, chips and clock are HTML around the arena now (hud.ts)
     this.strip.setBuilds(null);
-    hud.begin([data.left, data.right].map((side) => ({ name: side.name, hero: side.build.hero, look: lookSeed(side), build: side.build })));
+    // the player's own hero wears its saved look (looks only: the fight itself never sees it)
+    const seeds = [data.left.mine ? myLook(data.left.build.hero, lookSeed(data.left)) : lookSeed(data.left), lookSeed(data.right)];
+    hud.begin([data.left, data.right].map((side, i) => ({ name: side.name, hero: side.build.hero, look: seeds[i], build: side.build })));
     this.said = new Set();
     this.epicShown = new Set();
     [data.left, data.right].forEach((side, i) => {
-      this.show(i, side.build.hero, lookSeed(side), POS[i]);
+      this.show(i, side.build.hero, seeds[i], POS[i]);
     });
     this.maxHp = [...data.result.maxHp];
     this.hp = [...data.result.init.hp];

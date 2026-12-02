@@ -18,7 +18,7 @@ import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID, ultPow } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import type { Build, CombatEvent, Fx, Side } from '../../../sim/types';
-import { renderChibi, rollLook } from '../../art/chibi';
+import { lookKey, renderChibi, rollLook } from '../../art/chibi';
 import { skillIcon, SKILL_ICON_IDS } from '../../art/assets';
 import { esc } from '../../ui/html';
 import { STATUS, statusIcon, skillName, type StatusId } from './statusInfo';
@@ -79,7 +79,7 @@ interface Timed {
 const portraitCache = new Map<string, string>();
 /** the hero's head, cropped from the chibi SVG */
 export function portraitSVG(hero: string, look: number) {
-  const key = `${hero}:${look >>> 0}`;
+  const key = lookKey(hero, look);
   let s = portraitCache.get(key);
   if (!s) {
     s = renderChibi(rollLook(hero, look), 'idle').replace(/viewBox="[^"]*"/, 'viewBox="30 26 140 140"');

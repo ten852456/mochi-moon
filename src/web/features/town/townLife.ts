@@ -9,7 +9,7 @@
 // per frame. Townsfolk count follows the graphics tier and drops when the tier drops. The scene sleeping (a fight on
 // screen) or a hidden tab stops all of it (Phaser does not step a sleeping scene or a hidden page).
 import Phaser from 'phaser';
-import { CHIBI_ORIGIN_Y, ensureChibi, ensureChibiExtras } from '../../art/chibi';
+import { CHIBI_ORIGIN_Y, ensureChibi, ensureChibiExtras, lookKey, myLook } from '../../art/chibi';
 import { fightSfx } from '../../art/audio';
 import { BAKE_RES, ParticlePool, Spring, bakedScale } from '../../art/rig';
 import { onPerf, perf, type Tier } from '../../app/perf';
@@ -80,7 +80,8 @@ function sortByFeet(o: Phaser.GameObjects.Container, y: number) {
 const POSES = ['idle', 'cast', 'hit'] as const;
 const EXTRA = ['blink', 'happy'] as const;
 type Pose = (typeof POSES)[number] | (typeof EXTRA)[number];
-const townKey = (hero: string, pose: Pose) => `town_chibi_${hero}_${pose}`;
+/** `lk` = chibi.ts lookKey: a hero's worn look gets its own small textures */
+const townKey = (lk: string, pose: Pose) => `town_chibi_${lk}_${pose}`;
 
 /**
  * chibi.ts paints each pose at ~300×350 px; the town shows heroes 30 units tall. Drawing that big texture small
@@ -177,6 +178,9 @@ class HeroRig {
   private ready = false;
   private extras = false;
   private pose: Pose | '' = '';
+  /** the look it is drawn with (chibi.ts lookKey): the player's worn look when the hero has one */
+  private lk = '';
+  private tappable = false;
   readonly walk: Walk;
   private sq = new Spring(170, 11);
   private lean = new Spring(60, 9);
@@ -220,21 +224,37 @@ class HeroRig {
     this.c = sc.add.container(start[0], start[1], [this.shadow, this.img]).setDepth(DEPTH.world + Math.round(start[1]));
     this.c.setAlpha(0);
     sc.tweens.add({ targets: this.c, alpha: 1, duration: 400 });
-    void ensureChibi(sc, hero, 0).then((prefix) => {
-      if (!this.c.active) return;
-      for (const p of POSES) shrinkPose(sc, `${prefix}_${p}`, townKey(hero, p));
+    this.redress();
+  }
+
+  /** Draw the hero with its current look (the player's worn look, else the class look); a new look swaps in once made. */
+  redress() {
+    const sc = this.life.scene;
+    const seed = myLook(this.hero, 0);
+    const lk = lookKey(this.hero, seed);
+    if (lk === this.lk) return;
+    this.lk = lk;
+    void ensureChibi(sc, this.hero, seed).then((prefix) => {
+      if (!this.c.active || this.lk !== lk) return;
+      for (const p of POSES) shrinkPose(sc, `${prefix}_${p}`, townKey(lk, p));
       this.ready = true;
-      this.setPose('idle');
+      this.extras = false;
+      const was = this.pose || 'idle';
+      this.pose = '';
+      this.setPose(was === 'blink' || was === 'happy' ? 'idle' : was);
       this.img.setScale(1 / BAKE_RES).setVisible(true);
-      // a tap on a hero: a startled hop, a happy face, and its job's window opens
-      const fw = this.img.frame.width;
-      const fh = this.img.frame.height;
-      this.img.setInteractive({ hitArea: new Phaser.Geom.Rectangle(fw * 0.15, fh * 0.1, fw * 0.7, fh * 0.85), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
-      this.img.on('pointerup', (p: Phaser.Input.Pointer) => this.life.tapped(p) && this.poke());
-      if (life.tier !== 'low')
-        void ensureChibiExtras(sc, hero, 0).then(() => {
-          if (!this.c.active) return;
-          for (const p of EXTRA) shrinkPose(sc, `${prefix}_${p}`, townKey(hero, p));
+      if (!this.tappable) {
+        this.tappable = true;
+        // a tap on a hero: a startled hop, a happy face, and its job's window opens
+        const fw = this.img.frame.width;
+        const fh = this.img.frame.height;
+        this.img.setInteractive({ hitArea: new Phaser.Geom.Rectangle(fw * 0.15, fh * 0.1, fw * 0.7, fh * 0.85), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
+        this.img.on('pointerup', (p: Phaser.Input.Pointer) => this.life.tapped(p) && this.poke());
+      }
+      if (this.life.tier !== 'low')
+        void ensureChibiExtras(sc, this.hero, seed).then(() => {
+          if (!this.c.active || this.lk !== lk) return;
+          for (const p of EXTRA) shrinkPose(sc, `${prefix}_${p}`, townKey(lk, p));
           this.extras = true;
         });
     });
@@ -244,7 +264,7 @@ class HeroRig {
     if (!this.ready || p === this.pose) return;
     if ((p === 'blink' || p === 'happy') && !this.extras) p = p === 'happy' ? 'hit' : 'idle';
     this.pose = p;
-    this.img.setTexture(townKey(this.hero, p));
+    this.img.setTexture(townKey(this.lk, p));
   }
   /** a pose for a while (happy after a collect, hit when poked) */
   mood(p: 'happy' | 'hit', secs: number) {
@@ -938,8 +958,10 @@ export class TownLife {
       }
     for (const [h, w] of want) {
       const rig = this.heroes.get(h);
-      if (rig) rig.reassign(w.job, w.slot, w.fight);
-      else this.heroes.set(h, new HeroRig(this, h, w.job, w.slot, w.fight));
+      if (rig) {
+        rig.reassign(w.job, w.slot, w.fight);
+        rig.redress(); // a look saved in the Dressing Room shows on the map
+      } else this.heroes.set(h, new HeroRig(this, h, w.job, w.slot, w.fight));
     }
   }
 

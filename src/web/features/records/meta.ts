@@ -4,6 +4,7 @@
  * (404) or the server is down, so the screens show local data or nothing instead of breaking.
  * Responses are read loosely (several field names accepted) so small shape changes on the server don't break the UI.
  */
+import { EGG_KINDS, type EggKind } from '../../../sim/cosmetics';
 import { L, getLang } from '../../../shared/i18n';
 import type { Build } from '../../../sim/types';
 import type { SealOfferView } from '../../app/api';
@@ -118,6 +119,9 @@ export interface FinishRunResult {
   seal?: SealOfferView & { mailed?: true };
   /** Moon Points this Ranked run moved (rank-up, frame) */
   moon?: MoonResult;
+  /** eggs the run laid (3-win / 10-win) and the ones the full bag could not take */
+  eggKinds?: EggKind[];
+  eggsMissed?: number;
 }
 export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | null> {
   const j = await call('/api/run/finish', { method: 'POST', body: JSON.stringify(body) });
@@ -133,6 +137,8 @@ export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | 
     ...(j.reward?.saved === true ? { saved: true } : {}),
     ...(j.reward?.seal && typeof j.reward.seal === 'object' ? { seal: j.reward.seal as SealOfferView & { mailed?: true } } : {}),
     ...(j.moon && typeof j.moon.after === 'number' ? { moon: j.moon as MoonResult } : {}),
+    ...(Array.isArray(j.reward?.eggKinds) ? { eggKinds: (j.reward.eggKinds as unknown[]).filter((k): k is EggKind => EGG_KINDS.includes(k as EggKind)) } : {}),
+    ...(typeof j.reward?.eggsMissed === 'number' ? { eggsMissed: j.reward.eggsMissed } : {}),
   };
 }
 

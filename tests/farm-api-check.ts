@@ -135,7 +135,8 @@ check('pour a negative amount → 409', (await post('/api/farm', { playerId: P, 
 
 // eggs and the monument
 {
-  check('hatch with no egg → 409', (await post('/api/farm/hatch', { playerId: P }))[0] === 409);
+  check('hatch with no machine slot → 400', (await post('/api/farm/hatch', { playerId: P }))[0] === 400);
+  check('hatch an empty machine → 409', (await post('/api/farm/hatch', { playerId: P, slot: 0 }))[0] === 409);
   const [, g] = await get('/api/farm?playerId=' + P);
   check('monument shows a goal and the ruler\'s 20% gift', g.monument.goal > 0 && g.monument.points >= Math.round(0.2 * g.monument.goal), JSON.stringify(g.monument));
   const [sp, jp] = await post('/api/farm', { playerId: P, ops: [{ op: 'pour', res: 'wood', n: 10 }] });

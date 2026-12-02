@@ -21,7 +21,7 @@ import { SKILLS, nodeOf } from '../../../sim/skills';
 import { MONSTERS_BY_ID, type MonsterKind } from '../../../sim/monsters';
 import { MOD_NAME, REST_EVERY, SEAL_DEFS, TOWER_FLOORS, fightSecs, replayFloor, type FloorLog, type ModId, type Token } from '../../../sim/tower';
 import type { TowerEvent, TowerFightOut } from '../../../sim/towerFight';
-import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi } from '../../art/chibi';
+import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
 import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId } from '../../art/assets';
 import { FxLayer, fxPlan, type FxKind } from '../fight/fx';
 import { fightSfx, heroVoice, sfx } from '../../art/audio';
@@ -816,7 +816,8 @@ export class TowerScene extends Phaser.Scene {
     await Promise.all(
       this.heroes.map(async (a, i) => {
         const b = fl.fight.heroes[i].build;
-        const p = await ensureChibi(this, b.hero, lookOf(b, heroName(a.id)));
+        // the player's own Tower team: each hero in its Dressing Room look
+        const p = await ensureChibi(this, b.hero, myLook(b.hero, lookOf(b, heroName(a.id))));
         if (gen !== this.gen) return;
         a.prefix = p;
         a.img.setTexture(p + '_idle');

@@ -1,3 +1,4 @@
+import type { CosSlot, EggKind, Rarity, Wear } from '../../sim/cosmetics';
 import type { Build, CombatResult, Line } from '../../sim/types';
 
 /** AI opponent difficulty (same values as `BotTier` in src/sim/bot.ts). */
@@ -151,10 +152,20 @@ export interface FarmView {
   stampedToday: boolean;
   stardust: number;
   pass: boolean;
-  eggs: { h: number; need: number }[];
-  odds: { id: string; p: number }[];
+  /** the egg bag (waiting); `hours` = how long it takes in a machine */
+  eggs: { kind: EggKind; hours: number }[];
+  /** hatching machines (one per machine built): real ms left and in all, at `now`; null = empty */
+  machines: ({ kind: EggKind; left: number; total: number } | null)[];
+  /** what the next machine costs (null = all built) */
+  machineCost: Partial<Record<'wood' | 'ore' | 'crystal', number>> | null;
+  /** the first egg's odds per rarity (pity applied), how many of its variants are new to the player and the duplicate pay */
+  odds: Record<EggKind, { rarity: Rarity; p: number; left: number; total: number; dupe: number }[]>;
+  /** owned part variants ("kimono#7"); older saves also hold frame and title ids */
   cosmetics: string[];
   pity: number;
+  pityLeg: number;
+  /** what each owned hero wears (src/sim/cosmetics.ts) */
+  wear: Record<string, Wear>;
   headStart: number;
   newbie: number;
   monument: { season: string; mine: number; points: number; goal: number; players: number; tiers: number[]; minPersonal: number };
@@ -183,7 +194,10 @@ export type FarmOpReq =
   | { op: 'unlock'; hero: string }
   | { op: 'pour'; res: 'wood' | 'ore' | 'crystal'; n: number }
   | { op: 'repair' }
-  | { op: 'pourFind'; id: string };
+  | { op: 'pourFind'; id: string }
+  | { op: 'wear'; hero: string; look: Partial<Record<CosSlot, string | null>> }
+  | { op: 'incubate'; egg: number; slot: number }
+  | { op: 'buildMachine' };
 /** v5.1 account store (src/shared/vault.ts, GET/POST /api/vault): what the Hero Hall and the run-end receipt show */
 export type SealGrade = 'D' | 'C';
 export interface SealOfferView { id: string; line: Line; grade: SealGrade; roll: number; timing: 'early' | 'late'; hero: string; runId: string; wins: number; at: number; exp: number; cost: { stardust: number; crystal: number } }
@@ -234,7 +248,8 @@ export interface TowerClimbView {
   team: import('../../sim/tower').TowerTeam;
   floorsFull: import('../../sim/tower').Floor[];
   columns?: { pure: number; fair: number; full: number };
-  rewards: { ore: number; moonstone: number; firstClear: number[] };
+  /** `eggs`: Tower and Boss eggs this climb dropped; `eggsMissed`: drops the full bag could not take */
+  rewards: { ore: number; moonstone: number; firstClear: number[]; eggs?: EggKind[]; eggsMissed?: number };
   left: TowerView['left'];
   supplies: VaultView['supplies'];
   moonstone: VaultView['moonstone'];
@@ -314,7 +329,7 @@ export const api = {
   marketOp: (playerId: string, body: MarketOpReq) =>
     req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(
       '/api/market', { method: 'POST', body: JSON.stringify({ playerId, ...body }) }),
-  hatch: (playerId: string) => req<{ got: string; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId }) }),
+  hatch: (playerId: string, slot: number) => req<{ got: string; rarity: Rarity; dupe: number; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId, slot }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),
 };

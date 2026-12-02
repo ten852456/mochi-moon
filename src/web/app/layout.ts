@@ -44,7 +44,8 @@ let clipX = 0;
 let clipY = 0;
 /** the view stands at the farthest zoom: it stays there when that limit moves (a card opens, the phone turns) */
 let atFar = false;
-let lastMin = -1;
+/** the free area (and its limit) the farthest view was last placed for */
+let farFor = '';
 /** zoom of a pannable slot, × its cover scale (1 = the view before zoom existed); `zTarget`: where an eased zoom heads */
 let zk = 1;
 let zTarget = 1;
@@ -335,10 +336,12 @@ export function placeStage() {
     const { min } = zoomLimits(placed);
     if (!dragging && !zooming && (atFar || isFar(zk, min))) {
       atFar = min < 0.999;
-      rehome = Math.abs(min - lastMin) > 1e-4;
+      // the free area may move without its limit changing (a card beside the town grows): its place moves with it
+      const now = `${min.toFixed(4)},${free.x},${free.y},${free.w},${free.h},${r.width},${r.height}`;
+      rehome = now !== farFor;
+      farFor = now;
       zk = min;
     } else zk = clampK(zk);
-    lastMin = min;
   }
   const s = pan ? coverS * zk : cover ? coverS : Math.min(coverS, fitS * zoom);
   const w = Math.round(GW * s);

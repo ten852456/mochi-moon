@@ -1,6 +1,6 @@
 // First steps (v5.1 build plan task 15): after the guided first fight, a small card in the town shows the next step of
-// session 1, in the design's order: repair the ruined lumber yard (new towns start in ruins, owner 2026-12-01: the
-// first town quest; the town gift pays it) → send a hero to work → finish the first run → collect and raise a landmark
+// session 1, in the design's order: repair one ruin (new towns start in ruins, owner 2026-12-01: the first town quest;
+// the town gift pays it; any landmark counts, the lumber yard is only the suggested pick) → send a hero to work → finish the first run → collect and raise a landmark
 // to Lv2 → a second run → claim the first Seal → the 1-floor Tower taster. Each step has a "Go" button; done steps stay done
 // (kept in this browser). The glossary (one noun, one thing) opens from the card and from the Tower and Market.
 import { GLOSSARY } from '../../../shared/glossary';
@@ -23,20 +23,36 @@ interface StepDef {
   th: string;
   en: string;
   done: () => boolean;
-  /** the button: an action (data-a) and its argument (data-i) */
-  go: [string, string];
-  goTh: string;
-  goEn: string;
+  /** the button: an action (data-a), its argument (data-i) and its label, worked out when the card is drawn */
+  go: () => Go;
 }
+interface Go { a: string; i: string; th: string; en: string }
+const go = (a: string, i: string, th: string, en: string) => (): Go => ({ a, i, th, en });
+
+const PLACE: Record<F.Building, [string, string]> = { lumber: ['ไปลานตัดไม้', 'To the lumber yard'], mine: ['ไปเหมือง', 'To the mine'], shrine: ['ไปศาลเจ้า', 'To the shrine'] };
+/** the landmark to raise to Lv2: the highest one (a player who repaired the mine first goes to the mine), lumber on ties */
+function lv2Target(): Go {
+  const b = farm ? F.BUILDING_IDS.reduce((best, x) => (farm!.lv[x] > farm!.lv[best] ? x : best), 'lumber' as F.Building) : 'lumber';
+  return { a: 'goto', i: b, th: PLACE[b][0], en: PLACE[b][1] };
+}
+
 const STEPS: StepDef[] = [
-  // a town from before the ruins has the lumber yard at Lv1+: this step is done on its own
-  { id: 'repair', th: `ซ่อมลานตัดไม้ที่พังอยู่ (ใช้ไม้ ${F.RUIN_REPAIR_COST.wood} ที่เมืองให้มา)`, en: `Repair the ruined lumber yard (the town's gift of ${F.RUIN_REPAIR_COST.wood} wood pays for it)`, done: () => !!farm && farm.lv.lumber > F.RUIN_LV, go: ['farmUpgrade', 'lumber'], goTh: 'ซ่อมเลย', goEn: 'Repair' },
-  { id: 'work', th: 'ส่งฮีโร่ว่างไปทำงานในเมือง', en: 'Send your idle heroes to work in town', done: () => !!farm && Object.values(farm.jobs).some((j) => j.length > 0), go: ['farmFill', ''], goTh: 'ส่งไปทำงาน', goEn: 'Fill jobs' },
-  { id: 'run1', th: 'เล่นรอบแรกให้จบ', en: 'Finish your first run', done: () => runsDone() >= 1, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
-  { id: 'lv2', th: 'เก็บของแล้วอัปเกรดอาคารเป็นเลเวล 2', en: 'Collect, then raise a building to Lv2', done: () => !!farm && Object.values(farm.lv).some((x) => x >= 2), go: ['goto', 'lumber'], goTh: 'ไปลานตัดไม้', goEn: 'To the lumber yard' },
-  { id: 'run2', th: 'เล่นรอบที่ 2', en: 'Play a second run', done: () => runsDone() >= 2, go: ['enterArena', ''], goTh: 'ไปสนามประลอง', goEn: 'To the Arena' },
-  { id: 'seal', th: 'รับตราใบแรกที่หอฮีโร่ (ชนะ 3+ ในรอบเดียว)', en: 'Claim your first Seal in the Hero Hall (3+ wins in a run)', done: () => (vault?.seals.length ?? 0) > 0, go: ['goto', 'hall'], goTh: 'ไปหอฮีโร่', goEn: 'To the Hero Hall' },
-  { id: 'taster', th: 'ลองปีนหอเวท 1 ชั้นฟรี', en: 'Try 1 free floor of the Tower', done: () => tower?.left.taster === false, go: ['goto', 'tower'], goTh: 'ไปหอเวท', goEn: 'To the Tower' },
+  // any repaired landmark counts (owner 2026-12-01: the 30 starting wood may go to the mine or shrine first; the step
+  // must not wait hours for the lumber ruin); the button still suggests the lumber yard, the best first pick. A town
+  // from before the ruins has every landmark at Lv1+: this step is done on its own
+  {
+    id: 'repair',
+    th: `ซ่อมซากในเมือง 1 แห่ง (แนะนำลานตัดไม้ · ใช้ไม้ ${F.RUIN_REPAIR_COST.wood} ที่เมืองให้มา)`,
+    en: `Repair one ruined landmark (the lumber yard is a good first pick · the town's gift of ${F.RUIN_REPAIR_COST.wood} wood pays for it)`,
+    done: () => !!farm && F.BUILDING_IDS.some((b) => farm!.lv[b] > F.RUIN_LV),
+    go: go('farmUpgrade', 'lumber', 'ซ่อมลานตัดไม้', 'Repair lumber yard'),
+  },
+  { id: 'work', th: 'ส่งฮีโร่ว่างไปทำงานในเมือง', en: 'Send your idle heroes to work in town', done: () => !!farm && Object.values(farm.jobs).some((j) => j.length > 0), go: go('farmFill', '', 'ส่งไปทำงาน', 'Fill jobs') },
+  { id: 'run1', th: 'เล่นรอบแรกให้จบ', en: 'Finish your first run', done: () => runsDone() >= 1, go: go('enterArena', '', 'ไปสนามประลอง', 'To the Arena') },
+  { id: 'lv2', th: 'เก็บของแล้วอัปเกรดอาคารเป็นเลเวล 2', en: 'Collect, then raise a building to Lv2', done: () => !!farm && Object.values(farm.lv).some((x) => x >= 2), go: lv2Target },
+  { id: 'run2', th: 'เล่นรอบที่ 2', en: 'Play a second run', done: () => runsDone() >= 2, go: go('enterArena', '', 'ไปสนามประลอง', 'To the Arena') },
+  { id: 'seal', th: 'รับตราใบแรกที่หอฮีโร่ (ชนะ 3+ ในรอบเดียว)', en: 'Claim your first Seal in the Hero Hall (3+ wins in a run)', done: () => (vault?.seals.length ?? 0) > 0, go: go('goto', 'hall', 'ไปหอฮีโร่', 'To the Hero Hall') },
+  { id: 'taster', th: 'ลองปีนหอเวท 1 ชั้นฟรี', en: 'Try 1 free floor of the Tower', done: () => tower?.left.taster === false, go: go('goto', 'tower', 'ไปหอเวท', 'To the Tower') },
 ];
 
 function doneSet(): Set<string> {
@@ -80,9 +96,10 @@ export function firstStepsHTML(): string {
   const { done, next } = progress();
   if (!next || hidden()) return '';
   const n = STEPS.indexOf(next) + 1;
+  const g = next.go();
   return `<div class="fsteps glass" role="status"><small>${L('ก้าวแรก', 'First steps')} ${n}/${STEPS.length}</small>
     <b>${esc(L(next.th, next.en))}</b>
-    <span class="fsteps-b"><button class="small primary" data-a="${next.go[0]}" data-i="${esc(next.go[1])}">${esc(L(next.goTh, next.goEn))}</button>
+    <span class="fsteps-b"><button class="small primary" data-a="${g.a}" data-i="${esc(g.i)}">${esc(L(g.th, g.en))}</button>
     <button class="small ghost" data-a="glossary">${L('📖 คำศัพท์', '📖 Words')}</button>
     <button class="small ghost" data-a="stepsHide" title="${esc(L('ซ่อน', 'Hide'))}">✕</button></span>
     <span class="fsteps-dots">${STEPS.map((s) => `<i class="${done.has(s.id) ? 'on' : s === next ? 'now' : ''}"></i>`).join('')}</span></div>`;

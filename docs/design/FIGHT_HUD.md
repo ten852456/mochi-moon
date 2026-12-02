@@ -11,6 +11,7 @@ Fight, Fight-desk, Result, Moments). Display only: nothing here changes a fight.
 | Status rules for the chips and cards (name, colour, what it does, what answers it) | `src/web/features/fight/statusInfo.ts` |
 | Screen markup (run strip, band, arena slot, queues, feed, controls) | `renderFighting()` in `src/web/app/ui.ts` |
 | Moments in the arena (cut-in hold, KO hit-stop + zoom, banner art slam) | `src/web/features/fight/combatScene.ts` |
+| HP bars over the fighters' heads (arena) | `src/web/features/fight/overheadHp.ts` |
 | Red edge under 25% HP | `src/web/features/fight/danger.ts` (canvas) + `.fh-beat` heart in the HUD |
 | Result card ("why you lost / won", fixes, MVP, hearts) | `resultCardHTML()` in `src/web/features/fight/explainView.ts`, styles in `explain.css` |
 
@@ -59,3 +60,21 @@ not shrink as lines arrive.
 - KO: a 0.25 s hit-stop at every speed, a small push-in (1.3x), then the victory / defeat banner art (`banner-*.webp`)
   slams in with the word on its ribbon and a thump. A draw or a Tower end label keeps the drawn plate.
 - Reduced motion: no zoom, shake or slam; the cut-in only fades.
+
+## HP bars over the heads
+
+Added 2026-12-02 (owner: the HUD band is too far from the fighters to watch HP and the action at once). The HUD band
+stays as it is; a small bar also sits over each fighter's head in the arena (`overheadHp.ts`).
+
+- Fed in the same `update()` call and with the same values as `hud.frame()` (HP, max HP, shields after the held
+  events), so it moves with the HUD bar and the damage numbers; Skip snaps it to the end state.
+- Looks like the HUD bar: green HP, amber at 35% or less, a red trail of recent damage that waits 0.15 s and then
+  catches up, the shield on the bar right after the HP (a strip on top when HP is full). The enemy's bar is mirrored
+  like the HUD's. Frame in the side colour (sky us, pink them). Under 25% HP its frame pulses red, the near-death cue.
+- Follows the fighter's x (lunge, knockback, shiver); the y is fixed over the head (the breathing squash does not
+  bob it). Depth 6: over the fighters and their status looks, under the damage numbers and status words (23), which
+  rise across it and stay readable. Fades out at a KO; hidden outside a fight (shop, hero select).
+- Cheap: seven rectangles per fighter made once; a frame changes only x and the scaleX of a bar still easing.
+  Reduced motion: no easing, no trail, a steady red frame instead of the pulse.
+- The Tower has its own scene and its own bars (a thin line over each hero, the monster's bar placed by its rig
+  height, `drawBars()` in `towerScene.ts`); unchanged.

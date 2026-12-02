@@ -34,7 +34,8 @@ console errors" and "no failed requests" for what it did.
 - **first**: a real first visit: the story start card, Watch (panels move on a tap, the prologue is marked seen), Skip
   → the guided tutorial → skip it → the ruined town (no map bubbles over ruins), the first-steps card asks for the
   repair → Repair (the server's lumber yard is Lv1) → a bubble over the repaired yard sends an idle hero. A second
-  first visit: Skip on the start card goes straight to the guide.
+  first visit: Skip on the start card goes straight to the guide. A third one repairs the mine first (the town's gift
+  may go anywhere): the server has the mine at Lv1 and the lumber yard still a ruin, and the first quest ticks anyway.
 - **town** (the town screen of PR #31): the top bar (resources, rank pill, restore strip, gear), the bottom nav with
   Play on upright phones / the big Play button on wider screens, the map zoom (− to the farthest view with the
   landscape and pins, + to the closest), the restore milestones, the Today card (rows with

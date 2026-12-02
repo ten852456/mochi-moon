@@ -179,12 +179,12 @@ function navHTML(ctx: TownHudCtx): string {
   const idleOn = ctx.tab === 'idle';
   return `<nav class="tn-nav" aria-label="${esc(L('เมนูเมือง', 'Town menu'))}">
     <button class="tn-nav-i tn-n-town${idleOn ? ' cur' : ''}" data-a="townTab" data-i="${idleOn ? 'today' : 'idle'}" aria-pressed="${idleOn}">${ICON.home}<span>${L('เมือง · idle', 'Town · idle')}</span></button>
-    <button class="tn-nav-i tn-n-hero" data-a="goto" data-i="hall">${ICON.hero}<span>${L('ฮีโร่', 'Heroes')}</span></button>
-    <button class="tn-play" data-a="enterArena" aria-label="${esc(ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
+    <button class="tn-nav-i tn-n-hero" data-a="goto" data-i="hall" data-key="h">${ICON.hero}<span>${L('ฮีโร่', 'Heroes')}</span></button>
+    <button class="tn-play" data-a="enterArena" data-key="Enter" aria-label="${esc(ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
       <span class="tn-play-s">${ctx.running ? L('ต่อ', 'Go') : L('เล่น', 'Play')}</span>
       <span class="tn-play-l"><b>${ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น · สนามประลอง', 'Play · Arena')}</b><small>${f?.runLimit ? L(`ทั่วไปฟรี · แรงค์ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`) : L('ทั่วไปฟรี', 'Casual is free')}</small></span></button>
-    <button class="tn-nav-i tn-n-tower" data-a="goto" data-i="tower">${ICON.tower}<span>${L('หอคอย', 'Tower')}</span></button>
-    <button class="tn-nav-i tn-n-market" data-a="goto" data-i="market">${ICON.market}<span>${L('ตลาด', 'Market')}</span></button>
+    <button class="tn-nav-i tn-n-tower" data-a="goto" data-i="tower" data-key="t">${ICON.tower}<span>${L('หอคอย', 'Tower')}</span></button>
+    <button class="tn-nav-i tn-n-market" data-a="goto" data-i="market" data-key="m">${ICON.market}<span>${L('ตลาด', 'Market')}</span></button>
   </nav>`;
 }
 
@@ -197,7 +197,7 @@ function restoreHTML(): string {
   const nextAt = ms.findIndex((m) => !m.done);
   const lv = F.BUILDING_IDS.map((b) => `${esc(bname(b))} Lv${f.lv[b]}`).join(' · ');
   return `<div class="modal town-modal pop" data-a="townClose" role="dialog" aria-modal="true" aria-label="${esc(L('ฟื้นฟูเมือง', 'Town restore'))}">
-    <div class="town-box tn-restore"><div class="town-box-h"><h3>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</h3><button class="ghost small" data-a="townClose">${L('ปิด ✕', 'Close ✕')}</button></div>
+    <div class="town-box tn-restore"><div class="town-box-h"><h3>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</h3><button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>
     <p class="muted">${L(`คิดจากเลเวลรวมของอาคารผลิต (นับถึงร่างจันทรา Lv${FU.MOON_LV}; ศาลเจ้าถึงเลเวลสูงสุด) · ตอนนี้: ${lv}`, `From the producing landmarks' levels (each counted up to its moon look, Lv${FU.MOON_LV}; the shrine to its max level) · now: ${lv}`)}</p>
     <div class="tn-bar big"><i style="width:${pct}%"></i></div>
     <ol class="tn-ms">${ms

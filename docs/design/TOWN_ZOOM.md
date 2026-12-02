@@ -20,7 +20,7 @@ Owner: "make the map zoom out too", then "I want to see it from higher up and fa
   Instead, from the default view to the farthest: a soft vignette, thin cloud wisps that pass under the camera
   (they move faster than the town when panning), and the landscape moving a little slower than the town (parallax).
   Names, level tags and ready bubbles turn into small round pins (an icon per landmark; a gold dot = something to
-  collect, a mint dot = can upgrade or unlock; a tap zooms back in around it and does what tapping the landmark
+  collect or an egg ready to hatch (on the hall), a mint dot = can upgrade or unlock; a tap zooms back in around it and does what tapping the landmark
   does). Heroes, townsfolk, pups and fireflies hide and stop updating. Pins come when names get too small to read
   (< 1 CSS px per world unit) or past 70% of the way out; heroes hide below 0.8 px per unit or past 85%. Sprites
   are never squashed or skewed.

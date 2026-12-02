@@ -266,6 +266,9 @@ export class TownScene extends Phaser.Scene implements TownWorldHost {
   pinState(id: string): 'ready' | 'up' | null {
     if ((this.bubbles.get(id)?.ready ?? 0) > 0) return 'ready';
     const f = this.lastFarm;
+    // the nest stands by the hall (a tap on it opens the hall): an egg ready to hatch dots the hall pin, as its badge does
+    const egg = f?.eggs[0];
+    if (id === 'hall' && egg && egg.h >= egg.need) return 'ready';
     if (f && PRODUCERS.includes(id as Producer) && canUpgrade(f, id as Producer)) return 'up';
     if (id === 'hall' && this.lastUnlock) return 'up';
     return null;

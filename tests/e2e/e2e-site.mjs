@@ -38,10 +38,46 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
   ok(`${label}: landing shows the headline`, /Draft the build/.test(await p.textContent('.hero h1')));
   const stats = await p.$$eval('.stats b', (els) => els.map((e) => e.textContent));
   ok(`${label}: stats come from the game code`, stats.join(',') === '10,43,27,10', stats.join(','));
+  // the first screen: Play without scrolling, a real fight that moves, a hero the visitor picks, no game engine (Phaser)
+  const play = await p.locator('.hero [data-play]').boundingBox();
+  const vh = await p.evaluate(() => innerHeight);
+  ok(`${label}: Play is on the first screen`, !!play && play.y >= 0 && play.y + play.height <= vh, JSON.stringify(play));
+  const hp = () => p.$$eval('.ar-hp i', (els) => els.map((e) => e.style.transform).join('|'));
+  const moved = await p.waitForFunction(() => [...document.querySelectorAll('.ar-hp i')].some((e) => e.style.transform && e.style.transform !== 'scaleX(1)' && e.style.transform !== 'scaleX(1.000)'), null, { timeout: 20000 }).then(() => true, () => false);
+  ok(`${label}: the fight on the first screen plays`, moved, await hp());
+  await p.click('[data-fight="knight"]');
+  await p.waitForTimeout(300);
+  ok(`${label}: a picked hero steps in`, (await p.textContent('.ar-f[data-side="0"] .ar-name')) === 'Knight' && (await p.getAttribute('[data-fight="knight"]', 'aria-pressed')) === 'true');
+  ok(`${label}: the landing page does not load Phaser`, !(await p.evaluate(() => performance.getEntriesByType('resource').some((r) => /phaser|\/play-/.test(r.name)))));
+  ok(`${label}: clips are not loaded before the visitor scrolls to them`, !(await p.evaluate(() => performance.getEntriesByType('resource').some((r) => /reward-\w+\.webm/.test(r.name)))));
+  await p.locator('[data-hero="sage"]').click();
+  ok(`${label}: a hero card tells how it fights`, /Sage Turtle/.test(await p.textContent('.about')));
+  await p.locator('.mon').first().scrollIntoViewIfNeeded();
+  await p.locator('.mon').first().click();
+  ok(`${label}: a poked monster attacks`, await p.waitForSelector('.mon.hit', { timeout: 5000 }).then(() => true, () => false));
+  await p.locator('.c-fight').scrollIntoViewIfNeeded();
+  ok(`${label}: a gameplay clip plays when it is near`, await p.waitForFunction(() => { const v = document.querySelector('.c-fight video'); return v.classList.contains('on') && v.currentTime > 0; }, null, { timeout: 10000 }).then(() => true, () => false));
+  await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   ok(`${label}: no sideways scroll`, wide <= 1, `+${wide}px`);
   await p.screenshot({ path: path.join(OUT, `landing-${label}.png`), fullPage: true });
   ok(`${label}: no errors on the landing page`, errs.length === 0, errs.join(' | '));
+  await ctx.close();
+}
+
+// ---------- landing with reduced motion: still and complete ----------
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/', { waitUntil: 'load' });
+  await p.waitForTimeout(3000);
+  const st = await p.evaluate(() => ({
+    running: document.getAnimations().filter((a) => a.playState === 'running').length,
+    hp: [...document.querySelectorAll('.ar-hp i')].map((e) => e.style.transform).join(),
+    vids: document.querySelectorAll('video[src]').length,
+    posters: document.querySelectorAll('.screen img').length,
+  }));
+  ok('reduced motion: nothing moves, the stills are there', st.running === 0 && st.vids === 0 && st.posters === 5 && !/0\./.test(st.hp), JSON.stringify(st));
   await ctx.close();
 }
 

@@ -310,7 +310,21 @@ async function shopChecks(s) {
   // one tap buys, Undo gives it back
   const r0 = await rowsN(s);
   const g0 = await gold(s);
+  const shelf = () => s.p.evaluate(() => {
+    const cards = [...document.querySelectorAll('.shopv .shop .card.offer[data-tip^="s:"]')];
+    return {
+      n: cards.length,
+      caps: cards.map((c) => c.querySelector('.kbd, .kb-hint')?.textContent ?? '').join(''),
+      pages: document.querySelectorAll('.shopv .shop-page').length,
+      wishPage: Number(document.querySelector('.shopv .card.wish')?.closest('.shop-page')?.dataset.page ?? -1),
+      sold: document.querySelectorAll('.shopv .shop .card.empty').length,
+    };
+  });
+  const sh0 = await shelf();
   const bought = await tapBuy(s);
+  const sh1 = await shelf();
+  ok(`${L}: shop: the bought card leaves the shelf, the number keys count again from 1`, bought && sh1.n === sh0.n - 1 && sh1.sold === 0 && sh1.caps === '12345'.slice(0, sh1.n), `${sh0.n}→${sh1.n} cards, keys ${sh1.caps}`);
+  ok(`${L}: shop: the moon wish comes forward`, sh1.wishPage <= sh0.wishPage && sh1.wishPage === sh1.pages - 1, `page ${sh0.wishPage + 1} of ${sh0.pages} → ${sh1.wishPage + 1} of ${sh1.pages}`);
   const r1 = await rowsN(s);
   const g1 = await gold(s);
   ok(`${L}: shop: one tap on a card buys it`, bought && r1 === r0 + 1 && g1 < g0, `rows ${r0}→${r1}, gold ${g0}→${g1}`);
@@ -318,6 +332,22 @@ async function shopChecks(s) {
   await s.shot('shop-undo');
   await s.tap('.undo-toast.on .ut-undo', 600);
   ok(`${L}: shop: Undo returns the skill and the gold`, (await rowsN(s)) === r0 && (await gold(s)) === g0, `rows ${await rowsN(s)}, gold ${await gold(s)}`);
+  const sh2 = await shelf();
+  ok(`${L}: shop: Undo puts the card back on the shelf`, sh2.n === sh0.n && sh2.caps === '12345'.slice(0, sh2.n), `${sh2.n} cards, keys ${sh2.caps}`);
+  // two quick presses on the same place: the card that slid in under the finger is not bought
+  const two = await s.p.evaluate(async (sel) => {
+    const run = () => JSON.parse(localStorage.getItem('arena.run.v7'));
+    const n0 = run().skills.length;
+    const press = () => document.querySelector(sel)?.click();
+    press();
+    await new Promise((r) => setTimeout(r, 120));
+    press();
+    await new Promise((r) => setTimeout(r, 300));
+    return run().skills.length - n0;
+  }, buyable);
+  ok(`${L}: shop: a double tap buys one card, not the next one too`, two === 1, `${two} bought`);
+  await s.tap('.undo-toast.on .ut-undo', 600);
+  ok(`${L}: shop: that buy is undone too`, (await rowsN(s)) === r0 && (await gold(s)) === g0);
   // hold-to-buy setting: a plain tap no longer buys
   await openHeader(s);
   await s.tap('header .vol-btn', 400);

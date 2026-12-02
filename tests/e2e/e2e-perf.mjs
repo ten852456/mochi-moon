@@ -26,6 +26,14 @@ async function open(name, ctxOpts, initScript) {
   return { p, ctx, info, errs, name };
 }
 
+/** is the night sky shown on a screen that has one (the town's map covers it, so it is off there) */
+const sky = (p) => p.evaluate(() => {
+  const v = document.body.dataset.view;
+  document.body.dataset.view = 'title';
+  const d = getComputedStyle(document.getElementById('ambient')).display;
+  document.body.dataset.view = v;
+  return d;
+});
 /** open the settings panel: the header sits behind the town's gear (and a phone's) now */
 async function settings(p) {
   if (!(await p.locator('header .vol-btn').isVisible().catch(() => false))) await p.locator('[data-a="townSettings"]:visible').first().click({ timeout: 3000 }).catch(() => {});
@@ -38,7 +46,8 @@ async function settings(p) {
   const r = await open('desktop', { viewport: { width: 1280, height: 720 } }, () => { Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 }); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 }); });
   ok(r.info.tier === 'high' && !r.info.device.mobile, 'desktop 8 cores / 8 GB → auto high', JSON.stringify(r.info));
   ok(r.info.attr === 'high' && r.info.canvas === 1280, 'high: html[data-perf=high], canvas 1280 px', `${r.info.attr} ${r.info.canvas}`);
-  ok(await r.p.evaluate(() => getComputedStyle(document.getElementById('ambient')).display !== 'none'), 'high: night sky shown');
+  ok((await sky(r.p)) !== 'none', 'high: night sky shown');
+  ok(await r.p.evaluate(() => document.body.dataset.view === 'town' && getComputedStyle(document.getElementById('ambient')).display === 'none'), 'town: night sky off (the map covers it)');
   // open settings, check row, pick low
   await settings(r.p); await r.p.waitForTimeout(300);
   ok(await r.p.locator('.vol-panel button[data-perf]').count() === 4, 'settings panel: 4 graphics buttons');
@@ -48,7 +57,8 @@ async function settings(p) {
   const med = await r.p.evaluate(() => ({ attr: document.documentElement.dataset.perf, stars: [...document.querySelectorAll('#ambient i')].filter((e) => getComputedStyle(e).display !== 'none').length, all: document.querySelectorAll('#ambient i').length }));
   ok(med.attr === 'medium' && med.stars < med.all, 'medium: half the sky hidden', `${med.stars}/${med.all}`);
   await r.p.locator('.vol-panel [data-perf="low"]').click(); await r.p.waitForTimeout(600);
-  const low = await r.p.evaluate(() => ({ attr: document.documentElement.dataset.perf, sky: getComputedStyle(document.getElementById('ambient')).display, saved: localStorage.getItem('mochi.perf'), reload: !!document.querySelector('.vol-panel [data-reload]') }));
+  const low = await r.p.evaluate(() => ({ attr: document.documentElement.dataset.perf, saved: localStorage.getItem('mochi.perf'), reload: !!document.querySelector('.vol-panel [data-reload]') }));
+  low.sky = await sky(r.p);
   ok(low.attr === 'low' && low.sky === 'none' && low.saved === 'low', 'low: sky off, choice saved', JSON.stringify(low));
   ok(low.reload, 'low: panel offers a reload for the canvas scale');
   await r.p.screenshot({ path: path.join(OUT, 'desktop-panel-low.png') });

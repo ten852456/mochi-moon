@@ -73,7 +73,7 @@ export const LOOKS: { [K in MobId]: Family<MobPals[K]> } = {
     looks: [
       { name: own('spore'), zone: 0, pal: { light: 0xf8c8de, base: 0xd68fb4, dark: 0x9a4f7e, spot: 0xfff4e4, stem: 0xfff0dc, stemDark: 0xe0c8b0, gill: 0xb87a9c, spore: 0xc8f08c } },
       { name: n('เห็ดมอสผา', 'Mossy Spore'), zone: 1, extra: 'moss', pal: { light: 0xd8d0c0, base: 0xa39a8c, dark: 0x605a58, spot: 0x8ecb6a, stem: 0xe4dccb, stemDark: 0xb8ad98, gill: 0x7d7468, spore: 0xc8f08c } },
-      { name: n('เห็ดวิญญาณ', 'Ghost Spore'), zone: 2, extra: 'ghost', pal: { light: 0xe6fff8, base: 0x86d9cc, dark: 0x3b8f90, spot: 0xf2fffb, stem: 0xe9fbff, stemDark: 0xb4dbe2, gill: 0x5fb0b0, spore: 0xb0fff0 } },
+      { name: n('เห็ดผี', 'Ghost Spore'), zone: 2, extra: 'ghost', pal: { light: 0xe6fff8, base: 0x86d9cc, dark: 0x3b8f90, spot: 0xf2fffb, stem: 0xe9fbff, stemDark: 0xb4dbe2, gill: 0x5fb0b0, spore: 0xb0fff0 } },
       { name: n('เห็ดจันทร์เสี้ยว', 'Crescent Spore'), extra: 'crescents', pal: { light: 0x9aa0ee, base: 0x5c62c4, dark: 0x33367f, spot: 0xfff0c0, stem: 0xf2ecff, stemDark: 0xc4bade, gill: 0x8a80c8, spore: 0xc8f08c } },
     ],
   },
@@ -92,7 +92,7 @@ export const LOOKS: { [K in MobId]: Family<MobPals[K]> } = {
     word: n('อัศวินกระดูก', 'Bone Knight'),
     looks: [
       { name: own('boneknight'), zone: 1, pal: { base: 0xe8e2d0, dark: 0xb8ae96, iron: 0x8a87a0, ironDark: 0x5a566e, ironLight: 0xc4c2d6, plume: 0xb084e0, plumeDark: 0x7a52b0, field: 0x5a3f8a, gold: 0xffd572, blade: 0xdde4f2, eye: 0x9cecff } },
-      { name: n('อัศวินกระดูกวิญญาณ', 'Spirit Bone Knight'), zone: 2, extra: 'soul', pal: { base: 0xd4f2e2, dark: 0x92c4ae, iron: 0x3f8f86, ironDark: 0x235a58, ironLight: 0x86d6c6, plume: 0x7dffd0, plumeDark: 0x2f9e86, field: 0x1d5a5c, gold: 0xb8ffe0, blade: 0xd6fff2, eye: 0x7dffc0 } },
+      { name: n('อัศวินกระดูกผี', 'Spirit Bone Knight'), zone: 2, extra: 'soul', pal: { base: 0xd4f2e2, dark: 0x92c4ae, iron: 0x3f8f86, ironDark: 0x235a58, ironLight: 0x86d6c6, plume: 0x7dffd0, plumeDark: 0x2f9e86, field: 0x1d5a5c, gold: 0xb8ffe0, blade: 0xd6fff2, eye: 0x7dffc0 } },
       { name: n('อัศวินกระดูกเงิน', 'Silver Bone Knight'), zone: 3, extra: 'crystals', pal: { base: 0xf4f6ff, dark: 0xbcc4e0, iron: 0xd4dcf2, ironDark: 0x8a96bc, ironLight: 0xffffff, plume: 0xa8d0ff, plumeDark: 0x5a86c8, field: 0x2a4a9a, gold: 0xfff0b8, blade: 0xffffff, eye: 0xffd572 } },
       { name: n('อัศวินกระดูกสนิม', 'Rusty Bone Knight'), extra: 'rust', pal: { base: 0xdcc8a0, dark: 0xa48c62, iron: 0xa86a48, ironDark: 0x6a3c2a, ironLight: 0xd29a70, plume: 0xd86a5a, plumeDark: 0x943a36, field: 0x7a2a34, gold: 0xc89a5a, blade: 0xd8b294, eye: 0xffb35c } },
     ],

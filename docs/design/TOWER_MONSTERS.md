@@ -70,9 +70,9 @@ so a climb's log (which starts at F1) gives the same looks as the whole tower.
 |---|---|---|---|---|
 | Slime (hit / poison) | สไลม์ฟู · Puff Slime, F1-5 | สไลม์น้ำค้าง · Dew Slime, F1-5: sky blue, a sprout | สไลม์ดินเผา · Clay Slime, F6-10: ochre, two stones | สไลม์หินจันทร์ · Moonstone Slime, F6-10: pearl lavender, a gold crescent |
 | Bat (wind / hit) | ค้างคาวจันทร์ · Moon Bat, F1-5 | ค้างคาวกลีบดอกไม้ · Petal Bat, F1-5: pink, a flower | ค้างคาวถ้ำ · Cave Bat, F6-10: brown, glowing eyes | ค้างคาวราตรี · Midnight Bat, F6-10: navy, stars on the wings |
-| Spore (burn / poison) | เห็ดสปอร์ · Spore Cap, F1-5 | เห็ดมอสผา · Mossy Spore, F6-10: stone grey, moss | เห็ดวิญญาณ · Ghost Spore, F11-15: pale teal, glowing spots | เห็ดจันทร์เสี้ยว · Crescent Spore, spare: indigo, crescents |
+| Spore (burn / poison) | เห็ดสปอร์ · Spore Cap, F1-5 | เห็ดมอสผา · Mossy Spore, F6-10: stone grey, moss | เห็ดผี · Ghost Spore, F11-15: pale teal, glowing spots | เห็ดจันทร์เสี้ยว · Crescent Spore, spare: indigo, crescents |
 | Imp (ice / burn) | อิมป์ถ่านไฟ · Ember Imp, F1-5 | อิมป์หินไฟ · Cinder Imp, F6-10: ash grey, glowing cracks | อิมป์โคมไฟ · Lantern Imp, F11-15: gold, a lantern on the tail | อิมป์ทับทิม · Ruby Imp, spare: crimson, a gem |
-| Bone Knight (hit / dodge) | อัศวินกระดูก · Bone Knight, F6-10 | อัศวินกระดูกวิญญาณ · Spirit Bone Knight, F11-15: teal, a soul in the ribs | อัศวินกระดูกเงิน · Silver Bone Knight, F16-20: silver, a crystal crest | อัศวินกระดูกสนิม · Rusty Bone Knight, spare: rust, dents |
+| Bone Knight (hit / dodge) | อัศวินกระดูก · Bone Knight, F6-10 | อัศวินกระดูกผี · Spirit Bone Knight, F11-15: teal, a soul in the ribs | อัศวินกระดูกเงิน · Silver Bone Knight, F16-20: silver, a crystal crest | อัศวินกระดูกสนิม · Rusty Bone Knight, spare: rust, dents |
 | Wisp (burn / ice) | ภูตน้ำค้าง · Frost Wisp, F11-15 | ภูตหมอก · Mist Wisp, F11-15: grey lilac, a swirl | ภูตหิมะ · Snow Wisp, F16-20: deep blue, a snow cap | ภูตแสงเหนือ · Aurora Wisp, F16-20: green to violet, a star |
 | Beast (poison / shield) | อสูรหนาม · Thorn Beast, F11-15 | อสูรหนามกุหลาบ · Rose Beast, F11-15: rose, a red rose | อสูรหนามจันทร์ · Moonlit Beast, F16-20: steel blue, a gold crescent | อสูรหนามมุก · Pearl Beast, F16-20: cream, pearls |
 

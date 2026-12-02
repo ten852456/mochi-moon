@@ -15,9 +15,9 @@ import { ArenaLife, HeroIdle } from './idle';
 import { IMAGES, SKILL_ICON_IDS, skillIcon } from '../../art/assets';
 import { hud } from './hud';
 import { FxLayer, fxPlan, reducedMotion } from './fx';
-import { perf } from '../../app/perf';
+import { artRes, perf } from '../../app/perf';
 import { FighterFx, type FighterState } from './fighterFx';
-import { OverheadHp } from './overheadHp';
+import { WHOLE, fightView, type FightView } from './stageView';
 import { LINE_HEX, SkillStrip, type StripState } from './skillStrip';
 import { BADGE_INFO, TITLE_BY_ID, TIER_BY_ID, rankName, type NameCard, type TierId } from '../../../shared/rank';
 
@@ -27,7 +27,8 @@ export const sceneReady = new Promise<CombatScene>((r) => (resolveReady = r));
 export const W = 640;
 export const H = 300;
 const GROUND = 250;
-const POS = [205, 435];
+/** the fighters' places: closer together on a narrow screen (setView changes them in place) */
+const POS = [...WHOLE.pos];
 /** hero select: the hero stands this far forward on the floor, on a glowing platform (see setPodium) */
 const PODIUM_DY = 24;
 /** hero select: the camera looks this much lower (extra sand is painted below the arena), so the hero sits higher on screen */
@@ -35,6 +36,9 @@ const PODIUM_SHIFT = 42;
 const FONT = 'Kanit, sans-serif';
 /** KO close-up zoom (a small push-in: the fighters stay in the shot) */
 const KO_ZOOM = 1.3;
+/** room the KO close-up keeps beside each fighter, and beside a fallen one's feet (its whole body lies outward) */
+const KO_SIDE = 60;
+const FALLEN = 120;
 /** width of the victory / defeat banner art in world units */
 const BANNER_W = 300;
 export const SPEED_KEY = 'mochi.speed';
@@ -53,8 +57,6 @@ const HERO_H = 116;
 const HERO_S = chibiScale(HERO_H);
 /** a fighter's chest height, where skill effects play */
 const CHEST = GROUND - Math.round(HERO_H * 0.45);
-/** the over-head HP bar's centre line: just above the chibi's head */
-const OHP_Y = GROUND - HERO_H + 2;
 
 /** Look seed of a fighter: the one saved in the build, else one made from the player name (old builds, AI). */
 /** seedName (the untranslated name) keeps a look stable when the language changes */
@@ -147,8 +149,6 @@ export class CombatScene extends Phaser.Scene {
   // ---------- combat juice (see the recipe in docs/research/RESEARCH_UI.md)
   /** status looks on the fighters + damage numbers (fighterFx.ts) */
   private ffx!: FighterFx;
-  /** small HP bars over the fighters' heads (overheadHp.ts), fed the same values as the HUD bar */
-  private ohp!: OverheadHp;
   private fstate: FighterState[] = [0, 1].map(() => ({ frozen: false, burning: false, slowed: false, shield: false, thorns: false, dead: false }));
   private readonly still = reducedMotion();
   /**
@@ -205,8 +205,6 @@ export class CombatScene extends Phaser.Scene {
     this.danger = new DangerVignette(this, W, H);
     this.fighters.forEach((f) => f.setDepth(2));
     this.ffx = new FighterFx(this, this.fxl, POS, GROUND, HERO_H);
-    // over the heads, under the damage numbers and status words (depth 23): numbers rise across it and stay on top
-    this.ohp = new OverheadHp(this, POS, OHP_Y, 6, this.still);
     const trace = () => this.trace;
     const tickNow = () => Math.max(0, Math.min(this.lastTick, Math.floor(this.clock)));
     this.stripState = {
@@ -244,8 +242,50 @@ export class CombatScene extends Phaser.Scene {
     resolveReady(this);
   }
 
+  /** the shot (stageView.ts) and the canvas pixels per world unit it is drawn with */
+  private view: FightView = WHOLE;
+  private px = ZOOM;
+
+  /**
+   * The canvas was placed (layout.ts): over a fight screen's slot, w × h CSS px at k canvas px each, or anywhere else
+   * (null: the whole arena). Moves the camera and what depends on the shot; a turned phone calls it mid-fight.
+   */
+  setView(f: { w: number; h: number; k: number; slot: HTMLElement } | null) {
+    let v = WHOLE;
+    if (f) {
+      const arena = f.slot.parentElement;
+      const band = arena?.querySelector<HTMLElement>('.fh-band');
+      const hudPx = band ? band.offsetTop + band.offsetHeight : 0;
+      arena?.style.setProperty('--fh-h', `${hudPx}px`);
+      v = fightView(f.w, f.h, hudPx);
+    }
+    this.view = v;
+    this.px = f ? v.s * f.k : ZOOM;
+    POS[0] = v.pos[0];
+    POS[1] = v.pos[1];
+    const cam = this.cameras.main;
+    cam.setZoom(this.px * this.koK);
+    if (this.shDur <= 0) {
+      const [x, y] = this.koScroll();
+      cam.setScroll(x, y + (this.podiumOn && !this.playing && this.idleKey ? PODIUM_SHIFT : 0));
+    }
+    this.danger.setView(v.x, v.y, v.w, v.h);
+    const res = f ? Math.max(ZOOM, Math.min(4, Math.ceil(this.px))) : ZOOM;
+    this.ffx.setView(v.x, v.x + v.w, v.hud, res, f ? 0.75 : 1);
+    this.skillText.setFontSize(f ? 18 : 26).setY(f ? v.hud + 12 : 100);
+    for (const t of [this.skillText, this.banner, ...this.lockTexts]) if (t.style.resolution !== res) t.setResolution(res);
+    if (!this.idleKey) this.fighters.forEach((x, i) => x.setX(this.dead[i] ? this.fallX(i) : POS[i]));
+    if (this.endWinner !== null && this.banner.text) this.paintPlate();
+  }
+
+  /** where a fallen fighter's feet end up: far enough in that its body stays in the shot */
+  private fallX(i: number) {
+    const v = this.view;
+    return i === 0 ? Math.max(POS[0], v.x + FALLEN) : Math.min(POS[1], v.x + v.w - FALLEN);
+  }
+
   private drawBackground() {
-    drawArenaBackdrop(this, W, H, GROUND);
+    drawArenaBackdrop(this, W, H, GROUND, artRes());
   }
 
   /** Shop / menu: show our hero standing alone. */
@@ -269,7 +309,6 @@ export class CombatScene extends Phaser.Scene {
     this.resetJuice();
     this.fx = [null, null];
     this.lockTexts?.forEach((t) => t.setVisible(false));
-    this.ohp.hide();
     this.casts = [0, 0];
     this.delayUntil = [0, 0];
     this.fighters.forEach((f, i) => {
@@ -280,7 +319,7 @@ export class CombatScene extends Phaser.Scene {
       this.poseKind[i] = null;
     });
     if (hero && this.podiumOn) this.fighters[0].setY(GROUND + PODIUM_DY);
-    this.cameras.main.setScroll(0, this.podiumOn ? PODIUM_SHIFT : 0);
+    this.cameras.main.setScroll(this.view.x, this.view.y + (this.podiumOn ? PODIUM_SHIFT : 0));
     this.podium?.setVisible(!!hero && this.podiumOn);
     if (hero && this.podiumOn && this.podiumGlow) {
       // killAll() above stopped it: breathe again
@@ -315,7 +354,7 @@ export class CombatScene extends Phaser.Scene {
     }
     if (!on) {
       this.podium?.setVisible(false);
-      if (!this.playing) this.cameras.main.setScroll(0, 0);
+      if (!this.playing) this.cameras.main.setScroll(this.view.x, this.view.y);
     }
   }
 
@@ -358,14 +397,15 @@ export class CombatScene extends Phaser.Scene {
       this.bannerPlate.clear();
       const img = (this.bannerArt ??= this.add.image(W / 2, 0, key).setDepth(21));
       img.setTexture(key).setVisible(true).setAlpha(1);
-      const k = BANNER_W / img.width;
+      const bw = Math.min(BANNER_W, this.view.w - 16);
+      const k = bw / img.width;
       // the ribbon's centre is 57% (victory) / 50% (defeat) down the art: the word sits there
       img.setScale(k).setPosition(W / 2, this.banner.y - ((w === 0 ? 0.57 : 0.5) - 0.5) * img.height * k);
       img.setData('k', k);
-      this.banner.setData('fit', Math.min(0.78, (BANNER_W * 0.6) / Math.max(1, this.banner.width)));
+      this.banner.setData('fit', Math.min(0.78, (bw * 0.6) / Math.max(1, this.banner.width)));
     } else {
       this.bannerArt?.setVisible(false);
-      drawPlate(this.bannerPlate, this.banner, w === 0 ? 'win' : w === 1 ? 'lose' : 'draw', W);
+      drawPlate(this.bannerPlate, this.banner, w === 0 ? 'win' : w === 1 ? 'lose' : 'draw', this.view.w);
     }
     this.banner.setScale((this.banner.getData('fit') as number) ?? 1);
   }
@@ -398,7 +438,6 @@ export class CombatScene extends Phaser.Scene {
     this.sh = [...data.result.init.sh];
     this.fx = [...data.result.init.fx];
     this.fxT = [0, 0];
-    this.ohp.begin(this.hp, this.maxHp, this.sh);
     this.glow = [new Map(), new Map()];
     this.chainFlash = [[], []];
     this.stripState.glow = this.glow;
@@ -443,8 +482,13 @@ export class CombatScene extends Phaser.Scene {
     this.tweens.add({ targets: shade, fillAlpha: 0.62, duration: T(180) });
     const PANEL = [0x2f5f9e, 0x9e3550];
     const EDGE = [0x9fd3ff, 0xffaaaa];
-    const top = 62;
-    const bot = 238;
+    // under the HUD; names and portraits sit in the middle of each visible half
+    const v = this.view;
+    const top = Math.max(62, v.hud + 4);
+    const bot = Math.min(top + 176, v.y + v.h - 8);
+    const mid = (top + bot) / 2;
+    const cx = [0.25, 0.75].map((u) => v.x + v.w * u);
+    const fit = (t: Phaser.GameObjects.Text) => t.setScale(Math.min(1, (v.w / 2 - 14) / Math.max(1, t.width)));
     const slant = 34;
     const panels = [0, 1].map((i) => {
       const g = add(this.add.graphics().setDepth(41));
@@ -469,7 +513,7 @@ export class CombatScene extends Phaser.Scene {
     const portrait = (i: number, delay: number) => {
       const key = this.keys[i];
       if (portraits[i] || !key) return;
-      const x = i === 0 ? 150 : W - 150;
+      const x = cx[i];
       const im = add(
         this.add.image(i === 0 ? -120 : W + 120, bot - 6, key + '_idle').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(HERO_S * 1.3).setFlipX(i === 1).setDepth(42),
       );
@@ -480,13 +524,13 @@ export class CombatScene extends Phaser.Scene {
     for (const at of [T(140), T(320)]) later(at, () => [0, 1].forEach((i) => portrait(i, 0)));
     const names = [0, 1].map((i) => {
       const hero = HEROES_BY_ID[side[i].build.hero];
-      const x = i === 0 ? 150 : W - 150;
+      const x = cx[i];
       const card = side[i].card;
       // name card (cosmetic): the title over the name, tier and badges on a strip at the panel's foot
       const extra: Phaser.GameObjects.GameObject[] = [];
       if (card?.title) {
         const t = TITLE_BY_ID[card.title];
-        extra.push(add(this.add.text(i === 0 ? -200 : W + 200, top + 2, L(t.name.th, t.name.en), { fontFamily: FONT, fontSize: '13px', color: t.color, stroke: '#1d1238', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(43)));
+        extra.push(fit(add(this.add.text(i === 0 ? -200 : W + 200, top + 2, L(t.name.th, t.name.en), { fontFamily: FONT, fontSize: '13px', color: t.color, stroke: '#1d1238', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(43))));
       }
       // Moon Points off (before MOON_START): no tier on the strip, so a card with no badges has no strip at all
       if (card && (!card.off || card.badges.some((b) => b.id !== 'tier'))) extra.push(...this.cardStrip(card, i === 0 ? -200 : W + 200, bot - 16, add));
@@ -502,6 +546,7 @@ export class CombatScene extends Phaser.Scene {
           .setOrigin(0.5)
           .setDepth(43),
       );
+      fit(nm);
       this.tweens.add({ targets: [nm, sub], x, duration: T(300), delay: T(120), ease: 'Cubic.Out' });
       // the strip's parts keep their offsets from the centre while they slide in
       for (const o of extra) {
@@ -513,7 +558,7 @@ export class CombatScene extends Phaser.Scene {
     fightSfx('whoosh', { vol: 0.9 });
     // VS stamp
     const vs = add(
-      this.add.text(W / 2, 150, 'VS', { fontFamily: FONT, fontSize: '72px', fontStyle: 'bold', color: '#ffd166', stroke: '#3a2400', strokeThickness: 10 })
+      this.add.text(W / 2, mid, 'VS', { fontFamily: FONT, fontSize: '72px', fontStyle: 'bold', color: '#ffd166', stroke: '#3a2400', strokeThickness: 10 })
         .setOrigin(0.5)
         .setDepth(44)
         .setScale(3)
@@ -538,7 +583,7 @@ export class CombatScene extends Phaser.Scene {
       names.flat().forEach((t) => this.tweens.add({ targets: t, alpha: 0, duration: T(160) }));
       this.tweens.add({ targets: shade, fillAlpha: 0, duration: T(300) });
       const go = add(
-        this.add.text(W / 2, 150, L('สู้!', 'FIGHT!'), { fontFamily: FONT, fontSize: '64px', fontStyle: 'bold', color: '#ffffff', stroke: '#c2304f', strokeThickness: 10 })
+        this.add.text(W / 2, mid, L('สู้!', 'FIGHT!'), { fontFamily: FONT, fontSize: '64px', fontStyle: 'bold', color: '#ffffff', stroke: '#c2304f', strokeThickness: 10 })
           .setOrigin(0.5)
           .setDepth(44)
           .setScale(0.4),
@@ -646,8 +691,6 @@ export class CombatScene extends Phaser.Scene {
     this.fxl.clear();
     this.holdUntil = this.stopUntil = this.slowUntil = 0;
     this.ffx.settle();
-    this.ohp.set(this.hp, this.maxHp, this.sh, this.dead);
-    this.ohp.snap();
     const end = this.evs.at(-1);
     if (end?.type === 'end') combatSfx(end, 0); // skipped to the end: still play the KO and the result jingle
   }
@@ -743,8 +786,6 @@ export class CombatScene extends Phaser.Scene {
       st.dead = this.dead[s];
     }
     this.ffx.update(vdt, this.fighters, this.fstate, this.speed);
-    this.ohp.set(this.hp, this.maxHp, this.sh, this.dead);
-    this.ohp.update(delta, this.fighters);
     if (this.ei >= this.evs.length && !this.ending) {
       this.ending = true;
       this.time.delayedCall(1400 + this.endDelay, () => {
@@ -826,12 +867,13 @@ export class CombatScene extends Phaser.Scene {
     cam.setScroll(bx + (Math.random() * 2 - 1) * a, by + (Math.random() * 2 - 1) * a * 0.7);
   }
 
-  /** camera scroll that keeps the KO point centred at zoom koK (0, 0 at normal zoom) */
+  /** camera scroll that keeps the KO point centred at zoom koK (the plain shot at normal zoom) */
   private koScroll(): [number, number] {
-    if (this.koK <= 1.001) return [0, 0];
-    const vw = W / this.koK;
-    const vh = H / this.koK;
-    return [Phaser.Math.Clamp(this.koX - vw / 2, 0, W - vw), Phaser.Math.Clamp(this.koY - vh / 2, 0, H - vh)];
+    const v = this.view;
+    if (this.koK <= 1.001) return [v.x, v.y];
+    const vw = v.w / this.koK;
+    const vh = v.h / this.koK;
+    return [Phaser.Math.Clamp(this.koX - vw / 2, v.x, v.x + v.w - vw), Phaser.Math.Clamp(this.koY - vh / 2, v.y, v.y + v.h - vh)];
   }
 
   /** zoom + scroll for the KO close-up (only touches the camera while it is, or was just, zoomed) */
@@ -839,13 +881,13 @@ export class CombatScene extends Phaser.Scene {
     const on = this.koK > 1.001;
     if (!on && !this.koCam) return;
     const cam = this.cameras.main;
-    cam.setZoom(ZOOM * this.koK);
+    cam.setZoom(this.px * this.koK);
     if (this.shDur <= 0) cam.setScroll(...this.koScroll());
     this.koCam = on;
   }
 
   /**
-   * The final blow: the camera closes in on the fighter going down (1.45x) while the slow-mo runs, with a "K.O."
+   * The final blow: the camera closes in on the fighter going down (KO_ZOOM at most) while the slow-mo runs, with a "K.O."
    * stamp; the end event then waits for it before the result banner (koOut zooms back out first).
    */
   private koZoom(s: number) {
@@ -862,16 +904,21 @@ export class CombatScene extends Phaser.Scene {
       return;
     }
     this.koActive = true;
-    this.koX = POS[s] + (s === 0 ? 30 : -30); // a little toward the middle: both fighters stay in the shot
+    // as close as both fighters fit, toward the one going down
+    const v = this.view;
+    const span = POS[1] - POS[0] + 2 * KO_SIDE;
+    const k = Math.max(1, Math.min(KO_ZOOM, v.w / span));
+    const vw = v.w / k;
+    const vh = v.h / k;
+    this.koX = Phaser.Math.Clamp(POS[s] + (s === 0 ? 30 : -30), POS[1] + KO_SIDE - vw / 2, Math.max(POS[1] + KO_SIDE - vw / 2, POS[0] - KO_SIDE + vw / 2));
     this.koY = GROUND - HERO_H * 0.55;
-    this.tweens.add({ targets: this, koK: KO_ZOOM, duration: 260, ease: 'Cubic.Out' });
-    // inside the close-up shot (zoom 1.45 around koX / koY): never above the top edge or past a side
-    const vw = W / KO_ZOOM;
-    const vh = H / KO_ZOOM;
-    const sx = Phaser.Math.Clamp(this.koX - vw / 2, 0, W - vw);
-    const sy = Phaser.Math.Clamp(this.koY - vh / 2, 0, H - vh);
+    this.tweens.add({ targets: this, koK: k, duration: 260, ease: 'Cubic.Out' });
+    // inside the close-up shot: never above the top edge or past a side
+    const sx = Phaser.Math.Clamp(this.koX - vw / 2, v.x, v.x + v.w - vw);
+    const sy = Phaser.Math.Clamp(this.koY - vh / 2, v.y, v.y + v.h - vh);
     const kx = Phaser.Math.Clamp(POS[s], sx + 70, sx + vw - 70);
-    const ky = Math.max(sy + 34, this.koY - 52);
+    // under the HUD too (it covers the same part of the screen at any zoom)
+    const ky = Math.max(sy + (v.hud - v.y) / k + 22, this.koY - 52);
     const ko = this.add
       .text(kx, ky, L('น็อค!', 'K.O.!'), { fontFamily: FONT, fontSize: '36px', fontStyle: 'bold', color: '#ffe066', stroke: '#8a1030', strokeThickness: 8 })
       .setOrigin(0.5)
@@ -907,7 +954,7 @@ export class CombatScene extends Phaser.Scene {
     this.shDur = 0;
     this.endIntro();
     this.koReset();
-    this.cameras.main.setScroll(0, 0);
+    this.cameras.main.setScroll(this.view.x, this.view.y);
     this.anticT0 = [-1e9, -1e9];
     this.lungeT0 = [-1e9, -1e9];
     this.knockT0 = [-1e9, -1e9];
@@ -941,7 +988,9 @@ export class CombatScene extends Phaser.Scene {
           this.pose(e.side, 'cast');
           const inst = this.builds[e.side]?.skills[e.idx];
           const label = `${e.side === 0 ? '▶ ' : ''}${inst ? nodeOf(inst).name : d.name} Lv${e.lv}${e.star3 ? L(' ★★★ ซ้ำ', ' ★★★ echo') : e.echo ? L(' (ซ้ำ)', ' (echo)') : ''}${e.epic ? L(' ◆ มหากาพย์', ' ◆ EPIC') : ''}${e.side === 1 ? ' ◀' : ''}`;
-          this.skillText.setText(label).setColor(SIDE_COLOR[e.side]).setAlpha(1).setScale(1);
+          this.skillText.setText(label).setColor(SIDE_COLOR[e.side]).setAlpha(1);
+          // between the two fighters' own words
+          this.skillText.setScale(Math.min(1, ((POS[1] - POS[0]) * 0.8) / Math.max(1, this.skillText.width)));
           this.tweens.killTweensOf(this.skillText);
           this.tweens.add({ targets: this.skillText, alpha: 0, delay: this.dur(500), duration: this.dur(400) });
           const lead = e.from !== undefined ? this.chain(e.side, e.from, e.idx, e.t) : 0;
@@ -1079,7 +1128,7 @@ export class CombatScene extends Phaser.Scene {
             if (!key) return;
             this.dead[s] = true;
             f.setTexture(key + '_hit').setScale(HERO_S).setTint(0xa49cbc);
-            this.tweens.add({ targets: f, angle: s === 0 ? -84 : 84, alpha: 0.85, duration: 380, ease: 'Bounce.easeOut' });
+            this.tweens.add({ targets: f, x: this.fallX(s), angle: s === 0 ? -84 : 84, alpha: 0.85, duration: 380, ease: 'Bounce.easeOut' });
           }
         });
         break;
@@ -1109,7 +1158,7 @@ export class CombatScene extends Phaser.Scene {
     this.chainFlash[side] = [...this.chainFlash[side].filter((f) => f.until > t), { a: from, b: idx, until: t + 8 }];
     const beam = 120 * this.hs();
     this.strip.chain(side, from, idx, this.vnow, beam);
-    chainPopup(side, a, b, POS[side] / W, (GROUND - HERO_H + 2) / H, this.dur(1300), n);
+    chainPopup(side, a, b, (POS[side] - this.view.x) / this.view.w, (GROUND - HERO_H + 2 - this.view.y) / this.view.h, this.dur(1300), n);
     fightSfx('chain', { pitch: 2 * (k - 2), vol: 0.8 + 0.1 * (k - 2) });
     return beam;
   }
@@ -1213,6 +1262,9 @@ export class CombatScene extends Phaser.Scene {
         continue;
       }
       if (t.text !== label) t.setText(label).setBackgroundColor(bg);
+      // two labels side by side must fit a narrow shot
+      t.setScale(Math.min(1, (this.view.w / 2 - 6) / Math.max(1, t.width)));
+      t.setX(Math.max(this.view.x + t.displayWidth / 2 + 2, Math.min(this.view.x + this.view.w - t.displayWidth / 2 - 2, POS[s])));
       t.setVisible(true);
     }
   }
@@ -1250,7 +1302,7 @@ export class CombatScene extends Phaser.Scene {
     const dir = e.side === 0 ? 1 : -1;
     const hs = this.hs();
     // at the caster's hand, on the side facing the enemy (clear of the skill name and the damage numbers)
-    this.fxl.burstIcon(e.side, inst.id, POS[e.side] + dir * 66, GROUND - Math.round(HERO_H * 0.62), color, this.dur(950), 40);
+    this.fxl.burstIcon(e.side, inst.id, POS[e.side] + dir * Math.min(66, (POS[1] - POS[0]) * 0.3), GROUND - Math.round(HERO_H * 0.62), color, this.dur(950), 40);
     // damage this cast deals and whether it reaches the enemy at all (the events right after it, same tick)
     let dmg = 0;
     let reach = false;

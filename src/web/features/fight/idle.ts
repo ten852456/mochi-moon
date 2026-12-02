@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { ensureChibiExtras } from '../../art/chibi';
-import { onPerf } from '../../app/perf';
+import { artRes, onPerf } from '../../app/perf';
 import { ARENA_LANTERNS, ARENA_STANDS, FOLK_COLORS, R, makeArenaLifeArt } from '../town/townArt';
 import { reducedMotion } from './fx';
 
@@ -39,8 +39,9 @@ export class ArenaLife {
     private h: number,
     ground: number,
   ) {
-    makeArenaLifeArt(scene);
-    const s = 1 / R;
+    const res = artRes();
+    makeArenaLifeArt(scene, res);
+    const s = 1 / res;
     for (let i = 0; i < BUNNIES; i++) {
       const row = i % ARENA_STANDS.rows;
       const y = ARENA_STANDS.top + row * ARENA_STANDS.step + 10;

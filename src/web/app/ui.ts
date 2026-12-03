@@ -3087,6 +3087,8 @@ function onClick(ev: Event) {
       restoreOpen = true;
       break;
     case 'goto':
+      // a building link from another screen (the hero pick's Hero Hall link) goes to the town first
+      if (view !== 'town') view = 'town';
       if (arg === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
       if (arg === 'tower' && selected !== 'tower') towerAsked = vaultAsked = false; // fresh floors, climbs left and worn items
       if (arg === 'market' && selected !== 'market') marketAsked = false; // fresh prices

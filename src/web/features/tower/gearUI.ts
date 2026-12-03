@@ -407,12 +407,21 @@ const gearErr = (e: unknown) => {
   try { why = (JSON.parse(why) as { error?: string }).error ?? why; } catch { /* plain text */ }
   return L(ERR_TH[why] ?? why, why);
 };
-const rid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+/**
+ * An upgrade or reroll keeps its request id until the server has answered it: a retry after a lost answer sends the
+ * same id, so the server gives back the first result instead of rolling (and charging) again.
+ */
+let pendingRoll: { key: string; rid: string } | null = null;
+const ridFor = (key: string) => (pendingRoll?.key === key ? pendingRoll.rid : (pendingRoll = { key, rid: newRid() }).rid);
+/** the last request got no clear answer (network, 5xx): its id stays pending */
+let noAnswer = false;
 let lastRes: Awaited<ReturnType<typeof api.vaultOps>>['gearRes'];
 async function send(ops: VaultOpReq[]): Promise<string> {
   if (busy) return '';
   busy = true;
   lastRes = undefined;
+  noAnswer = false;
   const pid = M.playerId();
   try {
     const before = vault?.gear?.parts;
@@ -425,11 +434,17 @@ async function send(ops: VaultOpReq[]): Promise<string> {
     const scrapped = ops.some((o) => o.op === 'gearScrap');
     return scrapped && before && v.gear && GEAR_SLOTS.some((s) => v.gear!.parts[s] > before[s]) ? L('แยกเป็นวัตถุดิบแล้ว', 'Taken apart into parts') : '';
   } catch (e) {
+    // no answer, or a server / gateway error that may come after the roll was saved: the retry keeps the id
+    noAnswer = !/^4\d\d /.test(e instanceof Error ? e.message : String(e));
     return gearErr(e);
   } finally {
     busy = false;
   }
 }
+/** an upgrade / reroll request ends: a server answer (good or refused) frees its id, a lost one keeps it */
+const settle = () => {
+  if (!noAnswer) pendingRoll = null;
+};
 /** the best working piece per slot for the hero (never takes another hero's piece) */
 function bestOps(h: string): VaultOpReq[] {
   const ops: VaultOpReq[] = [];
@@ -493,7 +508,8 @@ export async function gearAction(a: string, el: HTMLElement): Promise<string> {
     case 'towerGearUp': {
       if (!g || g.tier === 3) return '';
       const from = g.tier;
-      const err = await send([{ op: 'gearUp', id: g.id, rid: rid() }]);
+      const err = await send([{ op: 'gearUp', id: g.id, rid: ridFor(`up:${g.id}:${g.tier}`) }]);
+      settle();
       if (err) return err;
       const r = lastRes;
       if (r?.kind === 'up') {
@@ -504,7 +520,8 @@ export async function gearAction(a: string, el: HTMLElement): Promise<string> {
     }
     case 'towerGearRoll': {
       if (!g?.special) return '';
-      const err = await send([{ op: 'gearRoll', id: g.id, rid: rid(), ...(keepKind ? { keep: true } : {}) }]);
+      const err = await send([{ op: 'gearRoll', id: g.id, rid: ridFor(`roll:${g.id}:${keepKind}:${g.rolls}`), ...(keepKind ? { keep: true } : {}) }]);
+      settle();
       if (err) return err;
       msg = null;
       return '';

@@ -122,6 +122,7 @@ function render() {
       <a href="#fair">${t('Fair play', 'เล่นอย่างแฟร์')}</a>
       <a href="#roadmap">${t('Roadmap', 'แผนงาน')}</a>
       <a href="#faq">FAQ</a>
+      <a href="/wiki">${t('Wiki', 'วิกิ')}</a>
     </div>
     <div class="nav-end">
       <div class="lang" role="group" aria-label="Language">
@@ -220,6 +221,7 @@ function render() {
 
   <footer class="foot">
     <div class="foot-links">
+      <a href="/wiki">${t('Game wiki', 'วิกิของเกม')}</a>
       <a href="${LINKS.youtube}" target="_blank" rel="noopener">YouTube</a>
       <a href="${LINKS.x}" target="_blank" rel="noopener">X @tenny2201</a>
       <a href="${LINKS.telegram}" target="_blank" rel="noopener">Telegram @ten852456</a>

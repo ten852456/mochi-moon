@@ -38,10 +38,44 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
   ok(`${label}: landing shows the headline`, /Draft the build/.test(await p.textContent('.hero h1')));
   const stats = await p.$$eval('.stats b', (els) => els.map((e) => e.textContent));
   ok(`${label}: stats come from the game code`, stats.join(',') === '10,43,27,10', stats.join(','));
+  // the first screen: Play without scrolling, no game code (Phaser, sim), nothing from YouTube before a tap
+  const play = await p.locator('.hero [data-play]').boundingBox();
+  const vh = await p.evaluate(() => innerHeight);
+  ok(`${label}: Play is on the first screen`, !!play && play.y >= 0 && play.y + play.height <= vh, JSON.stringify(play));
+  ok(`${label}: the first picture is there`, await p.waitForFunction(() => { const i = document.querySelector('.group img'); return i.complete && i.naturalWidth > 0; }, null, { timeout: 8000 }).then(() => true, () => false));
+  ok(`${label}: the night pattern drifts`, await p.waitForFunction(() => document.getAnimations().length === 1, null, { timeout: 4000 }).then(() => true, () => false));
+  for (let y = 0, h = await p.evaluate(() => document.documentElement.scrollHeight); y < h; y += 400) { await p.evaluate((v) => scrollTo({ top: v, behavior: 'instant' }), y); await p.waitForTimeout(60); }
+  await p.waitForTimeout(500);
+  ok(`${label}: the pattern stops when it is out of view`, (await p.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.animationName).length)) === 0);
+  ok(`${label}: every picture loads`, await p.evaluate(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0)));
+  const urls = await p.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name));
+  ok(`${label}: no game code, video or YouTube is loaded`, !urls.some((u) => /phaser|play-|heroes-|feedback-|combat|\.webm|youtube|ytimg/.test(u)), urls.filter((u) => /\.js|youtu/.test(u)).map((u) => u.split('/').pop()).join(' '));
+  await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   ok(`${label}: no sideways scroll`, wide <= 1, `+${wide}px`);
   await p.screenshot({ path: path.join(OUT, `landing-${label}.png`), fullPage: true });
   ok(`${label}: no errors on the landing page`, errs.length === 0, errs.join(' | '));
+  await ctx.close();
+}
+
+// ---------- landing with reduced motion: still and complete; Play on the first screen at every size ----------
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/', { waitUntil: 'load' });
+  await p.waitForTimeout(1500);
+  ok('reduced motion: nothing moves', (await p.evaluate(() => document.getAnimations().length)) === 0);
+  for (const [w, h] of [[390, 844], [844, 390], [1280, 720], [1920, 1080]]) {
+    await p.setViewportSize({ width: w, height: h });
+    const b = await p.locator('.hero [data-play]').boundingBox();
+    ok(`Play is on the first screen at ${w}x${h}`, !!b && b.y >= 0 && b.y + b.height <= h, JSON.stringify(b));
+  }
+  await p.setViewportSize({ width: 1280, height: 720 });
+  // the video comes only after the tap (the request itself is stubbed: nothing leaves this machine)
+  await p.route(/youtube/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: 'video' }));
+  ok('video: no YouTube frame before the tap', (await p.locator('iframe').count()) === 0);
+  await p.click('[data-video]');
+  ok('video: the tap loads it', /youtube-nocookie\.com\/embed\//.test((await p.getAttribute('.short iframe', 'src')) ?? ''));
   await ctx.close();
 }
 

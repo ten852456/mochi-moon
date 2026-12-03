@@ -14,14 +14,15 @@ import { HEROES_BY_ID } from '../../sim/heroes';
 import { hashSeed } from '../../sim/rng';
 import * as TW from '../../sim/tower';
 import { LINES } from '../../sim/types';
+import * as G from '../../shared/gear';
 import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
-import { SEASON, TOWER_BOARD, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
+import { GEAR_ON, SEASON, TOWER_BOARD, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
 import { ev } from './telemetry';
-import { MARKET_OPEN, TEST_CLOCK_SCALE, vaultOf, vaultViewFor } from './vault';
+import { MARKET_OPEN, TEST_CLOCK_SCALE, rnd, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
 import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
 
@@ -29,7 +30,8 @@ export const BANK_MAX = 3;
 export const PRACTICE_PER_DAY = 30;
 /** a counted climb pays 2 ore per floor F1-15 (max 30) */
 export const ORE_PER_FLOOR = 2;
-export const ORE_FLOORS = 15;
+/** F16-19 pay too with equipment (owner 2026-12-02) */
+export const ORE_FLOORS = GEAR_ON ? 19 : 15;
 /** weekly Moonstone: clearing F20 in a counted climb (the weekly cap is in vault.ts) */
 export const MOON_FLOOR = 20;
 /** first clears this season: these floors give 1 bound Moonstone each, outside the weekly cap [I] */
@@ -60,7 +62,8 @@ export function floorsToday(now: number): TW.Floor[] {
   const key = `${SEASON}:${day}`;
   const hit = floorCache.get(key);
   if (hit) return hit;
-  const floors = TW.floorsFor(SEASON, day);
+  // equipment rules (docs/design/TOWER_GEAR.md) come with the equipment switch
+  const floors = TW.floorsFor(SEASON, day, GEAR_ON ? 3 : 2);
   floorCache.set(key, floors);
   if (floorCache.size > 4) floorCache.delete(floorCache.keys().next().value!);
   return floors;
@@ -210,6 +213,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
     heroes: (ids as string[]).map((h, i) => ({
       build: v.saves[h]?.build ?? loaner(h),
       ...(gear[i].seal ? { seal: { line: gear[i].seal!.line, grade: gear[i].seal!.grade, roll: gear[i].seal!.roll, timing: gear[i].seal!.timing, ...(gear[i].seal!.mutated ? { mutated: true } : {}) } } : {}),
+      ...(GEAR_ON ? { gear: G.gearSetOf(v, h) } : {}),
       ...(gear[i].kit ? { kit: { tier: gear[i].kit!.tier, ...(gear[i].kit!.line ? { line: gear[i].kit!.line } : {}) } } : {}),
     })) as TW.TowerTeam['heroes'],
     supplyRule: rule,
@@ -218,24 +222,37 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   const floors = floorsToday(now);
   // the seed is drawn now, after the team is locked: a counted climb cannot be re-rolled
   const seed = randomInt(0, 2 ** 32 - 1);
+  // the guiding lantern (equipment rules): weaker monsters in the zones it lights, never on a board column
+  const light = GEAR_ON && !taster ? G.lightOf(v) : undefined;
   let full: TW.Climb;
   try {
-    full = TW.climb(team, floors, seed, { band: 'full', ...(taster ? { upTo: 1 } : {}) });
+    full = TW.climb(team, floors, seed, { band: 'full', ...(taster ? { upTo: 1 } : {}), ...(light ? { light } : {}) });
   } catch (e) {
     return bad(String((e as Error).message ?? e));
   }
-  const rewards = { ore: 0, moonstone: 0, firstClear: [] as number[] };
+  const rewards: { ore: number; moonstone: number; firstClear: number[]; gear?: G.DropOut[]; broke?: string[]; light?: { zone: number; shards: number } } = { ore: 0, moonstone: 0, firstClear: [] };
   let columns: { pure: number; fair: number; full: number } | undefined;
   if (counted) {
     r.bank--;
     const pure = TW.climb(team, floors, seed, { band: 'pure' });
     const fair = TW.climb(team, floors, seed, { band: 'fair' });
-    columns = { pure: score(pure), fair: score(fair), full: score(full) };
+    // the board and the weekly Moonstone count the climb at full strength
+    const plain = light ? TW.climb(team, floors, seed, { band: 'full' }) : full;
+    columns = { pure: score(pure), fair: score(fair), full: score(plain) };
     // wear: supplies used, Kit 2 uses, a Seal 1 use
     for (let i = 0; i < full.used.ration; i++) V.useSupply(v, 'ration', now);
     for (let i = 0; i < full.used.spareHeart; i++) V.useSupply(v, 'spareHeart', now);
+    if (GEAR_ON) {
+      const broke = G.wearGear(v, ids as string[], now);
+      if (broke.length) rewards.broke = broke;
+      rewards.gear = G.climbDrops(v, full.reached, rnd, now);
+      const last = full.floors.at(-1);
+      const lit = G.lightAfterClimb(v, { reached: full.reached, ...(last && !last.cleared ? { stop: { foe: last.foe, foeMax: last.foeMax } } : {}) }, now);
+      if (lit?.shards) rewards.light = lit;
+    }
     for (const g of gear) {
-      if (g.kit) V.wear(v, g.kit.id, KIT_WEAR, now);
+      // a Kit that could not be converted yet (full bag) gives nothing under rules 3, so it wears nothing
+      if (g.kit && !GEAR_ON) V.wear(v, g.kit.id, KIT_WEAR, now);
       if (g.seal) V.wear(v, g.seal.id, SEAL_WEAR, now);
     }
     // ore to the town
@@ -247,7 +264,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
         ledgerAdd('ore', 'mint', rewards.ore);
       }
     }
-    if (full.reached >= MOON_FLOOR) rewards.moonstone += V.grantMoonstone(v, 1, 'weekly', MARKET_OPEN, now, TEST_CLOCK_SCALE);
+    if (plain.reached >= MOON_FLOOR) rewards.moonstone += V.grantMoonstone(v, 1, 'weekly', MARKET_OPEN, now, TEST_CLOCK_SCALE);
     for (const n of FIRST_CLEARS) {
       if (full.reached < n || r.firstClears.includes(n)) continue;
       r.firstClears.push(n);
@@ -278,7 +295,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   return {
     status: 200,
     // the team and the floors it met, so the browser can replay any floor and try "what if" (deterministic)
-    json: { day: today(now), counted, ...(taster ? { taster: true } : {}), seed, climb: full, team, floorsFull: floors.slice(0, full.floors.length), ...(columns ? { columns } : {}), rewards, left: leftOf(r), floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}) },
+    json: { day: today(now), counted, ...(taster ? { taster: true } : {}), seed, climb: full, team, ...(light ? { light } : {}), floorsFull: floors.slice(0, full.floors.length), ...(columns ? { columns } : {}), rewards, left: leftOf(r), floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}), ...(GEAR_ON && !taster ? { vault: vaultViewFor(playerId, now) } : {}) },
   };
 }
 
@@ -293,6 +310,8 @@ export function handleTowerCraft(raw: unknown, ip: string): Res {
   if (!allow('towercraft:' + ip, CLIMBS_PER_MIN, 60_000)) return bad('too many requests, slow down', 429);
   const item = body.item as CraftId;
   if (!CRAFT_IDS.includes(item)) return bad('bad item');
+  // equipment comes from Tower drops only (owner 2026-12-03)
+  if (GEAR_ON && (item === 'kit1' || item === 'kit2')) return bad('bad item');
   const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
   if (!farm) return { status: 409, json: { error: 'no town yet' } };
   const now = Date.now();

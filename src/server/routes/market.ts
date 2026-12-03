@@ -11,7 +11,7 @@ import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
-import { db, save, type MarketListing } from '../store';
+import { GEAR_ON, db, save, type MarketListing } from '../store';
 import { allow } from './site';
 import { ev } from './telemetry';
 import { MARKET_OPEN, vaultOf, vaultViewFor } from './vault';
@@ -43,6 +43,8 @@ function seedOf(key: string): number | null {
   return null; // Bright Seals: one of a kind, players only
 }
 function validKey(key: string): boolean {
+  // equipment comes from Tower drops only (owner 2026-12-03): no Kit is bought or sold; a seller can still cancel
+  if (GEAR_ON && key.startsWith('kit')) return false;
   if (key === 'moonstone' || key === 'kit2') return true;
   if (/^kit3:(\w+)$/.test(key)) return LINES.includes(key.slice(5) as Line);
   const m = /^(seal|bright):(\w+)(?::(\d+))?$/.exec(key);
@@ -92,7 +94,7 @@ function sellable(v: V.Vault) {
   return {
     moonstone: v.moonstone.tradable,
     seals: v.seals.filter((s) => !s.on && V.sealTradable(s)).map((s) => ({ id: s.id, key: keyOfSeal(s), line: s.line, roll: s.roll, ...(s.bright ? { bright: s.bright } : {}), ...(s.mutated ? { mutated: true } : {}) })),
-    kit: v.kit.filter((k) => V.kitTradable(k)).map((k) => ({ id: k.id, key: keyOfKit(k), tier: k.tier, uses: k.uses, ...(k.line ? { line: k.line } : {}) })),
+    kit: (GEAR_ON ? [] : v.kit).filter((k) => V.kitTradable(k)).map((k) => ({ id: k.id, key: keyOfKit(k), tier: k.tier, uses: k.uses, ...(k.line ? { line: k.line } : {}) })),
   };
 }
 
@@ -178,6 +180,7 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
       const s = v.seals.find((x) => x.id === what);
       const k = s ? undefined : v.kit.find((x) => x.id === what);
       if (!s && !k) return err('no such item');
+      if (k && GEAR_ON) return err('Kit is not traded any more');
       key = s ? keyOfSeal(s) : keyOfKit(k!);
       item = { kind: 'moonstone' }; // replaced below
     }

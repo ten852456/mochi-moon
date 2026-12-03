@@ -204,6 +204,11 @@ export interface VaultView {
   crystal: number;
   stardust: number;
   kit: { id: string; tier: 1 | 2 | 3; line?: Line; uses: number; on?: string; tradable: boolean }[];
+  /** Tower equipment, once the server opened it (TOWER_GEAR) */
+  gear?: NonNullable<ReturnType<typeof import('../../shared/gear').gearView>>;
+  /** the town's ore and wood (equipment on: repairs, rerolls and the lantern pay them) */
+  ore?: number;
+  wood?: number;
   /** runs finished on this account */
   runs?: number;
   supplies: { ration: number; spareHeart: number };
@@ -232,9 +237,21 @@ export interface TowerClimbView {
   climb: import('../../sim/tower').Climb;
   /** the team as climbed and the floors met (replay and what-if run them again in the browser) */
   team: import('../../sim/tower').TowerTeam;
+  /** lantern steps per zone the climb ran with (equipment rules) */
+  light?: number[];
   floorsFull: import('../../sim/tower').Floor[];
   columns?: { pure: number; fair: number; full: number };
-  rewards: { ore: number; moonstone: number; firstClear: number[] };
+  rewards: {
+    ore: number;
+    moonstone: number;
+    firstClear: number[];
+    /** equipment on: boss drops, pieces that broke in this climb, light shards */
+    gear?: import('../../shared/gear').DropOut[];
+    broke?: string[];
+    light?: { zone: number; shards: number };
+  };
+  /** equipment on: the store after the climb (wear and drops) */
+  vault?: VaultView;
   left: TowerView['left'];
   supplies: VaultView['supplies'];
   moonstone: VaultView['moonstone'];
@@ -252,7 +269,9 @@ export type VaultOpReq =
   | { op: 'crack'; id: string; rid: string }
   | { op: 'glow'; id: string }
   | { op: 'merge'; ids: string[] }
-  | { op: 'dissolve'; id: string };
+  | { op: 'dissolve'; id: string }
+  /** an upgrade or reroll goes alone with a request id */
+  | (import('../../shared/gear').GearOp & { rid?: string });
 
 /** v5.1 prototype Moon Market (GET/POST /api/market), prices in cents of test money */
 export interface MarketView {
@@ -302,7 +321,7 @@ export const api = {
   feed: () => req<{ rows: FeedRow[] }>('/api/feed'),
   vault: (playerId: string) => req<VaultView>('/api/vault?' + qs({ playerId })),
   /** v5.1 account store ops, all-or-nothing (a claim pays stardust and crystal) */
-  vaultOps: (playerId: string, ops: VaultOpReq[]) => req<VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[] }>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
+  vaultOps: (playerId: string, ops: VaultOpReq[]) => req<VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[]; gearRes?: import('../../shared/gear').GearOpOut['res'] }>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
   tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),

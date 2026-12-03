@@ -17,6 +17,18 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.9',
+    date: '2026-12-02',
+    th: [
+      'หอเวท: มอนสเตอร์ธรรมดาแต่ละตัวมี 4 แบบ ต่างสี ต่างชื่อ เจอแล้วไม่ซ้ำหน้ากัน',
+      'หน้าแรกของเว็บใหม่: เบาและเปิดเร็วขึ้น มีฮีโร่กับบอสบนคืนพระจันทร์ อ่านสั้นลง',
+    ],
+    en: [
+      'The Tower: each common monster now has 4 looks with their own colours and names, so you meet fewer repeats',
+      'A new web front page: lighter and faster to open, with the heroes and bosses under the moon, and less to read',
+    ],
+  },
+  {
     v: '0.0.8',
     date: '2026-12-02',
     th: [

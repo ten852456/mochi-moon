@@ -186,13 +186,14 @@ optional leap), hurt, dizzy, dodge blur, beaten. About 15-25 Images each, a pool
 
 - `mobArt.ts` is Canvas 2D paint only: the parts, a face per mood and a rest `layout` (back to front). The rig bakes it,
   and `mobPortrait(id)` paints the same layout once into a small PNG data URL for HTML (floor list, climb log). A new
-  monster is an entry in `MOB_ART` and a class in `mobRig.ts`.
+  monster is a painter in `mobArt.ts`, a class in `mobRig.ts` and 4 looks in `mobLooks.ts` (a palette each:
+  `TOWER_MONSTERS.md`, Looks).
 - Signatures: Puff Slime's cotton puff and bounces; Moon Bat's wings, and a blur when it dodges (`dodge()`, from the
   evade event); Spore Cap's spores; Ember Imp's head flame, fireball and the leap to the back hero; Bone Knight's
   shield, up while it holds a shield (`onShield`); Frost Wisp's mist, shards and hail; Thorn Beast's spikes, up for as
   long as it reflects (`thorns(ms)`, at the playback speed).
 - Low tier and reduced motion: no particles (read live). Reduced motion also stops bobbing, leaps and the dodge.
-- Preview: `/rigs/?boss=bat` and `/rigs/climb.html?f=1` as for the bosses.
+- Preview: `/rigs/?boss=bat` (`&look=0..3` for its looks) and `/rigs/climb.html?f=1` as for the bosses.
 
 Measured (headless Chrome, 390 × 844 at DPR 3, CPU 4× throttled, rAF held to about 60 Hz, F14 Thorn Beast, 8 s windows
 by the V8 profiler, unminified dev build, two runs each): the rig's code is 0.20-0.22 ms a frame (low tier 0.18). The

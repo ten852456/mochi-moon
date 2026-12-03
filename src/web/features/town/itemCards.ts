@@ -14,6 +14,7 @@ import { simulate } from '../../../sim/combat';
 import { ONE } from '../../../sim/fixed';
 import { TOWER_DAY } from '../../../sim/tower';
 import type { Line } from '../../../sim/types';
+import { gearFx, type GearSet } from '../../../sim/towerGear';
 import { STAT, gearText, kitFacts, resFacts, ruleFacts, sealFacts, sealGrade, sealName, supplyFacts, towerGear, type Facts, type ResId, type RuleId, type SealLike, type SupplyId } from './itemFacts';
 import { vault } from './vaultUI';
 
@@ -64,8 +65,20 @@ export function baseHp(h: string): number | null {
   return v || null;
 }
 /** a hero's HP and attack in the Tower, base → with its Kit ("290 → 325 (+12%)") */
+/** what a hero wears in the Tower (equipment servers), as the engine counts it on Full */
+export function gearSetOn(h: string): GearSet {
+  const set: GearSet = {};
+  for (const g of vault?.gear?.items ?? []) if (g.on === h && g.left > 0) set[g.slot] = { tier: g.tier, ...(g.special ? { special: g.special } : {}), ...(g.charm ? { charm: g.charm } : {}) };
+  return set;
+}
+/** the multiplier on a hero's HP in the Tower (equipment, else its Kit), as Full counts it */
+export const hpGear = (h: string): number => (vault?.gear ? gearFx(gearSetOn(h), 'full').hpP : towerGear(kitOn(h), h));
 export function towerStatsHTML(h: string): string {
   const hp = baseHp(h);
+  if (vault?.gear) {
+    const fx = gearFx(gearSetOn(h), 'full');
+    return `<span class="tw-stats">${hp ? statHTML('hp', gearText(hp, fx.hpP)) : ''}${statHTML('atk', gearText(100, fx.atkP, '%'))}</span>`;
+  }
   const k = kitOn(h);
   const g = towerGear(k, h);
   return `<span class="tw-stats">${hp ? statHTML('hp', gearText(hp, g)) : ''}${statHTML('atk', gearText(100, g, '%'))}</span>`;

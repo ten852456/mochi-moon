@@ -749,7 +749,8 @@ const askVault = (when: View[]) => {
   if (vaultAsked) return;
   vaultAsked = true;
   void VU.loadVault(() => {
-    if (when.includes(view)) render();
+    // the hero pick too: its offer may change once the store is known (the first-runs guarantee)
+    if (when.includes(view) || view === 'title') render();
   });
 };
 /** arena mode picked on the hero-pick screen (remembered): casual is free, ranked costs a ticket */
@@ -902,7 +903,19 @@ function dropRankedOffer() {
   rankedGen++;
 }
 /** the heroes offered for the next run: from its seed off chain (none while the Ranked offer is on its way), from the chain's randomness on chain */
-const offerOf = (seed: number | null) => (seed === null ? [] : R.offerFor(pickMode, seed, FU.usablePool() ?? undefined, sealNeed()));
+/**
+ * The offer as shown, kept per seed and mode, so starting a run never refuses a hero the player saw. Worked out once
+ * more when the store arrives (the first-runs guarantee needs it), only while no card is picked yet.
+ */
+let shownOffer: { key: string; heroes: string[]; withVault: boolean } | null = null;
+function offerOf(seed: number | null): string[] {
+  if (seed === null) return [];
+  const key = `${pickMode}:${seed}`;
+  const withVault = !!VU.vault;
+  if (shownOffer && shownOffer.key === key && (shownOffer.withVault || !withVault || pickFocus)) return shownOffer.heroes;
+  shownOffer = { key, heroes: R.offerFor(pickMode, seed, FU.usablePool() ?? undefined, sealNeed()), withVault };
+  return shownOffer.heroes;
+}
 /**
  * owner 2026-12-03: a new player's first Casual runs always offer an owned hero with no Seal on yet (sim/run.ts
  * offerFor). Only this account's Casual runs count (the server's count: a Ranked run never gets the guarantee, so it
@@ -956,6 +969,7 @@ function renderTitle() {
       if (r && view === 'title') render();
     });
   }
+  if (!vaultAsked) askVault(['title']); // the first-runs offer guarantee reads the store
   const offered = runActive() ? [] : heroOffer().map((id) => HEROES_BY_ID[id]);
   // arena modes (farm): Casual is free, Ranked costs a ticket
   const noRuns = !runActive() && pickMode === 'ranked' && FU.outOfRuns();

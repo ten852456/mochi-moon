@@ -215,3 +215,8 @@ html[data-perf='low'] .pk-front .hero-art { animation: none; }
 .pk-chip .hero-art { --s: 0.55; width: 26px; height: 26px; }
 @media (max-width: 1180px), (max-height: 560px) { .pk-all { display: none; } }
 @media (max-width: 720px), (max-height: 500px) { .pk-state { font-size: 11px; } }
+
+/* narrower screens (no hero column): how many are yours and on trial, under the title */
+.pk-mine { display: none; justify-content: center; gap: 6px; margin: 6px 0 0; font-size: 12px; font-weight: 700; }
+.pk-mine span { padding: 2px 10px; border-radius: 999px; } .pk-mine .own-have { background: #2fbf71; color: #0e2a1a; } .pk-mine .own-trial { background: #4aa3ff; color: #0d1e36; }
+@media (max-width: 1180px), (max-height: 560px) { .pk-mine { display: flex; } }

@@ -1,8 +1,8 @@
 // First steps (v5.1 build plan task 15): after the guided first fight, a small card in the town shows the next step of
 // session 1, in the design's order: repair one ruin (new towns start in ruins, owner 2026-12-01: the first town quest;
 // the town gift pays it; any landmark counts, the lumber yard is only the suggested pick) → send a hero to work → finish the first run → the
-// 1-floor Tower taster (owner 2026-12-03: right after the first run, so a new player sees the Tower at once; the hero just
-// played and borrowed bot builds) → collect and raise a landmark to Lv2 → a second run → claim the first Seal. Each step has a "Go" button; done steps stay done
+// 1-floor Tower taster (owner 2026-12-03: right after the first run, so a new player sees the Tower at once; a team of owned
+// heroes, each with its build or a borrowed bot build) → collect and raise a landmark to Lv2 → a second run → claim the first Seal. Each step has a "Go" button; done steps stay done
 // (kept in this browser). The glossary (one noun, one thing) opens from the card and from the Tower and Market.
 import { GLOSSARY } from '../../../shared/glossary';
 import * as F from '../../../sim/farm';
@@ -52,8 +52,8 @@ const STEPS: StepDef[] = [
   { id: 'run1', th: 'เล่นรอบแรกให้จบ', en: 'Finish your first run', done: () => runsDone() >= 1, go: go('enterArena', '', 'ไปสนามประลอง', 'To the Arena') },
   {
     id: 'taster',
-    th: 'ลองปีนหอเวทฟรี 1 ชั้น: ใช้ฮีโร่ที่เพิ่งเล่น ตัวที่ยังไม่มี build ยืมของบอท',
-    en: 'Try 1 free floor of the Tower: the hero you just played, bot builds for the rest',
+    th: 'ลองปีนหอเวทฟรี 1 ชั้น: ทีมจากฮีโร่ของเรา ตัวที่มี build ใช้ของตัวเอง ที่เหลือยืมของบอท',
+    en: 'Try 1 free floor of the Tower: a team of your heroes, their own builds where they have one, bot builds for the rest',
     done: () => tower?.left.taster === false,
     go: go('goto', 'tower', 'ไปหอเวท', 'To the Tower'),
   },

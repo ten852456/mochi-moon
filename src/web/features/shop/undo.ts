@@ -17,6 +17,9 @@ interface Snap {
   before: string;
   after: string;
   timer: number;
+  /** when the undo runs out (performance.now()), or, while held, how long it still has */
+  until: number;
+  held: boolean;
 }
 let snap: Snap | null = null;
 let $toast: HTMLElement | null = null;
@@ -32,7 +35,7 @@ export const snapshot = (r: RunState) => JSON.stringify(r);
  */
 export function offerUndo(before: string, r: RunState, text: string, onUndo: () => void) {
   dropUndo();
-  const s: Snap = { before, after: JSON.stringify(r), timer: 0 };
+  const s: Snap = { before, after: JSON.stringify(r), timer: 0, until: performance.now() + UNDO_MS, held: false };
   snap = s;
   if (!$toast) {
     $toast = document.createElement('div');
@@ -49,6 +52,24 @@ export function offerUndo(before: string, r: RunState, text: string, onUndo: () 
   el.classList.add('on');
   el.querySelector('.ut-undo')!.addEventListener('click', onUndo);
   s.timer = window.setTimeout(() => dropUndo(), UNDO_MS);
+}
+
+/**
+ * Hold the undo while something covers the shop (a skill tree opened right after a buy): the toast steps aside and
+ * its time stops, then it comes back with the seconds it had left.
+ */
+export function holdUndo(hold: boolean) {
+  const s = snap;
+  if (!s || s.held === hold) return;
+  s.held = hold;
+  $toast?.classList.toggle('held', hold);
+  if (hold) {
+    clearTimeout(s.timer);
+    s.until = Math.max(0, s.until - performance.now());
+  } else {
+    s.timer = window.setTimeout(() => dropUndo(), s.until);
+    s.until += performance.now();
+  }
 }
 
 /** The run as it was before the last buy / sell, if `r` is still exactly what that action left (else null). */
@@ -76,7 +97,9 @@ export function dropUndo() {
 
 function hideToast() {
   const el = $toast;
-  if (!el || !el.classList.contains('on')) return;
+  if (!el) return;
+  el.classList.remove('held');
+  if (!el.classList.contains('on')) return;
   el.classList.add('out');
   el.classList.remove('on');
   setTimeout(() => el.classList.remove('out'), reduced() ? 0 : 260);

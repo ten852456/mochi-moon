@@ -159,7 +159,7 @@ body.hdr-open .tn-gear svg { stroke: var(--ink); }
 .tn-strip-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .tn-strip-t { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; white-space: nowrap; }
 .tn-strip-t b { color: var(--m-moon); font-weight: 600; }
-.tn-strip-t small { color: var(--m-lav); overflow: hidden; text-overflow: ellipsis; }
+.tn-strip-t small { min-width: 0; color: var(--m-lav); overflow: hidden; text-overflow: ellipsis; } /* min-width: it shrinks to its ellipsis instead of running under the boost */
 .tn-rank { flex: none; display: inline-flex; align-items: center; min-width: 0; }
 #panel .tn-rank .rk-hudbtn { white-space: nowrap; }
 .tn-boost { flex: none; font-size: 12px; color: var(--m-mint); }
@@ -399,7 +399,7 @@ body.map-dragged .tn-drag { opacity: 0; }
 /* the Dressing Room (features/town/roomsUI.ts) */
 .town-box .wr-note { margin: 4px 0 10px; padding: 5px 10px; border-radius: 10px; background: rgba(255, 227, 163, 0.12); color: var(--m-moon); font-size: 0.88em; }
 .wr-note b { padding: 1px 9px; margin-right: 4px; border-radius: 999px; background: var(--m-moon); color: var(--ink-deep); }
-.wr { display: grid; grid-template-columns: minmax(200px, 270px) 1fr; gap: 16px; align-items: start; }
+.wr { display: grid; grid-template-columns: minmax(200px, 270px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .wr-left { text-align: center; position: sticky; top: 0; }
 .wr-name { display: block; margin-top: 6px; }
 .wr-mirror { position: relative; width: 100%; max-width: 230px; aspect-ratio: 5 / 6; margin: 0 auto; border-radius: 50%; overflow: hidden; border: 7px solid var(--m-gold); outline: 3px solid var(--ink-deep); background: linear-gradient(135deg, #cfe6ff 0 30%, #e6f2ff 30% 40%, #b9d6fb 40% 64%, #d6e9ff 64% 70%, #b4cff5 70%); }
@@ -451,13 +451,13 @@ body.map-dragged .tn-drag { opacity: 0; }
 table.fodds { width: 100%; padding: 0; border-collapse: collapse; }
 table.fodds th, table.fodds td { padding: 3px 6px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 @media (max-width: 620px) {
-  .wr { grid-template-columns: 1fr; gap: 8px; }
+  .wr { grid-template-columns: minmax(0, 1fr); gap: 8px; } /* minmax: a long hero row scrolls instead of widening the page */
   .wr-left { position: static; }
   .wr-mirror { max-width: 150px; border-width: 5px; }
   .wr-looks { grid-template-columns: repeat(3, 1fr); gap: 6px; }
 }
 @media (max-height: 520px) and (min-width: 621px) {
-  .wr { grid-template-columns: 190px 1fr; }
+  .wr { grid-template-columns: 190px minmax(0, 1fr); }
   .wr-mirror { max-width: 118px; border-width: 5px; }
 }
 @media (prefers-reduced-motion: reduce) { .wr-chibi, .wr-chibi > span, .wr-mirror > i { animation: none; } }

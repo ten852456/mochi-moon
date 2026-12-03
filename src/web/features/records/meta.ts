@@ -118,6 +118,8 @@ export interface FinishRunResult {
   seal?: SealOfferView & { mailed?: true };
   /** Moon Points this Ranked run moved (rank-up, frame) */
   moon?: MoonResult;
+  /** Tower equipment: a light core for the guiding lantern (a run of 3 fights or more, one a game day) */
+  lightCore?: true;
 }
 export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | null> {
   const j = await call('/api/run/finish', { method: 'POST', body: JSON.stringify(body) });

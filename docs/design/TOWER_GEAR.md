@@ -58,8 +58,8 @@ A climb with a lantern never counts on a board: the board columns run without it
 
 A step weakens the monsters of one 5-floor zone by 6% (HP and damage), max 10. It is crafted, not given for losing: 3
 light shards (floors cleared in the zone you stopped in, plus up to 2 for monster HP taken; a forfeit gives 0), 1 light
-core (a finished Arena run), 20 wood and 20 ore [I]. Beating the zone's boss takes a step off.
-One core a game day. Shards come from counted climbs only, from the zone the team stopped in. The lantern also works in
+core (a finished Arena run of at least 3 fights, win or lose: giving up at once gives none, owner 2026-12-03), 20 wood
+and 20 ore [I]. Beating the zone's boss takes a step off. One core a game day. Shards come from counted climbs only, from the zone the team stopped in. The lantern also works in
 practice (not the taster); boards and the weekly Moonstone run the same climb at full strength. Cores and shards are on
 the account and are not traded. F15-20 are not
 guaranteed for the weakest teams (owner).

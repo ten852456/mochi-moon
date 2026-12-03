@@ -178,7 +178,8 @@ const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W, wood =
   check('…plus up to 2 by damage to the monster that stopped you', G.lightAfterClimb(v, { reached: 5, stop: stop(40) }, T0)!.shards === 1 && G.lightAfterClimb(v, { reached: 5, stop: stop(1) }, T0)!.shards === 1 && G.lightAfterClimb(v, { reached: 5, stop: stop(0) }, T0)!.shards === 2);
   check('giving up at once gives nothing', G.lightAfterClimb(v, { reached: 10, stop: stop(100) }, T0)!.shards === 0 && G.lightAfterClimb(v, { reached: 10, stop: stop(51) }, T0)!.shards === 0);
   check('a full clear gives no shards', G.lightAfterClimb(v, { reached: 20 }, T0) === null);
-  check('a run core: one a game day', G.lightCore(v, 7, T0) && !G.lightCore(v, 7, T0) && L().cores === 1 && G.lightCore(v, 8, T0) && L().cores === 2);
+  check('a run core: one a game day', G.lightCore(v, 7, 3, T0) && !G.lightCore(v, 7, 9, T0) && L().cores === 1 && G.lightCore(v, 8, 5, T0) && L().cores === 2);
+  check('a run core: none for giving up before 3 fights (and the day stays open)', !G.lightCore(v, 9, 0, T0) && !G.lightCore(v, 9, G.CORE_FIGHTS - 1, T0) && L().cores === 2 && G.lightCore(v, 9, G.CORE_FIGHTS, T0) && L().cores === 3);
 }
 {
   const v = open();

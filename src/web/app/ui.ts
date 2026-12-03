@@ -907,13 +907,14 @@ function dropRankedOffer() {
  * The offer as shown, kept per seed and mode, so starting a run never refuses a hero the player saw. Worked out once
  * more when the store arrives (the first-runs guarantee needs it), only while no card is picked yet.
  */
-let shownOffer: { key: string; heroes: string[]; withVault: boolean } | null = null;
+let shownOffer: { key: string; heroes: string[]; ready: boolean } | null = null;
 function offerOf(seed: number | null): string[] {
   if (seed === null) return [];
   const key = `${pickMode}:${seed}`;
-  const withVault = !!VU.vault;
-  if (shownOffer && shownOffer.key === key && (shownOffer.withVault || !withVault || pickFocus)) return shownOffer.heroes;
-  shownOffer = { key, heroes: R.offerFor(pickMode, seed, FU.usablePool() ?? undefined, sealNeed()), withVault };
+  // the guarantee needs both the store (Seals, Casual runs) and the farm (owned heroes), whichever comes last
+  const ready = !!VU.vault && !!FU.farm;
+  if (shownOffer && shownOffer.key === key && (shownOffer.ready || !ready || pickFocus)) return shownOffer.heroes;
+  shownOffer = { key, heroes: R.offerFor(pickMode, seed, FU.usablePool() ?? undefined, sealNeed()), ready };
   return shownOffer.heroes;
 }
 /**
@@ -3643,7 +3644,9 @@ export function startUI(st: Stage) {
   stage = st;
   // the farm also carries the player's saved looks (Dressing Room): ask for it now, so a fight or a climb started
   // before the town is ever opened still draws the player's heroes in them (a look never creates a farm record)
-  void FU.loadFarm();
+  void FU.loadFarm(() => {
+    if (view === 'title') render(); // the hero offer may change once the owned heroes are known
+  });
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)
   const logo = document.querySelector<HTMLElement>('header .logo');
   const goHome = () => {

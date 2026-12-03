@@ -168,6 +168,7 @@ export function newVault(now: number, scale = 1): Vault {
     moonstone: { bound: 0, tradable: 0, week: weekOf(now, scale), weekEarned: 0 },
     lineRank: Object.fromEntries(LINES.map((l) => [l, 0])) as Record<Line, number>,
     rankDay: { day: dayOf(now, scale), runs: 0 },
+    casualRuns: 0,
     testBalance: TEST_BALANCE,
     tray: [],
     mail: [],
@@ -526,7 +527,8 @@ export function onRunEnd(
     rank = 1 + (r.wins >= 5 ? 1 : 0) + (r.wins >= 10 ? 1 : 0);
     v.lineRank[r.line] += rank;
   }
-  if (r.mode === 'casual') v.casualRuns = casualRunsOf(v) + 1;
+  // read before this run's Save lands (a store from before the count must not turn "old" because of it)
+  v.casualRuns = casualRunsOf(v) + (r.mode === 'casual' ? 1 : 0);
   const save: Save = { hero: r.hero, runId: r.runId, build: r.build, wins: r.wins, losses: r.losses, mode: r.mode, at: now };
   let saved = false;
   if (owned && !v.saves[r.hero]) {

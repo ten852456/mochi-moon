@@ -109,6 +109,9 @@ check('a real week starts on a Bangkok Monday', V.weekOf(Date.parse('2026-12-07T
   const cur = V.newVault(T0);
   cur.saves.knight = { hero: 'knight', runId: 'x', build: build('knight'), wins: 1, losses: 3, mode: 'casual', at: T0 };
   delete cur.casualRuns;
+  const fresh = V.newVault(T0);
+  V.onRunEnd(fresh, run('knight', 'shield', 2, 'rk', 'ranked'), true, T0);
+  check('a new account that plays Ranked first keeps the guarantee (0 Casual runs, though it now has a Save)', fresh.casualRuns === 0 && !!fresh.saves.knight && V.vaultView(fresh, T0).casualRuns === 0);
   check('…also a current-version store that never went through loadVault (view and the next run)', V.vaultView(cur, T0).casualRuns === 3 && (V.onRunEnd(cur, run('pyro', 'burn', 1, 'c1'), true, T0), cur.casualRuns === 4));
 }
 

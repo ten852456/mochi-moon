@@ -792,7 +792,8 @@ function renderTown() {
   let detail = '';
   if (b) {
     // the Tower has its own header (towerUI.ts), so its one-line description would only repeat it
-    let body = b.id === 'tower' ? '' : `<p>${b.desc}</p>`;
+    // the Tower has its own header; the Hero Hall opens on its heroes (owner 2026-12-03: what you have, at once)
+    let body = b.id === 'tower' || b.id === 'hall' ? '' : `<p>${b.desc}</p>`;
     if (b.id === 'lumber' || b.id === 'mine' || b.id === 'shrine') body += FU.landmarkHTML(b.id, (h) => heroArt(h, 'small'));
     if (b.id === 'arena') {
       body += FU.arenaGateHTML();
@@ -829,10 +830,11 @@ function renderTown() {
       }
       body += MK.marketHTML();
     } else if (b.id === 'hall') {
-      body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
       askVault(['town']);
-      // what you have first (owner 2026-12-03), then the Seals and finds
-      body += FU.hallFarmHTML(VU.vault?.saves ?? {}, (h) => heroArt(h, 'small')) + VU.hallVaultHTML() + FU.findsHTML();
+      // what you have first (owner 2026-12-03), then the Seals, the profile and finds
+      body += FU.hallFarmHTML(VU.vault?.saves ?? {}, (h) => heroArt(h, 'small')) + VU.hallVaultHTML();
+      body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
+      body += FU.findsHTML();
       body += `<p class="muted">${L(
         `ฮีโร่ทั้งหมด ${HEROES.length} ตัว · แต่ละรอบสุ่มให้เลือก ${R.HERO_CHOICES} ตัวจากคนละสาย`,
         `${HEROES.length} heroes · each run offers ${R.HERO_CHOICES} at random, from different styles`,
@@ -1046,6 +1048,7 @@ function renderTitle() {
     <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
     <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${R.WIN_TARGET}`, `${R.WIN_TARGET} wins`)} <span class="sep">·</span> ❤ ${R.START_HP} HP</p>
     <p class="pk-rules-full info-det">${esc(rules)}</p>
+    ${!runActive() && FU.farm ? `<p class="pk-mine"><span class="own-have">${L(`มีแล้ว ${FU.farm.owned.length}/${HEROES.length}`, `Yours ${FU.farm.owned.length}/${HEROES.length}`)}</span><span class="own-trial">${L(`ทดลองเล่น ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`, `Trial ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`)}</span></p>` : ''}
   </div>
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
   ${modeTabs ? `<div class="pk-modes">${modeTabs}${noRuns ? `<p class="toast">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>` : ''}</div>` : ''}

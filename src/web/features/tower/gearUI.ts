@@ -195,7 +195,7 @@ function upHTML(g: GearItem): string {
   const capWord = g.tier === 2 ? L(`T3 เหลือสิทธิ์สัปดาห์นี้ ${gear.t3Left} จาก 3 ชิ้น`, `${gear.t3Left} of 3 T3 upgrades left this week`) : L('T1 → T2 ไม่จำกัดต่อสัปดาห์', 'T1 → T2 has no weekly limit');
   return `<div class="gw gw-page">
     <section class="gw-box">${head(L('ตีบวก', 'Upgrade'), '')}
-      ${g.slot === 'weapon' && g.on && !top ? `<div class="gw-big gw-looks" title="${esc(L('อาวุธบนตัวฮีโร่ ตอนนี้ → หลังตีบวก', 'The weapon on the hero: now → after'))}">${gearFace(g.on, armOf(g))}<b class="gw-arrow">→</b>${gearFace(g.on, armOf(to))}</div>` : `<div class="gw-big">${cell(g, g.slot, '', true)}</div>`}
+      ${g.slot === 'weapon' && g.on && g.left > 0 && !top ? `<div class="gw-big gw-looks" title="${esc(L('อาวุธบนตัวฮีโร่ ตอนนี้ → หลังตีบวก', 'The weapon on the hero: now → after'))}">${gearFace(g.on, armOf(g))}<b class="gw-arrow">→</b>${gearFace(g.on, armOf(to))}</div>` : `<div class="gw-big">${cell(g, g.slot, '', true)}</div>`}
       <b class="gw-name" style="--t:${TIER_COL[g.tier]}">${esc(gearName(g))} <em>${SLOT_WORD[g.slot]()} T${g.tier}</em></b>
       <span>${esc(baseFx(g))}</span>${g.special ? `<span style="color:${SPECIAL_COL[g.special.id]}">${esc(specialFx(g.special, g.tier))}</span>` : ''}
       <small>${esc(where(g))}</small>

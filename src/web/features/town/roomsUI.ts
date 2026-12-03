@@ -1,12 +1,10 @@
 // The Hatchery and Dressing Room windows. Eggs: farmUI.ts eggHTML (rules in src/sim/farm.ts). The Dressing Room dresses
 // the heroes the player owns, part by part (src/sim/cosmetics.ts): trying a look on the mirror is free, Save sends one
 // `wear` op and pays its stardust. Looks only: nothing here reaches a run, a fight or the Tower engine.
-import { api } from '../../app/api';
 import { COLOUR_SETS, RARITY_COLOUR, renderChibi, setMyWear, wearLook, type ChibiPose } from '../../art/chibi';
 import { L } from '../../../shared/i18n';
 import * as C from '../../../sim/cosmetics';
 import { HEROES_BY_ID } from '../../../sim/heroes';
-import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import * as FU from './farmUI';
 
@@ -111,8 +109,7 @@ export async function wardrobeAction(a: string, arg = ''): Promise<string> {
       for (const s of C.COS_SLOTS) if ((before[s] ?? null) !== (draft[s] ?? null)) look[s] = draft[s] ?? null;
       if (!Object.keys(look).length) return L('ไม่มีอะไรเปลี่ยน', 'Nothing changed');
       try {
-        const next = await api.farmOps(M.playerId(), [{ op: 'wear', hero, look }]);
-        FU.setFarm(next);
+        await FU.sendFarmOps([{ op: 'wear', hero, look }]);
         draftHero = '';
         syncDraft();
         return L(`บันทึกชุดของ ${name(hero)} แล้ว ✨`, `${name(hero)}'s look is saved ✨`);

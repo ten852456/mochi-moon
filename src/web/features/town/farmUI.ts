@@ -24,6 +24,14 @@ export function setFarm(f: FarmView) {
   gotAt = Date.now();
   setMyWear(f.wear);
 }
+/** Send farm ops from another window (the Dressing Room) and take the answer; a fetch that started before it is dropped. */
+export async function sendFarmOps(ops: Parameters<typeof api.farmOps>[1]): Promise<FarmView> {
+  actionGen++;
+  const next = await api.farmOps(M.playerId(), ops);
+  actionGen++;
+  setFarm(next);
+  return next;
+}
 export let feed: FeedRow[] = [];
 /** local time when `farm` arrived (the countdowns run from it) */
 let gotAt = 0;

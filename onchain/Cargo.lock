@@ -1260,6 +1260,7 @@ dependencies = [
  "ephemeral-vrf-sdk 0.17.3",
  "magicblock-magic-program-api",
  "mochi-engine",
+ "solana-define-syscall 5.1.0",
  "solana-sha256-hasher 3.1.0",
 ]
 

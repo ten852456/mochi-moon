@@ -736,6 +736,86 @@ pub mod mochi_game {
         do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, OPP_BOT, seed, rs, slot)?;
         Ok(())
     }
+    /// compute of one Tower floor: the team (3 Build byte blocks) at full HP on floor `floor` (0-based) of the
+    /// season's / day's floors
+    #[cfg(feature = "bench")]
+    /// `prof` = 1: also log the engine's compute profile of the fight (tower_fight PROF_* parts; adds the probes' own cost)
+    /// `gear`: per hero [seal?, line, grade D, roll, late, mutated, Kit tier, Kit line]; `supply`: [rule, ration, heart]
+    pub fn bench_tower(_ctx: Context<BenchSigner>, builds: [[u8; BUILD_BYTES]; 3], gear: [u8; 24], supply: [u8; 3], season: u32, day: u32, seed: u32, floor: u8, prof: u8) -> Result<()> {
+        use mochi_engine::tower::*;
+        #[cfg(feature = "cuprof")]
+        use mochi_engine::tower_fight::{PROF_N, PROF_NAMES};
+        let mut team = Team::default();
+        for i in 0..3 {
+            let g = &gear[i * 8..i * 8 + 8];
+            team.heroes[i] = TowerHero {
+                build: read_build(&builds[i]),
+                seal: if g[0] == 1 { Some(TowerSeal { line: g[1], grade_d: g[2] == 1, roll: g[3] as i64, late: g[4] == 1, mutated: g[5] == 1 }) } else { None },
+                kit_tier: g[6],
+                kit_line: g[7],
+            };
+        }
+        team.supply_rule = supply[0];
+        team.ration = supply[1] as i64;
+        team.spare_heart = supply[2] as i64;
+        let floors = floors_for(season as u64, day as u64);
+        let mut c = climb_start(&team, BAND_FULL);
+        c.fought = if floor == 255 { 0 } else { floor };
+        // floor 255 = everything but the fight (the baseline: the transaction's compute minus it is the floor's)
+        if floor != 255 {
+            #[cfg(not(feature = "cuprof"))]
+            {
+                let _ = prof;
+                climb_floor(&team, &floors, seed, &mut c, 20, None);
+            }
+            #[cfg(feature = "cuprof")]
+            let mut bp = BenchProf { cu: [0; PROF_N], n: [0; PROF_N] };
+            #[cfg(feature = "cuprof")]
+            climb_floor(&team, &floors, seed, &mut c, 20, if prof == 1 { Some(&mut bp) } else { None });
+            #[cfg(feature = "cuprof")]
+            if prof == 1 {
+                let pair = bp.cu[20] / core::cmp::max(1, bp.n[20] as u64);
+                for k in 0..PROF_N {
+                    if bp.n[k] > 0 {
+                        msg!("prof {}: {} CU in {} calls (net {})", PROF_NAMES[k], bp.cu[k], bp.n[k], bp.cu[k].saturating_sub(pair * bp.n[k] as u64));
+                    }
+                }
+            }
+            msg!("tower bench: F{} monster {} ticks {} cleared {}", floor + 1, floors[floor as usize].monster, c.last_ticks, c.last_cleared);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "cuprof")]
+struct BenchProf {
+    cu: [u64; mochi_engine::tower_fight::PROF_N],
+    n: [u32; mochi_engine::tower_fight::PROF_N],
+}
+#[cfg(feature = "cuprof")]
+fn bench_remaining_cu() -> u64 {
+    #[cfg(target_os = "solana")]
+    unsafe {
+        solana_define_syscall::definitions::sol_remaining_compute_units()
+    }
+    #[cfg(not(target_os = "solana"))]
+    0
+}
+#[cfg(feature = "cuprof")]
+impl mochi_engine::tower_fight::TProbe for BenchProf {
+    fn row(&mut self, _r: &[i64]) {}
+    fn clock(&self) -> Option<fn() -> u64> {
+        Some(bench_remaining_cu)
+    }
+    fn prof(&mut self, cu: &[u64; mochi_engine::tower_fight::PROF_N], n: &[u32; mochi_engine::tower_fight::PROF_N]) {
+        self.cu = *cu;
+        self.n = *n;
+    }
+}
+#[cfg(feature = "bench")]
+#[derive(Accounts)]
+pub struct BenchSigner<'info> {
+    pub signer: Signer<'info>,
 }
 
 // ======================= rules the chain adds =======================

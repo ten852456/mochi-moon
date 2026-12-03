@@ -12,6 +12,9 @@ pub mod fixed;
 pub mod ghost;
 pub mod rng;
 pub mod run;
+pub mod tower;
+pub mod tower_data;
+pub mod tower_fight;
 pub mod types;
 
 pub use combat::{simulate, Fighter, NoProbe, Outcome, Probe};

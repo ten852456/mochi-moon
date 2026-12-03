@@ -9,3 +9,4 @@ engine/diff/runs-*.txt
 # local season admin key (chain-setup.mjs)
 .local-season.json
 engine/diff/farm-*.txt
+engine/diff/tower-*.txt

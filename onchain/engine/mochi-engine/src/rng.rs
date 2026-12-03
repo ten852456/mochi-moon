@@ -21,3 +21,60 @@ impl Rng {
         ((self.next_u32() as u64 * n as u64) >> 32) as u32
     }
 }
+
+/// rng.ts hashSeed: FNV-1a over the parts joined with '|' (numbers in decimal). Build it part by part:
+/// `Fnv::new().s("tower-mods").n(season).n(day).get()` = hashSeed('tower-mods', season, day).
+pub struct Fnv {
+    h: u32,
+    first: bool,
+}
+impl Default for Fnv {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Fnv {
+    pub fn new() -> Self {
+        Fnv { h: 0x811c_9dc5, first: true }
+    }
+    fn byte(&mut self, b: u8) {
+        self.h ^= b as u32;
+        self.h = self.h.wrapping_mul(0x0100_0193);
+    }
+    fn sep(&mut self) {
+        if !self.first {
+            self.byte(b'|');
+        }
+        self.first = false;
+    }
+    /// a string part (ASCII)
+    pub fn s(mut self, x: &str) -> Self {
+        self.sep();
+        for &b in x.as_bytes() {
+            self.byte(b);
+        }
+        self
+    }
+    /// a whole-number part (non-negative)
+    pub fn n(mut self, x: u64) -> Self {
+        self.sep();
+        let mut buf = [0u8; 20];
+        let mut i = buf.len();
+        let mut v = x;
+        loop {
+            i -= 1;
+            buf[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        for &b in &buf[i..] {
+            self.byte(b);
+        }
+        self
+    }
+    pub fn get(&self) -> u32 {
+        self.h
+    }
+}

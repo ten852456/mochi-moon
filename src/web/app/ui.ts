@@ -913,8 +913,10 @@ function offerOf(seed: number | null): string[] {
   const key = `${pickMode}:${seed}`;
   // the guarantee needs both the store (Seals, Casual runs) and the farm (owned heroes), whichever comes last
   const ready = !!VU.vault && !!FU.farm;
-  if (shownOffer && shownOffer.key === key && (shownOffer.ready || !ready || pickFocus)) return shownOffer.heroes;
+  // kept once worked out with everything known; a card picked earlier does not keep an offer made without it
+  if (shownOffer && shownOffer.key === key && (shownOffer.ready || !ready)) return shownOffer.heroes;
   shownOffer = { key, heroes: R.offerFor(pickMode, seed, FU.usablePool() ?? undefined, sealNeed()), ready };
+  if (pickFocus && !shownOffer.heroes.includes(pickFocus)) pickFocus = null;
   return shownOffer.heroes;
 }
 /**
@@ -1085,6 +1087,11 @@ function pickFocusDom(id: string | null) {
 function startHero(id: string) {
   if (launching) return;
   const seed = offerSeed();
+  // a Casual start waits for the store and the farm (the first-runs offer guarantee is worked out with them)
+  if (pickMode === 'casual' && !C.chainOn() && (!VU.vault || !FU.farm)) {
+    toast = L('กำลังโหลดข้อมูลฮีโร่ อีกครู่เดียว', 'Loading your heroes, one moment');
+    return render();
+  }
   if (seed === null || !offerOf(seed).includes(id)) return; // only an offered hero can start a run
   if (pickMode === 'ranked' && FU.outOfRuns()) {
     toast = L('ไม่มีตั๋วแรงค์: เล่นแบบทั่วไปได้ฟรี', 'No ranked tickets: play Casual for free');

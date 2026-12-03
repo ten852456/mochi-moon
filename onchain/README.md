@@ -162,7 +162,9 @@ cargo-build-sbf --manifest-path programs/mochi-game/Cargo.toml --arch v3 --featu
 #    build never calls it, but Anchor 1.0 checks that the `vrf_program` account is an executable program)
 solana-test-validator --rpc-port 18899 --faucet-port 18905 --dynamic-port-range 18910-18990 --reset \
   --bpf-program <program id> target/local/mochi_game.so \
-  --clone-upgradeable-program Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz --url https://api.devnet.solana.com
+  --clone-upgradeable-program Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz --url https://api.devnet.solana.com   --ledger ~/mochi-ledger --limit-ledger-size 20000000
+#    keep the ledger on disk: in WSL /tmp is in memory (3.9 GB) and the ledger filled it in ~20 min, which stopped the
+#    validator ("Failed to fetch" in the game). Without --reset (and with the same --ledger) it resumes the old state.
 # 3. a season (7 days) with its ranking, pool, monument and Tower board; writes src/web/public/chain-local.json
 node onchain/scripts/chain-setup.mjs <program id> http://127.0.0.1:18899
 # 4. keep this running: it answers run, town and Tower randomness

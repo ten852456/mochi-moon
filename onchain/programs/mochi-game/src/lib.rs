@@ -37,10 +37,8 @@ use solana_sha256_hasher::hashv;
 
 pub mod town;
 pub use town::*;
-#[cfg(feature = "towerpoc")]
-pub mod towerpoc;
-#[cfg(feature = "towerpoc")]
-pub use towerpoc::*;
+pub mod climb;
+pub use climb::*;
 
 declare_id!("7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r");
 
@@ -280,11 +278,15 @@ pub mod mochi_game {
                     permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, vec![], signer_seeds, false)?;
                 }
             }
-            K_PLAYER | K_PROFILE => {
+            K_PLAYER | K_PROFILE | K_TOWER => {
                 let session = if kind == K_PLAYER {
                     let pl = view_mut::<Player>(&acc)?;
                     require_keys_eq!(pl.owner, signer, GameError::NotOwner);
                     pl.session_key
+                } else if kind == K_TOWER {
+                    let t = view_mut::<Tower>(&acc)?;
+                    require_keys_eq!(t.owner, signer, GameError::NotOwner);
+                    t.session_key
                 } else {
                     let p = view_mut::<Profile>(&acc)?;
                     require_keys_eq!(p.owner, signer, GameError::NotOwner);
@@ -311,13 +313,19 @@ pub mod mochi_game {
                 }
                 .invoke_signed(&[signer_seeds])?;
             }
-            // Tower PoC: the header is public (status / result; the client reads it), the fight slices private with no
-            // members (nobody reads a fight mid-way)
-            #[cfg(feature = "towerpoc")]
-            towerpoc::K_TFIGHT | towerpoc::K_TSLICE => {
-                require_keys_eq!(*acc.owner, crate::ID, GameError::BadAccount);
+            // the Tower board: public (everyone reads it), like the monument
+            K_TBOARD => {
+                view_mut::<TowerBoard>(&acc)?;
                 if !exists {
-                    permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, vec![], signer_seeds, kind == towerpoc::K_TSLICE)?;
+                    permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, vec![], signer_seeds, false)?;
+                }
+            }
+            // a Tower fight slice: private with NO members (nobody reads a fight mid-way)
+            K_TSLICE => {
+                require_keys_eq!(*acc.owner, crate::ID, GameError::BadAccount);
+                require!(acc.data_len() == SLICE_SIZE, GameError::BadAccount);
+                if !exists {
+                    cpi(vec![])?;
                 }
             }
             K_SECRET | K_SEASON_SECRET => {
@@ -559,7 +567,8 @@ pub mod mochi_game {
         do_apply(&a.player, &a.run_secret, &a.pool, &a.ranking, &a.profile, &randomness, req)
     }
 
-    /// After a concede: archive the run's ghost (final build included) and update the ranking.
+    /// After a concede: archive the run's ghost (final build included) and update the ranking. Optional first
+    /// remaining account: the owner's Tower, whose Hero Book gets the run's build (climb::book_run).
     pub fn finish_run(ctx: Context<Fight>) -> Result<()> {
         let slot = Clock::get()?.slot;
         let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
@@ -571,7 +580,14 @@ pub mod mochi_game {
         town::check_profile_of(&prof, &pl.owner)?;
         check_secret(&sx, &pl)?;
         require!(pl.status == ST_ENDED && pl.pend_state == PEND_NONE, GameError::BadStatus);
+        let (build, wins, losses) = {
+            let run = run_mut(&mut pl);
+            (build_bytes(&run.to_build()), run.wins as i64, run.losses as i64)
+        };
         archive(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, slot)?;
+        if let Some(tower) = ctx.remaining_accounts.first() {
+            climb::book_run(tower, &pl.owner, &prof, &build, wins, losses)?;
+        }
         Ok(())
     }
 
@@ -710,30 +726,44 @@ pub mod mochi_game {
         town::do_farm_apply(&a.profile, &a.season, &a.monument, &a.prev_monument.to_account_info(), &randomness, req)
     }
 
-    // ---------------- Tower chunked-combat PoC (feature "towerpoc", test program only): src/towerpoc.rs ----------------
-    /// Solana, owner signs: make one PoC account (`which`: 255 header, 0-2 a fight slice, 254 the >10 KB probe)
-    #[cfg(feature = "towerpoc")]
-    pub fn poc_fight_setup(ctx: Context<PocSetup>, which: u8) -> Result<()> {
-        towerpoc::do_setup(ctx, which)
+    // ======================= the Tower (src/climb.rs) =======================
+
+    /// Solana, owner: the wallet's Tower (Hero Book, climbs) + its 3 fight slices (once, for good)
+    pub fn init_tower(ctx: Context<InitTower>) -> Result<()> {
+        climb::do_init_tower(ctx)
     }
-    /// TEE, owner or session key: start a floor fight (bench team at full HP) and play its first chunk
-    #[cfg(feature = "towerpoc")]
-    #[allow(clippy::too_many_arguments)]
-    pub fn poc_fight_start(ctx: Context<PocFight>, builds: [u8; 3 * BUILD_BYTES], gear: [u8; 24], supply: [u8; 3], season: u32, day: u32, seed: u32, floor: u8, max_ticks: u32) -> Result<()> {
-        towerpoc::do_start(ctx, builds, gear, supply, season, day, seed, floor, max_ticks)
+    /// Solana, any payer: a season's public Tower board
+    pub fn init_tower_board(ctx: Context<InitTowerBoard>, season: u32) -> Result<()> {
+        climb::do_init_board(ctx, season)
     }
-    /// TEE, owner or session key: the next chunk of fight `fight_id` (must name the current cursor)
-    #[cfg(feature = "towerpoc")]
-    pub fn poc_fight_step(ctx: Context<PocFight>, fight_id: u64, cursor: u32, max_ticks: u32) -> Result<()> {
-        towerpoc::do_step(ctx, fight_id, cursor, max_ticks)
+    /// owner: approve a session key for the Tower (as set_profile_session)
+    pub fn set_tower_session(ctx: Context<TowerOwner>, key: Pubkey, expiry: i64) -> Result<()> {
+        climb::do_set_tower_session(ctx, key, expiry)
     }
-    #[cfg(feature = "towerpoc")]
-    pub fn poc_probe_grow(ctx: Context<PocProbe>, delta: i32) -> Result<()> {
-        towerpoc::do_probe_grow(ctx, delta)
+    /// TEE, owner or session key: keep (0) or drop (1) a hero's pending run in the Hero Book
+    pub fn book_op(ctx: Context<BookOp>, op: u8, hero: u8) -> Result<()> {
+        climb::do_book_op(ctx, op, hero)
     }
-    #[cfg(feature = "towerpoc")]
-    pub fn poc_probe_create(ctx: Context<PocProbe>) -> Result<()> {
-        towerpoc::do_probe_create(ctx)
+    /// TEE, owner or session key: lock a team for a counted climb (spends a banked climb) and ask the VRF for its seed
+    pub fn tower_lock(ctx: Context<TowerLock>, heroes: [u8; 3]) -> Result<()> {
+        climb::do_lock(ctx, heroes)
+    }
+    pub fn retry_tower_seed(ctx: Context<TowerLock>) -> Result<()> {
+        climb::do_retry_seed(ctx)
+    }
+    /// VRF callback of `tower_lock`
+    pub fn tower_seed(ctx: Context<TowerSeed>, randomness: [u8; 32], climb_no: u32) -> Result<()> {
+        climb::do_seed(&ctx.accounts.tower, &randomness, climb_no)
+    }
+    /// LOCAL VALIDATOR ONLY (feature "local"): the admin stands in for the VRF oracle.
+    #[cfg(feature = "local")]
+    pub fn local_tower_seed(ctx: Context<LocalTowerSeed>, randomness: [u8; 32], climb_no: u32) -> Result<()> {
+        require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
+        climb::do_seed(&ctx.accounts.tower, &randomness, climb_no)
+    }
+    /// TEE, owner or session key: play the climb on (floors, or a long fight in chunks); the last one pays it
+    pub fn tower_play(ctx: Context<TowerPlay>, climb_no: u32, cursor: u32) -> Result<()> {
+        climb::do_play(ctx, climb_no, cursor)
     }
 
     // ---------------- bench only (feature "bench"): replay recorded runs exactly ----------------
@@ -1262,6 +1292,11 @@ pub const K_RANKING: u8 = 4;
 /// the wallet's lasting Profile (["profile", owner]) and a season's Monument (["monument", season])
 pub const K_PROFILE: u8 = 5;
 pub const K_MONUMENT: u8 = 6;
+/// the wallet's Tower (["tower", owner]), its fight slices (["tslice", owner, i], i = the `shard` arg) and a season's
+/// Tower board (["tboard", season])
+pub const K_TOWER: u8 = 7;
+pub const K_TSLICE: u8 = 8;
+pub const K_TBOARD: u8 = 9;
 
 /// the seeds (without bump) of kind `kind`'s PDA; Player / RunSecret use the signer's key
 fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey) -> Result<([&'a [u8]; 3], usize)> {
@@ -1273,12 +1308,9 @@ fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey)
         K_RANKING => ([b"ranking", s, &[]], 2),
         K_PROFILE => ([b"profile", signer.as_ref(), &[]], 2),
         K_MONUMENT => ([b"monument", s, &[]], 2),
-        #[cfg(feature = "towerpoc")]
-        towerpoc::K_TFIGHT => ([b"tfight", signer.as_ref(), &[]], 2),
-        #[cfg(feature = "towerpoc")]
-        towerpoc::K_TSLICE => ([b"tslice", signer.as_ref(), sh], 3),
-        #[cfg(feature = "towerpoc")]
-        towerpoc::K_TBIG => ([b"tbig", signer.as_ref(), &[]], 2),
+        K_TOWER => ([b"tower", signer.as_ref(), &[]], 2),
+        K_TSLICE => ([b"tslice", signer.as_ref(), sh], 3),
+        K_TBOARD => ([b"tboard", s, &[]], 2),
         _ => return err!(GameError::BadAccount),
     })
 }
@@ -1935,12 +1967,16 @@ pub enum GameError {
     #[msg("no runs left: the day's free run is used and there is no ticket (craft one in the town)")]
     NoRuns,
     // Tower chunked-combat PoC (appended: the codes above keep their numbers)
-    #[msg("a Tower fight is still running")]
+    #[msg("a Tower climb is still running")]
     FightInProgress,
     #[msg("not the current chunk of this fight (retried or out of order)")]
     StaleChunk,
     #[msg("bad arguments")]
     BadArgs,
+    #[msg("that hero has no Save in the Hero Book")]
+    NoSave,
+    #[msg("no counted climb left today")]
+    NoClimbLeft,
 }
 
 

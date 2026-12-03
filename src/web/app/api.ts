@@ -312,6 +312,8 @@ const qs = (o: Record<string, string | number | undefined>) =>
 /** chain mode (?chain=1): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
 const chainMode = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('chain') === '1';
 const town = () => import('../features/chain/townChain');
+/** chain mode: the Tower and the Hero Book live in the wallet's Tower account (features/chain/towerChain.ts) */
+const towerC = () => import('../features/chain/towerChain');
 
 export const api = {
   fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number }) =>
@@ -327,16 +329,16 @@ export const api = {
   farmOps: (playerId: string, ops: FarmOpReq[]) =>
     chainMode() ? town().then((t) => t.chainFarmOps(ops)) : req<FarmView>('/api/farm', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   feed: () => req<{ rows: FeedRow[] }>('/api/feed'),
-  vault: (playerId: string) => req<VaultView>('/api/vault?' + qs({ playerId })),
+  vault: (playerId: string) => (chainMode() ? towerC().then((t) => t.chainVault()) : req<VaultView>('/api/vault?' + qs({ playerId }))),
   /** v5.1 account store ops, all-or-nothing (a claim pays stardust and crystal) */
-  vaultOps: (playerId: string, ops: VaultOpReq[]) => req<VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[] }>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
+  vaultOps: (playerId: string, ops: VaultOpReq[]) => chainMode() ? towerC().then((t) => t.chainVaultOps(ops)) : req<VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[] }>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
-  tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),
+  tower: (playerId: string) => (chainMode() ? towerC().then((t) => t.chainTower()) : req<TowerView>('/api/tower?' + qs({ playerId }))),
   towerClimb: (body: { playerId: string; heroes: string[]; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean; taster?: boolean }) =>
-    req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
+    chainMode() ? towerC().then((t) => t.chainTowerClimb(body)) : req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
   towerCraft: (playerId: string, item: import('../../shared/craft').CraftId) =>
-    req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),
+    chainMode() ? towerC().then((t) => t.chainTowerCraft()) : req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),
   market: (playerId: string) => req<MarketView>('/api/market?' + qs({ playerId })),
   marketOp: (playerId: string, body: MarketOpReq) =>
     req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(

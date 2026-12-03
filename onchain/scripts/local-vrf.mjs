@@ -2,6 +2,10 @@
 // Polls every Player account of the local season (onchain/.local-season.json from chain-setup.mjs) and answers
 //   - a run start waiting for randomness (status WAIT_VRF)  → local_vrf(random 32 bytes, run_no)
 //   - a pending action request (pend_state 1)                → local_apply(random 32 bytes, req)
+// and every Profile and Tower (stage 1 / 3):
+//   - a town request waiting for its roll (Profile pend_state 1) → local_farm_apply(random 32 bytes, req)
+//     (the previous season's monument is passed as this season's: a local season never turns over)
+//   - a counted Tower climb waiting for its seed (Tower state 1)  → local_tower_seed(random 32 bytes, climb_no)
 // with fresh crypto randomness, signed by the season admin. On devnet / mainnet the VRF program does this.
 //   node onchain/scripts/local-vrf.mjs [--once]
 import fs from 'node:fs';
@@ -24,6 +28,13 @@ const R = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: false }
 // Player layout 4 (+8 discriminator): see programs/mochi-game Player
 const OFF = { owner: 8 + 40, season: 8 + 204, runNo: 8 + 208, pendReq: 8 + 236, status: 8 + 253, pendState: 8 + 263 };
 const PLAYER_DISC = crypto.createHash('sha256').update('account:Player').digest().subarray(0, 8);
+const PROFILE_DISC = crypto.createHash('sha256').update('account:Profile').digest().subarray(0, 8);
+const TOWER_DISC = crypto.createHash('sha256').update('account:Tower').digest().subarray(0, 8);
+// Profile (town.rs) and Tower (climb.rs) offsets, +8 discriminator
+const PROF = { pendReq: 8 + 100, pendState: 8 + 116 };
+const TOW = { climbNo: 8 + 100, state: 8 + 142 };
+const monument = pda([Buffer.from('monument'), u32(cfg.season)]);
+const ofKind = (disc) => c.getProgramAccounts(PROGRAM, { filters: [{ memcmp: { offset: 0, bytes: disc.toString('base64'), encoding: 'base64' } }] }).catch(() => []);
 async function send(name, data, keys) {
   const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), new TransactionInstruction({ programId: PROGRAM, keys, data: Buffer.concat([disc(name), ...data]) }));
   tx.feePayer = admin.publicKey;
@@ -52,6 +63,22 @@ for (;;) {
       answered.add(key);
       await send('local_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(OFF.pendReq))], [R(admin.publicKey, true), R(season), W(pubkey), W(sec), W(pool), W(rank)]).then(() => console.log('answered request', key)).catch((e) => console.error(key, e.message));
     }
+  }
+  for (const { pubkey, account } of await ofKind(PROFILE_DISC)) {
+    const d = account.data;
+    if (d[PROF.pendState] !== 1) continue;
+    const key = `town:${pubkey}:${d.readUInt32LE(PROF.pendReq)}`;
+    if (answered.has(key)) continue;
+    answered.add(key);
+    await send('local_farm_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(PROF.pendReq))], [R(admin.publicKey, true), W(pubkey), R(season), W(monument), R(monument)]).then(() => console.log('answered town request', key)).catch((e) => console.error(key, e.message));
+  }
+  for (const { pubkey, account } of await ofKind(TOWER_DISC)) {
+    const d = account.data;
+    if (d[TOW.state] !== 1) continue;
+    const key = `tower:${pubkey}:${d.readUInt32LE(TOW.climbNo)}`;
+    if (answered.has(key)) continue;
+    answered.add(key);
+    await send('local_tower_seed', [crypto.randomBytes(32), u32(d.readUInt32LE(TOW.climbNo))], [R(admin.publicKey, true), R(season), W(pubkey)]).then(() => console.log('answered tower seed', key)).catch((e) => console.error(key, e.message));
   }
   if (once) break;
   await new Promise((r) => setTimeout(r, 300));

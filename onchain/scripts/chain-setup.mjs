@@ -1,5 +1,5 @@
 // Local on-chain mode for the real UI (sim v22): creates a season (7 days) with its committed season secret, the
-// ranking and pool shard 0 on a LOCAL validator running mochi-game built with `--features local`, and writes
+// ranking, pool shard 0, the town monument and the Tower board on a LOCAL validator running mochi-game built with `--features local`, and writes
 //   src/web/public/chain-local.json   (rpc, program, season, shard) for the UI (`?chain=1&net=local`)
 //   onchain/.local-season.json           (admin key + season) for local-vrf.mjs, which answers the randomness
 // Run from arena-game-jj:  node onchain/scripts/chain-setup.mjs [program] [rpc]
@@ -31,6 +31,8 @@ await send('init_season_secret', [u32(season)], [W(admin.publicKey, true), R(sea
 await send('set_season_secret', [seasonSecret], [W(admin.publicKey, true), R(seasonPda), W(ssPda)]);
 await send('init_ranking', [u32(season)], [W(admin.publicKey, true), W(pda([Buffer.from('ranking'), u32(season)])), sys]);
 await send('init_pool', [u32(season), u16(shard)], [W(admin.publicKey, true), W(pda([Buffer.from('pool'), u32(season), u16(shard)])), sys]);
+await send('init_monument', [u32(season)], [W(admin.publicKey, true), W(pda([Buffer.from('monument'), u32(season)])), sys]);
+await send('init_tower_board', [u32(season)], [W(admin.publicKey, true), W(pda([Buffer.from('tboard'), u32(season)])), sys]);
 const cfgPath = new URL('../../src/web/public/chain-local.json', import.meta.url);
 fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'local', rpc, program: programId, season, shard }, null, 2) + '\n');
 fs.writeFileSync(new URL('../.local-season.json', import.meta.url), JSON.stringify({ rpc, program: programId, season, shard, admin: [...admin.secretKey] }));

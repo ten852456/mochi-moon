@@ -13,9 +13,7 @@ default = []
 # bench-only instructions (forced seed / given opponent) for replaying recorded runs exactly; never in production
 bench = []
 # bench + the engine's compute profile of a Tower fight (bench_tower prof = 1); the probes cost compute themselves
-cuprof = ["bench", "dep:solana-define-syscall", "mochi-engine/cuprof"]
-# Tower chunked-combat proof of concept (src/towerpoc.rs): test program only, never production
-towerpoc = ["dep:solana-define-syscall"]
+cuprof = ["bench", "mochi-engine/cuprof"]
 # LOCAL VALIDATOR ONLY: no VRF oracle / TEE permissions there, the admin answers VRF requests (local_vrf); never deploy
 local = []
 cpi = ["no-entrypoint"]
@@ -32,7 +30,7 @@ anchor-lang = { version = "1.0.2", features = ["init-if-needed"] }
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 solana-sha256-hasher = "3.1.0"
 # bench builds only: the remaining-compute syscall for the Tower compute profile
-solana-define-syscall = { version = "5", optional = true }
+solana-define-syscall = "5"
 mochi-engine = { path = "../../engine/mochi-engine" }
 ephemeral-rollups-sdk = { version = "0.16.2", features = ["anchor", "access-control"] }
 ephemeral-vrf-sdk = { version = "0.17.3", features = ["anchor"] }

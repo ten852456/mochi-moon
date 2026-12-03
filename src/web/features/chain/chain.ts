@@ -211,6 +211,11 @@ const playerPda = () => pda([enc('player'), u32(cfg!.season), owner.toBytes()]);
 const secretPda = () => pda([enc('secret'), u32(cfg!.season), owner.toBytes()]);
 /** the wallet's lasting Profile (town, eggs, looks, stardust, tickets): one per wallet, every season */
 export const profilePda = () => pda([enc('profile'), owner.toBytes()]);
+/** the wallet's lasting Tower (Hero Book, counted climbs) and its 3 fight slices (program src/climb.rs) */
+export const towerPda = () => pda([enc('tower'), owner.toBytes()]);
+export const slicePda = (i: number) => pda([enc('tslice'), owner.toBytes(), u16(i)]);
+/** a season's public Tower board */
+export const boardPda = (season: number) => pda([enc('tboard'), u32(season)]);
 /** anchor discriminator: sha256("global:<name>")[..8] */
 const disc = (name: string) => sha256(enc(`global:${name}`)).subarray(0, 8);
 function ix(name: string, data: number[] | Uint8Array, keys: { pubkey: PublicKey; isSigner: boolean; isWritable: boolean }[]) {
@@ -227,17 +232,18 @@ const keysP = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda())
 // begin_run spends a run from the Profile; a fight / finish_run pays the run's rewards into it
 const keysBegin = () => [W(session.publicKey, true), W(playerPda()), W(secretPda()), Rd(seasonSecretPda()), Rd(seasonPda()), W(profilePda()), ...vrfTail()];
 const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda()), Rd(poolPda()), Rd(rankPda()), Rd(profilePda()), Rd(seasonPda()), ...vrfTail()];
-const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda())];
+// + the Tower: its Hero Book records the run's build (skipped by the program while the Tower is not made)
+const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), W(towerPda())];
 const tee = () => cfg!.mode === 'tee';
 /** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
-export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, pda, enc, u32, seasonPda } : null);
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, pda, enc, u32, seasonPda, profilePda, towerPda, slicePda, boardPda } : null);
 
 /** `delegate` / `set_permission` kinds (program K_*) */
-const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5;
-/** args of `delegate` / `set_permission`: kind u8, season u32, shard u16 */
-const kindArgs = (kind: number) => [kind, ...u32(cfg!.season), ...u16(cfg!.shard)];
-function delegateIx(kind: number, acc: PublicKey): TransactionInstruction {
-  return ix('delegate', kindArgs(kind), [
+const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8;
+/** args of `delegate` / `set_permission`: kind u8, season u32, shard u16 (a Tower slice: its index) */
+const kindArgs = (kind: number, shard = cfg!.shard) => [kind, ...u32(cfg!.season), ...u16(shard)];
+function delegateIx(kind: number, acc: PublicKey, shard?: number): TransactionInstruction {
+  return ix('delegate', kindArgs(kind, shard), [
     Rd(owner, true),
     Rd(prog()), // season_acc: none (only the season secret's delegation needs it)
     W(pda([enc('buffer'), acc.toBytes()])),
@@ -250,8 +256,8 @@ function delegateIx(kind: number, acc: PublicKey): TransactionInstruction {
     Rd(SystemProgram.programId),
   ]);
 }
-function permissionIx(kind: number, acc: PublicKey): TransactionInstruction {
-  return ix('set_permission', kindArgs(kind), [
+function permissionIx(kind: number, acc: PublicKey, shard?: number): TransactionInstruction {
+  return ix('set_permission', kindArgs(kind, shard), [
     W(owner, true), Rd(prog()) /* season_acc: none */, W(acc), W(pda([enc('permission:'), acc.toBytes()], PERMISSION_PROGRAM)),
     Rd(PERMISSION_PROGRAM), W(MAGIC_VAULT), Rd(MAGIC_PROGRAM),
   ]);
@@ -477,10 +483,53 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolPda())])]);
     p = await player();
   }
+  await ensureTower(say);
   try { localStorage.setItem(LOGIN_KEY, '1'); } catch { /* private mode */ }
   say('ready', '');
   return startOf(p!);
 }
+
+/**
+ * The wallet's Tower (stage 3): made once on Solana with its 3 fight slices and delegated to the TEE; then this
+ * browser's key is approved on it, with the TEE privacy (Tower: owner + session key; slices: nobody). Asked again
+ * only for a new browser key (or an expired one: the Player's session approval runs at the same time).
+ */
+async function ensureTower(say: (state: ChainStatus, msg: string) => void): Promise<void> {
+  const tw = towerPda();
+  let made = false;
+  if (!(await base.getAccountInfo(tw, 'confirmed'))) {
+    say('approve', 'approve in your wallet: set up your Tower (Hero Book and climbs, one account for every season)');
+    const init = ix('init_tower', [], [W(owner, true), W(tw), W(slicePda(0)), W(slicePda(1)), W(slicePda(2)), Rd(SystemProgram.programId)]);
+    await sendOwner(base, tee() ? [init, delegateIx(K_TOWER, tw), delegateIx(K_TSLICE, slicePda(0), 0)] : [init]);
+    if (tee()) {
+      say('approve', 'approve in your wallet: storage for your Tower fights (one time)');
+      await sendOwner(base, [delegateIx(K_TSLICE, slicePda(1), 1), delegateIx(K_TSLICE, slicePda(2), 2)]);
+    }
+    made = true;
+  }
+  const mark = `${tw.toBase58()}:${session.publicKey.toBase58()}`;
+  let known = false;
+  try {
+    const k = JSON.parse(localStorage.getItem(TOWER_SESSION_KEY) ?? 'null');
+    known = k?.mark === mark && k.until > Date.now() / 1000 + 600;
+  } catch { /* private mode */ }
+  if (!made && known) return;
+  if (tee()) {
+    say('connecting', 'waiting for your Tower on the TEE…');
+    for (let i = 0; i < 60 && !(await game.getAccountInfo(tw, 'confirmed').catch(() => null)); i++) await sleep(1500);
+  }
+  if (!owner.equals(session.publicKey) || made) {
+    say('approve', 'approve in your wallet: let this browser climb the Tower for 7 days');
+    const until = Math.floor(Date.now() / 1000) + 7 * 86400 - 120;
+    const ixs = [ix('set_tower_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(tw)])];
+    if (tee()) ixs.push(permissionIx(K_TOWER, tw), ...(made ? [0, 1, 2].map((i) => permissionIx(K_TSLICE, slicePda(i), i)) : []));
+    await sendOwner(game, ixs);
+    try { localStorage.setItem(TOWER_SESSION_KEY, JSON.stringify({ mark, until })); } catch { /* private mode */ }
+  } else {
+    try { localStorage.setItem(TOWER_SESSION_KEY, JSON.stringify({ mark, until: Number.MAX_SAFE_INTEGER })); } catch { /* private mode */ }
+  }
+}
+const TOWER_SESSION_KEY = 'arena.chain.towerSession';
 
 /** Start a run: one VRF request; returns the hero choices (+ their day-1 shops) once the program's callback answered. */
 export async function chainBeginRun(): Promise<{ choices: string[]; preview: Record<string, (Offer | null)[]>; lookSeed: number }> {

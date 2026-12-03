@@ -193,6 +193,8 @@ pub fn base_max_hp(b: &Build) -> i64 {
 }
 
 /// the climb so far: everything that carries from floor to floor
+/// (repr C: the program keeps it in an account between transactions)
+#[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct ClimbState {
     /// a supply was used at the start of the floor being fought (floor_begin → floor_end)

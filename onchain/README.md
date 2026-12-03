@@ -56,22 +56,28 @@ must read the Rust `Farm` bytes back exactly.
 Accounts per season: `Season` (times), `Ranking` (top 16 + reward Merkle root), `Pool` shards (6 seats + ghosts),
 one `Player` per wallet (run state, journal of every day's build, session key), `Monument` (the community pour,
 public). For good, one `Profile` per wallet (["profile", owner]: the town, resources, hero unlocks, tickets, free runs,
-eggs, machines, looks, stardust; private to the owner + session key). Player, pool and ranking are delegated to the
-TEE and private (permission program); only the season's final results come back to Solana.
+eggs, machines, looks, stardust; private to the owner + session key) and one `Tower` per wallet (["tower", owner]: the
+Hero Book, the season's counted climbs, the climb in progress; private to the owner + session key) with its 3 fight
+slices (["tslice", owner, i], 8,928 B each, private with no members); per season a public Tower board
+(["tboard", season], the top 20 climbs). Player, pool and ranking are delegated to the TEE and private (permission
+program); only the season's final results come back to Solana.
 
 Instructions (sim v22, layout 4; randomness: docs/RANDOMNESS.md):
 
 - **delegation + privacy (one instruction each, `kind`: 0 Player, 1 RunSecret, 2 SeasonSecret, 3 Pool shard,
-  4 Ranking, 5 Profile, 6 Monument; args `kind, season, shard`):** `delegate` (to the TEE validator) and
+  4 Ranking, 5 Profile, 6 Monument, 7 Tower, 8 Tower fight slice (shard = its index), 9 Tower board; args
+  `kind, season, shard`):** `delegate` (to the TEE validator) and
   `set_permission` (TEE). Player / RunSecret / Profile: their owner signs; SeasonSecret: the season admin signs (pass
   the Season account; the other kinds pass the program id for "none"). Permissions: Player and Profile = owner +
-  session key, Monument = public, all others no members.
+  session key, Tower = owner + session key, Monument and Tower board = public, all others no members.
 - **admin / season:** `init_season` (+ season secret commitment), `init_season_secret`, `delegate` + `set_permission`
   (kind 2), `set_season_secret` (TEE, must match the commitment), `set_season_end`, `init_pool`, `init_ranking`,
-  `delegate` + `set_permission` (kinds 3, 4), `init_monument` + `delegate` + `set_permission` (kind 6)
+  `delegate` + `set_permission` (kinds 3, 4), `init_monument` + `delegate` + `set_permission` (kind 6),
+  `init_tower_board` + `delegate` + `set_permission` (kind 9; `scripts/season-monument.mts` makes both)
 - **player setup (owner signs):** `init_profile` (once per wallet), `init_player` (creates Player + RunSecret),
   `delegate` (kinds 0, 1, 5), then on the TEE `set_session` + `set_profile_session` + `set_permission` (kinds 0, 1, 5);
-  `revoke_session`, `revoke_profile_session`
+  `revoke_session`, `revoke_profile_session`; `init_tower` (once per wallet: Tower + 3 fight slices), `delegate`
+  (kinds 7, 8 × 3), then on the TEE `set_tower_session` + `set_permission` (kinds 7, 8 × 3)
 - **town (owner or session key, on the TEE; ops encoded as in engine `farm.rs` `decode_action`):** `farm_act` (ops
   without a roll, all-or-nothing), `farm_request` (collect / recall / upgrade, hatch, the season turn: checked and
   fixed, then the VRF callback `farm_apply` applies it), `retry_farm_request` (after VRF_TIMEOUT_SLOTS). `begin_run`
@@ -79,9 +85,19 @@ Instructions (sim v22, layout 4; randomness: docs/RANDOMNESS.md):
   into it.
 - **play (owner or session key, on the TEE):** `join_pool`, `begin_run` (VRF request), `vrf_callback` (VRF program only),
   `retry_vrf` (after VRF_TIMEOUT_SLOTS), `pick_hero`, `act`, `act_batch` (≤ 32 actions, atomic), `fight`, `finish_run`
+- **Tower (stage 3, src/climb.rs; owner or session key, on the TEE; bare teams until stage 4):** `finish_run` takes
+  the Tower as an optional last account and records the run's build in the Hero Book (an owned hero's first Save at
+  once, later runs pending); `book_op` keeps (0) or drops (1) a pending run. A counted climb: `tower_lock(heroes)`
+  (3 owned heroes with a Save; spends a banked climb, 1 a day up to 3; VRF request), `tower_seed` (VRF callback),
+  `retry_tower_seed` (after VRF_TIMEOUT_SLOTS), then `tower_play(climb_no, cursor)` until the climb is paid: floors are
+  fought one after another; a fight that reaches the compute reserve (200K CU left) stops between two ticks, is saved
+  in the slices and goes on in the next `tower_play` (the client sends them). The last one pays the climb: ore
+  (2 per floor F1-15) and eggs into the Profile's town, first clears, the season board. Practice climbs run in the
+  browser only.
 - **season end:** `close_season`, `issue_proof`, `finalize_player` (scrub Player + RunSecret, commit back to Solana),
   `publish_root`, `clear_pool`, then players `claim_reward` with their Merkle proof
-- `local_vrf` exists only with `--features local` (local validator: the admin answers VRF requests); `bench_*` only with
+- `local_vrf`, `local_apply`, `local_farm_apply`, `local_tower_seed` exist only with `--features local` (local
+  validator: the admin answers VRF requests, `scripts/local-vrf.mjs`); `bench_*` only with
   `--features bench`. Neither is ever deployed.
 
 Session keys: the owner approves a browser key for at most 7 days; it can only call the play instructions, can be
@@ -124,6 +140,28 @@ node devnet-e2e.mjs                                              # end to end on
 npx tsx season-monument.mts                                      # the monument of a season made before monuments
 node session-test.mjs <program id>                               # session key rules (local validator)
 ```
+
+### Play everything on a local validator (no TEE, no VRF oracle)
+
+WSL with the Agave 4.x CLI (as for the devnet build); ports 18xxx:
+
+```bash
+# 1. build with the local feature (the admin answers randomness) for any program id, e.g. the test id
+cargo-build-sbf --manifest-path programs/mochi-game/Cargo.toml --arch v3 --features local --sbf-out-dir target/local
+# 2. a local validator with the program loaded at that id
+solana-test-validator --rpc-port 18899 --faucet-port 18905 --dynamic-port-range 18910-18990 --reset \
+  --bpf-program <program id> target/local/mochi_game.so
+# 3. a season (7 days) with its ranking, pool, monument and Tower board; writes src/web/public/chain-local.json
+node onchain/scripts/chain-setup.mjs <program id> http://127.0.0.1:18899
+# 4. keep this running: it answers run, town and Tower randomness
+node onchain/scripts/local-vrf.mjs
+# 5. the game: npm run dev, then /play?chain=1&net=local&wallet=burner
+```
+
+The Tower on chain: play 3 Arena runs with 3 different owned heroes (each `finish_run` fills the hero's Save in the
+Hero Book), then the Tower screen: practice climbs run in the browser, a counted climb runs on chain (lock → seed →
+`tower_play` transactions until it is paid; the ore and eggs show in the town). The local validator has no TEE, so
+privacy (permissions) is not tested there.
 
 A new season gives everyone a fresh account; browsers clear their old chain keys automatically when the season in
 `chain.json` changes.

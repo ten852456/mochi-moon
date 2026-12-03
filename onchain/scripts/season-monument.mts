@@ -1,6 +1,6 @@
-// Admin: the town monument of a season that was made before monuments existed (devnet-e2e.mts --ui makes one with
-// every new UI season). Reads program / season / TEE from src/web/public/chain.json: init_monument on Solana,
-// delegate (kind 6) to the TEE, public permission there. ADMIN_KEY=<season admin keypair> npx tsx onchain/scripts/season-monument.mts
+// Admin: a season's public accounts that the season was made without: the town monument (kind 6; devnet-e2e.mts --ui
+// makes one with every new UI season) and the Tower board (kind 9, stage 3). Reads program / season / TEE from
+// src/web/public/chain.json; for each one missing: init on Solana, delegate to the TEE, public permission there. ADMIN_KEY=<season admin keypair> npx tsx onchain/scripts/season-monument.mts
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import bs58 from 'bs58';
@@ -17,8 +17,10 @@ const pda = (s: Buffer[], p = PROGRAM) => PublicKey.findProgramAddressSync(s, p)
 const W = (pubkey: PublicKey, isSigner = false) => ({ pubkey, isSigner, isWritable: true });
 const R = (pubkey: PublicKey, isSigner = false) => ({ pubkey, isSigner, isWritable: false });
 const mk = (n: string, d: Buffer[], keys: ReturnType<typeof W>[]) => new TransactionInstruction({ programId: PROGRAM, keys, data: Buffer.concat([disc(n), ...d]) });
-const mon = pda([Buffer.from('monument'), u32(SEASON)]);
-const args = [Buffer.from([6]), u32(SEASON), Buffer.from([0, 0])];
+const accounts = [
+  { name: 'monument', kind: 6, init: 'init_monument', acc: pda([Buffer.from('monument'), u32(SEASON)]) },
+  { name: 'Tower board', kind: 9, init: 'init_tower_board', acc: pda([Buffer.from('tboard'), u32(SEASON)]) },
+];
 async function send(c: Connection, ixs: TransactionInstruction[]) {
   const tx = new Transaction().add(...ixs); tx.feePayer = admin.publicKey; tx.recentBlockhash = (await c.getLatestBlockhash()).blockhash; tx.sign(admin);
   const sig = await c.sendRawTransaction(tx.serialize(), { skipPreflight: true });
@@ -26,18 +28,23 @@ async function send(c: Connection, ixs: TransactionInstruction[]) {
   throw new Error('timeout');
 }
 const base = new Connection(cfg.rpc, 'confirmed');
-if (!(await base.getAccountInfo(mon))) {
-  await send(base, [
-    mk('init_monument', [u32(SEASON)], [W(admin.publicKey, true), W(mon), R(SystemProgram.programId)]),
-    mk('delegate', args, [R(admin.publicKey, true), R(PROGRAM), W(pda([Buffer.from('buffer'), mon.toBuffer()])), W(pda([Buffer.from('delegation'), mon.toBuffer()], DLP)), W(pda([Buffer.from('delegation-metadata'), mon.toBuffer()], DLP)), W(mon), R(new PublicKey(cfg.validator)), R(PROGRAM), R(DLP), R(SystemProgram.programId)]),
-  ]);
-  console.log('monument created + delegated', mon.toBase58());
-}
 const ch = await (await fetch(`${TEE}/auth/challenge?pubkey=${admin.publicKey.toBase58()}`)).json();
 const tok = (await (await fetch(`${TEE}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pubkey: admin.publicKey.toBase58(), challenge: ch.challenge, signature: bs58.encode(ed25519.sign(Buffer.from(ch.challenge), admin.secretKey.subarray(0, 32))) }) })).json()).token;
 const tee = new Connection(`${TEE}?token=${tok}`, 'confirmed');
-for (let i = 0; i < 30; i++) {
-  try { await send(tee, [mk('set_permission', args, [W(admin.publicKey, true), R(PROGRAM), W(mon), W(pda([Buffer.from('permission:'), mon.toBuffer()], PERM)), R(PERM), W(VAULT), R(MAGIC)])]); console.log('public permission set'); break; }
-  catch (e) { console.log('waiting for the delegation…', String(e).slice(0, 80)); await new Promise((r) => setTimeout(r, 4000)); }
+for (const { name, kind, init, acc } of accounts) {
+  const args = [Buffer.from([kind]), u32(SEASON), Buffer.from([0, 0])];
+  if (await base.getAccountInfo(acc)) {
+    console.log(name, 'already made', acc.toBase58());
+    continue;
+  }
+  await send(base, [
+    mk(init, [u32(SEASON)], [W(admin.publicKey, true), W(acc), R(SystemProgram.programId)]),
+    mk('delegate', args, [R(admin.publicKey, true), R(PROGRAM), W(pda([Buffer.from('buffer'), acc.toBuffer()])), W(pda([Buffer.from('delegation'), acc.toBuffer()], DLP)), W(pda([Buffer.from('delegation-metadata'), acc.toBuffer()], DLP)), W(acc), R(new PublicKey(cfg.validator)), R(PROGRAM), R(DLP), R(SystemProgram.programId)]),
+  ]);
+  console.log(name, 'created + delegated', acc.toBase58());
+  for (let i = 0; i < 30; i++) {
+    try { await send(tee, [mk('set_permission', args, [W(admin.publicKey, true), R(PROGRAM), W(acc), W(pda([Buffer.from('permission:'), acc.toBuffer()], PERM)), R(PERM), W(VAULT), R(MAGIC)])]); console.log(name, 'public permission set'); break; }
+    catch (e) { console.log('waiting for the delegation…', String(e).slice(0, 80)); await new Promise((r) => setTimeout(r, 4000)); }
+  }
+  console.log(name, 'readable by anyone on the TEE:', !!(await new Connection(`${TEE}?token=${tok}`).getAccountInfo(acc)));
 }
-console.log('monument readable by anyone on the TEE:', !!(await new Connection(`${TEE}?token=${tok}`).getAccountInfo(mon)));

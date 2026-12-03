@@ -474,6 +474,15 @@ export function machineSlots(f: FarmState): (Inc | null)[] {
   return inc;
 }
 /** game ms left before the egg in a machine hatches (0 = ready) */
+/**
+ * The clock an egg needs in a machine. An egg laid before 2026-12-02 keeps the share of work-hours it already had
+ * (`h` of `need`): half done = half the timer, a ready one hatches at once.
+ */
+export function incMs(e: Egg): number {
+  const full = INC_HOURS[eggKind(e)] * H;
+  if (!(e.need > 0) || !(e.h > 0)) return full;
+  return Math.floor((full * (e.need - Math.min(e.h, e.need))) / e.need);
+}
 export const incLeft = (m: Inc, now: number, scale = 1) => Math.max(0, m.ms - (now - m.start) * scale);
 
 /**
@@ -751,7 +760,7 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       if (!egg) return 'no egg';
       if (slots[o.slot]) return 'machine busy';
       f.eggs.splice(o.egg, 1);
-      slots[o.slot] = { egg, start: c.now, ms: INC_HOURS[eggKind(egg)] * H };
+      slots[o.slot] = { egg, start: c.now, ms: incMs(egg) };
       return { stardust: 0 };
     }
     case 'buildMachine': {

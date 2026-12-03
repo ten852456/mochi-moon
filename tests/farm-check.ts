@@ -263,6 +263,8 @@ const veteran = () => {
   check('a 3-win egg never gives a Legendary', F.eggOdds(f, 3).find((o) => o.rarity === 'legendary')!.p === 0);
   const g = F.hatch(f, 0, T0 + 24 * H, 1, 0.01, 0.5);
   check('hatch gives a part in a colour, Common on a low roll, and frees the machine', typeof g !== 'string' && !!CS.parseVariant(g.got) && g.rarity === 'common' && f.cosmetics.includes(g.got) && !g.dupe && F.machineSlots(f)[0] === null);
+  check('an old egg keeps its work-hours as a share of the timer: half done = half, ready = none', F.incMs({ h: 60, need: 120, from: T0 }) === 12 * H && F.incMs({ h: 120, need: 120, from: T0 }) === 0 && F.incMs({ h: 0, need: 48, from: T0 }) === 12 * H);
+  check('a new egg takes the full timer', F.incMs({ h: 0, need: 0, from: T0, kind: 'boss' }) === 24 * H && F.incMs({ h: 0, need: 48, from: T0, kind: 3 }) === 12 * H);
   check('an old egg (no kind) reads its table from its hours', F.eggKind({ h: 0, need: 120, from: T0 }) === 10 && F.eggKind({ h: 0, need: 48, from: T0 }) === 3);
   // machines 2 and 3 cost town resources
   f.res = { wood: 299, ore: 200, crystal: 0 };

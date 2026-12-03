@@ -3616,6 +3616,9 @@ export function startUI(st: Stage) {
   IC.initItemCards(); // before the keys: Esc closes an open item card first
   initHotkeys($panel); // first: a key that acts on a marked button is not seen by the listeners below
   stage = st;
+  // the farm also carries the player's saved looks (Dressing Room): ask for it now, so a fight or a climb started
+  // before the town is ever opened still draws the player's heroes in them (a look never creates a farm record)
+  void FU.loadFarm();
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)
   const logo = document.querySelector<HTMLElement>('header .logo');
   const goHome = () => {

@@ -113,7 +113,7 @@ export function farmView(f: F.FarmState, playerId: string, now: number) {
     stardust: db.players[playerId]?.stardust ?? 0, pass: !!f.pass,
     finds: f.finds ?? {}, shinies: f.shinies ?? [], findRolls: f.findRolls ?? 0,
     casualRuns: f.casualRuns ?? 0, casualTicket: !!f.casualTicket,
-    eggs: f.eggs.map((e) => ({ kind: F.eggKind(e), hours: F.INC_HOURS[F.eggKind(e)] })), cosmetics: f.cosmetics,
+    eggs: f.eggs.map((e) => ({ kind: F.eggKind(e), hours: Math.ceil(F.incMs(e) / 3_600_000) })), cosmetics: f.cosmetics,
     odds: { 3: F.eggOdds(f, 3), 10: F.eggOdds(f, 10), tower: F.eggOdds(f, 'tower'), boss: F.eggOdds(f, 'boss') },
     // hatching machines: real ms left and in all (the client counts down from `now`)
     machines: F.machineSlots(f).map((m) => (m ? { kind: F.eggKind(m.egg), left: Math.ceil(F.incLeft(m, now, FARM_TIME_SCALE) / FARM_TIME_SCALE), total: Math.ceil(m.ms / FARM_TIME_SCALE) } : null)),

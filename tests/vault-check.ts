@@ -92,14 +92,29 @@ check('a real week starts on a Bangkok Monday', V.weekOf(Date.parse('2026-12-07T
   check('the view lists the C lines and weekly Moonstone left', V.vaultView(v, T0).cLines.includes('ice') && V.vaultView(v, T0).moonstone.weekLeft === 2);
 }
 
-// Seal tray (task 4)
+// a run's Seal (owner 2026-12-03): straight into the stash while it has room, free, no daily cap
 {
   const v = V.newVault(T0);
   const rnd: [number, number] = [0.65, 0.9]; // roll 7, late
-  const r2 = V.onRunEnd(v, run('knight', 'shield', 2), true, T0, 1, rnd);
-  check('2 wins: no Seal offer', !r2.offer && v.tray.length === 0);
+  check('2 wins: no Seal', !V.onRunEnd(v, run('knight', 'shield', 2), true, T0, 1, rnd).offer && v.seals.length === 0);
   const r3 = V.onRunEnd(v, run('knight', 'shield', 3, 'k3'), true, T0, 1, rnd);
-  check('3 wins: a D offer of the hero line (roll 7, late, 24 h)', r3.offer?.grade === 'D' && r3.offer.line === 'shield' && r3.offer.roll === 7 && r3.offer.timing === 'late' && r3.offer.exp === T0 + 24 * H);
+  const s = v.seals.find((x) => x.id === r3.offer?.kept);
+  check('3 wins: a D Seal of the hero line goes straight into the stash (no tray, no claim)', !!s && s.grade === 'D' && s.line === 'shield' && s.roll === 7 && s.timing === 'late' && v.tray.length === 0);
+  const r4 = V.onRunEnd(v, run('pyro', 'burn', 4, 'p4'), true, T0, 1, [0, 0.1]);
+  check('a second one the same day: also kept (no daily cap, nothing paid)', !!r4.offer?.kept && v.seals.length === 2 && v.seals.every((x) => !x.paid));
+  check('claiming costs nothing', V.claimCost(v, 'C').stardust === 0 && V.claimCost(v, 'D').crystal === 0);
+}
+
+// Seal tray: only when the stash is full (30); taking an offer in is free and has no daily cap
+{
+  const fill = (v: V.Vault) => {
+    while (v.seals.length < V.STASH_MAX) V.addSeal(v, { line: 'hit', grade: 'D', roll: 5, timing: 'early' }, T0);
+  };
+  const v = V.newVault(T0);
+  fill(v);
+  const rnd: [number, number] = [0.65, 0.9]; // roll 7, late
+  const r3 = V.onRunEnd(v, run('knight', 'shield', 3, 'k3'), true, T0, 1, rnd);
+  check('full stash: 3 wins → a D offer waits in the tray (roll 7, late, 24 h)', !r3.offer?.kept && r3.offer?.grade === 'D' && r3.offer.line === 'shield' && r3.offer.roll === 7 && r3.offer.timing === 'late' && r3.offer.exp === T0 + 24 * H && v.tray.length === 1);
   const r5 = V.onRunEnd(v, run('pyro', 'burn', 6, 'p6'), true, T0, 1, [0, 0.1]);
   check('5+ wins before line rank 30: still D (roll 1, early)', r5.offer?.grade === 'D' && r5.offer.roll === 1 && r5.offer.timing === 'early');
   v.lineRank.ice = V.LINE_RANK_C - 1;
@@ -108,24 +123,25 @@ check('a real week starts on a Bangkok Monday', V.weekOf(Date.parse('2026-12-07T
   check('a tutorial win does not count for the Seal', !V.onRunEnd(v, run('duelist', 'dodge', 3, 'tut'), true, T0, 1, rnd, 2).offer);
   const r4 = V.onRunEnd(v, run('duelist', 'dodge', 4, 'd4'), true, T0, 1, rnd);
   check('a full tray (3) sends the new offer to the mailbox; the tray keeps its 3', v.tray.length === 3 && v.tray.some((o) => o.id === r3.offer!.id) && r4.offer?.mailed === true && v.mail.length === 1 && v.mail[0].id === r4.offer.id);
-  check('the view shows the tray and the mailbox with prices and 5 free D Seals', V.vaultView(v, T0).tray.length === 3 && V.vaultView(v, T0).mail.length === 1 && V.vaultView(v, T0).claim.left && V.vaultView(v, T0).claim.freeD === 5);
-  check('mail cannot be claimed', V.claimSeal(v, r4.offer!.id, { stardust: 999, crystal: 9 }, T0) === 'no such offer');
+  check('the view shows the tray and the mailbox, free to take in', V.vaultView(v, T0).tray.length === 3 && V.vaultView(v, T0).mail.length === 1 && V.vaultView(v, T0).claim.left && V.vaultView(v, T0).tray.every((o) => o.cost.stardust === 0 && o.cost.crystal === 0));
+  check('mail cannot be claimed', V.claimSeal(v, r4.offer!.id, { stardust: 0, crystal: 0 }, T0) === 'no such offer');
   check('…nor taken while the tray is full', V.applyVaultOp(v, { op: 'takeMail', id: r4.offer!.id }, [], T0) === 'tray full');
-  const c = V.claimSeal(v, rc.offer!.id, { stardust: 149, crystal: 1 }, T0);
-  check('a C claim costs 150 stardust + 1 crystal', c === 'not enough stardust' && V.claimSeal(v, rc.offer!.id, { stardust: 150, crystal: 0 }, T0) === 'not enough crystal');
-  const ok = V.claimSeal(v, rc.offer!.id, { stardust: 150, crystal: 1 }, T0);
-  check('…claimed: the Seal is in the stash, the offer left the tray', typeof ok !== 'string' && ok.cost.stardust === 150 && ok.seal.grade === 'C' && ok.seal.roll === 10 && !v.tray.some((o) => o.id === rc.offer!.id));
+  check('a claim needs room in the stash', V.claimSeal(v, rc.offer!.id, { stardust: 0, crystal: 0 }, T0) === 'stash full');
+  v.seals.pop();
+  const ok = V.claimSeal(v, rc.offer!.id, { stardust: 0, crystal: 0 }, T0);
+  check('…with room: the C Seal is in the stash for nothing, the offer left the tray', typeof ok !== 'string' && ok.cost.stardust === 0 && ok.cost.crystal === 0 && ok.seal.grade === 'C' && ok.seal.roll === 10 && !v.tray.some((o) => o.id === rc.offer!.id));
   check('the claim freed a spot: take the mail into the tray (it keeps its 24 h)', V.applyVaultOp(v, { op: 'takeMail', id: r4.offer!.id }, [], T0) === null && v.mail.length === 0 && v.tray.at(-1)!.id === r4.offer!.id && v.tray.at(-1)!.exp === r4.offer!.exp);
-  check('1 claim a day', V.claimSeal(v, r4.offer!.id, { stardust: 999, crystal: 9 }, T0) === 'claimed today' && !V.vaultView(v, T0).claim.left);
-  const d = V.claimSeal(v, r4.offer!.id, { stardust: 0, crystal: 0 }, T0 + 20 * H); // past midnight, inside the offer's 24 h
-  check('the next day (00:00 Bangkok): the first D Seals are free', typeof d !== 'string' && d.cost.stardust === 0 && v.freeD === 1);
+  v.seals.pop();
+  const again = V.claimSeal(v, r4.offer!.id, { stardust: 0, crystal: 0 }, T0);
+  check('no daily cap: a second claim the same day works', typeof again !== 'string' && V.vaultView(v, T0).claim.left);
   check('an offer past 24 h is gone', V.claimSeal(v, r5.offer!.id, { stardust: 999, crystal: 9 }, T0 + 48 * H + 1) === 'no such offer' && V.vaultView(v, T0 + 48 * H + 1).tray.length === 0);
   const w = V.newVault(T0);
-  w.freeD = V.FREE_D_SEALS;
+  fill(w);
   const o = V.onRunEnd(w, run('knight', 'shield', 3, 'x'), true, T0, 2, rnd).offer!;
-  check('test clock: the tray lasts 12 h at scale 2; D costs 50 after the free ones', o.exp === T0 + 12 * H && V.vaultView(w, T0, 2).tray[0].cost.stardust === 50);
+  check('test clock: the tray lasts 12 h at scale 2', o.exp === T0 + 12 * H && V.vaultView(w, T0, 2).tray[0].cost.stardust === 0);
   // delete from the tray, then take a mail
   const x = V.newVault(T0);
+  fill(x);
   const ids = [0, 1, 2, 3, 4].map((i) => V.onRunEnd(x, run('knight', 'shield', 3, 'm' + i), true, T0, 1, rnd).offer!);
   check('5 offers: 3 in the tray, 2 in the mailbox', x.tray.length === 3 && x.mail.length === 2 && !!ids[3].mailed && !!ids[4].mailed);
   check('delete an offer from the tray', V.applyVaultOp(x, { op: 'discard', id: ids[0].id }, [], T0) === null && x.tray.length === 2);

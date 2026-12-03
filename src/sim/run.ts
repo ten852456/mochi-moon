@@ -81,8 +81,16 @@ export function heroChoices(seed: number, n = HERO_CHOICES, from?: string[]): st
  * a hero never helps a Ranked run (Arena equality); Casual offers from the heroes the player may use (owned or in
  * today's rotation). Same seed and mode → same Ranked offer on every account.
  */
-export const offerFor = (mode: 'casual' | 'ranked', seed: number, usable?: string[]): string[] =>
-  heroChoices(seed, HERO_CHOICES, mode === 'ranked' ? undefined : usable);
+export function offerFor(mode: 'casual' | 'ranked', seed: number, usable?: string[], need?: string[]): string[] {
+  const out = heroChoices(seed, HERO_CHOICES, mode === 'ranked' ? undefined : usable);
+  // owner 2026-12-03: a new player's first Casual runs always offer one of `need` (an owned hero with no Seal yet), so
+  // 3+ wins give a Seal they can put on at once. Never in Ranked: owning a hero must not change a Ranked offer.
+  const pool = mode === 'casual' && need ? need.filter((h) => (!usable || usable.includes(h)) && HEROES_BY_ID[h]) : [];
+  if (pool.length && !out.some((h) => pool.includes(h))) out[out.length - 1] = pool[new Rng(hashSeed(seed, 'need')).int(pool.length)];
+  return out;
+}
+/** Casual runs that keep the guarantee above */
+export const GUARANTEE_RUNS = 3;
 
 export type LastChanceOption = 'awaken' | 'mark' | 'supply';
 export const MARKS: Mark[] = ['burn', 'echo', 'quick', 'steadfast'];

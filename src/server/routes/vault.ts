@@ -262,7 +262,8 @@ export function adminVaultGrant(raw: unknown): Res {
           r = 'bad offer';
           break;
         }
-        r = V.offerSeal(v, { line, grade: g.grade, hero, runId: 'admin', wins: 0 }, [(roll - 0.5) / 10, g.timing === 'early' ? 0 : 0.9], now, TEST_CLOCK_SCALE);
+        // a tray offer (testers): it waits in the tray, as when the stash is full
+        r = V.offerSeal(v, { line, grade: g.grade, hero, runId: 'admin', wins: 0 }, [(roll - 0.5) / 10, g.timing === 'early' ? 0 : 0.9], now, TEST_CLOCK_SCALE, false);
         break;
       }
       case 'save': {

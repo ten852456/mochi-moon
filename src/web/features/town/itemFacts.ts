@@ -152,7 +152,8 @@ export function sealFacts(s: SealLike & { bright?: number }): Facts {
     where: L('ใช้ในหอเวทและงานในเมือง · ไม่มีผลในสนามประลองและแรงค์ (ทุกคนเท่ากัน)', 'Works in the Tower and at town jobs · never in the Arena or Ranked (equal for everyone)'),
     get: [
       L(`ชนะ ${SEAL_D_WINS}+ ในรอบเดียว: ตรา D ของสายฮีโร่ตัวนั้น`, `Win ${SEAL_D_WINS}+ fights in one run: a D Seal of that hero's line`),
-      L(`ชนะ ${SEAL_C_WINS}+ และแรงค์สาย ${LINE_RANK_C}: ตรา C · รับได้วันละ 1 ใบที่หอฮีโร่`, `${SEAL_C_WINS}+ wins with line rank ${LINE_RANK_C}: a C Seal · claim 1 a day in the Hero Hall`),
+      L(`ชนะ ${SEAL_C_WINS}+ และแรงค์สาย ${LINE_RANK_C}: ตรา C`, `${SEAL_C_WINS}+ wins with line rank ${LINE_RANK_C}: a C Seal`),
+      L('เข้าคลังตราเองทันที ฟรี (คลังครบ 30 แล้วรอในถาด)', 'Goes straight into your Seal stash, free (with 30 it waits in the tray)'),
     ],
   };
 }

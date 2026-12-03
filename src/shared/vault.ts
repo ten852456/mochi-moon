@@ -97,6 +97,8 @@ export interface SealOffer {
   wins: number;
   at: number;
   exp: number;
+  /** owner 2026-12-03: a run's Seal goes straight into the stash while it has room; this is the new Seal's id */
+  kept?: string;
 }
 /** A Hero Book Save: the build of a finished hand-played run, the hero's Tower roster entry */
 export interface Save {
@@ -435,14 +437,19 @@ function pruneTray(v: Vault, now: number) {
 /** the grade a run earns for its line (null = no Seal): read after this run's line rank is counted */
 export const sealGradeFor = (v: Vault, line: Line, wins: number): SealGrade | null =>
   wins >= SEAL_C_WINS && cUnlocked(v, line) ? 'C' : wins >= SEAL_D_WINS ? 'D' : null;
-/** what claiming this offer costs now (the first FREE_D_SEALS D Seals are free) */
-export const claimCost = (v: Vault, grade: SealGrade) => (grade === 'D' && v.freeD < FREE_D_SEALS ? { stardust: 0, crystal: 0 } : SEAL_COST[grade]);
+/**
+ * What claiming an offer costs: nothing (owner 2026-12-03: Seals are free and unlimited; before, D 50 stardust after
+ * the first FREE_D_SEALS free and C 150 stardust + 1 crystal, 1 claim a day).
+ */
+export const claimCost = (_v: Vault, _grade: SealGrade) => ({ stardust: 0, crystal: 0 });
 
 /**
- * Put a Seal offer in the tray. `rnd`: two numbers in [0, 1) from the server's random source (roll 1-10, early or
- * late). A full tray sends it to the mailbox instead (`mailed`); a full mailbox drops its oldest mail.
+ * A run's Seal. `rnd`: two numbers in [0, 1) from the server's random source (roll 1-10, early or late). It goes
+ * straight into the stash while the stash has room (owner 2026-12-03: no claim; `kept` = the Seal's id); with a full
+ * stash (or `keep` false: the admin grant of a tray offer) it waits in the tray, and a full tray sends it to the
+ * mailbox (`mailed`); a full mailbox drops its oldest mail.
  */
-export function offerSeal(v: Vault, r: { line: Line; grade: SealGrade; hero: string; runId: string; wins: number }, rnd: [number, number], now: number, scale = 1): SealOffer & { mailed?: true } {
+export function offerSeal(v: Vault, r: { line: Line; grade: SealGrade; hero: string; runId: string; wins: number }, rnd: [number, number], now: number, scale = 1, keep = true): SealOffer & { mailed?: true } {
   pruneTray(v, now);
   const roll = 1 + Math.min(9, Math.floor(rnd[0] * 10));
   const offer: SealOffer = {
@@ -450,6 +457,10 @@ export function offerSeal(v: Vault, r: { line: Line; grade: SealGrade; hero: str
     hero: r.hero, runId: r.runId, wins: r.wins, at: now, exp: now + (TRAY_HOURS * H) / scale,
   };
   touch(v, now);
+  if (keep && v.seals.length < STASH_MAX) {
+    const seal = addSeal(v, offer, now);
+    if (typeof seal !== 'string') return { ...offer, kept: seal.id };
+  }
   if (v.tray.length < TRAY_MAX) {
     v.tray.push(offer);
     return offer;
@@ -460,15 +471,13 @@ export function offerSeal(v: Vault, r: { line: Line; grade: SealGrade; hero: str
 }
 
 /**
- * Claim a tray offer: 1 a day, paid from `wallet` (the caller takes `cost` off the player's stardust and crystal).
- * Returns the new Seal and its cost, or an error (nothing changed).
+ * Claim a tray offer (one that waited because the stash was full): free and as often as the stash has room (owner
+ * 2026-12-03). `wallet` and the returned `cost` stay for the callers (always 0). Returns the new Seal, or an error.
  */
-export function claimSeal(v: Vault, id: string, wallet: { stardust: number; crystal: number }, now: number, scale = 1): { seal: Seal; cost: { stardust: number; crystal: number } } | string {
+export function claimSeal(v: Vault, id: string, wallet: { stardust: number; crystal: number }, now: number, _scale = 1): { seal: Seal; cost: { stardust: number; crystal: number } } | string {
   pruneTray(v, now);
   const o = v.tray.find((x) => x.id === id);
   if (!o) return 'no such offer';
-  const day = dayOf(now, scale);
-  if (v.claimDay === day) return 'claimed today';
   const cost = claimCost(v, o.grade);
   if (wallet.stardust < cost.stardust) return 'not enough stardust';
   if (wallet.crystal < cost.crystal) return 'not enough crystal';
@@ -477,7 +486,6 @@ export function claimSeal(v: Vault, id: string, wallet: { stardust: number; crys
   if (cost.stardust) seal.paid = cost.stardust;
   if (o.grade === 'D' && cost.stardust === 0) v.freeD++;
   v.tray = v.tray.filter((x) => x.id !== id);
-  v.claimDay = day;
   return { seal, cost };
 }
 
@@ -615,7 +623,7 @@ export function vaultView(v: Vault, now: number, scale = 1) {
     tray: v.tray.filter((o) => o.exp > now).map((o) => ({ ...o, cost: claimCost(v, o.grade) })),
     mail: v.mail.filter((o) => o.exp > now).map((o) => ({ ...o, cost: claimCost(v, o.grade) })),
     /** a claim is left today; free D Seals left; when the next game day starts (a claim is possible again) */
-    claim: { left: v.claimDay !== day, freeD: Math.max(0, FREE_D_SEALS - v.freeD), next: CLOCK_EPOCH + ((day + 1) * DAY_MS) / scale },
+    claim: { left: true, freeD: 0, next: CLOCK_EPOCH + ((day + 1) * DAY_MS) / scale },
     clock: { day, week, scale },
   };
 }

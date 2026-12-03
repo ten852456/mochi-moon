@@ -902,7 +902,13 @@ function dropRankedOffer() {
   rankedGen++;
 }
 /** the heroes offered for the next run: from its seed off chain (none while the Ranked offer is on its way), from the chain's randomness on chain */
-const offerOf = (seed: number | null) => (seed === null ? [] : R.offerFor(pickMode, seed, FU.usablePool() ?? undefined));
+const offerOf = (seed: number | null) => (seed === null ? [] : R.offerFor(pickMode, seed, FU.usablePool() ?? undefined, sealNeed()));
+/** owner 2026-12-03: a new player's first Casual runs always offer an owned hero with no Seal on yet (sim/run.ts offerFor) */
+function sealNeed(): string[] | undefined {
+  if (!FU.farm || Math.max(VU.vault?.runs ?? 0, M.localHistory().length) >= R.GUARANTEE_RUNS) return undefined;
+  const seals = VU.vault?.seals ?? [];
+  return FU.farm.owned.filter((h) => !seals.some((s) => s.on === h));
+}
 function heroOffer(): string[] {
   if (!C.chainOn()) return offerOf(offerSeed());
   if (!chainChoices && chainConn === 'ready' && !chainStarting && !runActive()) {

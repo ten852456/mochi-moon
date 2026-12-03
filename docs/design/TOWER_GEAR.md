@@ -8,6 +8,9 @@ nothing asks for rules 3, sends a `gear` set or passes a `light` yet, and rules 
 
 - 3 slots per hero: weapon = attack, armour = HP, charm = utility (stagger bar, or Rations heal more). The Seal slot
   stays. Tiers T1 / T2 / T3. Neutral pieces: worn, a weapon takes the hero's own look and name.
+- Looks (`src/web/art/chibi.ts` `Arm`): a worn weapon keeps the class shape and the Dressing Room colours; the tier adds
+  an ornament at its tip (T1 tassel, T2 crescent moon, T3 dawn star) and the special a glow in its colour, brighter for a
+  rarer step. Tower climbs, the equipment page and the upgrade page only; a broken weapon shows nothing.
 - Obtained from Tower drops only: no shop, no craft, the house sells none. Upgrade, reroll, repair, synthesise back
   and taking duplicates apart use town ore and dropped pieces.
 - Base (attack / HP): T1 +12%, T2 +24%, T3 +38%. Charm bar +10 / 15 / 20%, Ration +15 / 24 / 33% (the Ration numbers

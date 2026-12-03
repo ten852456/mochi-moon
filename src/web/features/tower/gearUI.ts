@@ -18,7 +18,8 @@ import { baseHp, heroFace, itemAttr, resImg, sealChip, sealOn } from '../town/it
 import { STAT } from '../town/itemFacts';
 import { setVault, vault } from '../town/vaultUI';
 import { ZONES } from '../story/storyData';
-import { baseFx, gearName, leftShort, leftText, pctOf, repairText, scrapText, SLOT_WORD, SPECIAL_COL, SPECIAL_WORD, specialFx, TIER_COL } from './gearFacts';
+import { armKey, lookKey, myLook, renderChibi, rollLook, type Arm } from '../../art/chibi';
+import { armOf, baseFx, gearName, leftShort, leftText, pctOf, repairText, scrapText, SLOT_WORD, SPECIAL_COL, SPECIAL_WORD, specialFx, TIER_COL } from './gearFacts';
 
 type View = 'main' | 'up' | 'roll' | 'floors' | 'light';
 let view: View = 'main';
@@ -54,6 +55,19 @@ function heroes(): string[] {
 }
 const heroName = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 export const wornOn = (h: string, slot: GearSlot) => items().find((g) => g.on === h && g.slot === slot);
+/** a worn weapon as the hero shows it (a broken one gives nothing, so it shows nothing) */
+const wornArm = (h: string) => {
+  const w = wornOn(h, 'weapon');
+  return w && w.left > 0 ? armOf(w) : undefined;
+};
+/** the hero in its Dressing Room look, with a Tower weapon's ornament and glow (cached per look) */
+const faces: Record<string, string> = {};
+function gearFace(h: string, arm?: Arm) {
+  const seed = myLook(h, 0);
+  const k = lookKey(h, seed) + armKey(arm);
+  faces[k] ??= renderChibi({ ...rollLook(h, seed), ...(arm ? { arm } : {}) });
+  return `<span class="tw-face" aria-hidden="true">${faces[k]}</span>`;
+}
 /** what a hero wears for the engine's own numbers (broken pieces give nothing) */
 export function setOf(h: string, swap?: GearItem): GearSet {
   const set: GearSet = {};
@@ -153,7 +167,7 @@ function mainHTML(): string {
   const lit = gear.light.steps.some((x) => x > 0) || gear.light.cores > 0;
   return `<div class="gw">
     <section class="gw-box gw-hero">
-      <div class="gw-slots"><div>${cell(wornOn(hero, 'weapon'), 'weapon')}${cell(wornOn(hero, 'armour'), 'armour')}</div><div class="gw-face">${hero ? heroFace(hero) : ''}<b>${esc(hero ? heroName(hero) : '')}</b></div><div>${cell(wornOn(hero, 'charm'), 'charm')}<span class="gw-cell seal">${seal ? sealChip(seal) : `<small>${L('ตรา', 'Seal')}</small><small class="muted">${L('ว่าง', 'empty')}</small>`}</span></div></div>
+      <div class="gw-slots"><div>${cell(wornOn(hero, 'weapon'), 'weapon')}${cell(wornOn(hero, 'armour'), 'armour')}</div><div class="gw-face">${hero ? gearFace(hero, wornArm(hero)) : ''}<b>${esc(hero ? heroName(hero) : '')}</b></div><div>${cell(wornOn(hero, 'charm'), 'charm')}<span class="gw-cell seal">${seal ? sealChip(seal) : `<small>${L('ตรา', 'Seal')}</small><small class="muted">${L('ว่าง', 'empty')}</small>`}</span></div></div>
       <div class="gw-row"><div class="gw-heroes${hs.length > 3 ? ' many' : ''}">${hs.map((h) => `<button class="gw-h${h === hero ? ' on' : ''}" aria-pressed="${h === hero}" data-a="towerGearHero" data-h="${esc(h)}" aria-label="${esc(heroName(h))}">${heroFace(h)}<span class="gw-hn">${esc(heroName(h))}</span></button>`).join('')}</div>
       <button class="gw-go gw-best" data-a="towerGearBest" ${busy || !hero ? 'disabled' : ''}>${L('ใส่ดีสุด', 'Wear the best')}</button></div>
     </section>
@@ -181,7 +195,7 @@ function upHTML(g: GearItem): string {
   const capWord = g.tier === 2 ? L(`T3 เหลือสิทธิ์สัปดาห์นี้ ${gear.t3Left} จาก 3 ชิ้น`, `${gear.t3Left} of 3 T3 upgrades left this week`) : L('T1 → T2 ไม่จำกัดต่อสัปดาห์', 'T1 → T2 has no weekly limit');
   return `<div class="gw gw-page">
     <section class="gw-box">${head(L('ตีบวก', 'Upgrade'), '')}
-      <div class="gw-big">${cell(g, g.slot, '', true)}</div>
+      ${g.slot === 'weapon' && g.on && g.left > 0 && !top ? `<div class="gw-big gw-looks" title="${esc(L('อาวุธบนตัวฮีโร่ ตอนนี้ → หลังตีบวก', 'The weapon on the hero: now → after'))}">${gearFace(g.on, armOf(g))}<b class="gw-arrow">→</b>${gearFace(g.on, armOf(to))}</div>` : `<div class="gw-big">${cell(g, g.slot, '', true)}</div>`}
       <b class="gw-name" style="--t:${TIER_COL[g.tier]}">${esc(gearName(g))} <em>${SLOT_WORD[g.slot]()} T${g.tier}</em></b>
       <span>${esc(baseFx(g))}</span>${g.special ? `<span style="color:${SPECIAL_COL[g.special.id]}">${esc(specialFx(g.special, g.tier))}</span>` : ''}
       <small>${esc(where(g))}</small>

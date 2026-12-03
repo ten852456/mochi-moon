@@ -81,6 +81,10 @@
 .gw-big { display: flex; justify-content: center; }
 .gw-big .gw-cell { width: 120px; min-height: 120px; }
 .gw-big .gw-svg { width: 52px; height: 52px; }
+/* the upgrade page, a worn weapon: the hero now → after (tier ornament, special glow) */
+.gw-looks { align-items: center; gap: 4px; }
+.gw-looks .tw-face { width: 92px; height: 106px; }
+.gw-looks .gw-arrow { font-size: 20px; color: #ffd572; }
 .gw-note { margin: auto 0 0; font-size: 13px; color: #c9bff0; }
 .gw-lead { margin: 0; font-size: 13px; color: #c9bff0; }
 .gw-flow { display: flex; align-items: center; justify-content: center; gap: 8px; }

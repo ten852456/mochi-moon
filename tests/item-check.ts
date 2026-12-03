@@ -3,6 +3,7 @@
 import { setLangValue } from '../src/shared/i18n';
 import { BAND_CAP } from '../src/sim/tower';
 import * as GF from '../src/web/features/tower/gearFacts';
+import { WEAPON_TIP, armKey, renderChibi, rollLook } from '../src/web/art/chibi';
 import { HEROES } from '../src/sim/heroes';
 import { GEAR_SLOTS, GEAR_TIERS, SPECIAL_RANGE, specialsOf } from '../src/sim/towerGear';
 import { LINES } from '../src/sim/types';
@@ -58,6 +59,18 @@ check('every hero has its own weapon name at every tier', HEROES.every((h) => GE
 check('T3 weapon reads +38%, best boss special +18%, front special −6.8%', GF.baseFx({ slot: 'weapon', tier: 3 }).includes('38%') && GF.specialFx({ id: 'boss', step: 4 }, 3).includes('+18%') && GF.specialFx({ id: 'front', step: 4 }, 3).includes('−6.8%'));
 check('every special has words and a colour', (Object.keys(SPECIAL_RANGE) as (keyof typeof SPECIAL_RANGE)[]).every((id) => !!GF.SPECIAL_COL[id]));
 check('no gear shows the plain number', F.gearText(290, 1_000_000) === '290');
+// PR 6: a worn Tower weapon on the hero (looks only): tier ornament, special glow
+{
+  const plain = rollLook('knight', 0);
+  const svg = (arm?: Parameters<typeof armKey>[0]) => renderChibi({ ...plain, ...(arm ? { arm } : {}) });
+  check('weapon looks: every class weapon has a tip for the ornament', HEROES.every((h) => !!WEAPON_TIP[rollLook(h.id, 0).parts.weapon]));
+  check('weapon looks: no weapon draws exactly as before', svg(undefined) === renderChibi(plain));
+  const t = [1, 2, 3].map((tier) => svg({ tier: tier as 1 | 2 | 3 }));
+  check('weapon looks: each tier draws its own ornament, without a glow', new Set([svg(), ...t]).size === 4 && t.every((s) => !s.includes('<filter')));
+  const a = GF.armOf({ tier: 2, special: { id: 'boss', step: 3 } });
+  check('weapon looks: the special glows in its colour, a rarer step brighter', !!a && a.glow === GF.SPECIAL_COL.boss && svg(a).includes('flood-color="#ff8a8a" flood-opacity="0.94"') && svg({ ...a!, step: 0 }).includes('flood-opacity="0.75"'));
+  check('weapon looks: texture keys differ by tier, colour and step, none without a weapon', armKey() === '' && new Set([armKey({ tier: 1 }), armKey({ tier: 2 }), armKey(a), armKey({ ...a!, step: 1 })]).size === 4);
+}
 if (fails) {
   console.error(`${fails} item check(s) failed`);
   process.exit(1);

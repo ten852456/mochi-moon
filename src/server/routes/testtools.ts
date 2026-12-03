@@ -40,7 +40,7 @@ export function adminTestPlayer(raw: unknown): Res {
     ...LINES.slice(0, sealRoom).map((line, i) => ({ kind: 'seal', line, grade: 'C', roll: 7 + (i % 3), timing: i % 2 ? 'late' : 'early' })),
     ...(room('ration') ? [{ kind: 'supply', id: 'ration', n: room('ration') }] : []),
     ...(room('spareHeart') ? [{ kind: 'supply', id: 'spareHeart', n: room('spareHeart') }] : []),
-    ...(Math.max(0, BALANCE - (v0?.testBalance ?? 0)) ? [{ kind: 'balance', cents: Math.max(0, BALANCE - (v0?.testBalance ?? 0)) }] : []),
+    ...(Math.max(0, BALANCE - (v0?.testBalance ?? V.TEST_BALANCE)) ? [{ kind: 'balance', cents: Math.max(0, BALANCE - (v0?.testBalance ?? V.TEST_BALANCE)) }] : []),
     // equipment: one piece of each slot and tier the player does not have yet (pressing again adds nothing new),
     // T3s first, only as many as the bag has room for (a full bag would turn them into parts)
     ...(['weapon', 'armour', 'charm'] as const)

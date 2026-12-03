@@ -7,7 +7,7 @@ import { esc } from '../ui/html';
 const KEY = 'mochi.admin';
 const root = document.getElementById('admin')!;
 let token = sessionStorage.getItem(KEY) ?? '';
-let tab: 'overview' | 'economy' | 'v51' | 'feedback' | 'waitlist' | 'runs' | 'announce' = 'overview';
+let tab: 'overview' | 'economy' | 'v51' | 'feedback' | 'waitlist' | 'runs' | 'announce' | 'test' = 'overview';
 
 const when = (t: number) => new Date(t).toLocaleString();
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '–');
@@ -35,7 +35,7 @@ function login(err = '') {
 }
 
 function shell(body: string) {
-  const tabs = ['overview', 'economy', 'v51', 'feedback', 'waitlist', 'runs', 'announce'] as const;
+  const tabs = ['overview', 'economy', 'v51', 'feedback', 'waitlist', 'runs', 'announce', 'test'] as const;
   root.innerHTML = `<nav class="bar"><img src="/assets/img/logo.webp" alt="" width="110"><b>Admin</b>
     ${tabs.map((t) => `<button data-tab="${t}" aria-pressed="${t === tab}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
     <span class="sp"></span><a href="/" target="_blank">Site ↗</a><a href="/play" target="_blank">Game ↗</a><button data-out>Log out</button></nav>
@@ -215,10 +215,25 @@ async function announce() {
     <button>Save</button><span class="ok"></span></form>`;
 }
 
+/** test tools (staging and local, TEST_TOOLS=on): make a player able to try every screen at once */
+async function test() {
+  let pid = '';
+  try {
+    pid = localStorage.getItem('mochi.pid') ?? '';
+  } catch {
+    /* private mode */
+  }
+  return `<form class="card tp"><h2>Test player</h2>
+    <p class="note">Gives a player everything to try every screen: all heroes owned with a Hero Book build, full town storages, stardust, tickets, eggs, cosmetics, Seals, supplies, Moonstone, test money, 3 counted Tower climbs, and equipment when the server has it on. Works only on a server with TEST_TOOLS=on (staging and local, never live).</p>
+    <label>Player id<input name="pid" maxlength="64" value="${esc(pid)}" placeholder="open /play once in this browser first"></label>
+    <p class="note">${pid ? 'Filled in with the player of this browser: after the button, open /play in this browser.' : 'No player in this browser yet: open /play once, then come back.'}</p>
+    <button>Make test player</button> <a href="/play/" target="_blank" rel="noopener">Open the game</a><p class="ok"></p></form>`;
+}
+
 async function show() {
   if (!token) return login();
   try {
-    const body = await { overview, economy, v51, feedback, waitlist, runs, announce }[tab]();
+    const body = await { overview, economy, v51, feedback, waitlist, runs, announce, test }[tab]();
     shell(body);
     bindTab();
   } catch (e) {
@@ -245,6 +260,17 @@ function bindTab() {
     const a = Object.assign(document.createElement('a'), { href: url, download: `mochi-waitlist-${new Date().toISOString().slice(0, 10)}.csv` });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+  });
+  const tp = root.querySelector<HTMLFormElement>('form.tp');
+  tp?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const out = tp.querySelector('.ok')!;
+    try {
+      const r = await call<{ heroes: number; gear: boolean; market: boolean }>('/api/admin/test-player', { method: 'POST', body: JSON.stringify({ playerId: String(new FormData(tp).get('pid') ?? '').trim() }) });
+      out.textContent = `Done ✓ ${r.heroes} heroes${r.gear ? ', equipment' : ''}${r.market ? ', market open' : ''}: reload /play`;
+    } catch (err) {
+      out.textContent = (err as Error).message;
+    }
   });
   const ann = root.querySelector<HTMLFormElement>('form.ann');
   ann?.addEventListener('submit', async (e) => {

@@ -116,8 +116,14 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   results come back to Solana, scrubbed of secrets.
 - **Engine:** a bit-exact Rust port of the TS sim v22 (integer-only, runs on SBF): 20,000 fights and 20,000 runs
   (1.9 M actions) match the TS game exactly, with the v0.0.1 run rules since 2026-12-03 (branch feat/onchain-prep);
-  CI requires both. The deployed devnet program `7yVgjz…` still runs the 2026-11-25 run rules until a new program is
-  deployed.
+  CI requires both. The devnet program `7yVgjz…` still runs the 2026-11-25 run rules; the test program below runs
+  the current ones.
+- **Test program (2026-12-03):** `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` on devnet, SBPFv3 (678,224 B), the
+  owner's own devnet key as upgrade authority; the game's `chain.json` plays its season `2133844153` (until
+  2027-01-02). Devnet end-to-end on it 19/19 (a real-VRF run whose 10 fights replay identically in the TS game,
+  privacy, season end, claim).
+- **Devnet takes only SBPFv3 programs** since epoch 1224 (SIMD-0500): `7yVgjz…` (SBPFv0) keeps running but can no
+  longer be upgraded with an Anchor 1.0.2 build; see `onchain/README.md`.
 - **On chain today vs server:** on chain = Arena runs, every roll in a run, season ranking and claim. Still only on
   the game server = town, resources, hero unlocks, eggs and hatching, looks, Tower, equipment, vault, market. Owner
   decision 2026-12-03: hybrid (trust-critical rules on chain, the rest on the server with an on-chain record), a new
@@ -168,6 +174,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-03: onchain test program deployed (branch feat/onchain-prep; owner decision: a new devnet program id, JJ's untouched): `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS`, SBPFv3 built with Agave 4.x `cargo-build-sbf` (devnet rejects SBPF v0–v2 deploys since SIMD-0500, epoch 1224; Anchor 1.0.2's build cannot make v3). Program tests 4/4, devnet end-to-end 19/19, UI season `2133844153` until 2027-01-02 in `src/web/public/chain.json`. New `onchain/scripts/build-devnet.sh` and `retarget.mjs` (points a copy at any program id, VRF identities derived). Not audited; devnet only.
 - 2026-12-03: onchain prep (branch feat/onchain-prep = feat/cosmetics-eggs + main, not merged): the Rust run engine has the v0.0.1 run rules (random day-1 shop, first reroll of a day free, relic days 2/4/6 with one relic that fits the build and no hero-line weight, lone wolf from the second relic day, days 1–2 losses 1 HP, streak gold cap +2); `RELIC_LUCK`, `RELIC_WEIGHT`, `LONEWOLF_DAY`, `EARLY_LOSS_DAYS` are generated from `src/sim` (no rule change in TS, `SIM_VERSION` 22). Parity 20,000/20,000 fights and runs; CI now requires whole runs. `npm run ts-to-rust` runs on Windows with the GNU Rust toolchain. New 🔗 header button on every screen: on-chain settings (mode switch to `?chain=1`, network, RPC, TEE, program, season, rules version, wallet and session key, what is on chain vs server). Not deployed: the devnet program still has the old run rules.
 - 2026-12-03: Tower equipment, the screen (PR feat/tower-gear-screen, not merged until the owner sees it; shown only when the server has `TOWER_GEAR=on`): the Tower's Gear tab shows the hero with its three slots and the Seal, the stats with a preview of the picked piece, and the bag by type; wear, wear the best, synthesise back, repair, take apart, pick the slot of a drop. Upgrade, reroll, lantern and the floor pages come later. Display only.
 - 2026-12-03: Tower equipment, the guiding lantern (PR feat/tower-gear-lantern, off unless `TOWER_GEAR=on`; owner decision 2026-12-02): a step is crafted from 3 light shards (counted climbs, by progress in the zone you stopped in), 1 light core (a finished Arena run, one a day), 20 wood and 20 ore, and makes that zone's monsters 6% weaker (max 10 steps; a boss clear burns one). Boards and the weekly Moonstone are computed without it. Details: `docs/design/TOWER_GEAR.md`.

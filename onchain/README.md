@@ -70,15 +70,27 @@ revoked, and is a member of the account's privacy permission together with the o
 
 ## Build and deploy
 
-Linux / WSL with the Solana CLI and Anchor 1.0.2:
+**Devnet only accepts SBPFv3 since epoch 1224 (2026-12):** SIMD-0500 ("Disable deployment of SBPF v0, v1 and v2
+programs") is active. Programs deployed before keep running (`7yVgjz…` is SBPFv0), but a new deploy **or an upgrade**
+must be SBPFv3. `anchor build` (Anchor 1.0.2) pins platform-tools v1.52, which cannot build v3, and its deploy fails
+with `invalid account data for instruction`. Build with the Agave 4.x `cargo-build-sbf` (platform-tools v1.57)
+instead; with `--no-idl` it is the same build.
+
+Linux / WSL with the Agave 4.x CLI, Rust, node and a C compiler (`build-essential`):
 
 ```bash
-cd onchain
-anchor build -p mochi-game --ignore-keys --no-idl          # add: -- --features bench  for bench builds
-solana program deploy target/deploy/mochi_game.so --program-id <keypair> -u devnet
+# any program id: copies onchain/ to ~/mochi-build, points the copy at the id (declare_id!, Anchor.toml and the two
+# VRF identities derived from it: scripts/retarget.mjs), runs the program tests, builds SBPFv3, optionally deploys
+onchain/scripts/build-devnet.sh <program-keypair.json> [deploy <payer-keypair.json>]
 ```
 
-The upgrade authority of the devnet program is the admin key in `~/.config/solana/id.json`.
+The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTITY` do not belong to `declare_id!`
+(they are constants derived from the program id): `retarget.mjs` derives both, so never hand-copy them.
+
+| Deployment | Program id | Format | Upgrade authority |
+|---|---|---|---|
+| devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
+| devnet test (2026-12-03) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 678,224 B, v0.0.1 run rules | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 ## Scripts
 

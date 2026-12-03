@@ -19,7 +19,8 @@ import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey,
 const UI = process.argv.includes('--ui');
 const BASE = 'https://api.devnet.solana.com', TEE = 'https://devnet-tee.magicblock.app';
 const VALIDATOR = new PublicKey('MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo');
-const PROGRAM = new PublicKey('7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r');
+// PROGRAM_ID=<id>: another deployment of mochi-game (e.g. a test program); default the devnet program in Anchor.toml
+const PROGRAM = new PublicKey(process.env.PROGRAM_ID ?? '7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r');
 const DLP = new PublicKey('DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh');
 const PERMISSION_PROGRAM = new PublicKey('ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1');
 const MAGIC_VAULT = new PublicKey('MagicVau1t999999999999999999999999999999999');

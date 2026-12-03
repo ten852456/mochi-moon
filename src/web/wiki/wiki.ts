@@ -6,6 +6,7 @@ import { setLangValue, type Lang } from '../../shared/i18n';
 import { esc } from '../ui/html';
 import './wiki.css';
 import type { Pair, WikiFacts } from './wikiFacts';
+import { search, snippet, split, terms, type Piece, type SearchDoc } from './wikiSearch';
 
 declare const __WIKI__: WikiFacts;
 declare const __APP_VERSION__: string;
@@ -25,6 +26,8 @@ let lang: Lang = (() => {
 const t = (th: string, en: string) => (lang === 'th' ? th : en);
 const p = (x: Pair) => esc(lang === 'th' ? x[0] : x[1]);
 const n = (x: number) => x.toLocaleString('en-US');
+/** 1st, 2nd, 3rd, 4th, 11th, 21st */
+const nth = (x: number) => `${x}${x % 100 >= 11 && x % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[x % 10] ?? 'th'}`;
 const IMG = '/assets/img/';
 const icon = (src: string, alt = '') => `<img class="ic" src="${IMG}${src}" alt="${esc(alt)}" width="28" height="28" loading="lazy" decoding="async">`;
 const lineOf = (id: string) => W.lines.find((l) => l.id === id)!;
@@ -254,7 +257,7 @@ function tower() {
   return `
   ${status('on', t('Kit ใช้อยู่ตอนนี้ อุปกรณ์หอเวท (หน้าถัดไป) จะมาแทนเมื่อเปิด', 'Kit is used today; Tower equipment (next page) replaces it when it opens'))}
   ${facts([
-    [t('ชั้น', 'Floors'), t(`${T.floors} · โซนละ ${T.zone} ชั้น · บอสทุกชั้นที่ ${T.zone}`, `${T.floors} · ${T.zone}-floor zones · a boss every ${T.zone}th floor`)],
+    [t('ชั้น', 'Floors'), t(`${T.floors} · โซนละ ${T.zone} ชั้น · บอสทุกชั้นที่ ${T.zone}`, `${T.floors} · ${T.zone}-floor zones · a boss every ${nth(T.zone)} floor`)],
     [t('ทีม', 'Team'), t('3 ตัว จากฮีโร่ที่มีแล้วและมี build ในสมุดฮีโร่', '3 owned heroes with a Hero Book build')],
     [t('มอนสเตอร์โตต่อชั้น', 'Monster growth'), t(`เลือด +${T.hpStep}% · พลังโจมตี +${T.atkStep}% ต่อชั้น`, `HP +${T.hpStep}% · attack +${T.atkStep}% a floor`)],
     [t('ตัวปรับรายวัน', 'Daily modifiers'), t(`F11–20 ชั้นละ 1: ${T.mods.map(p).join(', ')}`, `F11–20 get one each: ${T.mods.map(p).join(', ')}`)],
@@ -297,7 +300,7 @@ function gear() {
     `F${f}`,
     d.slot ? slot(d.slot) : t('เลือกเอง', 'you pick'),
     `T${d.tiers[0]} ${Math.round((1 - d.high) * 100)}% · T${d.tiers[1]} ${Math.round(d.high * 100)}%`,
-    t(`ครั้งที่ ${d.sure} ได้ T${d.sureTier} แน่นอน`, `T${d.sureTier} sure on the ${d.sure}th clear`),
+    t(`ครั้งที่ ${d.sure} ได้ T${d.sureTier} แน่นอน`, `T${d.sureTier} sure on the ${nth(d.sure)} clear`),
   ]);
   return `
   ${status('switch', t('ตอนนี้หอเวทยังใช้ Kit', 'the Tower uses Kit today'))}
@@ -322,7 +325,7 @@ function gear() {
     [
       [t('ความทน', 'Wear'), t(`${G.runs} การปีนแล้วพัง (ยังใส่อยู่แต่ไม่มีผล) · ซ่อม ${tiers.map((x) => `T${x} ${G.repair[x]}`).join(' / ')} แร่`, `${G.runs} climbs, then it breaks (still worn, no effect) · repair ${tiers.map((x) => `T${x} ${G.repair[x]}`).join(' / ')} ore`)],
       [t('ตีบวก', 'Upgrade'), t(`T1→T2 ${G.upgrade[1].odds * 100}% (ครั้งที่ ${G.upgrade[1].sure} แน่นอน, แร่ ${G.upgrade[1].ore}) · T2→T3 ${G.upgrade[2].odds * 100}% (ครั้งที่ ${G.upgrade[2].sure}, แร่ ${G.upgrade[2].ore}) · ใช้วัตถุดิบ 1 ต่อครั้ง · ชิ้นหลักไม่หาย · T3 สัปดาห์ละ ${G.t3Week}`, `T1→T2 ${G.upgrade[1].odds * 100}% (sure on try ${G.upgrade[1].sure}, ${G.upgrade[1].ore} ore) · T2→T3 ${G.upgrade[2].odds * 100}% (try ${G.upgrade[2].sure}, ${G.upgrade[2].ore} ore) · 1 part a try · the piece is never lost · ${G.t3Week} T3 a week`)],
-      [t('สุ่มค่าพิเศษ', 'Reroll'), t(`${tiers.map((x) => `T${x} ${G.reroll[x]}`).join(' / ')} แร่ · เลือกเก็บของเดิมได้ · ครั้งที่ ${G.rerollSure} ได้ระดับสูงสุดแน่นอน`, `${tiers.map((x) => `T${x} ${G.reroll[x]}`).join(' / ')} ore · keep the old one if you like · the best step is sure on the ${G.rerollSure}th`)],
+      [t('สุ่มค่าพิเศษ', 'Reroll'), t(`${tiers.map((x) => `T${x} ${G.reroll[x]}`).join(' / ')} แร่ · เลือกเก็บของเดิมได้ · ครั้งที่ ${G.rerollSure} ได้ระดับสูงสุดแน่นอน`, `${tiers.map((x) => `T${x} ${G.reroll[x]}`).join(' / ')} ore · keep the old one if you like · the best step is sure on the ${nth(G.rerollSure)}`)],
       [t('แยกชิ้น', 'Take apart'), t(`ได้วัตถุดิบ ${tiers.map((x) => `T${x} ${G.scrap[x]}`).join(' / ')}`, `gives parts ${tiers.map((x) => `T${x} ${G.scrap[x]}`).join(' / ')}`)],
       [t('กระเป๋า', 'Bag'), t(`${G.bag} ชิ้น (ที่ใส่อยู่ไม่นับ)`, `${G.bag} pieces (worn ones don't count)`)],
       [t('โคมนำทาง', 'Guiding lantern'), t(`เศษแสง ${G.light.shards} + แกนแสง ${G.light.core} + ไม้ ${G.light.wood} + แร่ ${G.light.ore} → มอนสเตอร์ในโซนอ่อนลง ${G.light.step}% (สูงสุด ${G.light.max} ขั้น) · ไม่นับบนกระดาน`, `${G.light.shards} light shards + ${G.light.core} core + ${G.light.wood} wood + ${G.light.ore} ore → the zone's monsters ${G.light.step}% weaker (max ${G.light.max}) · never on a board`)],
@@ -391,7 +394,7 @@ function eggs() {
   ${facts([
     [t('เครื่องฟัก', 'Hatchers'), E.machines.map((c, i) => `${i + 1}: ${costText(c)}`).join(' · ')],
     [t('กระเป๋าไข่', 'Egg bag'), t(`${E.nest} ใบ (ดรอปตอนเต็มหาย)`, `${E.nest} (drops into a full bag are lost)`)],
-    [t('การันตี', 'Pity'), t(`Epic ขึ้นไปภายใน ${E.pityEpic} ใบ · Legendary ภายใน ${E.pityLegend}`, `Epic+ by the ${E.pityEpic}th egg · Legendary by the ${E.pityLegend}th`)],
+    [t('การันตี', 'Pity'), t(`Epic ขึ้นไปภายใน ${E.pityEpic} ใบ · Legendary ภายใน ${E.pityLegend}`, `Epic+ by the ${nth(E.pityEpic)} egg · Legendary by the ${nth(E.pityLegend)}`)],
     [t('ได้ซ้ำ', 'Duplicate'), t(`ได้ผงดาว ${Object.values(E.dupe).join(' / ')}`, `pays ${Object.values(E.dupe).join(' / ')} stardust`)],
     [t('แต่งตัว', 'Dressing'), t(`เปลี่ยนชิ้นละ ${E.wear.part} · เปลี่ยนสี ${E.wear.colour} ผงดาว`, `${E.wear.part} stardust a part · ${E.wear.colour} a colour`)],
     [t('ไข่จากหอเวท', 'Tower eggs'), t(`โอกาสโตตามชั้น ไม่เกิน ${E.towerMax}%`, `chance grows with the floor, max ${E.towerMax}%`)],
@@ -434,9 +437,130 @@ const PAGES: Page[] = [
   { id: 'rank', icon: 'items/moonstone.webp', name: () => t('แรงค์', 'Rank'), blurb: () => t('แต้มจันทร์และขั้น', 'Moon points and tiers'), body: rank },
 ];
 
-function pageOf(): Page {
-  const id = location.hash.replace(/^#/, '');
-  return PAGES.find((pg) => pg.id === id) ?? PAGES[0];
+const pageById = (id: string) => PAGES.find((pg) => pg.id === id);
+/** #gear or #gear/specials: a category, and a part of it to land on */
+const hashParts = () => location.hash.replace(/^#/, '').split('/');
+const pageOf = (): Page => pageById(hashParts()[0]) ?? PAGES[0];
+const secOf = () => hashParts()[1] ?? '';
+
+// ---------- search ----------
+let query = '';
+/** the words to mark on the page a search result opens */
+let pendingMarks: string[] = [];
+let index: { lang: Lang; docs: SearchDoc[] } | null = null;
+const BLOCK = /^(P|LI|TD|TH|DT|DD|H3|DIV|TR|ASIDE|UL|OL|TABLE|SMALL|DL)$/;
+
+/** every category's text, one entry per part (parsed off the page, so images do not load) */
+function searchIndex(): SearchDoc[] {
+  if (index?.lang === lang) return index.docs;
+  const docs: SearchDoc[] = [];
+  const parser = new DOMParser();
+  for (const pg of PAGES) {
+    let cur: SearchDoc = { page: pg.id, sec: '', title: pg.name(), text: `${pg.blurb()} ` };
+    docs.push(cur);
+    const walk = (node: Node) => {
+      for (const c of Array.from(node.childNodes)) {
+        if (c.nodeType === Node.TEXT_NODE) cur.text += c.nodeValue ?? '';
+        else if (c.nodeType === Node.ELEMENT_NODE) {
+          const el = c as Element;
+          if (el.tagName === 'H2') {
+            cur = { page: pg.id, sec: el.id, title: el.textContent ?? '', text: '' };
+            docs.push(cur);
+            continue;
+          }
+          const block = BLOCK.test(el.tagName);
+          if (block) cur.text += ' ';
+          walk(el);
+          if (block) cur.text += el.tagName === 'TR' || el.tagName === 'LI' ? ' · ' : ' ';
+        }
+      }
+    };
+    walk(parser.parseFromString(pg.body(), 'text/html').body);
+  }
+  index = { lang, docs };
+  return docs;
+}
+
+const marked = (ps: Piece[]) => ps.map((x) => (x.hit ? `<mark>${esc(x.text)}</mark>` : esc(x.text))).join('');
+const hrefOf = (d: SearchDoc) => (d.sec ? `#${d.page}/${d.sec}` : `#${d.page}`);
+
+function results(q: string) {
+  const ws = terms(q);
+  const hits = search(searchIndex(), q);
+  const head = `<h1>${t('ค้นหา', 'Search')}</h1>`;
+  if (!ws.length) return `${head}<p class="lead">${t('พิมพ์อย่างน้อย 2 ตัวอักษร', 'Type at least 2 letters.')}</p>`;
+  if (!hits.length)
+    return `${head}<p class="lead">${t(`ไม่พบ “${esc(q.trim())}”`, `Nothing found for “${esc(q.trim())}”`)}</p><p class="note">${t('ลองคำที่สั้นลง หรือเลือกหมวดจากรายการ', 'Try a shorter word, or pick a category from the list.')}</p>`;
+  const many = hits.length >= 30;
+  return `${head}<p class="lead">${t(`${many ? '30 ที่แรก' : `พบ ${hits.length} ที่`}สำหรับ “${esc(q.trim())}”`, `${many ? 'The first 30 places' : `${hits.length} place${hits.length > 1 ? 's' : ''}`} for “${esc(q.trim())}”`)}</p>
+    <ol class="hits">${hits
+      .map(({ doc }) => {
+        const pg = pageById(doc.page)!;
+        return `<li><a href="${hrefOf(doc)}"><span class="where"><img src="${IMG}${pg.icon}" alt="" width="24" height="24" loading="lazy">${esc(pg.name())}${doc.sec ? ` <span aria-hidden="true">›</span> ${marked(split(doc.title, ws))}` : ''}</span><span class="snip">${marked(snippet(doc.text, ws))}</span></a></li>`;
+      })
+      .join('')}</ol>`;
+}
+
+/** mark the found words on the opened page, then bring the first one in the chosen part into view */
+function land(sec: string, ws: string[]) {
+  const main = document.getElementById('main');
+  if (!main) return;
+  if (ws.length) {
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    for (const node of nodes) {
+      const ps = split(node.data, ws);
+      if (!ps.some((x) => x.hit)) continue;
+      const frag = document.createDocumentFragment();
+      for (const x of ps) {
+        if (!x.hit) frag.append(x.text);
+        else {
+          const m = document.createElement('mark');
+          m.textContent = x.text;
+          frag.append(m);
+        }
+      }
+      node.replaceWith(frag);
+    }
+  }
+  const h = sec ? document.getElementById(sec) : null;
+  const mark = Array.from(main.querySelectorAll('mark')).find((m) => !h || h.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING);
+  if (mark) mark.scrollIntoView({ block: 'center' });
+  else if (h) h.scrollIntoView();
+  else window.scrollTo(0, 0);
+}
+
+/** the sticky bars change height (the search drops to its own row on a phone): keep the side list and jumps clear of them */
+function measure() {
+  const top = document.querySelector<HTMLElement>('.top');
+  const side = document.querySelector<HTMLElement>('.side');
+  const h = top?.offsetHeight ?? 58;
+  const narrow = matchMedia('(max-width: 820px)').matches;
+  document.documentElement.style.setProperty('--toph', `${h}px`);
+  document.documentElement.style.scrollPaddingTop = `${h + (narrow ? (side?.offsetHeight ?? 0) : 0) + 12}px`;
+}
+
+const pageMain = (pg: Page) => `
+      <h1><img src="${IMG}${pg.icon}" alt="" width="44" height="44">${esc(pg.name())}</h1>
+      <p class="lead">${esc(pg.blurb())}</p>
+      ${pg.body()}
+      <footer class="foot">${t(`ตัวเลขทุกตัวอ่านจากโค้ดของเกม เวอร์ชัน ${__APP_VERSION__} ตอนสร้างหน้านี้`, `Every number is read from the game's code, version ${__APP_VERSION__}, when this page is built.`)}</footer>`;
+
+function showMain() {
+  const main = document.getElementById('main')!;
+  main.innerHTML = query.trim() ? results(query) : pageMain(pageOf());
+}
+
+/** open a result: the same address as now does not fire hashchange, so land by hand */
+function openResult(href: string) {
+  pendingMarks = terms(query);
+  if (location.hash === href) {
+    query = '';
+    render();
+    land(secOf(), pendingMarks);
+    pendingMarks = [];
+  } else location.hash = href;
 }
 
 function render() {
@@ -449,7 +573,10 @@ function render() {
   <header class="top">
     <a class="brand" href="/"><img src="${IMG}site/logo.webp" alt="Mochi Moon" width="560" height="153"></a>
     <b class="title">${t('วิกิ', 'Wiki')}</b>
-    <span class="grow"></span>
+    <form class="search" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <input type="search" id="q" value="${esc(query)}" placeholder="${t('ค้นหา เช่น ตรา, T3, คริสตัล', 'Search, e.g. Seal, T3, crystal')}" aria-label="${t('ค้นหาในวิกิ', 'Search the wiki')}" autocomplete="off" enterkeyhint="search">
+    </form>
     <div class="lang" role="group" aria-label="Language">
       <button type="button" data-lang="th" aria-pressed="${lang === 'th'}">TH</button>
       <button type="button" data-lang="en" aria-pressed="${lang === 'en'}">EN</button>
@@ -460,13 +587,9 @@ function render() {
     <nav class="side" aria-label="${t('หมวด', 'Categories')}">
       ${PAGES.map((x) => `<a href="#${x.id}"${x === pg ? ' aria-current="page"' : ''}><img src="${IMG}${x.icon}" alt="" width="32" height="32" loading="lazy">${esc(x.name())}</a>`).join('')}
     </nav>
-    <main id="main">
-      <h1><img src="${IMG}${pg.icon}" alt="" width="44" height="44">${esc(pg.name())}</h1>
-      <p class="lead">${esc(pg.blurb())}</p>
-      ${pg.body()}
-      <footer class="foot">${t(`ตัวเลขทุกตัวอ่านจากโค้ดของเกม เวอร์ชัน ${__APP_VERSION__} ตอนสร้างหน้านี้`, `Every number is read from the game's code, version ${__APP_VERSION__}, when this page is built.`)}</footer>
-    </main>
+    <main id="main" aria-live="polite"></main>
   </div>`;
+  showMain();
   root.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((b) =>
     b.addEventListener('click', () => {
       lang = b.dataset.lang === 'th' ? 'th' : 'en';
@@ -478,10 +601,49 @@ function render() {
       render();
     }),
   );
+  const input = root.querySelector<HTMLInputElement>('#q')!;
+  input.addEventListener('input', () => {
+    query = input.value;
+    showMain();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && input.value) {
+      e.preventDefault();
+      input.value = query = '';
+      showMain();
+    }
+  });
+  root.querySelector('form.search')!.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const first = search(searchIndex(), query)[0];
+    if (first) openResult(hrefOf(first.doc));
+  });
+  root.querySelector('#main')!.addEventListener('click', (e) => {
+    const a = (e.target as Element).closest<HTMLAnchorElement>('.hits a');
+    if (!a) return;
+    e.preventDefault();
+    openResult(a.getAttribute('href')!);
+  });
+  const side = root.querySelector<HTMLElement>('.side')!;
+  const cur = side.querySelector<HTMLElement>('[aria-current]');
+  if (cur && side.scrollWidth > side.clientWidth) side.scrollLeft = cur.offsetLeft - (side.clientWidth - cur.offsetWidth) / 2;
+  measure();
 }
 
 window.addEventListener('hashchange', () => {
+  const ws = pendingMarks;
+  pendingMarks = [];
+  query = '';
   render();
-  window.scrollTo(0, 0);
+  land(secOf(), ws);
+});
+window.addEventListener('resize', measure);
+// "/" jumps to the search, as on many reference sites
+document.addEventListener('keydown', (e) => {
+  const el = e.target as HTMLElement;
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || el.closest('input, textarea, [contenteditable]')) return;
+  e.preventDefault();
+  document.querySelector<HTMLInputElement>('#q')?.focus();
 });
 render();
+if (secOf()) land(secOf(), []);

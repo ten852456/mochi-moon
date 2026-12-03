@@ -106,6 +106,21 @@ function roster(): string[] {
   const owned = farm?.owned ?? [];
   return Object.keys(vault?.saves ?? {}).filter((h) => owned.includes(h));
 }
+/** heroes with a Save the player does not own (played from the free rotation or a Ranked offer): not in the Tower */
+function unownedSaves(): string[] {
+  const owned = farm?.owned ?? [];
+  return farm ? Object.keys(vault?.saves ?? {}).filter((h) => !owned.includes(h)) : [];
+}
+/** those heroes greyed out, and why: without this they just vanish from the Tower (owner 2026-12-03) */
+function unownedHTML(): string {
+  const u = unownedSaves();
+  if (!u.length) return '';
+  const why = L('มี build แล้ว แต่ยังไม่ได้รับเป็นฮีโร่ของเรา (เล่นจากฮีโร่หมุนเวียนหรือข้อเสนอแรงค์): รับที่หอฮีโร่ก่อน แล้วจะใช้ในหอเวทได้', 'Has a build, but you do not own this hero yet (played from the free rotation or a Ranked offer): adopt it in the Hero Hall to use it in the Tower');
+  const heroes = u
+    .map((h) => `<button class="tw-bench-h tw-unowned" disabled title="${esc(why)}" aria-label="${esc(`${name(h)}: ${why}`)}">${heroFace(h)}<span><b>${esc(name(h))}</b><small>🔒 ${L('ยังไม่ได้รับ', 'not owned yet')}</small></span></button>`)
+    .join('');
+  return `<p class="tw-sub">${why}</p><div class="tw-bench">${heroes}</div>`;
+}
 
 /** lines that hold the front well (shields, heals, thorns, dodge): Auto puts one of them in front */
 const FRONT_LINES = new Set<string>(['shield', 'heal', 'poison', 'dodge']);
@@ -263,7 +278,7 @@ function needHTML(): string {
   const r = roster();
   const dots = [0, 1, 2].map((i) => `<span class="tw-need${r[i] ? ' on' : ''}">${r[i] ? heroFace(r[i]) : '<b>?</b>'}<small>${r[i] ? esc(name(r[i])) : L('ยังไม่มี', 'empty')}</small></span>`).join('');
   return `<div class="tw-box tw-lock"><b>${L(`ทีมหอเวท ${r.length}/3`, `Tower team ${r.length}/3`)}</b><div class="tw-needs">${dots}</div>
-    <p class="small">${L('ต้องมีฮีโร่ 3 ตัวที่มี build ในสมุดฮีโร่: เล่นรอบในสนามประลองให้จบ แล้วกดเก็บ build', 'You need 3 heroes with a Hero Book Save: finish Arena runs and keep their builds')}</p></div>`;
+    <p class="small">${L('ต้องมีฮีโร่ 3 ตัวที่มี build ในสมุดฮีโร่: เล่นรอบในสนามประลองให้จบ แล้วกดเก็บ build', 'You need 3 heroes with a Hero Book Save: finish Arena runs and keep their builds')}</p>${unownedHTML()}</div>`;
 }
 
 function teamHTML(t: TowerView) {
@@ -305,6 +320,7 @@ function teamHTML(t: TowerView) {
   return `<section class="tw-box tw-step"><h4><span class="tw-num">1</span>${L('จัดทีมและลำดับ', 'Team and order')} <button class="small" data-a="towerAuto" data-key="a">${icon('sparkle')} ${L('จัดให้', 'Auto')}</button></h4>
     <div class="tw-cards">${cards}</div>
     ${bench ? `<p class="tw-sub">${tip}</p><div class="tw-bench">${bench}</div>` : ''}
+    ${unownedHTML()}
   </section>`;
 }
 

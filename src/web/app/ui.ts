@@ -748,10 +748,14 @@ let marketAsked = false;
 /** the store and the farm answered at least once (or failed): the hero pick stops waiting for them */
 let vaultTried = false;
 let farmTried = false;
+/** a store request is on its way (after a run the store is asked again: the pick waits for the fresh one) */
+let vaultLoading = false;
 const askVault = (when: View[]) => {
   if (vaultAsked) return;
   vaultAsked = true;
+  vaultLoading = true;
   void VU.loadVault(() => {
+    vaultLoading = false;
     vaultTried = true; // answered or failed: no automatic retry (a failed store leaves the usual hero offer)
     // the hero pick too: its offer may change once the store is known (the first-runs guarantee)
     if (when.includes(view) || view === 'title') render();
@@ -1092,7 +1096,7 @@ function startHero(id: string) {
   const seed = offerSeed();
   // a Casual start waits while the store or the farm is still on its way (the first-runs offer guarantee is worked
   // out with them); a request that failed does not block play: the usual offer stands
-  if (pickMode === 'casual' && !C.chainOn() && ((!VU.vault && !vaultTried) || (!FU.farm && !farmTried))) {
+  if (pickMode === 'casual' && !C.chainOn() && (vaultLoading || (!VU.vault && !vaultTried) || (!FU.farm && !farmTried))) {
     toast = L('กำลังโหลดข้อมูลฮีโร่ อีกครู่เดียว', 'Loading your heroes, one moment');
     return render();
   }

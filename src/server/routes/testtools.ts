@@ -12,9 +12,9 @@ import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { GEAR_ON, db, save } from '../store';
-import { farmOf } from './farm';
+import { FARM_TIME_SCALE, farmOf } from './farm';
 import { fillTowerBank } from './tower';
-import { adminVaultGrant } from './vault';
+import { adminVaultGrant, vaultOf } from './vault';
 
 export const TEST_TOOLS = process.env.TEST_TOOLS === 'on';
 /** a test player's stardust and test money at least (they are topped up, never lowered) */
@@ -22,6 +22,7 @@ const STARDUST = 5000;
 const BALANCE = 10_000; // cents
 const TOWN_LV = 10;
 const SEALS = 6;
+const MOONSTONE = 4;
 
 export function adminTestPlayer(raw: unknown): Res {
   if (!TEST_TOOLS) return { status: 403, json: { error: 'test tools are off on this server (TEST_TOOLS=on turns them on)' } };
@@ -39,13 +40,26 @@ export function adminTestPlayer(raw: unknown): Res {
     ...LINES.slice(0, sealRoom).map((line, i) => ({ kind: 'seal', line, grade: 'C', roll: 7 + (i % 3), timing: i % 2 ? 'late' : 'early' })),
     ...(room('ration') ? [{ kind: 'supply', id: 'ration', n: room('ration') }] : []),
     ...(room('spareHeart') ? [{ kind: 'supply', id: 'spareHeart', n: room('spareHeart') }] : []),
-    { kind: 'moonstone', n: 2, source: 'weekly' },
     ...(Math.max(0, BALANCE - (v0?.testBalance ?? 0)) ? [{ kind: 'balance', cents: Math.max(0, BALANCE - (v0?.testBalance ?? 0)) }] : []),
-    ...(GEAR_ON ? (['weapon', 'armour', 'charm'] as const).flatMap((slot) => [{ kind: 'gear', slot, tier: 3 }, { kind: 'gear', slot, tier: 2 }, { kind: 'gear', slot, tier: 1 }]) : []),
+    // equipment: T3s first, only as many pieces as the bag has room for (a full bag would turn them into parts)
+    ...(['weapon', 'armour', 'charm'] as const)
+      .flatMap((slot) => [3, 2, 1].map((tier) => ({ kind: 'gear', slot, tier })))
+      .sort((a, b) => b.tier - a.tier)
+      .slice(0, GEAR_ON ? Math.max(0, G.GEAR_BAG - (v0?.gear ? G.bagCount(v0.gear) : 0)) : 0),
   ];
-  const g = adminVaultGrant({ playerId, grants });
-  if (g.status !== 200) return g;
+  const gearGiven = grants.filter((x) => x.kind === 'gear').length;
+  if (grants.length) {
+    const g = adminVaultGrant({ playerId, grants });
+    if (g.status !== 200) return g;
+  } else {
+    // nothing to add to the store (a second press): it still exists, with its equipment part when that is on
+    const ve = vaultOf(playerId, now, true)!;
+    if (GEAR_ON && !ve.gear) G.openGear(ve, now);
+  }
   const v = db.vaults[playerId];
+  // Moonstone to try Crack and the market: added straight, so it never uses up the week's earned allowance
+  const ms = v.moonstone.bound + v.moonstone.tradable;
+  if (ms < MOONSTONE) v.moonstone[process.env.MOON_MARKET === 'on' ? 'tradable' : 'bound'] += MOONSTONE - ms;
   if (GEAR_ON && v.gear) {
     // parts to try upgrades, and what one lantern step costs in shards and cores
     for (const slot of ['weapon', 'armour', 'charm'] as const) v.gear.parts[slot] = Math.max(v.gear.parts[slot], 30);
@@ -64,9 +78,12 @@ export function adminTestPlayer(raw: unknown): Res {
   f.machines = F.MACHINES_MAX;
   for (const kind of C.EGG_KINDS) if (f.eggs.length < F.NEST) f.eggs.push({ h: 0, need: 0, from: now, kind });
   // the machines too: one egg ready to hatch now, the others mid-way
-  F.machineSlots(f).forEach((m, i, slots) => {
+  const slots = F.machineSlots(f);
+  slots.forEach((m, i) => {
     if (!m) slots[i] = { egg: { h: 0, need: 0, from: now, kind: C.EGG_KINDS[i % C.EGG_KINDS.length] }, start: now, ms: i === 0 ? 0 : (6 + 4 * i) * 3_600_000 };
   });
+  // at least one ready to hatch, even when the machines were already full of waiting eggs
+  if (!slots.some((m) => m && F.incLeft(m, now, FARM_TIME_SCALE) === 0)) slots[0]!.ms = 0;
   const looks = C.PARTS.filter((p) => !p.cls).flatMap((p) => [1, 4, 9, 16].map((n) => C.variantId(p.id, n)));
   f.cosmetics = [...new Set([...f.cosmetics, ...looks])];
   f.updatedAt = now;
@@ -78,5 +95,5 @@ export function adminTestPlayer(raw: unknown): Res {
 
   fillTowerBank(playerId, now);
   save();
-  return { status: 200, json: { ok: true, playerId, heroes: f.owned.length, gear: GEAR_ON, market: process.env.MOON_MARKET === 'on' } };
+  return { status: 200, json: { ok: true, playerId, heroes: f.owned.length, gear: GEAR_ON, gearGiven, ...(GEAR_ON && !gearGiven ? { note: 'the equipment bag is full: no pieces added' } : {}), market: process.env.MOON_MARKET === 'on' } };
 }

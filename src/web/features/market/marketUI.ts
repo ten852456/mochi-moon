@@ -33,7 +33,9 @@ export function loadMarket(onDone?: () => void): Promise<void> {
   return loading;
 }
 
-const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+/** chain mode: whole stardust; the server's prototype: cents of test money */
+const inStardust = () => market?.unit === 'stardust';
+const money = (c: number) => (inStardust() ? `${c} ${L('ผงดาว', 'stardust')}` : `$${(c / 100).toFixed(2)}`);
 /** "Moonstone", "Kit T2", "🔥 Burn C8", "✨ Ice Bright" */
 export function productName(key: string): string {
   if (key === 'moonstone') return resFacts('moonstone').name;
@@ -79,17 +81,22 @@ export function marketHTML(): string {
       'The market opens when you have something to trade: Moonstone from Tower F20, a Kit T2 or a C Seal of roll 7+',
     )}</p>`;
   const fee = Math.round(m.fee * 100);
-  const head = `<p>${L('เงินทดสอบ', 'Test money')} <b>${money(m.balance)}</b> <small class="muted">${L(
-    `ไม่ใช่เงินจริง · ผู้ขายเสียค่าธรรมเนียม ${fee}% · ของจากตลาดใช้ได้ในหอเวทเท่านั้น ไม่เข้าสนามประลอง`,
-    `not real money · the seller pays a ${fee}% fee · market items work only in the Tower, never in the Arena`,
-  )}</small></p>`;
+  const head = m.unit === 'stardust'
+    ? `<p>${L('ผงดาวของคุณ', 'Your stardust')} <b>${money(m.balance)}</b> <small class="muted">${L(
+        `ซื้อขายกับผู้เล่นบนเชน · ผู้ขายเสียค่าธรรมเนียม ${fee}% (เผาทิ้ง) · ของจากตลาดใช้ได้ในหอเวทเท่านั้น ไม่เข้าสนามประลอง`,
+        `trade with players on chain · the seller pays a ${fee}% fee (burned) · market items work only in the Tower, never in the Arena`,
+      )}</small></p>`
+    : `<p>${L('เงินทดสอบ', 'Test money')} <b>${money(m.balance)}</b> <small class="muted">${L(
+        `ไม่ใช่เงินจริง · ผู้ขายเสียค่าธรรมเนียม ${fee}% · ของจากตลาดใช้ได้ในหอเวทเท่านั้น ไม่เข้าสนามประลอง`,
+        `not real money · the seller pays a ${fee}% fee · market items work only in the Tower, never in the Arena`,
+      )}</small></p>`;
   const bidOf = (key: string) => m.products.find((p) => p.key === key)?.bid;
   const sellRow = (item: string, key: string, o: What = {}, note = '') => {
     const bid = bidOf(key);
     const net = bid !== undefined ? bid - Math.floor(bid * m.fee) : undefined;
     return `<div class="it-row mrow">${productCell(key, o, note)}<div class="it-act">
       ${net !== undefined ? `<button class="small primary" data-a="mktSell" data-i="${esc(item)}" ${busy ? 'disabled' : ''}>${L('ขายทันที', 'Sell now')} ${money(net)}</button>` : ''}
-      <span class="mlist"><input class="mprice" type="number" min="1" step="1" placeholder="${L('ราคา (เซนต์)', 'price (cents)')}" aria-label="${esc(L('ราคาตั้งขาย (เซนต์)', 'listing price (cents)'))}">
+      <span class="mlist"><input class="mprice" type="number" min="1" step="1" placeholder="${inStardust() ? L('ราคา (ผงดาว)', 'price (stardust)') : L('ราคา (เซนต์)', 'price (cents)')}" aria-label="${esc(inStardust() ? L('ราคาตั้งขาย (ผงดาว)', 'listing price (stardust)') : L('ราคาตั้งขาย (เซนต์)', 'listing price (cents)'))}">
       <button class="small" data-a="mktList" data-i="${esc(item)}" ${busy ? 'disabled' : ''}>${L('ตั้งขาย', 'List')}</button></span></div></div>`;
   };
   const mine = m.mine;
@@ -132,14 +139,14 @@ const ERR_TH: Record<string, string> = {
   'too many listings': 'ตั้งขายได้ไม่เกิน 10 รายการ', 'no tradable moonstone': 'ไม่มีหินจันทร์ที่ขายได้', 'no such item': 'ไม่มีของชิ้นนี้',
   'no bot buys this: list it for players': 'บอทไม่รับซื้อ: ตั้งขายให้ผู้เล่นแทน', 'stash full': 'ช่องเก็บตราเต็ม', 'kit full': 'ช่องเก็บ Kit เต็ม',
   'nothing stored yet: finish a run first': 'ยังไม่มีของ: เล่นให้จบสักรอบก่อน', 'the market is full, try later': 'ตลาดเต็ม ลองใหม่ภายหลัง',
-  'the offer changed: look again': 'ราคาเปลี่ยนแล้ว ดูใหม่อีกครั้ง', 'bad key': 'ไม่มีสินค้านี้', 'bad item': 'ไม่มีของชิ้นนี้',
+  'the offer changed: look again': 'ราคาเปลี่ยนแล้ว ดูใหม่อีกครั้ง', 'not enough': 'ผงดาวไม่พอ', 'bad key': 'ไม่มีสินค้านี้', 'bad item': 'ไม่มีของชิ้นนี้',
 };
 const errText = (e: unknown) => {
   const mm = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
   let why = mm ? mm[1] : String(e);
   try { why = (JSON.parse(why) as { error?: string }).error ?? why; } catch { /* plain text */ }
   if (why.startsWith('not tradable')) return L('ขายไม่ได้ (ใส่อยู่ ผูกบัญชี หรือไม่ใช่ของพลัง)', why);
-  if (why.startsWith('price is')) return L('ราคาต้องเป็นจำนวนเต็ม 1-100000 เซนต์', why);
+  if (why.startsWith('price is')) return L(inStardust() ? 'ราคาต้องเป็นจำนวนเต็ม 1-100000 ผงดาว' : 'ราคาต้องเป็นจำนวนเต็ม 1-100000 เซนต์', why);
   if (why.startsWith('too many requests')) return L('ช้าลงหน่อย ลองใหม่อีกครู่', why);
   return L(ERR_TH[why] ?? why, why);
 };
@@ -157,7 +164,8 @@ export async function marketAction(a: string, el: HTMLElement): Promise<string> 
     case 'mktList': {
       const input = el.closest('.mrow')?.querySelector<HTMLInputElement>('.mprice');
       const price = Number(input?.value);
-      if (!Number.isInteger(price) || price < 1) return L('ใส่ราคาเป็นเซนต์ (จำนวนเต็ม)', 'Enter a price in cents (a whole number)');
+      if (!Number.isInteger(price) || price < 1)
+        return inStardust() ? L('ใส่ราคาเป็นผงดาว (จำนวนเต็ม)', 'Enter a price in stardust (a whole number)') : L('ใส่ราคาเป็นเซนต์ (จำนวนเต็ม)', 'Enter a price in cents (a whole number)');
       body = { op: 'list', item: i, price };
       break;
     }

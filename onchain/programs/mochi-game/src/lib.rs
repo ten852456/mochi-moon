@@ -39,6 +39,10 @@ pub mod town;
 pub use town::*;
 pub mod climb;
 pub use climb::*;
+pub mod store;
+pub use store::*;
+pub mod market;
+pub use market::*;
 
 declare_id!("7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r");
 
@@ -313,9 +317,13 @@ pub mod mochi_game {
                 }
                 .invoke_signed(&[signer_seeds])?;
             }
-            // the Tower board: public (everyone reads it), like the monument
-            K_TBOARD => {
-                view_mut::<TowerBoard>(&acc)?;
+            // the Tower board and the market shards: public (everyone reads them), like the monument
+            K_TBOARD | K_MARKET => {
+                if kind == K_TBOARD {
+                    view_mut::<TowerBoard>(&acc)?;
+                } else {
+                    view_mut::<MarketShard>(&acc)?;
+                }
                 if !exists {
                     permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, vec![], signer_seeds, false)?;
                 }
@@ -586,7 +594,10 @@ pub mod mochi_game {
         };
         archive(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, slot)?;
         if let Some(tower) = ctx.remaining_accounts.first() {
-            climb::book_run(tower, &pl.owner, &prof, &build, wins, losses)?;
+            // the store's Seal offer rolls: from the run's VRF secret (fixed when the run began, read by nobody)
+            let h = hashv(&[&b"mochi-seal"[..], &pl.revealed_secret[..], &pl.revealed_vrf[..], &pl.revealed_run.to_le_bytes()[..]]).to_bytes();
+            let rnd = [u32::from_le_bytes(h[..4].try_into().unwrap()), u32::from_le_bytes(h[4..8].try_into().unwrap())];
+            climb::book_run(tower, &pl.owner, &prof, &build, wins, losses, rnd, town::now_ms()?)?;
         }
         Ok(())
     }
@@ -740,13 +751,10 @@ pub mod mochi_game {
     pub fn set_tower_session(ctx: Context<TowerOwner>, key: Pubkey, expiry: i64) -> Result<()> {
         climb::do_set_tower_session(ctx, key, expiry)
     }
-    /// TEE, owner or session key: keep (0) or drop (1) a hero's pending run in the Hero Book
-    pub fn book_op(ctx: Context<BookOp>, op: u8, hero: u8) -> Result<()> {
-        climb::do_book_op(ctx, op, hero)
-    }
-    /// TEE, owner or session key: lock a team for a counted climb (spends a banked climb) and ask the VRF for its seed
-    pub fn tower_lock(ctx: Context<TowerLock>, heroes: [u8; 3]) -> Result<()> {
-        climb::do_lock(ctx, heroes)
+    /// TEE, owner or session key: lock a team (with its worn Seals and Kit, the supply rule and the supplies taken)
+    /// for a counted climb (spends a banked climb) and ask the VRF for its seed
+    pub fn tower_lock(ctx: Context<TowerLock>, heroes: [u8; 3], rule: u8, ration: u8, spare: u8) -> Result<()> {
+        climb::do_lock(ctx, heroes, rule, ration, spare)
     }
     pub fn retry_tower_seed(ctx: Context<TowerLock>) -> Result<()> {
         climb::do_retry_seed(ctx)
@@ -761,6 +769,48 @@ pub mod mochi_game {
         require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
         climb::do_seed(&ctx.accounts.tower, &randomness, climb_no)
     }
+    // ======================= the account store (src/store.rs) and the market (src/market.rs) =======================
+
+    /// TEE, owner or session key: store ops (claim / discard / take a mail, keep / drop a Hero Book run, equip /
+    /// unequip, glow, merge, dissolve, craft), all-or-nothing
+    pub fn store_act(ctx: Context<StoreAct>, ops: Vec<u8>) -> Result<()> {
+        store::do_store_act(ctx, ops)
+    }
+    /// TEE: one Crack step of a C Seal (paid now, rolled by the VRF callback `crack_apply`)
+    pub fn crack_request(ctx: Context<CrackRequest>, id: u16) -> Result<()> {
+        store::do_crack_request(ctx, id)
+    }
+    pub fn retry_crack(ctx: Context<CrackRequest>) -> Result<()> {
+        store::do_retry_crack(ctx)
+    }
+    pub fn crack_apply(ctx: Context<CrackApply>, randomness: [u8; 32], req: u32) -> Result<()> {
+        let b = ctx.accounts.board.as_ref().map(|b| b.to_account_info());
+        store::do_crack_apply(&ctx.accounts.tower, b.as_ref(), &randomness, req)
+    }
+    /// LOCAL VALIDATOR ONLY (feature "local"): the admin stands in for the VRF oracle.
+    #[cfg(feature = "local")]
+    pub fn local_crack_apply(ctx: Context<LocalCrackApply>, randomness: [u8; 32], req: u32) -> Result<()> {
+        require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
+        let b = ctx.accounts.board.as_ref().map(|b| b.to_account_info());
+        store::do_crack_apply(&ctx.accounts.tower, b.as_ref(), &randomness, req)
+    }
+    /// Solana, any payer: a market shard (["market", shard], public; made once, for every season)
+    pub fn init_market(ctx: Context<InitMarket>, shard: u16) -> Result<()> {
+        market::do_init_market(ctx, shard)
+    }
+    /// TEE, owner or session key: list a tradable item (1 Moonstone, 2 Seal, 3 Kit) for `price` stardust
+    pub fn market_list(ctx: Context<MarketSell>, kind: u8, id: u16, price: u32) -> Result<()> {
+        market::do_list(ctx, kind, id, price)
+    }
+    /// TEE: take a listing back
+    pub fn market_cancel(ctx: Context<MarketSell>, slot: u16, nonce: u32) -> Result<()> {
+        market::do_cancel(ctx, slot, nonce)
+    }
+    /// TEE: buy a listing (at most `max` stardust); the seller's town gets the price less the 10% fee (burned)
+    pub fn market_buy(ctx: Context<MarketBuy>, slot: u16, nonce: u32, max: u32) -> Result<()> {
+        market::do_buy(ctx, slot, nonce, max)
+    }
+
     /// TEE, owner or session key: play the climb on (floors, or a long fight in chunks); the last one pays it
     pub fn tower_play(ctx: Context<TowerPlay>, climb_no: u32, cursor: u32) -> Result<()> {
         climb::do_play(ctx, climb_no, cursor)
@@ -1297,6 +1347,8 @@ pub const K_MONUMENT: u8 = 6;
 pub const K_TOWER: u8 = 7;
 pub const K_TSLICE: u8 = 8;
 pub const K_TBOARD: u8 = 9;
+/// a market shard (["market", shard]): public
+pub const K_MARKET: u8 = 10;
 
 /// the seeds (without bump) of kind `kind`'s PDA; Player / RunSecret use the signer's key
 fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey) -> Result<([&'a [u8]; 3], usize)> {
@@ -1311,6 +1363,7 @@ fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey)
         K_TOWER => ([b"tower", signer.as_ref(), &[]], 2),
         K_TSLICE => ([b"tslice", signer.as_ref(), sh], 3),
         K_TBOARD => ([b"tboard", s, &[]], 2),
+        K_MARKET => ([b"market", sh, &[]], 2),
         _ => return err!(GameError::BadAccount),
     })
 }
@@ -1977,6 +2030,20 @@ pub enum GameError {
     NoSave,
     #[msg("no counted climb left today")]
     NoClimbLeft,
+    #[msg("no room in the store")]
+    StoreFull,
+    #[msg("no such item")]
+    NoItem,
+    #[msg("a Seal was claimed today")]
+    ClaimedToday,
+    #[msg("not enough")]
+    NotEnough,
+    #[msg("that slot is taken")]
+    SlotTaken,
+    #[msg("this item cannot be traded")]
+    NotTradable,
+    #[msg("the listing is gone or costs more")]
+    ListingGone,
 }
 
 

@@ -7,7 +7,9 @@
 //! - the season's Tower record: counted climbs banked (1 a day, up to 3), first clears, the best score
 //! - the counted climb in progress: the team (3 Saves copied at the lock), the VRF seed, the climb state
 //!
-//! A counted climb (routes/tower.ts, bare teams until stage 4: no Seals, Kit, gear or supplies):
+//! - the account store (store.rs: Seals, Kit, supplies, Moonstone, line rank, the Seal tray)
+//!
+//! A counted climb (routes/tower.ts, rules 2: the worn Seal and Kit, supplies; no equipment):
 //!   tower_lock(heroes)  spends a banked climb, copies the 3 Saves, asks the VRF for the seed (the seed does not
 //!                       exist yet when the team is locked, so a climb cannot be re-rolled)
 //!   tower_seed          the VRF callback: the seed, the climb starts
@@ -16,7 +18,8 @@
 //!                       goes into the 3 slice accounts ["tslice", owner, i] and the next tower_play carries it on.
 //!                       How a fight is cut up never changes it (engine test tower_chunk). The cursor makes a retried
 //!                       or duplicated transaction a no-op (refused).
-//!   the transaction that ends the climb pays it: ore and eggs into the Profile's town, first clears, the board.
+//!   the transaction that ends the climb pays it: ore and eggs into the Profile's town, Moonstone (weekly F20 clear,
+//!   first clears F10 / F20), first clears, the board, the unused supplies back, the worn Seals and Kit worn down.
 //! Practice climbs run in the browser only (same engine, nothing to pay).
 //! The slices are private with no members (nobody reads a fight mid-way). The Tower and the slices are made and
 //! delegated once, at setup: a delegated account cannot be made or grown on the TEE, and a delegation copies the
@@ -24,7 +27,7 @@
 use crate::*;
 use mochi_engine::farm::{Farm, FloorDrop};
 use mochi_engine::rng::{Fnv, Rng};
-use mochi_engine::tower::{climb_start, floor_begin, floor_end, floors_for, score, ClimbState, Team, TowerHero, BAND_FULL, SUPPLY_NONE};
+use mochi_engine::tower::{climb_start, floor_begin, floor_end, floors_for, score, ClimbState, Team, TowerHero, TowerSeal, BAND_FULL};
 use mochi_engine::tower_data::{TOWER_FIGHT_VERSION, TOWER_FLOORS};
 use mochi_engine::tower_fight::{fight_init, fight_out, fight_step, new_sim, TSim, TSIM_SIZE};
 
@@ -67,10 +70,8 @@ pub const TS_CLIMBING: u8 = 2;
 /// the last climb is over and paid (its result stays readable)
 pub const TS_DONE: u8 = 3;
 
-pub const BOOK_KEEP: u8 = 0;
-pub const BOOK_DROP: u8 = 1;
 
-const TOWER_BODY: usize = 4 * 8 + 2 * 32 + 11 * 4 + 2 + 10 + 3 * BUILD_BYTES + CLIMB_BYTES + 2 * NH * SAVE_BYTES;
+const TOWER_BODY: usize = 4 * 8 + 2 * 32 + 11 * 4 + 2 + 10 + 3 * BUILD_BYTES + CLIMB_BYTES + 2 * NH * SAVE_BYTES + 1 + store::STORE_SIZE;
 pub const TOWER_PAD: usize = (8 - TOWER_BODY % 8) % 8;
 
 /// One per wallet, for good. Private to its owner + session key (TEE permission).
@@ -114,7 +115,8 @@ pub struct Tower {
     pub eggs_got: u8,
     pub eggs_missed: u8,
     pub first_new: u8,
-    pub _p: u8,
+    /// Moonstone the last climb gave
+    pub moon_new: u8,
     /// the climb's team: front, middle, back (builds as the Saves were at the lock)
     pub team: [u8; 3 * BUILD_BYTES],
     /// mochi_engine::tower::ClimbState (as before the current floor's start)
@@ -122,10 +124,15 @@ pub struct Tower {
     /// Hero Book: per hero (HERO_IDS index) its Save and its pending run
     pub saves: [u8; NH * SAVE_BYTES],
     pub pending: [u8; NH * SAVE_BYTES],
+    pub _p2: u8,
+    /// the account store (offset 2,576)
+    pub store: store::Store,
     pub _pad: [u8; TOWER_PAD],
 }
-// the browser reads the Tower at fixed offsets (features/chain/towerChain.ts): climb state 224 B, Tower 2,576 B
-const _: () = assert!(CLIMB_BYTES == 224 && core::mem::size_of::<Tower>() == TOWER_BODY + TOWER_PAD && TOWER_BODY + TOWER_PAD == 2576);
+// the browser reads the Tower at fixed offsets (features/chain/towerChain.ts): climb state 224 B, the store at 2,576,
+// Tower 3,624 B
+const _: () = assert!(CLIMB_BYTES == 224 && core::mem::size_of::<Tower>() == TOWER_BODY + TOWER_PAD && TOWER_BODY + TOWER_PAD == 3624);
+const _: () = assert!(core::mem::offset_of!(Tower, store) == 2576);
 
 #[zero_copy]
 #[derive(Default)]
@@ -144,7 +151,8 @@ pub struct TowerBoard {
     pub magic: u32,
     pub season: u32,
     pub used: u32,
-    pub _r: u32,
+    /// Bright Seals made this season (the next serial)
+    pub brights: u32,
     pub entries: [BoardEntry; BOARD_N],
 }
 
@@ -173,7 +181,7 @@ fn check_tower(t: &Tower) -> Result<()> {
     Ok(())
 }
 /// owner or their unexpired session key
-fn tower_signer(t: &Tower, signer: &Signer) -> Result<()> {
+pub fn tower_signer(t: &Tower, signer: &Signer) -> Result<()> {
     check_tower(t)?;
     let k = signer.key();
     let session_ok = k != Pubkey::default() && t.session_key == k && Clock::get()?.unix_timestamp < t.session_expiry;
@@ -203,12 +211,19 @@ fn read_climb(t: &Tower) -> ClimbState {
 fn write_climb(t: &mut Tower, c: &ClimbState) {
     unsafe { core::ptr::write_unaligned(t.climb.as_mut_ptr() as *mut ClimbState, *c) }
 }
-/// the climb's bare team (stage 3: no Seals, Kit, gear or supplies)
+/// the climb's team as locked: builds, the worn Seal and Kit, the supplies taken (store.rs lock_gear)
 fn team_of(t: &Tower) -> Team {
-    let mut team = Team { supply_rule: SUPPLY_NONE, ..Team::default() };
+    let s = &t.store;
+    let mut team = Team { supply_rule: s.climb_take[0], ration: s.climb_take[1] as i64, spare_heart: s.climb_take[2] as i64, ..Team::default() };
     for i in 0..3 {
         let b: &[u8; BUILD_BYTES] = t.team[i * BUILD_BYTES..(i + 1) * BUILD_BYTES].try_into().unwrap();
-        team.heroes[i] = TowerHero { build: read_build(b), ..TowerHero::default() };
+        let g = &s.climb_gear[i * 8..i * 8 + 8];
+        team.heroes[i] = TowerHero {
+            build: read_build(b),
+            seal: if g[0] == 1 { Some(TowerSeal { line: g[1], grade_d: g[2] == 1, roll: g[3] as i64, late: g[4] == 1, mutated: g[5] == 1 }) } else { None },
+            kit_tier: g[6],
+            kit_line: g[7],
+        };
     }
     team
 }
@@ -257,6 +272,7 @@ pub fn do_init_tower(ctx: Context<InitTower>) -> Result<()> {
         let mut t = a.tower.load_init()?;
         t.magic = TOWER_MAGIC;
         t.layout = TOWER_LAYOUT;
+        t.store.claim_day = u32::MAX;
         t.owner = owner;
         t.state = TS_IDLE;
     }
@@ -306,7 +322,9 @@ pub fn do_set_tower_session(ctx: Context<TowerOwner>, key: Pubkey, expiry: i64) 
 
 /// finish_run: the run's build into the Hero Book (vault.ts onRunEnd): an owned hero's first Save is kept at once,
 /// else the run waits as pending. `tower` = the owner's Tower (optional account of finish_run; skipped if not made).
-pub fn book_run(tower: &AccountInfo, owner: &Pubkey, prof: &Profile, b: &[u8; BUILD_BYTES], wins: i64, losses: i64) -> Result<()> {
+/// Then the store's run end: line rank and the Seal offer (`rnd`: from the run's VRF secret).
+#[allow(clippy::too_many_arguments)]
+pub fn book_run(tower: &AccountInfo, owner: &Pubkey, prof: &Profile, b: &[u8; BUILD_BYTES], wins: i64, losses: i64, rnd: [u32; 2], now: i64) -> Result<()> {
     require_keys_eq!(tower.key(), tower_pda(owner), GameError::BadAccount);
     if *tower.owner != crate::ID {
         return Ok(()); // no Tower set up yet: the run is not recorded
@@ -330,37 +348,15 @@ pub fn book_run(tower: &AccountInfo, owner: &Pubkey, prof: &Profile, b: &[u8; BU
         t.pending[at..at + SAVE_BYTES].copy_from_slice(&e);
     }
     t.runs += 1;
-    Ok(())
-}
-
-/// keep the pending run as the hero's Save (owned heroes only), or drop it (vault.ts keepSave / dropPending)
-pub fn do_book_op(ctx: Context<BookOp>, op: u8, hero: u8) -> Result<()> {
-    let a = &ctx.accounts;
-    let mut t = a.tower.load_mut()?;
-    tower_signer(&t, &a.signer)?;
-    let p = a.profile.load()?;
-    town::check_profile_of(&p, &t.owner)?;
-    let h = hero as usize;
-    require!(h < NH, GameError::BadArgs);
-    let at = h * SAVE_BYTES;
-    require!(t.pending[at] == 1, GameError::NoSave);
-    match op {
-        BOOK_KEEP => {
-            require!(Farm::from_bytes(&p.farm).owns_hero(hero), GameError::NotOwner);
-            let e: [u8; SAVE_BYTES] = t.pending[at..at + SAVE_BYTES].try_into().unwrap();
-            t.saves[at..at + SAVE_BYTES].copy_from_slice(&e);
-            t.pending[at] = 0;
-        }
-        BOOK_DROP => t.pending[at] = 0,
-        _ => return err!(GameError::BadArgs),
-    }
+    store::on_run_end(&mut t.store, h as u8, wins, now, rnd);
     Ok(())
 }
 
 // ---------------- counted climb ----------------
 
-/// LOCK: 3 different owned heroes with a Save; spends a banked climb; asks the VRF for the seed.
-pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3]) -> Result<()> {
+/// LOCK: 3 different owned heroes with a Save, each with the Seal and Kit it wears; the supply rule and the supplies
+/// taken (0-2 each, out of the store until the climb's end); spends a banked climb; asks the VRF for the seed.
+pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3], rule: u8, ration: u8, spare: u8) -> Result<()> {
     let a = &ctx.accounts;
     season_active(&a.season)?;
     let (sid, day, slot) = (a.season.id, game_day(town::now_ms()?), Clock::get()?.slot);
@@ -376,8 +372,10 @@ pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3]) -> Result<()> {
             require!((h as usize) < NH && f.owns_hero(h), GameError::NotOwner);
             require!(t.saves[h as usize * SAVE_BYTES] == 1, GameError::NoSave);
         }
+        require!(t.store.crack_state == store::CR_NONE, GameError::Pending);
         roll_record(&mut t, sid, day);
         require!(t.bank >= 1, GameError::NoClimbLeft);
+        store::lock_gear(&mut t.store, &heroes, rule, ration, spare)?;
         t.bank -= 1;
         for (i, &h) in heroes.iter().enumerate() {
             let at = h as usize * SAVE_BYTES + 3;
@@ -395,6 +393,7 @@ pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3]) -> Result<()> {
         t.eggs_got = 0;
         t.eggs_missed = 0;
         t.first_new = 0;
+        t.moon_new = 0;
         t.score = 0;
         t.state = TS_SEEDING;
         t.lock_slot = slot;
@@ -521,14 +520,24 @@ fn pay_climb(t: &mut Tower, p: &mut Profile, c: &ClimbState, floors: &[mochi_eng
     t.eggs_missed = missed as u8;
     f.updated_at = now;
     p.farm = *f.as_bytes();
-    // first clears this season (their Moonstone comes with the vault, stage 4)
+    // the store: unused supplies back, the worn Seals and Kit worn down
+    store::climb_end_gear(&mut t.store, c.used_ration, c.used_heart);
+    // Moonstone: a counted clear of F20 (weekly cap); first clears this season, F10 / F20 give 1 bound each
+    let mut moon = 0;
+    if c.reached as usize >= TOWER_FLOORS {
+        moon += store::grant_moonstone(&mut t.store, 1, true, now);
+    }
     t.first_new = 0;
     for (k, &fl) in FIRST_CLEARS.iter().enumerate() {
         if c.reached >= fl && t.first_clears & (1 << k) == 0 {
             t.first_clears |= 1 << k;
             t.first_new |= 1 << k;
+            if fl == 10 || fl == 20 {
+                moon += store::grant_moonstone(&mut t.store, 1, false, now);
+            }
         }
     }
+    t.moon_new = moon;
     // the season record (the climb counts in the season it was locked in)
     if t.season == t.climb_season {
         t.climbs += 1;
@@ -617,15 +626,6 @@ pub struct TowerOwner<'info> {
     pub owner: Signer<'info>,
     #[account(mut, seeds = [b"tower".as_ref(), owner.key().as_ref()], bump)]
     pub tower: AccountLoader<'info, Tower>,
-}
-
-/// owner or session key, their Tower, their Profile (owned heroes)
-#[derive(Accounts)]
-pub struct BookOp<'info> {
-    pub signer: Signer<'info>,
-    #[account(mut)]
-    pub tower: AccountLoader<'info, Tower>,
-    pub profile: AccountLoader<'info, Profile>,
 }
 
 /// tower_lock / retry_tower_seed: + the VRF request accounts

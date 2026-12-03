@@ -6,6 +6,7 @@
 //   - a town request waiting for its roll (Profile pend_state 1) → local_farm_apply(random 32 bytes, req)
 //     (the previous season's monument is passed as this season's: a local season never turns over)
 //   - a counted Tower climb waiting for its seed (Tower state 1)  → local_tower_seed(random 32 bytes, climb_no)
+//   - a Seal's Crack step waiting for its roll (store crack_state 1) → local_crack_apply(random 32 bytes, req)
 // with fresh crypto randomness, signed by the season admin. On devnet / mainnet the VRF program does this.
 //   node onchain/scripts/local-vrf.mjs [--once]
 import fs from 'node:fs';
@@ -32,7 +33,8 @@ const PROFILE_DISC = crypto.createHash('sha256').update('account:Profile').diges
 const TOWER_DISC = crypto.createHash('sha256').update('account:Tower').digest().subarray(0, 8);
 // Profile (town.rs) and Tower (climb.rs) offsets, +8 discriminator
 const PROF = { pendReq: 8 + 100, pendState: 8 + 116 };
-const TOW = { climbNo: 8 + 100, state: 8 + 142 };
+const TOW = { climbNo: 8 + 100, state: 8 + 142, crackReq: 8 + 2576 + 24, crackState: 8 + 2576 + 65 };
+const tboard = pda([Buffer.from('tboard'), u32(cfg.season)]);
 const monument = pda([Buffer.from('monument'), u32(cfg.season)]);
 const ofKind = (disc) => c.getProgramAccounts(PROGRAM, { filters: [{ memcmp: { offset: 0, bytes: disc.toString('base64'), encoding: 'base64' } }] }).catch(() => []);
 async function send(name, data, keys) {
@@ -74,6 +76,13 @@ for (;;) {
   }
   for (const { pubkey, account } of await ofKind(TOWER_DISC)) {
     const d = account.data;
+    if (d.length > TOW.crackState && d[TOW.crackState] === 1) {
+      const key = `crack:${pubkey}:${d.readUInt32LE(TOW.crackReq)}`;
+      if (!answered.has(key)) {
+        answered.add(key);
+        await send('local_crack_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(TOW.crackReq))], [R(admin.publicKey, true), R(season), W(pubkey), W(tboard)]).then(() => console.log('answered crack', key)).catch((e) => console.error(key, e.message));
+      }
+    }
     if (d[TOW.state] !== 1) continue;
     const key = `tower:${pubkey}:${d.readUInt32LE(TOW.climbNo)}`;
     if (answered.has(key)) continue;

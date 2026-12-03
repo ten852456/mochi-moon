@@ -279,6 +279,8 @@ export type VaultOpReq =
 /** v5.1 prototype Moon Market (GET/POST /api/market), prices in cents of test money */
 export interface MarketView {
   open: boolean;
+  /** chain mode: prices and the balance are whole stardust (the server's prototype: cents of test money) */
+  unit?: 'stardust';
   fee: number;
   balance: number;
   products: {
@@ -314,6 +316,7 @@ const chainMode = () => typeof location !== 'undefined' && new URLSearchParams(l
 const town = () => import('../features/chain/townChain');
 /** chain mode: the Tower and the Hero Book live in the wallet's Tower account (features/chain/towerChain.ts) */
 const towerC = () => import('../features/chain/towerChain');
+const marketC = () => import('../features/chain/marketChain');
 
 export const api = {
   fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number }) =>
@@ -338,10 +341,10 @@ export const api = {
   towerClimb: (body: { playerId: string; heroes: string[]; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean; taster?: boolean }) =>
     chainMode() ? towerC().then((t) => t.chainTowerClimb(body)) : req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
   towerCraft: (playerId: string, item: import('../../shared/craft').CraftId) =>
-    chainMode() ? towerC().then((t) => t.chainTowerCraft()) : req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),
-  market: (playerId: string) => req<MarketView>('/api/market?' + qs({ playerId })),
+    chainMode() ? towerC().then((t) => t.chainTowerCraft(item)) : req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),
+  market: (playerId: string) => (chainMode() ? marketC().then((m) => m.chainMarket()) : req<MarketView>('/api/market?' + qs({ playerId }))),
   marketOp: (playerId: string, body: MarketOpReq) =>
-    req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(
+    chainMode() ? marketC().then((m) => m.chainMarketOp(body)) : req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(
       '/api/market', { method: 'POST', body: JSON.stringify({ playerId, ...body }) }),
   hatch: (playerId: string, slot: number) =>
     chainMode() ? town().then((t) => t.chainHatch(slot)) : req<{ got: string; rarity: Rarity; dupe: number; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId, slot }) }),

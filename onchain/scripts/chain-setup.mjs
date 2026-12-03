@@ -33,6 +33,11 @@ await send('init_ranking', [u32(season)], [W(admin.publicKey, true), W(pda([Buff
 await send('init_pool', [u32(season), u16(shard)], [W(admin.publicKey, true), W(pda([Buffer.from('pool'), u32(season), u16(shard)])), sys]);
 await send('init_monument', [u32(season)], [W(admin.publicKey, true), W(pda([Buffer.from('monument'), u32(season)])), sys]);
 await send('init_tower_board', [u32(season)], [W(admin.publicKey, true), W(pda([Buffer.from('tboard'), u32(season)])), sys]);
+// the Moon Market's shards (market.rs MARKET_SHARDS; made once, for every season)
+for (let shard = 0; shard < 4; shard++) {
+  const m = pda([Buffer.from('market'), u16(shard)]);
+  if (!(await c.getAccountInfo(m))) await send('init_market', [u16(shard)], [W(admin.publicKey, true), W(m), sys]);
+}
 const cfgPath = new URL('../../src/web/public/chain-local.json', import.meta.url);
 fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'local', rpc, program: programId, season, shard }, null, 2) + '\n');
 fs.writeFileSync(new URL('../.local-season.json', import.meta.url), JSON.stringify({ rpc, program: programId, season, shard, admin: [...admin.secretKey] }));

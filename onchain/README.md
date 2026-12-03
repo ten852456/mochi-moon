@@ -85,18 +85,28 @@ Instructions (sim v22, layout 4; randomness: docs/RANDOMNESS.md):
   into it.
 - **play (owner or session key, on the TEE):** `join_pool`, `begin_run` (VRF request), `vrf_callback` (VRF program only),
   `retry_vrf` (after VRF_TIMEOUT_SLOTS), `pick_hero`, `act`, `act_batch` (≤ 32 actions, atomic), `fight`, `finish_run`
-- **Tower (stage 3, src/climb.rs; owner or session key, on the TEE; bare teams until stage 4):** `finish_run` takes
+- **Tower (stage 3, src/climb.rs; owner or session key, on the TEE):** `finish_run` takes
   the Tower as an optional last account and records the run's build in the Hero Book (an owned hero's first Save at
-  once, later runs pending); `book_op` keeps (0) or drops (1) a pending run. A counted climb: `tower_lock(heroes)`
-  (3 owned heroes with a Save; spends a banked climb, 1 a day up to 3; VRF request), `tower_seed` (VRF callback),
+  once, later runs pending; kept or dropped with `store_act`), then the store's run end (line rank, the Seal offer
+  rolled from the run's VRF secret). A counted climb: `tower_lock(heroes, rule, ration, spare)`
+  (3 owned heroes with a Save, their worn Seal and Kit, the supplies taken; spends a banked climb, 1 a day up to 3;
+  VRF request), `tower_seed` (VRF callback),
   `retry_tower_seed` (after VRF_TIMEOUT_SLOTS), then `tower_play(climb_no, cursor)` until the climb is paid: floors are
   fought one after another; a fight that reaches the compute reserve (200K CU left) stops between two ticks, is saved
   in the slices and goes on in the next `tower_play` (the client sends them). The last one pays the climb: ore
-  (2 per floor F1-15) and eggs into the Profile's town, first clears, the season board. Practice climbs run in the
-  browser only.
+  (2 per floor F1-15) and eggs into the Profile's town, Moonstone (weekly F20, first clears F10 / F20), first clears,
+  the season board, unused supplies back, worn Seals 1 use and Kit 2. Practice climbs run in the browser only.
+- **store (stage 4, src/store.rs; in the Tower account; owner or session key, on the TEE):** `store_act(ops)`
+  (claim, discard, take mail, keep / drop a Hero Book run, equip, unequip, glow, merge, dissolve, craft; up to 16,
+  all-or-nothing; stardust and town resources from the Profile); `crack_request(id)` pays a Crack step, `crack_apply`
+  (VRF callback) rolls it, `retry_crack` after VRF_TIMEOUT_SLOTS. Equipment (Tower rules 3) is not on chain.
+- **market (stage 4, src/market.rs):** `init_market(shard)` (any payer, 4 shards ["market", shard], public, kind 10),
+  `market_list(kind, id, price)` (1 Moonstone, 2 Seal, 3 Kit; the item leaves the store; 10 a player),
+  `market_cancel(slot, nonce)`, `market_buy(slot, nonce, max)` (the buyer's stardust; the seller's Profile gets the
+  price less the 10% fee, burned). Prices are whole stardust, 1-100,000.
 - **season end:** `close_season`, `issue_proof`, `finalize_player` (scrub Player + RunSecret, commit back to Solana),
   `publish_root`, `clear_pool`, then players `claim_reward` with their Merkle proof
-- `local_vrf`, `local_apply`, `local_farm_apply`, `local_tower_seed` exist only with `--features local` (local
+- `local_vrf`, `local_apply`, `local_farm_apply`, `local_tower_seed`, `local_crack_apply` exist only with `--features local` (local
   validator: the admin answers VRF requests, `scripts/local-vrf.mjs`); `bench_*` only with
   `--features bench`. Neither is ever deployed.
 

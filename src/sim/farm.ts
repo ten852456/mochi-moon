@@ -772,8 +772,13 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       const egg = f.eggs[o.egg];
       if (!egg) return 'no egg';
       if (slots[o.slot]) return 'machine busy';
-      // an old egg first gets the work the town did since the last collect (as a collect would have given it)
-      if (!egg.kind) for (const b of BUILDING_IDS) collect(f, b, c.now, c.scale, c.rng);
+      // the old egg taking work-hours first gets the work done since the last collect, as a collect would give it (read
+      // only: nothing is collected, so the day's Seal Overtime still comes with the next collect)
+      if (egg === f.eggs.find((x) => !x.kind && x.need > 0 && x.h < x.need)) {
+        let ms = 0;
+        for (const b of BUILDING_IDS) for (const j of f.jobs[b]) ms += pending(f, b, j, c.now, c.scale).used;
+        legacyHours(f, ms / H);
+      }
       f.eggs.splice(f.eggs.indexOf(egg), 1);
       slots[o.slot] = { egg, start: c.now, ms: incMs(egg) };
       return { stardust: 0 };

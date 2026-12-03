@@ -102,7 +102,8 @@ export function marketHTML(): string {
           )
     }</p>`;
   // reveal flag: the market opens with the first thing to trade (Moonstone from the Tower, a tradable Kit or Seal)
-  if (!m.mine.moonstone && !m.mine.seals.length && !m.mine.kit.length && !m.mine.gear?.length && !m.listings.length && m.balance === 1000)
+  // (other players' offers open it too: a new player can browse and buy what is listed)
+  if (!m.mine.moonstone && !m.mine.seals.length && !m.mine.kit.length && !m.mine.gear?.length && !m.listings.length && m.balance === 1000 && !m.products.some((p) => p.offer?.from === 'player'))
     return `<p class="muted">🔒 ${
       gearOn
         ? L(

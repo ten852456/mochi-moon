@@ -631,7 +631,9 @@ export function wearLook(hero: string, wear: C.Wear): Look {
     if (!set) continue;
     const [main, trim, metal, glow] = set;
     if (s === 'fur') look.pal = { ...look.pal, body: shade(main, 0.82), inner: shade(main, 0.35) };
-    else if (s === 'face' || s === 'ears') pp[slot!] = { inner: shade(main, 0.25) };
+    // ears take the colour on the whole ear (body) and a lighter inside; a face only tints the blush
+    else if (s === 'ears') pp.ears = { body: shade(main, 0.45), inner: shade(main, 0.15) };
+    else if (s === 'face') pp[slot!] = { inner: shade(main, 0.25) };
     else if (s === 'aura') pp.fx = { accent: glow, trim };
     else if (slot) pp[slot] = { outfit: main, trim, metal, accent: glow };
   }

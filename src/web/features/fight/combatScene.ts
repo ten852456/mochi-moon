@@ -7,7 +7,7 @@ import { HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '../../../sim/types';
 import { hashSeed } from '../../../sim/rng';
-import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
+import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, lookKey, myLook } from '../../art/chibi';
 import { drawArenaBackdrop } from '../town/townArt';
 import { L } from '../../../shared/i18n';
 import { chainPopup } from './fightChain';
@@ -299,8 +299,10 @@ export class CombatScene extends Phaser.Scene {
 
   /** Shop / menu: show our hero standing alone. */
   idle(hero: string | null, look = 0) {
+    // the shop and hero pick show the player's own hero: in its Dressing Room look, as in its fights
+    if (hero) look = myLook(hero, look);
     // the shop re-renders on every click: keep the same hero idling instead of restarting it
-    const key = hero ? `${hero}:${look}` : '';
+    const key = hero ? lookKey(hero, look) : '';
     if (!this.playing && key && key === this.idleKey && this.keys[0]) return;
     this.idleKey = key;
     this.heroIdle?.detach();

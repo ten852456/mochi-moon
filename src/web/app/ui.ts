@@ -2249,7 +2249,7 @@ function renderOver() {
     .map((id) => ({ id, name: HEROES_BY_ID[id].name, art: heroArt(id, 'tiny', offerLook(id)), tag: (id === r.hero ? 'again' : recap.cur.heroes.includes(id) ? '' : 'new') as P.QuickHero['tag'] }))
     .sort((a, b) => Number(b.tag === 'again') - Number(a.tag === 'again'));
   return stageSlot(true, 'over-slot bleed') + P.runOverPage({
-    won, conceded: !!r.conceded, hero: r.hero, heroArt: heroArt(r.hero, '', R.lookOf(r)), wins: r.wins, losses: r.losses,
+    won, conceded: !!r.conceded, hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), wins: r.wins, losses: r.losses,
     winTarget: R.WIN_TARGET, days: r.log.length, rating: r.rating, streak: stats.streak, buildHTML: buildCardBlock(r),
     historyHTML: P.historyList(r.log, notes), best: M.bestNote(r.id), reward, total, recap,
     fresh: RC.freshRecords(stats, recap, reward?.bestWins), goal: RC.nextGoal(stats, recap, R.WIN_TARGET), ended, quick,
@@ -2261,7 +2261,7 @@ function renderOver() {
 /** The Build Card on the run-end screen (every finished run), with its "save image" button and the full list below. */
 function buildCardBlock(r: R.RunState) {
   const card = D.buildCardHTML({
-    hero: r.hero, heroArt: heroArt(r.hero, '', R.lookOf(r)), player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won',
+    hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won',
     wins: r.wins, losses: r.losses, winTarget: R.WIN_TARGET, skills: r.skills, relics: r.relics ?? [], log: r.log, rating: r.rating,
   });
   return `<div class="bc-wrap">${card}<div class="actions"><button data-a="saveBuild">${L('บันทึกการ์ด build เป็นรูป', 'Save the build card as an image')}</button></div>

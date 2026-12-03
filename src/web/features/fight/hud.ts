@@ -76,6 +76,14 @@ interface Timed {
   total: number;
 }
 
+const castCache = new Map<string, string>();
+/** the whole hero in its casting pose (the ultimate banner) */
+function castSVG(hero: string, look: number) {
+  const key = lookKey(hero, look);
+  let s = castCache.get(key);
+  if (!s) castCache.set(key, (s = renderChibi(rollLook(hero, look), 'cast')));
+  return s;
+}
 const portraitCache = new Map<string, string>();
 /** the hero's head, cropped from the chibi SVG */
 export function portraitSVG(hero: string, look: number) {
@@ -325,7 +333,8 @@ class FightHud {
     const h = HEROES_BY_ID[this.f[side]?.build.hero ?? ''];
     if (!el || !h) return;
     el.className = `fh-cut s${side}`;
-    el.innerHTML = `<span class="fh-cpor">${portraitSVG(this.f[side].hero, this.f[side].look)}</span><span class="fh-ctxt"><small>${L('ท่าไม้ตาย', 'Ultimate')}</small><b>${esc(h.ult.name)}</b></span>`;
+    // the hero itself in its casting pose, big (owner 2026-12-03: like the Tower's ultimate banner)
+    el.innerHTML = `<span class="fh-cfull">${castSVG(this.f[side].hero, this.f[side].look)}</span><span class="fh-ctxt"><small>${L('ท่าไม้ตาย', 'Ultimate')}</small><b>${esc(h.ult.name)}</b></span>`;
     el.style.setProperty('--ms', `${ms}ms`);
     void el.offsetWidth; // restart the animation
     el.classList.add('on');

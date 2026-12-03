@@ -12,12 +12,14 @@ import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
 import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealOn, sealRef, towerStatsHTML } from './itemCards';
+import { setGearOn } from './itemFacts';
 import { ACTION, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
 
 export let vault: VaultView | null = null;
 /** the Tower screen's craft and Kit buttons answer with a fresh store */
 export function setVault(v: VaultView) {
   vault = v;
+  setGearOn(!!v.gear);
 }
 let loading: Promise<void> | null = null;
 

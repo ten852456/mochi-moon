@@ -174,6 +174,11 @@ export const supplyFacts = (id: SupplyId): Facts => ({
   get: [inWorkshop(id)],
 });
 export type ResId = 'moonstone' | 'wood' | 'ore' | 'crystal' | 'stardust';
+/** Tower equipment is on for this server (the store came with an equipment part): Kit words give way to equipment */
+let gearOn = false;
+export const setGearOn = (on: boolean) => {
+  gearOn = on;
+};
 export function resFacts(id: ResId): Facts {
   const odds = (r: number) => `${Math.round(CRACK_ODDS[r] * 100)}%`;
   switch (id) {
@@ -191,11 +196,11 @@ export function resFacts(id: ResId): Facts {
         ],
       };
     case 'wood':
-      return { name: L('ไม้', 'Wood'), does: [L('อัปเกรดเมือง ทำตั๋วแรงค์ Kit และของใช้', 'Town upgrades, Ranked tickets, Kit and supplies')], where: L('ใช้ในเมืองและโรงช่าง', 'Spent in the town and the workshop'), get: [L('ส่งฮีโร่ไปลานตัดไม้', 'Send heroes to the lumber yard')] };
+      return { name: L('ไม้', 'Wood'), does: [gearOn ? L('อัปเกรดเมือง ทำตั๋วแรงค์ ของใช้ และโคมนำทาง', 'Town upgrades, Ranked tickets, supplies and the guiding lantern') : L('อัปเกรดเมือง ทำตั๋วแรงค์ Kit และของใช้', 'Town upgrades, Ranked tickets, Kit and supplies')], where: L('ใช้ในเมืองและโรงช่าง', 'Spent in the town and the workshop'), get: [L('ส่งฮีโร่ไปลานตัดไม้', 'Send heroes to the lumber yard')] };
     case 'ore':
-      return { name: L('แร่', 'Ore'), does: [L('อัปเกรดเมือง ทำ Kit และหัวใจสำรอง', 'Town upgrades, Kit and Spare Hearts')], where: L('ใช้ในเมืองและโรงช่าง', 'Spent in the town and the workshop'), get: [L('ส่งฮีโร่ไปเหมือง', 'Send heroes to the mine'), L('ปีนนับผลในหอเวท', 'Counted Tower climbs')] };
+      return { name: L('แร่', 'Ore'), does: [gearOn ? L('อัปเกรดเมือง ซ่อม ตีบวก และสุ่มค่าพิเศษของอุปกรณ์ หัวใจสำรอง และโคมนำทาง', 'Town upgrades, repairing, upgrading and rerolling equipment, Spare Hearts and the guiding lantern') : L('อัปเกรดเมือง ทำ Kit และหัวใจสำรอง', 'Town upgrades, Kit and Spare Hearts')], where: L('ใช้ในเมืองและโรงช่าง', 'Spent in the town and the workshop'), get: [L('ส่งฮีโร่ไปเหมือง', 'Send heroes to the mine'), L('ปีนนับผลในหอเวท', 'Counted Tower climbs')] };
     case 'crystal':
-      return { name: L('คริสตัล', 'Crystal'), does: [L('รับฮีโร่ ทำ Kit T2 รับตรา C รวมตรา และ Crack', 'Heroes, Kit T2, C Seals, merging and Crack')], where: L('ใช้ในเมือง โรงช่าง และหอฮีโร่', 'Spent in the town, the workshop and the Hero Hall'), get: [L('ส่งฮีโร่ไปศาลเจ้า', 'Send heroes to the shrine')] };
+      return { name: L('คริสตัล', 'Crystal'), does: [gearOn ? L('รับฮีโร่ รับตรา C รวมตรา และ Crack', 'Heroes, C Seals, merging and Crack') : L('รับฮีโร่ ทำ Kit T2 รับตรา C รวมตรา และ Crack', 'Heroes, Kit T2, C Seals, merging and Crack')], where: L('ใช้ในเมือง โรงช่าง และหอฮีโร่', 'Spent in the town, the workshop and the Hero Hall'), get: [L('ส่งฮีโร่ไปศาลเจ้า', 'Send heroes to the shrine')] };
     case 'stardust':
       return { name: L('ผงดาว', 'Stardust'), does: [L('รับตราและรับฮีโร่ใหม่', 'Pays for Seals and new heroes')], where: L('ใช้ที่หอฮีโร่ · ขายไม่ได้', 'Spent in the Hero Hall · cannot be sold'), get: [L('เล่นรอบในสนามประลองให้จบ', 'Finish Arena runs')] };
   }

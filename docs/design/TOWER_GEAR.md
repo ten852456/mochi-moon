@@ -37,7 +37,9 @@ Only when the server has `TOWER_GEAR=on` (default off). The player ops are in `P
 - Reroll a special: 5 / 10 / 20 ore, keep the old one or take the new one, option to keep the type, the best step is
   certain on the 30th reroll of the piece.
 - Synthesise back (taking a piece off) is free and changes nothing. Wearing a piece binds it. Only T2+ that was never
-  worn or upgraded can be traded (the market part comes later; until then nothing shows as tradable).
+  worn or upgraded can be traded on the Moon Market (`MOON_MARKET=on`): between players only, no bot sells or buys a
+  piece; one product per slot, tier and special (or charm kind), the step and climbs left travel with the piece. A
+  listed piece waits in escrow; a piece waiting for a reroll pick cannot be listed.
 - Upgrades and rerolls: the server rolls, one per request with a request id (a retry gets the same answer), on disk
   before the answer is shown (as for a Crack).
 - With the switch on, climbs use rules 3 floors and the worn equipment; a counted climb takes 1 from every working piece

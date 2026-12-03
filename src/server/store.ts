@@ -240,7 +240,7 @@ export interface MarketListing {
   key: string;
   /** cents of play money */
   price: number;
-  item: { kind: 'moonstone' } | { kind: 'seal'; seal: Seal } | { kind: 'kit'; kit: Kit };
+  item: { kind: 'moonstone' } | { kind: 'seal'; seal: Seal } | { kind: 'kit'; kit: Kit } | { kind: 'gear'; gear: import('../shared/gear').GearItem };
   t: number;
 }
 export interface MarketTrade {

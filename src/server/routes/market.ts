@@ -1,12 +1,14 @@
 // Moon Market, faked for the prototype (v5.1 build plan task 14; design: claude.ai doc "v5.1 Core loop", "Fake").
 // Play money only (the store's test balance, in cents; every tester starts equal, whale testers get more by admin
-// grant). Players trade the power items the design allows (tradable Moonstone, unequipped Kit T2+, tradable C Seals);
+// grant). Players trade the power items the design allows (tradable Moonstone, unequipped Kit T2+, tradable C Seals;
+// with TOWER_GEAR=on, Tower equipment T2+ never worn or upgraded, between players only: no bot sells or buys it);
 // bot traders always quote a buy and a sell price around the product's reference price (the median of recent trades,
 // or a seed price), so "Sell now" never fails. The seller pays a 10% fee (burned). Market items work only in the Tower.
 //   GET  /api/market?playerId=…   products with bid / ask / reference, my listings, what I can sell, my balance
 //   POST /api/market {playerId, op: 'sellNow' | 'buyNow' | 'list' | 'cancel', item?, key?, price?, id?}
 // Opens only with MOON_MARKET=on (the playtest server); live and staging stay closed.
 import { LINES, type Line } from '../../sim/types';
+import * as G from '../../shared/gear';
 import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
@@ -43,6 +45,8 @@ function seedOf(key: string): number | null {
   return null; // Bright Seals: one of a kind, players only
 }
 function validKey(key: string): boolean {
+  // Tower equipment: players only (no seed price, so no bot quote), and only while equipment is on
+  if (key.startsWith('gear:')) return GEAR_ON && G.validGearKey(key);
   // equipment comes from Tower drops only (owner 2026-12-03): no Kit is bought or sold; a seller can still cancel
   if (GEAR_ON && key.startsWith('kit')) return false;
   if (key === 'moonstone' || key === 'kit2') return true;
@@ -95,13 +99,17 @@ function sellable(v: V.Vault) {
     moonstone: v.moonstone.tradable,
     seals: v.seals.filter((s) => !s.on && V.sealTradable(s)).map((s) => ({ id: s.id, key: keyOfSeal(s), line: s.line, roll: s.roll, ...(s.bright ? { bright: s.bright } : {}), ...(s.mutated ? { mutated: true } : {}) })),
     kit: (GEAR_ON ? [] : v.kit).filter((k) => V.kitTradable(k)).map((k) => ({ id: k.id, key: keyOfKit(k), tier: k.tier, uses: k.uses, ...(k.line ? { line: k.line } : {}) })),
+    gear: (GEAR_ON ? (v.gear?.items ?? []) : []).filter((g) => G.gearTradable(g) && !g.next).map((g) => ({ id: g.id, key: G.keyOfGear(g), ...gearDetails(g) })),
   };
 }
+/** a piece as the buyer sees it: tier, the special and its step (or the charm), climbs left */
+const gearDetails = (g: G.GearItem) => ({ slot: g.slot, tier: g.tier, left: g.left, ...(g.special ? { special: g.special } : {}), ...(g.charm ? { charm: g.charm } : {}) });
 
 /** what an item is, for the buyer to see before paying */
 function detailsOf(item: MarketListing['item']) {
   if (item.kind === 'seal') return { uses: item.seal.uses, timing: item.seal.timing, ...(item.seal.mutated ? { mutated: true } : {}), ...(item.seal.bright ? { bright: item.seal.bright } : {}), ...(item.seal.crack ? { crack: item.seal.crack } : {}) };
   if (item.kind === 'kit') return { uses: item.kit.uses };
+  if (item.kind === 'gear') return gearDetails(item.gear);
   return {};
 }
 /** the offer "Buy now" takes for this player: the cheapest listing that is not theirs, or the bots' (whichever is less) */
@@ -118,9 +126,9 @@ function bestOffer(key: string, playerId: string, now: number) {
 
 function marketView(playerId: string, now: number) {
   const v = vaultOf(playerId, now, false);
-  const mine = v ? sellable(v) : { moonstone: 0, seals: [], kit: [] };
+  const mine = v ? sellable(v) : { moonstone: 0, seals: [], kit: [], gear: [] };
   // products: the staples, everything listed, and everything I could sell
-  const keys = new Set<string>(['moonstone', 'kit2', ...db.market.listings.map((l) => l.key), ...mine.seals.map((s) => s.key), ...mine.kit.map((k) => k.key)]);
+  const keys = new Set<string>(['moonstone', 'kit2', ...db.market.listings.map((l) => l.key), ...mine.seals.map((s) => s.key), ...mine.kit.map((k) => k.key), ...mine.gear.map((g) => g.key)]);
   for (const l of LINES) keys.add(`seal:${l}:7`);
   const products = [...keys].filter(validKey).sort().map((key) => {
     const q = quote(key, now);
@@ -160,7 +168,7 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
   };
 
   if (op === 'sellNow' || op === 'list') {
-    // the item: 'moonstone' (1 tradable piece) or a Seal / Kit id
+    // the item: 'moonstone' (1 tradable piece) or a Seal / Kit / equipment id
     const what = body.item;
     if (typeof what !== 'string') return bad('bad item');
     let price: number;
@@ -179,9 +187,10 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
     } else {
       const s = v.seals.find((x) => x.id === what);
       const k = s ? undefined : v.kit.find((x) => x.id === what);
-      if (!s && !k) return err('no such item');
+      const g = s || k || !GEAR_ON ? undefined : v.gear?.items.find((x) => x.id === what);
+      if (!s && !k && !g) return err('no such item');
       if (k && GEAR_ON) return err('Kit is not traded any more');
-      key = s ? keyOfSeal(s) : keyOfKit(k!);
+      key = s ? keyOfSeal(s) : k ? keyOfKit(k) : G.keyOfGear(g!);
       item = { kind: 'moonstone' }; // replaced below
     }
     if (op === 'sellNow') {
@@ -192,6 +201,10 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
     // take it out of the store (escrow for a listing, gone for a sale)
     if (what === 'moonstone') {
       v.moonstone.tradable--;
+    } else if (key.startsWith('gear:')) {
+      const got = G.takeGear(v, what, now);
+      if (!got) return err('not tradable (worn, bound, T1 or waiting for a reroll pick)');
+      item = { kind: 'gear', gear: got };
     } else {
       const got = V.takeTradable(v, what, now);
       if (!got) return err('not tradable (worn, bound or not a power item)');
@@ -245,7 +258,10 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
     }
     const l = best!;
     if (l.item.kind === 'moonstone') v.moonstone.tradable++;
-    else {
+    else if (l.item.kind === 'gear') {
+      const e = G.putGear(v, l.item.gear, now);
+      if (e) return err(e);
+    } else {
       // a bought Seal changes owner: what the seller paid to claim it is not the buyer's to get back by dissolving
       const e = V.putItem(v, l.item.kind === 'seal' ? { kind: 'seal', item: { ...l.item.seal, paid: undefined } } : { kind: 'kit', item: l.item.kit }, now);
       if (e) return err(e);
@@ -265,7 +281,10 @@ export function handleMarketOp(raw: unknown, ip: string): Res {
     const l = db.market.listings.find((x) => x.id === id && x.seller === playerId);
     if (!l) return err('no such listing');
     if (l.item.kind === 'moonstone') v.moonstone.tradable++;
-    else {
+    else if (l.item.kind === 'gear') {
+      const e = G.putGear(v, l.item.gear, now);
+      if (e) return err(e);
+    } else {
       const e = V.putItem(v, l.item.kind === 'seal' ? { kind: 'seal', item: l.item.seal } : { kind: 'kit', item: l.item.kit }, now);
       if (e) return err(e);
     }

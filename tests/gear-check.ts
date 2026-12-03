@@ -245,6 +245,31 @@ const op = (v: V.Vault, o: G.GearOp, dice = no, ore = RICH.ore, week = W, wood =
   check('a store saved before the lantern loads with an empty one', G.loadGear({ items: [] })!.light.steps.length === 4 && G.loadGear({ items: [] })!.light.cores === 0);
 }
 
+// the market (PR 7): T2+ never worn or upgraded, between players; the step and climbs left travel with the piece
+{
+  const v = open();
+  const w2 = give(v, 'weapon', 2, [0, 0.99]);
+  const w1 = give(v, 'weapon', 1);
+  const c3 = give(v, 'charm', 3);
+  check('market: a product key is slot, tier and the special (or charm)', G.keyOfGear(w2) === `gear:weapon:2:${w2.special!.id}` && G.keyOfGear(c3) === `gear:charm:3:${c3.charm}`);
+  check('market: keys are checked (no T1, the special must fit the slot)', G.validGearKey(G.keyOfGear(w2)) && G.validGearKey(G.keyOfGear(c3)) && !G.validGearKey('gear:weapon:1:boss') && !G.validGearKey('gear:armour:2:boss') && !G.validGearKey('gear:charm:2:boss') && !G.validGearKey('gear:ring:2:x'));
+  check('market: a T1 cannot be taken out', G.takeGear(v, w1.id, T0) === null);
+  const worn = give(v, 'armour', 2);
+  op(v, { op: 'gearEquip', id: worn.id, hero: 'knight' });
+  check('market: a worn piece cannot, nor one bound by wearing', G.takeGear(v, worn.id, T0) === null && (op(v, { op: 'gearOff', id: worn.id }), G.takeGear(v, worn.id, T0) === null));
+  const got = G.takeGear(v, w2.id, T0);
+  check('market: a T2 never worn leaves the bag with its special', !!got && got.special!.step === w2.special!.step && !v.gear!.items.some((g) => g.id === w2.id));
+  const b = open();
+  check('market: the buyer gets it with a new id, unbound, its step and climbs kept', G.putGear(b, got!, T0) === null && b.gear!.items.length === 1 && b.gear!.items[0].id !== '' && !b.gear!.items[0].bound && b.gear!.items[0].special!.step === got!.special!.step && b.gear!.items[0].left === got!.left);
+  const full = open();
+  for (let i = 0; i < G.GEAR_BAG; i++) give(full, 'weapon', 1);
+  check('market: a full bag refuses a bought piece', G.putGear(full, got!, T0) === 'bag full');
+  const p = open();
+  const w = give(p, 'weapon', 2);
+  w.next = { id: 'boss', step: 1 };
+  check('market: a piece waiting for a reroll pick stays', G.takeGear(p, w.id, T0) === null);
+}
+
 if (fails) {
   console.error(`${fails} gear check(s) failed`);
   process.exit(1);

@@ -275,7 +275,7 @@ export const BUILDINGS_EN: Record<string, { name: string; desc: string; future?:
   },
   tower: {
     name: 'Magic Tower',
-    desc: 'Climb 20 floors with 3 heroes from your Hero Book · Seals, Kit and supplies work only here, never in the Arena',
+    desc: 'Climb 20 floors with 3 heroes from your Hero Book · Seals, equipment and supplies work only here, never in the Arena',
   },
   hall: {
     name: 'Hero Hall',
@@ -296,7 +296,7 @@ export const BUILDINGS_EN: Record<string, { name: string; desc: string; future?:
   },
   market: {
     name: 'Market',
-    desc: 'Moon Market (playtest): trade Moonstone, Kit and tradable Seals with other players for test money',
+    desc: 'Moon Market (playtest): trade Moonstone, equipment and tradable Seals with other players for test money',
   },
   arena: { name: 'Arena', desc: 'The only way to earn rewards from the rulers: win 10 times before your HP runs out' },
 };

@@ -38,7 +38,11 @@ const FONT = 'Kanit, sans-serif';
 const KO_ZOOM = 1.3;
 /** room the KO close-up keeps beside each fighter, and beside a fallen one's feet (its whole body lies outward) */
 const KO_SIDE = 60;
-const FALLEN = 120;
+/** room a fallen fighter lies in, from its feet to the arena's edge: its whole body stays in the shot */
+const FALLEN = 175;
+/** the ultimate highlight: charge and land in real ms, the same at every fight speed */
+const ULT_CHARGE = 1200;
+const ULT_LAND = 480;
 /** width of the victory / defeat banner art in world units */
 const BANNER_W = 300;
 export const SPEED_KEY = 'mochi.speed';
@@ -132,8 +136,6 @@ export class CombatScene extends Phaser.Scene {
   private koX = W / 2;
   private koY = H / 2;
   private koActive = false;
-  /** an ultimate's camera push-in / pull-back on koK: a K.O. close-up stops it before taking the camera */
-  private ultCam: Phaser.Tweens.Tween | null = null;
   private koCam = false;
   private koText?: Phaser.GameObjects.Text;
   /** extra wait before onDone: the result banner waits for the KO slow-mo */
@@ -855,7 +857,8 @@ export class CombatScene extends Phaser.Scene {
    */
   private ultMoment(side: number, hero: string, quick = false): number {
     const charge = quick ? 0 : this.ultCharge();
-    const land = quick ? 220 : this.speed >= 2 ? 300 : 480;
+    // a highlight (owner 2026-12-03): real time at every fight speed, never shortened at 2x or 4x
+    const land = quick ? 220 : ULT_LAND;
     const total = charge + land;
     if (!quick) this.hold(total);
     const line = HEROES_BY_ID[hero]?.line ?? 'none';
@@ -899,19 +902,15 @@ export class CombatScene extends Phaser.Scene {
         spin.remove(false);
         this.tweens.add({ targets: lines, alpha: 0, duration: 120 });
       });
-      // the camera pushes in on the caster while it charges (not during a K.O. close-up)
-      if (!this.koActive) {
-        this.koX = cx + (side === 0 ? 60 : -60);
-        this.koY = GROUND - HERO_H * 0.55;
-        this.ultCam = this.tweens.add({ targets: this, koK: 1.22, duration: charge * 0.7, ease: 'Cubic.Out' });
-      }
+      // no camera push-in (owner 2026-12-03: the zoom hid the fight); the banner (hud.cutIn) is the moment
       this.pose(side, 'cast');
       fightSfx('whoosh', { pitch: -8 });
       later(charge * 0.5, () => fightSfx('sizzle', { pitch: 4, vol: 0.6 }));
     }
     // the release: flash, shockwave to the foe, shake, the camera back
     later(charge, () => {
-      const flash = keep(this.add.rectangle(v.x - 200, v.y - 200, v.w + 400, v.h + 400, 0xffffff, quick ? 0.35 : 0.75).setOrigin(0).setDepth(24));
+      // a light flash: the ultimate's own hit stays visible under it
+      const flash = keep(this.add.rectangle(v.x - 200, v.y - 200, v.w + 400, v.h + 400, 0xffffff, quick ? 0.25 : 0.38).setOrigin(0).setDepth(24));
       this.tweens.add({ targets: flash, fillAlpha: 0, duration: quick ? 160 : 320, ease: 'Quad.Out' });
       const wave = keep(this.add.graphics().setDepth(1.9).setPosition(cx, cy));
       wave.lineStyle(10, col, 0.9).strokeCircle(0, 0, 40).lineStyle(4, 0xffffff, 0.9).strokeCircle(0, 0, 40);
@@ -924,10 +923,6 @@ export class CombatScene extends Phaser.Scene {
       this.shake(quick ? 4 : 9, quick ? 180 : 380);
       fightSfx('thump', { pitch: -4 });
       if (!quick) fightSfx('crack', { pitch: -10, vol: 0.8 });
-      if (!this.koActive) {
-        this.ultCam?.remove();
-        this.ultCam = this.tweens.add({ targets: this, koK: 1, duration: land + 100, ease: 'Cubic.InOut' });
-      }
     });
     later(total + 400, () => {
       pulse?.remove();
@@ -940,9 +935,9 @@ export class CombatScene extends Phaser.Scene {
     return total;
   }
 
-  /** how long an ultimate charges before it lands (ms, at this speed) */
+  /** how long an ultimate charges before it lands (ms): the same at every fight speed, a highlight */
   private ultCharge() {
-    return this.speed >= 2 ? 520 : 950;
+    return ULT_CHARGE;
   }
 
   /** pause the replay clock for ms (a shot in flight); the picture keeps moving */
@@ -1021,9 +1016,6 @@ export class CombatScene extends Phaser.Scene {
       return;
     }
     this.koActive = true;
-    // an ultimate's pull-back may still run (a killing ultimate): only the close-up moves the camera now
-    this.ultCam?.remove();
-    this.ultCam = null;
     // as close as both fighters fit, toward the one going down
     const v = this.view;
     // (the one going down falls outward: it needs more room on its side)
@@ -1184,8 +1176,9 @@ export class CombatScene extends Phaser.Scene {
       case 'ult': {
         const h = HEROES_BY_ID[e.hero];
         if (!this.quiet && h) {
-          // the ultimate moment (ultMoment): the replay waits while it charges and lands; shorter at 2x, a quick flash at 4x
-          const ms = this.speed >= 4 ? 0 : this.ultMoment(e.side, e.hero);
+          // the ultimate moment (ultMoment): the replay waits while it charges and lands, at normal speed even at 2x
+          // and 4x (owner 2026-12-03: a highlight, not sped up)
+          const ms = this.ultMoment(e.side, e.hero);
           if (ms) {
             // the name card sweeps across while it charges and is gone when the release lands
             hud.cutIn(e.side, this.ultCharge());

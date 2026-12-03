@@ -853,7 +853,9 @@ export class CombatScene extends Phaser.Scene {
     if (!quick) this.hold(total);
     const line = HEROES_BY_ID[hero]?.line ?? 'none';
     const col = LINE_HEX[line] ?? 0xffd166;
-    const keep = <T extends Phaser.GameObjects.GameObject>(o: T) => (this.intro.push(o), o);
+    // every object of this moment, so the cleanup at the end removes them all (from the scene and from `intro`)
+    const made: Phaser.GameObjects.GameObject[] = [];
+    const keep = <T extends Phaser.GameObjects.GameObject>(o: T) => (this.intro.push(o), made.push(o), o);
     const later = (ms: number, fn: () => void) => this.introTimers.push(this.time.delayedCall(ms, fn));
     const v = this.view;
     const cx = POS[side];
@@ -867,8 +869,9 @@ export class CombatScene extends Phaser.Scene {
     for (let r = 120; r > 0; r -= 12) glow.fillStyle(col, 0.05 + (1 - r / 120) * 0.12).fillCircle(0, 0, r);
     glow.setScale(0.2).setAlpha(0);
     this.tweens.add({ targets: glow, scale: 1, alpha: 1, duration: Math.max(120, charge * 0.6), ease: 'Back.Out' });
+    let pulse: Phaser.Tweens.Tween | null = null;
     if (!this.still && !quick) {
-      this.tweens.add({ targets: glow, scale: 1.12, duration: 160, yoyo: true, repeat: -1, delay: charge * 0.6, ease: 'Sine.InOut' });
+      pulse = this.tweens.add({ targets: glow, scale: 1.12, duration: 160, yoyo: true, repeat: -1, delay: charge * 0.6, ease: 'Sine.InOut' });
       const lines = keep(this.add.graphics().setDepth(1.7).setPosition(cx, cy).setBlendMode(Phaser.BlendModes.ADD));
       const n = 22;
       let rot = 0;
@@ -906,6 +909,9 @@ export class CombatScene extends Phaser.Scene {
       const wave = keep(this.add.graphics().setDepth(1.9).setPosition(cx, cy));
       wave.lineStyle(10, col, 0.9).strokeCircle(0, 0, 40).lineStyle(4, 0xffffff, 0.9).strokeCircle(0, 0, 40);
       this.tweens.add({ targets: wave, x: foe, scale: 3.4, alpha: 0, duration: land + 120, ease: 'Cubic.Out' });
+      // the charge pulse stops first, so only the release tween moves the glow
+      pulse?.remove();
+      pulse = null;
       this.tweens.add({ targets: glow, scale: 1.8, alpha: 0, duration: land, ease: 'Quad.Out' });
       this.tweens.add({ targets: dim, fillAlpha: 0, duration: land, delay: land * 0.4, ease: 'Quad.In' });
       this.shake(quick ? 4 : 9, quick ? 180 : 380);
@@ -913,7 +919,14 @@ export class CombatScene extends Phaser.Scene {
       if (!quick) fightSfx('crack', { pitch: -10, vol: 0.8 });
       if (!this.koActive) this.tweens.add({ targets: this, koK: 1, duration: land + 100, ease: 'Cubic.InOut' });
     });
-    later(total + 400, () => [dim, glow].forEach((o) => o.active && o.destroy()));
+    later(total + 400, () => {
+      pulse?.remove();
+      for (const o of made) {
+        this.tweens.killTweensOf(o);
+        if (o.active) o.destroy();
+      }
+      this.intro = this.intro.filter((o) => !made.includes(o));
+    });
     return total;
   }
 

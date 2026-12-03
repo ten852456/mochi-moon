@@ -177,12 +177,25 @@ body.info-detail .pk-back { justify-content: flex-start; }
   .pickv { --cw: 30vw; --ch: min(250px, 46vh); --gap: 8px; }
   .pk-front .hero-art { --s: 2.6; }
   .pk-nm { font-size: 15px; } .pk-tag { font-size: 11px; padding: 1px 8px; }
-  /* upright phone: the open card rises to the lower half, centred, wider */
-  .pickv.has-focus .pk-card.focused { width: min(88vw, 360px); transform: translateX(calc(-1 * (var(--i) - 1) * (var(--cw) + var(--gap)) - (min(88vw, 360px) - var(--cw)) / 2)) translateY(12vh); }
+  /* upright phone: the open card is centred and wider, its foot just over Start. The row stays centred as the card
+     widens, so moving it by the other cards' room is enough (taking off half its extra width too put it ~100 px off
+     the left edge). Down by: Start's top (96% of the view less its 52 px and a gap) less the card's foot (54% + half
+     its height); the view is the screen less the ~50 px header */
+  .pickv.has-focus .pk-card.focused { width: min(88vw, 360px); transform: translateX(calc(-1 * (var(--i) - 1) * (var(--cw) + var(--gap)))) translateY(calc(0.42 * (100dvh - 50px) - 62px - var(--ch) / 2)); }
+  /* Start at the right, "← see the others" at the left (Start in the middle sat on it) */
+  .pk-start { left: auto; right: 16px; min-width: 150px; padding: 0 26px; transform: translateY(40px) scale(0.8); }
+  .pickv.has-focus .pk-start,
+  #panel .pickv.has-focus .pk-start:hover:not(:disabled),
+  #panel .pickv.has-focus .pk-start:active:not(:disabled) { transform: none; }
+  /* with a card open, Casual / Ranked shrink to one row under the back button, and the strengths radar sits under
+     them (it was under the two boxes); the radar is no taller than the room above the card */
+  body .pickv.has-focus .pk-modes { top: 62px; }
+  body .pickv.has-focus .pk-modes .mode { min-height: 40px; padding: 4px 10px; }
+  body .pickv.has-focus .pk-modes .mode > :not(b) { display: none; }
   .pk-top .name input { width: 110px; }
   /* the title sits under the back button and the name field, not between them (they met on a 390px phone) */
   .pk-head { top: 64px; }
-  .pk-stats { top: 64px; width: 46vw; transform: translate(-60px, 0); }
+  .pk-stats { top: 124px; width: min(46vw, 22dvh); transform: translate(-60px, 0); }
   .pickv.has-focus .pk-stats { transform: none; }
 }
 

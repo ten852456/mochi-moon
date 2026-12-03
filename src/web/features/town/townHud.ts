@@ -236,7 +236,8 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
 /** below this many CSS px per world unit the bubbles (about 140 px wide) would pile up over the landmarks */
 const BUBBLE_MIN_S = 1;
 let bubbleLayer: HTMLElement | null = null;
-let bubbleEls: { el: HTMLElement; b: string; w: number }[] = [];
+/** `drop`: rows a bubble moved down to clear the zoom buttons or another bubble, `out`: left out (decided at rest) */
+let bubbleEls: { el: HTMLElement; b: string; w: number; drop: number; out: boolean }[] = [];
 let bubbleLang = '';
 /**
  * "Free · send a hero" over each landmark with an empty job slot while a hero idles (tap = send the hero who fits
@@ -256,7 +257,7 @@ export function placeBubbles(layer: HTMLElement | null, rect: (id: string) => { 
       layer.innerHTML = free
         .map(([b, hero]) => `<button class="tn-bub" data-a="farmSend" data-i="${b}" data-h="${hero}" title="${esc(L(`ส่ง ${hname(hero)} ไป${bname(b)}`, `Send ${hname(hero)} to the ${bname(b)}`))}">${L('ว่าง · ส่งฮีโร่', 'Free · send a hero')}</button>`)
         .join('');
-      bubbleEls = [...layer.children].map((el, i) => ({ el: el as HTMLElement, b: free[i][0], w: 140 }));
+      bubbleEls = [...layer.children].map((el, i) => ({ el: el as HTMLElement, b: free[i][0], w: 140, drop: 0, out: false }));
     }
     Object.assign(layer.style, { left: `${v.clipX}px`, top: `${v.clipY}px`, width: `${v.rw}px`, height: `${v.rh}px` });
     // where the zoom buttons sit over the map, in the bubble layer's frame (both stay put while the map pans)
@@ -267,13 +268,17 @@ export function placeBubbles(layer: HTMLElement | null, rect: (id: string) => { 
     for (const e of bubbleEls) e.w = e.el.offsetWidth || e.w;
   }
   // bubbles keep clear of the zoom buttons and of each other (three landmarks along the top of an upright phone's map
-  // all get pulled to the same edge): a bubble that would land on one drops a row, and is left out if still in the way
+  // all get pulled to the same edge): a bubble that would land on one drops a row, and is left out if still in the way.
+  // That is decided while the map stands still: mid-drag or mid-pinch a bubble keeps its row (deciding every frame made
+  // bubbles blink in and out as they slid past the buttons and each other)
+  const still = !v.moving;
   const zb = zoomBox;
   const placed: { x: number; y: number; w: number }[] = [];
   const BH = 40; // a bubble is about 40 px tall, above its point
   const blocked = (x: number, y: number, w: number) =>
     (!!zb && y > zb.y0 && y - BH < zb.y1 && x + w / 2 > zb.x0 && x - w / 2 < zb.x1) || placed.some((o) => Math.abs(o.x - x) < (o.w + w) / 2 + 4 && Math.abs(o.y - y) < BH + 2);
-  for (const { el, b, w } of bubbleEls) {
+  for (const e of bubbleEls) {
+    const { el, b, w } = e;
     const r = v.s >= BUBBLE_MIN_S ? rect(b) : null;
     const cx = r ? v.left + (r.x + r.w / 2) * v.s : 0;
     const cy = r ? v.top + (r.y + r.h * 0.12) * v.s : 0;
@@ -283,8 +288,13 @@ export function placeBubbles(layer: HTMLElement | null, rect: (id: string) => { 
     const half = Math.min(w / 2 + 2, v.rw / 2);
     const x = Math.max(half, Math.min(v.rw - half, cx));
     let y = Math.max(48, cy);
-    for (let k = 0; on && blocked(x, y, w) && k < 3; k++) y += BH + 4;
-    if (on && (blocked(x, y, w) || y > v.rh)) on = false;
+    if (still && on) {
+      let k = 0;
+      for (; blocked(x, y, w) && k < 3; k++) y += BH + 4;
+      e.drop = k;
+      e.out = blocked(x, y, w);
+    } else y += e.drop * (BH + 4);
+    if (on && (e.out || y > v.rh)) on = false;
     if (el.hidden === on) el.hidden = !on;
     if (!on) continue;
     placed.push({ x, y, w });

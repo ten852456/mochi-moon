@@ -160,6 +160,8 @@ export interface RunSummary {
   bestText?: string;
   /** English version of bestText (stored next to the Thai one so either language can show it) */
   bestTextEn?: string;
+  /** the arena mode (missing on runs saved before 2026-12-03: read as Casual) */
+  mode?: 'casual' | 'ranked';
 }
 export interface Profile {
   name?: string;

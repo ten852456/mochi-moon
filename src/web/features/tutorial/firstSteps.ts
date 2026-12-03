@@ -59,7 +59,8 @@ const STEPS: StepDef[] = [
   },
   { id: 'lv2', th: 'เก็บของแล้วอัปเกรดอาคารเป็นเลเวล 2', en: 'Collect, then raise a building to Lv2', done: () => !!farm && Object.values(farm.lv).some((x) => x >= 2), go: lv2Target },
   { id: 'run2', th: 'เล่นรอบที่ 2', en: 'Play a second run', done: () => runsDone() >= 2, go: go('enterArena', '', 'ไปสนามประลอง', 'To the Arena') },
-  { id: 'seal', th: 'รับตราใบแรกที่หอฮีโร่ (ชนะ 3+ ในรอบเดียว)', en: 'Claim your first Seal in the Hero Hall (3+ wins in a run)', done: () => (vault?.seals.length ?? 0) > 0, go: go('goto', 'hall', 'ไปหอฮีโร่', 'To the Hero Hall') },
+  // owner 2026-12-03: Seals come in on their own; the step is putting the first one on a hero
+  { id: 'seal', th: 'ติดตราใบแรกให้ฮีโร่ (ชนะ 3+ ในรอบเดียว ตราเข้าคลังเอง)', en: 'Put your first Seal on a hero (3+ wins in a run; it comes in on its own)', done: () => !!vault?.seals.some((s) => s.on), go: go('goto', 'hall', 'ไปหอฮีโร่', 'To the Hero Hall') },
 ];
 
 function doneSet(): Set<string> {

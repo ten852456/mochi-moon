@@ -57,10 +57,21 @@ const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const sealCell = (s: SealLike & { uses?: number; bright?: number }, note: string) =>
   `<span class="it-big"${itemAttr(sealRef(s))} aria-label="${esc(`${sealName(s)} ${sealGrade(s)}`)}">${sealIcon(s.line)}</span><div class="it-txt"><b>${esc(sealName(s))} <span class="vgrade g-${s.grade}">${sealGrade(s)}</span></b><span>${esc(`${cap(sealWhen(s.line))}: ${sealFx(s)}`)}</span><small>${note}</small></div>`;
 
+/** a tray offer waits only because the stash was full: taking it in is free (owner 2026-12-03) */
 function claimBtn(o: SealOfferView, v: VaultView) {
-  const free = o.cost.stardust === 0 && o.cost.crystal === 0;
-  const price = free ? L('ฟรี', 'free') : costHTML(o.cost, have());
-  return `<button class="small primary" data-a="vaultClaim" data-i="${esc(o.id)}" ${v.claim.left ? '' : 'disabled'}>${L('รับตรา', 'Claim')} ${price}</button>`;
+  const room = v.seals.length < 30;
+  return `<button class="small primary" data-a="vaultClaim" data-i="${esc(o.id)}" ${room ? '' : 'disabled'}>${room ? L('เข้าคลัง', 'Take in') : L('คลังเต็ม', 'Stash full')}</button>`;
+}
+/** a new Seal not worn yet: put it on a hero, the run's hero first when it has none (the suggested one is highlighted) */
+function equipSuggest(s: SealView, runHero: string): string {
+  const owned = farm?.owned ?? [];
+  const seals = vault?.seals ?? [];
+  const free = owned.filter((h) => !seals.some((x) => x.on === h));
+  const order = [...free.filter((h) => h === runHero), ...free.filter((h) => h !== runHero)].slice(0, 3);
+  if (!order.length) return `<small class="muted">${L('ฮีโร่ทุกตัวมีตราแล้ว · สลับได้ที่หอฮีโร่', 'every hero wears one · swap in the Hero Hall')}</small>`;
+  return `<span class="it-pick re-equip">${order
+    .map((h, i) => `<button class="small${i === 0 ? ' primary re-suggest' : ''}" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}">${heroFace(h)} ${L(`ติดให้${name(h)}`, `Put on ${name(h)}`)}</button>`)
+    .join('')}</span>`;
 }
 
 // ---------- Hero Hall ----------
@@ -68,10 +79,10 @@ export function trayHTML(): string {
   const v = vault;
   if (!v) return '';
   const head = `<h4>${L('ถาดตรา', 'Seal tray')} <small class="muted">${L(
-    `วันละ 1 ใบ · ข้อเสนออยู่ ${TRAY_HOURS} ชม. · ตรา D ฟรีอีก ${v.claim.freeD} ใบ`,
-    `1 a day · offers last ${TRAY_HOURS} h · ${v.claim.freeD} free D Seals left`,
+    `ตราใหม่เข้าคลังเองจนครบ 30 · คลังเต็มแล้วตรารอที่นี่ ${TRAY_HOURS} ชม. · รับฟรี`,
+    `new Seals go straight into your stash up to 30 · with a full stash they wait here ${TRAY_HOURS} h · free to take in`,
   )}</small></h4>`;
-  const wait = v.claim.left ? '' : `<p class="muted small">${L(`รับวันนี้แล้ว · รับใบต่อไปได้ในอีก ${hoursLeft(v.claim.next)}`, `Claimed today · the next claim opens in ${hoursLeft(v.claim.next)}`)}</p>`;
+  const wait = '';
   const from = (o: SealOfferView) =>
     `<span>${L(`จาก ${esc(name(o.hero))} ชนะ ${o.wins} · หมดใน ${hoursLeft(o.exp)}`, `from ${esc(name(o.hero))}, ${o.wins} wins · expires in ${hoursLeft(o.exp)}`)}</span>`;
   const del = (o: SealOfferView) => `<button class="small ghost" data-a="vaultDiscard" data-i="${esc(o.id)}" title="${esc(L('ทิ้งข้อเสนอนี้ (กู้คืนไม่ได้)', 'Delete this offer (cannot be undone)'))}">${L('ทิ้ง', 'Delete')}</button>`;
@@ -195,7 +206,12 @@ export function receiptHTML(hero: string, runId: string, r: M.FinishRunResult | 
     const now = v?.lineRank[line];
     parts.push(`<p>${esc(lineLabel(line))} ${L('แรงค์สาย', 'line rank')} <b>+${r.lineRank}</b>${now !== undefined ? ` · ${now}/${LINE_RANK_C}${now >= LINE_RANK_C ? ` ${L('(ปลดตรา C แล้ว)', '(C Seals unlocked)')}` : ''}` : ''}</p>`);
   }
-  if (r.seal) {
+  const keptSeal = r.seal?.kept ? v?.seals.find((s) => s.id === r.seal!.kept) : undefined;
+  if (r.seal?.kept) {
+    // owner 2026-12-03: the Seal is already in the stash; the receipt suggests who wears it
+    const act = !v ? '' : keptSeal?.on ? `<small>✓ ${L(`ติดให้${esc(name(keptSeal.on))}แล้ว`, `worn by ${esc(name(keptSeal.on))}`)}</small>` : keptSeal ? equipSuggest(keptSeal, hero) : '';
+    parts.push(`<div class="it-row line-${r.seal.line}">${sealCell(r.seal, L('ได้ตราใหม่ เข้าคลังแล้ว · ใช้ในหอเวท', 'New Seal, in your stash · works in the Tower'))}<div class="it-act">${act}</div></div>`);
+  } else if (r.seal) {
     const o = v?.tray.find((x) => x.id === r.seal!.id);
     const mailed = v?.mail.find((x) => x.id === r.seal!.id);
     const act = !v
@@ -203,15 +219,13 @@ export function receiptHTML(hero: string, runId: string, r: M.FinishRunResult | 
       : mailed
         ? `<small class="muted">${L('ถาดเต็ม: อยู่ในจดหมายตราที่หอฮีโร่ · ทิ้งข้อเสนอในถาดก่อนจึงจะรับได้', 'Tray full: it is in your Seal mailbox in the Hero Hall · delete an offer in the tray to take it')}</small>`
         : o
-        ? v.claim.left
-          ? claimBtn(o, v)
-          : `<small class="muted">${L(`รับวันนี้แล้ว · ตราใบนี้รออยู่ในถาด ${hoursLeft(o.exp)}`, `Claimed today · it waits in the tray for ${hoursLeft(o.exp)}`)}</small>`
+        ? claimBtn(o, v)
         : v.seals.some((s) => s.line === r.seal!.line && s.roll === r.seal!.roll && s.grade === r.seal!.grade)
           ? `<small>✓ ${L('รับแล้ว', 'claimed')}</small>`
           : '';
     const where = mailed || (!v && r.seal.mailed)
-      ? L('ไปอยู่ในจดหมายตรา (ถาดเต็ม)', 'sent to your Seal mailbox (the tray is full)')
-      : L('ไปอยู่ในถาดตราที่หอฮีโร่แล้ว', 'added to your Seal tray in the Hero Hall');
+      ? L('คลังและถาดเต็ม: ไปอยู่ในจดหมายตรา', 'stash and tray full: sent to your Seal mailbox')
+      : L('คลังตราเต็ม (30): รออยู่ในถาดตราที่หอฮีโร่', 'your stash is full (30): it waits in the Seal tray in the Hero Hall');
     parts.push(`<div class="it-row line-${r.seal.line}">${sealCell(r.seal, where)}<div class="it-act">${act}</div></div>`);
   }
   if (r.lightCore) parts.push(`<p>✓ ${L('ได้แกนแสง 1 อัน: ใช้ทำโคมนำทางที่หอคอย', 'Got 1 light core: it makes a guiding lantern in the Tower')}</p>`);

@@ -151,6 +151,14 @@ let offerSeeds = 0;
     if (a.length !== HERO_CHOICES || new Set(a).size !== HERO_CHOICES) bad.push(`ranked offer for seed ${seed} is not ${HERO_CHOICES} different heroes: ${a}`);
     a.forEach((h) => seen.add(h));
     if (offerFor('casual', seed, starters).some((h) => !starters.includes(h))) bad.push(`casual offer outside the owned heroes for seed ${seed}`);
+    // owner 2026-12-03: a new player's first Casual runs always offer an owned hero with no Seal (`need`)
+    const usable = [...starters, 'chrono', 'witch'];
+    const need = ['duelist'];
+    const g = offerFor('casual', seed, usable, need);
+    if (!g.includes('duelist') || g.length !== HERO_CHOICES || new Set(g).size !== HERO_CHOICES || g.some((h) => !usable.includes(h))) bad.push(`casual guarantee for seed ${seed}: ${g}`);
+    const plain = offerFor('casual', seed, usable);
+    if (plain.includes('duelist') && g.join() !== plain.join()) bad.push(`casual guarantee changed an offer that already had the hero, seed ${seed}`);
+    if (offerFor('ranked', seed, usable, need).join() !== a.join()) bad.push(`the guarantee reached a Ranked offer for seed ${seed}`);
     for (const h of veteran) {
       const err = rankedOfferCheck(h, seed);
       if (a.includes(h) ? err !== null : err !== 'hero not offered') bad.push(`rankedOfferCheck(${h}, ${seed}) = ${err}`);

@@ -745,11 +745,20 @@ let vaultAsked = false;
 let towerAsked = false;
 /** v5.1 prototype market asked for (fresh prices each visit) */
 let marketAsked = false;
+/** the store and the farm answered at least once (or failed): the hero pick stops waiting for them */
+let vaultTried = false;
+let farmTried = false;
+/** a store request is on its way (after a run the store is asked again: the pick waits for the fresh one) */
+let vaultLoading = false;
 const askVault = (when: View[]) => {
   if (vaultAsked) return;
   vaultAsked = true;
+  vaultLoading = true;
   void VU.loadVault(() => {
-    if (when.includes(view)) render();
+    vaultLoading = false;
+    vaultTried = true; // answered or failed: no automatic retry (a failed store leaves the usual hero offer)
+    // the hero pick too: its offer may change once the store is known (the first-runs guarantee)
+    if (when.includes(view) || view === 'title') render();
   });
 };
 /** arena mode picked on the hero-pick screen (remembered): casual is free, ranked costs a ticket */
@@ -902,7 +911,32 @@ function dropRankedOffer() {
   rankedGen++;
 }
 /** the heroes offered for the next run: from its seed off chain (none while the Ranked offer is on its way), from the chain's randomness on chain */
-const offerOf = (seed: number | null) => (seed === null ? [] : R.offerFor(pickMode, seed, FU.usablePool() ?? undefined));
+/**
+ * The offer for a seed, worked out again only when what it is made of changes (mode, seed, the usable heroes, the
+ * first-runs guarantee): every data load redraws the pick, so the start always checks the offer the player saw.
+ */
+let shownOffer: { key: string; heroes: string[] } | null = null;
+function offerOf(seed: number | null): string[] {
+  if (seed === null) return [];
+  const usable = FU.usablePool() ?? undefined;
+  const need = sealNeed();
+  const key = `${pickMode}:${seed}:${usable?.join() ?? '*'}:${need?.join() ?? '-'}`;
+  if (shownOffer?.key === key) return shownOffer.heroes;
+  shownOffer = { key, heroes: R.offerFor(pickMode, seed, usable, need) };
+  if (pickFocus && !shownOffer.heroes.includes(pickFocus)) pickFocus = null;
+  return shownOffer.heroes;
+}
+/**
+ * owner 2026-12-03: a new player's first Casual runs always offer an owned hero with no Seal on yet (sim/run.ts
+ * offerFor). Only this account's Casual runs count (the server's count: a Ranked run never gets the guarantee, so it
+ * must not use it up; no other player's runs in the same browser). Off chain only:
+ * on chain the program draws the offer from its own randomness and checks the pick, so the game cannot change it.
+ */
+function sealNeed(): string[] | undefined {
+  if (!FU.farm || !VU.vault || (VU.vault.casualRuns ?? 0) >= R.GUARANTEE_RUNS) return undefined;
+  const seals = VU.vault?.seals ?? [];
+  return FU.farm.owned.filter((h) => !seals.some((s) => s.on === h));
+}
 function heroOffer(): string[] {
   if (!C.chainOn()) return offerOf(offerSeed());
   if (!chainChoices && chainConn === 'ready' && !chainStarting && !runActive()) {
@@ -945,6 +979,7 @@ function renderTitle() {
       if (r && view === 'title') render();
     });
   }
+  if (!vaultAsked) askVault(['title']); // the first-runs offer guarantee reads the store
   const offered = runActive() ? [] : heroOffer().map((id) => HEROES_BY_ID[id]);
   // arena modes (farm): Casual is free, Ranked costs a ticket
   const noRuns = !runActive() && pickMode === 'ranked' && FU.outOfRuns();
@@ -1059,6 +1094,12 @@ function pickFocusDom(id: string | null) {
 function startHero(id: string) {
   if (launching) return;
   const seed = offerSeed();
+  // a Casual start waits while the store or the farm is still on its way (the first-runs offer guarantee is worked
+  // out with them); a request that failed does not block play: the usual offer stands
+  if (pickMode === 'casual' && !C.chainOn() && (vaultLoading || (!VU.vault && !vaultTried) || (!FU.farm && !farmTried))) {
+    toast = L('กำลังโหลดข้อมูลฮีโร่ อีกครู่เดียว', 'Loading your heroes, one moment');
+    return render();
+  }
   if (seed === null || !offerOf(seed).includes(id)) return; // only an offered hero can start a run
   if (pickMode === 'ranked' && FU.outOfRuns()) {
     toast = L('ไม่มีตั๋วแรงค์: เล่นแบบทั่วไปได้ฟรี', 'No ranked tickets: play Casual for free');
@@ -1978,7 +2019,7 @@ function claimReward(r: R.RunState) {
   const best = M.bestNote(r.id);
   const summary: M.RunSummary = {
     runId: r.id, hero: r.hero, wins: r.wins, losses: r.losses, days: r.log.length, conceded: !!r.conceded, at: Date.now(),
-    bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn,
+    bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn, mode: r.mode ?? 'casual',
   };
   M.saveLocalRun(summary);
   // given up before its first fight: the server has no record of the run (it would answer 404), and there is
@@ -3618,7 +3659,10 @@ export function startUI(st: Stage) {
   stage = st;
   // the farm also carries the player's saved looks (Dressing Room): ask for it now, so a fight or a climb started
   // before the town is ever opened still draws the player's heroes in them (a look never creates a farm record)
-  void FU.loadFarm();
+  void FU.loadFarm(() => {
+    farmTried = true;
+    if (view === 'title') render(); // the hero offer may change once the owned heroes are known
+  });
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)
   const logo = document.querySelector<HTMLElement>('header .logo');
   const goHome = () => {

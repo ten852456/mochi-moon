@@ -745,10 +745,15 @@ let vaultAsked = false;
 let towerAsked = false;
 /** v5.1 prototype market asked for (fresh prices each visit) */
 let marketAsked = false;
+/** the store and the farm answered at least once (or failed): the hero pick stops waiting for them */
+let vaultTried = false;
+let farmTried = false;
 const askVault = (when: View[]) => {
   if (vaultAsked) return;
   vaultAsked = true;
   void VU.loadVault(() => {
+    vaultTried = true;
+    if (!VU.vault) vaultAsked = false; // it failed: a later screen asks again
     // the hero pick too: its offer may change once the store is known (the first-runs guarantee)
     if (when.includes(view) || view === 'title') render();
   });
@@ -1087,8 +1092,9 @@ function pickFocusDom(id: string | null) {
 function startHero(id: string) {
   if (launching) return;
   const seed = offerSeed();
-  // a Casual start waits for the store and the farm (the first-runs offer guarantee is worked out with them)
-  if (pickMode === 'casual' && !C.chainOn() && (!VU.vault || !FU.farm)) {
+  // a Casual start waits while the store or the farm is still on its way (the first-runs offer guarantee is worked
+  // out with them); a request that failed does not block play: the usual offer stands
+  if (pickMode === 'casual' && !C.chainOn() && ((!VU.vault && !vaultTried) || (!FU.farm && !farmTried))) {
     toast = L('กำลังโหลดข้อมูลฮีโร่ อีกครู่เดียว', 'Loading your heroes, one moment');
     return render();
   }
@@ -3652,6 +3658,7 @@ export function startUI(st: Stage) {
   // the farm also carries the player's saved looks (Dressing Room): ask for it now, so a fight or a climb started
   // before the town is ever opened still draws the player's heroes in them (a look never creates a farm record)
   void FU.loadFarm(() => {
+    farmTried = true;
     if (view === 'title') render(); // the hero offer may change once the owned heroes are known
   });
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)

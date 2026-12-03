@@ -491,6 +491,12 @@ export function claimSeal(v: Vault, id: string, wallet: { stardust: number; crys
   return { seal, cost };
 }
 
+/**
+ * Casual runs finished. A store from before the count (any store version: current ones skip loadVault) reads as past
+ * the first-runs offer guarantee (sim/run.ts GUARANTEE_RUNS, 3) when it has a Hero Book Save, else as 0.
+ */
+export const casualRunsOf = (v: Pick<Vault, 'casualRuns' | 'saves'>) => (typeof v.casualRuns === 'number' ? v.casualRuns : Object.keys(v.saves).length ? 3 : 0);
+
 // ---------- run end: line rank and the Hero Book ----------
 
 export interface RunEnd {
@@ -520,7 +526,7 @@ export function onRunEnd(
     rank = 1 + (r.wins >= 5 ? 1 : 0) + (r.wins >= 10 ? 1 : 0);
     v.lineRank[r.line] += rank;
   }
-  if (r.mode === 'casual') v.casualRuns = (v.casualRuns ?? 0) + 1;
+  if (r.mode === 'casual') v.casualRuns = casualRunsOf(v) + 1;
   const save: Save = { hero: r.hero, runId: r.runId, build: r.build, wins: r.wins, losses: r.losses, mode: r.mode, at: now };
   let saved = false;
   if (owned && !v.saves[r.hero]) {
@@ -614,7 +620,7 @@ export function vaultView(v: Vault, now: number, scale = 1) {
   return {
     v: v.v,
     /** Casual runs finished (the first-runs hero offer guarantee counts them) */
-    casualRuns: v.casualRuns ?? 0,
+    casualRuns: casualRunsOf(v),
     seals: v.seals.map((s) => ({ ...s, tradable: sealTradable(s) })),
     kit: v.kit.map((k) => ({ ...k, tradable: kitTradable(k) })),
     ...(v.gear ? { gear: gearView(v, week) } : {}),
@@ -652,8 +658,7 @@ export function loadVault(x: unknown, now: number, scale = 1): Vault {
     mail: Array.isArray(v.mail) ? v.mail : [],
     claimDay: typeof v.claimDay === 'number' ? v.claimDay : -1,
     freeD: typeof v.freeD === 'number' ? v.freeD : 0,
-    // a store from before the count: a player with a Hero Book Save is past the first-runs guarantee (sim/run.ts, 3)
-    casualRuns: typeof v.casualRuns === 'number' ? v.casualRuns : Object.keys(v.saves ?? {}).length ? 3 : 0,
+    casualRuns: casualRunsOf({ casualRuns: v.casualRuns, saves: v.saves ?? {} }),
     saves: Object.assign(Object.create(null), v.saves ?? {}),
     pending: Object.assign(Object.create(null), v.pending ?? {}),
   };

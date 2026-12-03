@@ -131,6 +131,8 @@ export class CombatScene extends Phaser.Scene {
   private koX = W / 2;
   private koY = H / 2;
   private koActive = false;
+  /** an ultimate's camera push-in / pull-back on koK: a K.O. close-up stops it before taking the camera */
+  private ultCam: Phaser.Tweens.Tween | null = null;
   private koCam = false;
   private koText?: Phaser.GameObjects.Text;
   /** extra wait before onDone: the result banner waits for the KO slow-mo */
@@ -896,7 +898,7 @@ export class CombatScene extends Phaser.Scene {
       if (!this.koActive) {
         this.koX = cx + (side === 0 ? 60 : -60);
         this.koY = GROUND - HERO_H * 0.55;
-        this.tweens.add({ targets: this, koK: 1.22, duration: charge * 0.7, ease: 'Cubic.Out' });
+        this.ultCam = this.tweens.add({ targets: this, koK: 1.22, duration: charge * 0.7, ease: 'Cubic.Out' });
       }
       this.pose(side, 'cast');
       fightSfx('whoosh', { pitch: -8 });
@@ -917,7 +919,10 @@ export class CombatScene extends Phaser.Scene {
       this.shake(quick ? 4 : 9, quick ? 180 : 380);
       fightSfx('thump', { pitch: -4 });
       if (!quick) fightSfx('crack', { pitch: -10, vol: 0.8 });
-      if (!this.koActive) this.tweens.add({ targets: this, koK: 1, duration: land + 100, ease: 'Cubic.InOut' });
+      if (!this.koActive) {
+        this.ultCam?.remove();
+        this.ultCam = this.tweens.add({ targets: this, koK: 1, duration: land + 100, ease: 'Cubic.InOut' });
+      }
     });
     later(total + 400, () => {
       pulse?.remove();
@@ -1011,6 +1016,9 @@ export class CombatScene extends Phaser.Scene {
       return;
     }
     this.koActive = true;
+    // an ultimate's pull-back may still run (a killing ultimate): only the close-up moves the camera now
+    this.ultCam?.remove();
+    this.ultCam = null;
     // as close as both fighters fit, toward the one going down
     const v = this.view;
     // (the one going down falls outward: it needs more room on its side)

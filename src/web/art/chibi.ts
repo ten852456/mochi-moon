@@ -42,6 +42,8 @@ export interface Look {
   pal: Pal;
   /** per-part colours (a worn colour variant): merged over `pal` for that part only */
   pp?: Partial<Record<Slot, Partial<Pal>>>;
+  /** Tower equipment on the weapon (looks only, Tower screens only): the tier's ornament and the special's glow */
+  arm?: Arm;
   /** meme face (replaces eyes + mouth) and prop; normal odds like every other part */
   meme?: { face?: string; extra?: string };
 }
@@ -459,6 +461,66 @@ export function rollLook(hero: string, seed: number): Look {
   return { hero, parts, pal, ...(meme.face || meme.extra ? { meme } : {}) };
 }
 
+// ---------------------------------------------------------------- Tower equipment on the weapon
+
+/**
+ * A worn Tower weapon (docs/design/TOWER_GEAR.md): the weapon keeps its class shape and its colours (the Dressing
+ * Room's), the tier adds an ornament at its tip (T1 a cloth tassel, T2 a crescent moon charm, T3 a dawn star with
+ * sparkles) and the special a glow in its colour, stronger for a rarer number (step 0-4).
+ */
+export interface Arm {
+  tier: 1 | 2 | 3;
+  /** the special's colour */
+  glow?: string;
+  /** the special's step, 0 (common) to 4 (rarest) */
+  step?: number;
+}
+/** where the tip of each weapon is (viewBox units) */
+export const WEAPON_TIP: Record<string, [number, number]> = {
+  sword: [147, 84], rapier: [147, 58], dagger: [147, 114], axe: [147, 84], club: [149, 86], flamestaff: [147, 30],
+  icewand: [147, 62], hourglass: [147, 52], koban: [152, 112], gourdstaff: [147, 32],
+};
+const GOLD = '#ffd572';
+function ornament(tier: Arm['tier'], [x, y]: [number, number]): string {
+  if (tier === 1)
+    return (
+      `<path d="M${x + 3} ${y + 10} Q${x + 12} ${y + 12} ${x + 13} ${y + 24}" fill="none" stroke="#c94f4f" stroke-width="3" stroke-linecap="round"/>` +
+      `<circle cx="${x + 4}" cy="${y + 10}" r="3.5" fill="#e86a5a" ${st(2.5)}/>` +
+      `<path d="M${x + 9} ${y + 22} L${x + 17} ${y + 22} L${x + 15} ${y + 33} L${x + 11} ${y + 33} Z" fill="#e86a5a" ${st(2.5)}/>`
+    );
+  if (tier === 2)
+    return (
+      `<path d="M${x + 3} ${y + 8} Q${x + 10} ${y + 6} ${x + 14} ${y + 12}" fill="none" stroke="${GOLD}" stroke-width="2.5"/>` +
+      `<path d="M${x + 22} ${y + 6} A10 10 0 1 0 ${x + 22} ${y + 26} A7.5 7.5 0 1 1 ${x + 22} ${y + 6} Z" fill="#e3eeff" ${st(2.5)}/>` +
+      star4(x + 25, y + 14, 3.5, '#fff')
+    );
+  return star4(x, y - 8, 11, GOLD) + star4(x + 17, y + 8, 5, '#fff') + star4(x + 13, y + 22, 4, '#fff7c9') + star4(x + 6, y - 22, 3.5, '#fff');
+}
+/** the glow filter for a colour and step (same colour + step = the same id, so pages with many portraits share it) */
+function glowDef(c: string, step: number): [string, string] {
+  const id = `mmglow${c.replace('#', '')}${step}`;
+  const blur = [3, 3.6, 4.2, 5, 6][step] ?? 3;
+  const op = [0.75, 0.82, 0.88, 0.94, 1][step] ?? 0.75;
+  return [
+    id,
+    `<defs><filter id="${id}" x="-60%" y="-60%" width="220%" height="220%"><feMorphology in="SourceAlpha" operator="dilate" radius="2" result="d"/>` +
+      `<feGaussianBlur in="d" stdDeviation="${blur}" result="b"/><feFlood flood-color="${c}" flood-opacity="${op}"/><feComposite in2="b" operator="in" result="g"/>` +
+      `<feMerge><feMergeNode in="g"/>${step >= 3 ? '<feMergeNode in="g"/>' : ''}<feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`,
+  ];
+}
+/** the weapon layer with a worn Tower weapon's ornament and glow (unchanged without one) */
+function armed(weapon: string, id: string, arm: Arm | undefined): string {
+  if (!arm) return weapon;
+  const [x, y] = WEAPON_TIP[id] ?? [147, 90];
+  // drawn 1.7x so it still reads on a small Tower sprite
+  const body = weapon + `<g transform="translate(${x} ${y}) scale(1.7) translate(${-x} ${-y})">${ornament(arm.tier, [x, y])}</g>`;
+  if (!arm.glow) return body;
+  const [fid, def] = glowDef(arm.glow, Math.max(0, Math.min(4, arm.step ?? 0)));
+  return `${def}<g filter="url(#${fid})">${body}</g>`;
+}
+/** a texture-key suffix for a worn Tower weapon ('' without one) */
+export const armKey = (a?: Arm) => (a ? `_a${a.tier}${a.glow ? a.glow.slice(1) + (a.step ?? 0) : ''}` : '');
+
 // ---------------------------------------------------------------- render
 
 /** blink / happy are extra idle-animation frames, made only for the hero shown in the shop (see ensureChibiExtras) */
@@ -499,7 +561,7 @@ export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number)
     `<path d="${HEAD}" fill="${p.body}" ${st()}/>` + (ear.front ? ear.d(pe) : ''),
     `<ellipse cx="63" cy="116" rx="9.5" ry="5.5" fill="${pf.inner}" opacity=".8"/><ellipse cx="137" cy="116" rx="9.5" ry="5.5" fill="${pf.inner}" opacity=".8"/>` + eyes + mouth,
     part('headgear') + extra,
-    part('weapon') + `<ellipse cx="142" cy="166" rx="12" ry="11" fill="${p.body}" ${st()}/>`,
+    armed(part('weapon'), q.weapon, look.arm) + `<ellipse cx="142" cy="166" rx="12" ry="11" fill="${p.body}" ${st()}/>`,
     `<ellipse cx="58" cy="166" rx="12" ry="11" fill="${p.body}" ${st()}/>`,
     part('offhand'),
     part('fx'),
@@ -537,12 +599,12 @@ function svgCanvas(svg: string): Promise<HTMLCanvasElement> {
  * Make (once) the idle / cast / hit textures for a hero + look seed. Resolves to the key prefix:
  * textures are `${prefix}_idle`, `${prefix}_cast`, `${prefix}_hit`.
  */
-export function ensureChibi(scene: Phaser.Scene, hero: string, seed: number): Promise<string> {
-  const prefix = texPrefix(hero, seed);
+export function ensureChibi(scene: Phaser.Scene, hero: string, seed: number, arm?: Arm): Promise<string> {
+  const prefix = texPrefix(hero, seed) + armKey(arm);
   if (scene.textures.exists(prefix + '_idle')) return Promise.resolve(prefix);
   let p = pending.get(prefix);
   if (!p) {
-    const look = rollLook(hero, seed);
+    const look = { ...rollLook(hero, seed), ...(arm ? { arm } : {}) };
     p = Promise.all(
       POSES.map((pose) =>
         svgCanvas(renderChibi(look, pose, VIEW.h * TEX_SCALE)).then((cv) => {

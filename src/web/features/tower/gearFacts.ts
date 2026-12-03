@@ -3,7 +3,8 @@
 import { GEAR_RUNS, REPAIR_ORE, SCRAP_PARTS, type GearItem } from '../../../shared/gear';
 import { L } from '../../../shared/i18n';
 import { ONE } from '../../../sim/fixed';
-import { CHARM_FX, GEAR_BASE, specialValue, type CharmKind, type GearSlot, type GearSpecial, type GearTier } from '../../../sim/towerGear';
+import { CHARM_FX, GEAR_BASE, specialValue, type CharmKind, type GearPiece, type GearSlot, type GearSpecial, type GearTier } from '../../../sim/towerGear';
+import type { Arm } from '../../art/chibi';
 
 export const pctOf = (ppm: number) => +((ppm * 100) / ONE).toFixed(1);
 export const SLOT_WORD: Record<GearSlot, () => string> = {
@@ -43,6 +44,9 @@ export const SPECIAL_WORD: Record<GearSpecial, () => string> = {
   low: () => L('เจ็บน้อยตอนเลือดต่ำ', 'Less damage under half HP'),
 };
 export const SPECIAL_COL: Record<GearSpecial, string> = { boss: '#ff8a8a', stagger: '#c4a3ff', normal: '#7be08f', front: '#9ccbff', low: '#ff9bbd' };
+/** how a worn weapon shows on the hero: the tier's ornament and the special's glow (none without a weapon) */
+export const armOf = (w: Pick<GearPiece, 'tier' | 'special'> | undefined): Arm | undefined =>
+  w ? { tier: w.tier, ...(w.special ? { glow: SPECIAL_COL[w.special.id], step: w.special.step } : {}) } : undefined;
 export const specialFx = (s: { id: GearSpecial; step: number }, tier: GearTier) => {
   const v = pctOf(specialValue(s.id, tier, s.step));
   return s.id === 'front' || s.id === 'low' ? `${SPECIAL_WORD[s.id]()} −${v}%` : `${SPECIAL_WORD[s.id]()} +${v}%`;

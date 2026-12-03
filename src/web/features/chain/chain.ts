@@ -543,11 +543,13 @@ export async function chainBeginRun(): Promise<{ choices: string[]; preview: Rec
   return { choices: choicesOf(p), preview: previewOf(p), lookSeed: dvOf(p).getUint32(OFF.lookSeed, true) };
 }
 
-/** Pick offered hero `choice` (index); returns the new run's state. */
-export async function chainPickHero(choice: number): Promise<Uint8Array> {
+/** Pick offered hero `choice` (index); returns the new run's state and whether its hero is moonlit (the program's
+ *  shiny roll, with the wallet's Profile as the extra account). */
+export async function chainPickHero(choice: number): Promise<{ run: Uint8Array; shiny: boolean }> {
   queue.length = 0;
-  await sendSession([ix('pick_hero', [choice], keysP())]);
-  return (await player())!.slice(OFF.run, OFF.run + 184);
+  await sendSession([ix('pick_hero', [choice], [...keysP(), W(profilePda())])]);
+  const p = (await player())!;
+  return { run: p.slice(OFF.run, OFF.run + 184), shiny: p[OFF.choices + 3] === 1 };
 }
 
 /** A deterministic action the local TS rules accepted (runChain.ts calls this); sent with the next transaction. */

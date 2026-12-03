@@ -27,7 +27,7 @@
 use crate::*;
 use mochi_engine::farm::{Farm, FloorDrop};
 use mochi_engine::rng::{Fnv, Rng};
-use mochi_engine::tower::{climb_start, floor_begin, floor_end, floors_for, score, ClimbState, Team, TowerHero, TowerSeal, BAND_FULL};
+use mochi_engine::tower::{climb_start, floor_begin, floor_end, floors_for, score, ClimbState, Team, TowerHero, TowerSeal, BAND_FAIR, BAND_FULL, BAND_PURE};
 use mochi_engine::tower_data::{TOWER_FIGHT_VERSION, TOWER_FLOORS};
 use mochi_engine::tower_fight::{fight_init, fight_out, fight_step, new_sim, TSim, TSIM_SIZE};
 
@@ -71,7 +71,7 @@ pub const TS_CLIMBING: u8 = 2;
 pub const TS_DONE: u8 = 3;
 
 
-const TOWER_BODY: usize = 4 * 8 + 2 * 32 + 11 * 4 + 2 + 10 + 3 * BUILD_BYTES + CLIMB_BYTES + 2 * NH * SAVE_BYTES + 1 + store::STORE_SIZE;
+const TOWER_BODY: usize = 4 * 8 + 2 * 32 + 11 * 4 + 2 + 10 + 3 * BUILD_BYTES + CLIMB_BYTES + 2 * NH * SAVE_BYTES + 1 + store::STORE_SIZE + 40;
 pub const TOWER_PAD: usize = (8 - TOWER_BODY % 8) % 8;
 
 /// One per wallet, for good. Private to its owner + session key (TEE permission).
@@ -127,12 +127,21 @@ pub struct Tower {
     pub _p2: u8,
     /// the account store (offset 2,576)
     pub store: store::Store,
+    /// the counted climb's pure / fair scores (routes/tower.ts board columns: played before the full climb when a
+    /// hero wears a Seal or Kit, else equal to the full climb's)
+    pub band_score: [i64; 2],
+    /// the season's best pure / fair scores
+    pub band_best: [i64; 2],
+    /// the band being played: BAND_PURE, BAND_FAIR, then BAND_FULL (which pays)
+    pub band: u8,
+    pub band_reached: [u8; 2],
+    pub _p3: [u8; 5],
     pub _pad: [u8; TOWER_PAD],
 }
 // the browser reads the Tower at fixed offsets (features/chain/towerChain.ts): climb state 224 B, the store at 2,576,
-// Tower 3,624 B
-const _: () = assert!(CLIMB_BYTES == 224 && core::mem::size_of::<Tower>() == TOWER_BODY + TOWER_PAD && TOWER_BODY + TOWER_PAD == 3624);
-const _: () = assert!(core::mem::offset_of!(Tower, store) == 2576);
+// the band scores at 3,624, Tower 3,664 B
+const _: () = assert!(CLIMB_BYTES == 224 && core::mem::size_of::<Tower>() == TOWER_BODY + TOWER_PAD && TOWER_BODY + TOWER_PAD == 3664);
+const _: () = assert!(core::mem::offset_of!(Tower, store) == 2576 && core::mem::offset_of!(Tower, band_score) == 3624);
 
 #[zero_copy]
 #[derive(Default)]
@@ -145,16 +154,20 @@ pub struct BoardEntry {
     pub _p: [u8; 4],
 }
 pub const BOARD_N: usize = 20;
-/// A season's Tower board (PDA ["tboard", season]): public; each player's best counted climb, the top BOARD_N.
+/// A season's Tower board (PDA ["tboard", season]): public; per column (pure, fair, full) each player's best counted
+/// climb, the top BOARD_N.
 #[account(zero_copy)]
 pub struct TowerBoard {
     pub magic: u32,
     pub season: u32,
-    pub used: u32,
     /// Bright Seals made this season (the next serial)
     pub brights: u32,
-    pub entries: [BoardEntry; BOARD_N],
+    pub _r: u32,
+    /// entries used per column (pure, fair, full; the 4th unused)
+    pub used: [u32; 4],
+    pub cols: [[BoardEntry; BOARD_N]; 3],
 }
+const _: () = assert!(8 + core::mem::size_of::<TowerBoard>() <= 10_240);
 
 pub fn tower_pda(owner: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[b"tower", owner.as_ref()], &crate::ID).0
@@ -197,6 +210,7 @@ fn roll_record(t: &mut Tower, sid: u32, day: u32) {
         t.first_clears = 0;
         t.climbs = 0;
         t.best = 0;
+        t.band_best = [0; 2];
     } else if t.day != day {
         if day > t.day {
             t.bank = core::cmp::min(BANK_MAX as u32, t.bank as u32 + (day - t.day)) as u8;
@@ -273,6 +287,8 @@ pub fn do_init_tower(ctx: Context<InitTower>) -> Result<()> {
         t.magic = TOWER_MAGIC;
         t.layout = TOWER_LAYOUT;
         t.store.claim_day = u32::MAX;
+        t.store.overtime_day = u32::MAX;
+        t.band = BAND_FULL;
         t.owner = owner;
         t.state = TS_IDLE;
     }
@@ -434,7 +450,12 @@ pub fn do_seed(tower: &AccountLoader<Tower>, randomness: &[u8; 32], no: u32) -> 
     require!(t.state == TS_SEEDING && t.climb_no == no, GameError::StaleCallback);
     t.seed = u32_of(&hashv(&[&b"mochi-tower"[..], &randomness[..], t.owner.as_ref(), &no.to_le_bytes()[..]]).to_bytes());
     let team = team_of(&t);
-    let c = climb_start(&team, BAND_FULL);
+    // pure and fair differ from full only with a Seal or Kit worn: else only the full climb is played
+    let band = if geared(&team) { BAND_PURE } else { BAND_FULL };
+    t.band = band;
+    t.band_score = [0; 2];
+    t.band_reached = [0; 2];
+    let c = climb_start(&team, band);
     write_climb(&mut t, &c);
     t.engine_tag = ENGINE_TAG;
     t.state = TS_CLIMBING;
@@ -469,6 +490,21 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32) -> Result<()> {
         }
         let mut w = c;
         let Some(input) = floor_begin(&team, &floors, seed, &mut w, TOWER_FLOORS) else {
+            if t.band != BAND_FULL {
+                // a board column climb ended (pure, then fair): its score, then the next band from floor 1
+                let k = if t.band == BAND_PURE { 0 } else { 1 };
+                t.band_score[k] = score(&w);
+                t.band_reached[k] = w.reached;
+                t.band = if t.band == BAND_PURE { BAND_FAIR } else { BAND_FULL };
+                c = climb_start(&team, t.band);
+                t.fight_on = 0;
+                write_climb(&mut t, &c);
+                continue;
+            }
+            if !geared(&team) {
+                t.band_score = [score(&w); 2];
+                t.band_reached = [w.reached; 2];
+            }
             write_climb(&mut t, &w);
             let mut p = a.profile.load_mut()?;
             town::check_profile_of(&p, &t.owner)?;
@@ -542,10 +578,14 @@ fn pay_climb(t: &mut Tower, p: &mut Profile, c: &ClimbState, floors: &[mochi_eng
     if t.season == t.climb_season {
         t.climbs += 1;
         t.best = core::cmp::max(t.best, sc);
+        for k in 0..2 {
+            t.band_best[k] = core::cmp::max(t.band_best[k], t.band_score[k]);
+        }
     }
     let heroes: [u8; 3] = [t.team[0], t.team[BUILD_BYTES], t.team[2 * BUILD_BYTES]];
     if let Some(b) = board {
-        board_add(b, t.climb_season, t.owner, sc, heroes, c.reached)?;
+        let cols = [(t.band_score[0], t.band_reached[0]), (t.band_score[1], t.band_reached[1]), (sc, c.reached)];
+        board_add(b, t.climb_season, t.owner, cols, heroes)?;
     }
     t.state = TS_DONE;
     t.fight_on = 0;
@@ -555,7 +595,7 @@ fn pay_climb(t: &mut Tower, p: &mut Profile, c: &ClimbState, floors: &[mochi_eng
 
 /// the season board: a player's best climb (a tie keeps the earlier one), the top BOARD_N. Skipped if the season's
 /// board was never made.
-fn board_add(acc: &AccountInfo, season: u32, player: Pubkey, sc: i64, team: [u8; 3], reached: u8) -> Result<()> {
+fn board_add(acc: &AccountInfo, season: u32, player: Pubkey, cols: [(i64, u8); 3], team: [u8; 3]) -> Result<()> {
     let (want, _) = Pubkey::find_program_address(&[b"tboard", &season.to_le_bytes()], &crate::ID);
     require_keys_eq!(acc.key(), want, GameError::BadAccount);
     if *acc.owner != crate::ID {
@@ -564,31 +604,36 @@ fn board_add(acc: &AccountInfo, season: u32, player: Pubkey, sc: i64, team: [u8;
     let mut b = view_mut::<TowerBoard>(acc)?;
     require!(b.magic == BOARD_MAGIC && b.season == season, GameError::BadAccount);
     let slot = Clock::get()?.slot;
-    let n = b.used as usize;
-    let e = BoardEntry { score: sc, slot, player, team, reached, _p: [0; 4] };
-    if let Some(i) = b.entries[..n].iter().position(|x| x.player == player) {
-        if sc <= b.entries[i].score {
-            return Ok(());
-        }
-        b.entries[i] = e;
-    } else if n < BOARD_N {
-        b.entries[n] = e;
-        b.used += 1;
-    } else {
-        // replaces the lowest (the latest of the lowest) if better
-        let (mut lo, mut li) = (i64::MAX, 0);
-        for (i, x) in b.entries.iter().enumerate() {
-            if x.score < lo || (x.score == lo && x.slot > b.entries[li].slot) {
-                lo = x.score;
-                li = i;
+    for (k, &(sc, reached)) in cols.iter().enumerate() {
+        let e = BoardEntry { score: sc, slot, player, team, reached, _p: [0; 4] };
+        let n = b.used[k] as usize;
+        let list = &mut b.cols[k];
+        if let Some(i) = list[..n].iter().position(|x| x.player == player) {
+            if sc > list[i].score {
+                list[i] = e;
+            }
+        } else if n < BOARD_N {
+            list[n] = e;
+            b.used[k] += 1;
+        } else {
+            // replaces the lowest (the latest of the lowest) if better
+            let (mut lo, mut li) = (i64::MAX, 0);
+            for (i, x) in list.iter().enumerate() {
+                if x.score < lo || (x.score == lo && x.slot > list[li].slot) {
+                    lo = x.score;
+                    li = i;
+                }
+            }
+            if sc > lo {
+                list[li] = e;
             }
         }
-        if sc <= lo {
-            return Ok(());
-        }
-        b.entries[li] = e;
     }
     Ok(())
+}
+/// a hero of the team wears a Seal or Kit (the pure / fair / full climbs differ)
+fn geared(team: &Team) -> bool {
+    team.heroes.iter().any(|h| h.seal.is_some() || h.kit_tier > 0)
 }
 
 // ---------------- accounts ----------------

@@ -137,7 +137,8 @@ pub struct Store {
     pub _q: u8,
     /// the worn Seal / Kit ids of each hero (0 = none): worn down at the climb's end
     pub worn: [u16; 6],
-    pub _p: [u8; 4],
+    /// the game day Overtime was last paid (u32::MAX = never)
+    pub overtime_day: u32,
 }
 pub const STORE_SIZE: usize = core::mem::size_of::<Store>();
 const _: () = assert!(STORE_SIZE == 1048);
@@ -684,6 +685,46 @@ pub fn do_crack_apply(tower: &AccountLoader<Tower>, board: Option<&AccountInfo>,
         s.seals[k].crack_fail = s.seals[k].crack_fail.saturating_add(1);
     }
     s.crack_to = s.seals[k].roll;
+    Ok(())
+}
+
+// ---------------- Overtime (vault.ts: the one town effect of a Seal) ----------------
+
+/// vault.ts overtimeHours: C7 = 1.2 h, scaled by roll / 7, a D Seal at 60%, to 0.1 h
+fn overtime_hours(grade: u8, roll: u8) -> f64 {
+    let h = 1.2 * (roll as f64 / 7.0) * if grade == 0 { 0.6 } else { 1.0 };
+    (h * 10.0 + 0.5).floor() / 10.0
+}
+
+/// OVERTIME (routes/farm.ts, the day's first collect): once a game day, each hero working at a landmark who wears a
+/// Seal adds its hours of that landmark's output, in whole units, never past the warehouse cap. The client sends it
+/// with the day's first collect.
+pub fn do_overtime(ctx: Context<StoreAct>) -> Result<()> {
+    let a = &ctx.accounts;
+    let now = town::now_ms()?;
+    let day = day_of(now);
+    let mut t = a.tower.load_mut()?;
+    climb::tower_signer(&t, &a.signer)?;
+    let mut p = a.profile.load_mut()?;
+    town::check_profile_of(&p, &t.owner)?;
+    let s = &mut t.store;
+    require!(s.overtime_day != day, GameError::ClaimedToday);
+    let mut f = Farm::from_bytes(&p.farm);
+    let mut got = [0i64; 3];
+    for b in 0..mochi_engine::farm::N_B {
+        for j in 0..f.job_n[b] as usize {
+            let h = f.job_hero[b][j];
+            let Some(x) = s.seals[..s.n_seals as usize].iter().find(|x| x.on == h + 1) else { continue };
+            // building b makes resource b (lumber wood, mine ore, shrine crystal)
+            let n = (overtime_hours(x.grade, x.roll) * mochi_engine::farm_data::RATE[b] * mochi_engine::farm::output_mult(b, f.lv[b])).floor() as i64;
+            let n = core::cmp::max(0, core::cmp::min(n, f.cap_of(b) - f.res[b]));
+            f.res[b] += n;
+            got[b] += n;
+        }
+    }
+    s.overtime_day = day;
+    p.farm = *f.as_bytes();
+    msg!("overtime: wood {} ore {} crystal {}", got[0], got[1], got[2]);
     Ok(())
 }
 

@@ -43,7 +43,10 @@ async function send(name, data, keys) {
   tx.recentBlockhash = (await c.getLatestBlockhash()).blockhash;
   tx.sign(admin);
   const sig = await c.sendRawTransaction(tx.serialize(), { skipPreflight: true });
-  return c.confirmTransaction(sig, 'confirmed');
+  const r = await c.confirmTransaction(sig, 'confirmed');
+  // a failed transaction confirms too: report it (and answer again on the next pass)
+  if (r.value.err) throw new Error(`${name} failed: ${JSON.stringify(r.value.err)} (${sig})`);
+  return r;
 }
 const answered = new Set();
 console.log('local VRF responder for season', cfg.season, '· admin', admin.publicKey.toBase58());
@@ -63,7 +66,7 @@ for (;;) {
       const key = `req:${pubkey}:${d.readUInt32LE(OFF.pendReq)}`;
       if (answered.has(key)) continue;
       answered.add(key);
-      await send('local_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(OFF.pendReq))], [R(admin.publicKey, true), R(season), W(pubkey), W(sec), W(pool), W(rank)]).then(() => console.log('answered request', key)).catch((e) => console.error(key, e.message));
+      await send('local_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(OFF.pendReq))], [R(admin.publicKey, true), R(season), W(pubkey), W(sec), W(pool), W(rank), W(pda([Buffer.from('profile'), owner.toBuffer()]))]).then(() => console.log('answered request', key)).catch((e) => { answered.delete(key); console.error(key, e.message); });
     }
   }
   for (const { pubkey, account } of await ofKind(PROFILE_DISC)) {

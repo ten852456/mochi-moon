@@ -22,19 +22,20 @@ import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView,
 import { buildOf, chainParts } from './chain';
 import { chainFarm } from './townChain';
 
-/** Tower offsets (8-byte discriminator + climb.rs Tower, 3,624 B; the store at 2,576) */
+/** Tower offsets (8-byte discriminator + climb.rs Tower, 3,664 B; the store at 2,576, the band scores at 3,624) */
 const T = {
   score: 8 + 16, best: 8 + 24, climbNo: 8 + 100, cursor: 8 + 104, seed: 8 + 108, season: 8 + 112, day: 8 + 116,
   climbSeason: 8 + 120, climbDay: 8 + 124, climbs: 8 + 128, runs: 8 + 136,
   state: 8 + 142, bank: 8 + 143, firstClears: 8 + 144, reached: 8 + 146, ore: 8 + 147, eggsGot: 8 + 148, eggsMissed: 8 + 149, firstNew: 8 + 150, moonNew: 8 + 151,
   team: 8 + 152, saves: 8 + 152 + 279 + 224, pending: 8 + 152 + 279 + 224 + 960, store: 8 + 2576,
+  bandScore: 8 + 3624, bandBest: 8 + 3640, band: 8 + 3656, bandReached: 8 + 3657,
 };
 /** store.rs Store offsets (from T.store; 1,048 B) */
 const S = {
   moonWeek: 8, claimDay: 16, craftDay: 20, crackReq: 24, crackBright: 28, moonBound: 32, moonTradable: 34, lineRank: 36,
   weekEarned: 60, freeD: 62, crafts: 63, crackState: 65, crackOk: 66, crackFrom: 67, crackTo: 68, crackOdds: 69,
   ration: 70, spare: 71, nSeals: 72, nKit: 73, nTray: 74, nMail: 75, seals: 76, kit: 556, tray: 796, mail: 844,
-  climbGear: 1004, climbTake: 1028, size: 1048,
+  climbGear: 1004, climbTake: 1028, overtimeDay: 1044, size: 1048,
 };
 const BUILD = 93, SAVE = 3 + BUILD, NH = 10;
 const TS = { IDLE: 0, SEEDING: 1, CLIMBING: 2, DONE: 3 } as const;
@@ -45,8 +46,11 @@ const OP = { claim: 1, discard: 2, takeMail: 3, keepSave: 4, dropPending: 5, equ
 const RULES = ['auto', 'heartsOnly', 'none'] as const;
 /** practice climbs a day (browser only: counted in this browser) */
 const PRACTICE_PER_DAY = 30;
-/** board offsets: magic, season, used, brights, then entries of 56 B (score, slot, player, team[3], reached) */
-const B = { used: 8 + 8, entries: 8 + 16, size: 56 };
+/** board offsets: magic, season, brights, _r, used[4] (pure, fair, full), then 3 columns of 20 entries of 56 B
+ *  (score, slot, player, team[3], reached) */
+const B = { used: 8 + 16, cols: 8 + 32, size: 56, n: 20 };
+type Col = 'pure' | 'fair' | 'full';
+const COLS: Col[] = ['pure', 'fair', 'full'];
 
 function parts() {
   const p = chainParts();
@@ -105,6 +109,8 @@ export interface ChainStore {
   crafts: number;
   supplies: { ration: number; spareHeart: number };
   crack: { state: number; req: number; ok: boolean; from: number; to: number; odds: number; bright: number };
+  /** Overtime is still to come today */
+  overtimeReady: boolean;
 }
 const heroOn = (on: number) => (on ? HEROES[on - 1]?.id : undefined);
 /** a SealRec (16 B, store.rs) as the vault's SealView */
@@ -157,27 +163,44 @@ export function storeOf(t: Uint8Array, now = Date.now()): ChainStore {
     crafts: d.getUint32(S.craftDay, true) === dayOf(now) ? s[S.crafts] : 0,
     supplies: { ration: s[S.ration], spareHeart: s[S.spare] },
     crack: { state: s[S.crackState], req: d.getUint32(S.crackReq, true), ok: !!s[S.crackOk], from: s[S.crackFrom], to: s[S.crackTo], odds: s[S.crackOdds] / 100, bright: d.getUint32(S.crackBright, true) },
+    overtimeReady: d.getUint32(S.overtimeDay, true) !== dayOf(now),
   };
+}
+/** for the town (townChain.ts): the store's Seals and whether today's Overtime is still to come, or null */
+export async function chainOvertimeSeals(): Promise<{ seals: SealView[]; ready: boolean } | null> {
+  const a = await parts().game.getAccountInfo(parts().towerPda(), 'confirmed').catch(() => null);
+  if (!a) return null;
+  const s = storeOf(new Uint8Array(a.data));
+  return { seals: s.seals, ready: s.overtimeReady };
+}
+/** the day's Overtime (sent before the day's first collect) */
+export async function chainOvertime(): Promise<void> {
+  const c = parts();
+  await c.sendSession([c.ix('overtime', [], [c.Rd(c.session.publicKey, true), c.W(c.towerPda()), c.W(c.profilePda())])]);
 }
 
 const floorView = (f: TW.Floor) => ({ n: f.n, mods: f.mods, monster: f.monster, kind: f.kind });
 export const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 
-async function readBoard(season: number): Promise<{ lines: TowerBoardLine[]; players: number }> {
+async function readBoard(season: number): Promise<Record<Col, TowerBoardLine[]>> {
   const c = parts();
   const a = await c.game.getAccountInfo(c.boardPda(season), 'confirmed').catch(() => null);
-  if (!a) return { lines: [], players: 0 };
+  const out: Record<Col, TowerBoardLine[]> = { pure: [], fair: [], full: [] };
+  if (!a) return out;
   const b = new Uint8Array(a.data);
   const d = dv(b);
   const me = c.owner.toBase58();
-  const n = Math.min(20, d.getUint32(B.used, true));
-  const rows = Array.from({ length: n }, (_, i) => {
-    const o = B.entries + i * B.size;
-    const player = new PublicKey(b.subarray(o + 16, o + 48)).toBase58();
-    return { score: Number(d.getBigInt64(o, true)), slot: Number(d.getBigUint64(o + 8, true)), player, team: [...b.subarray(o + 48, o + 51)].map((h) => HEROES[h]?.id ?? '?'), reached: b[o + 51] };
+  COLS.forEach((col, k) => {
+    const n = Math.min(B.n, d.getUint32(B.used + 4 * k, true));
+    const rows = Array.from({ length: n }, (_, i) => {
+      const o = B.cols + (k * B.n + i) * B.size;
+      const player = new PublicKey(b.subarray(o + 16, o + 48)).toBase58();
+      return { score: Number(d.getBigInt64(o, true)), slot: Number(d.getBigUint64(o + 8, true)), player, team: [...b.subarray(o + 48, o + 51)].map((h) => HEROES[h]?.id ?? '?'), reached: b[o + 51] };
+    });
+    rows.sort((x, y) => y.score - x.score || x.slot - y.slot);
+    out[col] = rows.map((r) => ({ name: r.player === me ? L('คุณ', 'you') : short(r.player), team: r.team, floor: r.reached, score: r.score, me: r.player === me }));
   });
-  rows.sort((x, y) => y.score - x.score || x.slot - y.slot);
-  return { lines: rows.map((r) => ({ name: r.player === me ? L('คุณ', 'you') : short(r.player), team: r.team, floor: r.reached, score: r.score, me: r.player === me })), players: n };
+  return out;
 }
 
 // ---------------- practice / taster (browser only) ----------------
@@ -204,6 +227,8 @@ export async function chainTower(): Promise<TowerView> {
   const [t, board] = await Promise.all([readTower(), readBoard(season)]);
   const rec = recordNow(t, season, day);
   const best = rec.best;
+  const sameSeason = dv(t).getUint32(T.season, true) === season;
+  const bandBest = (k: number) => (sameSeason ? Number(dv(t).getBigInt64(T.bandBest + 8 * k, true)) : 0);
   return {
     season: String(season),
     day,
@@ -211,8 +236,7 @@ export async function chainTower(): Promise<TowerView> {
     left: leftOf(t, season, day),
     firstClears: FIRST_CLEARS.filter((_, k) => rec.firstClears & (1 << k)),
     craft: { cost: CRAFT_COST, perDay: CRAFTS_PER_DAY },
-    // one column on chain: every climb scores at full strength
-    board: { pure: board.lines, fair: board.lines, full: board.lines, mine: rec.climbs ? { pure: best, fair: best, full: best, climbs: rec.climbs } : null },
+    board: { pure: board.pure, fair: board.fair, full: board.full, mine: rec.climbs ? { pure: bandBest(0), fair: bandBest(1), full: best, climbs: rec.climbs } : null },
     rules: { floors: TW.TOWER_FLOORS, restEvery: TW.REST_EVERY, supplyMax: 2, kitWear: 2, sealWear: 1, oreFloors: ORE_FLOORS, orePerFloor: ORE_PER_FLOOR, moonFloor: TW.TOWER_FLOORS, firstClearMoon: [10, 20] },
   };
 }
@@ -462,7 +486,7 @@ async function climbView(t: Uint8Array, eggsBefore: number): Promise<TowerClimbV
   const st = storeOf(t);
   return {
     day, counted: true, seed, climb, team, floorsFull: floors.slice(0, climb.floors.length),
-    columns: { pure: sc, fair: sc, full: sc },
+    columns: { pure: Number(d.getBigInt64(T.bandScore, true)), fair: Number(d.getBigInt64(T.bandScore + 8, true)), full: sc },
     rewards: { ore: t[T.ore], moonstone: t[T.moonNew], firstClear: FIRST_CLEARS.filter((_, k) => t[T.firstNew] & (1 << k)), eggs, eggsMissed: t[T.eggsMissed] },
     left: leftOf(t, nowSeason, nowDay),
     supplies: st.supplies, moonstone: st.moon, res: farm.res,

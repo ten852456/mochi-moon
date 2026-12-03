@@ -8,7 +8,9 @@ import type { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import * as F from '../../../sim/farm';
 import * as C from '../../../sim/cosmetics';
 import type { FarmOpReq, FarmView } from '../../app/api';
+import * as V from '../../../shared/vault';
 import { chainParts } from './chain';
+import { chainOvertime, chainOvertimeSeals } from './towerChain';
 import { encodeTownOps, farmOfBytes, FARM_SIZE, ROLLING_OPS, variantOf } from './farmBytes';
 
 /** Profile offsets (8-byte discriminator + town.rs Profile) */
@@ -45,8 +47,21 @@ function turnNeedsRoll(f: F.FarmState, season: number) {
   return f.season !== String(season) && !!from && from !== String(season);
 }
 
-/** routes/farm.ts farmView, from the chain's state (Overtime: Seals are not on chain yet) */
-function viewOf(f: F.FarmState, stardust: number, mon: { points: number; players: number }, season: number): FarmView {
+type OvertimeSeals = Awaited<ReturnType<typeof chainOvertimeSeals>>;
+/** routes/farm.ts overtimeOf: working heroes who wear a Seal, their landmark and Overtime hours */
+function overtimeOf(f: F.FarmState, ot: OvertimeSeals) {
+  const out: { b: F.Building; hero: string; hours: number }[] = [];
+  if (!ot) return out;
+  for (const b of F.BUILDING_IDS)
+    for (const j of f.jobs[b]) {
+      const s = ot.seals.find((x) => x.on === j.hero);
+      if (s) out.push({ b, hero: j.hero, hours: V.overtimeHours(s) });
+    }
+  return out;
+}
+
+/** routes/farm.ts farmView, from the chain's state (Overtime from the Tower account's store) */
+function viewOf(f: F.FarmState, stardust: number, mon: { points: number; players: number }, season: number, ot: OvertimeSeals = null): FarmView {
   const now = Date.now();
   F.rollDay(f, now);
   const S = String(season);
@@ -56,8 +71,9 @@ function viewOf(f: F.FarmState, stardust: number, mon: { points: number; players
     const fullIn = p.full ? 0 : Math.ceil((F.storageMs(f, b) - p.used) / p.speed);
     return { hero: j.hero, ready: p.n, fill: Math.round(p.fill * 1000) / 1000, fullIn, fits: F.fits(j.hero, b), mastery: F.masteryOf(f, j.hero, b), ...(j.fast ? { fast: true as const } : {}) };
   })])) as FarmView['jobs'];
+  const overtime = overtimeOf(f, ot);
   return {
-    overtime: [], overtimeReady: false,
+    overtime, overtimeReady: !!ot?.ready && overtime.length > 0,
     now, scale: 1, runLimit: true,
     owned: f.owned, usable: F.usableHeroes(f, now), rotation: F.todaysRotation(f, now), inRun: [],
     res: f.res, caps: { wood: F.capOf(f, 'wood'), ore: F.capOf(f, 'ore'), crystal: F.capOf(f, 'crystal') },
@@ -85,8 +101,8 @@ function viewOf(f: F.FarmState, stardust: number, mon: { points: number; players
 
 export async function chainFarm(): Promise<FarmView> {
   const season = parts().cfg.season;
-  const [p, mon] = await Promise.all([readProfile(), readMonument(season)]);
-  return viewOf(farmOf(p), stardustOf(p), mon, season);
+  const [p, mon, ot] = await Promise.all([readProfile(), readMonument(season), chainOvertimeSeals()]);
+  return viewOf(farmOf(p), stardustOf(p), mon, season, ot);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -132,14 +148,26 @@ const u32le = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n 
 
 export async function chainFarmOps(ops: FarmOpReq[]): Promise<FarmView> {
   const season = parts().cfg.season;
-  const before = farmOf(await readProfile());
+  let before = farmOf(await readProfile());
+  // Overtime: on the day's first collect, each working hero who wears a Seal adds its morning hours (sent first: the
+  // heroes already working before this request)
+  let overtimeGot: FarmView['overtimeGot'];
+  if (ops.some((o) => o.op === 'collect')) {
+    const ot = await chainOvertimeSeals();
+    if (ot?.ready && overtimeOf(before, ot).length) {
+      await chainOvertime();
+      const after = farmOf(await readProfile());
+      for (const k of ['wood', 'ore', 'crystal'] as const) if (after.res[k] > before.res[k]) (overtimeGot ??= {})[k] = after.res[k] - before.res[k];
+      before = after;
+    }
+  }
   const p = await sendTown(ops);
   const f = farmOf(p);
   // lucky finds of this visit (the server's `found`)
   const found: string[] = [];
   for (const x of F.FINDS) for (let k = (before.finds?.[x.id] ?? 0); k < (f.finds?.[x.id] ?? 0); k++) found.push(x.id);
-  const v = viewOf(f, stardustOf(p), await readMonument(season), season);
-  return found.length ? { ...v, found } : v;
+  const v = viewOf(f, stardustOf(p), await readMonument(season), season, await chainOvertimeSeals());
+  return { ...v, ...(found.length ? { found } : {}), ...(overtimeGot ? { overtimeGot } : {}) };
 }
 
 export async function chainHatch(slot: number): Promise<{ got: string; rarity: C.Rarity; dupe: number; farm: FarmView }> {

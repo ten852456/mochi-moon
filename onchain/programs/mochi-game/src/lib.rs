@@ -459,6 +459,26 @@ pub mod mochi_game {
         require!(pl.status == ST_PICK && (choice as usize) < 3 && sx.status == SEC_SET && sx.run_no == pl.run_no, GameError::BadStatus);
         let hero = pl.choices[choice as usize];
         start_run(&mut pl, hero, sx.rs);
+        // the moonlit (shiny) roll (routes/farm.ts startRunGate): once per run, at most SHINY_ROLLS_PER_DAY a day,
+        // 1 in 1024, from the run's private secret. The wallet's Profile comes as the first remaining account (the
+        // town's day counter and its moonlit heroes); choices[3] = 1 marks this run's hero moonlit.
+        pl.choices[3] = 0;
+        if let Some(acc) = ctx.remaining_accounts.first() {
+            let mut p = view_mut::<Profile>(acc)?;
+            town::check_profile_of(&p, &pl.owner)?;
+            let now = town::now_ms()?;
+            let mut f = mochi_engine::farm::Farm::from_bytes(&p.farm);
+            f.roll_day(now);
+            if (f.shiny_rolls as i64) < mochi_engine::farm_data::SHINY_ROLLS_PER_DAY {
+                f.shiny_rolls += 1;
+                let h = hashv(&[&b"mochi-shiny"[..], &sx.secret[..], &pl.run_no.to_le_bytes()[..]]).to_bytes();
+                if u32_of(&h) % 1024 == 0 {
+                    f.shinies |= 1 << hero;
+                    pl.choices[3] = 1;
+                }
+                p.farm = *f.as_bytes();
+            }
+        }
         Ok(())
     }
 
@@ -777,6 +797,10 @@ pub mod mochi_game {
         store::do_store_act(ctx, ops)
     }
     /// TEE: one Crack step of a C Seal (paid now, rolled by the VRF callback `crack_apply`)
+    /// TEE, owner or session key: the day's Overtime (working heroes who wear a Seal add their morning hours)
+    pub fn overtime(ctx: Context<StoreAct>) -> Result<()> {
+        store::do_overtime(ctx)
+    }
     pub fn crack_request(ctx: Context<CrackRequest>, id: u16) -> Result<()> {
         store::do_crack_request(ctx, id)
     }

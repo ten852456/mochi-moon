@@ -158,9 +158,11 @@ WSL with the Agave 4.x CLI (as for the devnet build); ports 18xxx:
 ```bash
 # 1. build with the local feature (the admin answers randomness) for any program id, e.g. the test id
 cargo-build-sbf --manifest-path programs/mochi-game/Cargo.toml --arch v3 --features local --sbf-out-dir target/local
-# 2. a local validator with the program loaded at that id
+# 2. a local validator with the program loaded at that id, and MagicBlock's VRF program cloned from devnet (a local
+#    build never calls it, but Anchor 1.0 checks that the `vrf_program` account is an executable program)
 solana-test-validator --rpc-port 18899 --faucet-port 18905 --dynamic-port-range 18910-18990 --reset \
-  --bpf-program <program id> target/local/mochi_game.so
+  --bpf-program <program id> target/local/mochi_game.so \
+  --clone-upgradeable-program Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz --url https://api.devnet.solana.com
 # 3. a season (7 days) with its ranking, pool, monument and Tower board; writes src/web/public/chain-local.json
 node onchain/scripts/chain-setup.mjs <program id> http://127.0.0.1:18899
 # 4. keep this running: it answers run, town and Tower randomness

@@ -3802,7 +3802,7 @@ const CHAIN_ROLL: Record<string, (n: number, arg: string) => [number, number]> =
 };
 /** take the chain's run state (the chain decides; the UI keeps its own log, rating and id) */
 function adoptChain(bytes: Uint8Array) {
-  const keep = run ? { id: run.id, log: run.log, rating: run.rating } : { id: uid(), log: [], rating: 1000 };
+  const keep = run ? { id: run.id, log: run.log, rating: run.rating, ...(run.shiny ? { shiny: true } : {}) } : { id: uid(), log: [], rating: 1000 };
   run = Object.assign(C.runOf(bytes, keep.id), keep);
   saveRun();
 }
@@ -3902,6 +3902,8 @@ async function chainBoot(interactive = false, take = false) {
     chainPreview = st.preview;
     chainLook = st.lookSeed;
     chainConn = 'ready';
+    // the town asked before the wallet was connected (that read failed): read it again from the chain
+    farmAsked = false;
     toast = L('เชื่อมต่อ chain แล้ว', 'Connected to the chain');
     if (st.pending) void chainPendingUi();
   } catch (e) {
@@ -3928,11 +3930,16 @@ async function chainStart(hero: string) {
   if (busy || !chainChoices?.includes(hero)) return;
   busy = true;
   try {
-    const bytes = await C.chainPickHero(chainChoices.indexOf(hero));
+    const picked = await C.chainPickHero(chainChoices.indexOf(hero));
     chainChoices = null;
     chainPreview = null;
     run = null;
-    adoptChain(bytes);
+    adoptChain(picked.run);
+    if (picked.shiny && run) {
+      (run as { shiny?: boolean }).shiny = true;
+      saveRun();
+      toast = L(`✦ ${HEROES_BY_ID[hero].name} ของคุณเป็นร่างแสงจันทร์! (โอกาส 1 ใน 1024)`, `✦ Your ${HEROES_BY_ID[hero].name} is MOONLIT! (1 in 1024)`);
+    }
     track('run_start', { hero });
     heroVoice(hero, 'pick', true);
     view = 'shop';

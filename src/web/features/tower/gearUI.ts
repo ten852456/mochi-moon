@@ -412,8 +412,7 @@ const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-$
  * An upgrade or reroll keeps its request id until the server has answered it: a retry after a lost answer sends the
  * same id, so the server gives back the first result instead of rolling (and charging) again.
  */
-let pendingRoll: { key: string; rid: string } | null = null;
-const ridFor = (key: string) => (pendingRoll?.key === key ? pendingRoll.rid : (pendingRoll = { key, rid: newRid() }).rid);
+let pendingRoll: { key: string; op: VaultOpReq } | null = null;
 /** the last request got no clear answer (network, 5xx): its id stays pending */
 let noAnswer = false;
 let lastRes: Awaited<ReturnType<typeof api.vaultOps>>['gearRes'];
@@ -441,10 +440,24 @@ async function send(ops: VaultOpReq[]): Promise<string> {
     busy = false;
   }
 }
-/** an upgrade / reroll request ends: a server answer (good or refused) frees its id, a lost one keeps it */
-const settle = () => {
+/**
+ * Send an upgrade / reroll. The server remembers only its last roll, so an earlier roll that got no answer is sent
+ * again first (same id: the server gives back its result or makes it once) before a different one may go.
+ */
+async function sendRoll(key: string, op: VaultOpReq): Promise<string> {
+  if (busy) return '';
+  if (pendingRoll && pendingRoll.key !== key) {
+    const err = await send([pendingRoll.op]);
+    if (noAnswer) return err;
+    pendingRoll = null;
+    return L('ได้ผลของครั้งก่อนที่ค้างไว้แล้ว ลองกดอีกครั้ง', 'The earlier roll is settled now: press again');
+  }
+  if (!pendingRoll) pendingRoll = { key, op: { ...op, rid: newRid() } as VaultOpReq };
+  const err = await send([pendingRoll.op]);
+  // a server answer (good or refused) frees the id; a lost one keeps it for the retry
   if (!noAnswer) pendingRoll = null;
-};
+  return err;
+}
 /** the best working piece per slot for the hero (never takes another hero's piece) */
 function bestOps(h: string): VaultOpReq[] {
   const ops: VaultOpReq[] = [];
@@ -508,8 +521,7 @@ export async function gearAction(a: string, el: HTMLElement): Promise<string> {
     case 'towerGearUp': {
       if (!g || g.tier === 3) return '';
       const from = g.tier;
-      const err = await send([{ op: 'gearUp', id: g.id, rid: ridFor(`up:${g.id}:${g.tier}`) }]);
-      settle();
+      const err = await sendRoll(`up:${g.id}:${g.tier}`, { op: 'gearUp', id: g.id });
       if (err) return err;
       const r = lastRes;
       if (r?.kind === 'up') {
@@ -520,8 +532,7 @@ export async function gearAction(a: string, el: HTMLElement): Promise<string> {
     }
     case 'towerGearRoll': {
       if (!g?.special) return '';
-      const err = await send([{ op: 'gearRoll', id: g.id, rid: ridFor(`roll:${g.id}:${keepKind}:${g.rolls}`), ...(keepKind ? { keep: true } : {}) }]);
-      settle();
+      const err = await sendRoll(`roll:${g.id}:${keepKind}:${g.rolls}`, { op: 'gearRoll', id: g.id, ...(keepKind ? { keep: true } : {}) });
       if (err) return err;
       msg = null;
       return '';

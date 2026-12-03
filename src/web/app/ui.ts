@@ -34,7 +34,7 @@ import { TIMELINE_SECS, timelineHTML } from '../features/shop/timeline';
 import { bindChainResize, bonusShort, chainDirs, chainPanelHTML, dragPreview, gapHTML, offerPairsHTML, partnerChip, resetChains, syncChains, targetWords, type Dir } from '../features/shop/chains';
 import { COIN as COIN_I, coinFly, coinHTML, goldPillHTML, hudAfterRender, hudHTML, popRow } from '../features/shop/hud';
 import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
-import { checkUndo, dropUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
+import { checkUndo, dropUndo, holdUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNews, nextStepHTML, runPathHTML } from '../features/shop/runPath';
 import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
@@ -707,6 +707,7 @@ function render() {
     syncChains($panel, run);
     hudAfterRender($panel, run);
     checkUndo(run); // another action since the buy / sell: its undo is gone
+    holdUndo(!!treeOpen); // a skill tree over the shop stops the undo's clock (and hides the toast) until it closes
   } else {
     resetChains();
     dropUndo();

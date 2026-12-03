@@ -35,6 +35,9 @@ use mochi_engine::run::{hero_choices, RunState, PHASE_DEAD, PHASE_LASTCHANCE, PH
 use mochi_engine::types::Build;
 use solana_sha256_hasher::hashv;
 
+pub mod town;
+pub use town::*;
+
 declare_id!("7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r");
 
 pub const PLAYER_MAGIC: u32 = 0x4D50_4C31; // "MPL1"
@@ -264,13 +267,24 @@ pub mod mochi_game {
         full[n] = &b;
         let signer_seeds = &full[..n + 1];
         let exists = a.permission.lamports() > 0;
-        let cpi = |members: Vec<Member>| permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, members, signer_seeds);
+        let cpi = |members: Vec<Member>| permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, members, signer_seeds, true);
         match kind {
-            K_PLAYER => {
-                let session = {
+            K_MONUMENT => {
+                // public: no members, not private (everyone reads the community total)
+                view_mut::<Monument>(&acc)?;
+                if !exists {
+                    permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, vec![], signer_seeds, false)?;
+                }
+            }
+            K_PLAYER | K_PROFILE => {
+                let session = if kind == K_PLAYER {
                     let pl = view_mut::<Player>(&acc)?;
                     require_keys_eq!(pl.owner, signer, GameError::NotOwner);
                     pl.session_key
+                } else {
+                    let p = view_mut::<Profile>(&acc)?;
+                    require_keys_eq!(p.owner, signer, GameError::NotOwner);
+                    p.session_key
                 };
                 let flags = TX_LOGS_FLAG | TX_MESSAGE_FLAG | TX_BALANCES_FLAG;
                 let mut members = vec![Member { flags, pubkey: signer }];
@@ -347,6 +361,14 @@ pub mod mochi_game {
             check_secret(&sx, &pl)?;
             require!(sx.private == 1 || cfg!(feature = "local"), GameError::NotPrivate);
             require!(pl.status == ST_IDLE && pl.seat != NO_SEAT, GameError::BadStatus);
+            // a Ranked run costs the day's free run, else a ticket (farm.ts spendRun), from the wallet's town
+            {
+                let mut p = ctx.accounts.profile.load_mut()?;
+                town::check_profile_of(&p, &pl.owner)?;
+                let mut f = mochi_engine::farm::Farm::from_bytes(&p.farm);
+                f.spend_run(town::now_ms()?).map_err(|_| GameError::NoRuns)?;
+                p.farm = *f.as_bytes();
+            }
             pl.run_no += 1;
             pl.status = ST_WAIT_VRF;
             pl.vrf_slot = slot;
@@ -512,14 +534,16 @@ pub mod mochi_game {
     /// Processed once: the pending request is cleared before the action runs; a duplicate or late callback (another
     /// `req`) is refused.
     pub fn apply_random(ctx: Context<ApplyRandom>, randomness: [u8; 32], req: u32) -> Result<()> {
-        do_apply(&ctx.accounts.player, &ctx.accounts.run_secret, &ctx.accounts.pool, &ctx.accounts.ranking, &randomness, req)
+        let a = &ctx.accounts;
+        do_apply(&a.player, &a.run_secret, &a.pool, &a.ranking, &a.profile, &randomness, req)
     }
 
     /// LOCAL VALIDATOR ONLY (feature "local"): the admin stands in for the VRF oracle.
     #[cfg(feature = "local")]
     pub fn local_apply(ctx: Context<LocalApply>, randomness: [u8; 32], req: u32) -> Result<()> {
         require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
-        do_apply(&ctx.accounts.player, &ctx.accounts.run_secret, &ctx.accounts.pool, &ctx.accounts.ranking, &randomness, req)
+        let a = &ctx.accounts;
+        do_apply(&a.player, &a.run_secret, &a.pool, &a.ranking, &a.profile, &randomness, req)
     }
 
     /// After a concede: archive the run's ghost (final build included) and update the ranking.
@@ -529,10 +553,12 @@ pub mod mochi_game {
         let mut sx = ctx.accounts.run_secret.load_mut()?;
         let mut pool = ctx.accounts.pool.load_mut()?;
         let mut rk = ctx.accounts.ranking.load_mut()?;
+        let mut prof = ctx.accounts.profile.load_mut()?;
         bind(&ctx.accounts.season, &pl, &pool, &rk)?;
+        town::check_profile_of(&prof, &pl.owner)?;
         check_secret(&sx, &pl)?;
         require!(pl.status == ST_ENDED && pl.pend_state == PEND_NONE, GameError::BadStatus);
-        archive(&mut pl, &mut sx, &mut pool, &mut rk, slot);
+        archive(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, slot)?;
         Ok(())
     }
 
@@ -630,6 +656,47 @@ pub mod mochi_game {
         commit_undelegate(a.payer.to_account_info(), a.magic_context.to_account_info(), &a.magic_program.to_account_info(), &[a.pool.to_account_info()])
     }
 
+    // ======================= the town (town.rs): one lasting Profile per wallet =======================
+
+    /// Create the wallet's Profile on Solana (once, for good; the player pays its rent + the TEE permission's).
+    pub fn init_profile(ctx: Context<InitProfile>) -> Result<()> {
+        town::do_init_profile(ctx)
+    }
+    /// A season's monument (on Solana; delegated with a PUBLIC permission: everyone sees the community total).
+    pub fn init_monument(ctx: Context<InitMonument>, season: u32) -> Result<()> {
+        town::do_init_monument(ctx, season)
+    }
+    /// Owner approves a session key for the town (as `set_session` for a season's Player).
+    pub fn set_profile_session(ctx: Context<ProfileOwner>, key: Pubkey, expiry: i64) -> Result<()> {
+        town::do_set_profile_session(ctx, key, expiry)
+    }
+    pub fn revoke_profile_session(ctx: Context<ProfileOwner>) -> Result<()> {
+        town::do_revoke_profile_session(ctx)
+    }
+    /// A town visit without a roll (send, craft, unlock, pour, repair, wear, incubate, build), all-or-nothing.
+    pub fn farm_act(ctx: Context<FarmAct>, ops: Vec<u8>) -> Result<()> {
+        town::do_farm_act(ctx, ops)
+    }
+    /// A town visit with a roll (collect, recall, upgrade, hatch; the season turn): fixed now, applied by `farm_apply`.
+    pub fn farm_request(ctx: Context<FarmRequest>, ops: Vec<u8>) -> Result<()> {
+        town::do_farm_request(ctx, ops)
+    }
+    pub fn retry_farm_request(ctx: Context<FarmRequest>) -> Result<()> {
+        town::do_retry_farm_request(ctx)
+    }
+    /// VRF callback of `farm_request`.
+    pub fn farm_apply(ctx: Context<FarmApply>, randomness: [u8; 32], req: u32) -> Result<()> {
+        let a = &ctx.accounts;
+        town::do_farm_apply(&a.profile, &a.season, &a.monument, &a.prev_monument.to_account_info(), &randomness, req)
+    }
+    /// LOCAL VALIDATOR ONLY (feature "local"): the admin stands in for the VRF oracle.
+    #[cfg(feature = "local")]
+    pub fn local_farm_apply(ctx: Context<LocalFarmApply>, randomness: [u8; 32], req: u32) -> Result<()> {
+        let a = &ctx.accounts;
+        require_keys_eq!(a.season.admin, a.admin.key(), GameError::NotOwner);
+        town::do_farm_apply(&a.profile, &a.season, &a.monument, &a.prev_monument.to_account_info(), &randomness, req)
+    }
+
     // ---------------- bench only (feature "bench"): replay recorded runs exactly ----------------
     #[cfg(feature = "bench")]
     pub fn bench_begin(ctx: Context<PlayerSeason>, seed: u32, secret: u32, hero: u8) -> Result<()> {
@@ -665,7 +732,8 @@ pub mod mochi_game {
         require!(pl.status == ST_RUN && run_mut(&mut pl).phase == PHASE_SHOP, GameError::BadPhase);
         let opp: Build = read_build(&opp);
         let rs = sx.rs;
-        do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &opp, OPP_BOT, seed, rs, slot);
+        let mut prof = ctx.accounts.profile.load_mut()?;
+        do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, OPP_BOT, seed, rs, slot)?;
         Ok(())
     }
 }
@@ -725,10 +793,12 @@ fn is_deterministic(code: u8) -> bool {
 /// apply_random / local_apply: the one place a request's outcome is rolled (RANDOMNESS.md §2a)
 fn do_apply<'info>(
     player: &AccountLoader<'info, Player>, run_secret: &AccountLoader<'info, RunSecret>, pool: &AccountLoader<'info, Pool>,
-    ranking: &AccountLoader<'info, Ranking>, randomness: &[u8; 32], req: u32,
+    ranking: &AccountLoader<'info, Ranking>, profile: &AccountLoader<'info, Profile>, randomness: &[u8; 32], req: u32,
 ) -> Result<()> {
     let slot = Clock::get()?.slot;
     let mut pl = player.load_mut()?;
+    let mut prof = profile.load_mut()?;
+    town::check_profile_of(&prof, &pl.owner)?;
     let mut sx = run_secret.load_mut()?;
     let mut pool = pool.load_mut()?;
     let mut rk = ranking.load_mut()?;
@@ -753,7 +823,7 @@ fn do_apply<'info>(
         let seed = u32::from_le_bytes(h[..4].try_into().unwrap());
         let mut r = u64::from_le_bytes(h[8..16].try_into().unwrap()) | 1;
         let (opp, kind) = pick_opponent(&mut pl, &pool, day, &mut r);
-        do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &opp, kind, seed, act_seed, slot);
+        do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, kind, seed, act_seed, slot)?;
     } else {
         // legal at request time and the state is locked since, so this is accepted; if not, the request is spent anyway
         let ok = apply(run_mut(&mut pl), code, a, b, act_seed);
@@ -769,7 +839,7 @@ fn do_apply<'info>(
 fn request_act_vrf(ctx: &Context<RequestAction>, owner: Pubkey, req: u32) -> Result<()> {
     let a = &ctx.accounts;
     let caller_seed = hashv(&[&b"mochi-act"[..], &a.season.id.to_le_bytes()[..], owner.as_ref(), &req.to_le_bytes()[..]]).to_bytes();
-    let metas = [(a.player.key(), true), (a.run_secret.key(), true), (a.pool.key(), true), (a.ranking.key(), true)];
+    let metas = [(a.player.key(), true), (a.run_secret.key(), true), (a.pool.key(), true), (a.ranking.key(), true), (a.profile.key(), true)];
     let ix = vrf_request_ix(a.owner.key(), a.oracle_queue.key(), &caller_seed, instruction::ApplyRandom::DISCRIMINATOR, &metas, &req.to_le_bytes());
     if cfg!(feature = "local") {
         return Ok(()); // local validator: the admin answers with `local_apply`
@@ -933,7 +1003,7 @@ fn pick_opponent(pl: &mut Player, pool: &Pool, day: u8, r: &mut u64) -> (Build, 
 
 /// `act_seed` = the engine's roll seed for this fight (the next day's shop, relic offer)
 #[allow(clippy::too_many_arguments)]
-fn do_fight(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranking, opp: &Build, kind: u8, seed: u32, act_seed: u32, slot: u64) {
+fn do_fight(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranking, prof: &mut Profile, opp: &Build, kind: u8, seed: u32, act_seed: u32, slot: u64) -> Result<()> {
     let (day, cur) = {
         let run = run_mut(pl);
         (run.day, run.to_build())
@@ -953,13 +1023,14 @@ fn do_fight(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranki
     pl.last_result = (o.winner + 2) as u8; // 1 draw, 2 won, 3 lost
     let ph = run_mut(pl).phase;
     if ph == PHASE_WON || ph == PHASE_DEAD {
-        archive(pl, sx, pool, rk, slot);
+        archive(pl, sx, pool, rk, prof, slot)?;
     }
+    Ok(())
 }
 
 /// Store the run's ghost (final build + every fought day), update the personal best + ranking, and reveal the
 /// run's secret (anyone can now re-check every roll of the run against `secret_commit`).
-fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranking, slot: u64) {
+fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranking, prof: &mut Profile, slot: u64) -> Result<()> {
     pl.revealed_secret = sx.secret;
     pl.revealed_vrf = sx.vrf;
     pl.revealed_run = pl.run_no;
@@ -968,10 +1039,12 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     sx.rs = 0;
     sx.status = SEC_NONE;
 
-    let (cur, hero, wins, hp) = {
+    let (cur, hero, wins, hp, losses) = {
         let run = run_mut(pl);
-        (run.to_build(), run.hero, run.wins, run.hp)
+        (run.to_build(), run.hero, run.wins, run.hp, run.losses)
     };
+    // the run's rewards go to the wallet's town: stardust, eggs at the win marks, the ticket back at 7+ wins
+    town::run_rewards(prof, wins as i64, losses as i64, town::now_ms()?);
     let prev = read_build(&pl.prev);
     let mut end = pl.fought;
     if pl.fought == 0 || cur != prev {
@@ -991,6 +1064,7 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
         lb_update(rk, pl.owner, score, slot);
     }
     pl.status = ST_IDLE;
+    Ok(())
 }
 
 fn lb_update(r: &mut Ranking, player: Pubkey, score: u32, slot: u64) {
@@ -1066,6 +1140,9 @@ pub const K_SECRET: u8 = 1;
 pub const K_SEASON_SECRET: u8 = 2;
 pub const K_POOL: u8 = 3;
 pub const K_RANKING: u8 = 4;
+/// the wallet's lasting Profile (["profile", owner]) and a season's Monument (["monument", season])
+pub const K_PROFILE: u8 = 5;
+pub const K_MONUMENT: u8 = 6;
 
 /// the seeds (without bump) of kind `kind`'s PDA; Player / RunSecret use the signer's key
 fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey) -> Result<([&'a [u8]; 3], usize)> {
@@ -1075,6 +1152,8 @@ fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey)
         K_SEASON_SECRET => ([b"season_secret", s, &[]], 2),
         K_POOL => ([b"pool", s, sh], 3),
         K_RANKING => ([b"ranking", s, &[]], 2),
+        K_PROFILE => ([b"profile", signer.as_ref(), &[]], 2),
+        K_MONUMENT => ([b"monument", s, &[]], 2),
         _ => return err!(GameError::BadAccount),
     })
 }
@@ -1098,7 +1177,7 @@ fn view_mut<'a, T: anchor_lang::ZeroCopy + Owner>(acc: &'a AccountInfo) -> Resul
 
 fn permission_cpi<'info>(
     acc: &AccountInfo<'info>, permission: &UncheckedAccount<'info>, permission_program: &UncheckedAccount<'info>,
-    vault: &UncheckedAccount<'info>, magic_program: &UncheckedAccount<'info>, members: Vec<Member>, seeds: &[&[u8]],
+    vault: &UncheckedAccount<'info>, magic_program: &UncheckedAccount<'info>, members: Vec<Member>, seeds: &[&[u8]], is_private: bool,
 ) -> Result<()> {
     CreateEphemeralPermissionCpi {
         payer: acc.clone(),
@@ -1107,7 +1186,7 @@ fn permission_cpi<'info>(
         vault: vault.to_account_info(),
         magic_program: magic_program.to_account_info(),
         permission_program: permission_program.to_account_info(),
-        args: EphemeralMembersArgs { is_private: true, members },
+        args: EphemeralMembersArgs { is_private, members },
     }
     .invoke_signed(&[seeds])?;
     Ok(())
@@ -1429,6 +1508,9 @@ pub struct BeginRun<'info> {
     #[account(seeds = [b"season_secret".as_ref(), &season.id.to_le_bytes()], bump)]
     pub season_secret: AccountLoader<'info, SeasonSecret>,
     pub season: Account<'info, Season>,
+    /// the wallet's Profile: begin_run spends a free run or a ticket from it
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
     /// CHECK: the ephemeral VRF queue
     #[account(mut, address = DEFAULT_EPHEMERAL_QUEUE.to_bytes().into())]
     pub oracle_queue: UncheckedAccount<'info>,
@@ -1466,6 +1548,8 @@ pub struct RequestAction<'info> {
     pub run_secret: AccountLoader<'info, RunSecret>,
     pub pool: AccountLoader<'info, Pool>,
     pub ranking: AccountLoader<'info, Ranking>,
+    /// the wallet's Profile: a fight may end the run, and the callback pays the run's rewards into it
+    pub profile: AccountLoader<'info, Profile>,
     pub season: Account<'info, Season>,
     /// CHECK: the ephemeral VRF queue
     #[account(mut, address = DEFAULT_EPHEMERAL_QUEUE.to_bytes().into())]
@@ -1493,6 +1577,8 @@ pub struct ApplyRandom<'info> {
     pub pool: AccountLoader<'info, Pool>,
     #[account(mut)]
     pub ranking: AccountLoader<'info, Ranking>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
 }
 
 #[cfg(feature = "local")]
@@ -1508,6 +1594,8 @@ pub struct LocalApply<'info> {
     pub pool: AccountLoader<'info, Pool>,
     #[account(mut)]
     pub ranking: AccountLoader<'info, Ranking>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
 }
 
 #[cfg(feature = "local")]
@@ -1614,6 +1702,8 @@ pub struct Fight<'info> {
     pub pool: AccountLoader<'info, Pool>,
     #[account(mut)]
     pub ranking: AccountLoader<'info, Ranking>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
     pub season: Account<'info, Season>,
 }
 
@@ -1717,6 +1807,8 @@ pub enum GameError {
     StaleCallback,
     #[msg("randomness log full for this run")]
     LogFull,
+    #[msg("no runs left: the day's free run is used and there is no ticket (craft one in the town)")]
+    NoRuns,
 }
 
 
@@ -1741,6 +1833,7 @@ mod tests {
         for (disc, metas, args) in [
             (instruction::VrfCallback::DISCRIMINATOR, vec![(k(1), true), (k(2), true), (k(3), false)], 7u32.to_le_bytes().to_vec()),
             (instruction::ApplyRandom::DISCRIMINATOR, vec![(k(1), true), (k(2), true), (k(4), true), (k(5), true)], 123456u32.to_le_bytes().to_vec()),
+            (instruction::FarmApply::DISCRIMINATOR, vec![(k(1), true), (k(6), false), (k(7), true), (k(8), false)], 42u32.to_le_bytes().to_vec()),
         ] {
             let seed = [9u8; 32];
             let mine = vrf_request_ix(k(7), k(8), &seed, disc, &metas, &args);

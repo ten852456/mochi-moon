@@ -26,8 +26,9 @@ const SCOPE: { th: string; en: string; where: 'chain' | 'server' }[] = [
   { th: 'รันในอารีน่า (เลือกฮีโร่ ร้าน ไฟต์ ของวิเศษ)', en: 'Arena runs (hero pick, shop, fights, relics)', where: 'chain' },
   { th: 'การสุ่มทุกอย่างในรัน (VRF)', en: 'Every roll in a run (VRF)', where: 'chain' },
   { th: 'อันดับซีซันและรางวัล (claim)', en: 'Season ranking and reward claim', where: 'chain' },
-  { th: 'เมือง ทรัพยากร ปลดล็อกฮีโร่', en: 'Town, resources, hero unlocks', where: 'server' },
-  { th: 'ไข่ ตู้ฟัก และชุดแต่งตัว', en: 'Eggs, hatching machines and looks', where: 'server' },
+  { th: 'เมือง ทรัพยากร ปลดล็อกฮีโร่ ตั๋ว ผงดาว (บัญชีเดียวต่อกระเป๋า ทุกซีซัน)', en: 'Town, resources, hero unlocks, tickets, stardust (one account per wallet, every season)', where: 'chain' },
+  { th: 'ไข่ ตู้ฟัก และชุดแต่งตัว (สุ่มด้วย VRF)', en: 'Eggs, hatching machines and looks (VRF rolls)', where: 'chain' },
+  { th: 'อนุสาวรีย์ประจำซีซัน (ยอดรวมทุกคน เปิดเผย)', en: 'Season monument (community total, public)', where: 'chain' },
   { th: 'หอคอย อุปกรณ์ และคลัง', en: 'Tower, equipment and vault', where: 'server' },
 ];
 

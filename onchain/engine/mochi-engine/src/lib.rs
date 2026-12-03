@@ -5,6 +5,8 @@ extern crate alloc;
 
 pub mod combat;
 pub mod data;
+pub mod farm;
+pub mod farm_data;
 pub mod fixed;
 
 pub mod ghost;

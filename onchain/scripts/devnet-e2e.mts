@@ -58,7 +58,9 @@ const rankPda = pdaOf([Buffer.from('ranking'), u32(SEASON)]);
 const poolPda = pdaOf([Buffer.from('pool'), u32(SEASON), u16(SHARD)]);
 const playerPda = pdaOf([Buffer.from('player'), u32(SEASON), burner.publicKey.toBuffer()]);
 const secretPda = pdaOf([Buffer.from('secret'), u32(SEASON), burner.publicKey.toBuffer()]);
-const K = { PLAYER: 0, SECRET: 1, SEASON_SECRET: 2, POOL: 3, RANKING: 4 };
+const monPda = pdaOf([Buffer.from('monument'), u32(SEASON)]);
+const profilePda = pdaOf([Buffer.from('profile'), burner.publicKey.toBuffer()]);
+const K = { PLAYER: 0, SECRET: 1, SEASON_SECRET: 2, POOL: 3, RANKING: 4, PROFILE: 5, MONUMENT: 6 };
 const kindArgs = (k: number) => [u8(k), u32(SEASON), u16(SHARD)];
 const delegateIx = (payer: PublicKey, kind: number, acc: PublicKey, seasonAcc?: PublicKey) => mk('delegate', kindArgs(kind), [
   R(payer, true), R(seasonAcc ?? PROGRAM),
@@ -136,8 +138,9 @@ const adminIxs = {
   ss: mk('init_season_secret', [u32(SEASON)], [W(admin.publicKey, true), R(seasonPda), W(ssPda), sys]),
   ranking: mk('init_ranking', [u32(SEASON)], [W(admin.publicKey, true), W(rankPda), sys]),
   pool: mk('init_pool', [u32(SEASON), u16(SHARD)], [W(admin.publicKey, true), W(poolPda), sys]),
-  delegates: [delegateIx(admin.publicKey, K.SEASON_SECRET, ssPda, seasonPda), delegateIx(admin.publicKey, K.POOL, poolPda), delegateIx(admin.publicKey, K.RANKING, rankPda)],
-  perms: [permissionIx(admin.publicKey, K.SEASON_SECRET, ssPda, seasonPda), permissionIx(admin.publicKey, K.POOL, poolPda), permissionIx(admin.publicKey, K.RANKING, rankPda)],
+  monument: mk('init_monument', [u32(SEASON)], [W(admin.publicKey, true), W(monPda), sys]),
+  delegates: [delegateIx(admin.publicKey, K.SEASON_SECRET, ssPda, seasonPda), delegateIx(admin.publicKey, K.POOL, poolPda), delegateIx(admin.publicKey, K.RANKING, rankPda), delegateIx(admin.publicKey, K.MONUMENT, monPda)],
+  perms: [permissionIx(admin.publicKey, K.SEASON_SECRET, ssPda, seasonPda), permissionIx(admin.publicKey, K.POOL, poolPda), permissionIx(admin.publicKey, K.RANKING, rankPda), permissionIx(admin.publicKey, K.MONUMENT, monPda)],
   setSecret: mk('set_season_secret', [seasonSecret], [R(admin.publicKey, true), R(seasonPda), W(ssPda)]),
 };
 const base = conn(BASE);
@@ -145,13 +148,13 @@ const tee = { admin: conn(`${TEE}?token=${await token(admin)}`), stranger: conn(
 console.log('program', PROGRAM.toBase58(), 'season', SEASON, 'admin', admin.publicKey.toBase58(), 'balance', (await base.getBalance(admin.publicKey)) / LAMPORTS_PER_SOL);
 
 // ---------- admin setup ----------
-await step('admin: season (+ season secret commitment), season secret, ranking, pool on Solana', async () => {
+await step('admin: season (+ season secret commitment), season secret, ranking, pool, monument on Solana', async () => {
   await send(base, [admin], [adminIxs.season, adminIxs.ss], 'init');
-  await send(base, [admin], [adminIxs.ranking, adminIxs.pool], 'init');
+  await send(base, [admin], [adminIxs.ranking, adminIxs.pool, adminIxs.monument], 'init');
   return 'ok';
 });
-await step('admin: `delegate` kinds 2 (season secret), 3 (pool), 4 (ranking) → TEE', () => send(base, [admin], adminIxs.delegates, 'delegate'));
-await step('admin: `set_permission` kinds 2/3/4 on the TEE (no members) + set_season_secret', () => waitFor(async () => {
+await step('admin: `delegate` kinds 2 (season secret), 3 (pool), 4 (ranking), 6 (monument) → TEE', () => send(base, [admin], adminIxs.delegates, 'delegate'));
+await step('admin: `set_permission` kinds 2/3/4 (no members), 6 (public) on the TEE + set_season_secret', () => waitFor(async () => {
   await send(tee.admin, [admin], adminIxs.perms, 'permission');
   await send(tee.admin, [admin], [adminIxs.setSecret], 'season_secret');
   return 'ok';
@@ -176,15 +179,16 @@ const uiCfg = { mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(
 g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain.json') ? Promise.resolve(new Response(JSON.stringify(uiCfg))) : realFetch(u, o));
 const C = await import('../../src/web/features/chain/chain');
 const Rn = await import('../../src/web/features/chain/runChain');
+const T = await import('../../src/web/features/chain/townChain');
 const { simulate } = await import('../../src/sim/combat');
 type RS = import('../../src/sim/run').RunState;
 
-await step('fund the burner owner (0.08 devnet SOL)', async () => {
+await step('fund the burner owner (0.15 devnet SOL: season account + Profile rent)', async () => {
   const have = await base.getBalance(burner.publicKey);
-  if (have < 0.05 * LAMPORTS_PER_SOL) await send(base, [admin], [SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: burner.publicKey, lamports: 0.08 * LAMPORTS_PER_SOL - have })], 'fund');
+  if (have < 0.12 * LAMPORTS_PER_SOL) await send(base, [admin], [SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: burner.publicKey, lamports: 0.15 * LAMPORTS_PER_SOL - have })], 'fund');
   return burner.publicKey.toBase58();
 });
-const connected = await step('player: connect = init_player + `delegate` kinds 0/1 (Solana), `set_permission` kinds 0/1 + join_pool (TEE)', async () => {
+const connected = await step('player: connect = init_player + init_profile + `delegate` kinds 0/1/5 (Solana), `set_permission` kinds 0/1/5 + join_pool (TEE)', async () => {
   const st = await C.chainConnect();
   if (st.status !== 0) throw new Error('status ' + st.status);
   return 'status idle, seat taken';
@@ -194,6 +198,41 @@ PL.claimRank = 8 + 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 7;
 PL.claimProof = 8 + 268 + 184 + 93 + 93 + 1323;
 const readPlayer = async (c: Connection) => { const a = await c.getAccountInfo(playerPda); return a ? Buffer.from(a.data) : null; };
 const runStats: unknown[] = [];
+
+// ---------- the town (lasting Profile) ----------
+if (connected) {
+  await step('town: the new Profile reads as a fresh town (starters, 30 wood, 1 free run)', async () => {
+    const v = await T.chainFarm();
+    if (v.owned.length !== 4 || v.res.wood !== 30 || v.free !== 1 || v.stardust !== 0) throw new Error(JSON.stringify({ owned: v.owned, res: v.res, free: v.free }));
+    return v;
+  });
+  await step('town: farm_act (no roll): send the knight to the lumber yard (first shift: fast)', async () => {
+    const v = await T.chainFarmOps([{ op: 'send', b: 'lumber', hero: 'knight' }]);
+    if (v.jobs.lumber[0]?.hero !== 'knight' || !v.jobs.lumber[0].fast) throw new Error(JSON.stringify(v.jobs));
+    return 'working, fast shift';
+  });
+  await step('town: farm_act refuses a rolling op (collect needs the VRF request)', async () => {
+    const e = await fails(() => send(tee.owner, [burner], [mk('farm_act', [u32(2), Buffer.from([2, 255])], [R(burner.publicKey, true), W(profilePda), R(seasonPda), W(monPda)])], 'act'));
+    if (!e) throw new Error('ACCEPTED');
+    return 'refused';
+  });
+  await sleep(40_000);
+  await step('town: farm_request → VRF → farm_apply: collect the lumber yard (lucky finds rolled by the VRF)', async () => {
+    const v = await T.chainFarmOps([{ op: 'collect' }]);
+    if (v.res.wood <= 30) throw new Error('no wood collected: ' + JSON.stringify(v.res));
+    return { wood: v.res.wood, stamps: v.stamps, findRolls: v.findRolls };
+  });
+  await step('town: pour 5 wood into the season monument (public total)', async () => {
+    const v = await T.chainFarmOps([{ op: 'pour', res: 'wood', n: 5 }]);
+    if (v.monument.mine !== 5) throw new Error(JSON.stringify(v.monument));
+    return v.monument;
+  });
+  await step('town: a hatch with an empty machine is refused at request time (dry run)', async () => {
+    const e = await fails(() => T.chainHatch(0));
+    if (!e) throw new Error('ACCEPTED');
+    return 'refused';
+  });
+}
 async function playRun(): Promise<{ fights: number; replayOk: number; rolls: number; wins: number; day: number; phase: string; vrfMs: number }> {
   let run: RS | null = null;
   const adopt = (b: Uint8Array) => { run = Object.assign(C.runOf(b, 'ui'), { log: [], rating: 1000 }); };
@@ -222,8 +261,8 @@ async function playRun(): Promise<{ fights: number; replayOk: number; rolls: num
   return { fights, replayOk, rolls, wins: (run as unknown as RS).wins, day: (run as unknown as RS).day, phase: (run as unknown as RS).phase, vrfMs };
 }
 if (connected) {
-  for (let i = 1; i <= 4; i++) {
-    const st = await step(`player: run ${i} on the TEE (real VRF for the run + every random action and fight)`, async () => {
+  for (let i = 1; i <= 1; i++) {
+    const st = await step(`player: run ${i} on the TEE (real VRF for the run + every random action and fight; costs the free run)`, async () => {
       const s = await playRun();
       if (s.replayOk !== s.fights) throw new Error(`replay mismatch ${s.replayOk}/${s.fights}`);
       return s;
@@ -232,22 +271,42 @@ if (connected) {
     const p = await readPlayer(tee.owner);
     if (!st || (p && p.readUInt32LE(PL.bestScore) > 0)) break; // ranked (score > 0): enough for the season end
   }
+  await step('town: the run paid into the Profile (stardust; eggs at 3 / 10 wins; the free run spent)', async () => {
+    const v = await T.chainFarm();
+    const wins = (runStats[0] as { wins?: number } | undefined)?.wins ?? 0;
+    const wantEggs = (wins >= 3 ? 1 : 0) + (wins >= 10 ? 1 : 0);
+    if (v.stardust <= 0 || v.free !== 0 || v.eggs.length !== wantEggs) throw new Error(JSON.stringify({ stardust: v.stardust, free: v.free, eggs: v.eggs, wins }));
+    return { wins, stardust: v.stardust, eggs: v.eggs.map((e) => e.kind), tickets: v.tickets };
+  });
+  await step('town: no free run and no ticket → begin_run refused (NoRuns)', async () => {
+    const v = await T.chainFarm();
+    if (v.tickets > 0) return 'skipped: the run refunded a ticket';
+    const e = await fails(() => C.chainBeginRun());
+    if (!e) throw new Error('ACCEPTED');
+    return 'refused';
+  });
 }
 
 // ---------- privacy ----------
-await step('privacy: owner reads its Player; RunSecret / SeasonSecret / Pool / Ranking unreadable to owner, stranger, admin', async () => {
+await step('privacy: owner reads its Player + Profile; everyone reads the Monument; RunSecret / SeasonSecret / Pool / Ranking unreadable to owner, stranger, admin', async () => {
   const r: Record<string, Record<string, boolean>> = {};
   for (const [who, c] of Object.entries(tee)) {
     r[who] = {};
-    for (const [n, k] of [['player', playerPda], ['runSecret', secretPda], ['seasonSecret', ssPda], ['pool', poolPda], ['ranking', rankPda]] as const) r[who][n] = !!(await c.getAccountInfo(k).catch(() => null));
+    for (const [n, k] of [['player', playerPda], ['runSecret', secretPda], ['seasonSecret', ssPda], ['pool', poolPda], ['ranking', rankPda], ['profile', profilePda], ['monument', monPda]] as const) r[who][n] = !!(await c.getAccountInfo(k).catch(() => null));
   }
-  const leak = Object.entries(r).flatMap(([who, x]) => Object.entries(x).filter(([n, v]) => v && !(who === 'owner' && n === 'player')).map(([n]) => `${who}:${n}`));
-  if (!r.owner.player) throw new Error('owner cannot read its player');
+  const leak = Object.entries(r).flatMap(([who, x]) => Object.entries(x).filter(([n, v]) => v && n !== 'monument' && !(who === 'owner' && (n === 'player' || n === 'profile'))).map(([n]) => `${who}:${n}`));
+  if (!r.owner.player || !r.owner.profile) throw new Error('owner cannot read its player / profile');
+  if (!r.stranger.monument) throw new Error('the monument is not public');
   if (leak.length) throw new Error('LEAK ' + leak.join(', '));
   return r;
 });
 await step('privacy: a stranger cannot play on the player (signer check)', async () => {
   const e = await fails(() => send(tee.stranger, [stranger], [mk('set_session', [stranger.publicKey.toBuffer(), i64(now() + 3600)], [R(stranger.publicKey, true), W(playerPda)])], 'stranger'));
+  if (!e) throw new Error('ACCEPTED');
+  return 'refused';
+});
+await step('privacy: a stranger cannot work in the town (farm_act signer check)', async () => {
+  const e = await fails(() => send(tee.stranger, [stranger], [mk('farm_act', [u32(3), Buffer.from([0, 1, 1])], [R(stranger.publicKey, true), W(profilePda), R(seasonPda), W(monPda)])], 'stranger'));
   if (!e) throw new Error('ACCEPTED');
   return 'refused';
 });

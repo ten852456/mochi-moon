@@ -309,6 +309,10 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 const qs = (o: Record<string, string | number | undefined>) =>
   new URLSearchParams(Object.entries(o).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== '').map(([k, v]) => [k, String(v)])).toString();
 
+/** chain mode (?chain=1): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
+const chainMode = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('chain') === '1';
+const town = () => import('../features/chain/townChain');
+
 export const api = {
   fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number }) =>
     req<FightResponse>('/api/fight', { method: 'POST', body: JSON.stringify(body) }),
@@ -318,9 +322,10 @@ export const api = {
   /** record a finished run once (idempotent per runId) and get the ผงดาว reward + totals */
   finishRun: (body: FinishRunRequest) => req<FinishRunResponse>('/api/run/finish', { method: 'POST', body: JSON.stringify(body) }),
   profile: (playerId: string) => req<ProfileResponse>('/api/profile?' + qs({ playerId })),
-  farm: (playerId: string) => req<FarmView>('/api/farm?' + qs({ playerId })),
+  farm: (playerId: string) => (chainMode() ? town().then((t) => t.chainFarm()) : req<FarmView>('/api/farm?' + qs({ playerId }))),
   /** one visit: ops applied in order, all-or-nothing */
-  farmOps: (playerId: string, ops: FarmOpReq[]) => req<FarmView>('/api/farm', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
+  farmOps: (playerId: string, ops: FarmOpReq[]) =>
+    chainMode() ? town().then((t) => t.chainFarmOps(ops)) : req<FarmView>('/api/farm', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   feed: () => req<{ rows: FeedRow[] }>('/api/feed'),
   vault: (playerId: string) => req<VaultView>('/api/vault?' + qs({ playerId })),
   /** v5.1 account store ops, all-or-nothing (a claim pays stardust and crystal) */
@@ -336,7 +341,8 @@ export const api = {
   marketOp: (playerId: string, body: MarketOpReq) =>
     req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(
       '/api/market', { method: 'POST', body: JSON.stringify({ playerId, ...body }) }),
-  hatch: (playerId: string, slot: number) => req<{ got: string; rarity: Rarity; dupe: number; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId, slot }) }),
+  hatch: (playerId: string, slot: number) =>
+    chainMode() ? town().then((t) => t.chainHatch(slot)) : req<{ got: string; rarity: Rarity; dupe: number; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId, slot }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),
 };

@@ -209,6 +209,8 @@ const poolPda = () => pda([enc('pool'), u32(cfg!.season), u16(cfg!.shard)]);
 const rankPda = () => pda([enc('ranking'), u32(cfg!.season)]);
 const playerPda = () => pda([enc('player'), u32(cfg!.season), owner.toBytes()]);
 const secretPda = () => pda([enc('secret'), u32(cfg!.season), owner.toBytes()]);
+/** the wallet's lasting Profile (town, eggs, looks, stardust, tickets): one per wallet, every season */
+export const profilePda = () => pda([enc('profile'), owner.toBytes()]);
 /** anchor discriminator: sha256("global:<name>")[..8] */
 const disc = (name: string) => sha256(enc(`global:${name}`)).subarray(0, 8);
 function ix(name: string, data: number[] | Uint8Array, keys: { pubkey: PublicKey; isSigner: boolean; isWritable: boolean }[]) {
@@ -222,16 +224,19 @@ const Rd = (pubkey: PublicKey, isSigner = false) => ({ pubkey, isSigner, isWrita
 /** the VRF request accounts after the program's own (`#[vrf]`: queue, identity, VRF program, slot hashes, system) */
 const vrfTail = () => [W(VRF_QUEUE), Rd(pda([enc('identity')])), Rd(VRF_PROGRAM), Rd(SYSVAR_SLOT_HASHES_PUBKEY), Rd(SystemProgram.programId)];
 const keysP = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), Rd(seasonPda())];
-const keysBegin = () => [W(session.publicKey, true), W(playerPda()), W(secretPda()), Rd(seasonSecretPda()), Rd(seasonPda()), ...vrfTail()];
-const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda()), Rd(poolPda()), Rd(rankPda()), Rd(seasonPda()), ...vrfTail()];
-const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), Rd(seasonPda())];
+// begin_run spends a run from the Profile; a fight / finish_run pays the run's rewards into it
+const keysBegin = () => [W(session.publicKey, true), W(playerPda()), W(secretPda()), Rd(seasonSecretPda()), Rd(seasonPda()), W(profilePda()), ...vrfTail()];
+const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda()), Rd(poolPda()), Rd(rankPda()), Rd(profilePda()), Rd(seasonPda()), ...vrfTail()];
+const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda())];
 const tee = () => cfg!.mode === 'tee';
+/** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, pda, enc, u32, seasonPda } : null);
 
 /** `delegate` / `set_permission` kinds (program K_*) */
-const K_PLAYER = 0, K_SECRET = 1;
+const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5;
 /** args of `delegate` / `set_permission`: kind u8, season u32, shard u16 */
 const kindArgs = (kind: number) => [kind, ...u32(cfg!.season), ...u16(cfg!.shard)];
-function delegateIx(kind: typeof K_PLAYER | typeof K_SECRET, acc: PublicKey): TransactionInstruction {
+function delegateIx(kind: number, acc: PublicKey): TransactionInstruction {
   return ix('delegate', kindArgs(kind), [
     Rd(owner, true),
     Rd(prog()), // season_acc: none (only the season secret's delegation needs it)
@@ -245,7 +250,7 @@ function delegateIx(kind: typeof K_PLAYER | typeof K_SECRET, acc: PublicKey): Tr
     Rd(SystemProgram.programId),
   ]);
 }
-function permissionIx(kind: typeof K_PLAYER | typeof K_SECRET, acc: PublicKey): TransactionInstruction {
+function permissionIx(kind: number, acc: PublicKey): TransactionInstruction {
   return ix('set_permission', kindArgs(kind), [
     W(owner, true), Rd(prog()) /* season_acc: none */, W(acc), W(pda([enc('permission:'), acc.toBytes()], PERMISSION_PROGRAM)),
     Rd(PERMISSION_PROGRAM), W(MAGIC_VAULT), Rd(MAGIC_PROGRAM),
@@ -416,12 +421,24 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     say('approve', 'approve in your wallet: 0.01 SOL for this browser\'s game key (pays its fees)');
     await sendOwner(base, [SystemProgram.transfer({ fromPubkey: owner, toPubkey: session.publicKey, lamports: 10_000_000 })]);
   }
+  // the lasting Profile (fresh start on chain): made once per wallet, in the same approval as the season account
+  const noProfile = !(await base.getAccountInfo(profilePda(), 'confirmed'));
+  if (noProfile && !fresh) {
+    say('approve', 'approve in your wallet: create your town (one account for every season)');
+    const ixs = [ix('init_profile', [], [W(owner, true), W(profilePda()), Rd(SystemProgram.programId)])];
+    if (tee()) ixs.push(delegateIx(K_PROFILE, profilePda()));
+    await sendOwner(base, ixs);
+  }
   if (fresh) {
     say('approve', 'approve 1/2 in your wallet: create your season account');
     const ixs = [ix('init_player', [...u32(cfg!.season), ...u16(cfg!.shard)], [W(owner, true), W(playerPda()), W(secretPda()), Rd(SystemProgram.programId)])];
     if (tee()) {
       if (!owner.equals(session.publicKey)) ixs.push(SystemProgram.transfer({ fromPubkey: owner, toPubkey: session.publicKey, lamports: 10_000_000 }));
       ixs.push(delegateIx(K_PLAYER, playerPda()), delegateIx(K_SECRET, secretPda()));
+    }
+    if (noProfile) {
+      ixs.splice(1, 0, ix('init_profile', [], [W(owner, true), W(profilePda()), Rd(SystemProgram.programId)]));
+      if (tee()) ixs.push(delegateIx(K_PROFILE, profilePda()));
     }
     await sendOwner(base, ixs);
   }
@@ -441,15 +458,20 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   }
   // owner signature 2 (first time / new browser key / after expiry): approve this browser's key (+ privacy on the TEE:
   // player = owner + session; secret = nobody)
-  const live = !!p && new PublicKey(p.subarray(OFF.sessionKey, OFF.sessionKey + 32)).equals(session.publicKey) && Number(dvOf(p).getBigInt64(OFF.sessionExpiry, true)) > Date.now() / 1000 + 600;
+  // a Profile made just now has no session key / permission yet: approve both together
+  const live = !noProfile && !!p && new PublicKey(p.subarray(OFF.sessionKey, OFF.sessionKey + 32)).equals(session.publicKey) && Number(dvOf(p).getBigInt64(OFF.sessionExpiry, true)) > Date.now() / 1000 + 600;
   if (!live && !burnerOwner) {
     say('approve', 'approve 2/2 in your wallet: let this browser play for 7 days');
-    const ixs = [ix('set_session', [...session.publicKey.toBytes(), ...i64(Math.floor(Date.now() / 1000) + 7 * 86400 - 120)], [Rd(owner, true), W(playerPda())])];
-    if (tee()) ixs.push(permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()));
+    const until = i64(Math.floor(Date.now() / 1000) + 7 * 86400 - 120);
+    const ixs = [
+      ix('set_session', [...session.publicKey.toBytes(), ...until], [Rd(owner, true), W(playerPda())]),
+      ix('set_profile_session', [...session.publicKey.toBytes(), ...until], [Rd(owner, true), W(profilePda())]),
+    ];
+    if (tee()) ixs.push(permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()), permissionIx(K_PROFILE, profilePda()));
     await sendOwner(game, ixs);
     p = await waitPlayer('reading your account…');
   } else if (!live && tee()) {
-    await sendOwner(game, [permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda())]);
+    await sendOwner(game, [permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()), permissionIx(K_PROFILE, profilePda())]);
   }
   if (p![OFF.seat] === 255) {
     await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolPda())])]);

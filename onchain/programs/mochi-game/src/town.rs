@@ -1,0 +1,458 @@
+//! The town on chain (stage 1 of "everything on chain"): one lasting `Profile` per wallet (PDA ["profile", owner]) holds
+//! the player's town (mochi_engine::farm::Farm, bit-exact with src/sim/farm.ts + cosmetics.ts) and their stardust; a
+//! public `Monument` per season (PDA ["monument", season]) counts what the community poured.
+//!
+//! Two ways to change the town:
+//! - `farm_act`: a batch of ops whose outcome needs no roll (send, craft, unlock, pour, repair, wear, incubate,
+//!   build a machine), all-or-nothing, one transaction
+//! - `farm_request` → VRF → `farm_apply`: a batch with a roll (collect / recall / upgrade turn up lucky finds, hatching
+//!   rolls the look, the first visit of a season may damage a landmark). Nothing random is computed at request time;
+//!   the batch is fixed (pending) until the callback applies it with randomness that did not exist when it was sent.
+//!
+//! Time is the cluster clock (seconds × 1000, the engine counts ms); the town's season is the Arena season id.
+use crate::*;
+use mochi_engine::farm::{decode_action, monument_goal_met, Action, Ctx, Farm, FARM_SIZE};
+use mochi_engine::farm_data::{FARM_VERSION, MONUMENT_MIN_PERSONAL};
+use mochi_engine::farm::next01;
+use mochi_engine::rng::Rng;
+
+pub const PROFILE_MAGIC: u32 = 0x4D50_5231; // "MPR1"
+pub const MONUMENT_MAGIC: u32 = 0x4D4D_4E31; // "MMN1"
+pub const PROFILE_LAYOUT: u16 = 1;
+/// a pending request's batch (encoded actions)
+pub const PEND_BYTES: usize = 256;
+pub const MAX_TOWN_OPS: usize = 32;
+
+const PROFILE_BODY: usize = 4 * 8 + 2 * 32 + 3 * 4 + 4 * 2 + 5 + PEND_BYTES + FARM_SIZE;
+pub const PROFILE_PAD: usize = (8 - PROFILE_BODY % 8) % 8;
+
+/// One per wallet, for good (fresh start on chain). Private to its owner + session key (TEE permission).
+#[account(zero_copy)]
+pub struct Profile {
+    pub session_expiry: i64,
+    pub stardust: i64,
+    /// slot of the pending request (retry after VRF_TIMEOUT_SLOTS)
+    pub pend_slot: u64,
+    pub created_at: i64,
+    pub owner: Pubkey,
+    pub session_key: Pubkey,
+    pub magic: u32,
+    /// the pending / last request id (monotonic)
+    pub pend_req: u32,
+    /// the last APPLIED request: id, whether its batch went through, and the failing action's index
+    pub last_req: u32,
+    pub layout: u16,
+    pub farm_v: u16,
+    /// the last hatch: variant + 1 (0 = none in the last request), dupe stardust
+    pub last_hatch: u16,
+    pub last_dupe: u16,
+    pub pend_state: u8,
+    pub pend_len: u8,
+    pub last_ok: u8,
+    pub last_at: u8,
+    pub last_rarity: u8,
+    pub pend: [u8; PEND_BYTES],
+    /// mochi_engine::farm::Farm bytes (read and written as a copy: no alignment needed)
+    pub farm: [u8; FARM_SIZE],
+    pub _pad: [u8; PROFILE_PAD],
+}
+const _: () = assert!(core::mem::size_of::<Profile>() == PROFILE_BODY + PROFILE_PAD);
+
+/// The season monument (PDA ["monument", season]): public. `points` = what players poured (the ruler's gift is added
+/// when it is read, engine::farm::monument_points); `players` = players who reached MONUMENT_MIN_PERSONAL.
+#[account(zero_copy)]
+pub struct Monument {
+    pub points: f64,
+    pub magic: u32,
+    pub season: u32,
+    pub players: u32,
+    pub _r: u32,
+}
+
+pub fn now_ms() -> Result<i64> {
+    Ok(Clock::get()?.unix_timestamp * 1000)
+}
+
+/// owner or their unexpired session key
+pub fn profile_mut<'a>(acc: &'a AccountLoader<'_, Profile>, signer: &Signer) -> Result<core::cell::RefMut<'a, Profile>> {
+    let p = acc.load_mut()?;
+    require!(p.magic == PROFILE_MAGIC && p.layout == PROFILE_LAYOUT, GameError::BadLayout);
+    require!(p.farm_v == FARM_VERSION as u16, GameError::SimVersion);
+    let k = signer.key();
+    let session_ok = k != Pubkey::default() && p.session_key == k && Clock::get()?.unix_timestamp < p.session_expiry;
+    require!(p.owner == k || session_ok, GameError::NotOwner);
+    Ok(p)
+}
+pub fn profile_owner_mut<'a>(acc: &'a AccountLoader<'_, Profile>, owner: &Signer) -> Result<core::cell::RefMut<'a, Profile>> {
+    let p = acc.load_mut()?;
+    require!(p.magic == PROFILE_MAGIC && p.layout == PROFILE_LAYOUT, GameError::BadLayout);
+    require_keys_eq!(p.owner, owner.key(), GameError::NotOwner);
+    Ok(p)
+}
+fn check_monument(m: &Monument, season: u32) -> Result<()> {
+    require!(m.magic == MONUMENT_MAGIC && m.season == season, GameError::BadAccount);
+    Ok(())
+}
+/// the season a town turns over FROM (farm.ts seasonRollover `from`)
+fn from_season(f: &Farm) -> u32 {
+    if f.season != 0 { f.season } else { f.poured_season }
+}
+/// a season turn is due that needs the last season's monument (and maybe a roll for the damaged landmark)
+fn turn_needs_roll(f: &Farm, sid: u32) -> bool {
+    let from = from_season(f);
+    f.season != sid && from != 0 && from != sid
+}
+/// the last season's monument, if there was one: goal met or not (routes/farm.ts seasonTurn)
+fn prev_goal(prev: &AccountInfo, from: u32) -> Result<Option<bool>> {
+    let (want, _) = Pubkey::find_program_address(&[b"monument", &from.to_le_bytes()], &crate::ID);
+    require_keys_eq!(*prev.key, want, GameError::BadAccount);
+    if *prev.owner != crate::ID {
+        return Ok(None); // never created: no record, no calamity
+    }
+    let m = view_mut::<Monument>(prev)?;
+    require!(m.magic == MONUMENT_MAGIC && m.season == from, GameError::BadAccount);
+    Ok(Some(monument_goal_met(m.points, m.players)))
+}
+/// what this town's pour this season adds to the monument (routes/farm.ts handleFarmOps)
+fn monument_add(m: &mut Monument, before: f64, after: f64) {
+    let d = after - before;
+    if d > 0.0 {
+        if before < MONUMENT_MIN_PERSONAL && after >= MONUMENT_MIN_PERSONAL {
+            m.players += 1;
+        }
+        m.points += d;
+    }
+}
+fn poured_in(f: &Farm, sid: u32) -> f64 {
+    if f.poured_season == sid { f.poured } else { 0.0 }
+}
+
+/// decode a whole batch (well formed, at most MAX_TOWN_OPS) into a fixed array
+fn decode_batch(b: &[u8]) -> Result<([Option<Action>; MAX_TOWN_OPS], usize)> {
+    let mut out = [None; MAX_TOWN_OPS];
+    let (mut i, mut n) = (0, 0);
+    while i < b.len() {
+        require!(n < MAX_TOWN_OPS, GameError::BatchSize);
+        let (a, used) = decode_action(&b[i..]).ok_or(GameError::BadAction)?;
+        out[n] = Some(a);
+        n += 1;
+        i += used;
+    }
+    Ok((out, n))
+}
+
+/// apply a decoded batch to `f` (all-or-nothing is the caller's: it passes a copy). Returns the stardust left, or the
+/// index of the first action that failed. `rng` None = no roll allowed (farm_act).
+fn run_batch(f: &mut Farm, acts: &[Option<Action>], now: i64, sid: u32, mut stardust: i64, mut rng: Option<&mut Rng>, hatch: &mut (u16, u8, u16)) -> core::result::Result<i64, u8> {
+    for (i, a) in acts.iter().enumerate() {
+        let a = a.unwrap();
+        match a {
+            Action::Op(op) => {
+                let mut c = Ctx { now, scale: 1.0, stardust, season: sid, rng: rng.as_deref_mut() };
+                match f.apply_op(&op, &mut c) {
+                    Ok(spent) => stardust -= spent,
+                    Err(_) => return Err(i as u8),
+                }
+            }
+            Action::Hatch(slot) => {
+                let Some(r) = rng.as_deref_mut() else { return Err(i as u8) };
+                let (roll, pick) = (next01(r), next01(r));
+                match f.hatch(slot, now, 1.0, roll, pick) {
+                    Ok((v, rarity, dupe)) => {
+                        stardust += dupe;
+                        *hatch = (v + 1, rarity, dupe as u16);
+                    }
+                    Err(_) => return Err(i as u8),
+                }
+            }
+        }
+    }
+    Ok(stardust)
+}
+
+// ---------------- handlers (lib.rs #[program] calls these) ----------------
+
+pub fn do_init_profile(ctx: Context<InitProfile>) -> Result<()> {
+    prefund(&ctx.accounts.owner, &ctx.accounts.profile.to_account_info(), &ctx.accounts.system_program, 2)?;
+    let now = Clock::get()?.unix_timestamp;
+    let mut p = ctx.accounts.profile.load_init()?;
+    p.magic = PROFILE_MAGIC;
+    p.layout = PROFILE_LAYOUT;
+    p.farm_v = FARM_VERSION as u16;
+    p.owner = ctx.accounts.owner.key();
+    p.created_at = now;
+    p.farm = *Farm::new(now * 1000).as_bytes();
+    Ok(())
+}
+
+pub fn do_init_monument(ctx: Context<InitMonument>, season: u32) -> Result<()> {
+    prefund(&ctx.accounts.payer, &ctx.accounts.monument.to_account_info(), &ctx.accounts.system_program, 0)?;
+    let mut m = ctx.accounts.monument.load_init()?;
+    m.magic = MONUMENT_MAGIC;
+    m.season = season;
+    Ok(())
+}
+
+pub fn do_set_profile_session(ctx: Context<ProfileOwner>, key: Pubkey, expiry: i64) -> Result<()> {
+    let now = Clock::get()?.unix_timestamp;
+    require!(expiry > now && expiry <= now + MAX_SESSION && key != Pubkey::default(), GameError::BadTime);
+    let mut p = profile_owner_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
+    p.session_key = key;
+    p.session_expiry = expiry;
+    Ok(())
+}
+pub fn do_revoke_profile_session(ctx: Context<ProfileOwner>) -> Result<()> {
+    let mut p = profile_owner_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
+    p.session_key = Pubkey::default();
+    p.session_expiry = 0;
+    Ok(())
+}
+
+pub fn do_farm_act(ctx: Context<FarmAct>, ops: Vec<u8>) -> Result<()> {
+    season_active(&ctx.accounts.season)?;
+    let (now, sid) = (now_ms()?, ctx.accounts.season.id);
+    let mut p = profile_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
+    require!(p.pend_state == PEND_NONE, GameError::Pending);
+    require!(!ops.is_empty() && ops.len() <= PEND_BYTES, GameError::BatchSize);
+    let (acts, n) = decode_batch(&ops)?;
+    require!(acts[..n].iter().all(|a| !a.unwrap().rolls()), GameError::NeedsRequest);
+    let mut f = Farm::from_bytes(&p.farm);
+    // the season turn first (farmOf): a turn that needs the last monument (and a roll) goes through farm_request
+    require!(!turn_needs_roll(&f, sid), GameError::NeedsRequest);
+    f.season_rollover(sid, None, now, 0);
+    f.roll_day(now);
+    let before = poured_in(&f, sid);
+    let mut g = f;
+    let mut hatch = (0, 0, 0);
+    let stardust = match run_batch(&mut g, &acts[..n], now, sid, p.stardust, None, &mut hatch) {
+        Ok(s) => s,
+        Err(i) => {
+            msg!("town: action {} rejected", i);
+            return err!(GameError::Rejected);
+        }
+    };
+    let mut m = ctx.accounts.monument.load_mut()?;
+    check_monument(&m, sid)?;
+    monument_add(&mut m, before, poured_in(&g, sid));
+    g.updated_at = now;
+    p.stardust = stardust;
+    p.farm = *g.as_bytes();
+    Ok(())
+}
+
+/// REQUEST: the batch is checked against the town as it is (a dry run with a placeholder roll: whether an action is
+/// allowed never depends on the roll) and fixed until the VRF callback applies it. An empty batch = only the season turn.
+pub fn do_farm_request(ctx: Context<FarmRequest>, ops: Vec<u8>) -> Result<()> {
+    season_active(&ctx.accounts.season)?;
+    let (now, sid, slot) = (now_ms()?, ctx.accounts.season.id, Clock::get()?.slot);
+    let (owner, req) = {
+        let mut p = profile_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
+        require!(p.pend_state == PEND_NONE, GameError::Pending);
+        require!(ops.len() <= PEND_BYTES, GameError::BatchSize);
+        let (acts, n) = decode_batch(&ops)?;
+        let f = Farm::from_bytes(&p.farm);
+        check_monument(&*ctx.accounts.monument.load()?, sid)?;
+        let from = from_season(&f);
+        let (want_prev, _) = Pubkey::find_program_address(&[b"monument", &(if turn_needs_roll(&f, sid) { from } else { sid }).to_le_bytes()], &crate::ID);
+        require_keys_eq!(ctx.accounts.prev_monument.key(), want_prev, GameError::BadAccount);
+        // dry run: a rollover without damage and a fixed roll stand in for the real ones
+        let mut g = f;
+        g.season_rollover(sid, None, now, 0);
+        g.roll_day(now);
+        let mut dry = Rng::new(0);
+        let mut hatch = (0, 0, 0);
+        if let Err(i) = run_batch(&mut g, &acts[..n], now, sid, p.stardust, Some(&mut dry), &mut hatch) {
+            msg!("town: action {} rejected", i);
+            return err!(GameError::Rejected);
+        }
+        p.pend[..ops.len()].copy_from_slice(&ops);
+        p.pend_len = ops.len() as u8;
+        p.pend_req += 1;
+        p.pend_state = PEND_WAIT;
+        p.pend_slot = slot;
+        (p.owner, p.pend_req)
+    };
+    request_farm_vrf(&ctx, owner, req)
+}
+
+pub fn do_retry_farm_request(ctx: Context<FarmRequest>) -> Result<()> {
+    let slot = Clock::get()?.slot;
+    let (owner, req) = {
+        let mut p = profile_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
+        require!(p.pend_state == PEND_WAIT, GameError::BadStatus);
+        require!(slot >= p.pend_slot + VRF_TIMEOUT_SLOTS, GameError::BadTime);
+        p.pend_slot = slot;
+        (p.owner, p.pend_req)
+    };
+    request_farm_vrf(&ctx, owner, req)
+}
+
+fn request_farm_vrf(ctx: &Context<FarmRequest>, owner: Pubkey, req: u32) -> Result<()> {
+    let a = &ctx.accounts;
+    let caller_seed = hashv(&[&b"mochi-farm"[..], owner.as_ref(), &req.to_le_bytes()[..]]).to_bytes();
+    let metas = [(a.profile.key(), true), (a.season.key(), false), (a.monument.key(), true), (a.prev_monument.key(), false)];
+    let ix = vrf_request_ix(a.owner.key(), a.oracle_queue.key(), &caller_seed, instruction::FarmApply::DISCRIMINATOR, &metas, &req.to_le_bytes());
+    if cfg!(feature = "local") {
+        return Ok(()); // local validator: the admin answers with `local_farm_apply`
+    }
+    invoke_vrf(&ix, a.owner.to_account_info(), a.program_identity.to_account_info(), a.oracle_queue.to_account_info(), a.slot_hashes.to_account_info())
+}
+
+/// APPLY (the VRF callback): season turn, then the batch, all-or-nothing (a batch that no longer applies is spent and
+/// changes nothing but the turn and the day). Once: the request is cleared first; another `req` is refused.
+pub fn do_farm_apply<'info>(
+    profile: &AccountLoader<'info, Profile>, season: &Season, monument: &AccountLoader<'info, Monument>, prev: &AccountInfo<'info>,
+    randomness: &[u8; 32], req: u32,
+) -> Result<()> {
+    let (now, sid) = (now_ms()?, season.id);
+    let mut p = profile.load_mut()?;
+    require!(p.magic == PROFILE_MAGIC && p.layout == PROFILE_LAYOUT, GameError::BadLayout);
+    require!(p.pend_state == PEND_WAIT && req == p.pend_req, GameError::StaleCallback);
+    p.pend_state = PEND_NONE;
+    let seed = u32_of(&hashv(&[&b"mochi-farm"[..], &randomness[..], p.owner.as_ref(), &req.to_le_bytes()[..]]).to_bytes());
+    let mut rng = Rng::new(seed);
+    let mut f = Farm::from_bytes(&p.farm);
+    if f.season != sid {
+        let need = turn_needs_roll(&f, sid);
+        let goal = if need { prev_goal(prev, from_season(&f))? } else { None };
+        let pick = rng.int(3) as u8;
+        f.season_rollover(sid, goal, now, pick);
+    }
+    f.roll_day(now);
+    let before = poured_in(&f, sid);
+    let len = p.pend_len as usize;
+    let ops = p.pend;
+    let (acts, n) = decode_batch(&ops[..len])?;
+    let mut g = f;
+    let mut hatch = (0u16, 0u8, 0u16);
+    p.last_req = req;
+    p.last_hatch = 0;
+    p.last_dupe = 0;
+    match run_batch(&mut g, &acts[..n], now, sid, p.stardust, Some(&mut rng), &mut hatch) {
+        Ok(stardust) => {
+            let mut m = monument.load_mut()?;
+            check_monument(&m, sid)?;
+            monument_add(&mut m, before, poured_in(&g, sid));
+            g.updated_at = now;
+            p.stardust = stardust;
+            (p.last_hatch, p.last_rarity, p.last_dupe) = hatch;
+            p.last_ok = 1;
+            p.last_at = 0;
+            f = g;
+        }
+        Err(i) => {
+            msg!("town request {}: action {} no longer applies", req, i);
+            p.last_ok = 0;
+            p.last_at = i;
+        }
+    }
+    p.farm = *f.as_bytes();
+    Ok(())
+}
+
+// ---------------- accounts ----------------
+
+#[derive(Accounts)]
+pub struct InitProfile<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(init, payer = owner, space = 8 + core::mem::size_of::<Profile>(), seeds = [b"profile".as_ref(), owner.key().as_ref()], bump)]
+    pub profile: AccountLoader<'info, Profile>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(season: u32)]
+pub struct InitMonument<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(init, payer = payer, space = 8 + core::mem::size_of::<Monument>(), seeds = [b"monument".as_ref(), &season.to_le_bytes()], bump)]
+    pub monument: AccountLoader<'info, Monument>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct ProfileOwner<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
+}
+
+/// owner or session key, their Profile, the running Season and its Monument
+#[derive(Accounts)]
+pub struct FarmAct<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
+    pub season: Account<'info, Season>,
+    #[account(mut, seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
+    pub monument: AccountLoader<'info, Monument>,
+}
+
+/// farm_request / retry_farm_request: as FarmAct + the last season's monument (the season turn reads it; = this
+/// season's when no turn is due) + the VRF request accounts
+#[derive(Accounts)]
+pub struct FarmRequest<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
+    pub season: Account<'info, Season>,
+    #[account(seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
+    pub monument: AccountLoader<'info, Monument>,
+    /// CHECK: the PDA of the season the town turns over from (checked in the handler); may not exist
+    pub prev_monument: UncheckedAccount<'info>,
+    /// CHECK: the ephemeral VRF queue
+    #[account(mut, address = DEFAULT_EPHEMERAL_QUEUE.to_bytes().into())]
+    pub oracle_queue: UncheckedAccount<'info>,
+    /// CHECK: this program's VRF identity PDA (["identity"]); signs the request
+    #[account(address = VRF_IDENTITY)]
+    pub program_identity: UncheckedAccount<'info>,
+    pub vrf_program: Program<'info, VrfProgram>,
+    /// CHECK: slot hashes sysvar
+    #[account(address = SLOT_HASHES_ID)]
+    pub slot_hashes: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct FarmApply<'info> {
+    /// the VRF program's scoped identity for this program: proves the VRF program sent this callback
+    #[account(address = VRF_SCOPED_IDENTITY)]
+    pub vrf_program_identity: Signer<'info>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
+    pub season: Account<'info, Season>,
+    #[account(mut, seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
+    pub monument: AccountLoader<'info, Monument>,
+    /// CHECK: checked in the handler when a season turn reads it
+    pub prev_monument: UncheckedAccount<'info>,
+}
+
+#[cfg(feature = "local")]
+#[derive(Accounts)]
+pub struct LocalFarmApply<'info> {
+    pub admin: Signer<'info>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
+    pub season: Account<'info, Season>,
+    #[account(mut, seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
+    pub monument: AccountLoader<'info, Monument>,
+    /// CHECK: checked in the handler when a season turn reads it
+    pub prev_monument: UncheckedAccount<'info>,
+}
+
+/// the Profile of the wallet that owns a season's Player (a Profile is only ever made at ["profile", owner])
+pub fn check_profile_of(p: &Profile, owner: &Pubkey) -> Result<()> {
+    require!(p.magic == PROFILE_MAGIC && p.layout == PROFILE_LAYOUT, GameError::BadLayout);
+    require_keys_eq!(p.owner, *owner, GameError::BadAccount);
+    Ok(())
+}
+
+/// a Ranked run ended (archive): stardust (meta.ts rewardFor × RANKED_STARDUST), eggs + ticket (farm.ts runEnded)
+pub fn run_rewards(p: &mut Profile, wins: i64, losses: i64, now: i64) {
+    let mut f = Farm::from_bytes(&p.farm);
+    f.run_ended(true, wins, now);
+    p.farm = *f.as_bytes();
+    p.stardust += mochi_engine::farm::run_stardust(wins, losses);
+}

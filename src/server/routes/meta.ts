@@ -15,12 +15,11 @@ import { bkDay, stardustMult } from '../../sim/farm';
 import * as RK from '../../shared/rank';
 import { boardIds, boardSize, cardOf, moonGate, moonOf, multNow, onRankedFinish, placeOf, rankView, streakOf } from '../game/rank';
 import { towerFairTop } from './tower';
+import { FLAWLESS_BONUS, STARDUST_BY_WINS } from '../../shared/rewards';
 
 
-/** ผงดาว by wins (index = wins); a flawless 8–0 run adds FLAWLESS_BONUS. */
-/** ผงดาว by wins, index 0..WIN_TARGET (10). Keep one entry per possible win count. */
-export const STARDUST_BY_WINS = [5, 10, 15, 25, 35, 50, 65, 80, 100, 120, 160];
-export const FLAWLESS_BONUS = 70;
+/** ผงดาว by wins: the table lives in src/shared/rewards.ts (the wiki page reads it too) */
+export { FLAWLESS_BONUS, STARDUST_BY_WINS };
 
 const LB_SIZE = 50;
 const RECENT = 20;

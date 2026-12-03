@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { siteFacts } from './src/web/landing/siteFacts';
+import { wikiFacts } from './src/web/wiki/wikiFacts';
 
 /** the game version (package.json) for the client: release notes and the "new version" banner */
 const VERSION = JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8')).version as string;
@@ -11,15 +12,16 @@ const page = (p: string) => resolve(import.meta.dirname, 'src/web', p);
 export default defineConfig({
   root: 'src/web',
   // __SITE__: what the landing page quotes from the game code (its browser bundle has no sim in it)
-  define: { __APP_VERSION__: JSON.stringify(VERSION), __SITE__: JSON.stringify(siteFacts()) },
+  // __WIKI__: the same for the wiki page (/wiki): every rule number and the game's own rule texts
+  define: { __APP_VERSION__: JSON.stringify(VERSION), __SITE__: JSON.stringify(siteFacts()), __WIKI__: JSON.stringify(wikiFacts()) },
   plugins: [
     {
-      // dev only: /play and /admin (no trailing slash, query kept) are their pages, as the production server does;
+      // dev only: /play, /admin and /wiki (no trailing slash, query kept) are their pages, as the production server does;
       // without this Vite serves the landing page there (and the landing page sends /play?… back to /play)
       name: 'page-dirs',
       configureServer(server) {
         server.middlewares.use((req, _res, next) => {
-          if (req.url) req.url = req.url.replace(/^\/(play|admin)(?=$|\?|#)/, '/$1/');
+          if (req.url) req.url = req.url.replace(/^\/(play|admin|wiki)(?=$|\?|#)/, '/$1/');
           next();
         });
       },
@@ -37,9 +39,9 @@ export default defineConfig({
   build: {
     outDir: '../../dist',
     emptyOutDir: true,
-    // three pages: the landing page (/), the game (/play) and the back office (/admin)
+    // four pages: the landing page (/), the game (/play), the back office (/admin) and the wiki (/wiki)
     rollupOptions: {
-      input: { main: page('index.html'), play: page('play/index.html'), admin: page('admin/index.html') },
+      input: { main: page('index.html'), play: page('play/index.html'), admin: page('admin/index.html'), wiki: page('wiki/index.html') },
       // perf pass: Phaser (~1.2 MB) in its own file, so a deploy only re-downloads the game's own code
       output: { manualChunks: (id) => (id.includes('node_modules/phaser') ? 'phaser' : undefined) },
     },

@@ -41,9 +41,11 @@ export function adminTestPlayer(raw: unknown): Res {
     ...(room('ration') ? [{ kind: 'supply', id: 'ration', n: room('ration') }] : []),
     ...(room('spareHeart') ? [{ kind: 'supply', id: 'spareHeart', n: room('spareHeart') }] : []),
     ...(Math.max(0, BALANCE - (v0?.testBalance ?? 0)) ? [{ kind: 'balance', cents: Math.max(0, BALANCE - (v0?.testBalance ?? 0)) }] : []),
-    // equipment: T3s first, only as many pieces as the bag has room for (a full bag would turn them into parts)
+    // equipment: one piece of each slot and tier the player does not have yet (pressing again adds nothing new),
+    // T3s first, only as many as the bag has room for (a full bag would turn them into parts)
     ...(['weapon', 'armour', 'charm'] as const)
       .flatMap((slot) => [3, 2, 1].map((tier) => ({ kind: 'gear', slot, tier })))
+      .filter((x) => !v0?.gear?.items.some((it) => it.slot === x.slot && it.tier === x.tier))
       .sort((a, b) => b.tier - a.tier)
       .slice(0, GEAR_ON ? Math.max(0, G.GEAR_BAG - (v0?.gear ? G.bagCount(v0.gear) : 0)) : 0),
   ];

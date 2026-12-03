@@ -272,9 +272,13 @@ const veteran = () => {
     F.collect(o, 'lumber', T0 + 4 * H);
     check('an old egg still takes work-hours from a collect until it goes in a machine', o.eggs[0].h > 10 && o.eggs[0].h <= 14, String(o.eggs[0].h));
     const h1 = o.eggs[0].h;
+    // the game sends [collect, incubate]: the collect gives the old egg the work since the last one, once
+    op(o, { op: 'collect' }, T0 + 8 * H);
+    const h2 = o.eggs[0].h;
+    op(o, { op: 'collect' }, T0 + 8 * H);
     const r = op(o, { op: 'incubate', egg: 0, slot: 0 }, T0 + 8 * H);
     const m = F.machineSlots(o)[0];
-    check('putting an old egg in a machine first credits the work since the last collect', typeof r !== 'string' && !!m && m.ms < F.incMs({ h: h1, need: 120, from: T0 }), JSON.stringify(m && m.ms));
+    check('collect then incubate: the old egg gets the last work once, then its timer', h2 > h1 && typeof r !== 'string' && !!m && m.ms === F.incMs({ h: h2, need: 120, from: T0 }), JSON.stringify([h1, h2, m && m.ms]));
   }
   check('an old egg (no kind) reads its table from its hours', F.eggKind({ h: 0, need: 120, from: T0 }) === 10 && F.eggKind({ h: 0, need: 48, from: T0 }) === 3);
   // machines 2 and 3 cost town resources

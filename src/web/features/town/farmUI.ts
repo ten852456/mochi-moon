@@ -402,7 +402,9 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
       return '';
     case 'farmIncubate':
       if (pickEgg == null) return L('เลือกไข่ก่อน: ลากไข่มาวาง หรือแตะไข่แล้วแตะเครื่อง', 'Pick an egg first: drag it here, or tap it then tap the machine');
-      ops = [{ op: 'incubate', egg: pickEgg, slot: Number(el.dataset.n) }];
+      // a collect first (the usual one, with the day's Seal Overtime): an egg laid before the timer change gets the
+      // work-hours the town made since the last collect before they turn into its timer
+      ops = [{ op: 'collect' }, { op: 'incubate', egg: pickEgg, slot: Number(el.dataset.n) }];
       pickEgg = null;
       break;
     case 'farmBuildMachine': ops = [{ op: 'buildMachine' }]; break;

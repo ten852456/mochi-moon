@@ -5,7 +5,7 @@ use crate::data::*;
 use crate::fixed::{mul_p, rdiv, ONE};
 use crate::rng::{Fnv, Rng};
 use crate::tower_data::*;
-use crate::tower_fight::{tower_fight, BreakSeal, End, FightIn, HeroIn, Start, TProbe};
+use crate::tower_fight::{tower_fight, BreakSeal, End, FightIn, FightOut, HeroIn, Start, TProbe};
 use crate::types::Build;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -195,6 +195,8 @@ pub fn base_max_hp(b: &Build) -> i64 {
 /// the climb so far: everything that carries from floor to floor
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct ClimbState {
+    /// a supply was used at the start of the floor being fought (floor_begin → floor_end)
+    pub floor_supply: bool,
     pub band: u8,
     pub hp: [i64; 3],
     pub max_hp: [i64; 3],
@@ -248,10 +250,19 @@ pub fn climb_start(team: &Team, band: u8) -> ClimbState {
 /// Fight the next floor of a climb (`floors[c.fought]`); `up_to` = the last floor this climb may fight.
 /// `seed` = the climb seed. Returns false (and changes nothing) once the climb is over.
 pub fn climb_floor(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &mut ClimbState, up_to: usize, probe: Option<&mut dyn TProbe>) -> bool {
+    let Some(input) = floor_begin(team, floors, seed, c, up_to) else { return false };
+    let r = tower_fight(&input, probe);
+    floor_end(team, floors, c, up_to, &r);
+    true
+}
+
+/// The first half of a floor (a floor run across transactions: floor_begin, the fight in chunks, floor_end): the
+/// supplies at the start and the fight's input. None (and the climb marked done) once the climb is over.
+pub fn floor_begin(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &mut ClimbState, up_to: usize) -> Option<FightIn> {
     let last = core::cmp::min(up_to, TOWER_FLOORS);
     if c.done || c.fought as usize >= last {
         c.done = true;
-        return false;
+        return None;
     }
     let fl = floors[c.fought as usize];
     let n = fl.n as i64;
@@ -322,9 +333,20 @@ pub fn climb_floor(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &m
         nseals: nbs,
         hearts: if c.spare_heart > 0 { c.spare_heart } else { 0 },
     };
-    let hp0 = c.hp;
-    let _ = hp0;
-    let r = tower_fight(&input, probe);
+    c.floor_supply = used_supply;
+    Some(input)
+}
+
+/// The second half of a floor: the fight's result into the climb (Hearts used, the floor reached, Mend, rest).
+pub fn floor_end(team: &Team, floors: &[Floor; TOWER_FLOORS], c: &mut ClimbState, up_to: usize, r: &FightOut) {
+    let last = core::cmp::min(up_to, TOWER_FLOORS);
+    let fl = floors[c.fought as usize];
+    let n = fl.n as i64;
+    let seals = seals_of(team, c.band);
+    let holder = |line: u8| (0..3).find(|&i| matches!(seals[i], Some(s) if s.line == line));
+    let k = |i: usize| seal_scale(seals[i].as_ref().unwrap(), n);
+    let mut used_supply = c.floor_supply;
+    c.floor_supply = false;
     c.hp = r.hp;
     c.max_hp = r.max_hp;
     for _ in 0..r.nraised {
@@ -342,7 +364,7 @@ pub fn climb_floor(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &m
     c.last_ticks = r.ticks;
     if !cleared {
         c.done = true;
-        return true;
+        return;
     }
     c.reached = fl.n;
     if !used_supply {
@@ -378,7 +400,6 @@ pub fn climb_floor(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &m
     if (0..3).all(|i| c.hp[i] <= 0) || c.fought as usize >= last {
         c.done = true;
     }
-    true
 }
 
 /// a whole climb (tower.ts climb): `up_to` = TOWER_FLOORS for a full climb

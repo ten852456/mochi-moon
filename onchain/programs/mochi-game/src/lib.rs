@@ -37,6 +37,10 @@ use solana_sha256_hasher::hashv;
 
 pub mod town;
 pub use town::*;
+#[cfg(feature = "towerpoc")]
+pub mod towerpoc;
+#[cfg(feature = "towerpoc")]
+pub use towerpoc::*;
 
 declare_id!("7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r");
 
@@ -306,6 +310,15 @@ pub mod mochi_game {
                     args: EphemeralMembersArgs { is_private: true, members },
                 }
                 .invoke_signed(&[signer_seeds])?;
+            }
+            // Tower PoC: the header is public (status / result; the client reads it), the fight slices private with no
+            // members (nobody reads a fight mid-way)
+            #[cfg(feature = "towerpoc")]
+            towerpoc::K_TFIGHT | towerpoc::K_TSLICE => {
+                require_keys_eq!(*acc.owner, crate::ID, GameError::BadAccount);
+                if !exists {
+                    permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, vec![], signer_seeds, kind == towerpoc::K_TSLICE)?;
+                }
             }
             K_SECRET | K_SEASON_SECRET => {
                 // typed check first (owner + discriminator), then the CPI, then the flag
@@ -695,6 +708,32 @@ pub mod mochi_game {
         let a = &ctx.accounts;
         require_keys_eq!(a.season.admin, a.admin.key(), GameError::NotOwner);
         town::do_farm_apply(&a.profile, &a.season, &a.monument, &a.prev_monument.to_account_info(), &randomness, req)
+    }
+
+    // ---------------- Tower chunked-combat PoC (feature "towerpoc", test program only): src/towerpoc.rs ----------------
+    /// Solana, owner signs: make one PoC account (`which`: 255 header, 0-2 a fight slice, 254 the >10 KB probe)
+    #[cfg(feature = "towerpoc")]
+    pub fn poc_fight_setup(ctx: Context<PocSetup>, which: u8) -> Result<()> {
+        towerpoc::do_setup(ctx, which)
+    }
+    /// TEE, owner or session key: start a floor fight (bench team at full HP) and play its first chunk
+    #[cfg(feature = "towerpoc")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn poc_fight_start(ctx: Context<PocFight>, builds: [u8; 3 * BUILD_BYTES], gear: [u8; 24], supply: [u8; 3], season: u32, day: u32, seed: u32, floor: u8, max_ticks: u32) -> Result<()> {
+        towerpoc::do_start(ctx, builds, gear, supply, season, day, seed, floor, max_ticks)
+    }
+    /// TEE, owner or session key: the next chunk of fight `fight_id` (must name the current cursor)
+    #[cfg(feature = "towerpoc")]
+    pub fn poc_fight_step(ctx: Context<PocFight>, fight_id: u64, cursor: u32, max_ticks: u32) -> Result<()> {
+        towerpoc::do_step(ctx, fight_id, cursor, max_ticks)
+    }
+    #[cfg(feature = "towerpoc")]
+    pub fn poc_probe_grow(ctx: Context<PocProbe>, delta: i32) -> Result<()> {
+        towerpoc::do_probe_grow(ctx, delta)
+    }
+    #[cfg(feature = "towerpoc")]
+    pub fn poc_probe_create(ctx: Context<PocProbe>) -> Result<()> {
+        towerpoc::do_probe_create(ctx)
     }
 
     // ---------------- bench only (feature "bench"): replay recorded runs exactly ----------------
@@ -1234,6 +1273,12 @@ fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey)
         K_RANKING => ([b"ranking", s, &[]], 2),
         K_PROFILE => ([b"profile", signer.as_ref(), &[]], 2),
         K_MONUMENT => ([b"monument", s, &[]], 2),
+        #[cfg(feature = "towerpoc")]
+        towerpoc::K_TFIGHT => ([b"tfight", signer.as_ref(), &[]], 2),
+        #[cfg(feature = "towerpoc")]
+        towerpoc::K_TSLICE => ([b"tslice", signer.as_ref(), sh], 3),
+        #[cfg(feature = "towerpoc")]
+        towerpoc::K_TBIG => ([b"tbig", signer.as_ref(), &[]], 2),
         _ => return err!(GameError::BadAccount),
     })
 }
@@ -1889,6 +1934,13 @@ pub enum GameError {
     LogFull,
     #[msg("no runs left: the day's free run is used and there is no ticket (craft one in the town)")]
     NoRuns,
+    // Tower chunked-combat PoC (appended: the codes above keep their numbers)
+    #[msg("a Tower fight is still running")]
+    FightInProgress,
+    #[msg("not the current chunk of this fight (retried or out of order)")]
+    StaleChunk,
+    #[msg("bad arguments")]
+    BadArgs,
 }
 
 

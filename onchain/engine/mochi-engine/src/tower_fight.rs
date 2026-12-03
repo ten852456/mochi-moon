@@ -118,7 +118,7 @@ pub enum End {
     Wipe,
     Time,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FightOut {
     pub end: End,
     pub ticks: i64,
@@ -375,8 +375,15 @@ fn kix(k: Kind) -> usize {
 const L_BURN: u8 = 4;
 const L_POISON: u8 = 5;
 
-struct TSim {
+#[repr(C)]
+pub struct TSim {
     f: [TF; 4],
+    // the tick loop: the next tick to play, who moves first, fatigue start / step, how it ended (FIN_*)
+    rt: i64,
+    first: i64,
+    f_start: i64,
+    f_step: i64,
+    fin: u8,
     nh: usize,
     t: i64,
     f_cap: i64,
@@ -1865,16 +1872,59 @@ impl TSim {
     }
 }
 
-/// One Tower fight (towerFight.ts). `probe` sees the digest row after every tick (tests); pass `None` on chain.
-pub fn tower_fight(input: &FightIn, mut probe: Option<&mut dyn TProbe>) -> FightOut {
-    assert!(input.nh >= 1 && input.nh <= 3 && input.monster < MONSTERS.len(), "tower: bad fight");
-    let day = TOWER_DAY;
-    let mut s: Box<TSim> = unsafe {
+/// One Tower fight (towerFight.ts), start to end. `probe` sees the digest row after every tick (tests); pass `None` on
+/// chain. The same as fight_init + fight_step (no limit) + fight_out: a fight run in chunks gives the same result.
+pub fn tower_fight(input: &FightIn, probe: Option<&mut dyn TProbe>) -> FightOut {
+    let mut s = new_sim();
+    fight_init(&mut s, input);
+    fight_step(&mut s, 0, &mut || false, probe);
+    fight_out(&s)
+}
+
+/// a zeroed fight state on the heap (≈ TSIM_SIZE bytes; the SBF heap is 32 KB)
+pub fn new_sim() -> Box<TSim> {
+    unsafe {
         let layout = core::alloc::Layout::new::<TSim>();
         let p = alloc::alloc::alloc_zeroed(layout) as *mut TSim;
         assert!(!p.is_null());
         Box::from_raw(p)
-    };
+    }
+}
+
+/// The whole state of a fight in progress: plain integers / bools / fixed arrays (no pointer, no heap), valid when
+/// zeroed, so it can live in account data between transactions (`sim_in`).
+pub const TSIM_SIZE: usize = core::mem::size_of::<TSim>();
+const _: () = assert!(core::mem::align_of::<TSim>() <= 8);
+
+/// The fight state stored in `b` (from a previous fight_init / fight_step, or zeroed). `b` must be TSIM_SIZE bytes,
+/// 8-aligned, and written only by this engine (an account only the program writes).
+pub fn sim_in(b: &mut [u8]) -> &mut TSim {
+    assert!(b.len() == TSIM_SIZE && (b.as_ptr() as usize) % core::mem::align_of::<TSim>() == 0, "tower: fight state");
+    unsafe { &mut *(b.as_mut_ptr() as *mut TSim) }
+}
+
+/// fin: the fight is still running / how it ended
+pub const FIN_RUNNING: u8 = 0;
+pub const FIN_CLEAR: u8 = 1;
+pub const FIN_WIPE: u8 = 2;
+pub const FIN_TIME: u8 = 3;
+
+impl TSim {
+    /// how the fight ended (FIN_*), FIN_RUNNING while it runs
+    pub fn fin(&self) -> u8 {
+        self.fin
+    }
+    /// ticks played so far
+    pub fn ticks(&self) -> i64 {
+        min(self.rt - 1, MAX_TICKS)
+    }
+}
+
+/// Set a fight up in `s` (any previous content is cleared): everything before the first tick.
+pub fn fight_init(s: &mut TSim, input: &FightIn) {
+    assert!(input.nh >= 1 && input.nh <= 3 && input.monster < MONSTERS.len(), "tower: bad fight");
+    let day = TOWER_DAY;
+    unsafe { core::ptr::write_bytes(s as *mut TSim, 0, 1) };
     s.nh = input.nh;
     s.def = input.monster;
     s.f_cap = FREEZE_CAP[day];
@@ -1952,6 +2002,21 @@ pub fn tower_fight(input: &FightIn, mut probe: Option<&mut dyn TProbe>) -> Fight
             s.add_dodge(i, 1);
         }
     }
+    let mut rng = Rng::new(input.seed);
+    s.first = rng.int(2) as i64;
+    s.f_start = if input.fatigue_at > 0 { input.fatigue_at } else { TOWER_FATIGUE };
+    s.f_step = max(1, ceil_div(TOWER_BASE, 30));
+    s.rt = 1;
+    s.fin = FIN_RUNNING;
+}
+
+/// Play the fight on from where it stands until it ends (true) or a chunk ends (false): after `max_ticks` ticks
+/// (0 = no limit) or when `stop()` says so (asked before every tick but the chunk's first, so a chunk always moves the
+/// fight on). Stopping only ever falls between two ticks, so how a fight is cut up never changes it.
+pub fn fight_step(s: &mut TSim, max_ticks: u32, stop: &mut dyn FnMut() -> bool, mut probe: Option<&mut dyn TProbe>) -> bool {
+    if s.fin != FIN_RUNNING {
+        return true;
+    }
     #[cfg(feature = "cuprof")]
     let rows = {
         s.clock = probe.as_ref().and_then(|p| p.clock());
@@ -1964,15 +2029,20 @@ pub fn tower_fight(input: &FightIn, mut probe: Option<&mut dyn TProbe>) -> Fight
     };
     #[cfg(not(feature = "cuprof"))]
     let rows = true;
-    let mut rng = Rng::new(input.seed);
-    let first = rng.int(2) as i64;
-    let f_start = if input.fatigue_at > 0 { input.fatigue_at } else { TOWER_FATIGUE };
-    let f_step = max(1, ceil_div(TOWER_BASE, 30));
+    let (first, f_start, f_step) = (s.first, s.f_start, s.f_step);
     let mut row = alloc::vec::Vec::new();
-    let mut end = End::Time;
-    let nh = input.nh;
-    let mut t = 1;
-    while t <= MAX_TICKS {
+    let nh = s.nh;
+    let mut t = s.rt;
+    let mut ran: u32 = 0;
+    loop {
+        if t > MAX_TICKS {
+            s.fin = FIN_TIME;
+            break;
+        }
+        if ran > 0 && ((max_ticks > 0 && ran >= max_ticks) || stop()) {
+            s.rt = t;
+            return false;
+        }
         s.t = t;
         #[cfg(feature = "cuprof")]
         {
@@ -2136,7 +2206,7 @@ pub fn tower_fight(input: &FightIn, mut probe: Option<&mut dyn TProbe>) -> Fight
         #[cfg(feature = "cuprof")]
         let c15 = if PROF_TICK { s.clk() } else { 0 };
         if s.f[M].f.hp <= 0 {
-            end = End::Clear;
+            s.fin = FIN_CLEAR;
             if let Some(p) = probe.as_mut().filter(|_| rows) {
                 s.digest(&mut row);
                 p.row(&row);
@@ -2162,7 +2232,7 @@ pub fn tower_fight(input: &FightIn, mut probe: Option<&mut dyn TProbe>) -> Fight
             s.nraised += 1;
         }
         if s.standing().1 == 0 {
-            end = End::Wipe;
+            s.fin = FIN_WIPE;
             if let Some(p) = probe.as_mut().filter(|_| rows) {
                 s.digest(&mut row);
                 p.row(&row);
@@ -2176,17 +2246,29 @@ pub fn tower_fight(input: &FightIn, mut probe: Option<&mut dyn TProbe>) -> Fight
         #[cfg(feature = "cuprof")]
         if PROF_TICK { s.prof_add(15, c15) };
         t += 1;
+        ran += 1;
     }
-    if t > MAX_TICKS {
-        t = MAX_TICKS;
-    }
+    // rt = the tick after the last one played (ticks() = rt - 1, capped at MAX_TICKS as the TS clamps it)
+    s.rt = if s.fin == FIN_TIME { t } else { t + 1 };
     #[cfg(feature = "cuprof")]
     if let Some(p) = probe.as_mut() {
         p.prof(&s.prof, &s.pcnt);
     }
+    true
+}
+
+/// The result of a finished fight (fight_step returned true).
+pub fn fight_out(s: &TSim) -> FightOut {
+    assert!(s.fin != FIN_RUNNING, "tower: the fight is still running");
+    let nh = s.nh;
+    let end = match s.fin {
+        FIN_CLEAR => End::Clear,
+        FIN_WIPE => End::Wipe,
+        _ => End::Time,
+    };
     let mut out = FightOut {
         end,
-        ticks: t,
+        ticks: s.ticks(),
         hp: [0; 3],
         max_hp: [0; 3],
         foe_hp: max(0, s.f[M].f.hp),

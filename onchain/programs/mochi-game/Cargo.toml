@@ -14,6 +14,8 @@ default = []
 bench = []
 # bench + the engine's compute profile of a Tower fight (bench_tower prof = 1); the probes cost compute themselves
 cuprof = ["bench", "dep:solana-define-syscall", "mochi-engine/cuprof"]
+# Tower chunked-combat proof of concept (src/towerpoc.rs): test program only, never production
+towerpoc = ["dep:solana-define-syscall"]
 # LOCAL VALIDATOR ONLY: no VRF oracle / TEE permissions there, the admin answers VRF requests (local_vrf); never deploy
 local = []
 cpi = ["no-entrypoint"]

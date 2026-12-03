@@ -127,7 +127,7 @@ export interface FinishedRun {
   season: string;
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
-  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer };
+  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true };
   /** Moon Points this Ranked run moved (game/rank.ts MoonResult), kept for a retried /finish */
   moon?: { before: number; after: number; delta: number; base: number; mult: number; checkpoint: number; up?: unknown; frame?: TierId };
 }

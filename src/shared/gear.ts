@@ -202,10 +202,12 @@ export function lightAfterClimb(v: Vault, c: { reached: number; stop?: { foe: nu
   s.light.shards[zone] += shards;
   return { zone, shards };
 }
-/** a finished Arena run: one core a game day */
-export function lightCore(v: Vault, day: number, now: number): boolean {
+/** a light core needs a finished Arena run of at least this many fights (owner 2026-12-03: no core for giving up at once) */
+export const CORE_FIGHTS = 3;
+/** a finished Arena run of CORE_FIGHTS fights or more: one core a game day */
+export function lightCore(v: Vault, day: number, fights: number, now: number): boolean {
   const s = v.gear;
-  if (!s || s.light.coreDay === day) return false;
+  if (!s || fights < CORE_FIGHTS || s.light.coreDay === day) return false;
   s.light.coreDay = day;
   s.light.cores++;
   touch(v, now);
@@ -415,7 +417,9 @@ export function gearView(v: Vault, week: number) {
     t3Left: T3_WEEK - (s.week === week ? s.t3 : 0),
     bag: { n: bagCount(s), max: GEAR_BAG },
     clears: Object.fromEntries(Object.entries(BOSS_DROPS).map(([f, d]) => [f, { n: s.clears[Number(f)] ?? 0, sure: d.sure }])),
-    light: { ...s.light, max: LIGHT_MAX, cost: LIGHT_COST },
+    light: { ...s.light, max: LIGHT_MAX, cost: LIGHT_COST, coreFights: CORE_FIGHTS },
+    /** the F3 gift was given */
+    gift: !!s.gift,
     /** the dice stay on the server */
     choices: s.choices.map((c) => ({ id: c.id, tier: c.tier })),
   };

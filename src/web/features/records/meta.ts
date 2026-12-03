@@ -118,6 +118,8 @@ export interface FinishRunResult {
   seal?: SealOfferView & { mailed?: true };
   /** Moon Points this Ranked run moved (rank-up, frame) */
   moon?: MoonResult;
+  /** Tower equipment: a light core for the guiding lantern (a run of 3 fights or more, one a game day) */
+  lightCore?: true;
 }
 export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | null> {
   const j = await call('/api/run/finish', { method: 'POST', body: JSON.stringify(body) });
@@ -131,6 +133,7 @@ export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | 
     bestWins: num(j.player?.best?.wins, j.totals?.bestWins, j.bestWins, j.profile?.bestWins),
     ...(typeof j.reward?.lineRank === 'number' ? { lineRank: j.reward.lineRank } : {}),
     ...(j.reward?.saved === true ? { saved: true } : {}),
+    ...(j.reward?.lightCore === true ? { lightCore: true } : {}),
     ...(j.reward?.seal && typeof j.reward.seal === 'object' ? { seal: j.reward.seal as SealOfferView & { mailed?: true } } : {}),
     ...(j.moon && typeof j.moon.after === 'number' ? { moon: j.moon as MoonResult } : {}),
   };

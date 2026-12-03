@@ -22,7 +22,7 @@ import { IMAGES, LINE_COLORS, lineIcon, type LineIconId } from '../../art/assets
 import { icon } from '../../ui/icons';
 import { bossPortrait } from './bossPortrait';
 import { SLOT_WORD, TIER_COL } from './gearFacts';
-import { SLOT_ICON, gearAction, gearOpen, gearScreenHTML, wornOn } from './gearUI';
+import { SLOT_ICON, climbGearHTML, gearAction, gearHome, gearOpen, gearScreenHTML, wornOn } from './gearUI';
 import { mobPortrait } from './mobArt';
 import { type MobLook, mobLook } from './mobLooks';
 
@@ -520,6 +520,7 @@ function resultHTML() {
     <div class="tw-rhead"><span class="tw-big"><small>${L('ถึงชั้น', 'Reached')}</small>F${c.climb.reached}</span>
       <span class="tw-rinfo"><span class="tw-kind">${kind}</span><span class="tw-why">${head}</span>${rows ? `<span class="tw-got">${rows}</span>` : c.counted ? '' : `<small class="muted">${L('ไม่มีรางวัล ไม่เสียอะไร', 'no rewards, nothing spent')}</small>`}</span>${all ? `<span class="tw-trophy">${icon('trophy')}</span>` : ''}</div>
     ${pipsHTML(c, 20)}${cols}
+    ${climbGearHTML(c)}
     ${why ? `<h4>${L('ทำไมถึงหยุด', 'Why it stopped')}</h4>${why}` : ''}
     ${tp.length ? `<h4>${L('ลองแบบนี้', 'What to try')}</h4><ul class="tw-tips">${tp.map((x) => `<li>${icon('bulb')}<span>${esc(x)}</span></li>`).join('')}</ul>` : ''}
     <div class="actions">${c.floorsFull ? `<button class="small" data-a="climbShow">${icon('telescope')} ${L('ดูการปีน', 'Watch the climb')}</button>` : ''}<button class="small" data-a="towerTab" data-i="gear">${icon('shield')} ${L('เปลี่ยนของ', 'Change gear')}</button>${lost ? `<button class="small" data-a="enterArena">${icon('swords')} ${L('หา build ใหม่', 'Find new builds')}</button>` : ''}</div>
@@ -604,7 +605,7 @@ function gearHTML(t: TowerView) {
   if (gearOpen()) {
     const tb = (k: typeof gearPage, word: string) => `<button class="${gearPage === k ? 'on' : ''}" aria-pressed="${gearPage === k}" data-a="towerGearPage" data-i="${k}">${word}</button>`;
     const top = `<div class="gw-sub">${tb('gear', L('อุปกรณ์', 'Equipment'))}${tb('seals', L('ตราและของใช้', 'Seals and supplies'))}</div>`;
-    if (gearPage === 'gear') return top + gearScreenHTML();
+    if (gearPage === 'gear') return top + gearScreenHTML(t);
     const seals = stashHTML() || `<p class="tw-sub">${L('ยังไม่มีตรา: ชนะ 3 ครั้งขึ้นไปในรอบเดียวที่สนามประลอง แล้วรับที่หอฮีโร่', 'No Seals yet: win 3+ fights in one Arena run, then claim the Seal in the Hero Hall')}</p>`;
     return `${top}<div class="tw-main tw-gearv"><div class="tw-col">${seals}</div><div class="tw-col">${workshopHTML(t)}</div></div>`;
   }
@@ -691,10 +692,17 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
     if (i === 'gear' || i === 'seals') gearPage = i;
     return '';
   }
+  if (a === 'towerGearGo') {
+    // from the climb result to a page of the Gear tab
+    tab = 'gear';
+    gearPage = 'gear';
+    slot = -1;
+  }
   if (a.startsWith('towerGear')) return gearAction(a, el);
   switch (a) {
     case 'towerTab':
       if (i === 'climb' || i === 'floors' || i === 'gear' || i === 'board') tab = i;
+      if (i === 'gear') gearHome();
       slot = -1;
       return '';
     case 'towerNext':
@@ -807,6 +815,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
         showResult = true;
         tab = 'climb';
         if (tower) tower = { ...tower, left: res.left };
+        if (res.vault) setVault(res.vault);
         if (vault) {
           vault.supplies = last.supplies;
           vault.moonstone = last.moonstone;

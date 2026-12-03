@@ -400,6 +400,15 @@ export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 
   return { n, full: elapsed >= room, used, speed, rate, fill: (cap - room + used) / cap };
 }
 
+/**
+ * An egg laid before 2026-12-02 (no kind) still hatches by work-hours, as it did, until it goes into a machine (then
+ * incMs turns what it had into time): the first such egg in the bag takes the hours, like the old rule.
+ */
+function legacyHours(f: FarmState, h: number) {
+  const e = f.eggs.find((x) => !x.kind && x.need > 0 && x.h < x.need);
+  if (e && h > 0) e.h = Math.min(e.need, e.h + h * (f.pass ? EGG_PASS_SPEED : 1));
+}
+
 /** Collect one landmark: add what its jobs made (up to the warehouse cap), restart their clocks. */
 export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?: () => number): number {
   const r = RES_OF[b];
@@ -416,6 +425,7 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
     const mk = masteryKey(j.hero, b);
     (f.mastery ??= {})[mk] = Math.min(XP_TABLE.at(MASTERY_MAX)!, (f.mastery[mk] ?? 0) + hours * MASTERY_XP_PER_HOUR);
     if (rng) rollFinds(f, b, hours, rng);
+    legacyHours(f, hours);
     if (lost) j.since = now; // full storage or a full warehouse: the rest is lost
     else j.since += p.rate > 0 ? ((take / p.rate) * H) / p.speed : 0; // keep the part-unit already made
     // the fast first shift runs until one storage's worth of game time is used, across any number of collects: an
@@ -762,7 +772,9 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       const egg = f.eggs[o.egg];
       if (!egg) return 'no egg';
       if (slots[o.slot]) return 'machine busy';
-      f.eggs.splice(o.egg, 1);
+      // an old egg first gets the work the town did since the last collect (as a collect would have given it)
+      if (!egg.kind) for (const b of BUILDING_IDS) collect(f, b, c.now, c.scale, c.rng);
+      f.eggs.splice(f.eggs.indexOf(egg), 1);
       slots[o.slot] = { egg, start: c.now, ms: incMs(egg) };
       return { stardust: 0 };
     }

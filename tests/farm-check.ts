@@ -265,6 +265,17 @@ const veteran = () => {
   check('hatch gives a part in a colour, Common on a low roll, and frees the machine', typeof g !== 'string' && !!CS.parseVariant(g.got) && g.rarity === 'common' && f.cosmetics.includes(g.got) && !g.dupe && F.machineSlots(f)[0] === null);
   check('an old egg keeps its work-hours as a share of the timer: half done = half, ready = none', F.incMs({ h: 60, need: 120, from: T0 }) === 12 * H && F.incMs({ h: 120, need: 120, from: T0 }) === 0 && F.incMs({ h: 0, need: 48, from: T0 }) === 12 * H);
   check('a new egg takes the full timer', F.incMs({ h: 0, need: 0, from: T0, kind: 'boss' }) === 24 * H && F.incMs({ h: 0, need: 48, from: T0, kind: 3 }) === 12 * H);
+  {
+    const o = veteran();
+    o.eggs = [{ h: 10, need: 120, from: T0 }];
+    op(o, { op: 'send', b: 'lumber', hero: 'duelist' }, T0);
+    F.collect(o, 'lumber', T0 + 4 * H);
+    check('an old egg still takes work-hours from a collect until it goes in a machine', o.eggs[0].h > 10 && o.eggs[0].h <= 14, String(o.eggs[0].h));
+    const h1 = o.eggs[0].h;
+    const r = op(o, { op: 'incubate', egg: 0, slot: 0 }, T0 + 8 * H);
+    const m = F.machineSlots(o)[0];
+    check('putting an old egg in a machine first credits the work since the last collect', typeof r !== 'string' && !!m && m.ms < F.incMs({ h: h1, need: 120, from: T0 }), JSON.stringify(m && m.ms));
+  }
   check('an old egg (no kind) reads its table from its hours', F.eggKind({ h: 0, need: 120, from: T0 }) === 10 && F.eggKind({ h: 0, need: 48, from: T0 }) === 3);
   // machines 2 and 3 cost town resources
   f.res = { wood: 299, ore: 200, crystal: 0 };

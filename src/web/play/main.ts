@@ -34,6 +34,7 @@ import '../styles/gear.css'; // Tower equipment (after tower.css)
 import '../styles/items.css'; // item icons, rows and the explain card (after tower.css and the fight HUD)
 import { initCodex } from '../ui/codex';
 import { mountFeedback } from '../app/feedback';
+import { mountChainSettings } from '../features/chain/chainSettings';
 import { mountVersion, notesOnStart } from '../app/releaseNotes';
 import { deviceKind, track } from '../app/track';
 import { playerId } from '../features/records/meta';
@@ -159,6 +160,7 @@ async function boot() {
   initInfoMode(); // simple / detailed skill info: ⓘ in the header, Alt to peek
   mountMute();
   mountFeedback(); // 💬 in the header (wide screens) + the announcement banner
+  mountChainSettings(); // 🔗 on-chain settings (network, program, season, wallet, what is on chain)
   mountVersion(); // v0.0.x chip (release notes) + a banner when a newer version is deployed
   notesOnStart(); // "What's new" once after an update
   playerId(); // make sure the anonymous player id exists, so the open is counted per player

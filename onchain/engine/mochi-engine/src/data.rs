@@ -629,7 +629,11 @@ pub const RELIC_OFFER: usize = 3;
 pub const RELIC_REROLLS: i64 = 1;
 pub const RELIC_LINE_W: u64 = 13;
 pub const RELIC_OTHER_W: u64 = 10;
-pub const LONEWOLF_DAY: i64 = 7;
+pub const LONEWOLF_DAY: i64 = 4;
+pub const EARLY_LOSS_DAYS: i64 = 2;
+/// relics.ts: one offer slot always fits the build (RELIC_LUCK); the hero line weighted in the rest (RELIC_WEIGHT)
+pub const RELIC_LUCK: bool = true;
+pub const RELIC_WEIGHT: bool = false;
 pub const PRICES: [i64; 3] = [3, 4, 5];
 pub const STAR_PRICES: [i64; 3] = [3, 4, 5];
 pub const RELIC_DAYS: [i64; 3] = [2, 4, 6];

@@ -4,11 +4,13 @@ The arena's rules as a Solana program, run inside a MagicBlock private ephemeral
 **Devnet prototype:** not audited; mainnet needs an audit, legal review, a multisig upgrade authority and
 MagicBlock's production terms first.
 
-> **Parity (2026-11-27):** fights are bit-exact again (2,000 / 2,000 cases; the double-KO rule was ported:
-> side 0, the challenger, loses). **Whole runs are not** (0 / 2,000): `run.rs` still has the onchain branch's run
-> rules. Port from `src/sim/run.ts` + `relics.ts`: relic offers with `RELIC_LUCK` on and the line weight off, relic days
-> 2 / 4 / 6, days 1–2 losses cost 1 HP, streak bonus cap +2, first reroll of a day free. Check with `npm run ts-to-rust`
-> (CI runs it; the whole-run step is allowed to fail until then). Chain mode (`/play?chain=1`) waits for this.
+> **Parity (2026-12-03):** fights and whole runs are bit-exact (20,000 / 20,000 fights, 20,000 / 20,000 runs,
+> 1.9 M actions). `run.rs` now has the v0.0.1 run rules: random day-1 shop, first reroll of a day free, relic days
+> 2 / 4 / 6 with `RELIC_LUCK` on and the line weight off (both generated from `relics.ts`), lone wolf from the second
+> relic day, days 1–2 losses cost 1 HP, streak bonus cap +2. CI requires both. The deployed devnet program
+> (`7yVgjz…`) still runs the old rules: rebuild, deploy and start a new season for this to take effect.
+> On Windows without Visual Studio, `npm run ts-to-rust` uses the GNU toolchain
+> (`rustup toolchain install stable-x86_64-pc-windows-gnu`).
 
 | | |
 |---|---|

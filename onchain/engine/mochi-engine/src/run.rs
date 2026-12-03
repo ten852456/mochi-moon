@@ -195,15 +195,18 @@ fn remove_at(a: &mut [u8], len: &mut usize, j: usize) -> u8 {
 pub fn slots_for(day: i64, bonus: i64) -> i64 {
     min(MAX_SLOTS, min(6, 3 + (day - 1) / 3) + bonus)
 }
-/// run.ts damageFor
+/// run.ts damageFor (a loss on days 1..=EARLY_LOSS_DAYS costs 1 HP)
 pub fn damage_for(day: i64) -> i64 {
+    if day <= EARLY_LOSS_DAYS {
+        return 1;
+    }
     let d = if day < 1 { 1 } else { day };
     min(LOSS_CAP, 1 + (d + LOSS_EVERY - 1) / LOSS_EVERY)
 }
-/// run.ts incomeFor: (base, streak bonus)
+/// run.ts incomeFor: (base, streak bonus; win-streak gold capped at +2)
 pub fn income_for(day: i64, streak: i64, hero: u8) -> (i64, i64) {
     let base = (if day <= 1 { DAY1_GOLD } else { 5 + min(day / 2, 3) }) + if hero == H_LUCKYCAT && day >= 2 { LUCKYCAT_INCOME } else { 0 };
-    let bonus = if streak >= 5 { 3 } else if streak >= 3 { 2 } else if streak >= 2 { 1 } else if streak <= -2 { 1 } else { 0 };
+    let bonus = if streak >= 3 { 2 } else if streak >= 2 { 1 } else if streak <= -2 { 1 } else { 0 };
     (base, bonus)
 }
 /// run.ts canUpgrade
@@ -339,7 +342,7 @@ pub fn roll_relic_offer(seed: u32, hero: u8, day: i64, owned: &[u8], skills: &[S
             nm += 1;
         }
     }
-    if nm > 0 {
+    if RELIC_LUCK && nm > 0 {
         out[0] = mine[rng.int(nm as u32) as usize];
         no = 1;
     }
@@ -355,13 +358,13 @@ pub fn roll_relic_offer(seed: u32, hero: u8, day: i64, owned: &[u8], skills: &[S
         // weighted pick: x = next() × W; first i with x − (w0 + … + wi) < 0, exact as x·2^32 = u × W
         let mut total = 0u64;
         for &r in &rest[..nr] {
-            total += if relic_fits_line(r, line) { RELIC_LINE_W } else { RELIC_OTHER_W };
+            total += if RELIC_WEIGHT && relic_fits_line(r, line) { RELIC_LINE_W } else { RELIC_OTHER_W };
         }
         let xv = rng.next_u32() as u64 * total;
         let mut i = 0;
         let mut cum = 0u64;
         while i < nr - 1 {
-            cum += if relic_fits_line(rest[i], line) { RELIC_LINE_W } else { RELIC_OTHER_W };
+            cum += if RELIC_WEIGHT && relic_fits_line(rest[i], line) { RELIC_LINE_W } else { RELIC_OTHER_W };
             if xv < cum << 32 {
                 break;
             }
@@ -515,13 +518,7 @@ impl RunState {
     fn roll_shop(&mut self, secret: Option<u32>) {
         let rs = self.roll_seed(secret);
         let day = self.day as i64;
-        if day <= 1 {
-            for i in 0..SHOP_SIZE {
-                self.shop[i] = self.new_offer(HERO_DAY1[self.hero as usize][i], rs);
-            }
-            self.locks = [0; SHOP_SIZE];
-            return;
-        }
+        // sim v22: day 1 is a random shop too (it was the hero's fixed shop)
         let mut kept = [Offer::default(); SHOP_SIZE];
         let mut kept_ids: u64 = 0;
         for i in 0..SHOP_SIZE {
@@ -762,10 +759,12 @@ impl RunState {
 
     /// run.ts reroll
     pub fn reroll(&mut self, secret: Option<u32>) -> bool {
-        if self.day <= 1 || self.phase == PHASE_RELIC || (self.gold as i64) < REROLL {
+        // run.ts rerollPrice: the first reroll of each day is free (`rolls` resets every day)
+        let price = if self.rolls == 0 { 0 } else { REROLL };
+        if self.phase == PHASE_RELIC || (self.gold as i64) < price {
             return false;
         }
-        self.gold -= REROLL as u16;
+        self.gold -= price as u16;
         self.rolls += 1;
         self.roll_shop(secret);
         true

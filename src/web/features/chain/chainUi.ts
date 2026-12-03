@@ -153,6 +153,8 @@ function closeModal() {
   modal?.remove();
   modal = null;
 }
+/** the on-chain profile window (wallet, season account, session key, revoke, log out); chain mode only */
+export const openChainProfile = () => openModal();
 
 /** Mount the badge (call once in chain mode). */
 export function mountChainUi() {

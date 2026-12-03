@@ -115,7 +115,13 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   nobody, not even the admin), so opponents' builds stay hidden until the season ends. Only the season's final
   results come back to Solana, scrubbed of secrets.
 - **Engine:** a bit-exact Rust port of the TS sim v22 (integer-only, runs on SBF): 20,000 fights and 20,000 runs
-  match the TS game exactly.
+  (1.9 M actions) match the TS game exactly, with the v0.0.1 run rules since 2026-12-03 (branch feat/onchain-prep);
+  CI requires both. The deployed devnet program `7yVgjz…` still runs the 2026-11-25 run rules until a new program is
+  deployed.
+- **On chain today vs server:** on chain = Arena runs, every roll in a run, season ranking and claim. Still only on
+  the game server = town, resources, hero unlocks, eggs and hatching, looks, Tower, equipment, vault, market. Owner
+  decision 2026-12-03: hybrid (trust-critical rules on chain, the rest on the server with an on-chain record), a new
+  devnet program id for testing; the in-game 🔗 settings window shows this split.
 - **Whole run on chain:** hero pick, shop actions (`act`, `act_batch` up to 32), fights against stored player ghosts
   (compressed builds) or bots, relics, last chance, marks, `finish_run`.
 - **Randomness:** one MagicBlock VRF request per run, mixed with a committed season secret into a run secret that
@@ -162,6 +168,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-03: onchain prep (branch feat/onchain-prep = feat/cosmetics-eggs + main, not merged): the Rust run engine has the v0.0.1 run rules (random day-1 shop, first reroll of a day free, relic days 2/4/6 with one relic that fits the build and no hero-line weight, lone wolf from the second relic day, days 1–2 losses 1 HP, streak gold cap +2); `RELIC_LUCK`, `RELIC_WEIGHT`, `LONEWOLF_DAY`, `EARLY_LOSS_DAYS` are generated from `src/sim` (no rule change in TS, `SIM_VERSION` 22). Parity 20,000/20,000 fights and runs; CI now requires whole runs. `npm run ts-to-rust` runs on Windows with the GNU Rust toolchain. New 🔗 header button on every screen: on-chain settings (mode switch to `?chain=1`, network, RPC, TEE, program, season, rules version, wallet and session key, what is on chain vs server). Not deployed: the devnet program still has the old run rules.
 - 2026-12-03: Tower equipment, the screen (PR feat/tower-gear-screen, not merged until the owner sees it; shown only when the server has `TOWER_GEAR=on`): the Tower's Gear tab shows the hero with its three slots and the Seal, the stats with a preview of the picked piece, and the bag by type; wear, wear the best, synthesise back, repair, take apart, pick the slot of a drop. Upgrade, reroll, lantern and the floor pages come later. Display only.
 - 2026-12-03: Tower equipment, the guiding lantern (PR feat/tower-gear-lantern, off unless `TOWER_GEAR=on`; owner decision 2026-12-02): a step is crafted from 3 light shards (counted climbs, by progress in the zone you stopped in), 1 light core (a finished Arena run, one a day), 20 wood and 20 ore, and makes that zone's monsters 6% weaker (max 10 steps; a boss clear burns one). Boards and the weekly Moonstone are computed without it. Details: `docs/design/TOWER_GEAR.md`.
 - 2026-12-03: Tower equipment, account store and server part (PR feat/tower-gear-server, off unless the server has `TOWER_GEAR=on`; owner decisions 2026-12-02/03): pieces, Tower drops (50% a boss clear in counted climbs, certain on the 10th clear of the floor, F20 the 3rd, the first F3 clear gives a T1), repair (14 / 40 / 60 ore), parts, upgrade (T1 to T2 50% or the 5th try, T2 to T3 15% or the 20th, 3 T3 a week), special rerolls (keep the old one or take the new one, best number on the 30th), free synthesise back, conversion of old Kits (T3 Kit becomes weapon T3 + armour T2). With the switch off nothing changes. New `tests/gear-check.ts` in `npm test`. Details: `docs/design/TOWER_GEAR.md`.

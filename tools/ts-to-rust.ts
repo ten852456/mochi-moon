@@ -55,6 +55,9 @@ const rel = (f: string) => path.relative(path.join(engine, 'mochi-engine'), f).s
 const env = { MOCHI_DIFF: rel(casesFile), MOCHI_RUNS: rel(runsFile) };
 const cargoArgs = ['test', '--release', '-p', 'mochi-engine', '--test', 'diff', ...(withRuns ? ['--test', 'run_diff', '--test', 'ghost_roundtrip'] : []), '--', '--nocapture'];
 const hasCargo = spawnSync('cargo --version', { stdio: 'ignore', shell: true }).status === 0;
+// Windows without Visual Studio's linker: the GNU toolchain links on its own (rustup toolchain install stable-x86_64-pc-windows-gnu)
+const gnu = process.platform === 'win32' && hasCargo && /windows-gnu/.test(spawnSync('rustup toolchain list', { encoding: 'utf8', shell: true }).stdout ?? '');
+if (gnu) cargoArgs.unshift('+stable-x86_64-pc-windows-gnu');
 let status: number | null;
 if (hasCargo) {
   status = spawnSync('cargo', cargoArgs, { cwd: path.join(engine, 'mochi-engine'), stdio: 'inherit', env: { ...process.env, ...env } }).status;

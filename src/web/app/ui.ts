@@ -1,4 +1,5 @@
 import { randomAiBuild } from '../../sim/bot';
+import * as EG from '../features/town/eggs';
 import { SIM_VERSION, cdTicks, simulate } from '../../sim/combat';
 import { HEROES, HEROES_BY_ID, inLine, lineAffinity, ultGain, ultLevel, ultRuleText } from '../../sim/heroes';
 import { explain, reflectEvents, skillDamage, type Explanation } from '../../sim/explain';
@@ -21,7 +22,7 @@ import { T } from '../../sim/tuning';
 import { HASTE_BONUS, POWER_BONUS, activeBonuses, bonusTotals, bonusValue, matches } from '../../sim/links';
 import { KEYWORDS, LINE_ICON, LINE_NAME, ROLE_NAME, SKILLS, SKILL_ROLE, TIME_CAP_S, worthOf, chipsOf, lineLabel, lvOf, nextVariants, nodeOf, epicAfter, rarityOf, upgradeDiff, type Keyword, type Variant } from '../../sim/skills';
 import type { BlockStat, Bonus, Build, CombatEvent, CombatResult, Mark, SkillInstance } from '../../sim/types';
-import { renderChibi, rollLook } from '../art/chibi';
+import { lookKey, myLook, renderChibi, rollLook } from '../art/chibi';
 import { api, type FightResponse, type ReplayRecord } from './api';
 import { SPEED_KEY, type CombatScene } from '../features/fight/combatScene';
 import { BUILDING_BY_ID } from '../features/town/townData';
@@ -581,7 +582,7 @@ function tipFor(key: string): string {
 /** Hero portrait: the chibi as inline SVG (look 0 = the class's designed look), breathing with CSS. Cached. */
 const heroSvgs: Record<string, string> = {};
 function heroArt(id: string, cls = '', look = 0) {
-  const k = `${id}:${look}`;
+  const k = lookKey(id, look);
   heroSvgs[k] ??= renderChibi(rollLook(id, look));
   return `<span class="hero-art ${cls}" role="img" aria-label="${HEROES_BY_ID[id]?.name ?? id}">${heroSvgs[k]}</span>`;
 }
@@ -835,7 +836,7 @@ function renderTown() {
     } else if (b.id === 'hatch') {
       body += RM.hatcheryHTML();
     } else if (b.id === 'wardrobe') {
-      if (popped !== 'wardrobe') RM.wardrobeAction('enter');
+      if (popped !== 'wardrobe') void RM.wardrobeAction('enter');
       body += RM.wardrobeHTML();
     } else if (b.future) {
       body += `<p class="muted">${L('เร็วๆ นี้:', 'Coming soon:')} ${b.future}</p>`;
@@ -2248,7 +2249,7 @@ function renderOver() {
     .map((id) => ({ id, name: HEROES_BY_ID[id].name, art: heroArt(id, 'tiny', offerLook(id)), tag: (id === r.hero ? 'again' : recap.cur.heroes.includes(id) ? '' : 'new') as P.QuickHero['tag'] }))
     .sort((a, b) => Number(b.tag === 'again') - Number(a.tag === 'again'));
   return stageSlot(true, 'over-slot bleed') + P.runOverPage({
-    won, conceded: !!r.conceded, hero: r.hero, heroArt: heroArt(r.hero, '', R.lookOf(r)), wins: r.wins, losses: r.losses,
+    won, conceded: !!r.conceded, hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), wins: r.wins, losses: r.losses,
     winTarget: R.WIN_TARGET, days: r.log.length, rating: r.rating, streak: stats.streak, buildHTML: buildCardBlock(r),
     historyHTML: P.historyList(r.log, notes), best: M.bestNote(r.id), reward, total, recap,
     fresh: RC.freshRecords(stats, recap, reward?.bestWins), goal: RC.nextGoal(stats, recap, R.WIN_TARGET), ended, quick,
@@ -2260,7 +2261,7 @@ function renderOver() {
 /** The Build Card on the run-end screen (every finished run), with its "save image" button and the full list below. */
 function buildCardBlock(r: R.RunState) {
   const card = D.buildCardHTML({
-    hero: r.hero, heroArt: heroArt(r.hero, '', R.lookOf(r)), player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won',
+    hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won',
     wins: r.wins, losses: r.losses, winTarget: R.WIN_TARGET, skills: r.skills, relics: r.relics ?? [], log: r.log, rating: r.rating,
   });
   return `<div class="bc-wrap">${card}<div class="actions"><button data-a="saveBuild">${L('บันทึกการ์ด build เป็นรูป', 'Save the build card as an image')}</button></div>
@@ -2272,7 +2273,7 @@ function buildCardImage(r: R.RunState): BuildCardImage {
   const lv = ultLevel(R.toBuild(r));
   const glyph: Record<string, string> = { burn: '✹', echo: '↻', quick: '»', steadfast: '⛨' };
   return {
-    runId: r.id, heroSvg: renderChibi(rollLook(r.hero, R.lookOf(r))), heroName: h.name,
+    runId: r.id, heroSvg: renderChibi(rollLook(r.hero, myLook(r.hero, R.lookOf(r)))), heroName: h.name,
     heroLine: `${LINE_NAME[h.line]} · ★ ${h.ult.name} ${lv ? `Lv${lv}` : L('ล็อก', 'locked')}`,
     player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won', wins: r.wins, losses: r.losses,
     skills: r.skills.map((k) => {
@@ -2296,7 +2297,7 @@ function buildCardImage(r: R.RunState): BuildCardImage {
 function cardData(r: R.RunState): CardData {
   const flawless = r.losses === 0;
   return {
-    runId: r.id, heroSvg: renderChibi(rollLook(r.hero, R.lookOf(r))), heroName: HEROES_BY_ID[r.hero].name,
+    runId: r.id, heroSvg: renderChibi(rollLook(r.hero, myLook(r.hero, R.lookOf(r)))), heroName: HEROES_BY_ID[r.hero].name,
     player: displayName(M.serverName() ?? playerName()), wins: r.wins, losses: r.losses, winTarget: R.WIN_TARGET,
     streak: RC.bestStreakOf(r.log), skills: r.skills.map((k) => k.id), stars: r.skills.map((k) => k.star ?? 0),
     relics: (r.relics ?? []).map((id) => `${RELICS_BY_ID[id]?.icon ?? ''} ${L(RELICS_BY_ID[id]?.name[0] ?? id, RELICS_BY_ID[id]?.name[1] ?? id)}`),
@@ -2700,7 +2701,7 @@ function playLast() {
   scene.play(
     {
       result: shown,
-      left: { name: names[0], seedName: seedNames[0], build, card: RU.readCard(res.cards?.me) },
+      left: { name: names[0], seedName: seedNames[0], build, card: RU.readCard(res.cards?.me), mine: true },
       right: { name: names[1], seedName: seedNames[1], build: res.opponent.build, card: RU.readCard(res.cards?.opp) },
     },
     addLog,
@@ -2753,12 +2754,14 @@ function renderTowerClimb() {
   const t = stage.tower!;
   const rw = c?.rewards;
   const got = rw && t.mode === 'tower' ? [rw.ore ? `${IC.resImg('ore')} +${rw.ore}` : '', rw.moonstone ? `${IC.resImg('moonstone')} +${rw.moonstone}` : ''].filter(Boolean).join(' · ') : '';
+  // the eggs this climb dropped: shown once the whole tower is in view (after the floors played)
+  const eggs = rw && t.mode === 'tower' ? EG.eggsGotHTML(rw.eggs ?? [], rw.eggsMissed ?? 0, 'tc-eggs') : '';
   const room = t.mode === 'room';
   return `<div class="fightv tclimbv">
   <div class="fv-arena">${stageSlot(false, 'fv-slot')}</div>
   <aside class="fv-side glass">
   <div class="tw tc-info">${TU.climbInfoHTML(t.mode, t.roomN)}</div>
-  <p id="tc-now" class="small">${esc(climbNow)}</p>${got ? `<p class="small">${got}</p>` : ''}
+  <p id="tc-now" class="small">${esc(climbNow)}</p>${got ? `<p class="small">${got}</p>` : ''}${eggs}
   <div class="actions mm-speed">
     <button class="small speed-cycle" data-a="tcSpeed">▶ ${t.speed}x</button>
     ${room || t.mode === 'intro' ? `<button class="small" data-a="tcSkip" data-key="Space">⏭ ${L('ข้าม', 'Skip')}</button><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button>` : ''}
@@ -2902,6 +2905,15 @@ function onClick(ev: Event) {
     });
     return;
   }
+  if (a.startsWith('wr')) {
+    // Dressing Room: taps redraw at once; Save waits for the server (its toast says what happened)
+    if (a === 'wrSave') (el as HTMLButtonElement).disabled = true;
+    void RM.wardrobeAction(a, el.dataset.i ?? '').then((msg) => {
+      if (msg) toast = msg;
+      render();
+    });
+    return;
+  }
   if (a.startsWith('farm')) {
     (el as HTMLButtonElement).disabled = true;
     void FU.farmAction(a, el).then((msg) => {
@@ -2991,10 +3003,6 @@ function onClick(ev: Event) {
       break;
     case 'townTab':
       townTab = arg === 'today' || arg === 'idle' ? arg : null;
-      break;
-    case 'wrHero':
-    case 'wrLook':
-      RM.wardrobeAction(a, arg);
       break;
     case 'townRestore':
       restoreOpen = true;
@@ -3608,6 +3616,9 @@ export function startUI(st: Stage) {
   IC.initItemCards(); // before the keys: Esc closes an open item card first
   initHotkeys($panel); // first: a key that acts on a marked button is not seen by the listeners below
   stage = st;
+  // the farm also carries the player's saved looks (Dressing Room): ask for it now, so a fight or a climb started
+  // before the town is ever opened still draws the player's heroes in them (a look never creates a farm record)
+  void FU.loadFarm();
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)
   const logo = document.querySelector<HTMLElement>('header .logo');
   const goHome = () => {

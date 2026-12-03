@@ -3,6 +3,7 @@
 // floor) and the Pure / Fair / Full board. The server runs every climb (src/server/routes/tower.ts); this file shows
 // its answer and sends the team.
 // Nothing here enters the Arena: Tower teams use Hero Book Saves, Seals and Kit, which never reach a Ranked fight.
+import { eggImg, eggName } from '../town/eggs';
 import { api, type TowerClimbView, type TowerView, type TowerToken } from '../../app/api';
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -508,6 +509,8 @@ function resultHTML() {
   const rows = [
     rw.ore ? `<span class="tw-rw"${itemAttr('res:ore')}>${resImg('ore')}<b>+${rw.ore}</b></span>` : '',
     rw.moonstone ? `<span class="tw-rw"${itemAttr('res:moonstone')}>${resImg('moonstone')}<b>+${rw.moonstone}</b></span>` : '',
+    ...(rw.eggs ?? []).map((k) => `<span class="tw-rw tw-egg">${eggImg(k)}<b>${eggName(k)}</b></span>`),
+    rw.eggsMissed ? `<span class="tw-rw tw-egg-miss">${L(`ถุงไข่เต็ม: หาย ${rw.eggsMissed}`, `bag full: ${rw.eggsMissed} egg(s) lost`)}</span>` : '',
     rw.firstClear.length ? `<span class="tw-rw">${icon('crown')}${L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`)}</span>` : '',
   ].filter(Boolean).join('');
   const cols = c.columns

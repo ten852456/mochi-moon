@@ -1,5 +1,6 @@
 // Farm rules (src/sim/farm.ts): production, caps, tickets, unlocks, eggs, monument maths. npm test runs it.
 import * as F from '../src/sim/farm';
+import * as CS from '../src/sim/cosmetics';
 
 const H = 3_600_000;
 let fails = 0;
@@ -238,36 +239,140 @@ const veteran = () => {
   check('a missed goal damages a non-contributor', g.damaged === 'shrine' && !g.head);
 }
 
-// eggs: hatch by work-hours, odds shown, no duplicates, pity
+// eggs (cosmetics design 2026-12-02): a bag of eggs, hatching machines on a real-time timer, rarity, pity, duplicates
 {
   const f = veteran();
-  check('a 10-win run lays 2 eggs (3 and 10 win marks)', F.eggsFor(f, 10, T0) === 2 && f.eggs[0].need === 48);
-  check('not ready → error', F.hatch(f, 0.5) === 'egg not ready');
-  f.eggs[0].h = 48;
-  const odds = F.eggOdds(f);
+  check('a 10-win run lays 2 eggs in the bag (3 and 10 win marks)', F.eggsFor(f, 10, T0) === 2 && f.eggs[0].kind === 3 && f.eggs[1].kind === 10);
+  check('one machine to start, empty', F.machineSlots(f).length === 1 && F.machineSlots(f)[0] === null);
+  check('hatch an empty machine → error', F.hatch(f, 0, T0, 1, 0.5) === 'no egg');
+  const r1 = op(f, { op: 'incubate', egg: 1, slot: 0 }, T0);
+  check('incubate: the egg leaves the bag for the machine', typeof r1 !== 'string' && f.eggs.length === 1 && f.eggs[0].kind === 3 && F.machineSlots(f)[0]?.egg.kind === 10);
+  check('incubate: a busy machine refuses another egg', op(f, { op: 'incubate', egg: 0, slot: 0 }, T0) === 'machine busy');
+  check('incubate: no machine 2 yet', op(f, { op: 'incubate', egg: 0, slot: 1 }, T0) === 'bad op');
+  check('incubate: no such egg', op(f, { op: 'incubate', egg: 5, slot: 0 }, T0) === 'no egg');
+  const m = F.machineSlots(f)[0]!;
+  check('a 10-win egg takes 24 h on the clock', F.incLeft(m, T0) === 24 * H && F.incLeft(m, T0 + 23 * H) === H && F.incLeft(m, T0 + 24 * H) === 0);
+  check('the time scale speeds the clock (test servers)', F.incLeft(m, T0 + 1000, 3600) === 24 * H - 3600 * 1000);
+  check('not ready → error', F.hatch(f, 0, T0 + 23 * H, 1, 0.5) === 'egg not ready');
+  // collecting no longer hatches eggs (owner 2026-12-02: real clock, not work-hours)
+  op(f, { op: 'send', b: 'lumber', hero: 'duelist' }, T0);
+  F.collect(f, 'lumber', T0 + 12 * H);
+  check('work-hours do not move the timer', F.incLeft(F.machineSlots(f)[0]!, T0 + 12 * H) === 12 * H);
+  const odds = F.eggOdds(f, 10);
   check('odds add up to 1', Math.abs(odds.reduce((a, o) => a + o.p, 0) - 1) < 1e-9);
-  const g = F.hatch(f, 0.99);
-  check('hatch gives a cosmetic', typeof g !== 'string' && !!g.got && f.cosmetics.includes(g.got));
-  const seen = new Set<string>();
-  let rare = false;
-  for (let i = 0; i < F.EGG_POOL.length + 2; i++) {
-    f.eggs = [{ h: 999, need: 1, from: T0 }];
-    const r = F.hatch(f, 0.99); // a roll that never picks a rare by chance
-    if (typeof r !== 'string' && r.got) {
-      if (seen.has(r.got)) check('no duplicates', false, r.got);
-      seen.add(r.got);
-      if (F.EGG_POOL.find((x) => x.id === r.got)?.rare) rare = true;
-    }
+  check('a 3-win egg never gives a Legendary', F.eggOdds(f, 3).find((o) => o.rarity === 'legendary')!.p === 0);
+  const g = F.hatch(f, 0, T0 + 24 * H, 1, 0.01, 0.5);
+  check('hatch gives a part in a colour, Common on a low roll, and frees the machine', typeof g !== 'string' && !!CS.parseVariant(g.got) && g.rarity === 'common' && f.cosmetics.includes(g.got) && !g.dupe && F.machineSlots(f)[0] === null);
+  check('an old egg keeps its work-hours as a share of the timer: half done = half, ready = none', F.incMs({ h: 60, need: 120, from: T0 }) === 12 * H && F.incMs({ h: 120, need: 120, from: T0 }) === 0 && F.incMs({ h: 0, need: 48, from: T0 }) === 12 * H);
+  check('a new egg takes the full timer', F.incMs({ h: 0, need: 0, from: T0, kind: 'boss' }) === 24 * H && F.incMs({ h: 0, need: 48, from: T0, kind: 3 }) === 12 * H);
+  {
+    const o = veteran();
+    o.eggs = [{ h: 10, need: 120, from: T0 }];
+    op(o, { op: 'send', b: 'lumber', hero: 'duelist' }, T0);
+    F.collect(o, 'lumber', T0 + 4 * H);
+    check('an old egg still takes work-hours from a collect until it goes in a machine', o.eggs[0].h > 10 && o.eggs[0].h <= 14, String(o.eggs[0].h));
+    const h1 = o.eggs[0].h;
+    // the game sends [collect, incubate]: the collect gives the old egg the work since the last one, once
+    op(o, { op: 'collect' }, T0 + 8 * H);
+    const h2 = o.eggs[0].h;
+    op(o, { op: 'collect' }, T0 + 8 * H);
+    const r = op(o, { op: 'incubate', egg: 0, slot: 0 }, T0 + 8 * H);
+    const m = F.machineSlots(o)[0];
+    check('collect then incubate: the old egg gets the last work once, then its timer', h2 > h1 && typeof r !== 'string' && !!m && m.ms === F.incMs({ h: h2, need: 120, from: T0 }), JSON.stringify([h1, h2, m && m.ms]));
   }
-  check('no duplicates, the whole pool collected', f.cosmetics.length === F.EGG_POOL.length);
-  check('pity gives a rare even with bad rolls', rare);
-  // work-hours from collects hatch the egg
-  const e = veteran();
-  F.eggsFor(e, 3, T0);
-  op(e, { op: 'send', b: 'lumber', hero: 'duelist' }, T0);
-  op(e, { op: 'send', b: 'mine', hero: 'knight' }, T0);
-  for (let h = 12; h <= 24; h += 12) for (const b of ['lumber', 'mine'] as const) F.collect(e, b, T0 + h * H);
-  check('2 heroes × 24 h = 48 work-hours: the egg is ready', e.eggs[0].h >= 48, `h ${e.eggs[0].h}`);
+  check('an old egg (no kind) reads its table from its hours', F.eggKind({ h: 0, need: 120, from: T0 }) === 10 && F.eggKind({ h: 0, need: 48, from: T0 }) === 3);
+  // machines 2 and 3 cost town resources
+  f.res = { wood: 299, ore: 200, crystal: 0 };
+  check('build machine 2: not enough wood → refused', op(f, { op: 'buildMachine' }, T0) === 'not enough resources');
+  f.res = { wood: 2000, ore: 2000, crystal: 50 };
+  const b2 = op(f, { op: 'buildMachine' }, T0);
+  check('build machine 2: costs 300 wood + 200 ore', typeof b2 !== 'string' && F.machinesOf(f) === 2 && f.res.wood === 1700 && f.res.ore === 1800 && F.machineSlots(f).length === 2);
+  op(f, { op: 'buildMachine' }, T0);
+  check('build machine 3: 800 wood + 600 ore + 20 crystal, then no more', F.machinesOf(f) === 3 && f.res.crystal === 30 && op(f, { op: 'buildMachine' }, T0) === 'max level');
+  // two eggs at once in two machines
+  F.eggsFor(f, 3, T0);
+  op(f, { op: 'incubate', egg: 0, slot: 1 }, T0);
+  op(f, { op: 'incubate', egg: 0, slot: 2 }, T0);
+  check('two machines hatch side by side (12 h each for 3-win eggs)', [1, 2].every((i) => F.incLeft(F.machineSlots(f)[i]!, T0 + 12 * H) === 0));
+  // the stamp card's egg reward takes 24 h off every hatching egg
+  const s = veteran();
+  F.eggsFor(s, 10, T0);
+  op(s, { op: 'incubate', egg: 1, slot: 0 }, T0);
+  s.stamps = F.STAMPS - 1;
+  F.stamp(s, T0);
+  check('a full stamp card hatches the egg in a machine 24 h sooner', F.incLeft(F.machineSlots(s)[0]!, T0) === 0);
+  // pity: 9 bad rolls, then the 10th egg is Epic or better
+  const p = veteran();
+  const put = (kind: 3 | 10) => (p.inc = [{ egg: { h: 0, need: 0, from: T0, kind }, start: T0, ms: 0 }]);
+  let top = '';
+  for (let i = 0; i < CS.PITY_EPIC; i++) {
+    put(3);
+    const r = F.hatch(p, 0, T0, 1, 0, i / CS.PITY_EPIC);
+    if (typeof r !== 'string') top = r.rarity;
+  }
+  check('pity: the 10th egg without one is Epic or better', top === 'epic' || top === 'legendary', top);
+  p.pityLeg = CS.PITY_LEGEND - 1;
+  put(3);
+  const leg = F.hatch(p, 0, T0, 1, 0, 0);
+  check('pity: Legendary by the 40th egg, even from a 3-win egg', typeof leg !== 'string' && leg.rarity === 'legendary' && p.pityLeg === 0);
+  // duplicates: the same variant again pays stardust and is not added twice
+  const d = veteran();
+  d.inc = [{ egg: { h: 0, need: 0, from: T0, kind: 3 }, start: T0, ms: 0 }];
+  const a1 = F.hatch(d, 0, T0, 1, 0, 0);
+  d.inc = [{ egg: { h: 0, need: 0, from: T0, kind: 3 }, start: T0, ms: 0 }];
+  const a2 = F.hatch(d, 0, T0, 1, 0, 0);
+  check('a duplicate pays stardust by rarity', typeof a1 !== 'string' && typeof a2 !== 'string' && a1.got === a2.got && a2.dupe === CS.DUPE_STARDUST.common && d.cosmetics.filter((x) => x === a1.got).length === 1);
+  check('class colours only for owned heroes', !CS.eggPool(d.owned).some((id) => id.startsWith('cls_witch_')) && CS.eggPool(d.owned).some((id) => id.startsWith('cls_knight_')));
+}
+
+// Tower eggs (owner 2026-12-02): cleared floors may drop a Tower egg (monster) or a Boss egg (boss), more often higher up
+{
+  check('tower drop: 2% on F1, rising each floor', CS.towerDropChance(1, false) === 0.02 && CS.towerDropChance(19, false) > CS.towerDropChance(9, false));
+  check('tower drop: a boss drops more often than a monster on the same floor', CS.towerDropChance(10, true) > CS.towerDropChance(10, false));
+  check('tower drop: never above 25%', [1, 5, 10, 15, 19, 20, 40].every((n) => CS.towerDropChance(n, true) <= 0.25 && CS.towerDropChance(n, false) <= 0.25) && CS.towerDropChance(20, true) === 0.25);
+  const floors = Array.from({ length: 20 }, (_, i) => ({ n: i + 1, boss: (i + 1) % 5 === 0, cleared: i + 1 <= 12 }));
+  const f = veteran();
+  const all = F.towerEggs(f, floors, () => 0, T0);
+  check('tower drop: a lucky climb to F12 drops on every cleared floor, a Boss egg on F5 and F10', all.got.length + all.missed === 12 && all.got[4] === 'boss' && all.got.filter((k) => k === 'tower').length === 7);
+  check('tower drop: the bag holds 8, the rest are reported lost', f.eggs.length === F.NEST && F.NEST === 8 && all.missed === 4);
+  const g = veteran();
+  check('tower drop: an unlucky climb gets none', F.towerEggs(g, floors, () => 0.99, T0).got.length === 0 && g.eggs.length === 0);
+  check('tower and boss eggs hatch in 16 h and 24 h', F.INC_HOURS.tower === 16 && F.INC_HOURS.boss === 24);
+  check('a Boss egg is luckier than a Tower egg', CS.EGG_TABLE.boss.legendary > CS.EGG_TABLE.tower.legendary && CS.EGG_TABLE.boss.common < CS.EGG_TABLE.tower.common);
+  // the run end reports the eggs it laid and the ones a full bag lost
+  const h = veteran();
+  const r = F.runEnded(h, 'ranked', 10, T0);
+  check('run end: a 10-win ranked run lays a 3-win and a 10-win egg', r.eggs === 2 && r.kinds.join() === '3,10' && r.missed === 0);
+  h.eggs = Array.from({ length: F.NEST }, () => ({ h: 0, need: 0, from: T0, kind: 3 as const }));
+  const full = F.runEnded(h, 'ranked', 10, T0);
+  check('run end: a full bag loses them, and says so', full.eggs === 0 && full.kinds.length === 0 && full.missed === 2);
+  const lost = F.runEnded(h, 'casual', 10, T0);
+  h.eggs.pop();
+  const again = F.runEnded(h, 'casual', 10, T0);
+  check('casual: a full bag loses that day egg, a later run that day gets none', lost.missed === 1 && lost.eggs === 0 && again.eggs === 0 && again.missed === 0 && h.eggs.length === F.NEST - 1);
+}
+
+// the Dressing Room: wearing parts costs stardust, only owned pieces on owned heroes, class shapes locked
+{
+  const f = veteran();
+  f.cosmetics.push('kimono#3', 'kimono#8', 'cls_knight_headgear#16', 'wings#2');
+  const wear = (hero: string, look: Record<string, string | null>, sd = 1000) => op(f, { op: 'wear', hero, look }, T0, sd);
+  check('wear: a hero not owned → refused', wear('witch', { outfit: 'kimono#3' }) === 'hero not owned');
+  check('wear: a part not owned → refused', wear('knight', { outfit: 'kimono#4' }) === 'not owned');
+  check('wear: a locked slot keeps the class shape', wear('knight', { headgear: 'kimono#3' }) === 'does not fit' && wear('duelist', { back: 'wings#2' }) === 'does not fit');
+  check('wear: another class part → refused', wear('duelist', { headgear: 'cls_knight_headgear#16' }) === 'does not fit');
+  check('wear: not enough stardust → refused', wear('knight', { outfit: 'kimono#3' }, 5) === 'not enough resources');
+  const r1 = wear('knight', { outfit: 'kimono#3', headgear: 'cls_knight_headgear#16' });
+  check('wear: a new part 30 + a class colour 10 = 40 stardust', typeof r1 !== 'string' && r1.stardust === CS.WEAR_COST.part + CS.WEAR_COST.colour && f.wear?.knight.outfit === 'kimono#3');
+  const r2 = wear('knight', { outfit: 'kimono#8' });
+  check('wear: another colour of the same part = 10', typeof r2 !== 'string' && r2.stardust === CS.WEAR_COST.colour);
+  check('wear: the same look again → nothing changed', wear('knight', { outfit: 'kimono#8' }) === 'nothing changed');
+  const r3 = wear('knight', { outfit: null, headgear: 'cls_knight_headgear#1' });
+  check('wear: back to class default is a change too, and leaves nothing stored', typeof r3 !== 'string' && r3.stardust === CS.WEAR_COST.part + CS.WEAR_COST.colour && !f.wear?.knight);
+  check('wear: class colour 1 is owned by everyone', CS.owns([], 'cls_pyro_weapon#1') && !CS.owns([], 'cls_pyro_weapon#2') && !CS.owns([], 'kimono#1'));
+  check('cosmetics: 16 colours, 7 / 5 / 3 / 1 by rarity', CS.COLOUR_RARITY.length === CS.COLOURS && ['common', 'rare', 'epic', 'legendary'].map((r) => CS.COLOUR_RARITY.filter((x) => x === r).length).join() === '7,5,3,1');
+  check('cosmetics: egg tables add up to 1 (all 4 egg types)', CS.EGG_KINDS.every((k) => Math.abs(Object.values(CS.EGG_TABLE[k]).reduce((a, b) => a + b, 0) - 1) < 1e-9));
+  check('cosmetics: every class locks headgear and weapon', Object.values(CS.CLASS_LOCKS).every((s) => s.includes('headgear') && s.includes('weapon')));
 }
 
 // new-player ruins (owner 2026-12-01): a new farm starts at Lv0, the repair is the upgrade to Lv1

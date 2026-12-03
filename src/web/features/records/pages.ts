@@ -13,6 +13,7 @@ import { LINE_NAME, lineLabel } from '../../../sim/skills';
 import { LINES } from '../../../sim/types';
 import { noteText, runBestText, type FinishRunResult, type FightNote, type LbEntry, type Leaderboard, type Period, type Profile, type RunSummary, type Scout } from './meta';
 import { esc } from '../../ui/html';
+import { eggsGotHTML } from '../town/eggs';
 import * as RK from '../../../shared/rank';
 import * as RU from './rank';
 
@@ -140,7 +141,7 @@ function rewardBlock(d: OverData) {
       <div class="re-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(now.frac * 100)}" aria-label="${esc(next)}"><i style="--from:${(from * 100).toFixed(1)}%;--to:${(now.frac * 100).toFixed(1)}%;--at:${ms(t + 250)}"></i></div>
       <div class="re-next">${next}</div>
     </div>
-  </div>`;
+  </div>${d.reward ? `<div class="re-in" ${at(t + 400)}>${eggsGotHTML(d.reward.eggKinds ?? [], d.reward.eggsMissed ?? 0, 're-eggs')}</div>` : ''}`;
 }
 
 function recordChips(d: OverData) {

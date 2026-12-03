@@ -1,5 +1,6 @@
 // JSON-file store (data/db.json). Fine for one Railway replica; swap for Postgres/Redis later.
 // Every collection has a cap so the file cannot grow without bound, and a failed write never stops the server.
+import type { EggKind } from '../sim/cosmetics';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -127,7 +128,8 @@ export interface FinishedRun {
   season: string;
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
-  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true };
+  /** and the eggs the run laid (types), and the ones the full bag could not take; a light core (Tower equipment) */
+  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number };
   /** Moon Points this Ranked run moved (game/rank.ts MoonResult), kept for a retried /finish */
   moon?: { before: number; after: number; delta: number; base: number; mult: number; checkpoint: number; up?: unknown; frame?: TierId };
 }

@@ -24,6 +24,7 @@ import { allow } from './site';
 import { ev } from './telemetry';
 import { MARKET_OPEN, TEST_CLOCK_SCALE, rnd, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
+import type { EggKind } from '../../sim/cosmetics';
 import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
 
 export const BANK_MAX = 3;
@@ -230,7 +231,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   } catch (e) {
     return bad(String((e as Error).message ?? e));
   }
-  const rewards: { ore: number; moonstone: number; firstClear: number[]; gear?: G.DropOut[]; broke?: string[]; light?: { zone: number; shards: number } } = { ore: 0, moonstone: 0, firstClear: [] };
+  const rewards: { ore: number; moonstone: number; firstClear: number[]; eggs: EggKind[]; eggsMissed: number; gear?: G.DropOut[]; broke?: string[]; light?: { zone: number; shards: number } } = { ore: 0, moonstone: 0, firstClear: [], eggs: [], eggsMissed: 0 };
   let columns: { pure: number; fair: number; full: number } | undefined;
   if (counted) {
     r.bank--;
@@ -255,7 +256,8 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
       if (g.kit && !GEAR_ON) V.wear(v, g.kit.id, KIT_WEAR, now);
       if (g.seal) V.wear(v, g.seal.id, SEAL_WEAR, now);
     }
-    // ore to the town
+    // ore and eggs go to the town: like an Arena run's eggs, they need one (a climb never creates it: the town's
+    // first visit sets up its gift and ruins)
     const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
     if (farm) {
       rewards.ore = ORE_PER_FLOOR * Math.min(ORE_FLOORS, full.reached);
@@ -263,6 +265,10 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
         farm.res.ore += rewards.ore;
         ledgerAdd('ore', 'mint', rewards.ore);
       }
+      // eggs: each cleared floor may drop one (a Tower egg from a monster, a Boss egg from a boss), more often higher up
+      const drop = F.towerEggs(farm, full.floors.map((x) => ({ n: x.n, boss: x.kind !== 'normal', cleared: x.cleared })), () => randomInt(0, 1_000_000) / 1_000_000, now);
+      rewards.eggs = drop.got;
+      rewards.eggsMissed = drop.missed;
     }
     if (plain.reached >= MOON_FLOOR) rewards.moonstone += V.grantMoonstone(v, 1, 'weekly', MARKET_OPEN, now, TEST_CLOCK_SCALE);
     for (const n of FIRST_CLEARS) {

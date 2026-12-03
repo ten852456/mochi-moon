@@ -3,6 +3,10 @@
 // everything (src/server/routes/farm.ts) and this file only shows its answer and sends actions.
 import { api, type FarmBuilding, type FarmOpReq, type FarmView, type FeedRow } from '../../app/api';
 import { IMAGES } from '../../art/assets';
+import { COLOUR_SETS, RARITY_COLOUR, setMyWear } from '../../art/chibi';
+import * as C from '../../../sim/cosmetics';
+import { eggFrom, eggImg, eggName } from './eggs';
+import * as HS from './hatchShow';
 import { L } from '../../../shared/i18n';
 import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
 import { LINE_ICON } from '../../../sim/skills';
@@ -12,6 +16,22 @@ import { esc } from '../../ui/html';
 import { GOLD_LV, MOON_LV } from './townLooks';
 
 export let farm: FarmView | null = null;
+/** the hatch that was just shown (the Hatchery's reveal card), until the next egg action */
+let lastHatch: { got: string; rarity: C.Rarity; dupe: number } | null = null;
+/** Take a new farm view (also the player's worn looks, which every screen draws with). */
+export function setFarm(f: FarmView) {
+  farm = f;
+  gotAt = Date.now();
+  setMyWear(f.wear);
+}
+/** Send farm ops from another window (the Dressing Room) and take the answer; a fetch that started before it is dropped. */
+export async function sendFarmOps(ops: Parameters<typeof api.farmOps>[1]): Promise<FarmView> {
+  actionGen++;
+  const next = await api.farmOps(M.playerId(), ops);
+  actionGen++;
+  setFarm(next);
+  return next;
+}
 export let feed: FeedRow[] = [];
 /** local time when `farm` arrived (the countdowns run from it) */
 let gotAt = 0;
@@ -28,8 +48,7 @@ export function loadFarm(onDone?: () => void): Promise<void> {
     .then(([f, fd]) => {
       feed = fd.rows;
       if (gen !== actionGen) return; // an action answered meanwhile: its farm is newer than this one
-      farm = f;
-      gotAt = Date.now();
+      setFarm(f);
     })
     .catch(() => {
       /* server down: the town still works, without the farm */
@@ -175,26 +194,154 @@ export function hallFarmHTML(): string {
 }
 
 // ---------- work egg ----------
-export function eggHTML(open = false): string {
+export const rarityName = (r: C.Rarity) => ({ common: L('ธรรมดา', 'Common'), rare: L('หายาก', 'Rare'), epic: L('มหากาพย์', 'Epic'), legendary: L('ตำนาน', 'Legendary') })[r];
+/** "Kimono · Sakura" */
+export function variantName(id: string) {
+  const v = C.parseVariant(id);
+  if (!v) return id;
+  const part = v.part.cls ? `${L(...C.slotName(v.part.slot))} ${name(v.part.cls)}` : L(v.part.th, v.part.en);
+  return `${part} · ${L(COLOUR_SETS[v.n - 1].th, COLOUR_SETS[v.n - 1].en)}`;
+}
+
+export function eggHTML(_open = false): string {
   const f = farm;
   if (!f) return '';
-  const egg = f.eggs[0];
-  const odds = f.odds;
-  const item = (id: string) => F.EGG_POOL.find((x) => x.id === id);
-  const oddsHTML = odds.length
-    ? `<details${open ? ' open' : ''}><summary>${L('ดูโอกาส (ไม่มีของซ้ำ)', 'See the odds (no duplicates)')}</summary><ul class="fodds">${odds
-        .map((o) => `<li>${item(o.id)?.rare ? '⭐ ' : ''}${esc(L(item(o.id)?.th ?? o.id, item(o.id)?.en ?? o.id))}: ${(o.p * 100).toFixed(1)}%</li>`)
-        .join('')}</ul><p class="muted small">${L(`การันตีของหายากภายใน ${F.EGG_PITY} ฟอง (ตอนนี้ ${f.pity}) · ไข่ได้จากการเล่นเท่านั้น ไม่ขาย ไม่แลก`, `A rare is guaranteed within ${F.EGG_PITY} eggs (now ${f.pity}) · eggs come from play only, never sold or traded`)}</p></details>`
-    : `<p class="muted">${L('สะสมครบทุกชิ้นแล้ว!', 'Collection complete!')}</p>`;
-  const body = egg
-    ? `<div class="fegg">${resIcon(egg.h >= egg.need ? 'eggReady' : 'egg', true)}<div><b>${L('ไข่งาน', 'Work egg')}</b> ${f.eggs.length > 1 ? L(`(+${f.eggs.length - 1} รอในรัง)`, `(+${f.eggs.length - 1} waiting)`) : ''}
-        <div class="fbar"><i style="width:${Math.min(100, Math.round((egg.h / egg.need) * 100))}%"></i></div>
-        <small>${L(`ชั่วโมงทำงานของฮีโร่ ${Math.floor(egg.h)}/${egg.need}`, `hero work-hours ${Math.floor(egg.h)}/${egg.need}`)}</small></div>
-        <button class="primary" data-a="farmHatch" ${egg.h >= egg.need ? '' : 'disabled'}>${L('ฟัก!', 'Hatch!')}</button></div>`
-    : `<p class="muted">${L(`ชนะ ${F.EGG_WINS.join(' และ ')} ครั้งในรอบเดียวเพื่อได้ไข่ · ไข่ฟักจากชั่วโมงทำงานของฮีโร่ในเมือง`, `Win ${F.EGG_WINS.join(' and ')} fights in a run for an egg · eggs hatch from your heroes' work-hours`)}</p>`;
-  const got = f.cosmetics.length ? `<p class="small">${L('ของที่มี:', 'Collected:')} ${f.cosmetics.map((c) => esc(L(item(c)?.th ?? c, item(c)?.en ?? c))).join(' · ')}</p>` : '';
-  return `<div class="fnest"><h4>${L('รังไข่', 'Egg nest')}</h4>${body}${oddsHTML}${got}</div>`;
+  const pct = (p: number) => (p * 100).toFixed(p > 0 && p < 0.1 ? 1 : 0) + '%';
+  // the machines: busy ones count down (tickHatch), empty ones take a dragged egg, unbuilt ones show their price
+  const built = f.machines.length;
+  const machines = Array.from({ length: F.MACHINES_MAX }, (_, i) => {
+    if (i >= built) {
+      const next = i === built && f.machineCost;
+      const cost = next ? Object.entries(f.machineCost!).map(([k, n]) => `${resIcon(k)} ${n}`).join(' ') : '';
+      const can = next && Object.entries(f.machineCost!).every(([k, n]) => f.res[k as 'wood'] >= (n ?? 0));
+      return `<div class="hm hm-off"><div class="hm-glass">🔒</div><b>${L(`เครื่องที่ ${i + 1}`, `Machine ${i + 1}`)}</b>${
+        next
+          ? `<small>${cost}</small><button class="small" data-a="farmBuildMachine" ${can ? '' : 'disabled'}>${L('สร้าง', 'Build')}</button>`
+          : `<small class="muted">${L(`สร้างเครื่องที่ ${i} ก่อน`, `Build machine ${i} first`)}</small>`
+      }</div>`;
+    }
+    const m = f.machines[i];
+    if (!m)
+      return `<div class="hm hm-empty${pickEgg != null ? ' hm-want' : ''}" data-a="farmIncubate" data-n="${i}" data-drop="${i}" role="button" tabindex="0" aria-label="${L(`ใส่ไข่ในเครื่องที่ ${i + 1}`, `Put an egg in machine ${i + 1}`)}">
+        <div class="hm-glass"><span class="hm-plus">＋</span></div><b>${L(`เครื่องที่ ${i + 1}`, `Machine ${i + 1}`)}</b><small class="muted">${pickEgg != null ? L('แตะเพื่อใส่ไข่', 'Tap to put the egg in') : L('ลากไข่มาวางที่นี่', 'Drag an egg here')}</small></div>`;
+    const end = gotAt + m.left;
+    const ready = m.left <= 0;
+    return `<div class="hm hm-busy${ready ? ' hm-ready' : ''}" data-hatch-at="${end}" data-hatch-total="${m.total}">
+      <div class="hm-glass">${eggImg(m.kind, 'big', ready)}</div><b>${eggName(m.kind)}</b>
+      <div class="fbar"><i style="width:${m.total ? Math.round((1 - m.left / m.total) * 100) : 100}%"></i></div>
+      <small class="hm-left">${fmtHatch(m.left)}</small>
+      <button class="primary small" data-a="farmHatch" data-i="${i}" ${ready ? '' : 'disabled'}>${L('ฟัก!', 'Hatch!')}</button></div>`;
+  }).join('');
+  const bag = f.eggs.length
+    ? f.eggs
+        .map(
+          (e, i) => `<button class="hegg${pickEgg === i ? ' sel' : ''}" data-a="farmEggPick" data-i="${i}" data-egg="${i}" aria-pressed="${pickEgg === i}" aria-label="${eggName(e.kind)}" title="${L('ลากไปใส่เครื่อง หรือแตะแล้วแตะเครื่อง', 'Drag it into a machine, or tap it then tap a machine')}">
+          ${eggImg(e.kind, 'big')}<b>${eggName(e.kind)}</b><small>${L(`ฟัก ${e.hours} ชม.`, `${e.hours}h to hatch`)}</small></button>`,
+        )
+        .join('')
+    : `<p class="muted small">${L(`ยังไม่มีไข่ · ชนะ ${F.EGG_WINS.join(' และ ')} ครั้งในรอบเดียวเพื่อได้ไข่`, `No eggs yet · win ${F.EGG_WINS.join(' and ')} fights in a run for an egg`)}</p>`;
+  const k: C.EggKind = pickEgg != null && f.eggs[pickEgg] ? f.eggs[pickEgg].kind : oddsKind;
+  const odds = `<div class="hodds"><div class="hodds-tabs">${C.EGG_KINDS
+    .map((x) => `<button class="small${x === k ? ' sel' : ''}" data-a="farmOddsKind" data-i="${x}" title="${esc(eggFrom(x))}">${eggImg(x)} ${eggName(x)}</button>`)
+    .join('')}</div><p class="muted small">${eggFrom(k)}${k === 'tower' || k === 'boss' ? L(` · โอกาสดรอปสูงขึ้นตามชั้น สูงสุด ${C.TOWER_DROP_MAX * 100}%`, ` · the drop chance rises with the floor, up to ${C.TOWER_DROP_MAX * 100}%`) : ''}</p>
+      <table class="fodds"><tr><th>${L('ระดับ', 'Rarity')}</th><th>${L('โอกาส', 'Chance')}</th><th>${L('ยังไม่มี', 'New to you')}</th><th>${L('ถ้าซ้ำ', 'If owned')}</th></tr>${f.odds[k]
+        .map((o) => `<tr><td><b style="color:${RARITY_COLOUR[o.rarity]}">${rarityName(o.rarity)}</b></td><td>${pct(o.p)}</td><td>${o.left}/${o.total}</td><td>+${o.dupe} ✦</td></tr>`)
+        .join('')}</table>
+      <p class="muted small">${L(
+        `ได้ชิ้นส่วน 1 ชิ้นใน 1 สี · การันตีมหากาพย์ขึ้นไปภายใน ${C.PITY_EPIC} ฟอง (ตอนนี้ ${f.pity}) และตำนานภายใน ${C.PITY_LEGEND} ฟอง (ตอนนี้ ${f.pityLeg}) · ไข่ได้จากการเล่นเท่านั้น ไม่ขาย ไม่แลก`,
+        `One part in one colour · Epic or better within ${C.PITY_EPIC} eggs (now ${f.pity}), Legendary within ${C.PITY_LEGEND} (now ${f.pityLeg}) · eggs come from play only, never sold or traded`,
+      )}</p></div>`;
+  const h = lastHatch;
+  const reveal = h
+    ? `<div class="fhatch" style="--r:${RARITY_COLOUR[h.rarity]}"><b>${rarityName(h.rarity)}</b> ${esc(variantName(h.got))}${h.dupe ? ` · ${L(`มีแล้ว → +${h.dupe} ผงดาว`, `owned → +${h.dupe} stardust`)}` : ''}
+       <button class="small" data-a="goto" data-i="wardrobe">${L('ไปห้องแต่งตัว', 'Dressing Room')}</button></div>`
+    : '';
+  const parts = f.cosmetics.filter((c) => C.parseVariant(c)).length;
+  return `<div class="fnest">${reveal}
+    <h4>${L('เครื่องฟักไข่', 'Hatching machines')} <small class="muted">${built}/${F.MACHINES_MAX}</small></h4>
+    <div class="hms">${machines}</div>
+    <h4>${L('ไข่ของฉัน', 'My eggs')} <small class="muted">${f.eggs.length}/${F.NEST}</small></h4>
+    <div class="hbag">${bag}</div>
+    ${odds}
+    <p class="small">${L(`ชิ้นส่วนและสีที่มี: ${parts}`, `Parts and colours collected: ${parts}`)}</p></div>`;
 }
+
+/** "3h 12m left" / "Ready!" */
+function fmtHatch(ms: number) {
+  if (ms <= 0) return L('พร้อมฟัก!', 'Ready to hatch!');
+  const s = Math.ceil(ms / 1000);
+  const hh = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  const ss = s % 60;
+  const t = hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
+  return L(`เหลือ ${t}`, `${t} left`);
+}
+
+/** the egg picked by a tap (then a tap on a machine puts it in), and which egg's odds show */
+let pickEgg: number | null = null;
+let oddsKind: C.EggKind = 3;
+
+/** Every second: the machines' timers and bars; a finished one lights up its Hatch button. */
+function tickHatch() {
+  document.querySelectorAll<HTMLElement>('[data-hatch-at]').forEach((el) => {
+    const left = Number(el.dataset.hatchAt) - Date.now();
+    const total = Number(el.dataset.hatchTotal) || 1;
+    const t = el.querySelector('.hm-left');
+    if (t) t.textContent = fmtHatch(left);
+    const bar = el.querySelector<HTMLElement>('.fbar i');
+    if (bar) bar.style.width = `${Math.min(100, Math.round((1 - Math.max(0, left) / total) * 100))}%`;
+    if (left <= 0 && !el.classList.contains('hm-ready')) {
+      el.classList.add('hm-ready');
+      const b = el.querySelector<HTMLButtonElement>('[data-a="farmHatch"]');
+      if (b) b.disabled = false;
+    }
+  });
+}
+
+/**
+ * Drag an egg from the bag onto an empty machine (mouse or touch). The drop "clicks" the machine with the egg's index,
+ * so it goes through the same action path as a tap.
+ */
+function installHatchery() {
+  setInterval(tickHatch, 1000);
+  let drag: { egg: number; ghost: HTMLElement; x0: number; y0: number; on: boolean } | null = null;
+  const machineAt = (x: number, y: number) => document.elementsFromPoint(x, y).map((e) => (e as HTMLElement).closest<HTMLElement>('[data-drop]')).find(Boolean) ?? null;
+  document.addEventListener('pointerdown', (ev) => {
+    const src = (ev.target as HTMLElement).closest<HTMLElement>('[data-egg]');
+    if (!src || ev.button > 0) return;
+    const ghost = src.cloneNode(true) as HTMLElement;
+    ghost.classList.add('hegg-ghost');
+    drag = { egg: Number(src.dataset.egg), ghost, x0: ev.clientX, y0: ev.clientY, on: false };
+  });
+  document.addEventListener('pointermove', (ev) => {
+    if (!drag) return;
+    if (!drag.on) {
+      if (Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 8) return; // a tap, not a drag
+      drag.on = true;
+      document.body.appendChild(drag.ghost);
+      document.body.classList.add('hdragging');
+    }
+    drag.ghost.style.transform = `translate(${ev.clientX - 40}px, ${ev.clientY - 40}px) rotate(-8deg)`;
+    document.querySelectorAll('.hm-over').forEach((e) => e.classList.remove('hm-over'));
+    machineAt(ev.clientX, ev.clientY)?.classList.add('hm-over');
+  });
+  const end = (ev: PointerEvent) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    d.ghost.remove();
+    document.body.classList.remove('hdragging');
+    document.querySelectorAll('.hm-over').forEach((e) => e.classList.remove('hm-over'));
+    if (!d.on) return; // a tap: the click selects the egg
+    const m = ev.type === 'pointerup' ? machineAt(ev.clientX, ev.clientY) : null;
+    if (!m) return;
+    pickEgg = d.egg;
+    m.click();
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
+}
+if (typeof document !== 'undefined') installHatchery();
 
 // ---------- season monument ----------
 export function monumentHTML(): string {
@@ -220,9 +367,9 @@ export function monumentHTML(): string {
 const ERR_TH: Record<string, string> = {
   'not enough resources': 'ทรัพยากรไม่พอ', 'no free slot': 'ไม่มีช่องว่าง', 'hero already working': 'ฮีโร่ทำงานอยู่แล้ว',
 'craft limit reached today': 'วันนี้ทำตั๋วครบแล้ว', 'ticket bag full': 'ถุงตั๋วเต็ม',
-  'max level': 'เลเวลสูงสุดแล้ว', 'already owned': 'มีแล้ว', 'egg not ready': 'ไข่ยังไม่พร้อม', 'no egg': 'ไม่มีไข่',
+  'max level': 'เลเวลสูงสุดแล้ว', 'already owned': 'มีแล้ว', 'egg not ready': 'ไข่ยังไม่พร้อม', 'no egg': 'ไม่มีไข่', 'machine busy': 'เครื่องนี้มีไข่อยู่แล้ว',
 };
-const errText = (e: unknown) => {
+export const errText = (e: unknown) => {
   const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
   let why = m ? m[1] : String(e);
   try { why = (JSON.parse(why) as { error?: string }).error ?? why; } catch { /* plain text */ }
@@ -245,15 +392,45 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
     case 'farmCollectAll': ops = [{ op: 'collect' }]; break;
     case 'farmFill': ops = fillOps(); if (!ops.length) return L('ไม่มีฮีโร่ว่างหรือช่องว่าง', 'No idle hero or free slot'); break;
     case 'farmPourFind': ops = [{ op: 'pourFind', id: i }]; break;
+    case 'farmEggPick':
+      pickEgg = pickEgg === Number(i) ? null : Number(i);
+      if (pickEgg != null && farm?.eggs[pickEgg]) oddsKind = farm.eggs[pickEgg].kind;
+      return '';
+    case 'farmOddsKind':
+      oddsKind = C.EGG_KINDS.find((x) => String(x) === i) ?? 3;
+      pickEgg = null;
+      return '';
+    case 'farmIncubate':
+      if (pickEgg == null) return L('เลือกไข่ก่อน: ลากไข่มาวาง หรือแตะไข่แล้วแตะเครื่อง', 'Pick an egg first: drag it here, or tap it then tap the machine');
+      // a collect first (the usual one, with the day's Seal Overtime): an egg laid before the timer change gets the
+      // work-hours the town made since the last collect before they turn into its timer
+      ops = [{ op: 'collect' }, { op: 'incubate', egg: pickEgg, slot: Number(el.dataset.n) }];
+      pickEgg = null;
+      break;
+    case 'farmBuildMachine': ops = [{ op: 'buildMachine' }]; break;
     case 'farmHatch':
       try {
         actionGen++;
-        const r = await api.hatch(M.playerId());
+        const kind = farm?.machines[Number(i)]?.kind ?? 3;
+        const ask = api.hatch(M.playerId(), Number(i));
+        // the hatching show plays while the server rolls the egg
+        await HS.playHatch(kind, ask, farm?.owned ?? [], farm?.wear ?? {}, () => {
+          const b = document.createElement('button');
+          b.dataset.a = 'goto';
+          b.dataset.i = 'wardrobe';
+          b.hidden = true;
+          (document.getElementById('panel') ?? document.body).appendChild(b);
+          b.click();
+          b.remove();
+        });
+        const r = await ask;
         actionGen++;
-        farm = r.farm;
-        gotAt = Date.now();
-        const it = F.EGG_POOL.find((x) => x.id === r.got);
-        return it ? L(`ไข่ฟักแล้ว! ได้ ${it.th}`, `The egg hatched: ${it.en}!`) : L('ไข่ฟักแล้ว! (สะสมครบแล้ว)', 'The egg hatched! (collection complete)');
+        setFarm(r.farm);
+        lastHatch = { got: r.got, rarity: r.rarity, dupe: r.dupe };
+        const what = variantName(r.got);
+        return r.dupe
+          ? L(`ไข่ฟักแล้ว! ${what} (มีแล้ว → ผงดาว +${r.dupe})`, `The egg hatched: ${what} (owned → +${r.dupe} stardust)`)
+          : L(`ไข่ฟักแล้ว! ได้ ${what} (${rarityName(r.rarity)})`, `The egg hatched: ${what} (${rarityName(r.rarity)})!`);
       } catch (e) {
         return errText(e);
       }
@@ -265,8 +442,8 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
     actionGen++;
     const next = await api.farmOps(M.playerId(), ops);
     actionGen++; // also drops a fetch that started while this action was on its way
-    farm = next;
-    gotAt = Date.now();
+    farm = next; // (narrows `farm` for the lines below)
+    setFarm(next);
     const ot = farm.overtimeGot
       ? L(`⏰ ล่วงเวลาจากตรา: `, `⏰ Seal Overtime: `) + Object.entries(farm.overtimeGot).map(([k, n]) => `${resIcon(k)}+${Math.round(n ?? 0)}`).join(' ')
       : '';
@@ -283,6 +460,8 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
       return L(`ได้${resName(r)} +${farm.res[r] - before.res[r]}`, `+${farm.res[r] - before.res[r]} ${resName(r)}`);
     }
     if (a === 'farmUnlock') return L(`ปลดล็อก ${name(i)} แล้ว!`, `${name(i)} unlocked!`);
+    if (a === 'farmIncubate') return L('ใส่ไข่ในเครื่องแล้ว เริ่มนับเวลา!', 'The egg is in the machine: the timer has started!');
+    if (a === 'farmBuildMachine') return L('สร้างเครื่องฟักไข่ใหม่แล้ว!', 'A new hatching machine is built!');
     return '';
   } catch (e) {
     return errText(e);

@@ -278,7 +278,7 @@ async function town(vp) {
       await s.p.waitForTimeout(900);
       return s.p.locator('.town-box[data-b]').getAttribute('data-b', { timeout: 1000 }).catch(() => null);
     };
-    ok(`${L}: town: a tap on the Hatchery opens it with the odds`, (await tapMap(64, 235)) === 'hatch' && (await s.count('.town-box .fodds li')) === 8);
+    ok(`${L}: town: a tap on the Hatchery opens it with the odds`, (await tapMap(64, 235)) === 'hatch' && (await s.count('.town-box .fodds tr')) === 5);
     await s.fits('hatchery');
     await s.shot('hatchery');
     await s.tap('.town-box-h [data-a="townClose"]', 500);

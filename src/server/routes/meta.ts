@@ -105,11 +105,11 @@ export function handleFinish(body: any): Res {
   player.name = name;
   player.stardust += reward.stardust;
   ledgerAdd('stardust', 'mint', reward.stardust);
-  const { eggs, ticket } = onRunFinished(playerId, countedWins, mode);
+  const { eggs, kinds, missed, ticket } = onRunFinished(playerId, countedWins, mode);
   // v5.1 account store: line rank and the Hero Book Save (outside the run, never in a Ranked build)
   // the Seal tray offer counts the same wins as the stardust (a guided-tutorial win does not count)
   const { rank, saved, offer, core } = onVaultRunEnd(playerId, { runId, hero, build, wins: countedWins, losses: countedLosses, mode }, countedWins - tutorialWin);
-  const receipt = { ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}) };
+  const receipt = { ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
   if (Object.keys(receipt).length) run.receipt = receipt; // a retried /finish (lost answer) shows the same receipt
   player.runs++;
   player.wins += countedWins;

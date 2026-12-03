@@ -311,13 +311,15 @@ async function teeToken(url: string): Promise<string> {
   return r.token;
 }
 
-/** Player account offsets (8-byte discriminator + mochi-game Player, layout 4) */
+/** Player account offsets (8-byte discriminator + mochi-game Player, layout 5) */
 const OFF = {
   vrfSlot: 8, pendSlot: 8 + 8, sessionExpiry: 8 + 32, sessionKey: 8 + 72, runNo: 8 + 208, bestScore: 8 + 216, lastSeed: 8 + 224,
   lookSeed: 8 + 220, revealedRun: 8 + 232, pendReq: 8 + 236, seat: 8 + 252, status: 8 + 253, lastDay: 8 + 255, lastResult: 8 + 256, lastKind: 8 + 257,
   pendState: 8 + 263, choices: 8 + 264, run: 8 + 268, prev: 8 + 268 + 184, lastOpp: 8 + 268 + 184 + 93,
   /** after run, prev, last_opp, journal (1323), claim_proof (128): the day-1 shop of each offered hero */
   preview: 8 + 268 + 184 + 93 + 93 + 1323 + 128,
+  /** layout 5: the run's arena mode (0 Ranked, 1 Casual), after the preview and the random log */
+  mode: 8 + 6350,
 };
 const ST = { IDLE: 0, PICK: 1, RUN: 2, ENDED: 3, FINAL: 4, WAIT_VRF: 5 } as const;
 async function player(c = game): Promise<Uint8Array | null> {
@@ -363,14 +365,19 @@ export interface ChainStart {
   pending: boolean;
   /** the run's cosmetic seed (public, set with the hero choices): the offered heroes' looks = the run's look */
   lookSeed: number;
+  /** the arena mode of the run being started or played */
+  mode: ChainMode;
 }
+export type ChainMode = 'casual' | 'ranked';
+const modeOf = (p: Uint8Array): ChainMode => (p[OFF.mode] === 1 ? 'casual' : 'ranked');
 /** the day-1 shop of each offered hero, published by the program with the hero choices */
 const previewOf = (p: Uint8Array): Record<string, (Offer | null)[]> =>
   Object.fromEntries(choicesOf(p).map((h, i) => [h, Array.from({ length: 5 }, (_, k) => offerOf(p.subarray(OFF.preview + 55 * i + 11 * k, OFF.preview + 55 * i + 11 * (k + 1))))]));
-const choicesOf = (p: Uint8Array) => [...p.subarray(OFF.choices, OFF.choices + 3)].map((h) => HEROES[h].id);
+/** a Casual offer with fewer usable heroes than places leaves 255 in the rest */
+const choicesOf = (p: Uint8Array) => [...p.subarray(OFF.choices, OFF.choices + 3)].filter((h) => h < HEROES.length).map((h) => HEROES[h].id);
 const startOf = (p: Uint8Array): ChainStart => {
   const st = p[OFF.status];
-  return { status: st, run: st === ST.RUN || st === ST.ENDED ? p.slice(OFF.run, OFF.run + 184) : null, choices: st === ST.PICK ? choicesOf(p) : null, preview: st === ST.PICK ? previewOf(p) : null, pending: p[OFF.pendState] === 1, lookSeed: dvOf(p).getUint32(OFF.lookSeed, true) };
+  return { status: st, run: st === ST.RUN || st === ST.ENDED ? p.slice(OFF.run, OFF.run + 184) : null, choices: st === ST.PICK ? choicesOf(p) : null, preview: st === ST.PICK ? previewOf(p) : null, pending: p[OFF.pendState] === 1, lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p) };
 };
 
 /**
@@ -531,16 +538,25 @@ async function ensureTower(say: (state: ChainStatus, msg: string) => void): Prom
 }
 const TOWER_SESSION_KEY = 'arena.chain.towerSession';
 
-/** Start a run: one VRF request; returns the hero choices (+ their day-1 shops) once the program's callback answered. */
-export async function chainBeginRun(): Promise<{ choices: string[]; preview: Record<string, (Offer | null)[]>; lookSeed: number }> {
+/**
+ * Start a run: one VRF request; returns the hero choices (+ their day-1 shops) once the program's callback answered.
+ * Casual (begin_casual) is free; Ranked (begin_run) costs the day's free run or a ticket. A Casual offer not picked yet
+ * is dropped (drop_pick, free) to start a Ranked one; a Ranked offer already paid for is kept and returned as it is
+ * (`mode` says which one came back).
+ */
+export async function chainBeginRun(mode: ChainMode = 'ranked'): Promise<{ choices: string[]; preview: Record<string, (Offer | null)[]>; lookSeed: number; mode: ChainMode }> {
   let p = (await player())!;
+  if (p[OFF.status] === ST.PICK && modeOf(p) === 'casual' && mode === 'ranked') {
+    await sendSession([ix('drop_pick', [], keysP())]);
+    p = (await player())!;
+  }
   if (p[OFF.status] === ST.IDLE) {
     setChainStatus('sending', 'rolling your run on chain…');
-    await sendSession([ix('begin_run', [], keysBegin())]);
+    await sendSession([ix(mode === 'casual' ? 'begin_casual' : 'begin_run', [], keysBegin())]);
   }
   p = await waitRandom((q) => q[OFF.status] === ST.PICK, () => ix('retry_vrf', [], keysBegin()), 'run start');
   setChainStatus('ready');
-  return { choices: choicesOf(p), preview: previewOf(p), lookSeed: dvOf(p).getUint32(OFF.lookSeed, true) };
+  return { choices: choicesOf(p), preview: previewOf(p), lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p) };
 }
 
 /** Pick offered hero `choice` (index); returns the new run's state and whether its hero is moonlit (the program's

@@ -37,6 +37,9 @@ body[data-view='title'] #panel { padding: 0; }
 
 /* ---- the cards ---- */
 .pk-cards { position: absolute; left: 0; right: 0; top: 54%; transform: translateY(-50%); display: flex; justify-content: center; gap: var(--gap); z-index: 3; pointer-events: none; }
+/* a message or button in place of the cards (Ranked draw on chain, "Try again" off chain) takes clicks */
+.pk-cards > p { pointer-events: auto; }
+#panel .pk-cards > .toast { position: static; transform: none; animation: none; opacity: 1; visibility: visible; pointer-events: auto; max-width: min(520px, 90%); text-align: center; }
 .pk-card {
   position: relative; width: var(--cw); height: var(--ch); flex: none; cursor: pointer; pointer-events: auto; outline: none;
   transition: transform 0.6s cubic-bezier(0.22, 1.2, 0.36, 1), opacity 0.4s ease, visibility 0s linear 0.6s;

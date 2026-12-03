@@ -176,4 +176,26 @@ Hero Book), then the Tower screen: practice climbs run in the browser, a counted
 privacy (permissions) is not tested there.
 
 A new season gives everyone a fresh account; browsers clear their old chain keys automatically when the season in
-`chain.json` changes.
+`chain.json` changes. A pool shard seats 6 wallets (`SEATS`); `chain-setup.mjs` makes shard 0 only, so after 6
+wallets (each e2e run below makes 1-2) set up a new season.
+
+Arena modes: `begin_casual` (free, unlimited, heroes from the owned ones and today's rotation, half stardust and a
+quarter after 3 a day, never on the leaderboard) and `begin_run` (Ranked: the day's free run or a ticket). An
+unpicked Casual offer can be dropped (`drop_pick`) to draw Ranked instead; a paid Ranked offer cannot. A run's last
+fight leaves it ENDED and `finish_run` archives it (rewards, Hero Book, line rank, Seal offer): the VRF callback that
+resolves the fight cannot take the Tower account.
+
+End-to-end tests on the local stack (the browser's own chain client, run in Node; responder running, except for
+`client-e2e`, which starts its own):
+
+```bash
+npx tsx onchain/engine/bench/client-e2e.mts   # one run: pick, shop, rolls, fights replayed in TS, finish
+npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (68 checks): Casual / Ranked / no ticket,
+                                              # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
+                                              # practice / counted climb with a worn Seal, Overtime, the market sold
+                                              # between two wallets (fee burned), repeated and stale calls refused
+```
+
+`game-e2e` gives its test wallet resources with `local_grant` (feature `local` only, signed by the season admin in
+`onchain/.local-season.json`) for what takes days of play: crafting a Kit T2, a C Seal for Crack, stardust for the
+buyer wallet.

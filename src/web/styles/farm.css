@@ -84,7 +84,7 @@ button.small { padding: 3px 10px; font-size: 0.88em; }
 .pickv .pk-modes { position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); z-index: 5; width: min(560px, 92%); transition: bottom 0.4s, top 0.4s; }
 .pickv .pk-modes .mode-tabs { margin: 0; }
 .pickv .pk-modes .mode { background: rgba(20, 14, 50, 0.78); }
-.pickv .pk-modes .toast { position: static; transform: none; margin: 6px auto 0; animation: none; pointer-events: auto; text-align: center; }
+#panel .pickv .pk-modes .toast { position: static; transform: none; margin: 6px auto 0; animation: none; pointer-events: auto; text-align: center; }
 .pickv.has-focus .pk-modes { bottom: auto; top: 70px; }
 @media (max-height: 520px) {
   .pickv .pk-modes .mode small { display: none; }

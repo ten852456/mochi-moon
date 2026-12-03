@@ -271,6 +271,28 @@ fn roll_bonuses(rng: &mut Rng, id: u8, hero: u8, out: &mut [Bonus; MAX_BONUS]) -
 }
 
 /// run.ts heroChoices: HERO_CHOICES different heroes from the seed
+/// run.ts heroChoices(seed, 3, from): the Casual offer, only from the heroes in `mask` (owned + rotation), in hero
+/// order; fewer than 3 usable heroes leave 255 in the rest
+pub fn hero_choices_from(seed: u32, mask: u16) -> [u8; HERO_CHOICES] {
+    let mut rng = Rng::new(SeedHash::new().num(seed as u64).str(b"heroes").done());
+    let mut pool = [0u8; 16];
+    let mut np = 0usize;
+    for h in 0..N_HEROES as u8 {
+        if mask & (1 << h) != 0 {
+            pool[np] = h;
+            np += 1;
+        }
+    }
+    let mut out = [255u8; HERO_CHOICES];
+    for o in out.iter_mut() {
+        if np == 0 {
+            break;
+        }
+        let j = rng.int(np as u32) as usize;
+        *o = remove_at(&mut pool, &mut np, j);
+    }
+    out
+}
 pub fn hero_choices(seed: u32) -> [u8; HERO_CHOICES] {
     let mut rng = Rng::new(SeedHash::new().num(seed as u64).str(b"heroes").done());
     let mut pool = [0u8; 16];

@@ -449,10 +449,15 @@ pub fn check_profile_of(p: &Profile, owner: &Pubkey) -> Result<()> {
     Ok(())
 }
 
-/// a Ranked run ended (archive): stardust (meta.ts rewardFor × RANKED_STARDUST), eggs + ticket (farm.ts runEnded)
-pub fn run_rewards(p: &mut Profile, wins: i64, losses: i64, now: i64) {
+/// a run ended (archive): stardust (meta.ts rewardFor × stardustMult), eggs + ticket by mode (farm.ts runEnded).
+/// `casual_nth`: 0 for a Ranked run, else which casual run of the day it was.
+pub fn run_rewards(p: &mut Profile, wins: i64, losses: i64, now: i64, casual_nth: u8) {
     let mut f = Farm::from_bytes(&p.farm);
-    f.run_ended(true, wins, now);
+    f.run_ended(casual_nth == 0, wins, now);
     p.farm = *f.as_bytes();
-    p.stardust += mochi_engine::farm::run_stardust(wins, losses);
+    p.stardust += if casual_nth == 0 {
+        mochi_engine::farm::run_stardust(wins, losses)
+    } else {
+        mochi_engine::farm::run_stardust_casual(wins, losses, casual_nth as i64)
+    };
 }

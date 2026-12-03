@@ -133,6 +133,10 @@ let chainPreview: Record<string, (R.Offer | null)[]> | null = null;
 /** the coming run's cosmetic seed (chain): the offered heroes are shown with the look the run will have */
 let chainLook = 0;
 let chainStarting = false;
+/** the arena mode of the hero offer on chain (a paid Ranked offer is kept until a hero is picked) */
+let chainChoiceMode: C.ChainMode = 'casual';
+/** Ranked on chain: the player pressed "draw" (a ticket is only spent on purpose, never by opening the tab) */
+let chainRankedAsk = false;
 let last: FightResponse | null = null;
 let lastDay = 0;
 let lastDamage = 0;
@@ -895,6 +899,17 @@ function askRankedOffer() {
     },
   );
 }
+/** on chain the town (tickets, stardust, eggs) and the store change with each run start / finish: read them again now,
+ *  so the hero screen never shows a ticket that was already spent */
+function chainTownChanged() {
+  farmAsked = false;
+  vaultAsked = false;
+  void FU.loadFarm(() => render());
+}
+/** the finish_run of a run that just ended on chain, then the town read again */
+function chainFinishUi() {
+  void C.chainFinish().then(chainTownChanged, (e) => { toast = (e as Error).message; render(); });
+}
 /** the Ranked offer was used up or refused: forget it and drop any answer still on its way */
 function dropRankedOffer() {
   rankedSeed = null;
@@ -905,14 +920,24 @@ function dropRankedOffer() {
 const offerOf = (seed: number | null) => (seed === null ? [] : R.offerFor(pickMode, seed, FU.usablePool() ?? undefined));
 function heroOffer(): string[] {
   if (!C.chainOn()) return offerOf(offerSeed());
-  if (!chainChoices && chainConn === 'ready' && !chainStarting && !runActive()) {
+  // a paid Ranked offer stays on screen until a hero is picked; a free Casual one gives way when Ranked is drawn
+  if (chainChoices && chainChoiceMode === 'ranked') pickMode = 'ranked';
+  if (chainChoices && chainChoiceMode !== pickMode) return [];
+  const want = pickMode === 'casual' || (chainRankedAsk && !FU.outOfRuns());
+  if ((!chainChoices || chainChoiceMode !== pickMode) && want && chainConn === 'ready' && !chainStarting && !runActive()) {
     chainStarting = true;
-    void C.chainBeginRun().then(
-      (c) => { chainChoices = c.choices; chainPreview = c.preview; chainLook = c.lookSeed; chainStarting = false; render(); },
-      (e) => { chainStarting = false; toast = (e as Error).message; render(); },
+    const mode = pickMode;
+    void C.chainBeginRun(mode).then(
+      (c) => {
+        chainChoices = c.choices; chainPreview = c.preview; chainLook = c.lookSeed; chainChoiceMode = c.mode;
+        chainStarting = false; chainRankedAsk = false; pickDealt = false;
+        chainTownChanged();
+        render();
+      },
+      (e) => { chainStarting = false; chainRankedAsk = false; toast = (e as Error).message; chainTownChanged(); render(); },
     );
   }
-  return chainChoices ?? [];
+  return chainChoiceMode === pickMode ? chainChoices ?? [] : [];
 }
 /**
  * The day-1 shop of an offered hero, card bonuses included: shown before the pick (intended gameplay information).
@@ -1010,13 +1035,25 @@ function renderTitle() {
     <p class="pk-rules-full info-det">${esc(rules)}</p>
   </div>
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
-  ${modeTabs ? `<div class="pk-modes">${modeTabs}${noRuns ? `<p class="toast">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>` : ''}</div>` : ''}
-  <div class="pk-cards">${cards}${!runActive() && !C.chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}</div>
+  ${modeTabs ? `<div class="pk-modes">${modeTabs}</div>` : ''}
+  <div class="pk-cards">${cards}${noRuns && !offered.length ? noTicketHTML() : ''}${!noRuns && !runActive() && !C.chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}${!runActive() && C.chainOn() && !offered.length ? chainDrawHTML(noRuns) : ''}</div>
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
   <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${L('เริ่ม!', 'Start!')} ▶</button>
   <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}
   </div>`;
 }
+
+/** Hero select on chain with no offer shown: drawing (VRF on its way), or Ranked waiting for the player to spend a ticket */
+const chainDrawHTML = (noRuns: boolean) =>
+  chainStarting || pickMode === 'casual'
+    ? `<p class="muted">${L('กำลังสุ่มฮีโร่บน chain…', 'Drawing your heroes on chain…')}</p>`
+    : noRuns
+      ? ''
+      : `<p><button class="primary" data-a="chainDraw">${L(`สุ่มฮีโร่แรงค์ (ใช้ตั๋ว 1 ใบ ${FU.resIcon('ticket')})`, `Draw Ranked heroes (uses 1 ${FU.resIcon('ticket')})`)}</button></p>`;
+
+/** Hero select, Ranked with no ticket left: shown where the cards would be (the way out is Casual, always free) */
+const noTicketHTML = () =>
+  `<p class="toast pk-noticket">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button class="primary" data-a="pickMode" data-i="casual">${L('เล่นแบบทั่วไป', 'Play Casual')}</button> <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>`;
 
 /** Hero select, Ranked: the server's offer is on its way, or could not be fetched (Ranked needs the server anyway) */
 const rankedWaitHTML = () =>
@@ -2977,6 +3014,9 @@ function onClick(ev: Event) {
       // a Ranked offer shown earlier may have been used in another tab: check it again (same offer = no re-render)
       if (pickMode === 'ranked' && rankedSeed !== null && rankedAsk !== 'loading') askRankedOffer();
       break;
+    case 'chainDraw':
+      if (pickMode === 'ranked' && !FU.outOfRuns()) chainRankedAsk = true;
+      break;
     case 'rankedRetry':
       if (rankedAsk === 'error') rankedAsk = 'idle';
       break;
@@ -3136,7 +3176,7 @@ function onClick(ev: Event) {
     case 'concedeYes':
       confirmConcede = false;
       R.concede(run!);
-      if (C.chainOn()) void C.chainFinish().catch((e) => { toast = (e as Error).message; render(); });
+      if (C.chainOn()) chainFinishUi();
       if (view === 'fighting') {
         scene.idle(null); // stop the replay
         busy = false;
@@ -3802,7 +3842,7 @@ const CHAIN_ROLL: Record<string, (n: number, arg: string) => [number, number]> =
 };
 /** take the chain's run state (the chain decides; the UI keeps its own log, rating and id) */
 function adoptChain(bytes: Uint8Array) {
-  const keep = run ? { id: run.id, log: run.log, rating: run.rating, ...(run.shiny ? { shiny: true } : {}) } : { id: uid(), log: [], rating: 1000 };
+  const keep = run ? { id: run.id, log: run.log, rating: run.rating, mode: run.mode ?? chainChoiceMode, ...(run.shiny ? { shiny: true } : {}) } : { id: uid(), log: [], rating: 1000, mode: chainChoiceMode };
   run = Object.assign(C.runOf(bytes, keep.id), keep);
   saveRun();
 }
@@ -3850,6 +3890,8 @@ async function chainFightUi(r: R.RunState, build: Build) {
   last = res;
   r.log.push({ day: r.day, won: f.won, opp: res.opponent.name, ai: !f.ghost, ...(f.draw && !f.won ? { draw: true } : {}) });
   adoptChain(f.run);
+  // the run's last fight leaves it ENDED on chain: finish_run archives it (rewards, Hero Book, Seal offer)
+  if (run && (run.phase === 'won' || run.phase === 'dead')) chainFinishUi();
   const oppInfo = res.opponent;
   namesFn = () => [youName(), oppLabel(oppInfo)];
   names = namesFn();
@@ -3898,9 +3940,12 @@ async function chainBoot(interactive = false, take = false) {
   try {
     const st = await C.chainConnect((msg) => { if (msg) { toast = msg; render(); } }, !interactive, take);
     if (st.run) adoptChain(st.run);
+    // a run that ended while the page was away (closed after the last fight): archive it now
+    if (st.status === 3 && !st.pending) await C.chainFinish().catch(() => { /* retried on the next connect */ });
     chainChoices = st.choices;
     chainPreview = st.preview;
     chainLook = st.lookSeed;
+    chainChoiceMode = st.mode;
     chainConn = 'ready';
     // the town asked before the wallet was connected (that read failed): read it again from the chain
     farmAsked = false;
@@ -3959,6 +4004,7 @@ async function chainResync() {
     chainChoices = st?.choices ?? null;
     chainPreview = st?.preview ?? null;
     chainLook = st?.lookSeed ?? 0;
+    chainChoiceMode = st?.mode ?? 'casual';
     if (st?.pending) {
       view = run ? phaseView(run) : 'title';
       void chainPendingUi();

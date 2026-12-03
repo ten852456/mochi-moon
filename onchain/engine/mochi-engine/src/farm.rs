@@ -1161,6 +1161,17 @@ pub fn decode_action(b: &[u8]) -> Option<(Action, usize)> {
     })
 }
 
+/// src/sim/farm.ts CASUAL_STARDUST / CASUAL_FULL_RUNS: a casual run pays half (a quarter after 3 casual runs a day)
+pub const CASUAL_STARDUST: [f64; 2] = [0.5, 0.25];
+pub const CASUAL_FULL_RUNS: i64 = 3;
+/// a finished Casual run's stardust (meta.ts rewardFor × stardustMult('casual', nth), Math.round); `nth` = which casual
+/// run of the day it was (1-based)
+pub fn run_stardust_casual(wins: i64, losses: i64, nth: i64) -> i64 {
+    let i = core::cmp::max(0, core::cmp::min(wins, core::cmp::min(WIN_TARGET, STARDUST_BY_WINS.len() as i64 - 1))) as usize;
+    let flawless = if wins >= WIN_TARGET && losses == 0 { FLAWLESS_BONUS } else { 0 };
+    let mult = if nth <= CASUAL_FULL_RUNS { CASUAL_STARDUST[0] } else { CASUAL_STARDUST[1] };
+    js_round((STARDUST_BY_WINS[i] + flawless) as f64 * mult) as i64
+}
 /// a finished Ranked run's stardust (meta.ts rewardFor × RANKED_STARDUST, Math.round)
 pub fn run_stardust(wins: i64, losses: i64) -> i64 {
     let i = core::cmp::max(0, core::cmp::min(wins, core::cmp::min(WIN_TARGET, STARDUST_BY_WINS.len() as i64 - 1))) as usize;

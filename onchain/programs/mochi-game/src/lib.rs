@@ -52,7 +52,7 @@ pub const RANK_MAGIC: u32 = 0x4D52_4B31; // "MRK1"
 pub const SECRET_MAGIC: u32 = 0x4D53_4331; // "MSC1"
 pub const SSECRET_MAGIC: u32 = 0x4D53_5331; // "MSS1"
 /// layout 4 = sim v22 / run v14 (RunState 184 B, 93-byte builds, 7-byte ghost skills, RunSecret)
-pub const LAYOUT: u16 = 4;
+pub const LAYOUT: u16 = 5;
 pub const BUILD_BYTES: usize = core::mem::size_of::<Build>();
 /// a VRF request that got no callback for this many slots may be re-sent (same run, output never seen)
 pub const VRF_TIMEOUT_SLOTS: u64 = if cfg!(feature = "local") { 20 } else { 3_000 }; // local: short, for the timeout tests
@@ -379,36 +379,25 @@ pub mod mochi_game {
         Ok(())
     }
 
-    /// Start a run: ONE VRF request; nothing random is computed here (RANDOMNESS.md §2 step 1).
+    /// Start a Ranked run (costs the day's free run, else a ticket): ONE VRF request; nothing random is computed here
+    /// (RANDOMNESS.md §2 step 1).
     pub fn begin_run(ctx: Context<BeginRun>) -> Result<()> {
-        season_active(&ctx.accounts.season)?;
-        let slot = Clock::get()?.slot;
-        let (owner, run_no) = {
-            let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
-            let mut sx = ctx.accounts.run_secret.load_mut()?;
-            require!(ctx.accounts.season.id == pl.season, GameError::BadAccount);
-            check_secret(&sx, &pl)?;
-            require!(sx.private == 1 || cfg!(feature = "local"), GameError::NotPrivate);
-            require!(pl.status == ST_IDLE && pl.seat != NO_SEAT, GameError::BadStatus);
-            // a Ranked run costs the day's free run, else a ticket (farm.ts spendRun), from the wallet's town
-            {
-                let mut p = ctx.accounts.profile.load_mut()?;
-                town::check_profile_of(&p, &pl.owner)?;
-                let mut f = mochi_engine::farm::Farm::from_bytes(&p.farm);
-                f.spend_run(town::now_ms()?).map_err(|_| GameError::NoRuns)?;
-                p.farm = *f.as_bytes();
-            }
-            pl.run_no += 1;
-            pl.status = ST_WAIT_VRF;
-            pl.vrf_slot = slot;
-            // the previous run's commitment / choices go: until the callback this run has no random value at all
-            pl.secret_commit = [0; 32];
-            pl.choices = [0; 4];
-            sx.run_no = pl.run_no;
-            sx.status = SEC_WAITING;
-            (pl.owner, pl.run_no)
-        };
-        request_vrf(&ctx, owner, run_no)
+        begin(ctx, false)
+    }
+    /// Start a Casual run: free and unlimited; the heroes come from the owned ones and today's rotation; less
+    /// stardust; never on the leaderboard (farm.ts startCasual, run.ts offerFor). Same accounts as begin_run.
+    pub fn begin_casual(ctx: Context<BeginRun>) -> Result<()> {
+        begin(ctx, true)
+    }
+
+    /// Leave a Casual hero offer without picking (to switch to Ranked): free, so it gives nothing back. A Ranked offer
+    /// cannot be dropped (it was paid for; dropping it would let a ticket buy a second look at the heroes).
+    pub fn drop_pick(ctx: Context<PlayerSeason>) -> Result<()> {
+        let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
+        require!(pl.status == ST_PICK && pl.mode == MODE_CASUAL, GameError::BadStatus);
+        pl.status = ST_IDLE;
+        pl.choices = [0; 4];
+        Ok(())
     }
 
     /// A VRF request that never came back (after VRF_TIMEOUT_SLOTS): ask again for the SAME run. Safe: the player
@@ -438,6 +427,31 @@ pub mod mochi_game {
         fulfill(&mut pl, &mut sx, &ss, &randomness)
     }
 
+    /// LOCAL VALIDATOR ONLY (feature "local", never deployed): test resources for a wallet, so the local e2e can reach
+    /// what takes days of play (crafting, Crack, the market): stardust, wood / ore / crystal, weekly (tradable)
+    /// Moonstone and, if `grade` is 0 (D) or 1 (C), one Seal of `line` / `roll`. The season's admin signs.
+    #[cfg(feature = "local")]
+    pub fn local_grant(ctx: Context<LocalGrant>, stardust: u32, res: [u32; 3], moon: u8, line: u8, grade: u8, roll: u8) -> Result<()> {
+        require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
+        let now = town::now_ms()?;
+        let mut t = ctx.accounts.tower.load_mut()?;
+        let mut p = ctx.accounts.profile.load_mut()?;
+        town::check_profile_of(&p, &t.owner)?;
+        p.stardust += stardust as i64;
+        let mut f = mochi_engine::farm::Farm::from_bytes(&p.farm);
+        for (k, n) in res.iter().enumerate() {
+            f.res[k] += *n as i64;
+        }
+        p.farm = *f.as_bytes();
+        if moon > 0 {
+            store::grant_moonstone(&mut t.store, moon, true, now);
+        }
+        if grade <= 1 {
+            store::add_seal(&mut t.store, line, grade, roll, 0, false)?;
+        }
+        Ok(())
+    }
+
     /// LOCAL VALIDATOR ONLY (feature "local", never deployed): the admin stands in for the VRF oracle.
     #[cfg(feature = "local")]
     pub fn local_vrf(ctx: Context<LocalVrf>, randomness: [u8; 32], run_no: u32) -> Result<()> {
@@ -458,6 +472,8 @@ pub mod mochi_game {
         check_secret(&sx, &pl)?;
         require!(pl.status == ST_PICK && (choice as usize) < 3 && sx.status == SEC_SET && sx.run_no == pl.run_no, GameError::BadStatus);
         let hero = pl.choices[choice as usize];
+        // a Casual offer with fewer usable heroes than places leaves an empty place
+        require!((hero as u32) < mochi_engine::data::N_HEROES, GameError::BadArgs);
         start_run(&mut pl, hero, sx.rs);
         // the moonlit (shiny) roll (routes/farm.ts startRunGate): once per run, at most SHINY_ROLLS_PER_DAY a day,
         // 1 in 1024, from the run's private secret. The wallet's Profile comes as the first remaining account (the
@@ -1137,9 +1153,14 @@ fn fulfill(pl: &mut Player, sx: &mut RunSecret, ss: &SeasonSecret, randomness: &
     sx.status = SEC_SET;
     pl.secret_commit = hashv(&[&b"mochi-commit"[..], &secret[..], &run[..]]).to_bytes();
     pl.look_seed = u32_of(&hashv(&[&secret[..], &b"look"[..]]).to_bytes());
-    let c = hero_choices(u32_of(&hashv(&[&secret[..], &b"heroes"[..]]).to_bytes()));
+    // run.ts offerFor: Ranked offers 3 of all heroes (Arena equality), Casual 3 of the usable ones (owned + rotation)
+    let hs = u32_of(&hashv(&[&secret[..], &b"heroes"[..]]).to_bytes());
+    let c = if pl.mode == MODE_CASUAL { mochi_engine::run::hero_choices_from(hs, pl.usable) } else { hero_choices(hs) };
     pl.choices = [c[0], c[1], c[2], 0];
     for (i, &h) in c.iter().enumerate() {
+        if h as u32 >= mochi_engine::data::N_HEROES {
+            continue; // fewer usable heroes than choices: no offer in this place
+        }
         let day1 = RunState::new(h, pl.look_seed, Some(sx.rs)).to_bytes();
         pl.preview[i * 55..(i + 1) * 55].copy_from_slice(&day1[129..184]);
     }
@@ -1148,6 +1169,50 @@ fn fulfill(pl: &mut Player, sx: &mut RunSecret, ss: &SeasonSecret, randomness: &
 }
 fn u32_of(h: &[u8; 32]) -> u32 {
     u32::from_le_bytes(h[..4].try_into().unwrap())
+}
+pub const MODE_RANKED: u8 = 0;
+pub const MODE_CASUAL: u8 = 1;
+/// begin_run / begin_casual: a Ranked run costs the day's free run, else a ticket (farm.ts spendRun); a Casual run is
+/// free and counted per day (farm.ts startCasual) and keeps the heroes it may offer. Then ONE VRF request.
+fn begin(ctx: Context<BeginRun>, casual: bool) -> Result<()> {
+    season_active(&ctx.accounts.season)?;
+    let slot = Clock::get()?.slot;
+    let (owner, run_no) = {
+        let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
+        let mut sx = ctx.accounts.run_secret.load_mut()?;
+        require!(ctx.accounts.season.id == pl.season, GameError::BadAccount);
+        check_secret(&sx, &pl)?;
+        require!(sx.private == 1 || cfg!(feature = "local"), GameError::NotPrivate);
+        require!(pl.status == ST_IDLE && pl.seat != NO_SEAT, GameError::BadStatus);
+        {
+            let mut p = ctx.accounts.profile.load_mut()?;
+            town::check_profile_of(&p, &pl.owner)?;
+            let now = town::now_ms()?;
+            let mut f = mochi_engine::farm::Farm::from_bytes(&p.farm);
+            if casual {
+                f.start_casual(now);
+                pl.mode = MODE_CASUAL;
+                pl.casual_nth = core::cmp::min(255, f.casual_runs) as u8;
+                pl.usable = mochi_engine::farm::usable_heroes(&f, now);
+            } else {
+                f.spend_run(now).map_err(|_| GameError::NoRuns)?;
+                pl.mode = MODE_RANKED;
+                pl.casual_nth = 0;
+                pl.usable = 0;
+            }
+            p.farm = *f.as_bytes();
+        }
+        pl.run_no += 1;
+        pl.status = ST_WAIT_VRF;
+        pl.vrf_slot = slot;
+        // the previous run's commitment / choices go: until the callback this run has no random value at all
+        pl.secret_commit = [0; 32];
+        pl.choices = [0; 4];
+        sx.run_no = pl.run_no;
+        sx.status = SEC_WAITING;
+        (pl.owner, pl.run_no)
+    };
+    request_vrf(&ctx, owner, run_no)
 }
 /// the VRF request of begin_run / retry_vrf; the callback gets Player, RunSecret, SeasonSecret
 fn request_vrf(ctx: &Context<BeginRun>, owner: Pubkey, run_no: u32) -> Result<()> {
@@ -1226,7 +1291,7 @@ fn pick_opponent(pl: &mut Player, pool: &Pool, day: u8, r: &mut u64) -> (Build, 
 
 /// `act_seed` = the engine's roll seed for this fight (the next day's shop, relic offer)
 #[allow(clippy::too_many_arguments)]
-fn do_fight(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranking, prof: &mut Profile, opp: &Build, kind: u8, seed: u32, act_seed: u32, slot: u64) -> Result<()> {
+fn do_fight(pl: &mut Player, _sx: &mut RunSecret, _pool: &mut Pool, _rk: &mut Ranking, _prof: &mut Profile, opp: &Build, kind: u8, seed: u32, act_seed: u32, _slot: u64) -> Result<()> {
     let (day, cur) = {
         let run = run_mut(pl);
         (run.day, run.to_build())
@@ -1244,10 +1309,9 @@ fn do_fight(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranki
     pl.last_day = day;
     pl.last_kind = kind;
     pl.last_result = (o.winner + 2) as u8; // 1 draw, 2 won, 3 lost
-    let ph = run_mut(pl).phase;
-    if ph == PHASE_WON || ph == PHASE_DEAD {
-        archive(pl, sx, pool, rk, prof, slot)?;
-    }
+    // the run's end: ENDED, archived by finish_run, which also has the owner's Tower (Hero Book, line rank, Seal
+    // offer); the VRF callback that resolves this fight cannot take that account
+    after_actions(pl);
     Ok(())
 }
 
@@ -1267,7 +1331,8 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
         (run.to_build(), run.hero, run.wins, run.hp, run.losses)
     };
     // the run's rewards go to the wallet's town: stardust, eggs at the win marks, the ticket back at 7+ wins
-    town::run_rewards(prof, wins as i64, losses as i64, town::now_ms()?);
+    let casual_nth = if pl.mode == MODE_CASUAL { core::cmp::max(1, pl.casual_nth) } else { 0 };
+    town::run_rewards(prof, wins as i64, losses as i64, town::now_ms()?, casual_nth);
     let prev = read_build(&pl.prev);
     let mut end = pl.fought;
     if pl.fought == 0 || cur != prev {
@@ -1280,7 +1345,8 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     let seat = pl.seat as usize;
     ghost_set_mut(pool, seat).add(pl.run_no, hero, end, &pl.journal[..len]);
     let score = wins as u32 * 100 + core::cmp::max(hp, 0) as u32;
-    if score > pl.best_score {
+    // the leaderboard counts Ranked runs only (meta.ts: a casual run never sets the best)
+    if pl.mode == MODE_RANKED && score > pl.best_score {
         // strictly greater: an equal score later never replaces the first one (tie → first achieved)
         pl.best_score = score;
         pl.best_slot = slot;
@@ -1505,7 +1571,7 @@ pub struct Season {
 const PLAYER_HEAD: usize = 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 12 + 4;
 /// the day-1 shop (5 offers × 11 B) of each of the 3 offered heroes: shown openly before the pick (owner decision)
 pub const PREVIEW_BYTES: usize = 3 * 5 * 11;
-const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG;
+const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4;
 pub const PLAYER_PAD: usize = (8 - PLAYER_BODY % 8) % 8;
 
 /// One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds.
@@ -1571,8 +1637,16 @@ pub struct Player {
     /// first 16 bytes of the VRF output of each random action of this run, in order (public once applied; with the
     /// revealed secret anyone recomputes every roll: act seed = H(secret ‖ r16 ‖ req))
     pub rand_log: [u8; 16 * RAND_LOG],
+    /// the run's arena mode: 0 Ranked (costs a run, counts on the leaderboard), 1 Casual (free, owned / rotation
+    /// heroes, less stardust, never on the leaderboard)
+    pub mode: u8,
+    /// a Casual run: which casual run of the day it is (its stardust tapers after CASUAL_FULL_RUNS)
+    pub casual_nth: u8,
+    /// a Casual run: the heroes it may offer (owned + rotation, at begin_casual)
+    pub usable: u16,
     pub _pad: [u8; PLAYER_PAD],
 }
+const _: () = assert!(core::mem::offset_of!(Player, mode) == 6350 && core::mem::offset_of!(Player, usable) == 6352);
 const _: () = assert!(core::mem::offset_of!(Player, run) == PLAYER_HEAD && core::mem::size_of::<Player>() == PLAYER_BODY + PLAYER_PAD);
 
 /// The run secret (PDA ["secret", season, owner]). Its TEE permission has NO members: no RPC caller can read it;
@@ -1843,6 +1917,17 @@ pub struct LocalVrf<'info> {
     pub run_secret: AccountLoader<'info, RunSecret>,
     #[account(seeds = [b"season_secret".as_ref(), &season.id.to_le_bytes()], bump)]
     pub season_secret: AccountLoader<'info, SeasonSecret>,
+}
+
+#[cfg(feature = "local")]
+#[derive(Accounts)]
+pub struct LocalGrant<'info> {
+    pub admin: Signer<'info>,
+    pub season: Account<'info, Season>,
+    #[account(mut)]
+    pub tower: AccountLoader<'info, climb::Tower>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, town::Profile>,
 }
 
 #[derive(Accounts)]

@@ -1,0 +1,342 @@
+// The whole game loop on a LOCAL validator, through the UI's own chain client (chain.ts, townChain.ts, towerChain.ts,
+// marketChain.ts: the code the browser runs), with edge cases. Browser APIs are stubbed as in client-e2e.mts.
+// Needs: validator with mochi-game (--features local), `node onchain/scripts/chain-setup.mjs <program>`, and the
+// responder `node onchain/scripts/local-vrf.mjs` already running (this script does not start one).
+//   npx tsx onchain/engine/bench/game-e2e.mts
+// Covers: Casual (free, unlimited, no ticket needed, drop to switch to Ranked), Ranked (the day's free run, refused with
+// no ticket, a paid offer cannot be dropped), a full run with fights replayed by the TS sim, finish_run rewards, the
+// Hero Book, the Seal tray / store ops, crafting, the Tower (practice and a counted climb), the Moon Market
+// (list / cancel, bad prices) and stale or repeated calls.
+import fs from 'node:fs';
+
+const store = new Map<string, string>();
+const g = globalThis as Record<string, unknown>;
+g.location = new URL('http://localhost/play/?chain=1&net=local&wallet=burner');
+g.history = { replaceState() {} };
+g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k), key: () => null, get length() { return store.size; } };
+Object.defineProperty(g.localStorage, 'keys', { value: () => [...store.keys()] });
+g.window = globalThis;
+const realFetch = globalThis.fetch;
+g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain-local.json')
+  ? Promise.resolve(new Response(fs.readFileSync(new URL('../../../src/web/public/chain-local.json', import.meta.url))))
+  : realFetch(u, o));
+
+const { Connection, Keypair, Transaction, TransactionInstruction, PublicKey } = await import('@solana/web3.js');
+const { createHash } = await import('node:crypto');
+/** local_grant (feature "local" only): test resources for this wallet, signed by the local season's admin */
+async function grant(stardust: number, res: [number, number, number], moon: number, seal?: { line: number; grade: number; roll: number }) {
+  const cfg = JSON.parse(fs.readFileSync(new URL('../../.local-season.json', import.meta.url), 'utf8'));
+  const admin = Keypair.fromSecretKey(Uint8Array.from(cfg.admin));
+  const P = C.chainParts()!;
+  const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const data = Buffer.concat([createHash('sha256').update('global:local_grant').digest().subarray(0, 8), u32(stardust), ...res.map(u32), Buffer.from([moon, seal?.line ?? 0, seal?.grade ?? 255, seal?.roll ?? 1])]);
+  const keys = [{ pubkey: admin.publicKey, isSigner: true, isWritable: false }, { pubkey: P.seasonPda(), isSigner: false, isWritable: false }, { pubkey: P.towerPda(), isSigner: false, isWritable: true }, { pubkey: P.profilePda(), isSigner: false, isWritable: true }];
+  const conn = new Connection(cfg.rpc, 'confirmed');
+  const tx = new Transaction().add(new TransactionInstruction({ programId: new PublicKey(cfg.program), keys, data }));
+  tx.feePayer = admin.publicKey;
+  tx.recentBlockhash = (await conn.getLatestBlockhash()).blockhash;
+  tx.sign(admin);
+  const sig = await conn.sendRawTransaction(tx.serialize());
+  await conn.confirmTransaction(sig, 'confirmed');
+}
+const C = await import('../../../src/web/features/chain/chain');
+const R = await import('../../../src/web/features/chain/runChain');
+const TC = await import('../../../src/web/features/chain/townChain');
+const TW = await import('../../../src/web/features/chain/towerChain');
+const MK = await import('../../../src/web/features/chain/marketChain');
+const { simulate } = await import('../../../src/sim/combat');
+type RS = import('../../../src/sim/run').RunState;
+
+const checks: [string, boolean, string][] = [];
+const check = (n: string, ok: boolean, d = '') => { checks.push([n, ok, d]); console.log(`${ok ? 'OK  ' : 'FAIL'} ${n}${d ? ' · ' + d : ''}`); };
+const msg = (e: unknown) => String((e as Error)?.message ?? e).replace(/\s+/g, ' ').slice(0, 160);
+/** a step that must fail on chain (or in the client) */
+async function refused(n: string, f: () => Promise<unknown>, want?: RegExp) {
+  try {
+    await f();
+    check(n, false, 'it went through');
+  } catch (e) {
+    check(n, !want || want.test(msg(e)), msg(e));
+  }
+}
+async function step(n: string, f: () => Promise<string | void>) {
+  try {
+    const d = await f();
+    check(n, true, d || '');
+  } catch (e) {
+    check(n, false, msg(e));
+  }
+}
+let run: RS | null = null;
+const adopt = (b: Uint8Array) => { run = Object.assign(C.runOf(b, 'ui'), { log: run?.log ?? [], rating: 1000 }); };
+
+/** play the run in progress to its end like a player would (buy, fight, pick relics, rolls); fights replay in TS */
+async function playOut(maxSteps = 80, concedeAt = 99) {
+  let fights = 0, ok = 0;
+  for (let s = 0; s < maxSteps && run && run.phase !== 'won' && run.phase !== 'dead'; s++) {
+    const r = run as RS;
+    if (r.day >= concedeAt) { R.concede(r); break; }
+    if (r.phase === 'relic') { R.pickRelic(r, 0); await C.chainFlush(); continue; }
+    if (r.phase === 'lastchance') { adopt((await C.chainRoll(7, 0)).run); continue; }
+    if (r.phase === 'mark') { adopt((await C.chainRoll(8, r.skills.length ? 0 : -1)).run); continue; }
+    for (let i = 0; i < 5; i++) if (r.shop[i] && !R.buy(r, i)) break;
+    const build = R.toBuild(run!);
+    const day = run!.day;
+    const f = await C.chainFight();
+    fights++;
+    if ((simulate(build, f.opp, f.seed, day).winner === 0) === f.won) ok++;
+    adopt(f.run);
+  }
+  return { fights, ok };
+}
+async function finish() {
+  // a fight that ends the run archives it itself; finish_run is for a concede (status ENDED once the queue is sent)
+  if (C.chainQueued()) await C.chainFlush();
+  const st = await C.chainState();
+  if (st?.status === 3) await C.chainFinish();
+}
+
+if (process.env.BUY) {
+  // the second wallet: buy the listing given in BUY ("id price"), after earning stardust with a Casual run
+  const [id, price] = process.env.BUY.split(' ');
+  try {
+    await C.chainConnect();
+    await refused('buyer: not enough stardust (a new wallet has none)', () => MK.chainMarketOp({ op: 'buyNow', id, max: Number(price) } as never), /NotEnough|6029|0x/);
+    await grant(100, [0, 0, 0], 0);
+    const sd = (await TC.chainFarm()).stardust;
+    await refused('buyer: a max price under the listing is refused (the offer changed)', () => MK.chainMarketOp({ op: 'buyNow', id, max: Number(price) - 1 } as never), /changed/);
+    await step('buyer: buy the listing', async () => { const o = await MK.chainMarketOp({ op: 'buyNow', id, max: Number(price) } as never); return `stardust ${sd} → ${o.vault.stardust}, kit ${o.vault.kit.length}`; });
+    await refused('buyer: buy the same listing again (gone)', () => MK.chainMarketOp({ op: 'buyNow', id, max: Number(price) } as never), /ListingGone|changed/);
+  } catch (e) {
+    check('buyer flow', false, msg(e));
+  }
+  const bad = checks.filter((x) => !x[1]);
+  console.log(`BUYER ${checks.length - bad.length}/${checks.length}`);
+  process.exit(bad.length ? 1 : 0);
+}
+
+try {
+  // ---------------- connect + town ----------------
+  const st0 = await C.chainConnect();
+  check('connect: burner wallet, Player + secret + seat + Profile + Tower made', st0.status === 0, `status ${st0.status}`);
+  let farm = await TC.chainFarm();
+  check('town reads from chain (Profile)', farm.stored === true && typeof farm.runsLeft === 'number', `runsLeft ${farm.runsLeft}, stardust ${farm.stardust}, usable ${farm.usable.length}`);
+  const ranked0 = farm.runsLeft;
+
+  // ---------------- Casual: free, from usable heroes ----------------
+  const cas = await C.chainBeginRun('casual');
+  farm = await TC.chainFarm();
+  check('Casual start is free (no ticket spent)', farm.runsLeft === ranked0, `runsLeft ${ranked0} → ${farm.runsLeft}`);
+  check('Casual counts in the town (casualRuns)', farm.casualRuns === 1, `casualRuns ${farm.casualRuns}`);
+  check('Casual offer: from owned / rotation heroes only', cas.mode === 'casual' && cas.choices.length > 0 && cas.choices.every((h) => farm.usable.includes(h)), `${cas.choices.join(', ')} of ${farm.usable.join(', ')}`);
+  check('Casual offer: day-1 shop of each offered hero', cas.choices.every((h) => (cas.preview[h] ?? []).filter(Boolean).length === 5));
+
+  // ---------------- switch to Ranked: drop the free offer, pay the day's free run ----------------
+  const rk = await C.chainBeginRun('ranked');
+  farm = await TC.chainFarm();
+  check('Ranked after a Casual offer: the Casual offer is dropped, Ranked drawn', rk.mode === 'ranked' && rk.choices.length === 3, rk.choices.join(', '));
+  check('Ranked costs one run (the day\'s free one)', farm.runsLeft === ranked0 - 1, `runsLeft ${ranked0} → ${farm.runsLeft}`);
+  const again = await C.chainBeginRun('casual');
+  check('a paid Ranked offer is kept (asking for Casual returns it, no new draw)', again.mode === 'ranked' && again.choices.join() === rk.choices.join());
+  const P = C.chainParts()!;
+  const S4 = Uint8Array.from(P.u32(P.cfg.season));
+  const playerPda = P.pda([P.enc('player'), S4, P.owner.toBytes()]), secretPda = P.pda([P.enc('secret'), S4, P.owner.toBytes()]);
+  const ssPda = P.pda([P.enc('season_secret'), S4]);
+  const keysP = () => [P.Rd(P.session.publicKey, true), P.W(playerPda), P.W(secretPda), P.Rd(P.seasonPda())];
+  await refused('drop_pick of a paid Ranked offer is refused', () => P.sendSession([P.ix('drop_pick', [], keysP())]));
+
+  // ---------------- Ranked run ----------------
+  const picked = await C.chainPickHero(0);
+  adopt(picked.run);
+  check('hero pick starts the Ranked run', run!.hero === rk.choices[0] && run!.day === 1 && run!.phase === 'shop', `${run!.hero}${picked.shiny ? ' (moonlit!)' : ''}`);
+  await refused('a second pick on a started run is refused', () => C.chainPickHero(1));
+  await refused('begin_run during a run is refused', () => P.sendSession([P.ix('begin_run', [], [P.W(P.session.publicKey, true), P.W(playerPda), P.W(secretPda), P.Rd(ssPda), P.Rd(P.seasonPda()), P.W(P.profilePda()), ...P.vrfTail()])]));
+  const before = (await TC.chainFarm()).stardust;
+  const t0 = Date.now();
+  const r1 = await playOut();
+  check('Ranked run played to its end: every fight replays the same in the TS sim', r1.fights > 0 && r1.ok === r1.fights, `${r1.fights} fights, ${run!.wins} wins, ${run!.losses} losses, phase ${run!.phase}, ${Math.round((Date.now() - t0) / 1000)} s`);
+  const wins1 = run!.wins;
+  await finish();
+  const fin = await C.chainState();
+  check('finish_run archives the run (status idle)', fin?.status === 0);
+  await refused('finish_run on an archived run is refused', () => C.chainFinish());
+  await refused('a fight with no run is refused', () => C.chainFight());
+  farm = await TC.chainFarm();
+  check('Ranked rewards paid into the town (stardust)', farm.stardust > before, `${before} → ${farm.stardust}`);
+  const prof1 = await C.chainProfile();
+  check('Ranked run counts on the leaderboard (best score)', !!prof1 && prof1.bestScore > 0, `best ${prof1?.bestScore}`);
+  let vault = await TW.chainVault();
+  check('Hero Book: the run\'s build is waiting (pending) or saved', Object.keys(vault.pending).length + Object.keys(vault.saves).length > 0, `pending ${Object.keys(vault.pending).join(',')} saves ${Object.keys(vault.saves).join(',')}`);
+  check('line rank grew from the run', Object.values(vault.lineRank).some((n) => n > 0), JSON.stringify(vault.lineRank));
+  check(`Seal offer ${wins1 >= 3 ? 'in the tray (3+ wins)' : 'none (under 3 wins)'}`, wins1 >= 3 ? vault.tray.length + vault.mail.length > 0 : vault.tray.length === 0, `tray ${vault.tray.length}, mail ${vault.mail.length}`);
+
+  // ---------------- no ticket left: Ranked refused, Casual still works (the reported UI bug) ----------------
+  farm = await TC.chainFarm();
+  if (farm.runsLeft === 0) {
+    await refused('no ticket: Ranked start is refused (NoRuns)', () => C.chainBeginRun('ranked'), /NoRuns|0x17|custom program error/i);
+    const stNo = await C.chainState();
+    check('the refused Ranked start leaves the player idle (nothing stuck)', stNo?.status === 0, `status ${stNo?.status}`);
+  } else check('no ticket case (skipped: the run refunded its ticket)', true, `runsLeft ${farm.runsLeft}`);
+  const cas2 = await C.chainBeginRun('casual');
+  check('no ticket: Casual still starts', cas2.mode === 'casual' && cas2.choices.length > 0, cas2.choices.join(', '));
+  adopt((await C.chainPickHero(0)).run);
+  const bestBefore = (await C.chainProfile())!.bestScore;
+  const sdBefore = (await TC.chainFarm()).stardust;
+  const r2 = await playOut(80);
+  await finish();
+  const farm2 = await TC.chainFarm();
+  check('Casual run plays and finishes', (await C.chainState())?.status === 0 && r2.ok === r2.fights, `${r2.fights} fights, ${run!.wins} wins`);
+  check('Casual pays stardust (half rate)', farm2.stardust > sdBefore, `${sdBefore} → ${farm2.stardust}`);
+  check('Casual never touches the leaderboard', (await C.chainProfile())!.bestScore === bestBefore, `best ${bestBefore}`);
+  // a quick casual concede on day 1 (edge: ends with 0 wins)
+  await C.chainBeginRun('casual');
+  adopt((await C.chainPickHero(0)).run);
+  R.concede(run!);
+  await step('Casual concede on day 1 then finish (0 wins)', async () => { await C.chainFinish(); const st = await C.chainState(); if (st?.status !== 0) throw new Error(`status ${st?.status}`); return 'idle'; });
+
+  // ---------------- account store ----------------
+  vault = await TW.chainVault();
+  const owned = (await TC.chainFarm()).owned;
+  const pend = Object.keys(vault.pending);
+  const notMine = pend.find((h) => !owned.includes(h));
+  if (notMine) await refused(`Hero Book: a rotation hero's build cannot be kept (${notMine} not owned)`, () => TW.chainVaultOps([{ op: 'keepSave', hero: notMine }]), /NotOwner/);
+  if (notMine) await step('Hero Book: drop a pending build', async () => { vault = await TW.chainVaultOps([{ op: 'dropPending', hero: notMine }]); return `pending ${Object.keys(vault.pending).join(',') || '-'}`; });
+  // fill the Hero Book to 3 Saves with quick Casual runs on owned heroes (a Tower team is 3 different heroes)
+  for (let k = 0; k < 8 && Object.keys(vault.saves).length < 3; k++) {
+    const b = await C.chainBeginRun('casual');
+    const i = b.choices.findIndex((h) => owned.includes(h) && !vault.saves[h]);
+    if (i < 0) { await P.sendSession([P.ix('drop_pick', [], keysP())]); continue; }
+    adopt((await C.chainPickHero(i)).run);
+    await playOut(80, 3);
+    await finish();
+    vault = await TW.chainVault();
+    const p = Object.keys(vault.pending).find((h) => owned.includes(h));
+    if (p) vault = await TW.chainVaultOps([{ op: 'keepSave', hero: p }]);
+  }
+  check('Hero Book: 3 Saves from owned heroes (first run saves, later ones wait to be kept)', Object.keys(vault.saves).length >= 3, `saves ${Object.keys(vault.saves).join(', ')}`);
+  await refused('Hero Book: keep a build that is not pending', () => TW.chainVaultOps([{ op: 'keepSave', hero: 'nobody' } as never]));
+  vault = await TW.chainVault();
+  const offer = vault.tray[0] ?? vault.mail[0];
+  if (offer) {
+    const op = vault.tray[0] ? 'claim' : 'takeMail';
+    await step(`Seal: ${op} the offer`, async () => { vault = await TW.chainVaultOps([{ op, id: offer.id } as never]); return `${vault.seals.length} seals`; });
+  }
+  await refused('Seal: claim an id that does not exist (all-or-nothing)', () => TW.chainVaultOps([{ op: 'claim', id: '999' }]));
+  vault = await TW.chainVault();
+  const seal = vault.seals[0];
+  const hero = Object.keys(vault.saves)[0] ?? 'nimbus';
+  if (seal) {
+    await step('Seal: equip on a hero', async () => { vault = await TW.chainVaultOps([{ op: 'equip', id: seal.id, hero }]); return `on ${vault.seals.find((s) => s.id === seal.id)?.on}`; });
+    await step('Seal: unequip', async () => { vault = await TW.chainVaultOps([{ op: 'unequip', id: seal.id }]); return `on ${vault.seals.find((s) => s.id === seal.id)?.on ?? '-'}`; });
+    await refused('Seal: merge needs 3 different Seals', () => TW.chainVaultOps([{ op: 'merge', ids: [seal.id, seal.id, seal.id] }]));
+  } else check('Seal ops (skipped: no Seal earned this time)', true);
+  await refused('store: a batch over the op limit is refused (BatchSize)', () => P.sendSession([P.ix('store_act', [...TW.le32(129), ...new Array(129).fill(1)], [P.Rd(P.session.publicKey, true), P.W(P.towerPda()), P.W(P.profilePda())])]), /BatchSize|6003/);
+  await step('crafting (Ration) from town resources, or a clean refusal', async () => {
+    try { const c = await TW.chainTowerCraft('ration' as never); return `ok, crafts left ${c.left.crafts}`; } catch (e) { if (/NotEnough|0x17/i.test(msg(e)) || /custom program error/.test(msg(e))) return `refused cleanly: ${msg(e).slice(0, 60)}`; throw e; }
+  });
+
+  // ---------------- Tower ----------------
+  const tv = await TW.chainTower();
+  check('Tower view reads (floors, board, counted climbs left)', tv.floors.length > 0, `${tv.floors.length} floors, counted ${tv.left.counted}, practice ${tv.left.practice}`);
+  vault = await TW.chainVault();
+  const saved = Object.keys(vault.saves).slice(0, 3);
+  const none = { supplyRule: 'none' as const, supplies: { ration: 0, spareHeart: 0 } };
+  const three = ['knight', 'pyro', 'chrono'];
+  await refused('Tower: a team of 1 is refused', () => TW.chainTowerClimb({ heroes: [hero], counted: false, ...none }), /3 different/);
+  await step('Tower taster (bot builds, 1 floor)', async () => { const c = await TW.chainTowerClimb({ heroes: three, counted: true, taster: true, ...none }); return `floors ${c.climb.floors.length}`; });
+  await refused('Tower taster a second time', () => TW.chainTowerClimb({ heroes: three, counted: true, taster: true, ...none }), /taster/);
+  if (saved.length === 3) {
+    await step('Tower practice with 3 Saves (worn gear)', async () => { const c = await TW.chainTowerClimb({ heroes: saved, counted: false, ...none }); return `reached ${c.climb.floors.length}`; });
+    await refused('Tower: a hero without a Save cannot climb', () => TW.chainTowerClimb({ heroes: [saved[0], saved[1], three.find((h) => !saved.includes(h))!], counted: false, ...none }), /Save/);
+    if (seal) await step('Seal worn for the counted climb', async () => { vault = await TW.chainVaultOps([{ op: 'equip', id: seal.id, hero: saved[0] }]); return `on ${saved[0]}`; });
+    if (tv.left.counted > 0) {
+      const t1 = Date.now();
+      await step('Tower counted climb on chain (chunked fights, bands, rewards)', async () => {
+        const c = await TW.chainTowerClimb({ heroes: saved, counted: true, supplyRule: 'auto', supplies: { ration: Math.min(1, vault.supplies.ration ?? 0), spareHeart: 0 } });
+        return `reached ${c.climb.floors.length}, ore ${c.rewards.ore}, moonstone ${c.rewards.moonstone}, ${Math.round((Date.now() - t1) / 1000)} s`;
+      });
+      const tv2 = await TW.chainTower();
+      check('counted climb used a bank climb and is on the board', tv2.left.counted === tv.left.counted - 1 && !!tv2.board.mine, `left ${tv2.left.counted}, mine ${JSON.stringify(tv2.board.mine)}`);
+      const v2 = await TW.chainVault();
+      if (seal) check('the worn Seal wore down on the counted climb', (v2.seals.find((x) => x.id === seal.id)?.uses ?? 0) < (seal.uses ?? 99) || !v2.seals.some((x) => x.id === seal.id), `uses ${seal.uses} → ${v2.seals.find((x) => x.id === seal.id)?.uses ?? 'gone'}`);
+      await refused('Tower: no counted climb left', () => TW.chainTowerClimb({ heroes: saved, counted: true, ...none }));
+    }
+  } else check('Tower climbs with 3 Saves', false, `saves ${saved.join(',')}`);
+
+  // ---------------- test resources (local_grant): what takes days of play ----------------
+  await step('local_grant: 500 stardust, 200 wood / 200 ore / 20 crystal, 8 Moonstone, a C Seal (dodge, roll 8)', async () => {
+    await grant(500, [200, 200, 20], 8, { line: 1, grade: 1, roll: 8 });
+    const v = await TW.chainVault();
+    return `stardust ${v.stardust}, crystal ${v.crystal}, moonstone ${JSON.stringify(v.moonstone)}, seals ${v.seals.length}`;
+  });
+
+  // ---------------- Crack ----------------
+  vault = await TW.chainVault();
+  const cs = vault.seals.find((x) => x.grade === 'C') ?? vault.seals[0];
+  if (cs) await step('Crack a Seal (VRF request, answered by the responder) or a clean refusal', async () => {
+    try { const o = await TW.chainVaultOps([{ op: 'crack', id: cs.id }]); const k = o.cracks![0]; return `${k.ok ? 'up' : 'failed'} ${k.from} → ${k.to} (odds ${k.odds})`; } catch (e) { if (/NotEnough|BadArgs|NoItem/.test(msg(e))) return `refused: ${msg(e).slice(0, 80)}`; throw e; }
+  });
+
+  // ---------------- market ----------------
+  await step('market reads (4 shards, stardust)', async () => { const m = await MK.chainMarket(); return `${m.products.length} products, ${m.listings.length} mine, unit ${m.unit}`; });
+  await refused('market: price 0 is refused', () => MK.chainMarketOp({ op: 'list', item: 'moonstone', price: 0 } as never), /price/);
+  await refused('market: price over 100,000 is refused', () => MK.chainMarketOp({ op: 'list', item: 'moonstone', price: 100_001 } as never), /price/);
+  await refused('market: no bot buys (sell now)', () => MK.chainMarketOp({ op: 'sellNow', item: 'moonstone' } as never));
+  const mine = (await MK.chainMarket()).mine;
+  const item = mine.seals[0]?.id ?? (mine.moonstone > 0 ? 'moonstone' : null);
+  if (item) {
+    let listed = '';
+    await step(`market: list ${item === 'moonstone' ? 'a Moonstone' : 'a Seal'} for 50 stardust`, async () => {
+      const o = await MK.chainMarketOp({ op: 'list', item, price: 50 } as never);
+      listed = o.market.listings[0]?.id ?? '';
+      return listed;
+    });
+    if (listed) {
+      await refused('market: buying your own listing is refused', () => MK.chainMarketOp({ op: 'buyNow', id: listed, max: 50 } as never));
+      await step('market: cancel the listing (item back)', async () => { const o = await MK.chainMarketOp({ op: 'cancel', id: listed } as never); return `${o.market.listings.length} mine left`; });
+      await refused('market: cancel it again', () => MK.chainMarketOp({ op: 'cancel', id: listed } as never));
+    }
+  } else check('market list / cancel (skipped: nothing tradable yet: Seals from runs are bound, no Moonstone)', true);
+  // a crafted Kit T2 is tradable: list it, then a second wallet (child process) buys it
+  await step('craft a Kit T2 (tradable)', async () => { const c = await TW.chainTowerCraft('kit2' as never); return `kit ${c.vault.kit.length}`; });
+  const kitId = (await MK.chainMarket()).mine.kit[0]?.id;
+  if (kitId) {
+    const PRICE = 20;
+    const o = await MK.chainMarketOp({ op: 'list', item: kitId, price: PRICE } as never);
+    const lid = o.market.listings[0]?.id;
+    check('market: list a Kit T2 for 20 stardust', !!lid, lid ?? '');
+    await refused('market: list the same Kit twice', () => MK.chainMarketOp({ op: 'list', item: kitId, price: PRICE } as never));
+    const sd0 = (await TC.chainFarm()).stardust;
+    const { spawnSync } = await import('node:child_process');
+    const child = spawnSync(process.execPath, ['--import', 'tsx', new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')], { env: { ...process.env, BUY: `${lid} ${PRICE}` }, encoding: 'utf8', timeout: 600_000 });
+    for (const line of (child.stdout ?? '').split(String.fromCharCode(10))) if (/^(OK|FAIL)/.test(line)) console.log('  [buyer] ' + line);
+    check('second wallet bought the listing', child.status === 0, (child.stdout ?? '').match(/BUYER .*/)?.[0] ?? (child.stderr ?? '').slice(-300));
+    const sd1 = (await TC.chainFarm()).stardust;
+    check('seller got the price minus the 10% fee (burned)', sd1 - sd0 === PRICE - Math.floor(PRICE / 10), `${sd0} → ${sd1}`);
+    check('the listing is gone from the seller list', (await MK.chainMarket()).listings.length === 0);
+  } else check('market sale (skipped: could not craft a Kit T2)', false);
+
+  // ---------------- Overtime ----------------
+  await step('Overtime status reads', async () => { const o = await TW.chainOvertimeSeals(); return o ? `${o.seals.length} seals, ready ${o.ready}` : 'no store'; });
+  vault = await TW.chainVault();
+  const job = vault.seals[0];
+  if (job) {
+    await step('Overtime: a Seal worn by a hero, paid once a day', async () => {
+      const worker = saved[0] ?? hero;
+      await TW.chainVaultOps([{ op: 'equip', id: job.id, hero: worker }]).catch(() => undefined);
+      await TC.chainFarmOps([{ op: 'send', b: 'lumber', hero: worker }]);
+      const r0 = (await TC.chainFarm()).res;
+      await TW.chainOvertime();
+      const r1 = (await TC.chainFarm()).res;
+      if (r1.wood <= r0.wood) throw new Error(`no Overtime wood: ${r0.wood} → ${r1.wood}`);
+      return `${worker} at the lumber yard wearing a Seal: wood ${r0.wood} → ${r1.wood}`;
+    });
+    await refused('Overtime a second time the same day', () => TW.chainOvertime(), /ClaimedToday|6025|0x/);
+  }
+} catch (e) {
+  check('game flow', false, String((e as Error).stack ?? e).slice(0, 600));
+}
+const bad = checks.filter((x) => !x[1]);
+console.log(`\n${checks.length - bad.length}/${checks.length} checks passed`);
+for (const b of bad) console.log(`  FAIL ${b[0]} · ${b[2]}`);
+process.exit(bad.length ? 1 : 0);

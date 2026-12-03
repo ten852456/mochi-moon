@@ -752,8 +752,7 @@ const askVault = (when: View[]) => {
   if (vaultAsked) return;
   vaultAsked = true;
   void VU.loadVault(() => {
-    vaultTried = true;
-    if (!VU.vault) vaultAsked = false; // it failed: a later screen asks again
+    vaultTried = true; // answered or failed: no automatic retry (a failed store leaves the usual hero offer)
     // the hero pick too: its offer may change once the store is known (the first-runs guarantee)
     if (when.includes(view) || view === 'title') render();
   });

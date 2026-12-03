@@ -109,6 +109,35 @@ const touch = (v: Vault, now: number) => {
 };
 /** may be listed once the market takes equipment (the market PR); not shown to players before that */
 export const gearTradable = (g: GearItem) => g.tier >= 2 && !g.bound && !g.on;
+
+// ---------- the market (player to player only: the house sells and buys no equipment, owner 2026-12-03) ----------
+/** a market product: slot, tier and the special (or charm kind); the step and climbs left show per listing */
+export const keyOfGear = (g: Pick<GearItem, 'slot' | 'tier' | 'special' | 'charm'>) => `gear:${g.slot}:${g.tier}:${g.special?.id ?? g.charm ?? ''}`;
+export function validGearKey(key: string): boolean {
+  const m = /^gear:(weapon|armour|charm):([23]):(\w+)$/.exec(key);
+  if (!m) return false;
+  const slot = m[1] as GearSlot;
+  return slot === 'charm' ? CHARM_KINDS.includes(m[3] as CharmKind) : specialsOf(slot).includes(m[3] as GearSpecial);
+}
+/** take a tradable piece out of the bag (escrow for a listing); a piece waiting for a reroll pick stays */
+export function takeGear(v: Vault, id: string, now: number): GearItem | null {
+  const s = v.gear;
+  const g = s?.items.find((x) => x.id === id);
+  if (!s || !g || !gearTradable(g) || g.next) return null;
+  s.items = s.items.filter((x) => x.id !== id);
+  touch(v, now);
+  return g;
+}
+/** a piece into the bag (bought, or a listing taken back): it gets a new id here; a full bag refuses it */
+export function putGear(v: Vault, g: GearItem, now: number): string | null {
+  const s = v.gear;
+  if (!s) return 'no equipment yet';
+  if (bagCount(s) >= GEAR_BAG) return 'bag full';
+  const { on: _on, next: _next, ...rest } = g;
+  s.items.push({ ...rest, id: newId(v) });
+  touch(v, now);
+  return null;
+}
 export const bagCount = (s: GearStore) => s.items.filter((g) => !g.on).length;
 const addParts = (s: GearStore, slot: GearSlot, n: number) => {
   s.parts[slot] += n;

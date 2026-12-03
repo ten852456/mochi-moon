@@ -205,6 +205,8 @@ export interface SealView { id: string; line: Line; grade: SealGrade; roll: numb
 export interface SaveView { hero: string; runId: string; build: Build; wins: number; losses: number; mode: 'casual' | 'ranked'; at: number }
 export interface VaultView {
   stored: boolean;
+  /** the Moon Market is open on this server (MOON_MARKET=on) */
+  marketOpen?: boolean;
   seals: SealView[];
   saves: Record<string, SaveView>;
   pending: Record<string, SaveView>;
@@ -291,6 +293,14 @@ export type VaultOpReq =
   | (import('../../shared/gear').GearOp & { rid?: string });
 
 /** v5.1 prototype Moon Market (GET/POST /api/market), prices in cents of test money */
+/** a Tower equipment piece as the market shows it */
+export interface MarketGear {
+  slot: import('../../sim/towerGear').GearSlot;
+  tier: import('../../sim/towerGear').GearTier;
+  left: number;
+  special?: { id: import('../../sim/towerGear').GearSpecial; step: number };
+  charm?: import('../../sim/towerGear').CharmKind;
+}
 export interface MarketView {
   open: boolean;
   fee: number;
@@ -298,12 +308,14 @@ export interface MarketView {
   products: {
     key: string; ref?: number; bid?: number; botAsk?: number; listed: number; last?: number;
     /** what "Buy now" takes for me: the cheapest offer that is not mine */
-    offer?: { from: 'bot' | 'player'; id?: string; price: number; uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number; crack?: number };
+    offer?: { from: 'bot' | 'player'; id?: string; price: number; uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number; crack?: number } & Partial<MarketGear>;
   }[];
   mine: {
     moonstone: number;
     seals: { id: string; key: string; line: Line; roll: number; bright?: number; mutated?: boolean }[];
     kit: { id: string; key: string; tier: number; uses: number; line?: Line }[];
+    /** Tower equipment T2+ never worn or upgraded (equipment on only) */
+    gear?: ({ id: string; key: string } & MarketGear)[];
   };
   listings: { id: string; key: string; price: number; t: number }[];
 }

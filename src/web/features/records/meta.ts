@@ -133,6 +133,7 @@ export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | 
     bestWins: num(j.player?.best?.wins, j.totals?.bestWins, j.bestWins, j.profile?.bestWins),
     ...(typeof j.reward?.lineRank === 'number' ? { lineRank: j.reward.lineRank } : {}),
     ...(j.reward?.saved === true ? { saved: true } : {}),
+    ...(j.reward?.lightCore === true ? { lightCore: true } : {}),
     ...(j.reward?.seal && typeof j.reward.seal === 'object' ? { seal: j.reward.seal as SealOfferView & { mailed?: true } } : {}),
     ...(j.moon && typeof j.moon.after === 'number' ? { moon: j.moon as MoonResult } : {}),
   };

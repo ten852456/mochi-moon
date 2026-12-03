@@ -7,7 +7,7 @@ import { L } from '../../../shared/i18n';
 import { BOSS_DROPS, DROP_ODDS, GEAR_RUNS, GIFT_FLOOR, REPAIR_ORE, REROLL_ORE, REROLL_SURE, UPGRADE, type DropOut, type GearItem } from '../../../shared/gear';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { MONSTERS_BY_ID } from '../../../sim/monsters';
-import { climb as runClimb } from '../../../sim/tower';
+import { TOWER_FLOORS, climb as runClimb } from '../../../sim/tower';
 import { GEAR_SLOTS, LIGHT_STEP, SPECIAL_ODDS, SPECIAL_STEPS, ZONE_FLOORS, gearFx, specialValue, type GearSet, type GearSlot, type GearSpecial, type GearTier } from '../../../sim/towerGear';
 import { mulP, ONE } from '../../../sim/fixed';
 import * as M from '../records/meta';
@@ -357,7 +357,10 @@ export function climbGearHTML(c: TowerClimbView): string {
   const team = c.team.heroes.map((h) => h.build.hero);
   const out: string[] = [];
   const bare = bareReach(c);
-  if (bare >= 0) out.push(`<div class="gw-rhelp"><h5>${L('อุปกรณ์ช่วยเท่าไร', 'What the equipment did')}</h5><span><small>${L('ไม่ใส่อุปกรณ์', 'Without it')}</small><b>${L(`ชั้น ${bare}`, `F${bare}`)}</b></span><b class="gw-arrow">→</b><span class="${c.climb.reached > bare ? 'up' : ''}"><small>${L('ใส่อุปกรณ์', 'With it')}</small><b>${L(`ชั้น ${c.climb.reached}`, `F${c.climb.reached}`)}</b></span></div>`);
+  // the browser only has the floors the climb met: a team that gets past them without equipment may go further still
+  const more = bare >= 0 && bare >= c.floorsFull.length && c.floorsFull.length < TOWER_FLOORS;
+  const bareWord = more ? L(`ชั้น ${bare} ขึ้นไป`, `F${bare}+`) : L(`ชั้น ${bare}`, `F${bare}`);
+  if (bare >= 0) out.push(`<div class="gw-rhelp"><h5>${L('อุปกรณ์ช่วยเท่าไร', 'What the equipment did')}</h5><span><small>${L('ไม่ใส่อุปกรณ์', 'Without it')}</small><b>${bareWord}</b></span><b class="gw-arrow">→</b><span class="${c.climb.reached > bare ? 'up' : ''}"><small>${L('ใส่อุปกรณ์', 'With it')}</small><b>${L(`ชั้น ${c.climb.reached}`, `F${c.climb.reached}`)}</b></span></div>`);
   const drops = c.rewards.gear ?? [];
   const rows = drops.map((d: DropOut) => {
     const from = d.floor === GIFT_FLOOR && !BOSS_DROPS[d.floor] ? L(`ผ่านชั้น ${d.floor} ครั้งแรก`, `First F${d.floor} clear`) : L(`บอสชั้น ${d.floor} ดรอป`, `F${d.floor} boss dropped`);

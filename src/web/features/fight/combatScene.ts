@@ -131,6 +131,8 @@ export class CombatScene extends Phaser.Scene {
   private koX = W / 2;
   private koY = H / 2;
   private koActive = false;
+  /** an ultimate's camera push-in / pull-back on koK: a K.O. close-up stops it before taking the camera */
+  private ultCam: Phaser.Tweens.Tween | null = null;
   private koCam = false;
   private koText?: Phaser.GameObjects.Text;
   /** extra wait before onDone: the result banner waits for the KO slow-mo */
@@ -840,6 +842,104 @@ export class CombatScene extends Phaser.Scene {
     return this.speed >= 4 ? 0.3 : this.speed >= 2 ? 0.6 : 1;
   }
 
+  /**
+   * An ultimate as a moment of its own: the arena darkens, the camera pushes in on the caster, a glow and speed lines
+   * in its line's colour charge up (the cut-in shows the ultimate's name), then the release: a flash, a shockwave
+   * rolling to the foe, a shake, and the camera pulls back. Looks only: the replay clock waits for it (`hold`).
+   * Returns how long the replay waits. `quick` (4x): only the release, no wait.
+   */
+  private ultMoment(side: number, hero: string, quick = false): number {
+    const charge = quick ? 0 : this.ultCharge();
+    const land = quick ? 220 : this.speed >= 2 ? 300 : 480;
+    const total = charge + land;
+    if (!quick) this.hold(total);
+    const line = HEROES_BY_ID[hero]?.line ?? 'none';
+    const col = LINE_HEX[line] ?? 0xffd166;
+    // every object of this moment, so the cleanup at the end removes them all (from the scene and from `intro`)
+    const made: Phaser.GameObjects.GameObject[] = [];
+    const keep = <T extends Phaser.GameObjects.GameObject>(o: T) => (this.intro.push(o), made.push(o), o);
+    const later = (ms: number, fn: () => void) => this.introTimers.push(this.time.delayedCall(ms, fn));
+    const v = this.view;
+    const cx = POS[side];
+    const cy = GROUND - HERO_H * 0.5;
+    const foe = POS[1 - side];
+    // the arena darkens behind the fighters (they stay lit: depth 2)
+    const dim = keep(this.add.rectangle(v.x - 200, v.y - 200, v.w + 400, v.h + 400, 0x0c0620, 0).setOrigin(0).setDepth(1.5));
+    this.tweens.add({ targets: dim, fillAlpha: quick ? 0.35 : 0.62, duration: quick ? 80 : 180, ease: 'Quad.Out' });
+    // a glow behind the caster and speed lines streaming in to it (both in its line's colour)
+    const glow = keep(this.add.graphics().setDepth(1.8).setPosition(cx, cy).setBlendMode(Phaser.BlendModes.ADD));
+    for (let r = 120; r > 0; r -= 12) glow.fillStyle(col, 0.05 + (1 - r / 120) * 0.12).fillCircle(0, 0, r);
+    glow.setScale(0.2).setAlpha(0);
+    this.tweens.add({ targets: glow, scale: 1, alpha: 1, duration: Math.max(120, charge * 0.6), ease: 'Back.Out' });
+    let pulse: Phaser.Tweens.Tween | null = null;
+    if (!this.still && !quick) {
+      pulse = this.tweens.add({ targets: glow, scale: 1.12, duration: 160, yoyo: true, repeat: -1, delay: charge * 0.6, ease: 'Sine.InOut' });
+      const lines = keep(this.add.graphics().setDepth(1.7).setPosition(cx, cy).setBlendMode(Phaser.BlendModes.ADD));
+      const n = 22;
+      let rot = 0;
+      const draw = () => {
+        if (!lines.active) return;
+        lines.clear();
+        rot += 0.07;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2 + rot + Math.sin(i * 7.3) * 0.2;
+          const r0 = 70 + ((i * 37 + rot * 300) % 90);
+          lines.lineStyle(i % 3 ? 2 : 3.5, i % 2 ? col : 0xffffff, 0.55);
+          lines.lineBetween(Math.cos(a) * r0, Math.sin(a) * r0, Math.cos(a) * (r0 + 46), Math.sin(a) * (r0 + 46));
+        }
+      };
+      const spin = this.time.addEvent({ delay: 33, loop: true, callback: draw });
+      this.introTimers.push(spin);
+      later(charge, () => {
+        spin.remove(false);
+        this.tweens.add({ targets: lines, alpha: 0, duration: 120 });
+      });
+      // the camera pushes in on the caster while it charges (not during a K.O. close-up)
+      if (!this.koActive) {
+        this.koX = cx + (side === 0 ? 60 : -60);
+        this.koY = GROUND - HERO_H * 0.55;
+        this.ultCam = this.tweens.add({ targets: this, koK: 1.22, duration: charge * 0.7, ease: 'Cubic.Out' });
+      }
+      this.pose(side, 'cast');
+      fightSfx('whoosh', { pitch: -8 });
+      later(charge * 0.5, () => fightSfx('sizzle', { pitch: 4, vol: 0.6 }));
+    }
+    // the release: flash, shockwave to the foe, shake, the camera back
+    later(charge, () => {
+      const flash = keep(this.add.rectangle(v.x - 200, v.y - 200, v.w + 400, v.h + 400, 0xffffff, quick ? 0.35 : 0.75).setOrigin(0).setDepth(24));
+      this.tweens.add({ targets: flash, fillAlpha: 0, duration: quick ? 160 : 320, ease: 'Quad.Out' });
+      const wave = keep(this.add.graphics().setDepth(1.9).setPosition(cx, cy));
+      wave.lineStyle(10, col, 0.9).strokeCircle(0, 0, 40).lineStyle(4, 0xffffff, 0.9).strokeCircle(0, 0, 40);
+      this.tweens.add({ targets: wave, x: foe, scale: 3.4, alpha: 0, duration: land + 120, ease: 'Cubic.Out' });
+      // the charge pulse stops first, so only the release tween moves the glow
+      pulse?.remove();
+      pulse = null;
+      this.tweens.add({ targets: glow, scale: 1.8, alpha: 0, duration: land, ease: 'Quad.Out' });
+      this.tweens.add({ targets: dim, fillAlpha: 0, duration: land, delay: land * 0.4, ease: 'Quad.In' });
+      this.shake(quick ? 4 : 9, quick ? 180 : 380);
+      fightSfx('thump', { pitch: -4 });
+      if (!quick) fightSfx('crack', { pitch: -10, vol: 0.8 });
+      if (!this.koActive) {
+        this.ultCam?.remove();
+        this.ultCam = this.tweens.add({ targets: this, koK: 1, duration: land + 100, ease: 'Cubic.InOut' });
+      }
+    });
+    later(total + 400, () => {
+      pulse?.remove();
+      for (const o of made) {
+        this.tweens.killTweensOf(o);
+        if (o.active) o.destroy();
+      }
+      this.intro = this.intro.filter((o) => !made.includes(o));
+    });
+    return total;
+  }
+
+  /** how long an ultimate charges before it lands (ms, at this speed) */
+  private ultCharge() {
+    return this.speed >= 2 ? 520 : 950;
+  }
+
   /** pause the replay clock for ms (a shot in flight); the picture keeps moving */
   private hold(ms: number) {
     if (this.quiet || ms <= 0) return;
@@ -916,6 +1016,9 @@ export class CombatScene extends Phaser.Scene {
       return;
     }
     this.koActive = true;
+    // an ultimate's pull-back may still run (a killing ultimate): only the close-up moves the camera now
+    this.ultCam?.remove();
+    this.ultCam = null;
     // as close as both fighters fit, toward the one going down
     const v = this.view;
     // (the one going down falls outward: it needs more room on its side)
@@ -1074,15 +1177,15 @@ export class CombatScene extends Phaser.Scene {
         if (!this.quiet) this.skillText.setText(`${L('เหนื่อยล้า', 'Fatigue')} -${e.amount}`).setColor('#cccccc').setAlpha(1);
         break;
       case 'ult': {
-        // simple ultimate banner in the cast-label spot (gold, bigger, stays a little longer)
         const h = HEROES_BY_ID[e.hero];
         if (!this.quiet && h) {
-          // 0.6s cut-in over the arena (portrait + the ultimate's name); shorter at 2x, none at 4x; the replay waits
-          const ms = this.speed >= 4 ? 0 : this.speed >= 2 ? 360 : 600;
+          // the ultimate moment (ultMoment): the replay waits while it charges and lands; shorter at 2x, a quick flash at 4x
+          const ms = this.speed >= 4 ? 0 : this.ultMoment(e.side, e.hero);
           if (ms) {
-            hud.cutIn(e.side, ms);
-            this.hold(ms);
+            // the name card sweeps across while it charges and is gone when the release lands
+            hud.cutIn(e.side, this.ultCharge());
           } else {
+            this.ultMoment(e.side, e.hero, true);
             this.skillText.setText(`★ ${h.ult.name} ★`).setColor('#ffd166').setAlpha(1).setScale(1.25);
             this.tweens.killTweensOf(this.skillText);
             this.tweens.add({ targets: this.skillText, alpha: 0, scale: 1, delay: this.dur(900), duration: this.dur(500) });

@@ -3,6 +3,7 @@
 // the server decides everything (src/server/routes/vault.ts) and this file only shows its answer and sends actions.
 // Nothing here ever enters a run or a Ranked build (Arena equality).
 import { api, type SealOfferView, type SealView, type VaultOpReq, type VaultView } from '../../app/api';
+import { LINE_COLORS } from '../../art/assets';
 import { L } from '../../../shared/i18n';
 import { CRACK_ODDS, DISSOLVE_SHARE, GLOW_MOON, LINE_RANK_C, MAIL_MAX, MERGE_CRYSTAL, MERGE_MAX_ROLL, MERGE_N, SEAL_D_WINS, SEAL_C_WINS, TRAY_HOURS, TRAY_MAX, crackCost } from '../../../shared/vault';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -109,8 +110,9 @@ function mailHTML(v: VaultView, from: (o: SealOfferView) => string, del: (o: Sea
 
 function stashRow(s: SealView, owned: string[], seals: SealView[]) {
   const free = owned.filter((h) => !seals.some((x) => x.on === h));
+  // owner 2026-12-03: who wears it, with the hero's picture
   const action = s.on
-    ? `<span class="it-on">${heroFace(s.on)}<b>${esc(name(s.on))}</b></span><button class="small" data-a="vaultUnequip" data-i="${esc(s.id)}">${L('ถอด', 'Take off')}</button>`
+    ? `<span class="it-on v-wearer" style="--c:${LINE_COLORS[s.line]}">${heroFace(s.on)}<span><small>${L('ติดอยู่กับ', 'worn by')}</small><b>${esc(name(s.on))}</b></span></span><button class="small" data-a="vaultUnequip" data-i="${esc(s.id)}">${L('ถอด', 'Take off')}</button>`
     : free.length
       ? `<span class="it-pick"><small>${L('ใส่ให้ (แล้วผูกบัญชี)', 'Put on (then bound)')}</small>${free.map((h) => `<button class="it-face" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}" aria-label="${esc(L(`ใส่ให้ ${name(h)}`, `Put on ${name(h)}`))}">${heroFace(h)}<span>${esc(name(h))}</span></button>`).join('')}</span>`
       : `<span class="muted small">${L('ฮีโร่ทุกตัวมีตราแล้ว', 'every hero wears one')}</span>`;
@@ -122,7 +124,21 @@ function stashRow(s: SealView, owned: string[], seals: SealView[]) {
   ]
     .filter(Boolean)
     .join(' · ');
-  return `<div class="it-row line-${s.line}${s.glow ? ' glow' : ''}">${sealCell(s, note)}<div class="it-act">${action}</div>${crackHTML(s)}</div>`;
+  // the value out of 10 as pips, in the line's colour
+  const pips = `<span class="v-pips" aria-label="${esc(L(`ค่า ${s.roll} จาก 10`, `value ${s.roll} of 10`))}">${Array.from({ length: 10 }, (_, i) => `<i${i < s.roll ? ' class="on"' : ''}></i>`).join('')}</span>`;
+  return `<div class="it-row v-card line-${s.line}${s.glow ? ' glow' : ''}${s.on ? ' worn' : ''}" style="--c:${LINE_COLORS[s.line]}"><span class="v-grade">${s.grade}</span>${sealCell(s, note)}${pips}<div class="it-act">${action}</div>${crackHTML(s)}</div>`;
+}
+/** owner 2026-12-03: the heroes and their Seal at a glance (an empty slot is a hero with none; the first one is suggested) */
+function wearersHTML(v: VaultView, owned: string[]): string {
+  if (!owned.length) return '';
+  let suggested = false;
+  const chips = owned.map((h) => {
+    const s = v.seals.find((x) => x.on === h);
+    const mark = !s && !suggested && v.seals.some((x) => !x.on);
+    if (mark) suggested = true;
+    return `<span class="v-who${s ? '' : ' empty'}${mark ? ' suggest' : ''}" style="--c:${s ? LINE_COLORS[s.line] : '#6b6390'}">${heroFace(h)}<i>${s ? s.grade : '+'}</i><span><b>${esc(name(h))}</b><small>${s ? `${L('ตรา', 'Seal')} ${esc(lineLabel(s.line))} ${s.grade}` : mark ? L('ว่าง · แนะนำ', 'empty · suggested') : L('ว่าง', 'empty')}</small></span></span>`;
+  });
+  return `<div class="v-whos"><b>${L('ฮีโร่ที่ติดตรา', 'Who wears a Seal')}</b>${chips.join('')}</div>`;
 }
 /** Crack (C Seals, roll 3-9: the odds and the price before you pay), glow and dissolve, folded under the Seal */
 function crackHTML(s: SealView): string {
@@ -163,7 +179,7 @@ export function stashHTML(): string {
   const moon = m ? `<span class="it-res"${itemAttr('res:moonstone')} aria-label="${esc(resFacts('moonstone').name)}">${resImg('moonstone')}<b>${m.bound + m.tradable}</b></span>` : '';
   return `<div class="fvault it-list"><h4>${L('ตราที่มี', 'Your Seals')} <small class="muted">${v.seals.length}/30</small>${moon}</h4>
     <p class="muted small">${L('ฮีโร่ 1 ตัวใส่ได้ 1 ใบ · ใช้ในหอเวทและงานในเมือง ไม่เข้าสนามประลองและแรงค์', '1 per hero · for the Tower and town jobs, never in the Arena or Ranked')}</p>
-    ${mergeHTML(v)}${v.seals.map((s) => stashRow(s, owned, v.seals)).join('')}</div>`;
+    ${wearersHTML(v, owned)}${mergeHTML(v)}${v.seals.map((s) => stashRow(s, owned, v.seals)).join('')}</div>`;
 }
 export function bookHTML(): string {
   const v = vault;

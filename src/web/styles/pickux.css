@@ -180,6 +180,8 @@ body.info-detail .pk-back { justify-content: flex-start; }
   /* upright phone: the open card rises to the lower half, centred, wider */
   .pickv.has-focus .pk-card.focused { width: min(88vw, 360px); transform: translateX(calc(-1 * (var(--i) - 1) * (var(--cw) + var(--gap)) - (min(88vw, 360px) - var(--cw)) / 2)) translateY(12vh); }
   .pk-top .name input { width: 110px; }
+  /* the title sits under the back button and the name field, not between them (they met on a 390px phone) */
+  .pk-head { top: 64px; }
   .pk-stats { top: 64px; width: 46vw; transform: translate(-60px, 0); }
   .pickv.has-focus .pk-stats { transform: none; }
 }
@@ -220,3 +222,5 @@ html[data-perf='low'] .pk-front .hero-art { animation: none; }
 .pk-mine { display: none; justify-content: center; gap: 6px; margin: 6px 0 0; font-size: 12px; font-weight: 700; }
 .pk-mine span { padding: 2px 10px; border-radius: 999px; } .pk-mine .own-have { background: #2fbf71; color: #0e2a1a; } .pk-mine .own-trial { background: #4aa3ff; color: #0d1e36; }
 @media (max-width: 1180px), (max-height: 560px) { .pk-mine { display: flex; } }
+/* a phone on its side: the counts sit beside the wins / HP pill, so the head stays one row above the cards */
+@media (max-height: 520px) { .pk-mine { display: inline-flex; vertical-align: middle; margin: 4px 0 0 6px; } }

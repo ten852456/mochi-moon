@@ -201,6 +201,18 @@ async function town(vp) {
       ok(`${L}: town: a drag at the farthest view pans and opens nothing`, !(await s.has('.town-box')) && (await s.p.evaluate(() => window.__townView().k === window.__townView().min)));
       await s.p.evaluate(() => window.__townZoom(1));
       await s.p.waitForTimeout(300);
+      // at the default view a drag up brings the rooms at the map's bottom corners out from under the buttons
+      const mid = await s.p.evaluate(() => { const v = window.__townView(); return [v.clipX + v.rw / 2, v.clipY + v.rh * 0.45]; });
+      for (let i = 0; i < 4; i++) await s.swipe(mid[0], mid[1], mid[0], mid[1] - 110);
+      await s.p.waitForTimeout(400);
+      const low = await s.p.evaluate(() => {
+        const v = window.__townView();
+        const end = v.clipY + v.top + 300 * v.s;
+        const ui = Math.min(...[...document.querySelectorAll('.tn .tn-nav > *, .tn .tn-zoom')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.top > v.clipY + v.rh / 2).map((r) => r.top), v.clipY + v.rh);
+        return { k: v.k, end: Math.round(end), ui: Math.round(ui), land: !!document.querySelector('.tw-back.on'), open: !!document.querySelector('.town-box') };
+      });
+      ok(`${L}: town: at the default view the map's bottom can be dragged clear of the buttons`, low.k === 1 && low.end <= low.ui + 2 && !low.open && (low.end >= low.ui - 2 || low.land), JSON.stringify(low));
+      await s.shot('town-dragged');
     }
     // the restore strip opens its milestones
     await s.tap('.tn-strip', 700);

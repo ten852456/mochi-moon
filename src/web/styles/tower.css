@@ -223,7 +223,7 @@
 .tw-zh b { color: var(--z); }
 .tw-zh small { color: #d4c8f7; font-size: 12px; }
 .tw-zdone { margin-left: auto; font-size: 12px; color: #b2ebcb; }
-.tw-mname { font-size: 11px; opacity: 1; white-space: normal; line-height: 1.15; }
+.tw-mname { font-size: 11px; opacity: 1; overflow: visible; white-space: normal; line-height: 1.15; }
 .tw-mod { font-size: 11px; }
 .tw-fn { font-size: 11px; opacity: 1; }
 .tw-crown { color: #ffd572; }
@@ -305,11 +305,15 @@
   .tw-title small { display: none; }
   .tw-hint { display: block; }
   .tw-mname { display: block; }
+  /* five tiles across: the longest word of a name (ตะเกียง, วิญญาณ, Crescent) needs the whole tile */
+  .tw-zone { padding-inline: 3px; }
+  .tw-floor { padding-inline: 1px; }
   .tw-bar .tw-gos { grid-template-columns: 1fr 1.4fr; }
   .tw-mods { display: flex; }
   .tw-mod { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #panel .tw .tw-tab { flex-direction: column; gap: 0; font-size: 12px; min-height: 46px; }
 }
+@media (max-width: 375px) { .tw-mname { font-size: 10px; } }
 @media (max-width: 900px) { .tw-gearv .tw-col:last-child { order: -1; } }
 .tclimbv .fv-side > .actions:last-child { margin-top: auto; }
 .tclimbv .fv-side > .actions:last-child button { width: 100%; }

@@ -218,6 +218,10 @@ export interface VaultView {
   crystal: number;
   stardust: number;
   kit: { id: string; tier: 1 | 2 | 3; line?: Line; uses: number; on?: string; tradable: boolean }[];
+  /** Tower equipment, once the server opened it (TOWER_GEAR) */
+  gear?: NonNullable<ReturnType<typeof import('../../shared/gear').gearView>>;
+  /** the town's ore after an op that paid some */
+  ore?: number;
   /** runs finished on this account */
   runs?: number;
   supplies: { ration: number; spareHeart: number };
@@ -246,6 +250,8 @@ export interface TowerClimbView {
   climb: import('../../sim/tower').Climb;
   /** the team as climbed and the floors met (replay and what-if run them again in the browser) */
   team: import('../../sim/tower').TowerTeam;
+  /** lantern steps per zone the climb ran with (equipment rules) */
+  light?: number[];
   floorsFull: import('../../sim/tower').Floor[];
   columns?: { pure: number; fair: number; full: number };
   /** `eggs`: Tower and Boss eggs this climb dropped; `eggsMissed`: drops the full bag could not take */
@@ -267,7 +273,8 @@ export type VaultOpReq =
   | { op: 'crack'; id: string; rid: string }
   | { op: 'glow'; id: string }
   | { op: 'merge'; ids: string[] }
-  | { op: 'dissolve'; id: string };
+  | { op: 'dissolve'; id: string }
+  | import('../../shared/gear').GearOp;
 
 /** v5.1 prototype Moon Market (GET/POST /api/market), prices in cents of test money */
 export interface MarketView {

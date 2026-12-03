@@ -27,7 +27,8 @@ second version; the first one (PR #52: 2.5× past the whole town, forest, river 
 - **Same town at every zoom**: names, bubbles, heroes and townsfolk stay (nothing swaps, so nothing pops). Only the
   wide HTML "free · send a hero" bubbles stand down below 1 CSS px per world unit, where they would pile up.
 - **Pan limits** follow the zoom: at 1× and closer, the canvas edges (as before); zoomed out, every edge of the town
-  can be brought into the free area. A pinch never counts as a tap.
+  can be brought into the free area. At every zoom the bottom can be dragged up by what the buttons along it cover, so
+  the rooms at the bottom corners come clear (the land shows there). A pinch never counts as a tap.
 
 ## How it is built
 

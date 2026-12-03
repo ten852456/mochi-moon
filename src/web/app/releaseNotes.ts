@@ -17,6 +17,52 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.9',
+    date: '2026-12-02',
+    th: [
+      'หอเวท: มอนสเตอร์ธรรมดาแต่ละตัวมี 4 แบบ ต่างสี ต่างชื่อ เจอแล้วไม่ซ้ำหน้ากัน',
+      'หน้าแรกของเว็บใหม่: เบาและเปิดเร็วขึ้น มีฮีโร่กับบอสบนคืนพระจันทร์ อ่านสั้นลง',
+    ],
+    en: [
+      'The Tower: each common monster now has 4 looks with their own colours and names, so you meet fewer repeats',
+      'A new web front page: lighter and faster to open, with the heroes and bosses under the moon, and less to read',
+    ],
+  },
+  {
+    v: '0.0.8',
+    date: '2026-12-02',
+    th: [
+      'แผนที่เมืองลากขึ้นให้พ้นปุ่มด้านล่างได้แล้ว เข้าห้องฟักไข่และห้องเปลี่ยนชุดได้สะดวกขึ้น',
+      'ฉากสู้บนมือถือแนวตั้ง: ชื่อสกิลไม่ทับคำสถานะแล้ว · ภาพตอนน็อคไม่ตัดหูตัวที่ล้ม',
+      'กดเล่นตอนเน็ตช้า จะขึ้นว่ากำลังเปิดสนามประลอง · หน้าแรกของเว็บเป็นภาพเมืองดวงจันทร์',
+    ],
+    en: [
+      'The town map can be dragged up past the buttons at the bottom, so the Hatchery and the Dressing Room are easy to reach',
+      'Fights on upright phones: the skill name no longer covers status words · the knock-out shot keeps the fallen fighter’s ears in view',
+      'Tapping Play on a slow network now says the Arena is opening · the web front page shows the moon town',
+    ],
+  },
+  {
+    v: '0.0.7',
+    date: '2026-12-02',
+    th: [
+      'เมืองเป็นพื้นดวงจันทร์ทั้งเมือง ซูมออกเห็นทั้งแผนที่และท้องฟ้าได้ (ล้อเมาส์ จีบนิ้ว หรือปุ่ม + − ) และลากแผนที่ลื่นขึ้น',
+      'อาคารใหม่ในเมือง: ห้องฟักไข่ (ไข่งานย้ายมาที่นี่) และห้องเปลี่ยนชุด (ลองชุดดูได้ก่อน ยังใส่จริงไม่ได้)',
+      'ฉากสู้ใหญ่ขึ้นเต็มจอ หลอดเลือดย้ายมาอยู่ขอบบนของฉาก',
+      'หอเวท: มอนสเตอร์ทุกตัวมีร่างขยับได้ · จัดทีม ปีน และดูผลเป็นขั้นตอนชัดขึ้น · ไอเทมและค่าพลังบอกผลเป็นตัวเลข',
+      'ร้าน: ซื้อแล้วการ์ดหายไปจากชั้น เลข 1-5 ตรงกับตำแหน่งที่เห็นเสมอ · แถบเลิกทำบนคอมไม่บังปุ่มซื้อ',
+      'เปิดเกมเร็วขึ้น และในการสอนเล่น ปุ่มเริ่มไม่ขยับหนีนิ้วแล้ว',
+    ],
+    en: [
+      'The whole town now stands on the moon. Zoom out to see the whole map and the sky (mouse wheel, pinch or the + − buttons), and panning is smoother',
+      'New in town: the Hatchery (work eggs live there now) and the Dressing Room (try outfits on; wearing them comes later)',
+      'Fights fill the screen: a bigger stage, with the HP bars on its top edge',
+      'Magic Tower: every monster is animated · team, climb and result are clear steps · items and stats show their effect in numbers',
+      'Shop: a bought card leaves the shelf and the keys 1-5 always match the place you see · on computers the Undo toast no longer covers buy buttons',
+      'The game opens faster, and in the tutorial the Start button no longer moves away from your finger',
+    ],
+  },
+  {
     v: '0.0.6',
     date: '2026-12-02',
     th: [

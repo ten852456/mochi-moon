@@ -55,7 +55,7 @@
 .undo-toast.on .ut-bar { animation: ut-run var(--undo-ms, 4000ms) linear forwards; }
 @keyframes ut-run { to { transform: scaleX(0); } }
 /* a skill tree opened over the shop: the toast steps aside and its time stops (undo.ts holdUndo), back on close */
-.undo-toast.on.held { opacity: 0; pointer-events: none; }
+.undo-toast.on.held { opacity: 0; visibility: hidden; pointer-events: none; } /* visibility: its Undo also leaves the Tab order */
 .undo-toast.held .ut-bar { animation-play-state: paused; }
 /* wide screens: on the stall's awning, because the bottom row of cards (and their buy buttons) is at the bottom centre */
 @media (min-aspect-ratio: 1/1) and (min-height: 501px) {

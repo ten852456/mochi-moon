@@ -386,7 +386,7 @@ export function climbGearHTML(c: TowerClimbView): string {
     const min = Math.min(...worn.map((g) => g.left));
     return `<div><b>${esc(heroName(h))}</b>${down.length ? `<small class="gw-low">${esc(down.map((g) => gearName(g)).join(', '))} ${L('พัง · ต้องซ่อม', 'broken · needs a repair')}</small>` : `<small class="${min < 3 ? 'gw-low' : 'gw-ok'}">${L(`เหลือน้อยสุด ${min}/${GEAR_RUNS} รัน · พร้อม`, `lowest ${min}/${GEAR_RUNS} climbs · ready`)}</small>`}</div>`;
   });
-  out.push(`<div class="gw-rstate"><h5>${L('สภาพหลังไต่', 'After the climb')}</h5>${state.join('')}${broken.length ? `<button class="small" data-a="towerGearFix" ${busy || oreNow() < repair ? 'disabled' : ''}>${L(`ซ่อมที่พัง · ${repair} แร่`, `Repair the broken · ${repair} ore`)}</button>` : ''}</div>`);
+  out.push(`<div class="gw-rstate"><h5>${L('สภาพหลังไต่', 'After the climb')}</h5>${state.join('')}${broken.length ? `<button class="small" data-a="towerGearFix" data-h="${esc(team.join(','))}" ${busy || oreNow() < repair ? 'disabled' : ''}>${L(`ซ่อมที่พัง · ${repair} แร่`, `Repair the broken · ${repair} ore`)}</button>` : ''}</div>`);
   const lit = c.rewards.light;
   if (lit) out.push(`<div class="gw-rlight">${LANTERN}<span><b>${L(`เศษแสง +${lit.shards}`, `Light shards +${lit.shards}`)}</b><small>${floorsWord(lit.zone)} · ${L(`มี ${gear.light.shards[lit.zone]}/${gear.light.cost.shards} สำหรับโคมขั้นต่อไป`, `${gear.light.shards[lit.zone]}/${gear.light.cost.shards} for the next lantern step`)}</small></span><button class="small" data-a="towerGearGo" data-i="light" data-z="${lit.zone}">${L('โคมนำทาง', 'Lantern')}</button></div>`);
   return `<div class="gw-result">${out.join('')}</div>`;
@@ -477,7 +477,9 @@ export async function gearAction(a: string, el: HTMLElement): Promise<string> {
     case 'towerGearWear':
       return (await send([{ op: 'gearEquip', id: i, hero: el.dataset.h ?? '' }])) || L(`${heroName(el.dataset.h ?? '')}ใส่แล้ว`, `${heroName(el.dataset.h ?? '')} wears it`);
     case 'towerGearFix': {
-      const ops: VaultOpReq[] = items().filter((x) => x.on && x.left < 1 && (!el.dataset.h || x.on === el.dataset.h)).map((x) => ({ op: 'gearRepair', id: x.id }));
+      // only the heroes the button priced (the climbing team)
+      const who = (el.dataset.h ?? '').split(',').filter(Boolean);
+      const ops: VaultOpReq[] = items().filter((x) => x.on && x.left < 1 && who.includes(x.on)).map((x) => ({ op: 'gearRepair', id: x.id }));
       return ops.length ? (await send(ops)) || L('ซ่อมแล้ว', 'Repaired') : '';
     }
     case 'towerGearDo':

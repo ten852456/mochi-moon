@@ -908,18 +908,17 @@ function dropRankedOffer() {
 }
 /** the heroes offered for the next run: from its seed off chain (none while the Ranked offer is on its way), from the chain's randomness on chain */
 /**
- * The offer as shown, kept per seed and mode, so starting a run never refuses a hero the player saw. Worked out once
- * more when the store arrives (the first-runs guarantee needs it), only while no card is picked yet.
+ * The offer for a seed, worked out again only when what it is made of changes (mode, seed, the usable heroes, the
+ * first-runs guarantee): every data load redraws the pick, so the start always checks the offer the player saw.
  */
-let shownOffer: { key: string; heroes: string[]; ready: boolean } | null = null;
+let shownOffer: { key: string; heroes: string[] } | null = null;
 function offerOf(seed: number | null): string[] {
   if (seed === null) return [];
-  const key = `${pickMode}:${seed}`;
-  // the guarantee needs both the store (Seals, Casual runs) and the farm (owned heroes), whichever comes last
-  const ready = !!VU.vault && !!FU.farm;
-  // kept once worked out with everything known; a card picked earlier does not keep an offer made without it
-  if (shownOffer && shownOffer.key === key && (shownOffer.ready || !ready)) return shownOffer.heroes;
-  shownOffer = { key, heroes: R.offerFor(pickMode, seed, FU.usablePool() ?? undefined, sealNeed()), ready };
+  const usable = FU.usablePool() ?? undefined;
+  const need = sealNeed();
+  const key = `${pickMode}:${seed}:${usable?.join() ?? '*'}:${need?.join() ?? '-'}`;
+  if (shownOffer?.key === key) return shownOffer.heroes;
+  shownOffer = { key, heroes: R.offerFor(pickMode, seed, usable, need) };
   if (pickFocus && !shownOffer.heroes.includes(pickFocus)) pickFocus = null;
   return shownOffer.heroes;
 }

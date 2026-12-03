@@ -71,6 +71,10 @@ export function floorsToday(now: number): TW.Floor[] {
 }
 
 // ---------- per-player state ----------
+/** test tools (routes/testtools.ts): a test player's counted climbs, full */
+export function fillTowerBank(playerId: string, now: number) {
+  recOf(playerId, now, true)!.bank = BANK_MAX;
+}
 function recOf(playerId: string, now: number, create: boolean): TowerRec | null {
   const day = today(now);
   let r = Object.hasOwn(db.tower, playerId) ? db.tower[playerId] : undefined;

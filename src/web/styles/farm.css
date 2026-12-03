@@ -575,3 +575,26 @@ body.hdragging, body.hdragging * { cursor: grabbing !important; }
   .hs-egg, .hs-cracks, .hs-hero, .hs-say, .egot-egg, .egot-egg .eggimg, .hshow.crack .hs-rays { animation: none !important; }
   .hs-cracks { stroke-dashoffset: 0; }
 }
+
+/* Hero Hall heroes (owner 2026-12-03): the same words and colours as the hero pick */
+.hh { display: flex; flex-direction: column; gap: 10px; }
+.hh-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.hh-sum { display: flex; flex-direction: column; justify-content: center; padding: 6px 14px; border-radius: 12px; line-height: 1.15; }
+.hh-sum b { font-size: 20px; } .hh-sum small { font-size: 12px; font-weight: 600; }
+.hh-sum.own-have { background: #2fbf71; color: #0e2a1a; } .hh-sum.own-trial { background: #4aa3ff; color: #0d1e36; } .hh-sum.hh-build { background: #ffd572; color: #2a1f45; }
+.hh-next { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px 12px; border-radius: 12px; background: rgba(21, 15, 40, 0.55); font-size: 13px; }
+.hh-need { display: flex; flex-direction: column; gap: 2px; } .hh-need .ok { color: #7ee0a4; } .hh-need .no { color: #ff9a8a; }
+.hh-need i { display: block; height: 7px; border-radius: 4px; background: #3a3360; } .hh-need u { display: block; height: 7px; border-radius: 4px; }
+.hh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.hh-card { --own: #2fbf71; --own-fg: #0e2a1a; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0 6px 8px; border-radius: 14px; border: 3px solid var(--own); background: color-mix(in srgb, var(--own) 16%, #211a3b); overflow: hidden; text-align: center; }
+.hh-card.own-trial { --own: #4aa3ff; --own-fg: #0d1e36; } .hh-card.own-none { --own: #3a3360; --own-fg: #e4dcff; background: #211a3b; }
+.hh-card.own-none .hero-art { filter: grayscale(1) brightness(0.75); }
+.hh-badge { align-self: stretch; margin: 0 -6px; padding: 3px 0; font-size: 13px; font-weight: 700; background: var(--own); color: var(--own-fg); }
+.hh-card b { font-size: 15px; } .hh-line { font-size: 12px; opacity: 0.85; } .hh-card small { font-size: 12px; line-height: 1.3; color: #d6cdf5; } .hh-card .hh-ok { color: #ffd572; font-weight: 700; }
+.hh-card button { margin-top: auto; }
+
+/* the top bar: a name under each number, tap for its card (owner 2026-12-03) */
+.tn-res .tres { position: relative; cursor: pointer; }
+.tn-res .tres-n { position: absolute; left: 0; right: 0; bottom: -13px; text-align: center; font-size: 10px; line-height: 1; color: #d6cdf5; white-space: nowrap; pointer-events: none; }
+.tn-res { padding-bottom: 12px; }
+.tn-res .tres-ticket { box-shadow: 0 0 0 2px #ffd572; border-radius: 999px; }

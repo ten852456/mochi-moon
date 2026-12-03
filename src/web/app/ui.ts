@@ -831,7 +831,8 @@ function renderTown() {
     } else if (b.id === 'hall') {
       body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
       askVault(['town']);
-      body += VU.hallVaultHTML() + FU.findsHTML() + FU.hallFarmHTML();
+      // what you have first (owner 2026-12-03), then the Seals and finds
+      body += FU.hallFarmHTML(VU.vault?.saves ?? {}, (h) => heroArt(h, 'small')) + VU.hallVaultHTML() + FU.findsHTML();
       body += `<p class="muted">${L(
         `ฮีโร่ทั้งหมด ${HEROES.length} ตัว · แต่ละรอบสุ่มให้เลือก ${R.HERO_CHOICES} ตัวจากคนละสาย`,
         `${HEROES.length} heroes · each run offers ${R.HERO_CHOICES} at random, from different styles`,
@@ -1006,14 +1007,16 @@ function renderTitle() {
       )}</button>`
     : '';
   const cards = offered.map(
-    (h, n) => `<div class="pk-card${h.id === pickFocus ? ' focused' : ''}" style="--i:${n};--pa:var(--p-${h.line})" data-a="heroFocus" data-i="${h.id}" data-key="${n + 1}" role="button" tabindex="0"
-        aria-label="${esc(h.name)}" aria-expanded="${h.id === pickFocus}">
+    (h, n) => `<div class="pk-card${h.id === pickFocus ? ' focused' : ''} own-${heroOwnState(h.id)}" style="--i:${n};--pa:var(--p-${h.line})" data-a="heroFocus" data-i="${h.id}" data-key="${n + 1}" role="button" tabindex="0"
+        aria-label="${esc(`${h.name} · ${ownWord(h.id)}`)}" aria-expanded="${h.id === pickFocus}">
       <div class="pk-inner">
         <div class="pk-face pk-front">
           <span class="pk-shine" aria-hidden="true"></span>
+          <span class="pk-own">${ownWord(h.id)}</span>
           ${heroArt(h.id, '', look(h.id))}
           <b class="pk-nm">${h.name}</b>
           <span class="pk-tag">${lineLabel(h.line)}</span>
+          ${pickStatusHTML(h.id)}
         </div>
         <div class="pk-face pk-back">
           <div class="pk-bh"><b class="pk-nm">${h.name}</b><span class="pk-tag">${lineLabel(h.line)}</span></div>
@@ -1047,10 +1050,45 @@ function renderTitle() {
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
   ${modeTabs ? `<div class="pk-modes">${modeTabs}${noRuns ? `<p class="toast">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>` : ''}</div>` : ''}
   <div class="pk-cards">${cards}${!runActive() && !C.chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}</div>
+  ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
   <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${L('เริ่ม!', 'Start!')} ▶</button>
   <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}
   </div>`;
+}
+
+// ---------- who is whose (owner 2026-12-03: the pick and the Hero Hall say it in the same words and colours) ----------
+/** have = owned · trial = today's free rotation (the Arena only) · none = not owned (a Ranked offer can still deal it) */
+function heroOwnState(id: string): 'have' | 'trial' | 'none' {
+  if (!FU.farm) return 'have';
+  if (FU.farm.owned.includes(id)) return 'have';
+  return FU.farm.rotation.includes(id) ? 'trial' : 'none';
+}
+function ownWord(id: string): string {
+  const s = heroOwnState(id);
+  return s === 'have' ? L('มีแล้ว', 'Yours') : s === 'trial' ? L('ทดลองเล่น', 'Trial') : L('ยังไม่มี', 'Not yours');
+}
+/** the card's one-line state: its Hero Book build and its Seal (no promise that it will be dealt again) */
+function pickStatusHTML(id: string): string {
+  const v = VU.vault;
+  if (!v || !FU.farm) return '';
+  const s = heroOwnState(id);
+  if (s !== 'have') return `<span class="pk-state">${s === 'trial' ? L('เล่นได้วันนี้ในสนาม · ปลดได้ที่หอฮีโร่', 'Arena only today · unlock in the Hero Hall') : L('แรงค์ให้เล่นได้ · ปลดได้ที่หอฮีโร่', 'Ranked lets you play it · unlock in the Hero Hall')}</span>`;
+  const seal = v.seals.find((x) => x.on === id);
+  const build = v.saves[id] ? L('มี build ✓', 'build ✓') : L('ยังไม่มี build', 'no build yet');
+  const sealTxt = seal ? `${L('ตรา', 'Seal')} ${lineLabel(seal.line)} ${seal.grade}` : L('ยังไม่มีตรา: ชนะ 3+ ได้ตรา', 'no Seal yet: 3+ wins gives one');
+  return `<span class="pk-state">${build} · ${sealTxt}</span>`;
+}
+/** every hero under the cards: yours, today's trial ones, and the rest (where to unlock them) */
+function allHeroesStripHTML(): string {
+  if (!FU.farm) return '';
+  const order = { have: 0, trial: 1, none: 2 } as const;
+  const list = [...HEROES].sort((a, b) => order[heroOwnState(a.id)] - order[heroOwnState(b.id)]);
+  const chips = list
+    .map((h) => `<span class="pk-chip own-${heroOwnState(h.id)}" title="${esc(`${h.name} · ${ownWord(h.id)}`)}">${heroArt(h.id, 'tiny', 0)}<small>${esc(h.name)}</small></span>`)
+    .join('');
+  const n = FU.farm.owned.length;
+  return `<div class="pk-all glass"><b>${L(`ฮีโร่ทั้งหมด · มีแล้ว ${n}/${HEROES.length}`, `All heroes · yours ${n}/${HEROES.length}`)}</b><div class="pk-chips">${chips}</div><button class="small ghost" data-a="goto" data-i="hall">${L('ปลดที่หอฮีโร่', 'Unlock in the Hero Hall')}</button></div>`;
 }
 
 /** Hero select, Ranked: the server's offer is on its way, or could not be fetched (Ranked needs the server anyway) */

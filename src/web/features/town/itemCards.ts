@@ -24,7 +24,7 @@ const img = (src: string, cls = '') => `<img class="it-ic${cls ? ` ${cls}` : ''}
 export const sealIcon = (line: Line, cls = '') => `<span class="it-seal${cls ? ` ${cls}` : ''}" aria-hidden="true">${img(IMAGES.itemSeal)}<img class="it-line" src="${lineIcon(line)}" alt="" draggable="false"></span>`;
 export const kitIcon = (tier: 1 | 2 | 3) => img(tier === 1 ? IMAGES.itemKit1 : tier === 2 ? IMAGES.itemKit2 : IMAGES.itemKit3);
 export const supplyIcon = (id: SupplyId) => img(id === 'ration' ? IMAGES.itemRation : IMAGES.itemHeart);
-const RES_IMG: Record<ResId, string> = { moonstone: IMAGES.itemMoonstone, wood: IMAGES.resWood, ore: IMAGES.resOre, crystal: IMAGES.resCrystal, stardust: IMAGES.stardust };
+const RES_IMG: Record<ResId, string> = { moonstone: IMAGES.itemMoonstone, wood: IMAGES.resWood, ore: IMAGES.resOre, crystal: IMAGES.resCrystal, stardust: IMAGES.stardust, ticket: IMAGES.ticket };
 export const resImg = (id: ResId) => img(RES_IMG[id]);
 
 /** a hero's chibi portrait (inline SVG, the class's designed look), cached */

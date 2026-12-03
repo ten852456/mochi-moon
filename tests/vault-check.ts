@@ -103,6 +103,9 @@ check('a real week starts on a Bangkok Monday', V.weekOf(Date.parse('2026-12-07T
   const r4 = V.onRunEnd(v, run('pyro', 'burn', 4, 'p4'), true, T0, 1, [0, 0.1]);
   check('a second one the same day: also kept (no daily cap, nothing paid)', !!r4.offer?.kept && v.seals.length === 2 && v.seals.every((x) => !x.paid));
   check('claiming costs nothing', V.claimCost(v, 'C').stardust === 0 && V.claimCost(v, 'D').crystal === 0);
+  V.onRunEnd(v, run('knight', 'shield', 1, 'r1', 'ranked'), true, T0, 1, rnd);
+  check('Casual runs are counted, Ranked ones not (the first-runs offer guarantee)', v.casualRuns === 3 && V.vaultView(v, T0).casualRuns === 3);
+  check('an old store with a Save counts as past the guarantee, a new one as 0', V.loadVault({ saves: { knight: {} } }, T0).casualRuns === 3 && V.loadVault({}, T0).casualRuns === 0 && V.loadVault({ casualRuns: 1, saves: { knight: {} } }, T0).casualRuns === 1);
 }
 
 // Seal tray: only when the stash is full (30); taking an offer in is free and has no daily cap

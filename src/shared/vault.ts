@@ -124,6 +124,8 @@ export interface Vault {
   moonstone: { bound: number; tradable: number; week: number; weekEarned: number };
   lineRank: Record<Line, number>;
   rankDay: { day: number; runs: number };
+  /** Casual runs finished on this account (missing on stores from before 2026-12-03: read as 0) */
+  casualRuns?: number;
   testBalance: number;
   /** Seal tray (oldest first), the game day of the last claim (-1 = never), free D claims used */
   tray: SealOffer[];
@@ -518,6 +520,7 @@ export function onRunEnd(
     rank = 1 + (r.wins >= 5 ? 1 : 0) + (r.wins >= 10 ? 1 : 0);
     v.lineRank[r.line] += rank;
   }
+  if (r.mode === 'casual') v.casualRuns = (v.casualRuns ?? 0) + 1;
   const save: Save = { hero: r.hero, runId: r.runId, build: r.build, wins: r.wins, losses: r.losses, mode: r.mode, at: now };
   let saved = false;
   if (owned && !v.saves[r.hero]) {
@@ -610,6 +613,8 @@ export function vaultView(v: Vault, now: number, scale = 1) {
   const earned = v.moonstone.week === week ? v.moonstone.weekEarned : 0;
   return {
     v: v.v,
+    /** Casual runs finished (the first-runs hero offer guarantee counts them) */
+    casualRuns: v.casualRuns ?? 0,
     seals: v.seals.map((s) => ({ ...s, tradable: sealTradable(s) })),
     kit: v.kit.map((k) => ({ ...k, tradable: kitTradable(k) })),
     ...(v.gear ? { gear: gearView(v, week) } : {}),
@@ -647,6 +652,8 @@ export function loadVault(x: unknown, now: number, scale = 1): Vault {
     mail: Array.isArray(v.mail) ? v.mail : [],
     claimDay: typeof v.claimDay === 'number' ? v.claimDay : -1,
     freeD: typeof v.freeD === 'number' ? v.freeD : 0,
+    // a store from before the count: a player with a Hero Book Save is past the first-runs guarantee (sim/run.ts, 3)
+    casualRuns: typeof v.casualRuns === 'number' ? v.casualRuns : Object.keys(v.saves ?? {}).length ? 3 : 0,
     saves: Object.assign(Object.create(null), v.saves ?? {}),
     pending: Object.assign(Object.create(null), v.pending ?? {}),
   };

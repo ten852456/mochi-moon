@@ -205,6 +205,8 @@ export interface SealView { id: string; line: Line; grade: SealGrade; roll: numb
 export interface SaveView { hero: string; runId: string; build: Build; wins: number; losses: number; mode: 'casual' | 'ranked'; at: number }
 export interface VaultView {
   stored: boolean;
+  /** Casual runs finished on this account */
+  casualRuns?: number;
   /** the Moon Market is open on this server (MOON_MARKET=on) */
   marketOpen?: boolean;
   seals: SealView[];

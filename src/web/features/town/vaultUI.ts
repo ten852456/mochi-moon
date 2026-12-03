@@ -212,6 +212,7 @@ export function receiptHTML(hero: string, runId: string, r: M.FinishRunResult | 
       : L('ไปอยู่ในถาดตราที่หอฮีโร่แล้ว', 'added to your Seal tray in the Hero Hall');
     parts.push(`<div class="it-row line-${r.seal.line}">${sealCell(r.seal, where)}<div class="it-act">${act}</div></div>`);
   }
+  if (r.lightCore) parts.push(`<p>✓ ${L('ได้แกนแสง 1 อัน: ใช้ทำโคมนำทางที่หอคอย', 'Got 1 light core: it makes a guiding lantern in the Tower')}</p>`);
   if (r.saved) parts.push(`<p>✓ ${L(`เก็บ build นี้ลงสมุดฮีโร่ของ ${esc(name(hero))} แล้ว`, `Saved to ${esc(name(hero))}'s Hero Book page`)}</p>`);
   else if (v?.pending[hero]?.runId === runId) parts.push(replaceAsk(hero, v.saves[hero], v.pending[hero], (farm?.owned ?? []).includes(hero)));
   return parts.length ? `<div class="re-vault fvault">${parts.join('')}</div>` : '';

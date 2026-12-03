@@ -13,7 +13,7 @@ import type { Build, Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from '../town/farmUI';
-import { baseHp, heroFace, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, supplyIcon, type Card } from '../town/itemCards';
+import { baseHp, heroFace, hpGear, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, supplyIcon, type Card } from '../town/itemCards';
 import { ONLY_TOWER, STAT, SUPPLY_NAME, gearPct, gearText, kitFx, kitName, lineWord, resFacts, ruleFacts, supplyFx, towerGear, type SupplyId } from '../town/itemFacts';
 import { setVault, stashHTML, vault } from '../town/vaultUI';
 import { ZONES } from '../story/storyData';
@@ -21,6 +21,8 @@ import { CRAFT_IDS, type CraftId } from '../../../shared/craft';
 import { IMAGES, LINE_COLORS, lineIcon, type LineIconId } from '../../art/assets';
 import { icon } from '../../ui/icons';
 import { bossPortrait } from './bossPortrait';
+import { SLOT_WORD, TIER_COL } from './gearFacts';
+import { SLOT_ICON, gearAction, gearOpen, gearScreenHTML, wornOn } from './gearUI';
 import { mobPortrait } from './mobArt';
 import { type MobLook, mobLook } from './mobLooks';
 
@@ -284,7 +286,7 @@ function teamHTML(t: TowerView) {
         <button class="tw-ib x" data-a="towerPick" data-h="${esc(h)}" aria-label="${esc(L(`เอา${name(h)}ออก`, `Remove ${name(h)}`))}">✕</button>
         <button class="tw-who" data-a="towerSlot" data-n="${i}" aria-pressed="${slot === i}" aria-label="${esc(L(`เปลี่ยน${name(h)}`, `Swap ${name(h)}`))}">${heroFace(h)}<b class="tw-name">${esc(name(h))}</b><span class="tw-line">${lineImg(l)}${esc(lineWord(l))}</span></button>
         ${towerStatsHTML(h)}
-        <span class="tw-gear">${s ? sealChip(s) : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${L('ตรา', 'Seal')}</button>`}${k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ Kit</button>`}</span>
+        <span class="tw-gear">${s ? sealChip(s) : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${L('ตรา', 'Seal')}</button>`}${gearOpen() ? (['weapon', 'armour', 'charm'] as const).map((sl) => { const g = wornOn(h, sl); return g ? `<span class="it-chip" style="--c:${TIER_COL[g.tier]}">${SLOT_ICON[sl]}<b>T${g.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${SLOT_WORD[sl]()}</button>`; }).join('') : k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ Kit</button>`}</span>
         <small class="tw-hint">${posHint(i, t)}</small>
         <span class="tw-ctl">${move(-1, '◀', L('ไปข้างหน้า', 'Move forward'))}${move(1, '▶', L('ไปข้างหลัง', 'Move back'))}</span>
       </div>`;
@@ -295,7 +297,7 @@ function teamHTML(t: TowerView) {
     .map((h) => {
       const l = lineOf(h);
       const hp = baseHp(h);
-      return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}">${heroFace(h)}<span><b>${esc(name(h))}</b><small>${lineImg(l)}${esc(lineWord(l))}${hp ? ` · ${icon('heart')}${gearText(hp, towerGear(kitOn(h), h))}` : ''}</small></span></button>`;
+      return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}">${heroFace(h)}<span><b>${esc(name(h))}</b><small>${lineImg(l)}${esc(lineWord(l))}${hp ? ` · ${icon('heart')}${gearText(hp, hpGear(h))}` : ''}</small></span></button>`;
     })
     .join('');
   const tip = slot >= 0 ? L(`แตะฮีโร่ด้านล่างเพื่อใส่แทน${name(pick[slot] ?? '')}`, `Tap a hero below to replace ${name(pick[slot] ?? '')}`) : pick.length < 3 ? L('แตะฮีโร่เพื่อใส่ทีม', 'Tap a hero to add it') : L('ตัวสำรอง: แตะตัวในทีมก่อน แล้วแตะตัวที่จะใส่แทน', 'Bench: tap a team hero, then the one to put in its place');
@@ -337,7 +339,7 @@ function climbHTML(t: TowerView) {
   const ready = pick.length === 3 && pick.every((h) => r.includes(h)) && !busy && !stale && !loading;
   const more = 3 - pick.length;
   const warn = more > 0 ? L(`เลือกฮีโร่อีก ${more} ตัว`, `Pick ${more} more hero${more > 1 ? 'es' : ''}`) : '';
-  const worn = [pick.some((h) => kitOn(h)) ? `Kit −${t.rules.kitWear}` : '', pick.some((h) => sealOn(h)) ? L(`ตรา −${t.rules.sealWear}`, `Seal −${t.rules.sealWear}`) : ''].filter(Boolean).join(' · ');
+  const worn = [gearOpen() ? (pick.some((h) => (['weapon', 'armour', 'charm'] as const).some((s) => wornOn(h, s))) ? L('อุปกรณ์ −1', 'equipment −1') : '') : pick.some((h) => kitOn(h)) ? `Kit −${t.rules.kitWear}` : '', pick.some((h) => sealOn(h)) ? L(`ตรา −${t.rules.sealWear}`, `Seal −${t.rules.sealWear}`) : ''].filter(Boolean).join(' · ');
   const cost = t.left.counted ? L(`นับผล: ใช้ 1 จาก ${t.left.counted} ครั้ง${worn ? ` · สึก ${worn}` : ''} · ได้แร่ ${t.rules.orePerFloor} ต่อชั้น (ถึง F${t.rules.oreFloors}) · ผ่าน F${t.rules.moonFloor} ได้หินจันทร์`, `Counted: uses 1 of ${t.left.counted}${worn ? ` · wear ${worn}` : ''} · ${t.rules.orePerFloor} ore a floor (to F${t.rules.oreFloors}) · Moonstone for F${t.rules.moonFloor}`) : L('ปีนนับผลหมดแล้ววันนี้ ได้เพิ่มพรุ่งนี้ 1 ครั้ง · ฝึกได้ฟรี', 'No counted climbs left today, 1 more tomorrow · practice is free');
   return `<div class="tw-bar">${warn ? `<p class="tw-warn">${warn}</p>` : `<p class="tw-costline">${cost}</p>`}
     <div class="tw-gos">
@@ -449,7 +451,7 @@ function tips(c: TowerClimbView): string[] {
   }
   const noKit = c.team.heroes.filter((h) => !h.kit).map((h) => name(h.build.hero));
   const noSeal = c.team.heroes.filter((h) => !h.seal).map((h) => name(h.build.hero));
-  if (noKit.length) out.push(L(`ใส่ Kit ให้ ${noKit.join(', ')}: T1 พลังชีวิตและพลังโจมตี +${gearPct(KIT_MULT[1])}%`, `Give ${noKit.join(', ')} a Kit: T1 is HP and attack +${gearPct(KIT_MULT[1])}%`));
+  if (noKit.length && !gearOpen()) out.push(L(`ใส่ Kit ให้ ${noKit.join(', ')}: T1 พลังชีวิตและพลังโจมตี +${gearPct(KIT_MULT[1])}%`, `Give ${noKit.join(', ')} a Kit: T1 is HP and attack +${gearPct(KIT_MULT[1])}%`));
   if (noSeal.length) out.push(L(`ใส่ตราให้ ${noSeal.join(', ')}`, `Give ${noSeal.join(', ')} a Seal`));
   const s = c.team.supplies;
   if (s.ration + s.spareHeart === 0) out.push(L('พกข้าวปั้นหรือหัวใจสำรองไปด้วย', 'Bring a Ration or a Spare Heart'));
@@ -593,10 +595,19 @@ function workshopHTML(t: TowerView) {
     return `<div class="it-row"><span class="it-big"${itemAttr(ref)}>${kit ? kitIcon(tier) : supplyIcon(id as SupplyId)}</span><div class="it-txt"><b>${CRAFT_NAME[id]()} <small>${L(`มี ${n}`, `have ${n}`)}</small></b><span>${kit ? kitFx({ tier }) : supplyFx(id as SupplyId)}</span>${short.length ? `<small class="it-short">${L('ขาด', 'short of')} ${short.map((k) => resFacts(k).name).join(', ')}</small>` : ''}</div>
       <div class="it-act"><button class="small" data-a="towerCraft" data-i="${id}" ${left > 0 && !short.length && !busy ? '' : 'disabled'}>${L('ทำ', 'Make')} ${costHTML(c, res)}</button></div></div>`;
   };
-  return `<section class="tw-box"><h4>${L('โรงช่าง', 'Workshop')} <small>${left > 0 ? L(`ทำได้อีก ${left}/${t.craft.perDay} วันนี้`, `${left}/${t.craft.perDay} crafts left today`) : L('วันนี้ทำครบแล้ว', 'no crafts left today')}</small></h4>${CRAFT_IDS.map(row).join('')}</section>`;
+  return `<section class="tw-box"><h4>${L('โรงช่าง', 'Workshop')} <small>${left > 0 ? L(`ทำได้อีก ${left}/${t.craft.perDay} วันนี้`, `${left}/${t.craft.perDay} crafts left today`) : L('วันนี้ทำครบแล้ว', 'no crafts left today')}</small></h4>${CRAFT_IDS.filter((id) => !gearOpen() || (id !== 'kit1' && id !== 'kit2')).map(row).join('')}</section>`;
 }
+/** inside the Gear tab on an equipment server: the pieces, or Seals and supplies */
+let gearPage: 'gear' | 'seals' = 'gear';
 function gearHTML(t: TowerView) {
   if (!vault || !farm) return `<div class="tw-box"><p class="muted">${L('กำลังโหลด…', 'Loading…')}</p></div>`;
+  if (gearOpen()) {
+    const tb = (k: typeof gearPage, word: string) => `<button class="${gearPage === k ? 'on' : ''}" aria-pressed="${gearPage === k}" data-a="towerGearPage" data-i="${k}">${word}</button>`;
+    const top = `<div class="gw-sub">${tb('gear', L('อุปกรณ์', 'Equipment'))}${tb('seals', L('ตราและของใช้', 'Seals and supplies'))}</div>`;
+    if (gearPage === 'gear') return top + gearScreenHTML();
+    const seals = stashHTML() || `<p class="tw-sub">${L('ยังไม่มีตรา: ชนะ 3 ครั้งขึ้นไปในรอบเดียวที่สนามประลอง แล้วรับที่หอฮีโร่', 'No Seals yet: win 3+ fights in one Arena run, then claim the Seal in the Hero Hall')}</p>`;
+    return `${top}<div class="tw-main tw-gearv"><div class="tw-col">${seals}</div><div class="tw-col">${workshopHTML(t)}</div></div>`;
+  }
   const stash = stashHTML() || `<p class="tw-sub">${L('ยังไม่มีตรา: ชนะ 3 ครั้งขึ้นไปในรอบเดียวที่สนามประลอง แล้วรับที่หอฮีโร่', 'No Seals yet: win 3+ fights in one Arena run, then claim the Seal in the Hero Hall')}</p>`;
   return `<p class="tw-equal">${icon('scale')} ${ONLY_TOWER()}</p><div class="tw-main tw-gearv"><div class="tw-col">${stash}</div><div class="tw-col"><section class="tw-box"><h4>Kit</h4>${kitsHTML()}</section>${workshopHTML(t)}</div></div>`;
 }
@@ -676,6 +687,11 @@ const errText = (e: unknown) => {
 /** Run a Tower button (data-a="tower…"). Returns a toast or ''. */
 export async function towerAction(a: string, el: HTMLElement): Promise<string> {
   const i = el.dataset.i ?? '';
+  if (a === 'towerGearPage') {
+    if (i === 'gear' || i === 'seals') gearPage = i;
+    return '';
+  }
+  if (a.startsWith('towerGear')) return gearAction(a, el);
   switch (a) {
     case 'towerTab':
       if (i === 'climb' || i === 'floors' || i === 'gear' || i === 'board') tab = i;

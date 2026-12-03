@@ -240,15 +240,16 @@ export function handleHatch(body: any): Res {
   if (!f) return bad('no egg', 409);
   const r = F.hatch(f, slot, now, FARM_TIME_SCALE, randomInt(0, 1_000_000) / 1_000_000, randomInt(0, 1_000_000) / 1_000_000);
   if (typeof r === 'string') return bad(r, 409);
-  // a variant already owned pays stardust (it lives on the player record)
-  const player = db.players[playerId];
-  if (r.dupe && player) {
+  // a variant already owned pays stardust (it lives on the player record: made now if the player never finished a run,
+  // e.g. a Tower egg, so the reward is never lost)
+  if (r.dupe) {
+    const player = (db.players[playerId] ??= { id: playerId, name: '', stardust: 0, runs: 0, wins: 0, losses: 0, createdAt: now, updatedAt: now });
     player.stardust = (player.stardust ?? 0) + r.dupe;
     player.updatedAt = now;
     ledgerAdd('stardust', 'mint', r.dupe);
   }
   save();
-  return { status: 200, json: { got: r.got, rarity: r.rarity, dupe: player ? r.dupe : 0, farm: farmView(f, playerId, now) } };
+  return { status: 200, json: { got: r.got, rarity: r.rarity, dupe: r.dupe, farm: farmView(f, playerId, now) } };
 }
 
 const rng = () => randomInt(0, 2 ** 31) / 2 ** 31;

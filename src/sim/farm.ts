@@ -578,11 +578,14 @@ export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): {
     earned = EGG_WINS.filter((w) => wins >= w).length;
     if (wins >= RANKED_REFUND_WINS && f.tickets < TICKET_HOLD) (f.tickets++, (ticket = true));
   } else if (wins >= CASUAL_TICKET_WINS) {
-    if (!f.casualEgg) earned = 1;
-    if (!f.casualEgg && f.eggs.length < NEST) {
-      f.eggs.push({ h: 0, need: EGG_HOURS[10], from: now, kind: 10 });
+    // once a day: a full bag loses that day's egg (and says so), it does not wait for a later run
+    if (!f.casualEgg) {
+      earned = 1;
       f.casualEgg = true;
-      eggs = 1;
+      if (f.eggs.length < NEST) {
+        f.eggs.push({ h: 0, need: EGG_HOURS[10], from: now, kind: 10 });
+        eggs = 1;
+      }
     }
     if (!f.casualTicket && f.tickets < TICKET_HOLD) {
       f.tickets++;

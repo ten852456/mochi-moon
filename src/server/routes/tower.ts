@@ -256,7 +256,8 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
       if (g.kit && !GEAR_ON) V.wear(v, g.kit.id, KIT_WEAR, now);
       if (g.seal) V.wear(v, g.seal.id, SEAL_WEAR, now);
     }
-    // ore to the town
+    // ore and eggs go to the town: like an Arena run's eggs, they need one (a climb never creates it: the town's
+    // first visit sets up its gift and ruins)
     const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
     if (farm) {
       rewards.ore = ORE_PER_FLOOR * Math.min(ORE_FLOORS, full.reached);

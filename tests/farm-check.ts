@@ -331,6 +331,10 @@ const veteran = () => {
   h.eggs = Array.from({ length: F.NEST }, () => ({ h: 0, need: 0, from: T0, kind: 3 as const }));
   const full = F.runEnded(h, 'ranked', 10, T0);
   check('run end: a full bag loses them, and says so', full.eggs === 0 && full.kinds.length === 0 && full.missed === 2);
+  const lost = F.runEnded(h, 'casual', 10, T0);
+  h.eggs.pop();
+  const again = F.runEnded(h, 'casual', 10, T0);
+  check('casual: a full bag loses that day egg, a later run that day gets none', lost.missed === 1 && lost.eggs === 0 && again.eggs === 0 && again.missed === 0 && h.eggs.length === F.NEST - 1);
 }
 
 // the Dressing Room: wearing parts costs stardust, only owned pieces on owned heroes, class shapes locked

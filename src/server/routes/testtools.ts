@@ -8,6 +8,7 @@ import * as C from '../../sim/cosmetics';
 import { HEROES } from '../../sim/heroes';
 import { LINES } from '../../sim/types';
 import * as G from '../../shared/gear';
+import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { GEAR_ON, db, save } from '../store';
@@ -20,6 +21,7 @@ export const TEST_TOOLS = process.env.TEST_TOOLS === 'on';
 const STARDUST = 5000;
 const BALANCE = 10_000; // cents
 const TOWN_LV = 10;
+const SEALS = 6;
 
 export function adminTestPlayer(raw: unknown): Res {
   if (!TEST_TOOLS) return { status: 403, json: { error: 'test tools are off on this server (TEST_TOOLS=on turns them on)' } };
@@ -29,10 +31,12 @@ export function adminTestPlayer(raw: unknown): Res {
 
   // the store: a Save for every hero, Seals of every line, supplies, Moonstone, test money; equipment when it is on
   const v0 = db.vaults[playerId];
-  const room = (s: 'ration' | 'spareHeart') => Math.max(0, 20 - (v0?.supplies?.[s] ?? 0));
+  const room = (s: 'ration' | 'spareHeart') => Math.max(0, V.SUPPLY_MAX - (v0?.supplies?.[s] ?? 0));
+  // a hero keeps the build it already has (only missing ones get a bot build); Seals up to 6, never past the stash
+  const sealRoom = Math.max(0, Math.min(SEALS - (v0?.seals.length ?? 0), V.STASH_MAX - (v0?.seals.length ?? 0)));
   const grants: Record<string, unknown>[] = [
-    ...HEROES.map((h) => ({ kind: 'save', hero: h.id })),
-    ...LINES.slice(0, 6).map((line, i) => ({ kind: 'seal', line, grade: 'C', roll: 7 + (i % 3), timing: i % 2 ? 'late' : 'early' })),
+    ...HEROES.filter((h) => !v0?.saves[h.id]).map((h) => ({ kind: 'save', hero: h.id })),
+    ...LINES.slice(0, sealRoom).map((line, i) => ({ kind: 'seal', line, grade: 'C', roll: 7 + (i % 3), timing: i % 2 ? 'late' : 'early' })),
     ...(room('ration') ? [{ kind: 'supply', id: 'ration', n: room('ration') }] : []),
     ...(room('spareHeart') ? [{ kind: 'supply', id: 'spareHeart', n: room('spareHeart') }] : []),
     { kind: 'moonstone', n: 2, source: 'weekly' },
@@ -58,8 +62,11 @@ export function adminTestPlayer(raw: unknown): Res {
   for (const r of ['wood', 'ore', 'crystal'] as const) f.res[r] = Math.max(f.res[r], F.capOf(f, r), r === 'crystal' ? 300 : 0);
   f.tickets = Math.max(f.tickets, F.TICKET_HOLD);
   f.machines = F.MACHINES_MAX;
-  F.machineSlots(f);
   for (const kind of C.EGG_KINDS) if (f.eggs.length < F.NEST) f.eggs.push({ h: 0, need: 0, from: now, kind });
+  // the machines too: one egg ready to hatch now, the others mid-way
+  F.machineSlots(f).forEach((m, i, slots) => {
+    if (!m) slots[i] = { egg: { h: 0, need: 0, from: now, kind: C.EGG_KINDS[i % C.EGG_KINDS.length] }, start: now, ms: i === 0 ? 0 : (6 + 4 * i) * 3_600_000 };
+  });
   const looks = C.PARTS.filter((p) => !p.cls).flatMap((p) => [1, 4, 9, 16].map((n) => C.variantId(p.id, n)));
   f.cosmetics = [...new Set([...f.cosmetics, ...looks])];
   f.updatedAt = now;

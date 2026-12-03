@@ -903,9 +903,13 @@ function dropRankedOffer() {
 }
 /** the heroes offered for the next run: from its seed off chain (none while the Ranked offer is on its way), from the chain's randomness on chain */
 const offerOf = (seed: number | null) => (seed === null ? [] : R.offerFor(pickMode, seed, FU.usablePool() ?? undefined, sealNeed()));
-/** owner 2026-12-03: a new player's first Casual runs always offer an owned hero with no Seal on yet (sim/run.ts offerFor) */
+/**
+ * owner 2026-12-03: a new player's first Casual runs always offer an owned hero with no Seal on yet (sim/run.ts
+ * offerFor). Only Casual runs count (a Ranked run never gets the guarantee, so it must not use it up). Off chain only:
+ * on chain the program draws the offer from its own randomness and checks the pick, so the game cannot change it.
+ */
 function sealNeed(): string[] | undefined {
-  if (!FU.farm || Math.max(VU.vault?.runs ?? 0, M.localHistory().length) >= R.GUARANTEE_RUNS) return undefined;
+  if (!FU.farm || M.localHistory().filter((x) => x.mode !== 'ranked').length >= R.GUARANTEE_RUNS) return undefined;
   const seals = VU.vault?.seals ?? [];
   return FU.farm.owned.filter((h) => !seals.some((s) => s.on === h));
 }
@@ -1984,7 +1988,7 @@ function claimReward(r: R.RunState) {
   const best = M.bestNote(r.id);
   const summary: M.RunSummary = {
     runId: r.id, hero: r.hero, wins: r.wins, losses: r.losses, days: r.log.length, conceded: !!r.conceded, at: Date.now(),
-    bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn,
+    bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn, mode: r.mode ?? 'casual',
   };
   M.saveLocalRun(summary);
   // given up before its first fight: the server has no record of the run (it would answer 404), and there is

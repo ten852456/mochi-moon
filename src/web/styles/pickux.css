@@ -202,7 +202,7 @@ body.info-detail .pk-back { justify-content: flex-start; }
 @media (prefers-reduced-motion: reduce) {
   .pk-card, .pk-inner, .pk-veil, .pk-head { transition-duration: 0.01s !important; }
   .deal .pk-card, .deal .pk-head, .deal .pk-veil, .pk-shine, .pk-front .hero-art, .pk-start::after, .rd-shape, .rd-dot { animation: none !important; }
-  .pk-stats, .pk-start { transition-duration: 0.01s !important; }
+  .pk-stats, .pk-start, .pk-all { transition-duration: 0.01s !important; }
 }
 
 /* low graphics tier (perf.ts): no blur, no sweeping shine, no glow filter */
@@ -221,7 +221,9 @@ html[data-perf='low'] .pk-front .hero-art { animation: none; }
 .pk-card .pk-front { box-shadow: inset 0 0 0 4px var(--own); }
 .pk-own { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 2; padding: 3px 0; border-radius: 10px; text-align: center; font-size: 14px; font-weight: 700; background: var(--own); color: var(--own-fg); }
 .pk-state { position: relative; max-width: 100%; padding: 4px 10px; border-radius: 10px; background: rgba(21, 15, 40, 0.75); color: #e9e2ff; font-size: 12px; line-height: 1.35; text-align: center; }
-.pk-all { position: absolute; left: 14px; top: 86px; z-index: 4; width: 196px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; border-radius: 16px; font-size: 13px; }
+.pk-all { position: absolute; left: 14px; top: 86px; z-index: 4; width: 196px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; border-radius: 16px; font-size: 13px; transition: opacity 0.3s, transform 0.4s, visibility 0s; }
+/* a hero's details open: the list makes way for the strengths radar, and comes back with ← Other heroes (owner 2026-12-04) */
+.pickv.has-focus .pk-all { opacity: 0; visibility: hidden; transform: translateX(-40px); pointer-events: none; transition: opacity 0.25s, transform 0.3s, visibility 0s 0.3s; }
 .pk-chips { display: flex; flex-direction: column; gap: 5px; }
 .pk-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 2px; border-radius: 999px; font-weight: 600; background: #2fbf71; color: #0e2a1a; }
 .pk-chip.own-trial { background: #4aa3ff; color: #0d1e36; }

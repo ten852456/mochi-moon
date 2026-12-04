@@ -1082,7 +1082,7 @@ function renderTitle() {
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
   ${modeTabs ? `<div class="pk-modes">${modeTabs}</div>` : ''}
   <div class="pk-cards">${cards}${noRuns && !offered.length ? noTicketHTML() : ''}${!noRuns && !runActive() && !C.chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}${!runActive() && C.chainOn() && !offered.length ? chainDrawHTML(noRuns) : ''}</div>
-  ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
+  ${!runActive() ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
   <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${L('เริ่ม!', 'Start!')} ▶</button>
   <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}

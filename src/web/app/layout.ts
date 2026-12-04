@@ -383,6 +383,9 @@ export function placeStage() {
       top: pan ? '0' : `${top}px`,
       width: `${w}px`,
       height: `${h}px`,
+      // Phaser writes overflow: hidden here when #stage has no height at boot; the pannable map needs farm.css's
+      // overflow: visible, or a zoom in clips the scaled canvas to its old box until the gesture ends
+      overflow: '',
       transform: pan ? `translate3d(${stageLeft(placed)}px,${stageTop(placed)}px,0)` : '',
     });
     const cv = stageEl.firstElementChild as HTMLElement | null;

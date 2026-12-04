@@ -42,8 +42,8 @@ pub use climb::*;
 pub mod store;
 pub use store::*;
 pub mod market;
-/// the public run card: name, best Ranked run, last two finished runs (post-round build disclosure)
-pub mod card;
+/// the public board: name, score, wins, losses and final build of each best finished Ranked run (no lasting replays)
+pub mod board;
 pub use market::*;
 
 declare_id!("7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r");
@@ -320,17 +320,13 @@ pub mod mochi_game {
                 .invoke_signed(&[signer_seeds])?;
             }
             // public (everyone reads them): the Tower board, the market shards, and (owner 2026-12-04) the pool, which only
-            // ever holds finished runs, the live ranking and the run cards
-            K_TBOARD | K_MARKET | K_POOL | K_RANKING | K_CARD => {
+            // ever holds finished runs, and the live ranking (board.rs)
+            K_TBOARD | K_MARKET | K_POOL | K_RANKING => {
                 match kind {
                     K_TBOARD => drop(view_mut::<TowerBoard>(&acc)?),
                     K_MARKET => drop(view_mut::<MarketShard>(&acc)?),
                     K_POOL => drop(view_mut::<Pool>(&acc)?),
-                    K_RANKING => drop(view_mut::<Ranking>(&acc)?),
-                    _ => {
-                        let c = view_mut::<card::Card>(&acc)?;
-                        require_keys_eq!(c.owner, signer, GameError::NotOwner);
-                    }
+                    _ => drop(view_mut::<Ranking>(&acc)?),
                 }
                 if !exists {
                     permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, vec![], signer_seeds, false)?;
@@ -627,15 +623,8 @@ pub mod mochi_game {
             let run = run_mut(&mut pl);
             (build_bytes(&run.to_build()), run.wins as i64, run.losses as i64)
         };
-        // remaining accounts: the owner's Tower (optional, first) and the season's Card (required, found by its PDA)
-        let card_key = Pubkey::find_program_address(&[b"card", &pl.season.to_le_bytes(), pl.owner.as_ref()], &crate::ID).0;
-        let card_acc = ctx.remaining_accounts.iter().find(|a| a.key() == card_key).ok_or(GameError::BadAccount)?;
-        {
-            let mut c = view_mut::<card::Card>(card_acc)?;
-            require!(c.magic == card::CARD_MAGIC && c.owner == pl.owner && c.season == pl.season, GameError::BadAccount);
-            archive(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, slot, &mut c)?;
-        }
-        if let Some(tower) = ctx.remaining_accounts.iter().find(|a| a.key() != card_key) {
+        archive(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, slot)?;
+        if let Some(tower) = ctx.remaining_accounts.first() {
             // the store's Seal offer rolls: from the run's VRF secret (fixed when the run began, read by nobody)
             let h = hashv(&[&b"mochi-seal"[..], &pl.revealed_secret[..], &pl.revealed_vrf[..], &pl.revealed_run.to_le_bytes()[..]]).to_bytes();
             let rnd = [u32::from_le_bytes(h[..4].try_into().unwrap()), u32::from_le_bytes(h[4..8].try_into().unwrap())];
@@ -702,7 +691,6 @@ pub mod mochi_game {
             pl.journal = [0; JOURNAL_MAX];
             pl.journal_len = 0;
             pl.last_opp = [0; BUILD_BYTES];
-            pl.fights.fill(0);
             pl.last_seed = 0;
             pl.claim_proof = [0; 32 * LB_DEPTH];
             pl.claim_ready = 0;
@@ -717,7 +705,7 @@ pub mod mochi_game {
         {
             let mut r = ctx.accounts.ranking.load_mut()?;
             require!(r.magic == RANK_MAGIC && r.closed == 1 && r.published == 0 && r.issued >= r.used, GameError::BadStatus);
-            r.entries = [Entry::default(); LB_SIZE];
+            r.entries = bytemuck::Zeroable::zeroed();
             r.published = 1;
         }
         let a = &ctx.accounts;
@@ -742,19 +730,12 @@ pub mod mochi_game {
     // ======================= the town (town.rs): one lasting Profile per wallet =======================
 
     /// Create the wallet's Profile on Solana (once, for good; the player pays its rent + the TEE permission's).
-    /// The wallet's season Card (on Solana, then delegated with kind K_CARD and a public permission).
-    pub fn init_card(ctx: Context<InitCard>, season: u32) -> Result<()> {
-        prefund(&ctx.accounts.owner, &ctx.accounts.card.to_account_info(), &ctx.accounts.system_program, 0)?;
-        card::init(&mut *ctx.accounts.card.load_init()?, season, ctx.accounts.owner.key());
-        Ok(())
-    }
-
-    /// The name on the public leaderboard (owner or session key, on the TEE). UTF-8, at most 48 bytes.
+    /// The name for the public leaderboard (owner or session key, on the TEE; UTF-8, at most 48 bytes). Kept in the
+    /// private Player; `finish_run` copies it to the Ranking row when the run makes the board.
     pub fn set_name(ctx: Context<SetName>, name: Vec<u8>) -> Result<()> {
-        let pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
-        let mut c = ctx.accounts.card.load_mut()?;
-        require!(c.magic == card::CARD_MAGIC && c.owner == pl.owner && c.season == pl.season, GameError::BadAccount);
-        card::set_name(&mut c, &name)
+        let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
+        pl.name_len = board::put_name(&mut pl.name, &name)?;
+        Ok(())
     }
 
     pub fn init_profile(ctx: Context<InitProfile>) -> Result<()> {
@@ -1259,10 +1240,9 @@ fn start_run(pl: &mut Player, hero: u8, rs: u32) {
     pl.rand_log = [0; 16 * RAND_LOG];
     pl.pend_state = PEND_NONE;
     pl.journal_len = 0;
-    pl.fights.fill(0);
     pl.fought = 0;
     pl.prev = build_bytes(&Build { hero, ..Default::default() });
-    pl.last_day = 0;
+    clear_last_fight(pl);
     pl.status = ST_RUN;
 }
 
@@ -1332,8 +1312,6 @@ fn do_fight(pl: &mut Player, _sx: &mut RunSecret, _pool: &mut Pool, _rk: &mut Ra
     pl.last_day = day;
     pl.last_kind = kind;
     pl.last_result = (o.winner + 2) as u8; // 1 draw, 2 won, 3 lost
-    let res = pl.last_result;
-    card::log_fight(&mut pl.fights, day, opp, seed, kind, res);
     // the run's end: ENDED, archived by finish_run, which also has the owner's Tower (Hero Book, line rank, Seal
     // offer); the VRF callback that resolves this fight cannot take that account
     after_actions(pl);
@@ -1342,7 +1320,7 @@ fn do_fight(pl: &mut Player, _sx: &mut RunSecret, _pool: &mut Pool, _rk: &mut Ra
 
 /// Store the run's ghost (final build + every fought day), update the personal best + ranking, and reveal the
 /// run's secret (anyone can now re-check every roll of the run against `secret_commit`).
-fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranking, prof: &mut Profile, slot: u64, card: &mut card::Card) -> Result<()> {
+fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranking, prof: &mut Profile, slot: u64) -> Result<()> {
     pl.revealed_secret = sx.secret;
     pl.revealed_vrf = sx.vrf;
     pl.revealed_run = pl.run_no;
@@ -1370,41 +1348,64 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     let seat = pl.seat as usize;
     ghost_set_mut(pool, seat).add(pl.run_no, hero, end, &pl.journal[..len]);
     let score = wins as u32 * 100 + core::cmp::max(hp, 0) as u32;
-    let new_best = pl.mode == MODE_RANKED && score > pl.best_score;
-    // the run is over: now (and only now) it goes on the public Card (card.rs: post-round disclosure)
-    card::record(
-        card,
-        &card::Finished {
-            slot, run_no: pl.run_no, score, secret: pl.revealed_secret, vrf: pl.revealed_vrf, commit: pl.secret_commit,
-            hero, mode: pl.mode, wins: wins as u8, losses: losses as u8, hp: hp as i8, end_day: end, fought: pl.fought,
-            journal: &pl.journal[..len], fights: &pl.fights,
-        },
-        new_best,
-    );
     // the leaderboard counts Ranked runs only (meta.ts: a casual run never sets the best)
-    if new_best {
+    if pl.mode == MODE_RANKED && score > pl.best_score {
         // strictly greater: an equal score later never replaces the first one (tie → first achieved)
         pl.best_score = score;
         pl.best_slot = slot;
-        lb_update(rk, pl.owner, score, slot, wins as u8, losses as u8);
+        // the run is over: now (and only now) its name, score, wins, losses and final build go public (board.rs)
+        let row = Row { score, slot, wins: wins as u8, losses: losses as u8, name: pl.name, name_len: pl.name_len, build: board::pack_build(&cur) };
+        lb_update(rk, pl.owner, &row);
     }
+    // no lasting replays: the last fight's inputs go with the run
+    clear_last_fight(pl);
     pl.status = ST_IDLE;
     Ok(())
 }
 
-fn lb_update(r: &mut Ranking, player: Pubkey, score: u32, slot: u64, wins: u8, losses: u8) {
+/// The last fight's inputs (its player's replay of it while the run lasts): gone once the run is over or a new one
+/// starts. `prev` is kept: it is the next fight's journal base, and start_run resets it.
+fn clear_last_fight(pl: &mut Player) {
+    pl.last_opp = [0; BUILD_BYTES];
+    pl.last_seed = 0;
+    pl.last_day = 0;
+    pl.last_kind = 0;
+    pl.last_result = 0;
+}
+
+/// What a finished best Ranked run puts on the public board.
+struct Row {
+    score: u32,
+    slot: u64,
+    wins: u8,
+    losses: u8,
+    name: [u8; board::NAME_MAX],
+    name_len: u8,
+    build: [u8; board::PACKED_BUILD],
+}
+fn fill_entry(e: &mut Entry, player: Pubkey, w: &Row) {
+    e.player = player;
+    e.score = w.score;
+    e.slot = w.slot;
+    e.wins = w.wins;
+    e.losses = w.losses;
+    e.name = w.name;
+    e.name_len = w.name_len;
+    e.build = w.build;
+}
+
+fn lb_update(r: &mut Ranking, player: Pubkey, w: &Row) {
     let n = r.used as usize;
     let better = |s: u32, t: u64, s2: u32, t2: u64| s > s2 || (s == s2 && t < t2);
     if let Some(i) = r.entries[..n].iter().position(|e| e.player == player) {
-        r.entries[i].score = score;
-        r.entries[i].slot = slot;
-        r.entries[i].wins = wins;
-        r.entries[i].losses = losses;
+        fill_entry(&mut r.entries[i], player, w);
     } else if n < LB_SIZE {
-        r.entries[n] = Entry { player, score, issued: 0, wins, losses, _p: 0, slot };
+        r.entries[n] = bytemuck::Zeroable::zeroed();
+        fill_entry(&mut r.entries[n], player, w);
         r.used += 1;
-    } else if better(score, slot, r.entries[LB_SIZE - 1].score, r.entries[LB_SIZE - 1].slot) {
-        r.entries[LB_SIZE - 1] = Entry { player, score, issued: 0, wins, losses, _p: 0, slot };
+    } else if better(w.score, w.slot, r.entries[LB_SIZE - 1].score, r.entries[LB_SIZE - 1].slot) {
+        r.entries[LB_SIZE - 1] = bytemuck::Zeroable::zeroed();
+        fill_entry(&mut r.entries[LB_SIZE - 1], player, w);
     } else {
         return;
     }
@@ -1477,8 +1478,6 @@ pub const K_TSLICE: u8 = 8;
 pub const K_TBOARD: u8 = 9;
 /// a market shard (["market", shard]): public
 pub const K_MARKET: u8 = 10;
-/// the wallet's season Card (["card", season, owner]): public
-pub const K_CARD: u8 = 11;
 
 /// the seeds (without bump) of kind `kind`'s PDA; Player / RunSecret use the signer's key
 fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey) -> Result<([&'a [u8]; 3], usize)> {
@@ -1494,7 +1493,6 @@ fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey)
         K_TSLICE => ([b"tslice", signer.as_ref(), sh], 3),
         K_TBOARD => ([b"tboard", s, &[]], 2),
         K_MARKET => ([b"market", sh, &[]], 2),
-        K_CARD => ([b"card", s, signer.as_ref()], 3),
         _ => return err!(GameError::BadAccount),
     })
 }
@@ -1612,7 +1610,7 @@ pub struct Season {
 const PLAYER_HEAD: usize = 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 12 + 4;
 /// the day-1 shop (5 offers × 11 B) of each of the 3 offered heroes: shown openly before the pick (owner decision)
 pub const PREVIEW_BYTES: usize = 3 * 5 * 11;
-const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + card::FIGHTS_BYTES;
+const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1;
 pub const PLAYER_PAD: usize = (8 - PLAYER_BODY % 8) % 8;
 
 /// One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds.
@@ -1685,9 +1683,9 @@ pub struct Player {
     pub casual_nth: u8,
     /// a Casual run: the heroes it may offer (owned + rotation, at begin_casual)
     pub usable: u16,
-    /// this run's fights so far (card::log_fight): private like the rest of the Player until finish_run copies the
-    /// finished run to the public Card
-    pub fights: [u8; card::FIGHTS_BYTES],
+    /// the leaderboard name (set_name; UTF-8): copied to the Ranking row when a finished run makes the board
+    pub name: [u8; board::NAME_MAX],
+    pub name_len: u8,
     pub _pad: [u8; PLAYER_PAD],
 }
 const _: () = assert!(core::mem::offset_of!(Player, mode) == 6350 && core::mem::offset_of!(Player, usable) == 6352);
@@ -1736,21 +1734,26 @@ pub struct Pool {
     pub ghosts: [u8; SEATS * GHOST_SET],
 }
 
+/// A public board row (board.rs): the player's best finished Ranked run. 160 B.
 #[zero_copy]
-#[derive(Default)]
 pub struct Entry {
     pub player: Pubkey,
     pub score: u32,
     pub issued: u8,
-    /// the best run's wins and losses (public on the live leaderboard)
     pub wins: u8,
     pub losses: u8,
-    pub _p: u8,
+    pub name_len: u8,
     pub slot: u64,
+    /// UTF-8, `name_len` bytes
+    pub name: [u8; board::NAME_MAX],
+    /// the run's final build, packed (board::pack_build)
+    pub build: [u8; board::PACKED_BUILD],
+    pub _p: [u8; 3],
 }
+const _: () = assert!(core::mem::size_of::<Entry>() == 160);
 
-/// Season ranking: PUBLIC on the TEE (owner 2026-12-04: a live public leaderboard of finished runs); the top 16 by
-/// best Ranked score, then the Merkle root of the rewards.
+/// Season ranking: PUBLIC on the TEE (owner 2026-12-04: a live public leaderboard of finished runs, board.rs); the
+/// top 16 by best Ranked score, then the Merkle root of the rewards.
 #[account(zero_copy)]
 pub struct Ranking {
     pub magic: u32,
@@ -1831,22 +1834,10 @@ pub struct InitPlayer<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(season: u32)]
-pub struct InitCard<'info> {
-    #[account(mut)]
-    pub owner: Signer<'info>,
-    #[account(init, payer = owner, space = 8 + core::mem::size_of::<card::Card>(), seeds = [b"card".as_ref(), &season.to_le_bytes(), owner.key().as_ref()], bump)]
-    pub card: AccountLoader<'info, card::Card>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
 pub struct SetName<'info> {
     pub owner: Signer<'info>,
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
-    #[account(mut)]
-    pub card: AccountLoader<'info, card::Card>,
 }
 
 #[derive(Accounts)]

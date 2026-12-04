@@ -59,29 +59,31 @@ public). For good, one `Profile` per wallet (["profile", owner]: the town, resou
 eggs, machines, looks, stardust; private to the owner + session key) and one `Tower` per wallet (["tower", owner]: the
 Hero Book, the season's counted climbs, the climb in progress; private to the owner + session key) with its 3 fight
 slices (["tslice", owner, i], 8,928 B each, private with no members); per season a public Tower board
-(["tboard", season], the top 20 climbs) and one public run `Card` per wallet (["card", season, owner], 8,672 B).
-Player and RunSecret are delegated to the TEE and private (permission program); the pool and the ranking are delegated
-and PUBLIC; only the season's final results come back to Solana.
+(["tboard", season], the top 20 climbs). Player and RunSecret are delegated to the TEE and private (permission
+program); the pool and the ranking are delegated and PUBLIC; only the season's final results come back to Solana.
 
-**Post-round disclosure (owner decision 2026-12-04).** The leaderboard is live and public (names, ranks, points,
-wins, losses), and a player's builds become public once their round (one Arena run) is over, never before. Enforced
-by the program, not the UI: while a run goes on, its days (the ghost journal) and its fights (opponent, seed, result:
-`Player.fights`) are only in the private Player account; `finish_run` (`archive`) is the one place that copies them,
-with the run's revealed secret, onto the public Card (the best Ranked run + the last two finished runs). The pool only
-ever holds finished runs (also written by `archive`), so opponents and Scout read public data. No instruction logs a
-build. Anyone can replay a finished run's fights from the Card with the TS sim (`src/web/features/chain/cardChain.ts`)
-and re-check its rolls against the commitment.
+**Public board, post-round disclosure, last-fight replay (owner decisions 2026-12-04; src/board.rs).** The leaderboard
+is live and public: each Ranking row (160 B, top 16) holds the player's name, score, wins, losses and the final build
+of their best finished Ranked run. A run's build becomes public only when its round (one Arena run) is over, never
+before: `finish_run` (`archive`) is the one place that writes a Ranking row or a pool ghost (which opponents and Scout
+read). Nothing else is published: no fight logs, no opponent builds, no lasting replays, and no per-player public
+account. Replay = the last fight of the run in progress only, for its player: its inputs (`prev`, `last_opp`,
+`last_seed`, `last_day`, about 190 B already in the private Player) are simulated again in the browser, also after a
+reload; the next fight overwrites them, and `finish_run` and the next run's start clear them. The name is kept in the
+private Player (`set_name`) and copied to the row only when a finished run makes the board. No instruction logs a
+build. Trade-off accepted by the owner: a board score cannot be re-checked by replaying the run; it rests on the
+program running in the attested TEE (top-16 verification records skipped for now).
 
 Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
 
 - **delegation + privacy (one instruction each, `kind`: 0 Player, 1 RunSecret, 2 SeasonSecret, 3 Pool shard,
   4 Ranking, 5 Profile, 6 Monument, 7 Tower, 8 Tower fight slice (shard = its index), 9 Tower board, 10 market
-  shard, 11 Card; args
+  shard; args
   `kind, season, shard`):** `delegate` (to the TEE validator) and
   `set_permission` (TEE). Player / RunSecret / Profile: their owner signs; SeasonSecret: the season admin signs (pass
   the Season account; the other kinds pass the program id for "none"). Permissions: Player and Profile = owner +
-  session key, Tower = owner + session key; Monument, Tower board, market, Pool, Ranking and Card = public (Card: its
-  owner signs); all others no members.
+  session key, Tower = owner + session key; Monument, Tower board, market, Pool and Ranking = public; all others no
+  members.
 - **admin / season:** `init_season` (+ season secret commitment), `init_season_secret`, `delegate` + `set_permission`
   (kind 2), `set_season_secret` (TEE, must match the commitment), `set_season_end`, `init_pool`, `init_ranking`,
   `delegate` + `set_permission` (kinds 3, 4), `init_monument` + `delegate` + `set_permission` (kind 6),
@@ -89,9 +91,8 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
 - **player setup (owner signs):** `init_profile` (once per wallet), `init_player` (creates Player + RunSecret),
   `delegate` (kinds 0, 1, 5), then on the TEE `set_session` + `set_profile_session` + `set_permission` (kinds 0, 1, 5);
   `revoke_session`, `revoke_profile_session`; `init_tower` (once per wallet: Tower + 3 fight slices), `delegate`
-  (kinds 7, 8 × 3), then on the TEE `set_tower_session` + `set_permission` (kinds 7, 8 × 3); `init_card(season)` +
-  `delegate` + `set_permission` (kind 11) once per season; `set_name(name)` (UTF-8, ≤ 48 bytes, the leaderboard name;
-  the client sends it with `finish_run`)
+  (kinds 7, 8 × 3), then on the TEE `set_tower_session` + `set_permission` (kinds 7, 8 × 3); `set_name(name)` (owner
+  or session key; UTF-8, ≤ 48 bytes, kept in the Player; the client sends it with `finish_run`)
 - **town (owner or session key, on the TEE; ops encoded as in engine `farm.rs` `decode_action`):** `farm_act` (ops
   without a roll, all-or-nothing), `farm_request` (collect / recall / upgrade, hatch, the season turn: checked and
   fixed, then the VRF callback `farm_apply` applies it), `retry_farm_request` (after VRF_TIMEOUT_SLOTS). `begin_run`

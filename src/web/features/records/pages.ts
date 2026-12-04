@@ -13,6 +13,8 @@ import { LINE_NAME, lineLabel } from '../../../sim/skills';
 import { LINES } from '../../../sim/types';
 import { noteText, runBestText, type FinishRunResult, type FightNote, type LbEntry, type Leaderboard, type Period, type Profile, type RunSummary, type Scout } from './meta';
 import { esc } from '../../ui/html';
+import { buildCardHTML } from '../../ui/depthUI';
+import { WIN_TARGET } from '../../../sim/run';
 import { eggsGotHTML } from '../town/eggs';
 import * as RK from '../../../shared/rank';
 import * as RU from './rank';
@@ -21,8 +23,21 @@ export { esc } from '../../ui/html';
 
 const heroName = (id: string) => HEROES_BY_ID[id]?.name ?? id;
 const replayHref = (id: string) => `?replay=${encodeURIComponent(id)}`;
-/** chain mode: the player's best run, its build and its last fight (public once the run is finished) */
-const lbWatch = (e: LbEntry) => (e.replay ? ` <a class="lb-watch small" href="${replayHref(e.replay)}">${L('▶ ดู build', '▶ Build')}</a>` : '');
+/** chain mode: the final build of the player's best finished run (public on chain once that run is over) */
+const lbWatch = (e: LbEntry) => (e.build ? ` <button class="lb-watch small ghost" data-a="lbBuild" data-i="${e.rank}">${L('▶ ดู build', '▶ Build')}</button>` : '');
+/** The build card of a board row (chain mode): the final build of that player's best finished Ranked run. */
+export function lbBuildModal(e: LbEntry, art: (hero: string, cls?: string) => string): string {
+  const b = e.build;
+  if (!b) return '';
+  const card = buildCardHTML({
+    hero: b.hero, heroArt: art(b.hero, ''), player: displayName(e.name), won: (e.wins ?? 0) >= WIN_TARGET, wins: e.wins ?? 0, losses: e.losses ?? 0,
+    winTarget: WIN_TARGET, skills: b.skills, relics: b.relics ?? [], log: [], rating: e.score, ratingLabel: L('คะแนนรอบ', 'run score'),
+  });
+  return `<div class="modal" data-a="lbBuildClose"><div class="modal-box" role="dialog" aria-label="${esc(L('build ที่เปิดเผย', 'Disclosed build'))}">
+    <div class="modal-h"><b>#${e.rank} ${esc(displayName(e.name))}</b> <span class="muted small">${L('build สุดท้ายของรอบที่ดีที่สุด (เปิดเผยหลังจบรอบ)', 'final build of the best run (public once the run is over)')}</span>
+      <button class="small ghost" data-a="lbBuildClose">${L('ปิด ✕', 'Close ✕')}</button></div>
+    ${card}</div></div>`;
+}
 
 /** Tiny decorative stars + moon for page headers (pure CSS shapes, aria-hidden). */
 const sky = () => `<div class="mm-sky" aria-hidden="true"><i class="mm-moon"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="s4"></i><i class="s5"></i></div>`;

@@ -216,8 +216,6 @@ export const towerPda = () => pda([enc('tower'), owner.toBytes()]);
 export const slicePda = (i: number) => pda([enc('tslice'), owner.toBytes(), u16(i)]);
 /** a season's public Tower board */
 export const boardPda = (season: number) => pda([enc('tboard'), u32(season)]);
-/** the wallet's public Card for this season (program src/card.rs): name, best Ranked run, last two finished runs */
-export const cardPda = () => pda([enc('card'), u32(cfg!.season), owner.toBytes()]);
 /** anchor discriminator: sha256("global:<name>")[..8] */
 const disc = (name: string) => sha256(enc(`global:${name}`)).subarray(0, 8);
 function ix(name: string, data: number[] | Uint8Array, keys: { pubkey: PublicKey; isSigner: boolean; isWritable: boolean }[]) {
@@ -235,14 +233,13 @@ const keysP = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda())
 const keysBegin = () => [W(session.publicKey, true), W(playerPda()), W(secretPda()), Rd(seasonSecretPda()), Rd(seasonPda()), W(profilePda()), ...vrfTail()];
 const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda()), Rd(poolPda()), Rd(rankPda()), Rd(profilePda()), Rd(seasonPda()), ...vrfTail()];
 // + the Tower: its Hero Book records the run's build (skipped by the program while the Tower is not made)
-// + the Card (required): the finished run goes on it, the one place a run's builds become public (card.rs)
-const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), W(towerPda()), W(cardPda())];
+const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), W(towerPda())];
 const tee = () => cfg!.mode === 'tee';
 /** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
-export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, pda, enc, u32, u16, seasonPda, profilePda, towerPda, slicePda, boardPda, cardPda } : null);
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, pda, enc, u32, u16, seasonPda, profilePda, towerPda, slicePda, boardPda } : null);
 
 /** `delegate` / `set_permission` kinds (program K_*) */
-const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8, K_CARD = 11;
+const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8;
 /** args of `delegate` / `set_permission`: kind u8, season u32, shard u16 (a Tower slice: its index) */
 const kindArgs = (kind: number, shard = cfg!.shard) => [kind, ...u32(cfg!.season), ...u16(shard)];
 function delegateIx(kind: number, acc: PublicKey, shard?: number): TransactionInstruction {
@@ -314,7 +311,7 @@ async function teeToken(url: string): Promise<string> {
   return r.token;
 }
 
-/** Player account offsets (8-byte discriminator + mochi-game Player, layout 6: + the run's fight log at the end) */
+/** Player account offsets (8-byte discriminator + mochi-game Player, layout 6: + the leaderboard name at the end) */
 const OFF = {
   vrfSlot: 8, pendSlot: 8 + 8, sessionExpiry: 8 + 32, sessionKey: 8 + 72, runNo: 8 + 208, bestScore: 8 + 216, lastSeed: 8 + 224,
   lookSeed: 8 + 220, revealedRun: 8 + 232, pendReq: 8 + 236, seat: 8 + 252, status: 8 + 253, lastDay: 8 + 255, lastResult: 8 + 256, lastKind: 8 + 257,
@@ -447,13 +444,10 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   }
   if (fresh) {
     say('approve', 'approve 1/2 in your wallet: create your season account');
-    const ixs = [
-      ix('init_player', [...u32(cfg!.season), ...u16(cfg!.shard)], [W(owner, true), W(playerPda()), W(secretPda()), Rd(SystemProgram.programId)]),
-      ix('init_card', [...u32(cfg!.season)], [W(owner, true), W(cardPda()), Rd(SystemProgram.programId)]),
-    ];
+    const ixs = [ix('init_player', [...u32(cfg!.season), ...u16(cfg!.shard)], [W(owner, true), W(playerPda()), W(secretPda()), Rd(SystemProgram.programId)])];
     if (tee()) {
       if (!owner.equals(session.publicKey)) ixs.push(SystemProgram.transfer({ fromPubkey: owner, toPubkey: session.publicKey, lamports: 10_000_000 }));
-      ixs.push(delegateIx(K_PLAYER, playerPda()), delegateIx(K_SECRET, secretPda()), delegateIx(K_CARD, cardPda()));
+      ixs.push(delegateIx(K_PLAYER, playerPda()), delegateIx(K_SECRET, secretPda()));
     }
     if (noProfile) {
       ixs.splice(1, 0, ix('init_profile', [], [W(owner, true), W(profilePda()), Rd(SystemProgram.programId)]));
@@ -486,18 +480,17 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
       ix('set_session', [...session.publicKey.toBytes(), ...until], [Rd(owner, true), W(playerPda())]),
       ix('set_profile_session', [...session.publicKey.toBytes(), ...until], [Rd(owner, true), W(profilePda())]),
     ];
-    if (tee()) ixs.push(permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()), permissionIx(K_PROFILE, profilePda()), ...(fresh ? [permissionIx(K_CARD, cardPda())] : []));
+    if (tee()) ixs.push(permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()), permissionIx(K_PROFILE, profilePda()));
     await sendOwner(game, ixs);
     p = await waitPlayer('reading your account…');
   } else if (!live && tee()) {
-    await sendOwner(game, [permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()), permissionIx(K_PROFILE, profilePda()), ...(fresh ? [permissionIx(K_CARD, cardPda())] : [])]);
+    await sendOwner(game, [permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()), permissionIx(K_PROFILE, profilePda())]);
   }
   if (p![OFF.seat] === 255) {
     await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolPda())])]);
     p = await player();
   }
   await ensureTower(say);
-  await ensureCard(say);
   try { localStorage.setItem(LOGIN_KEY, '1'); } catch { /* private mode */ }
   say('ready', '');
   return startOf(p!);
@@ -544,19 +537,6 @@ async function ensureTower(say: (state: ChainStatus, msg: string) => void): Prom
   }
 }
 const TOWER_SESSION_KEY = 'arena.chain.towerSession';
-
-/** A season account made before the Card existed: make the Card (public permission) now. */
-async function ensureCard(say: (state: ChainStatus, msg: string) => void): Promise<void> {
-  const cd = cardPda();
-  if (await base.getAccountInfo(cd, 'confirmed')) return;
-  say('approve', 'approve in your wallet: your public run card for this season (your name and your finished runs)');
-  const init = ix('init_card', [...u32(cfg!.season)], [W(owner, true), W(cd), Rd(SystemProgram.programId)]);
-  await sendOwner(base, tee() ? [init, delegateIx(K_CARD, cd)] : [init]);
-  if (!tee()) return;
-  say('connecting', 'waiting for your card on the TEE…');
-  for (let i = 0; i < 60 && !(await game.getAccountInfo(cd, 'confirmed').catch(() => null)); i++) await sleep(1500);
-  await sendOwner(game, [permissionIx(K_CARD, cd)]);
-}
 
 /**
  * Start a run: one VRF request; returns the hero choices (+ their day-1 shops) once the program's callback answered.
@@ -626,8 +606,6 @@ export interface ChainFight {
   /** chain run state after the fight */
   run: Uint8Array;
   sig: string;
-  /** the replay id (cardChain.ts): it plays once this run is finished and on the public Card */
-  fightId: string;
 }
 
 /**
@@ -675,7 +653,6 @@ export async function chainFight(): Promise<ChainFight> {
   const f: ChainFight = {
     seed: dv.getUint32(OFF.lastSeed, true), day: p[OFF.lastDay], build: buildOf(p.subarray(OFF.prev, OFF.prev + 93)), opp: buildOf(p.subarray(OFF.lastOpp, OFF.lastOpp + 93)),
     ghost: p[OFF.lastKind] === 1, won: res === 2, draw: res === 1, run: r.run, sig: r.sig,
-    fightId: `c1.${owner.toBase58()}.${dv.getUint32(OFF.runNo, true)}.${p[OFF.lastDay]}`,
   };
   noteChainFight(f);
   return f;
@@ -683,15 +660,31 @@ export async function chainFight(): Promise<ChainFight> {
 
 /** After a concede: send the queue (with the concede) + finish_run (archives the ghost, updates the ranking). */
 export async function chainFinish(name?: string): Promise<void> {
+  // the name goes with the run's end: finish_run copies it to the public board if this run makes it (board.rs)
   await sendSession([...queueIxs(), ...(name ? [setNameIx(name)] : []), ix('finish_run', [], keysFinish())]);
 }
-/** the name on the public leaderboard (UTF-8, cut to 48 bytes on a character boundary) */
+/** the name on the public leaderboard (UTF-8, cut to 48 bytes on a character boundary); kept in the private Player */
 function setNameIx(name: string): TransactionInstruction {
   let b = new TextEncoder().encode(name.trim());
   while (b.length > 48) b = new TextEncoder().encode(Array.from(new TextDecoder().decode(b)).slice(0, -1).join(''));
-  return ix('set_name', [...u32(b.length), ...b], [Rd(session.publicKey, true), W(playerPda()), W(cardPda())]);
+  return ix('set_name', [...u32(b.length), ...b], [Rd(session.publicKey, true), W(playerPda())]);
 }
 export const chainSetName = (name: string) => sendSession([setNameIx(name)]);
+
+/**
+ * The last fight of the run in progress (owner decision 2026-12-04: replay = last fight only, while the run lasts):
+ * its inputs are in the private Player (prev = my build, last_opp, last_seed, last_day) and the fight is simulated
+ * again from them. Null with no run, before the first fight, and once the run is finished (finish_run clears them).
+ */
+export async function chainReadLastFight(): Promise<{ seed: number; day: number; build: Build; opp: Build; ghost: boolean; won: boolean; draw: boolean } | null> {
+  const p = await player();
+  if (!p || (p[OFF.status] !== ST.RUN && p[OFF.status] !== ST.ENDED) || !p[OFF.lastDay]) return null;
+  const res = p[OFF.lastResult];
+  return {
+    seed: dvOf(p).getUint32(OFF.lastSeed, true), day: p[OFF.lastDay], build: buildOf(p.subarray(OFF.prev, OFF.prev + 93)), opp: buildOf(p.subarray(OFF.lastOpp, OFF.lastOpp + 93)),
+    ghost: p[OFF.lastKind] === 1, won: res === 2, draw: res === 1,
+  };
+}
 
 /** The chain's current run (resync after an error). */
 export async function chainState(): Promise<ChainStart | null> {

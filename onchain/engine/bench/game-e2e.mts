@@ -44,7 +44,7 @@ const R = await import('../../../src/web/features/chain/runChain');
 const TC = await import('../../../src/web/features/chain/townChain');
 const TW = await import('../../../src/web/features/chain/towerChain');
 const MK = await import('../../../src/web/features/chain/marketChain');
-const CC = await import('../../../src/web/features/chain/cardChain');
+const CB = await import('../../../src/web/features/chain/boardChain');
 const { simulate } = await import('../../../src/sim/combat');
 type RS = import('../../../src/sim/run').RunState;
 
@@ -95,12 +95,6 @@ async function finish(name?: string) {
   if (C.chainQueued()) await C.chainFlush();
   const st = await C.chainState();
   if (st?.status === 3) await C.chainFinish(name);
-}
-/** the run number of the run in progress (Player.run_no) */
-async function runNoNow(): Promise<number> {
-  const P = C.chainParts()!;
-  const a = await P.game.getAccountInfo(P.pda([P.enc('player'), Uint8Array.from(P.u32(P.cfg.season)), P.owner.toBytes()]), 'confirmed');
-  return new DataView(a!.data.buffer, a!.data.byteOffset).getUint32(8 + 208, true);
 }
 
 if (process.env.BUY) {
@@ -164,37 +158,35 @@ try {
   check('Ranked run played to its end: every fight replays the same in the TS sim', r1.fights > 0 && r1.ok === r1.fights, `${r1.fights} fights, ${run!.wins} wins, ${run!.losses} losses, phase ${run!.phase}, ${Math.round((Date.now() - t0) / 1000)} s`);
   const wins1 = run!.wins, losses1 = run!.losses;
   // ---------------- post-round disclosure: nothing of this run is public before finish_run ----------------
-  const rn1 = await runNoNow();
-  const cardPre = await CC.readCard();
-  check('disclosure: the ended (not finished) run is NOT on the public Card', !!cardPre && ![cardPre.best, ...cardPre.last].some((x) => x?.runNo === rn1), `run ${rn1}, card runs ${[cardPre?.best, ...(cardPre?.last ?? [])].map((x) => x?.runNo).join(',')}`);
-  await refused('disclosure: its replay is refused before finish_run', () => CC.chainReplay(CC.replayId(C.chainParts()!.owner, rn1, 1)), /not finished|no replay|ยังไม่มี replay/i);
+  const me = C.chainParts()!.owner.toBase58();
+  const lb0 = await CB.chainLeaderboard();
+  check('disclosure: the ended (not finished) run is NOT on the public board', !lb0.entries.some((e) => e.me), `${lb0.entries.length} rows`);
+  // ---------------- replay = the last fight only, while the run lasts (from the private Player) ----------------
+  const lf = await C.chainReadLastFight();
+  check('last-fight replay: read back from the Player while the run lasts (as after a reload), same result in the TS sim', !!lf && lf.day > 0 && (simulate(lf.build, lf.opp, lf.seed, lf.day).winner === 0) === lf.won, lf ? `day ${lf.day}, ${lf.won ? 'won' : lf.draw ? 'draw' : 'lost'}` : 'none');
   const nm = `e2e ${Math.random().toString(36).slice(2, 6)} ไทย`;
+  const final1 = R.toBuild(run!);
   await finish(nm);
   const fin = await C.chainState();
   check('finish_run archives the run (status idle)', fin?.status === 0);
-  // ---------------- after finish_run: the Card, replays, the live ranking, Scout ----------------
-  const card1 = await CC.readCard();
-  const rec1 = card1 ? [card1.best, ...card1.last].find((x) => x?.runNo === rn1) : undefined;
-  check('disclosure: the finished run is on the public Card (every day build and fight)', !!rec1 && rec1.wins === wins1 && rec1.losses === losses1 && rec1.fights.length === r1.fights, `wins ${rec1?.wins}/${wins1}, losses ${rec1?.losses}/${losses1}, fights ${rec1?.fights.length}/${r1.fights}`);
-  check('Card: the best Ranked run is recorded', !!card1?.best && card1.best.runNo === rn1 && card1.best.mode === 'ranked', `best run ${card1?.best?.runNo}`);
-  check('Card: the leaderboard name is set (UTF-8)', card1?.name === nm, `${card1?.name}`);
-  let replays = 0;
-  for (const f of rec1?.fights ?? []) {
-    try { await CC.chainReplay(CC.replayId(C.chainParts()!.owner, rn1, f.day)); replays++; } catch (e) { console.log('replay day', f.day, (e as Error).message); }
-  }
-  check('chain replays: every fight of the run replays from the Card to the recorded result', !!rec1 && replays === rec1.fights.length, `${replays}/${rec1?.fights.length}`);
-  if (rec1) check('Card: the run hero and its final build (every day reconstructs from the journal)', rec1.hero === run!.hero && rec1.buildOf(rec1.endDay).hero === run!.hero && JSON.stringify(rec1.buildOf(rec1.endDay).skills.map((k) => [k.id, k.v])) === JSON.stringify(R.toBuild(run!).skills.map((k) => [k.id, k.v])), `${rec1.hero} ${rec1.buildOf(rec1.endDay).skills.map((k) => k.id).join(",")} vs ${R.toBuild(run!).skills.map((k) => k.id).join(",")}`);
-  const lb = await CC.chainLeaderboard();
+  check('no lasting replay: the last fight is gone once the run is finished', (await C.chainReadLastFight()) === null);
+  // ---------------- after finish_run: the live public board, Scout ----------------
+  const lb = await CB.chainLeaderboard();
   const myRow = lb.entries.find((e) => e.me);
-  check('live public leaderboard: this Ranked run with its name, wins and losses', !!myRow && myRow.name === nm && myRow.wins === rec1?.wins && myRow.losses === rec1?.losses && !!myRow.replay, `rank ${myRow?.rank}, ${myRow?.name}, ${myRow?.wins}-${myRow?.losses}, ${myRow?.replay}`);
-  const sc = await CC.chainScout(1);
+  // a 0-score run (0 wins, 0 HP left) never enters the board (score must beat the best, which starts at 0)
+  const scored1 = wins1 > 0 || run!.hp > 0;
+  if (!scored1) check('live public board: a 0-score run stays off the board', !myRow);
+  else check('live public board: this Ranked run with its name, wins and losses', !!myRow && myRow.name === nm && myRow.wins === wins1 && myRow.losses === losses1, `rank ${myRow?.rank}, ${myRow?.name}, ${myRow?.wins}-${myRow?.losses} (${me.slice(0, 6)})`);
+  const ids = (b?: { hero: string; skills: { id: string; v?: string }[]; relics?: string[] }) => JSON.stringify(b ? [b.hero, b.skills.map((k) => [k.id, k.v ?? '']), b.relics ?? []] : null);
+  if (scored1) check('live public board: the run final build is disclosed exactly', ids(myRow?.build) === ids(final1), `${myRow?.build?.skills.map((k) => k.id).join(',')} vs ${final1.skills.map((k) => k.id).join(',')}`);
+  const sc = await CB.chainScout(1);
   check('Scout on chain: reads the finished runs in the public pool', !!sc && (sc.total ?? 0) > 0, JSON.stringify(sc));
   await refused('finish_run on an archived run is refused', () => C.chainFinish());
   await refused('a fight with no run is refused', () => C.chainFight());
   farm = await TC.chainFarm();
   check('Ranked rewards paid into the town (stardust)', farm.stardust > before, `${before} → ${farm.stardust}`);
   const prof1 = await C.chainProfile();
-  check('Ranked run counts on the leaderboard (best score)', !!prof1 && prof1.bestScore > 0, `best ${prof1?.bestScore}`);
+  check('Ranked run counts on the leaderboard (best score)', !!prof1 && (scored1 ? prof1.bestScore > 0 : prof1.bestScore === 0), `best ${prof1?.bestScore}`);
   let vault = await TW.chainVault();
   check('Hero Book: the run\'s build is waiting (pending) or saved', Object.keys(vault.pending).length + Object.keys(vault.saves).length > 0, `pending ${Object.keys(vault.pending).join(',')} saves ${Object.keys(vault.saves).join(',')}`);
   check('line rank grew from the run', Object.values(vault.lineRank).some((n) => n > 0), JSON.stringify(vault.lineRank));

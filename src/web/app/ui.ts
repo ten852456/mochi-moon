@@ -16,7 +16,7 @@ import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-en
 import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
 import * as C from '../features/chain/chain';
-import * as CC from '../features/chain/cardChain';
+import * as CB from '../features/chain/boardChain';
 import { mountChainUi, setChainHandlers } from '../features/chain/chainUi';
 import { GROUP_ICON, RELICS_BY_ID, relicFitsBuild, relicHint, relicText } from '../../sim/relics';
 import { T } from '../../sim/tuning';
@@ -92,6 +92,8 @@ const pendingClaim = new Set<string>();
 let profileData: M.Profile | null = null;
 let profileLoading = false;
 let lbPeriod: M.Period = 'moon';
+/** chain mode: the board row whose disclosed build is shown (its rank), or null */
+let lbBuildRank: number | null = null;
 let lbData: M.Leaderboard | null = null;
 let lbLoading = false;
 /** "you" in the current language (fight names, explanations) */
@@ -1578,6 +1580,7 @@ function renderShop() {
     <div class="sv-fight">
       <button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>
       <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>
+      ${C.chainOn() && r.day > 1 ? `<button class="ghost small" data-a="chainLast" title="${esc(L('ดูไฟต์ล่าสุดของรอบนี้อีกครั้ง (ดูได้จนจบรอบ)', 'Watch the last fight of this run again (until the run is over)'))}">▶ ${L('ไฟต์ล่าสุด', 'Last fight')}</button>` : ''}
       ${rerollHTML(r, 'fb-reroll')}
     </div>
   </aside>
@@ -2512,7 +2515,7 @@ function renderReplayDone() {
         ? `<p class="small">${L('หมดเวลา: ตัวนี้ถอยให้ตัวถัดไปเข้า', 'Time ran out: this hero stepped back for the next one')}</p>`
         : ''
   }</div>
-  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="leaveReplay" data-key="Enter">${f.tower ? L('กลับหอเวท', 'Back to the Tower') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
+  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="leaveReplay" data-key="Enter">${f.tower ? L('กลับหอเวท', 'Back to the Tower') : f.id === CHAIN_LAST ? L('กลับไปที่รอบ', 'Back to your run') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
   </div>
   <div class="rv-main glass">
   ${x ? P.fightHighlights(x) : ''}
@@ -2546,7 +2549,7 @@ function renderLeaderboard() {
     lbLoading = true;
     const period = lbPeriod;
     // chain mode: the live public board from chain data (Arena tabs); the Tower tab is unchanged
-    const read = C.chainOn() && period !== 'tower' ? CC.chainLeaderboard().catch(() => null) : M.getLeaderboard(period);
+    const read = C.chainOn() && period !== 'tower' ? CB.chainLeaderboard().catch(() => null) : M.getLeaderboard(period);
     void read.then((lb) => {
       if (period !== lbPeriod) return;
       lbLoading = false;
@@ -2554,7 +2557,8 @@ function renderLeaderboard() {
       if (view === 'leaderboard') render();
     });
   }
-  return P.leaderboardPage(lbPeriod, lbData && lbData.entries.length ? lbData : null, lbLoading, M.localHistory(), heroArt);
+  const shown = lbBuildRank !== null ? lbData?.entries.find((e) => e.rank === lbBuildRank) : undefined;
+  return P.leaderboardPage(lbPeriod, lbData && lbData.entries.length ? lbData : null, lbLoading, M.localHistory(), heroArt) + (shown ? P.lbBuildModal(shown, heroArt) : '');
 }
 
 /** Today's-arena scouting chip, placed above the fight button of the shop (the shop itself is not touched). */
@@ -2572,7 +2576,7 @@ function mountScout() {
   const box = slot;
   const day = r.day;
   // chain mode: finished runs in the public pool only (never the server's builds)
-  void (C.chainOn() ? CC.chainScout(day).catch(() => null) : M.scout(day, r.rating, r.id)).then((s) => {
+  void (C.chainOn() ? CB.chainScout(day).catch(() => null) : M.scout(day, r.rating, r.id)).then((s) => {
     if (view === 'shop' && run?.day === day && box.isConnected) box.innerHTML = P.scoutChip(s, day);
   });
 }
@@ -2843,14 +2847,9 @@ function phaseView(r: R.RunState): View {
 
 async function openReplay(id: string) {
   try {
-    if (CC.isChainReplay(id)) {
-      // chain mode: read from the public Card (the run must be finished), checked against the recorded result
-      for (let i = 0; i < 120 && !C.chainParts(); i++) await new Promise((ok) => setTimeout(ok, 500));
-      if (!C.chainParts()) throw new Error(L('เชื่อมต่อกระเป๋าเพื่อดู replay บน chain', 'Connect your wallet to watch a chain replay'));
-      replay = await CC.chainReplay(id);
-    } else replay = await api.replay(id);
-  } catch (e) {
-    toast = CC.isChainReplay(id) && e instanceof Error ? e.message : L('ไม่พบ replay นี้', 'Replay not found');
+    replay = await api.replay(id);
+  } catch {
+    toast = L('ไม่พบ replay นี้', 'Replay not found');
     view = 'title';
     render();
     return;
@@ -3062,7 +3061,7 @@ function onClick(ev: Event) {
   }
   if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && performance.now() - shelfMovedAt < SHELF_SETTLE_MS) return;
   // the tree window closes from its button or a click on the dark backdrop, not from clicks inside it
-  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose') && el.classList.contains('modal') && ev.target !== el) return;
+  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose') && el.classList.contains('modal') && ev.target !== el) return;
   const arg = el.dataset.i ?? '';
   const n = Number(arg);
   let err: string | null = null;
@@ -3385,8 +3384,18 @@ function onClick(ev: Event) {
       });
       return;
     }
+    case 'lbBuild':
+      lbBuildRank = n;
+      break;
+    case 'lbBuildClose':
+      lbBuildRank = null;
+      break;
+    case 'chainLast':
+      void watchChainLast();
+      return;
     case 'lbPeriod':
       if (arg !== 'moon' && arg !== 'day' && arg !== 'tower') return;
+      lbBuildRank = null;
       lbPeriod = arg;
       lbData = null;
       lbLoading = false;
@@ -3422,6 +3431,12 @@ function onClick(ev: Event) {
       return;
     }
     case 'leaveReplay':
+      if (replay?.id === CHAIN_LAST) {
+        // the chain run's last fight: back to the run (the page keeps its ?chain=1)
+        replay = null;
+        view = run ? phaseView(run) : 'town';
+        break;
+      }
       history.replaceState(null, '', location.pathname);
       replay = null;
       view = 'town';
@@ -3941,6 +3956,25 @@ const CHAIN_ROLL: Record<string, (n: number, arg: string) => [number, number]> =
   relicReroll: () => [12, 0],
 };
 /** take the chain's run state (the chain decides; the UI keeps its own log, rating and id) */
+/** the replay id of a chain run's last fight (never a link: it exists only while the run lasts) */
+const CHAIN_LAST = 'chain-last';
+/**
+ * Chain mode: watch the last fight of the run in progress again (owner decision 2026-12-04: last fight only, while
+ * the run lasts). Read from the private Player (works after a reload), simulated again from its inputs.
+ */
+async function watchChainLast() {
+  if (busy || !run) return;
+  const f = await C.chainReadLastFight().catch(() => null);
+  if (!f) {
+    toast = L('ยังไม่มีไฟต์ให้ดูในรอบนี้', 'No fight to watch in this run yet');
+    render();
+    return;
+  }
+  const opp = `${f.ghost ? 'Ghost' : 'AI'} · ${HEROES_BY_ID[f.opp.hero]?.name ?? f.opp.hero}`;
+  replay = { id: CHAIN_LAST, day: f.day, seed: f.seed, a: { name: youName(), build: { ...f.build, look: R.lookOf(run) } }, b: { name: opp, build: f.opp, ai: !f.ghost }, winner: f.won ? 0 : f.draw ? -1 : 1, v: SIM_VERSION };
+  stage.show('combat');
+  playReplay();
+}
 function adoptChain(bytes: Uint8Array) {
   const keep = run ? { id: run.id, log: run.log, rating: run.rating, mode: run.mode ?? chainChoiceMode, ...(run.shiny ? { shiny: true } : {}) } : { id: uid(), log: [], rating: 1000, mode: chainChoiceMode };
   run = Object.assign(C.runOf(bytes, keep.id), keep);
@@ -3984,7 +4018,7 @@ async function chainFightUi(r: R.RunState, build: Build) {
   const result = simulate(build, f.opp, f.seed, f.day);
   if ((result.winner === 0) !== f.won) console.error('[chain] TS replay winner differs from the chain');
   const res: FightResponse = {
-    seed: f.seed, day: f.day, result, won: f.won, rating: r.rating, fightId: f.fightId,
+    seed: f.seed, day: f.day, result, won: f.won, rating: r.rating,
     opponent: { name: `${f.ghost ? 'Ghost' : 'AI'} · ${withLang('th', () => HEROES_BY_ID[f.opp.hero].name)}`, ai: !f.ghost, build: f.opp, rating: r.rating },
   };
   last = res;

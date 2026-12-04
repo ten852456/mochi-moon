@@ -234,8 +234,8 @@ export interface LbEntry {
   card?: NameCard | null;
   /** pinned own row: points to the next title place */
   goal?: { place: number; title: TitleId; need: number };
-  /** chain mode: the replay id of this player's best run (its builds are public once the run is finished) */
-  replay?: string;
+  /** chain mode: the final build of this player's best finished Ranked run (public once the run is over) */
+  build?: import('../../../sim/types').Build;
 }
 export interface Leaderboard {
   entries: LbEntry[];

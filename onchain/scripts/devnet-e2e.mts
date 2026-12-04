@@ -3,9 +3,10 @@
 //          `set_permission` kinds 2/3/4 (no members) → set_season_secret
 //   player: the UI's own client (src/web/features/chain/chain.ts, burner wallet = owner + session key): init + `delegate` kinds
 //          0/1, `set_permission` kinds 0/1, join_pool, runs with every random action through request + VRF callback
-//   privacy: who can read Player / RunSecret / SeasonSecret (private) and Pool / Ranking / Card (public) on the TEE;
+//   privacy: who can read Player / RunSecret / SeasonSecret (private) and Pool / Ranking (public) on the TEE;
 //          post-round disclosure (owner 2026-12-04): mid-run, nothing of the run is readable by a stranger (accounts,
-//          transactions, logs); after finish_run the Card holds it and it replays from chain data
+//          transactions, logs); after finish_run the board row (name, score, wins, losses, final build) is public;
+//          the last fight replays from the private Player while the run lasts, and is gone after finish_run
 //   season end: set_season_end → close_season → issue_proof (read privately) → finalize_player / publish_root /
 //          clear_pool (commit + undelegate) → accounts back on Solana, scrubbed → claim_reward (forged / real / twice)
 // Keys: admin = WSL ~/.config/solana/id.json; throwaway keys are SAVED to DEVNET_KEYS before any SOL moves.
@@ -62,7 +63,6 @@ const playerPda = pdaOf([Buffer.from('player'), u32(SEASON), burner.publicKey.to
 const secretPda = pdaOf([Buffer.from('secret'), u32(SEASON), burner.publicKey.toBuffer()]);
 const monPda = pdaOf([Buffer.from('monument'), u32(SEASON)]);
 const profilePda = pdaOf([Buffer.from('profile'), burner.publicKey.toBuffer()]);
-const cardPda = pdaOf([Buffer.from('card'), u32(SEASON), burner.publicKey.toBuffer()]);
 const K = { PLAYER: 0, SECRET: 1, SEASON_SECRET: 2, POOL: 3, RANKING: 4, PROFILE: 5, MONUMENT: 6 };
 const kindArgs = (k: number) => [u8(k), u32(SEASON), u16(SHARD)];
 const delegateIx = (payer: PublicKey, kind: number, acc: PublicKey, seasonAcc?: PublicKey) => mk('delegate', kindArgs(kind), [
@@ -184,7 +184,7 @@ const C = await import('../../src/web/features/chain/chain');
 const Rn = await import('../../src/web/features/chain/runChain');
 const T = await import('../../src/web/features/chain/townChain');
 const TW = await import('../../src/web/features/chain/towerChain');
-const CC = await import('../../src/web/features/chain/cardChain');
+const CB = await import('../../src/web/features/chain/boardChain');
 const { simulate } = await import('../../src/sim/combat');
 type RS = import('../../src/sim/run').RunState;
 
@@ -240,6 +240,8 @@ if (connected) {
   });
 }
 let midRun: Record<string, unknown> | null = null;
+/** the leaderboard name: sent with finish_run, copied to the board row if the run makes it */
+const nm = `devnet ${Math.random().toString(36).slice(2, 6)} ไทย`;
 const runNoOf = (p: Buffer) => p.readUInt32LE(8 + 208);
 /** In the middle of a run (after its 2nd fight): what a stranger can see of it, and a page reload (reconnect). */
 async function probeMidRun(): Promise<Record<string, unknown>> {
@@ -248,14 +250,15 @@ async function probeMidRun(): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = { runNo };
   out.strangerReadsPlayer = !!(await readPlayer(tee.stranger));
   out.strangerReadsSecret = !!(await tee.stranger.getAccountInfo(secretPda).catch(() => null));
-  const cardAcc = await tee.stranger.getAccountInfo(cardPda).catch(() => null);
-  const card = cardAcc ? CC.decodeCard(cardAcc.data) : null;
-  out.cardReadable = !!card;
-  out.runOnCard = !!card && [card.best, ...card.last].some((x) => x?.runNo === runNo);
+  const rk = await tee.stranger.getAccountInfo(rankPda).catch(() => null);
+  out.rankingReadable = !!rk;
+  out.runOnBoard = !!rk && CB.decodeRanking(new Uint8Array(rk.data)).some((x) => x.player.equals(burner.publicKey));
+  const lf = await C.chainReadLastFight().catch(() => null);
+  out.lastFightForOwner = lf ? `day ${lf.day}, replays ${(simulate(lf.build, lf.opp, lf.seed, lf.day).winner === 0) === lf.won ? 'the same' : 'DIFFERENTLY'}` : 'none';
   // transactions: the run's act / fight txs touch the Player; a stranger must get neither its data nor its logs
   const leaks: string[] = [];
   let seen = 0, listed = 0;
-  for (const addr of [playerPda, poolPda, cardPda]) {
+  for (const addr of [playerPda, poolPda, rankPda]) {
     const sigs = await tee.stranger.getSignaturesForAddress(addr, { limit: 25 }).catch((e) => { leaks.push(`list ${String(e).slice(0, 60)}`); return []; });
     listed += sigs.length;
     for (const sg of sigs) {
@@ -303,7 +306,7 @@ async function playRun(): Promise<{ fights: number; replayOk: number; rolls: num
     // mid-run (after the 2nd fight, run still going): the disclosure probes and a reconnect
     if (fights === 2 && (run as RS).phase !== 'won' && (run as RS).phase !== 'dead') midRun = await probeMidRun();
   }
-  if ((await C.chainState())?.status === 3) await C.chainFinish();
+  if ((await C.chainState())?.status === 3) await C.chainFinish(nm);
   if (!begun.choices?.length) throw new Error('no hero choices');
   lastRun = run;
   return { fights, replayOk, rolls, wins: (run as unknown as RS).wins, day: (run as unknown as RS).day, phase: (run as unknown as RS).phase, vrfMs };
@@ -326,21 +329,29 @@ if (connected) {
     if (v.stardust <= 0 || v.free !== 0 || v.eggs.length !== wantEggs) throw new Error(JSON.stringify({ stardust: v.stardust, free: v.free, eggs: v.eggs, wins }));
     return { wins, stardust: v.stardust, eggs: v.eggs.map((e) => e.kind), tickets: v.tickets };
   });
-  await step('disclosure mid-run: a stranger reads neither the run (Player, RunSecret) nor its txs, and the Card does not hold it yet', async () => {
+  await step('disclosure mid-run: a stranger reads neither the run (Player, RunSecret) nor its txs, and the board does not hold it yet', async () => {
     const m = midRun as Record<string, unknown> | null;
     if (!m) throw new Error('the run ended before its 2nd fight (no probe)');
-    if (m.strangerReadsPlayer || m.strangerReadsSecret || m.runOnCard || (m.txLeaks as string[]).length) throw new Error('LEAK ' + JSON.stringify(m));
+    if (m.strangerReadsPlayer || m.strangerReadsSecret || m.runOnBoard || (m.txLeaks as string[]).length) throw new Error('LEAK ' + JSON.stringify(m));
     return m;
+  });
+  await step('last-fight replay mid-run: the owner reads it from the Player and it replays to the same result', async () => {
+    const m = midRun as Record<string, unknown> | null;
+    if (!m || !String(m.lastFightForOwner).includes('the same')) throw new Error(JSON.stringify(m?.lastFightForOwner));
+    return m.lastFightForOwner;
+  });
+  await step('no lasting replay: the last fight is gone once the run is finished', async () => {
+    const lf = await C.chainReadLastFight();
+    if (lf) throw new Error(`still there: day ${lf.day}`);
+    return 'gone';
   });
   await step('resume after reload: reconnecting mid-run gives the same run back', async () => {
     const m = midRun as Record<string, unknown> | null;
     if (!m || !String(m.resumed).startsWith('day')) throw new Error(JSON.stringify(m?.resumed));
     return m.resumed;
   });
-  const nm = `devnet ${Math.random().toString(36).slice(2, 6)} ไทย`;
-  await step('Card: set the leaderboard name (set_name)', async () => { await C.chainSetName(nm); return nm; });
-  await step('duplicate tx: the same signed set_name sent twice runs once (same signature / refused), the Card is unchanged', async () => {
-    const nameIx = mk('set_name', [u32(5), Buffer.from('dupe!')], [R(burner.publicKey, true), W(playerPda), W(cardPda)]);
+  await step('duplicate tx: the same signed set_name sent twice runs once (same signature / refused)', async () => {
+    const nameIx = mk('set_name', [u32(5), Buffer.from('dupe!')], [R(burner.publicKey, true), W(playerPda)]);
     const tx = new Transaction().add(nameIx);
     tx.feePayer = burner.publicKey;
     tx.recentBlockhash = (await tee.owner.getLatestBlockhash('confirmed')).blockhash;
@@ -353,34 +364,23 @@ if (connected) {
     await C.chainSetName(nm);
     return { first: a.slice(0, 10), second: String(b).slice(0, 40) };
   });
-  await step('disclosure after finish_run: a STRANGER reads the run on the Card (every day build + fight, revealed secret)', async () => {
-    const a = await tee.stranger.getAccountInfo(cardPda);
-    if (!a) throw new Error('the Card is not readable');
-    const c = CC.decodeCard(a.data);
-    const rec = [c.best, ...c.last].find((x) => x && x.fights.length > 0);
-    const want = runStats[0] as { fights: number; wins: number } | undefined;
-    if (!rec || rec.fights.length !== want?.fights || rec.wins !== want.wins || c.name !== nm) throw new Error(JSON.stringify({ name: c.name, runNo: rec?.runNo, fights: rec?.fights.length, want }));
-    const fin = lastRun ? Rn.toBuild(lastRun).skills.map((k) => k.id).join(',') : '';
-    const onCard = rec.buildOf(rec.endDay).skills.map((k) => k.id).join(',');
-    if (fin && fin !== onCard) throw new Error(`final build ${onCard} vs played ${fin}`);
-    return { name: c.name, runNo: rec.runNo, hero: rec.hero, fights: rec.fights.length, wins: rec.wins, finalBuild: onCard };
+  await step('the name waits in the private Player (a stranger cannot read it there)', async () => {
+    if (await readPlayer(tee.stranger)) throw new Error('stranger reads the Player');
+    return 'private until a finished run makes the board';
   });
-  await step('chain replay: every fight of the run replays from the Card to the recorded result', async () => {
-    const c = await CC.readCard();
-    const rec = c ? [c.best, ...c.last].find((x) => x && x.fights.length > 0) : undefined;
-    if (!rec) throw new Error('no record');
-    let ok = 0;
-    for (const f of rec.fights) { await CC.chainReplay(CC.replayId(burner.publicKey, rec.runNo, f.day)); ok++; }
-    return `${ok}/${rec.fights.length}`;
-  });
-  await step('live public leaderboard: name, wins, losses and a replay link', async () => {
-    const lb = await CC.chainLeaderboard();
-    const me = lb.entries.find((e) => e.me);
-    if (!me || me.name !== nm || !me.replay) throw new Error(JSON.stringify(lb.entries.slice(0, 3)));
-    return { rank: me.rank, name: me.name, wins: me.wins, losses: me.losses, replay: me.replay };
+  await step('live public board, read by a STRANGER: name, score, wins, losses and the final build of the finished run', async () => {
+    const a = await tee.stranger.getAccountInfo(rankPda);
+    if (!a) throw new Error('the ranking is not readable');
+    const row = CB.decodeRanking(new Uint8Array(a.data)).find((x) => x.player.equals(burner.publicKey));
+    const want = runStats[0] as { wins: number } | undefined;
+    const score = lastRun ? lastRun.wins * 100 + Math.max(0, lastRun.hp) : 0;
+    if (!score) return row ? 'LEAK? a 0-score run is on the board' : 'a 0-score run stays off the board';
+    const ids = (b: { skills: { id: string; v?: string }[] } | null | undefined) => JSON.stringify(b?.skills.map((k) => [k.id, k.v ?? '']) ?? null);
+    if (!row || row.name !== nm || row.wins !== want?.wins || ids(row.build) !== ids(lastRun ? Rn.toBuild(lastRun) : null)) throw new Error(JSON.stringify({ row: row && { ...row, player: row.player.toBase58(), build: row.build?.skills.map((k) => k.id) }, want }));
+    return { name: row.name, score: row.score, wins: row.wins, losses: row.losses, finalBuild: row.build?.skills.map((k) => k.id).join(',') };
   });
   await step('Scout: reads finished runs from the public pool', async () => {
-    const sc = await CC.chainScout(1);
+    const sc = await CB.chainScout(1);
     if (!sc || !sc.total) throw new Error(JSON.stringify(sc));
     return sc;
   });
@@ -406,13 +406,13 @@ if (connected) {
 }
 
 // ---------- privacy ----------
-await step('privacy: owner reads its Player + Profile; everyone reads the Monument, Pool, Ranking and Card; RunSecret / SeasonSecret unreadable to owner, stranger, admin', async () => {
+await step('privacy: owner reads its Player + Profile; everyone reads the Monument, Pool and Ranking; RunSecret / SeasonSecret unreadable to owner, stranger, admin', async () => {
   const r: Record<string, Record<string, boolean>> = {};
   for (const [who, c] of Object.entries(tee)) {
     r[who] = {};
-    for (const [n, k] of [['player', playerPda], ['runSecret', secretPda], ['seasonSecret', ssPda], ['pool', poolPda], ['ranking', rankPda], ['profile', profilePda], ['monument', monPda], ['card', cardPda]] as const) r[who][n] = !!(await c.getAccountInfo(k).catch(() => null));
+    for (const [n, k] of [['player', playerPda], ['runSecret', secretPda], ['seasonSecret', ssPda], ['pool', poolPda], ['ranking', rankPda], ['profile', profilePda], ['monument', monPda]] as const) r[who][n] = !!(await c.getAccountInfo(k).catch(() => null));
   }
-  const pub = ['monument', 'pool', 'ranking', 'card'];
+  const pub = ['monument', 'pool', 'ranking'];
   const leak = Object.entries(r).flatMap(([who, x]) => Object.entries(x).filter(([n, v]) => v && !pub.includes(n) && !(who === 'owner' && (n === 'player' || n === 'profile'))).map(([n]) => `${who}:${n}`));
   if (!r.owner.player || !r.owner.profile) throw new Error('owner cannot read its player / profile');
   const shut = pub.filter((n) => !r.stranger[n]);

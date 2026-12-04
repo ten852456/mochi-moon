@@ -400,6 +400,15 @@ export function pending(f: FarmState, b: Building, j: Job, now: number, scale = 
   return { n, full: elapsed >= room, used, speed, rate, fill: (cap - room + used) / cap };
 }
 
+/**
+ * An egg laid before 2026-12-02 (no kind) still hatches by work-hours, as it did, until it goes into a machine (then
+ * incMs turns what it had into time): the first such egg in the bag takes the hours, like the old rule.
+ */
+function legacyHours(f: FarmState, h: number) {
+  const e = f.eggs.find((x) => !x.kind && x.need > 0 && x.h < x.need);
+  if (e && h > 0) e.h = Math.min(e.need, e.h + h * (f.pass ? EGG_PASS_SPEED : 1));
+}
+
 /** Collect one landmark: add what its jobs made (up to the warehouse cap), restart their clocks. */
 export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?: () => number): number {
   const r = RES_OF[b];
@@ -416,6 +425,7 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
     const mk = masteryKey(j.hero, b);
     (f.mastery ??= {})[mk] = Math.min(XP_TABLE.at(MASTERY_MAX)!, (f.mastery[mk] ?? 0) + hours * MASTERY_XP_PER_HOUR);
     if (rng) rollFinds(f, b, hours, rng);
+    legacyHours(f, hours);
     if (lost) j.since = now; // full storage or a full warehouse: the rest is lost
     else j.since += p.rate > 0 ? ((take / p.rate) * H) / p.speed : 0; // keep the part-unit already made
     // the fast first shift runs until one storage's worth of game time is used, across any number of collects: an
@@ -474,6 +484,15 @@ export function machineSlots(f: FarmState): (Inc | null)[] {
   return inc;
 }
 /** game ms left before the egg in a machine hatches (0 = ready) */
+/**
+ * The clock an egg needs in a machine. An egg laid before 2026-12-02 keeps the share of work-hours it already had
+ * (`h` of `need`): half done = half the timer, a ready one hatches at once.
+ */
+export function incMs(e: Egg): number {
+  const full = INC_HOURS[eggKind(e)] * H;
+  if (!(e.need > 0) || !(e.h > 0)) return full;
+  return Math.floor((full * (e.need - Math.min(e.h, e.need))) / e.need);
+}
 export const incLeft = (m: Inc, now: number, scale = 1) => Math.max(0, m.ms - (now - m.start) * scale);
 
 /**
@@ -569,11 +588,14 @@ export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): {
     earned = EGG_WINS.filter((w) => wins >= w).length;
     if (wins >= RANKED_REFUND_WINS && f.tickets < TICKET_HOLD) (f.tickets++, (ticket = true));
   } else if (wins >= CASUAL_TICKET_WINS) {
-    if (!f.casualEgg) earned = 1;
-    if (!f.casualEgg && f.eggs.length < NEST) {
-      f.eggs.push({ h: 0, need: EGG_HOURS[10], from: now, kind: 10 });
+    // once a day: a full bag loses that day's egg (and says so), it does not wait for a later run
+    if (!f.casualEgg) {
+      earned = 1;
       f.casualEgg = true;
-      eggs = 1;
+      if (f.eggs.length < NEST) {
+        f.eggs.push({ h: 0, need: EGG_HOURS[10], from: now, kind: 10 });
+        eggs = 1;
+      }
     }
     if (!f.casualTicket && f.tickets < TICKET_HOLD) {
       f.tickets++;
@@ -750,8 +772,9 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
       const egg = f.eggs[o.egg];
       if (!egg) return 'no egg';
       if (slots[o.slot]) return 'machine busy';
+      // (the game sends a collect just before, so an old egg has its last work-hours: see farmUI farmIncubate)
       f.eggs.splice(o.egg, 1);
-      slots[o.slot] = { egg, start: c.now, ms: INC_HOURS[eggKind(egg)] * H };
+      slots[o.slot] = { egg, start: c.now, ms: incMs(egg) };
       return { stardust: 0 };
     }
     case 'buildMachine': {

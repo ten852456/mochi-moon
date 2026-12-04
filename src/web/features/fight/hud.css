@@ -146,7 +146,7 @@
 /* over the arena: the ultimate cut-in */
 .fh-over { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 18px; z-index: 3; }
 .fh-cut {
-  position: absolute; left: -10%; right: -10%; top: 32%; height: 34%; min-height: 54px; display: flex; align-items: center; gap: 14px; padding-left: 18%;
+  position: absolute; left: -10%; right: -10%; top: 28%; height: 40%; min-height: 64px; display: flex; align-items: center; gap: 14px; padding-left: 18%;
   background: linear-gradient(90deg, #ffd572, #ffe3a3 60%, #ffd572); box-shadow: 0 5px 0 #150e27; transform: translateX(-110%) rotate(-4deg); opacity: 0;
 }
 .fh-cut.s1 { flex-direction: row-reverse; padding-left: 0; padding-right: 18%; background: linear-gradient(90deg, #ff9ec4, #ffc4d8 60%, #ff9ec4); transform: translateX(110%) rotate(-4deg); }
@@ -155,10 +155,13 @@
 @keyframes fh-cut { 0% { transform: translateX(-110%) rotate(-4deg); opacity: 1; } 22%, 78% { transform: translateX(0) rotate(-4deg); opacity: 1; } 100% { transform: translateX(110%) rotate(-4deg); opacity: 0; } }
 @keyframes fh-cut1 { 0% { transform: translateX(110%) rotate(-4deg); opacity: 1; } 22%, 78% { transform: translateX(0) rotate(-4deg); opacity: 1; } 100% { transform: translateX(-110%) rotate(-4deg); opacity: 0; } }
 .fh-cpor { height: 86%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; border: 3px solid #150e27; background: #4b3c8a; flex: none; }
+/* the ultimate banner: the whole hero casting, taller than the band so it breaks out of it */
+.fh-cfull { height: 150%; aspect-ratio: 200 / 232; flex: none; align-self: flex-end; margin-bottom: -6%; filter: drop-shadow(0 6px 0 rgba(21, 14, 39, 0.55)); }
+.fh-cfull svg { width: 100%; height: 100%; display: block; }
 .fh-cpor svg { width: 100%; height: 100%; display: block; }
 .fh-ctxt { display: flex; flex-direction: column; line-height: 1.05; }
 .fh-ctxt small { font: 600 12px Kanit, sans-serif; color: #6a4b2a; }
-.fh-ctxt b { font: 700 clamp(18px, 4.2vw, 30px) Mitr, Kanit, sans-serif; color: #3a2b48; }
+.fh-ctxt b { font: 700 clamp(22px, 5vw, 40px) Mitr, Kanit, sans-serif; color: #3a2b48; }
 
 @media (prefers-reduced-motion: reduce) {
   .fh-beat.on, .fq.fire, .fh-f.near .fh-barw::after { animation: none; }

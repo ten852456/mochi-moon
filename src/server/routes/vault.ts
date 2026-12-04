@@ -55,7 +55,7 @@ function view(v: V.Vault | null, playerId: string, now: number) {
   const stardust = Object.hasOwn(db.players, playerId) ? db.players[playerId].stardust : 0;
   // runs finished on this account (the first-steps card counts them; the browser's own history is per device)
   const runs = Object.hasOwn(db.players, playerId) ? db.players[playerId].runs : 0;
-  return { stored: !!v, ...V.vaultView(v ?? V.newVault(now, TEST_CLOCK_SCALE), now, TEST_CLOCK_SCALE), crystal, stardust, runs, marketOpen: MARKET_OPEN, ...(ore !== undefined ? { ore } : {}) };
+  return { stored: !!v, ...V.vaultView(v ?? V.newVault(now, TEST_CLOCK_SCALE), now, TEST_CLOCK_SCALE), crystal, stardust, runs, marketOpen: MARKET_OPEN, ...(ore !== undefined ? { ore, wood: db.farms[playerId].res.wood } : {}) };
 }
 
 export function handleVaultGet(q: URLSearchParams): Res {
@@ -206,15 +206,15 @@ export function handleVaultOps(raw: unknown): Res {
 
 export const rnd = () => randomInt(0, 2 ** 31) / 2 ** 31;
 /** Run end (meta.ts /finish): line rank, the Hero Book and the Seal tray offer (`sealWins`: wins the Seal counts). */
-export function onVaultRunEnd(playerId: string, r: Omit<V.RunEnd, 'line'>, sealWins = r.wins): { rank: number; saved: boolean; offer?: V.SealOffer } {
+export function onVaultRunEnd(playerId: string, r: Omit<V.RunEnd, 'line'>, sealWins = r.wins): { rank: number; saved: boolean; offer?: V.SealOffer; core?: true } {
   const line = HEROES_BY_ID[r.hero]?.line as Line | undefined;
   if (!line) return { rank: 0, saved: false };
   const now = Date.now();
   const v = vaultOf(playerId, now)!;
   const out = V.onRunEnd(v, { ...r, line }, ownedOf(playerId).includes(r.hero), now, TEST_CLOCK_SCALE, [rnd(), rnd()], sealWins);
-  if (GEAR_ON) G.lightCore(v, V.dayOf(now, TEST_CLOCK_SCALE), now);
+  const core = GEAR_ON && G.lightCore(v, V.dayOf(now, TEST_CLOCK_SCALE), r.wins + r.losses, now);
   save();
-  return out;
+  return core ? { ...out, core } : out;
 }
 
 /**
@@ -262,7 +262,8 @@ export function adminVaultGrant(raw: unknown): Res {
           r = 'bad offer';
           break;
         }
-        r = V.offerSeal(v, { line, grade: g.grade, hero, runId: 'admin', wins: 0 }, [(roll - 0.5) / 10, g.timing === 'early' ? 0 : 0.9], now, TEST_CLOCK_SCALE);
+        // a tray offer (testers): it waits in the tray, as when the stash is full
+        r = V.offerSeal(v, { line, grade: g.grade, hero, runId: 'admin', wins: 0 }, [(roll - 0.5) / 10, g.timing === 'early' ? 0 : 0.9], now, TEST_CLOCK_SCALE, false);
         break;
       }
       case 'save': {

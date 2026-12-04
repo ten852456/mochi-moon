@@ -8,6 +8,9 @@ nothing asks for rules 3, sends a `gear` set or passes a `light` yet, and rules 
 
 - 3 slots per hero: weapon = attack, armour = HP, charm = utility (stagger bar, or Rations heal more). The Seal slot
   stays. Tiers T1 / T2 / T3. Neutral pieces: worn, a weapon takes the hero's own look and name.
+- Looks (`src/web/art/chibi.ts` `Arm`): a worn weapon keeps the class shape and the Dressing Room colours; the tier adds
+  an ornament at its tip (T1 tassel, T2 crescent moon, T3 dawn star) and the special a glow in its colour, brighter for a
+  rarer step. Tower climbs, the equipment page and the upgrade page only; a broken weapon shows nothing.
 - Obtained from Tower drops only: no shop, no craft, the house sells none. Upgrade, reroll, repair, synthesise back
   and taking duplicates apart use town ore and dropped pieces.
 - Base (attack / HP): T1 +12%, T2 +24%, T3 +38%. Charm bar +10 / 15 / 20%, Ration +15 / 24 / 33% (the Ration numbers
@@ -34,7 +37,9 @@ Only when the server has `TOWER_GEAR=on` (default off). The player ops are in `P
 - Reroll a special: 5 / 10 / 20 ore, keep the old one or take the new one, option to keep the type, the best step is
   certain on the 30th reroll of the piece.
 - Synthesise back (taking a piece off) is free and changes nothing. Wearing a piece binds it. Only T2+ that was never
-  worn or upgraded can be traded (the market part comes later; until then nothing shows as tradable).
+  worn or upgraded can be traded on the Moon Market (`MOON_MARKET=on`): between players only, no bot sells or buys a
+  piece; one product per slot, tier and special (or charm kind), the step and climbs left travel with the piece. A
+  listed piece waits in escrow; a piece waiting for a reroll pick cannot be listed.
 - Upgrades and rerolls: the server rolls, one per request with a request id (a retry gets the same answer), on disk
   before the answer is shown (as for a Crack).
 - With the switch on, climbs use rules 3 floors and the worn equipment; a counted climb takes 1 from every working piece
@@ -58,8 +63,8 @@ A climb with a lantern never counts on a board: the board columns run without it
 
 A step weakens the monsters of one 5-floor zone by 6% (HP and damage), max 10. It is crafted, not given for losing: 3
 light shards (floors cleared in the zone you stopped in, plus up to 2 for monster HP taken; a forfeit gives 0), 1 light
-core (a finished Arena run), 20 wood and 20 ore [I]. Beating the zone's boss takes a step off.
-One core a game day. Shards come from counted climbs only, from the zone the team stopped in. The lantern also works in
+core (a finished Arena run of at least 3 fights, win or lose: giving up at once gives none, owner 2026-12-03), 20 wood
+and 20 ore [I]. Beating the zone's boss takes a step off. One core a game day. Shards come from counted climbs only, from the zone the team stopped in. The lantern also works in
 practice (not the taster); boards and the weekly Moonstone run the same climb at full strength. Cores and shards are on
 the account and are not traded. F15-20 are not
 guaranteed for the weakest teams (owner).

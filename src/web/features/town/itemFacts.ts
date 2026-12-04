@@ -10,6 +10,7 @@ import { CRACK_ODDS, DISSOLVE_SHARE, GLOW_MOON, KIT_USES, LINE_RANK_C, MERGE_CRY
 import { MAX_TICKS, TPS, hpFor } from '../../../sim/combat';
 import { ONE, mulP } from '../../../sim/fixed';
 import { lineLabel } from '../../../sim/skills';
+import { CASUAL_TICKET_WINS, FREE_BANK, FREE_RUNS, RANKED_REFUND_WINS, TICKET_COST, TICKET_CRAFT_CAP, TICKET_HOLD } from '../../../sim/farm';
 import { BAND_CAP, KIT_MULT, KIT_T3_OFF, KIT_T3_ON, RATION_BELOW, RATION_HEAL, SEAL_C7, SEAL_MUTATION, TOWER_DAY, kitMult, sealScale, type TowerKit, type TowerSeal } from '../../../sim/tower';
 import { ALLY_SHARE, BAR_RESIST, BAR_WEAK, BAR_WINDUP, BREAK_SEAL, FATIGUE_MONSTER, HEART_HP, STAGGER_TAKE, STAGGER_TICKS, TOWER_FATIGUE } from '../../../sim/towerFight';
 import type { Line } from '../../../sim/types';
@@ -152,7 +153,8 @@ export function sealFacts(s: SealLike & { bright?: number }): Facts {
     where: L('ใช้ในหอเวทและงานในเมือง · ไม่มีผลในสนามประลองและแรงค์ (ทุกคนเท่ากัน)', 'Works in the Tower and at town jobs · never in the Arena or Ranked (equal for everyone)'),
     get: [
       L(`ชนะ ${SEAL_D_WINS}+ ในรอบเดียว: ตรา D ของสายฮีโร่ตัวนั้น`, `Win ${SEAL_D_WINS}+ fights in one run: a D Seal of that hero's line`),
-      L(`ชนะ ${SEAL_C_WINS}+ และแรงค์สาย ${LINE_RANK_C}: ตรา C · รับได้วันละ 1 ใบที่หอฮีโร่`, `${SEAL_C_WINS}+ wins with line rank ${LINE_RANK_C}: a C Seal · claim 1 a day in the Hero Hall`),
+      L(`ชนะ ${SEAL_C_WINS}+ และแรงค์สาย ${LINE_RANK_C}: ตรา C`, `${SEAL_C_WINS}+ wins with line rank ${LINE_RANK_C}: a C Seal`),
+      L('เข้าคลังตราเองทันที ฟรี (คลังครบ 30 แล้วรอในถาด)', 'Goes straight into your Seal stash, free (with 30 it waits in the tray)'),
     ],
   };
 }
@@ -173,7 +175,12 @@ export const supplyFacts = (id: SupplyId): Facts => ({
   where: ONLY_TOWER(),
   get: [inWorkshop(id)],
 });
-export type ResId = 'moonstone' | 'wood' | 'ore' | 'crystal' | 'stardust';
+export type ResId = 'moonstone' | 'wood' | 'ore' | 'crystal' | 'stardust' | 'ticket';
+/** Tower equipment is on for this server (the store came with an equipment part): Kit words give way to equipment */
+let gearOn = false;
+export const setGearOn = (on: boolean) => {
+  gearOn = on;
+};
 export function resFacts(id: ResId): Facts {
   const odds = (r: number) => `${Math.round(CRACK_ODDS[r] * 100)}%`;
   switch (id) {
@@ -191,13 +198,26 @@ export function resFacts(id: ResId): Facts {
         ],
       };
     case 'wood':
-      return { name: L('ไม้', 'Wood'), does: [L('อัปเกรดเมือง ทำตั๋วแรงค์ Kit และของใช้', 'Town upgrades, Ranked tickets, Kit and supplies')], where: L('ใช้ในเมืองและโรงช่าง', 'Spent in the town and the workshop'), get: [L('ส่งฮีโร่ไปลานตัดไม้', 'Send heroes to the lumber yard')] };
+      return { name: L('ไม้', 'Wood'), does: [gearOn ? L('อัปเกรดเมือง ทำตั๋วแรงค์ ของใช้ และโคมนำทาง', 'Town upgrades, Ranked tickets, supplies and the guiding lantern') : L('อัปเกรดเมือง ทำตั๋วแรงค์ Kit และของใช้', 'Town upgrades, Ranked tickets, Kit and supplies')], where: L('ใช้ในเมืองและโรงช่าง', 'Spent in the town and the workshop'), get: [L('ส่งฮีโร่ไปลานตัดไม้', 'Send heroes to the lumber yard')] };
     case 'ore':
-      return { name: L('แร่', 'Ore'), does: [L('อัปเกรดเมือง ทำ Kit และหัวใจสำรอง', 'Town upgrades, Kit and Spare Hearts')], where: L('ใช้ในเมืองและโรงช่าง', 'Spent in the town and the workshop'), get: [L('ส่งฮีโร่ไปเหมือง', 'Send heroes to the mine'), L('ปีนนับผลในหอเวท', 'Counted Tower climbs')] };
+      return { name: L('แร่', 'Ore'), does: [gearOn ? L('อัปเกรดเมือง ซ่อม ตีบวก และสุ่มค่าพิเศษของอุปกรณ์ หัวใจสำรอง และโคมนำทาง', 'Town upgrades, repairing, upgrading and rerolling equipment, Spare Hearts and the guiding lantern') : L('อัปเกรดเมือง ทำ Kit และหัวใจสำรอง', 'Town upgrades, Kit and Spare Hearts')], where: L('ใช้ในเมืองและโรงช่าง', 'Spent in the town and the workshop'), get: [L('ส่งฮีโร่ไปเหมือง', 'Send heroes to the mine'), L('ปีนนับผลในหอเวท', 'Counted Tower climbs')] };
     case 'crystal':
-      return { name: L('คริสตัล', 'Crystal'), does: [L('รับฮีโร่ ทำ Kit T2 รับตรา C รวมตรา และ Crack', 'Heroes, Kit T2, C Seals, merging and Crack')], where: L('ใช้ในเมือง โรงช่าง และหอฮีโร่', 'Spent in the town, the workshop and the Hero Hall'), get: [L('ส่งฮีโร่ไปศาลเจ้า', 'Send heroes to the shrine')] };
+      return { name: L('คริสตัล', 'Crystal'), does: [gearOn ? L('รับฮีโร่ รับตรา C รวมตรา และ Crack', 'Heroes, C Seals, merging and Crack') : L('รับฮีโร่ ทำ Kit T2 รับตรา C รวมตรา และ Crack', 'Heroes, Kit T2, C Seals, merging and Crack')], where: L('ใช้ในเมือง โรงช่าง และหอฮีโร่', 'Spent in the town, the workshop and the Hero Hall'), get: [L('ส่งฮีโร่ไปศาลเจ้า', 'Send heroes to the shrine')] };
     case 'stardust':
-      return { name: L('ผงดาว', 'Stardust'), does: [L('รับตราและรับฮีโร่ใหม่', 'Pays for Seals and new heroes')], where: L('ใช้ที่หอฮีโร่ · ขายไม่ได้', 'Spent in the Hero Hall · cannot be sold'), get: [L('เล่นรอบในสนามประลองให้จบ', 'Finish Arena runs')] };
+      return { name: L('ผงดาว', 'Stardust'), does: [L('ปลดฮีโร่ใหม่ และบันทึกชุดในห้องเปลี่ยนชุด', 'New heroes, and saving looks in the Dressing Room')], where: L('ใช้ที่หอฮีโร่และห้องเปลี่ยนชุด · ขายไม่ได้', 'Spent in the Hero Hall and the Dressing Room · cannot be sold'), get: [L('เล่นรอบในสนามประลองให้จบ', 'Finish Arena runs')] };
+    // owner 2026-12-03: tap the ticket in the top bar to see what it is for and where it comes from
+    case 'ticket':
+      return {
+        name: L('ตั๋วแรงค์', 'Ranked ticket'),
+        does: [L('ใช้ 1 ใบต่อการเล่นแรงค์ 1 รอบ · โหมดทั่วไปเล่นฟรีไม่ใช้ตั๋ว', 'One per Ranked run · Casual is free and needs none')],
+        where: L(`ใช้ที่หน้าเลือกฮีโร่ โหมดแรงค์ · ถือได้สูงสุด ${TICKET_HOLD} ใบ`, `On the hero pick, Ranked mode · you hold at most ${TICKET_HOLD}`),
+        get: [
+          L(`ฟรีวันละ ${FREE_RUNS} ใบ (เก็บได้ ${FREE_BANK} วัน)`, `${FREE_RUNS} free a day (kept up to ${FREE_BANK} days)`),
+          L(`แรงค์ชนะ ${RANKED_REFUND_WINS}+ ได้ตั๋วคืน`, `${RANKED_REFUND_WINS}+ wins in Ranked gives it back`),
+          L(`โหมดทั่วไปชนะ ${CASUAL_TICKET_WINS} ครั้งแรกของวัน ได้ 1 ใบ`, `The day's first ${CASUAL_TICKET_WINS}-win Casual run gives one`),
+          L(`ทำเองในเมือง: ไม้ ${TICKET_COST.wood} + แร่ ${TICKET_COST.ore} (วันละ ${TICKET_CRAFT_CAP})`, `Make one in town: ${TICKET_COST.wood} wood + ${TICKET_COST.ore} ore (${TICKET_CRAFT_CAP} a day)`),
+        ],
+      };
   }
 }
 

@@ -113,7 +113,7 @@ export function farmView(f: F.FarmState, playerId: string, now: number) {
     stardust: db.players[playerId]?.stardust ?? 0, pass: !!f.pass,
     finds: f.finds ?? {}, shinies: f.shinies ?? [], findRolls: f.findRolls ?? 0,
     casualRuns: f.casualRuns ?? 0, casualTicket: !!f.casualTicket,
-    eggs: f.eggs.map((e) => ({ kind: F.eggKind(e), hours: F.INC_HOURS[F.eggKind(e)] })), cosmetics: f.cosmetics,
+    eggs: f.eggs.map((e) => ({ kind: F.eggKind(e), hours: Math.ceil(F.incMs(e) / 3_600_000) })), cosmetics: f.cosmetics,
     odds: { 3: F.eggOdds(f, 3), 10: F.eggOdds(f, 10), tower: F.eggOdds(f, 'tower'), boss: F.eggOdds(f, 'boss') },
     // hatching machines: real ms left and in all (the client counts down from `now`)
     machines: F.machineSlots(f).map((m) => (m ? { kind: F.eggKind(m.egg), left: Math.ceil(F.incLeft(m, now, FARM_TIME_SCALE) / FARM_TIME_SCALE), total: Math.ceil(m.ms / FARM_TIME_SCALE) } : null)),
@@ -240,15 +240,16 @@ export function handleHatch(body: any): Res {
   if (!f) return bad('no egg', 409);
   const r = F.hatch(f, slot, now, FARM_TIME_SCALE, randomInt(0, 1_000_000) / 1_000_000, randomInt(0, 1_000_000) / 1_000_000);
   if (typeof r === 'string') return bad(r, 409);
-  // a variant already owned pays stardust (it lives on the player record)
-  const player = db.players[playerId];
-  if (r.dupe && player) {
+  // a variant already owned pays stardust (it lives on the player record: made now if the player never finished a run,
+  // e.g. a Tower egg, so the reward is never lost)
+  if (r.dupe) {
+    const player = (db.players[playerId] ??= { id: playerId, name: '', stardust: 0, runs: 0, wins: 0, losses: 0, createdAt: now, updatedAt: now });
     player.stardust = (player.stardust ?? 0) + r.dupe;
     player.updatedAt = now;
     ledgerAdd('stardust', 'mint', r.dupe);
   }
   save();
-  return { status: 200, json: { got: r.got, rarity: r.rarity, dupe: player ? r.dupe : 0, farm: farmView(f, playerId, now) } };
+  return { status: 200, json: { got: r.got, rarity: r.rarity, dupe: r.dupe, farm: farmView(f, playerId, now) } };
 }
 
 const rng = () => randomInt(0, 2 ** 31) / 2 ** 31;

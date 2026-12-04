@@ -9,7 +9,7 @@ import { eggFrom, eggImg, eggName } from './eggs';
 import * as HS from './hatchShow';
 import { L } from '../../../shared/i18n';
 import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
-import { LINE_ICON } from '../../../sim/skills';
+import { LINE_ICON, LINE_NAME } from '../../../sim/skills';
 import * as F from '../../../sim/farm';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
@@ -23,6 +23,14 @@ export function setFarm(f: FarmView) {
   farm = f;
   gotAt = Date.now();
   setMyWear(f.wear);
+}
+/** Send farm ops from another window (the Dressing Room) and take the answer; a fetch that started before it is dropped. */
+export async function sendFarmOps(ops: Parameters<typeof api.farmOps>[1]): Promise<FarmView> {
+  actionGen++;
+  const next = await api.farmOps(M.playerId(), ops);
+  actionGen++;
+  setFarm(next);
+  return next;
 }
 export let feed: FeedRow[] = [];
 /** local time when `farm` arrived (the countdowns run from it) */
@@ -172,17 +180,48 @@ export function arenaGateHTML(): string {
 }
 
 // ---------- hero hall: unlocks, rotation ----------
-export function hallFarmHTML(): string {
+/**
+ * The Hero Hall's heroes (owner 2026-12-03: what you have and what is left to unlock): every hero as a card in the
+ * same words and colours as the hero pick (มีแล้ว / ทดลองเล่น / ยังไม่มี), whether its Hero Book build is in (the
+ * Tower needs 3), and the next unlock's price with whether you have enough. `saves`: the store's Hero Book.
+ */
+export function hallFarmHTML(saves: Record<string, unknown> = {}, art: (id: string) => string = () => ''): string {
   const f = farm;
   if (!f) return '';
-  const locked = HEROES.filter((h) => !f.owned.includes(h.id));
-  if (!locked.length) return `<p class="muted">${L('คุณมีฮีโร่ครบทุกตัวแล้ว', 'You own every hero')}</p>`;
-  return `<div class="funlock"><h4>${L('ปลดล็อกฮีโร่', 'Unlock heroes')}</h4>
-    <p class="muted">${L(`ฟรีวันนี้: ${f.rotation.map(name).join(', ')} (ใช้เล่นได้ แต่ส่งไปทำงานในเมืองไม่ได้) · ฮีโร่ทุกตัวแรงเท่ากันทุกคน ตัวถัดไปราคาสูงขึ้นทุกครั้ง`, `Free today: ${f.rotation.map(name).join(', ')} (free to play, but they do not work in town) · every hero is equally strong for everyone; each adoption costs more than the last`)}</p>
-    ${locked
-      .map((h) => `<div class="funl"><b>${h.name}</b>${f.rotation.includes(h.id) ? ` <span class="ffit">${L('ฟรีวันนี้', 'free today')}</span>` : ''}
-        <button class="small" data-a="farmUnlock" data-i="${h.id}">${L('ปลดล็อก', 'Unlock')} ${costHTML(F.adoptCost(f), have(f))}</button></div>`)
-      .join('')}</div>`;
+  const cost = F.adoptCost(f);
+  const w = have(f);
+  const enough = (w.stardust ?? 0) >= (cost.stardust ?? 0) && (w.crystal ?? 0) >= (cost.crystal ?? 0);
+  const bar = (label: string, n: number, need: number, col: string) => {
+    const ok = n >= need;
+    return `<div class="hh-need"><span>${label} ${n} / ${need} · <b class="${ok ? 'ok' : 'no'}">${ok ? L('พอแล้ว', 'enough') : L('ยังไม่พอ', 'not enough')}</b></span><i><u style="width:${Math.min(100, Math.round((n / Math.max(1, need)) * 100))}%;background:${col}"></u></i></div>`;
+  };
+  const owned = f.owned.length;
+  const built = f.owned.filter((h) => saves[h]).length;
+  const all = owned >= HEROES.length;
+  const head = `<div class="hh-head">
+    <span class="hh-sum own-have"><b>${owned} / ${HEROES.length}</b><small>${L('มีแล้ว', 'yours')}</small></span>
+    <span class="hh-sum own-trial"><b>${f.rotation.filter((h) => !f.owned.includes(h)).length}</b><small>${L('ทดลองเล่นวันนี้', 'trial today')}</small></span>
+    <span class="hh-sum hh-build"><b>${Math.min(built, 3)} / 3</b><small>${L('build พร้อมปีนหอเวท', 'builds for the Tower')}</small></span>
+    ${all ? '' : `<div class="hh-next"><b>${L(`ปลดฮีโร่ตัวต่อไป: ${cost.stardust} ผงดาว + ${cost.crystal} คริสตัล`, `Next unlock: ${cost.stardust} stardust + ${cost.crystal} crystal`)}</b>${bar(L('ผงดาว', 'Stardust'), w.stardust ?? 0, cost.stardust ?? 0, '#ffd572')}${bar(L('คริสตัล', 'Crystal'), w.crystal ?? 0, cost.crystal ?? 0, '#c49cff')}</div>`}
+  </div>`;
+  const order = (h: string) => (f.owned.includes(h) ? 0 : f.rotation.includes(h) ? 1 : 2);
+  const cards = [...HEROES]
+    .sort((a, b) => order(a.id) - order(b.id))
+    .map((h) => {
+      const st = f.owned.includes(h.id) ? 'have' : f.rotation.includes(h.id) ? 'trial' : 'none';
+      const badge = st === 'have' ? L('มีแล้ว', 'Yours') : st === 'trial' ? L('ทดลองเล่น', 'Trial') : L('ยังไม่มี', 'Not yours');
+      const note =
+        st === 'have'
+          ? saves[h.id] ? `<small class="hh-ok">${L('มี build ✓', 'build ✓')}</small>` : `<small>${L('ยังไม่มี build', 'no build yet')}</small>`
+          : st === 'trial'
+            ? `<small>${L('สนามได้วันนี้ · งานเมืองและหอเวทไม่ได้', 'Arena today · not town jobs or the Tower')}</small>`
+            : `<small>${saves[h.id] ? L('มี build แล้ว: ปลดแล้วใช้หอเวทได้เลย', 'has a build: unlock it for the Tower') : L('อาจมาให้ทดลองเล่นวันอื่น', 'may come as a trial another day')}</small>`;
+      const act = st === 'have' ? '' : `<button class="small${enough ? ' primary' : ''}" data-a="farmUnlock" data-i="${h.id}" ${enough ? '' : 'disabled'}>${enough ? L('ปลด · มีพอ', 'Unlock · enough') : L('ปลด · ยังไม่พอ', 'Unlock · not enough')}</button>`;
+      return `<div class="hh-card own-${st}"><span class="hh-badge">${badge}</span>${art(h.id)}<b>${esc(h.name)}</b><span class="hh-line">${LINE_ICON[h.line]} ${L(`สาย${LINE_NAME[h.line]}`, LINE_NAME[h.line])}</span>${note}${act}</div>`;
+    })
+    .join('');
+  return `<div class="hh">${head}<div class="hh-grid">${cards}</div>
+    <p class="muted small">${L('ราคาปลดขึ้นทีละตัว · ผงดาวได้จากการเล่นรอบในสนามให้จบ · ทุกตัวแรงเท่ากันสำหรับทุกคน', 'Each unlock costs more than the last · stardust comes from finished Arena runs · every hero is equally strong for everyone')}</p></div>`;
 }
 
 // ---------- work egg ----------
@@ -394,7 +433,9 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
       return '';
     case 'farmIncubate':
       if (pickEgg == null) return L('เลือกไข่ก่อน: ลากไข่มาวาง หรือแตะไข่แล้วแตะเครื่อง', 'Pick an egg first: drag it here, or tap it then tap the machine');
-      ops = [{ op: 'incubate', egg: pickEgg, slot: Number(el.dataset.n) }];
+      // a collect first (the usual one, with the day's Seal Overtime): an egg laid before the timer change gets the
+      // work-hours the town made since the last collect before they turn into its timer
+      ops = [{ op: 'collect' }, { op: 'incubate', egg: pickEgg, slot: Number(el.dataset.n) }];
       pickEgg = null;
       break;
     case 'farmBuildMachine': ops = [{ op: 'buildMachine' }]; break;
@@ -511,15 +552,19 @@ const workplace = (f: FarmView, h: string): FarmBuilding | null => F.BUILDING_ID
 export const idleHeroes = (f: FarmView) => f.owned.filter((h) => !workplace(f, h));
 
 /** The compact resource bar of the town screen: wood, ore, crystal, stardust, Ranked tickets (no labels; titles say). */
+/** an item card on tap (itemCards.ts reads data-item; kept local: itemCards imports this file) */
+const itemAttr = (ref: string) => ` data-item="${esc(ref)}" role="button" tabindex="0"`;
 export function townResHTML(): string {
   const f = farm;
   if (!f) return `<span class="tres-load muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</span>`;
+  // owner 2026-12-03: every number says what it is, and a tap opens its card (what it is for, where it comes from)
+  const lab = (k: string) => `<small class="tres-n">${esc(resName(k))}</small>`;
   const pill = (k: 'wood' | 'ore' | 'crystal') =>
-    `<span class="tres${f.res[k] >= f.caps[k] ? ' full' : ''}" data-res="${k}" title="${esc(`${resName(k)} ${f.res[k]}/${f.caps[k]}`)}">${resIcon(k)}<b>${f.res[k]}</b></span>`;
+    `<span class="tres${f.res[k] >= f.caps[k] ? ' full' : ''}" data-res="${k}"${itemAttr(`res:${k}`)} title="${esc(`${resName(k)} ${f.res[k]}/${f.caps[k]}`)}">${resIcon(k)}<b>${f.res[k]}</b>${lab(k)}</span>`;
   const tickets = f.runLimit
-    ? `<span class="tres" title="${esc(L(`ตั๋วแรงค์: ฟรี ${f.free} + ที่ทำ ${f.tickets} · ทั่วไปเล่นฟรีเสมอ`, `Ranked tickets: ${f.free} free + ${f.tickets} crafted · Casual is always free`))}">${resIcon('ticket')}<b>${f.runsLeft}</b></span>`
+    ? `<span class="tres tres-ticket"${itemAttr('res:ticket')} title="${esc(L(`ตั๋วแรงค์: ฟรี ${f.free} + ที่ทำ ${f.tickets} · ทั่วไปเล่นฟรีเสมอ`, `Ranked tickets: ${f.free} free + ${f.tickets} crafted · Casual is always free`))}">${resIcon('ticket')}<b>${f.runsLeft}</b><small class="tres-n">${L('ตั๋วแรงค์', 'Ranked')}</small></span>`
     : '';
-  return `${pill('wood')}${pill('ore')}${pill('crystal')}<span class="tres" title="${esc(resName('stardust'))}">${resIcon('stardust')}<b>${f.stardust}</b></span>${tickets}`;
+  return `${pill('wood')}${pill('ore')}${pill('crystal')}<span class="tres"${itemAttr('res:stardust')} title="${esc(resName('stardust'))}">${resIcon('stardust')}<b>${f.stardust}</b>${lab('stardust')}</span>${tickets}`;
 }
 
 /**

@@ -263,6 +263,23 @@ const veteran = () => {
   check('a 3-win egg never gives a Legendary', F.eggOdds(f, 3).find((o) => o.rarity === 'legendary')!.p === 0);
   const g = F.hatch(f, 0, T0 + 24 * H, 1, 0.01, 0.5);
   check('hatch gives a part in a colour, Common on a low roll, and frees the machine', typeof g !== 'string' && !!CS.parseVariant(g.got) && g.rarity === 'common' && f.cosmetics.includes(g.got) && !g.dupe && F.machineSlots(f)[0] === null);
+  check('an old egg keeps its work-hours as a share of the timer: half done = half, ready = none', F.incMs({ h: 60, need: 120, from: T0 }) === 12 * H && F.incMs({ h: 120, need: 120, from: T0 }) === 0 && F.incMs({ h: 0, need: 48, from: T0 }) === 12 * H);
+  check('a new egg takes the full timer', F.incMs({ h: 0, need: 0, from: T0, kind: 'boss' }) === 24 * H && F.incMs({ h: 0, need: 48, from: T0, kind: 3 }) === 12 * H);
+  {
+    const o = veteran();
+    o.eggs = [{ h: 10, need: 120, from: T0 }];
+    op(o, { op: 'send', b: 'lumber', hero: 'duelist' }, T0);
+    F.collect(o, 'lumber', T0 + 4 * H);
+    check('an old egg still takes work-hours from a collect until it goes in a machine', o.eggs[0].h > 10 && o.eggs[0].h <= 14, String(o.eggs[0].h));
+    const h1 = o.eggs[0].h;
+    // the game sends [collect, incubate]: the collect gives the old egg the work since the last one, once
+    op(o, { op: 'collect' }, T0 + 8 * H);
+    const h2 = o.eggs[0].h;
+    op(o, { op: 'collect' }, T0 + 8 * H);
+    const r = op(o, { op: 'incubate', egg: 0, slot: 0 }, T0 + 8 * H);
+    const m = F.machineSlots(o)[0];
+    check('collect then incubate: the old egg gets the last work once, then its timer', h2 > h1 && typeof r !== 'string' && !!m && m.ms === F.incMs({ h: h2, need: 120, from: T0 }), JSON.stringify([h1, h2, m && m.ms]));
+  }
   check('an old egg (no kind) reads its table from its hours', F.eggKind({ h: 0, need: 120, from: T0 }) === 10 && F.eggKind({ h: 0, need: 48, from: T0 }) === 3);
   // machines 2 and 3 cost town resources
   f.res = { wood: 299, ore: 200, crystal: 0 };
@@ -329,6 +346,10 @@ const veteran = () => {
   h.eggs = Array.from({ length: F.NEST }, () => ({ h: 0, need: 0, from: T0, kind: 3 as const }));
   const full = F.runEnded(h, 'ranked', 10, T0);
   check('run end: a full bag loses them, and says so', full.eggs === 0 && full.kinds.length === 0 && full.missed === 2);
+  const lost = F.runEnded(h, 'casual', 10, T0);
+  h.eggs.pop();
+  const again = F.runEnded(h, 'casual', 10, T0);
+  check('casual: a full bag loses that day egg, a later run that day gets none', lost.missed === 1 && lost.eggs === 0 && again.eggs === 0 && again.missed === 0 && h.eggs.length === F.NEST - 1);
 }
 
 // the Dressing Room: wearing parts costs stardust, only owned pieces on owned heroes, class shapes locked

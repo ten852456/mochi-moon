@@ -34,7 +34,7 @@ import { TIMELINE_SECS, timelineHTML } from '../features/shop/timeline';
 import { bindChainResize, bonusShort, chainDirs, chainPanelHTML, dragPreview, gapHTML, offerPairsHTML, partnerChip, resetChains, syncChains, targetWords, type Dir } from '../features/shop/chains';
 import { COIN as COIN_I, coinFly, coinHTML, goldPillHTML, hudAfterRender, hudHTML, popRow } from '../features/shop/hud';
 import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
-import { checkUndo, dropUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
+import { checkUndo, dropUndo, holdUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNews, nextStepHTML, runPathHTML } from '../features/shop/runPath';
 import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
@@ -711,6 +711,7 @@ function render() {
     syncChains($panel, run);
     hudAfterRender($panel, run);
     checkUndo(run); // another action since the buy / sell: its undo is gone
+    holdUndo(!!treeOpen); // a skill tree over the shop stops the undo's clock (and hides the toast) until it closes
   } else {
     resetChains();
     dropUndo();
@@ -749,11 +750,20 @@ let vaultAsked = false;
 let towerAsked = false;
 /** v5.1 prototype market asked for (fresh prices each visit) */
 let marketAsked = false;
+/** the store and the farm answered at least once (or failed): the hero pick stops waiting for them */
+let vaultTried = false;
+let farmTried = false;
+/** a store request is on its way (after a run the store is asked again: the pick waits for the fresh one) */
+let vaultLoading = false;
 const askVault = (when: View[]) => {
   if (vaultAsked) return;
   vaultAsked = true;
+  vaultLoading = true;
   void VU.loadVault(() => {
-    if (when.includes(view)) render();
+    vaultLoading = false;
+    vaultTried = true; // answered or failed: no automatic retry (a failed store leaves the usual hero offer)
+    // the hero pick too: its offer may change once the store is known (the first-runs guarantee)
+    if (when.includes(view) || view === 'title') render();
   });
 };
 /** arena mode picked on the hero-pick screen (remembered): casual is free, ranked costs a ticket */
@@ -787,7 +797,8 @@ function renderTown() {
   let detail = '';
   if (b) {
     // the Tower has its own header (towerUI.ts), so its one-line description would only repeat it
-    let body = b.id === 'tower' ? '' : `<p>${b.desc}</p>`;
+    // the Tower has its own header; the Hero Hall opens on its heroes (owner 2026-12-03: what you have, at once)
+    let body = b.id === 'tower' || b.id === 'hall' ? '' : `<p>${b.desc}</p>`;
     if (b.id === 'lumber' || b.id === 'mine' || b.id === 'shrine') body += FU.landmarkHTML(b.id, (h) => heroArt(h, 'small'));
     if (b.id === 'arena') {
       body += FU.arenaGateHTML();
@@ -824,9 +835,11 @@ function renderTown() {
       }
       body += MK.marketHTML();
     } else if (b.id === 'hall') {
-      body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
       askVault(['town']);
-      body += VU.hallVaultHTML() + FU.findsHTML() + FU.hallFarmHTML();
+      // what you have first (owner 2026-12-03), then the Seals, the profile and finds
+      body += FU.hallFarmHTML(VU.vault?.saves ?? {}, (h) => heroArt(h, 'small')) + VU.hallVaultHTML();
+      body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
+      body += FU.findsHTML();
       body += `<p class="muted">${L(
         `ฮีโร่ทั้งหมด ${HEROES.length} ตัว · แต่ละรอบสุ่มให้เลือก ${R.HERO_CHOICES} ตัวจากคนละสาย`,
         `${HEROES.length} heroes · each run offers ${R.HERO_CHOICES} at random, from different styles`,
@@ -917,7 +930,32 @@ function dropRankedOffer() {
   rankedGen++;
 }
 /** the heroes offered for the next run: from its seed off chain (none while the Ranked offer is on its way), from the chain's randomness on chain */
-const offerOf = (seed: number | null) => (seed === null ? [] : R.offerFor(pickMode, seed, FU.usablePool() ?? undefined));
+/**
+ * The offer for a seed, worked out again only when what it is made of changes (mode, seed, the usable heroes, the
+ * first-runs guarantee): every data load redraws the pick, so the start always checks the offer the player saw.
+ */
+let shownOffer: { key: string; heroes: string[] } | null = null;
+function offerOf(seed: number | null): string[] {
+  if (seed === null) return [];
+  const usable = FU.usablePool() ?? undefined;
+  const need = sealNeed();
+  const key = `${pickMode}:${seed}:${usable?.join() ?? '*'}:${need?.join() ?? '-'}`;
+  if (shownOffer?.key === key) return shownOffer.heroes;
+  shownOffer = { key, heroes: R.offerFor(pickMode, seed, usable, need) };
+  if (pickFocus && !shownOffer.heroes.includes(pickFocus)) pickFocus = null;
+  return shownOffer.heroes;
+}
+/**
+ * owner 2026-12-03: a new player's first Casual runs always offer an owned hero with no Seal on yet (sim/run.ts
+ * offerFor). Only this account's Casual runs count (the server's count: a Ranked run never gets the guarantee, so it
+ * must not use it up; no other player's runs in the same browser). Off chain only:
+ * on chain the program draws the offer from its own randomness and checks the pick, so the game cannot change it.
+ */
+function sealNeed(): string[] | undefined {
+  if (!FU.farm || !VU.vault || (VU.vault.casualRuns ?? 0) >= R.GUARANTEE_RUNS) return undefined;
+  const seals = VU.vault?.seals ?? [];
+  return FU.farm.owned.filter((h) => !seals.some((s) => s.on === h));
+}
 function heroOffer(): string[] {
   if (!C.chainOn()) return offerOf(offerSeed());
   // a paid Ranked offer stays on screen until a hero is picked; a free Casual one gives way when Ranked is drawn
@@ -970,6 +1008,7 @@ function renderTitle() {
       if (r && view === 'title') render();
     });
   }
+  if (!vaultAsked) askVault(['title']); // the first-runs offer guarantee reads the store
   const offered = runActive() ? [] : heroOffer().map((id) => HEROES_BY_ID[id]);
   // arena modes (farm): Casual is free, Ranked costs a ticket
   const noRuns = !runActive() && pickMode === 'ranked' && FU.outOfRuns();
@@ -996,14 +1035,16 @@ function renderTitle() {
       )}</button>`
     : '';
   const cards = offered.map(
-    (h, n) => `<div class="pk-card${h.id === pickFocus ? ' focused' : ''}" style="--i:${n};--pa:var(--p-${h.line})" data-a="heroFocus" data-i="${h.id}" data-key="${n + 1}" role="button" tabindex="0"
-        aria-label="${esc(h.name)}" aria-expanded="${h.id === pickFocus}">
+    (h, n) => `<div class="pk-card${h.id === pickFocus ? ' focused' : ''} own-${heroOwnState(h.id)}" style="--i:${n};--pa:var(--p-${h.line})" data-a="heroFocus" data-i="${h.id}" data-key="${n + 1}" role="button" tabindex="0"
+        aria-label="${esc(`${h.name} · ${ownWord(h.id)}`)}" aria-expanded="${h.id === pickFocus}">
       <div class="pk-inner">
         <div class="pk-face pk-front">
           <span class="pk-shine" aria-hidden="true"></span>
+          <span class="pk-own">${ownWord(h.id)}</span>
           ${heroArt(h.id, '', look(h.id))}
           <b class="pk-nm">${h.name}</b>
           <span class="pk-tag">${lineLabel(h.line)}</span>
+          ${pickStatusHTML(h.id)}
         </div>
         <div class="pk-face pk-back">
           <div class="pk-bh"><b class="pk-nm">${h.name}</b><span class="pk-tag">${lineLabel(h.line)}</span></div>
@@ -1033,10 +1074,12 @@ function renderTitle() {
     <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
     <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${R.WIN_TARGET}`, `${R.WIN_TARGET} wins`)} <span class="sep">·</span> ❤ ${R.START_HP} HP</p>
     <p class="pk-rules-full info-det">${esc(rules)}</p>
+    ${!runActive() && FU.farm ? `<p class="pk-mine"><span class="own-have">${L(`มีแล้ว ${FU.farm.owned.length}/${HEROES.length}`, `Yours ${FU.farm.owned.length}/${HEROES.length}`)}</span><span class="own-trial">${L(`ทดลองเล่น ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`, `Trial ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`)}</span></p>` : ''}
   </div>
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
   ${modeTabs ? `<div class="pk-modes">${modeTabs}</div>` : ''}
   <div class="pk-cards">${cards}${noRuns && !offered.length ? noTicketHTML() : ''}${!noRuns && !runActive() && !C.chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}${!runActive() && C.chainOn() && !offered.length ? chainDrawHTML(noRuns) : ''}</div>
+  ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
   <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${L('เริ่ม!', 'Start!')} ▶</button>
   <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}
@@ -1054,6 +1097,40 @@ const chainDrawHTML = (noRuns: boolean) =>
 /** Hero select, Ranked with no ticket left: shown where the cards would be (the way out is Casual, always free) */
 const noTicketHTML = () =>
   `<p class="toast pk-noticket">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button class="primary" data-a="pickMode" data-i="casual">${L('เล่นแบบทั่วไป', 'Play Casual')}</button> <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>`;
+
+// ---------- who is whose (owner 2026-12-03: the pick and the Hero Hall say it in the same words and colours) ----------
+/** have = owned · trial = today's free rotation (the Arena only) · none = not owned (a Ranked offer can still deal it) */
+function heroOwnState(id: string): 'have' | 'trial' | 'none' {
+  if (!FU.farm) return 'have';
+  if (FU.farm.owned.includes(id)) return 'have';
+  return FU.farm.rotation.includes(id) ? 'trial' : 'none';
+}
+function ownWord(id: string): string {
+  const s = heroOwnState(id);
+  return s === 'have' ? L('มีแล้ว', 'Yours') : s === 'trial' ? L('ทดลองเล่น', 'Trial') : L('ยังไม่มี', 'Not yours');
+}
+/** the card's one-line state: its Hero Book build and its Seal (no promise that it will be dealt again) */
+function pickStatusHTML(id: string): string {
+  const v = VU.vault;
+  if (!v || !FU.farm) return '';
+  const s = heroOwnState(id);
+  if (s !== 'have') return `<span class="pk-state">${s === 'trial' ? L('เล่นได้วันนี้ในสนาม · ปลดได้ที่หอฮีโร่', 'Arena only today · unlock in the Hero Hall') : L('แรงค์ให้เล่นได้ · ปลดได้ที่หอฮีโร่', 'Ranked lets you play it · unlock in the Hero Hall')}</span>`;
+  const seal = v.seals.find((x) => x.on === id);
+  const build = v.saves[id] ? L('มี build ✓', 'build ✓') : L('ยังไม่มี build', 'no build yet');
+  const sealTxt = seal ? `${L('ตรา', 'Seal')} ${lineLabel(seal.line)} ${seal.grade}` : L('ยังไม่มีตรา: ชนะ 3+ ได้ตรา', 'no Seal yet: 3+ wins gives one');
+  return `<span class="pk-state">${build} · ${sealTxt}</span>`;
+}
+/** every hero under the cards: yours, today's trial ones, and the rest (where to unlock them) */
+function allHeroesStripHTML(): string {
+  if (!FU.farm) return '';
+  const order = { have: 0, trial: 1, none: 2 } as const;
+  const list = [...HEROES].sort((a, b) => order[heroOwnState(a.id)] - order[heroOwnState(b.id)]);
+  const chips = list
+    .map((h) => `<span class="pk-chip own-${heroOwnState(h.id)}" title="${esc(`${h.name} · ${ownWord(h.id)}`)}">${heroArt(h.id, 'tiny', 0)}<small>${esc(h.name)}</small></span>`)
+    .join('');
+  const n = FU.farm.owned.length;
+  return `<div class="pk-all glass"><b>${L(`ฮีโร่ทั้งหมด · มีแล้ว ${n}/${HEROES.length}`, `All heroes · yours ${n}/${HEROES.length}`)}</b><div class="pk-chips">${chips}</div><button class="small ghost" data-a="goto" data-i="hall">${L('ปลดที่หอฮีโร่', 'Unlock in the Hero Hall')}</button></div>`;
+}
 
 /** Hero select, Ranked: the server's offer is on its way, or could not be fetched (Ranked needs the server anyway) */
 const rankedWaitHTML = () =>
@@ -1096,6 +1173,12 @@ function pickFocusDom(id: string | null) {
 function startHero(id: string) {
   if (launching) return;
   const seed = offerSeed();
+  // a Casual start waits while the store or the farm is still on its way (the first-runs offer guarantee is worked
+  // out with them); a request that failed does not block play: the usual offer stands
+  if (pickMode === 'casual' && !C.chainOn() && (vaultLoading || (!VU.vault && !vaultTried) || (!FU.farm && !farmTried))) {
+    toast = L('กำลังโหลดข้อมูลฮีโร่ อีกครู่เดียว', 'Loading your heroes, one moment');
+    return render();
+  }
   if (seed === null || !offerOf(seed).includes(id)) return; // only an offered hero can start a run
   if (pickMode === 'ranked' && FU.outOfRuns()) {
     toast = L('ไม่มีตั๋วแรงค์: เล่นแบบทั่วไปได้ฟรี', 'No ranked tickets: play Casual for free');
@@ -2015,7 +2098,7 @@ function claimReward(r: R.RunState) {
   const best = M.bestNote(r.id);
   const summary: M.RunSummary = {
     runId: r.id, hero: r.hero, wins: r.wins, losses: r.losses, days: r.log.length, conceded: !!r.conceded, at: Date.now(),
-    bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn,
+    bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn, mode: r.mode ?? 'casual',
   };
   M.saveLocalRun(summary);
   // given up before its first fight: the server has no record of the run (it would answer 404), and there is
@@ -2286,7 +2369,7 @@ function renderOver() {
     .map((id) => ({ id, name: HEROES_BY_ID[id].name, art: heroArt(id, 'tiny', offerLook(id)), tag: (id === r.hero ? 'again' : recap.cur.heroes.includes(id) ? '' : 'new') as P.QuickHero['tag'] }))
     .sort((a, b) => Number(b.tag === 'again') - Number(a.tag === 'again'));
   return stageSlot(true, 'over-slot bleed') + P.runOverPage({
-    won, conceded: !!r.conceded, hero: r.hero, heroArt: heroArt(r.hero, '', R.lookOf(r)), wins: r.wins, losses: r.losses,
+    won, conceded: !!r.conceded, hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), wins: r.wins, losses: r.losses,
     winTarget: R.WIN_TARGET, days: r.log.length, rating: r.rating, streak: stats.streak, buildHTML: buildCardBlock(r),
     historyHTML: P.historyList(r.log, notes), best: M.bestNote(r.id), reward, total, recap,
     fresh: RC.freshRecords(stats, recap, reward?.bestWins), goal: RC.nextGoal(stats, recap, R.WIN_TARGET), ended, quick,
@@ -2298,7 +2381,7 @@ function renderOver() {
 /** The Build Card on the run-end screen (every finished run), with its "save image" button and the full list below. */
 function buildCardBlock(r: R.RunState) {
   const card = D.buildCardHTML({
-    hero: r.hero, heroArt: heroArt(r.hero, '', R.lookOf(r)), player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won',
+    hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won',
     wins: r.wins, losses: r.losses, winTarget: R.WIN_TARGET, skills: r.skills, relics: r.relics ?? [], log: r.log, rating: r.rating,
   });
   return `<div class="bc-wrap">${card}<div class="actions"><button data-a="saveBuild">${L('บันทึกการ์ด build เป็นรูป', 'Save the build card as an image')}</button></div>
@@ -3048,6 +3131,8 @@ function onClick(ev: Event) {
       restoreOpen = true;
       break;
     case 'goto':
+      // a building link from another screen (the hero pick's Hero Hall link) goes to the town first
+      if (view !== 'town') view = 'town';
       if (arg === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
       if (arg === 'tower' && selected !== 'tower') towerAsked = vaultAsked = false; // fresh floors, climbs left and worn items
       if (arg === 'market' && selected !== 'market') marketAsked = false; // fresh prices
@@ -3656,6 +3741,12 @@ export function startUI(st: Stage) {
   IC.initItemCards(); // before the keys: Esc closes an open item card first
   initHotkeys($panel); // first: a key that acts on a marked button is not seen by the listeners below
   stage = st;
+  // the farm also carries the player's saved looks (Dressing Room): ask for it now, so a fight or a climb started
+  // before the town is ever opened still draws the player's heroes in them (a look never creates a farm record)
+  void FU.loadFarm(() => {
+    farmTried = true;
+    if (view === 'title') render(); // the hero offer may change once the owned heroes are known
+  });
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)
   const logo = document.querySelector<HTMLElement>('header .logo');
   const goHome = () => {

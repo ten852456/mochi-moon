@@ -71,6 +71,10 @@ export function floorsToday(now: number): TW.Floor[] {
 }
 
 // ---------- per-player state ----------
+/** test tools (routes/testtools.ts): a test player's counted climbs, full */
+export function fillTowerBank(playerId: string, now: number) {
+  recOf(playerId, now, true)!.bank = BANK_MAX;
+}
 function recOf(playerId: string, now: number, create: boolean): TowerRec | null {
   const day = today(now);
   let r = Object.hasOwn(db.tower, playerId) ? db.tower[playerId] : undefined;
@@ -231,7 +235,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   } catch (e) {
     return bad(String((e as Error).message ?? e));
   }
-  const rewards: { ore: number; moonstone: number; firstClear: number[]; eggs: EggKind[]; eggsMissed: number; gear?: G.DropOut[]; light?: { zone: number; shards: number } } = { ore: 0, moonstone: 0, firstClear: [], eggs: [], eggsMissed: 0 };
+  const rewards: { ore: number; moonstone: number; firstClear: number[]; eggs: EggKind[]; eggsMissed: number; gear?: G.DropOut[]; broke?: string[]; light?: { zone: number; shards: number } } = { ore: 0, moonstone: 0, firstClear: [], eggs: [], eggsMissed: 0 };
   let columns: { pure: number; fair: number; full: number } | undefined;
   if (counted) {
     r.bank--;
@@ -244,7 +248,8 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
     for (let i = 0; i < full.used.ration; i++) V.useSupply(v, 'ration', now);
     for (let i = 0; i < full.used.spareHeart; i++) V.useSupply(v, 'spareHeart', now);
     if (GEAR_ON) {
-      G.wearGear(v, ids as string[], now);
+      const broke = G.wearGear(v, ids as string[], now);
+      if (broke.length) rewards.broke = broke;
       rewards.gear = G.climbDrops(v, full.reached, rnd, now);
       const last = full.floors.at(-1);
       const lit = G.lightAfterClimb(v, { reached: full.reached, ...(last && !last.cleared ? { stop: { foe: last.foe, foeMax: last.foeMax } } : {}) }, now);
@@ -255,7 +260,8 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
       if (g.kit && !GEAR_ON) V.wear(v, g.kit.id, KIT_WEAR, now);
       if (g.seal) V.wear(v, g.seal.id, SEAL_WEAR, now);
     }
-    // ore to the town
+    // ore and eggs go to the town: like an Arena run's eggs, they need one (a climb never creates it: the town's
+    // first visit sets up its gift and ruins)
     const farm = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
     if (farm) {
       rewards.ore = ORE_PER_FLOOR * Math.min(ORE_FLOORS, full.reached);
@@ -299,7 +305,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   return {
     status: 200,
     // the team and the floors it met, so the browser can replay any floor and try "what if" (deterministic)
-    json: { day: today(now), counted, ...(taster ? { taster: true } : {}), seed, climb: full, team, ...(light ? { light } : {}), floorsFull: floors.slice(0, full.floors.length), ...(columns ? { columns } : {}), rewards, left: leftOf(r), floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}) },
+    json: { day: today(now), counted, ...(taster ? { taster: true } : {}), seed, climb: full, team, ...(light ? { light } : {}), floorsFull: floors.slice(0, full.floors.length), ...(columns ? { columns } : {}), rewards, left: leftOf(r), floors: floors.map(floorView), moonstone: v.moonstone, supplies: v.supplies, ...(Object.hasOwn(db.farms, playerId) ? { res: db.farms[playerId].res } : {}), ...(GEAR_ON && !taster ? { vault: vaultViewFor(playerId, now) } : {}) },
   };
 }
 

@@ -456,6 +456,9 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
   /* the Simple / Detailed switch shows only its ⓘ (its name is in the tooltip and aria-label) */
   header .info-btn .ib-l, header .tut-open .hb-l { display: none; }
   header .info-btn { min-width: 36px; padding: 0 8px; }
+  /* one icon each: the buttons' own icons (the older ::before stand-ins drew a second "?" and book beside them) */
+  header .tut-open::before, header .cx-open::before { content: none; }
+  header .tut-open > span[aria-hidden], header .cx-open > span[aria-hidden] { font-size: 18px; }
 }
 /* phones held sideways: relic cards go compact (icon beside the name) so "Take it" is on screen */
 @media (orientation: landscape) and (max-height: 500px) {

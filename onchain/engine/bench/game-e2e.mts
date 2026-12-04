@@ -120,6 +120,11 @@ try {
   // ---------------- connect + town ----------------
   const st0 = await C.chainConnect();
   check('connect: burner wallet, Player + secret + seat + Profile + Tower made', st0.status === 0, `status ${st0.status}`);
+  // player cost: the Tower's fight storage is not made at setup (only before the first counted climb)
+  const sliceInfo = async () => { const P0 = C.chainParts()!; return new Connection(P0.cfg.rpc, 'confirmed').getMultipleAccountsInfo([0, 1, 2].map((i) => P0.slicePda(i))); };
+  const sl0 = await sliceInfo();
+  const setupCost = C.chainLastSetupCost();
+  check('player cost: no Tower fight storage at setup (made before the first counted climb)', sl0.every((x) => !x), `slices ${sl0.filter(Boolean).length}/3${setupCost ? `, setup priced ${(setupCost.total / 1e9).toFixed(4)} SOL` : ', wallet set up before'}`);
   let farm = await TC.chainFarm();
   check('town reads from chain (Profile)', farm.stored === true && typeof farm.runsLeft === 'number', `runsLeft ${farm.runsLeft}, stardust ${farm.stardust}, usable ${farm.usable.length}`);
   const ranked0 = farm.runsLeft;
@@ -279,6 +284,8 @@ try {
         return `reached ${c.climb.floors.length}, ore ${c.rewards.ore}, moonstone ${c.rewards.moonstone}, ${Math.round((Date.now() - t1) / 1000)} s`;
       });
       const tv2 = await TW.chainTower();
+      const sl1 = await sliceInfo();
+      check('player cost: the counted climb made the Tower fight storage (3 slices of the program, 8,920 B)', sl1.every((x) => !!x && x.data.length === 8920 && x.owner.toBase58() === C.chainParts()!.cfg.program), sl1.map((x) => x?.data.length ?? 0).join(','));
       check('counted climb used a bank climb and is on the board', tv2.left.counted === tv.left.counted - 1 && !!tv2.board.mine, `left ${tv2.left.counted}, mine ${JSON.stringify(tv2.board.mine)}`);
       const v2 = await TW.chainVault();
       if (seal) check('the worn Seal wore down on the counted climb', (v2.seals.find((x) => x.id === seal.id)?.uses ?? 0) < (seal.uses ?? 99) || !v2.seals.some((x) => x.id === seal.id), `uses ${seal.uses} → ${v2.seals.find((x) => x.id === seal.id)?.uses ?? 'gone'}`);

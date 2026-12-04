@@ -314,9 +314,12 @@ async function playRun(): Promise<{ fights: number; replayOk: number; rolls: num
 if (connected) {
   for (let i = 1; i <= 1; i++) {
     const st = await step(`player: run ${i} on the TEE (real VRF for the run + every random action and fight; costs the free run)`, async () => {
+      // player cost: what a run's transactions (TEE fees, VRF requests) take from the paying key, on the TEE and on Solana
+      const bal0 = [await base.getBalance(burner.publicKey), await tee.owner.getBalance(burner.publicKey).catch(() => -1)];
       const s = await playRun();
       if (s.replayOk !== s.fights) throw new Error(`replay mismatch ${s.replayOk}/${s.fights}`);
-      return s;
+      const bal1 = [await base.getBalance(burner.publicKey), await tee.owner.getBalance(burner.publicKey).catch(() => -1)];
+      return { ...s, lamportsSpentSolana: bal0[0] - bal1[0], lamportsSpentTee: bal0[1] < 0 || bal1[1] < 0 ? 'unreadable' : bal0[1] - bal1[1] };
     });
     runStats.push(st);
     const p = await readPlayer(tee.owner);
@@ -472,6 +475,27 @@ if (proof) {
   await step('claim: own proof accepted on Solana', async () => { await claim(pr.reward); return pr; });
   await step('claim: second claim rejected', async () => { if (!(await fails(() => claim(pr.reward)))) throw new Error('ACCEPTED'); return 'rejected'; });
 }
+
+// ---------- player cost: the ended season's accounts back to the player (close_player, anyone may send it) ----------
+await step('season end: no season account for an ended season (init_player refused)', async () => {
+  const late = Keypair.generate();
+  await send(base, [admin], [SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: late.publicKey, lamports: 0.06 * LAMPORTS_PER_SOL }), SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: stranger.publicKey, lamports: 0.005 * LAMPORTS_PER_SOL })], 'fund');
+  const e = await fails(() => send(base, [late], [mk('init_player', [u32(SEASON), u16(SHARD)], [W(late.publicKey, true), W(pdaOf([Buffer.from('player'), u32(SEASON), late.publicKey.toBuffer()])), W(pdaOf([Buffer.from('secret'), u32(SEASON), late.publicKey.toBuffer()])), sys, R(seasonPda)])], 'init'));
+  if (!e) throw new Error('ACCEPTED');
+  return 'refused';
+});
+await step('player cost: close_player by a stranger returns everything the season accounts hold to the player', async () => {
+  const [pl, sx] = [(await base.getAccountInfo(playerPda))!.lamports, (await base.getAccountInfo(secretPda))!.lamports];
+  const b0 = await base.getBalance(burner.publicKey);
+  await send(base, [stranger], [mk('close_player', [u32(SEASON)], [R(stranger.publicKey, true), W(burner.publicKey), W(playerPda), W(secretPda)])], 'close');
+  const back = (await base.getBalance(burner.publicKey)) - b0;
+  if (back !== pl + sx || (await base.getAccountInfo(playerPda)) || (await base.getAccountInfo(secretPda))) throw new Error(`back ${back}, held ${pl + sx}`);
+  return { lamportsBack: back };
+});
+await step('player cost: a second close_player is refused', async () => {
+  if (!(await fails(() => send(base, [stranger], [mk('close_player', [u32(SEASON)], [R(stranger.publicKey, true), W(burner.publicKey), W(playerPda), W(secretPda)])], 'close')))) throw new Error('ACCEPTED');
+  return 'refused';
+});
 
 const stat = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return { n: s.length, mean: Math.round(s.reduce((a, b) => a + b, 0) / s.length), p95: Math.round(s[Math.floor(s.length * 0.95)]), max: Math.round(s[s.length - 1]) }; };
 const latency = Object.fromEntries(Object.entries(lat).map(([k, v]) => [k, stat(v)]));

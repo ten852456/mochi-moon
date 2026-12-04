@@ -58,7 +58,8 @@ one `Player` per wallet (run state, journal of every day's build, session key), 
 public). For good, one `Profile` per wallet (["profile", owner]: the town, resources, hero unlocks, tickets, free runs,
 eggs, machines, looks, stardust; private to the owner + session key) and one `Tower` per wallet (["tower", owner]: the
 Hero Book, the season's counted climbs, the climb in progress; private to the owner + session key) with its 3 fight
-slices (["tslice", owner, i], 8,928 B each, private with no members); per season a public Tower board
+slices (["tslice", owner, i], 8,920 B each, private with no members; made before the wallet's first counted climb, not at
+setup); per season a public Tower board
 (["tboard", season], the top 20 climbs). Player and RunSecret are delegated to the TEE and private (permission
 program); the pool and the ranking are delegated and PUBLIC; only the season's final results come back to Solana.
 
@@ -90,8 +91,9 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   `init_tower_board` + `delegate` + `set_permission` (kind 9; `scripts/season-monument.mts` makes both)
 - **player setup (owner signs):** `init_profile` (once per wallet), `init_player` (creates Player + RunSecret),
   `delegate` (kinds 0, 1, 5), then on the TEE `set_session` + `set_profile_session` + `set_permission` (kinds 0, 1, 5);
-  `revoke_session`, `revoke_profile_session`; `init_tower` (once per wallet: Tower + 3 fight slices), `delegate`
-  (kinds 7, 8 × 3), then on the TEE `set_tower_session` + `set_permission` (kinds 7, 8 × 3); `set_name(name)` (owner
+  `revoke_session`, `revoke_profile_session`; `init_tower` (once per wallet), `delegate` (kind 7), then on the TEE
+  `set_tower_session` + `set_permission` (kind 7); before the first counted climb `init_tower_slices` (the 3 fight
+  slices; idempotent: makes the missing ones), `delegate` (kind 8 × 3), then on the TEE `set_permission` (kind 8 × 3); `set_name(name)` (owner
   or session key; UTF-8, ≤ 48 bytes, kept in the Player; the client sends it with `finish_run`)
 - **town (owner or session key, on the TEE; ops encoded as in engine `farm.rs` `decode_action`):** `farm_act` (ops
   without a roll, all-or-nothing), `farm_request` (collect / recall / upgrade, hatch, the season turn: checked and
@@ -122,7 +124,10 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   `market_cancel(slot, nonce)`, `market_buy(slot, nonce, max)` (the buyer's stardust; the seller's Profile gets the
   price less the 10% fee, burned). Prices are whole stardust, 1-100,000.
 - **season end:** `close_season`, `issue_proof`, `finalize_player` (scrub Player + RunSecret, commit back to Solana),
-  `publish_root`, `clear_pool`, then players `claim_reward` with their Merkle proof
+  `publish_root`, `clear_pool`, then players `claim_reward` with their Merkle proof; `close_player(season)` (Solana,
+  anyone: a FINAL Player + its RunSecret are closed, everything they hold goes to the owner in their seeds; the
+  client sends it for the wallet's ended seasons in its next season's setup approval). `init_player` refuses an
+  ended season, so a closed season account cannot be made again.
 - `local_vrf`, `local_apply`, `local_farm_apply`, `local_tower_seed`, `local_crack_apply` exist only with `--features local` (local
   validator: the admin answers VRF requests, `scripts/local-vrf.mjs`); `bench_*` only with
   `--features bench`. Neither is ever deployed.
@@ -176,7 +181,9 @@ WSL with the Agave 4.x CLI (as for the devnet build); ports 18xxx:
 # 1. build with the local feature (the admin answers randomness) for any program id, e.g. the test id
 cargo-build-sbf --manifest-path programs/mochi-game/Cargo.toml --arch v3 --features local --sbf-out-dir target/local
 # 2. a local validator with the program loaded at that id, and MagicBlock's VRF program cloned from devnet (a local
-#    build never calls it, but Anchor 1.0 checks that the `vrf_program` account is an executable program)
+#    build never calls it, but Anchor 1.0 checks that the `vrf_program` account is an executable program), and any
+#    executable at MagicBlock's program id Magic11111111111111111111111111111111111111 (the season-end instructions
+#    name it; a local build's commit is a no-op), e.g. the same .so again: --bpf-program Magic111…111 target/local/mochi_game.so
 solana-test-validator --rpc-port 18899 --faucet-port 18905 --dynamic-port-range 18910-18990 --reset \
   --bpf-program <program id> target/local/mochi_game.so \
   --clone-upgradeable-program Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz --url https://api.devnet.solana.com   --ledger ~/mochi-ledger --limit-ledger-size 20000000
@@ -209,10 +216,13 @@ End-to-end tests on the local stack (the browser's own chain client, run in Node
 
 ```bash
 npx tsx onchain/engine/bench/client-e2e.mts   # one run: pick, shop, rolls, fights replayed in TS, finish
-npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (68 checks): Casual / Ranked / no ticket,
+npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (77 checks): Casual / Ranked / no ticket,
                                               # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
                                               # practice / counted climb with a worn Seal, Overtime, the market sold
                                               # between two wallets (fee burned), repeated and stale calls refused
+npx tsx onchain/engine/bench/cost-e2e.mts <rpc> # player cost (its own seasons and responder; ~32 checks): setup priced
+                                              # exactly, not enough SOL refused before any tx, interrupted setup, Tower
+                                              # storage on first climb, season end, claim, close_player, next season
 ```
 
 `game-e2e` gives its test wallet resources with `local_grant` (feature `local` only, signed by the season admin in

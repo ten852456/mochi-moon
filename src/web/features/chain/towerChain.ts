@@ -19,7 +19,7 @@ import { hashSeed } from '../../../sim/rng';
 import * as TW from '../../../sim/tower';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView, TowerView, VaultOpReq, VaultView } from '../../app/api';
-import { buildOf, chainParts } from './chain';
+import { buildOf, chainEnsureSlices, chainParts } from './chain';
 import { chainFarm } from './townChain';
 
 /** Tower offsets (8-byte discriminator + climb.rs Tower, 3,664 B; the store at 2,576, the band scores at 3,624) */
@@ -413,10 +413,12 @@ function teamOf(t: Uint8Array): TW.TowerTeam {
 
 /**
  * A counted climb on chain. A climb already locked (an earlier press, another tab, a reload) is carried on first:
- * its team, gear and supplies are the ones it was locked with.
+ * its team, gear and supplies are the ones it was locked with. The wallet's first counted climb makes the Tower's
+ * fight storage first (before the lock, so a climb is never spent without the storage to play it).
  */
 async function countedClimb(body: ClimbReq, onStatus: (s: string) => void): Promise<TowerClimbView> {
   const c = parts();
+  await chainEnsureSlices(onStatus);
   const tw = c.towerPda();
   const eggsBefore = (await chainFarm()).eggs.length;
   let t = await readTower();

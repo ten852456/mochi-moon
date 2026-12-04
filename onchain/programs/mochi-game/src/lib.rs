@@ -150,8 +150,10 @@ pub mod mochi_game {
     }
 
     /// Create the player's season account on Solana (before delegation: no secrets yet). The pool seat is taken
-    /// later on the TEE (`join_pool`), because the pool shard is delegated there.
+    /// later on the TEE (`join_pool`), because the pool shard is delegated there. Refused once the season is over
+    /// (nothing could be played; and `close_player` must not be undone by making the account again).
     pub fn init_player(ctx: Context<InitPlayer>, season: u32, shard: u16) -> Result<()> {
+        require!(Clock::get()?.unix_timestamp < ctx.accounts.season_acc.end_ts, GameError::SeasonOver);
         prefund(&ctx.accounts.owner, &ctx.accounts.player.to_account_info(), &ctx.accounts.system_program, 2)?;
         prefund(&ctx.accounts.owner, &ctx.accounts.run_secret.to_account_info(), &ctx.accounts.system_program, 0)?;
         let mut pl = ctx.accounts.player.load_init()?;
@@ -727,6 +729,21 @@ pub mod mochi_game {
         commit_undelegate(a.payer.to_account_info(), a.magic_context.to_account_info(), &a.magic_program.to_account_info(), &[a.pool.to_account_info()])
     }
 
+    /// Solana, after `finalize_player`: close the player's season accounts (Player + RunSecret) and give everything
+    /// they hold (their rent, and what is left of the TEE permission prefund) back to the owner who paid it. Anyone may
+    /// send it (the lamports can only go to the owner in the accounts' seeds), so the operator can sweep for players
+    /// who don't come back; the player can too, when they join a later season. Nothing needs the accounts any more:
+    /// a FINAL Player is scrubbed (finalize_player), the reward claim reads only the published Ranking root, and the
+    /// public board / Scout / replays never read it. A second close finds no account and fails; `init_player`
+    /// refuses an ended season, so a closed season account cannot be made again.
+    pub fn close_player(ctx: Context<ClosePlayer>, season: u32) -> Result<()> {
+        let pl = ctx.accounts.player.load()?;
+        require!(pl.magic == PLAYER_MAGIC && pl.season == season && pl.owner == ctx.accounts.owner.key(), GameError::BadAccount);
+        require!(pl.status == ST_FINAL, GameError::BadStatus);
+        check_secret(&*ctx.accounts.run_secret.load()?, &pl)?;
+        Ok(())
+    }
+
     // ======================= the town (town.rs): one lasting Profile per wallet =======================
 
     /// Create the wallet's Profile on Solana (once, for good; the player pays its rent + the TEE permission's).
@@ -781,6 +798,10 @@ pub mod mochi_game {
     /// Solana, owner: the wallet's Tower (Hero Book, climbs) + its 3 fight slices (once, for good)
     pub fn init_tower(ctx: Context<InitTower>) -> Result<()> {
         climb::do_init_tower(ctx)
+    }
+    /// Solana, owner: the Tower's 3 fight slices, before the first counted climb (idempotent: makes the missing ones)
+    pub fn init_tower_slices(ctx: Context<InitTowerSlices>) -> Result<()> {
+        climb::do_init_tower_slices(ctx)
     }
     /// Solana, any payer: a season's public Tower board
     pub fn init_tower_board(ctx: Context<InitTowerBoard>, season: u32) -> Result<()> {
@@ -1132,6 +1153,9 @@ const SLOT_HASHES_ID: Pubkey = pubkey!("SysvarS1otHashes111111111111111111111111
 /// u32 LE = [2, 0, 0, 0] (test `commit_undelegate_encoding`). Accounts: payer (signer, writable), magic context
 /// (writable), then the accounts to commit (as the SDK's `commit_and_undelegate_accounts` sends them).
 fn commit_undelegate<'info>(payer: AccountInfo<'info>, magic_context: AccountInfo<'info>, magic_program: &AccountInfo<'info>, accs: &[AccountInfo<'info>]) -> Result<()> {
+    if cfg!(feature = "local") {
+        return Ok(()); // a local validator has no TEE: nothing is delegated, the accounts are on Solana already
+    }
     require_keys_eq!(*magic_program.key, MAGIC_PROGRAM_ID.to_bytes().into(), GameError::BadAccount);
     let mut metas = vec![Meta::new(*payer.key, true), Meta::new(*magic_context.key, false)];
     metas.extend(accs.iter().map(|a| Meta { pubkey: *a.key, is_signer: a.is_signer, is_writable: a.is_writable }));
@@ -1831,6 +1855,23 @@ pub struct InitPlayer<'info> {
     #[account(init, payer = owner, space = 8 + core::mem::size_of::<RunSecret>(), seeds = [b"secret".as_ref(), &season.to_le_bytes(), owner.key().as_ref()], bump)]
     pub run_secret: AccountLoader<'info, RunSecret>,
     pub system_program: Program<'info, System>,
+    /// the season (its end): no season account for a season that is over
+    #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
+    pub season_acc: Account<'info, Season>,
+}
+
+#[derive(Accounts)]
+#[instruction(season: u32)]
+pub struct ClosePlayer<'info> {
+    /// anyone (pays only the transaction fee)
+    pub closer: Signer<'info>,
+    /// CHECK: the wallet in the seeds below, which paid the accounts' rent; receives everything they hold
+    #[account(mut)]
+    pub owner: UncheckedAccount<'info>,
+    #[account(mut, close = owner, seeds = [b"player".as_ref(), &season.to_le_bytes(), owner.key().as_ref()], bump)]
+    pub player: AccountLoader<'info, Player>,
+    #[account(mut, close = owner, seeds = [b"secret".as_ref(), &season.to_le_bytes(), owner.key().as_ref()], bump)]
+    pub run_secret: AccountLoader<'info, RunSecret>,
 }
 
 #[derive(Accounts)]
@@ -2217,6 +2258,23 @@ pub enum GameError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// the bytes a player's accounts take on Solana (8-byte discriminator included): the client prices the rent a
+    /// setup needs from these (src/web/features/chain/setupCost.ts SIZES; keep them in step)
+    #[test]
+    fn account_sizes_for_the_client() {
+        assert_eq!(8 + core::mem::size_of::<Player>(), 6416);
+        assert_eq!(8 + core::mem::size_of::<RunSecret>(), 128);
+        assert_eq!(8 + core::mem::size_of::<Profile>(), 1568);
+        assert_eq!(8 + core::mem::size_of::<Tower>(), 3672);
+        assert_eq!(SLICE_SIZE, 8920);
+        assert_eq!(8 + ClaimReceipt::INIT_SPACE, 49);
+        assert_eq!(8 + Wallet::INIT_SPACE, 48);
+        // the TEE permission prefund (ephemeral rent: (len + 60) × 32 lamports; 33-byte members)
+        assert_eq!(EphemeralPermission::size_of(2), 134);
+        assert_eq!(ephemeral_rollups_sdk::ephemeral_accounts::rent(134), 6208);
+        assert_eq!(ephemeral_rollups_sdk::ephemeral_accounts::rent(EphemeralPermission::size_of(0) as u32), 4096);
+    }
 
     /// the constant identities = their derivations (fails if the program id changes: update the constants)
     #[test]

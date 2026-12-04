@@ -21,9 +21,10 @@
 //!   the transaction that ends the climb pays it: ore and eggs into the Profile's town, Moonstone (weekly F20 clear,
 //!   first clears F10 / F20), first clears, the board, the unused supplies back, the worn Seals and Kit worn down.
 //! Practice climbs run in the browser only (same engine, nothing to pay).
-//! The slices are private with no members (nobody reads a fight mid-way). The Tower and the slices are made and
-//! delegated once, at setup: a delegated account cannot be made or grown on the TEE, and a delegation copies the
-//! account through a buffer made by CPI (≤ 10,240 bytes), hence 3 slices.
+//! The slices are private with no members (nobody reads a fight mid-way). The Tower is made and delegated once, at
+//! setup; the slices once, before the wallet's first counted climb (`init_tower_slices`: most of the Tower's rent, not
+//! paid by a wallet that never climbs). A delegated account cannot be made or grown on the TEE, and a delegation
+//! copies the account through a buffer made by CPI (≤ 10,240 bytes), hence 3 slices.
 use crate::*;
 use mochi_engine::farm::{Farm, FloorDrop};
 use mochi_engine::rng::{Fnv, Rng};
@@ -277,37 +278,52 @@ fn load_sim(s: &mut TSim, sl: &[&AccountInfo; NSLICES]) -> Result<()> {
 
 // ---------------- setup (Solana) ----------------
 
-/// Make the wallet's Tower and its 3 fight slices (owner pays the rent + the TEE permissions' rent).
+/// Make the wallet's Tower (owner pays the rent + the TEE permission's rent). Its fight slices come later
+/// (`init_tower_slices`, before the first counted climb): a wallet that never climbs never pays for them.
 pub fn do_init_tower(ctx: Context<InitTower>) -> Result<()> {
     let a = &ctx.accounts;
-    let owner = a.owner.key();
     prefund(&a.owner, &a.tower.to_account_info(), &a.system_program, 2)?;
-    {
-        let mut t = a.tower.load_init()?;
-        t.magic = TOWER_MAGIC;
-        t.layout = TOWER_LAYOUT;
-        t.store.claim_day = u32::MAX;
-        t.store.overtime_day = u32::MAX;
-        t.band = BAND_FULL;
-        t.owner = owner;
-        t.state = TS_IDLE;
-    }
+    let mut t = a.tower.load_init()?;
+    t.magic = TOWER_MAGIC;
+    t.layout = TOWER_LAYOUT;
+    t.store.claim_day = u32::MAX;
+    t.store.overtime_day = u32::MAX;
+    t.band = BAND_FULL;
+    t.owner = a.owner.key();
+    t.state = TS_IDLE;
+    Ok(())
+}
+
+/// Make the wallet's 3 Tower fight slices (only `tower_play` uses them; the owner pays the rent + the TEE permissions'
+/// rent). Idempotent: a slice made before (by an interrupted attempt; here or delegated to the TEE) is left as it is.
+/// Only this program can give data to a slice's address (it signs for the PDA), so the right size means it is ours.
+pub fn do_init_tower_slices(ctx: Context<InitTowerSlices>) -> Result<()> {
+    let a = &ctx.accounts;
+    let owner = a.owner.key();
     let rent = Rent::get()?.minimum_balance(SLICE_SIZE);
     for (i, acc) in [&a.s0, &a.s1, &a.s2].into_iter().enumerate() {
         let acc = acc.to_account_info();
         let (pda, bump) = slice_pda(&owner, i as u16);
         require_keys_eq!(acc.key(), pda, GameError::BadAccount);
-        require!(acc.lamports() == 0, GameError::BadStatus);
+        if acc.data_len() == SLICE_SIZE && *acc.owner != anchor_lang::system_program::ID {
+            continue;
+        }
+        require!(acc.data_len() == 0 && *acc.owner == anchor_lang::system_program::ID, GameError::BadAccount);
         let (ib, bb) = ((i as u16).to_le_bytes(), [bump]);
         let seeds: [&[u8]; 4] = [b"tslice", owner.as_ref(), &ib, &bb];
-        anchor_lang::system_program::create_account(
-            CpiContext::new_with_signer(
-                a.system_program.key(),
-                anchor_lang::system_program::CreateAccount { from: a.owner.to_account_info(), to: acc.clone() },
-                &[&seeds[..]],
-            ),
-            rent,
+        let sys = a.system_program.key();
+        // top up (lamports someone sent to the address count), then allocate + assign as the PDA: an address that
+        // received lamports before can still be made (a plain create_account would fail on it for good)
+        let need = rent.saturating_sub(acc.lamports());
+        if need > 0 {
+            transfer(CpiContext::new(sys, Transfer { from: a.owner.to_account_info(), to: acc.clone() }), need)?;
+        }
+        anchor_lang::system_program::allocate(
+            CpiContext::new_with_signer(sys, anchor_lang::system_program::Allocate { account_to_allocate: acc.clone() }, &[&seeds[..]]),
             SLICE_SIZE as u64,
+        )?;
+        anchor_lang::system_program::assign(
+            CpiContext::new_with_signer(sys, anchor_lang::system_program::Assign { account_to_assign: acc.clone() }, &[&seeds[..]]),
             &crate::ID,
         )?;
         prefund(&a.owner, &acc, &a.system_program, 0)?;
@@ -644,7 +660,14 @@ pub struct InitTower<'info> {
     pub owner: Signer<'info>,
     #[account(init, payer = owner, space = 8 + core::mem::size_of::<Tower>(), seeds = [b"tower".as_ref(), owner.key().as_ref()], bump)]
     pub tower: AccountLoader<'info, Tower>,
-    /// CHECK: ["tslice", owner, 0], created here
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct InitTowerSlices<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    /// CHECK: ["tslice", owner, 0], created here (address checked against the owner)
     #[account(mut)]
     pub s0: UncheckedAccount<'info>,
     /// CHECK: ["tslice", owner, 1]

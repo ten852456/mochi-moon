@@ -1054,7 +1054,7 @@ function renderTitle() {
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
   ${modeTabs ? `<div class="pk-modes">${modeTabs}${noRuns ? `<p class="toast">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>` : ''}</div>` : ''}
   <div class="pk-cards">${cards}${!runActive() && !C.chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}</div>
-  ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
+  ${!runActive() ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
   <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${L('เริ่ม!', 'Start!')} ▶</button>
   <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}

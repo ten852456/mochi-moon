@@ -21,6 +21,8 @@ export { esc } from '../../ui/html';
 
 const heroName = (id: string) => HEROES_BY_ID[id]?.name ?? id;
 const replayHref = (id: string) => `?replay=${encodeURIComponent(id)}`;
+/** chain mode: the player's best run, its build and its last fight (public once the run is finished) */
+const lbWatch = (e: LbEntry) => (e.replay ? ` <a class="lb-watch small" href="${replayHref(e.replay)}">${L('▶ ดู build', '▶ Build')}</a>` : '');
 
 /** Tiny decorative stars + moon for page headers (pure CSS shapes, aria-hidden). */
 const sky = () => `<div class="mm-sky" aria-hidden="true"><i class="mm-moon"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="s4"></i><i class="s5"></i></div>`;
@@ -411,7 +413,7 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
               <span class="rk-av${e.card?.frame ? ' fr-' + e.card.frame : ''}">${e.hero && HEROES_BY_ID[e.hero] ? art(e.hero, 'tiny') : ''}${dot(e, 22)}</span>
               <span class="lb-pname${e.card?.tier === 'king' ? ' gold' : ''}">${esc(displayName(e.name))}${e.me ? you : ''}</span>
               ${titleLine(e)}
-              <span class="lb-pwins">${scoreOf(sp, e)}</span><i class="lb-step">${e.rank}</i></div>`
+              <span class="lb-pwins">${scoreOf(sp, e)}</span>${lbWatch(e)}<i class="lb-step">${e.rank}</i></div>`
           : '<div class="lb-pod empty"></div>',
       )
       .join('')}</div>`;
@@ -421,7 +423,7 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
           .map(
             (e) => `<div class="lb-row${e.me ? ' me' : ''}" role="listitem"><span class="lb-rank">${e.rank}</span>${dot(e, 22) || '<span></span>'}
               <span class="lb-name"><b>${esc(displayName(e.name))}${e.me ? you : ''}</b>${titleLine(e) || (e.hero ? `<small>${esc(heroName(e.hero))}</small>` : '')}</span>
-              <span class="lb-wl">${scoreOf(sp, e)}</span></div>`,
+              <span class="lb-wl">${scoreOf(sp, e)}${lbWatch(e)}</span></div>`,
           )
           .join('')}</div>`
       : '';

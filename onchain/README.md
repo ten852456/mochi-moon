@@ -59,17 +59,29 @@ public). For good, one `Profile` per wallet (["profile", owner]: the town, resou
 eggs, machines, looks, stardust; private to the owner + session key) and one `Tower` per wallet (["tower", owner]: the
 Hero Book, the season's counted climbs, the climb in progress; private to the owner + session key) with its 3 fight
 slices (["tslice", owner, i], 8,928 B each, private with no members); per season a public Tower board
-(["tboard", season], the top 20 climbs). Player, pool and ranking are delegated to the TEE and private (permission
-program); only the season's final results come back to Solana.
+(["tboard", season], the top 20 climbs) and one public run `Card` per wallet (["card", season, owner], 8,672 B).
+Player and RunSecret are delegated to the TEE and private (permission program); the pool and the ranking are delegated
+and PUBLIC; only the season's final results come back to Solana.
 
-Instructions (sim v22, layout 4; randomness: docs/RANDOMNESS.md):
+**Post-round disclosure (owner decision 2026-12-04).** The leaderboard is live and public (names, ranks, points,
+wins, losses), and a player's builds become public once their round (one Arena run) is over, never before. Enforced
+by the program, not the UI: while a run goes on, its days (the ghost journal) and its fights (opponent, seed, result:
+`Player.fights`) are only in the private Player account; `finish_run` (`archive`) is the one place that copies them,
+with the run's revealed secret, onto the public Card (the best Ranked run + the last two finished runs). The pool only
+ever holds finished runs (also written by `archive`), so opponents and Scout read public data. No instruction logs a
+build. Anyone can replay a finished run's fights from the Card with the TS sim (`src/web/features/chain/cardChain.ts`)
+and re-check its rolls against the commitment.
+
+Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
 
 - **delegation + privacy (one instruction each, `kind`: 0 Player, 1 RunSecret, 2 SeasonSecret, 3 Pool shard,
-  4 Ranking, 5 Profile, 6 Monument, 7 Tower, 8 Tower fight slice (shard = its index), 9 Tower board; args
+  4 Ranking, 5 Profile, 6 Monument, 7 Tower, 8 Tower fight slice (shard = its index), 9 Tower board, 10 market
+  shard, 11 Card; args
   `kind, season, shard`):** `delegate` (to the TEE validator) and
   `set_permission` (TEE). Player / RunSecret / Profile: their owner signs; SeasonSecret: the season admin signs (pass
   the Season account; the other kinds pass the program id for "none"). Permissions: Player and Profile = owner +
-  session key, Tower = owner + session key, Monument and Tower board = public, all others no members.
+  session key, Tower = owner + session key; Monument, Tower board, market, Pool, Ranking and Card = public (Card: its
+  owner signs); all others no members.
 - **admin / season:** `init_season` (+ season secret commitment), `init_season_secret`, `delegate` + `set_permission`
   (kind 2), `set_season_secret` (TEE, must match the commitment), `set_season_end`, `init_pool`, `init_ranking`,
   `delegate` + `set_permission` (kinds 3, 4), `init_monument` + `delegate` + `set_permission` (kind 6),
@@ -77,7 +89,9 @@ Instructions (sim v22, layout 4; randomness: docs/RANDOMNESS.md):
 - **player setup (owner signs):** `init_profile` (once per wallet), `init_player` (creates Player + RunSecret),
   `delegate` (kinds 0, 1, 5), then on the TEE `set_session` + `set_profile_session` + `set_permission` (kinds 0, 1, 5);
   `revoke_session`, `revoke_profile_session`; `init_tower` (once per wallet: Tower + 3 fight slices), `delegate`
-  (kinds 7, 8 × 3), then on the TEE `set_tower_session` + `set_permission` (kinds 7, 8 × 3)
+  (kinds 7, 8 × 3), then on the TEE `set_tower_session` + `set_permission` (kinds 7, 8 × 3); `init_card(season)` +
+  `delegate` + `set_permission` (kind 11) once per season; `set_name(name)` (UTF-8, ≤ 48 bytes, the leaderboard name;
+  the client sends it with `finish_run`)
 - **town (owner or session key, on the TEE; ops encoded as in engine `farm.rs` `decode_action`):** `farm_act` (ops
   without a roll, all-or-nothing), `farm_request` (collect / recall / upgrade, hatch, the season turn: checked and
   fixed, then the VRF callback `farm_apply` applies it), `retry_farm_request` (after VRF_TIMEOUT_SLOTS). `begin_run`
@@ -99,7 +113,9 @@ Instructions (sim v22, layout 4; randomness: docs/RANDOMNESS.md):
 - **store (stage 4, src/store.rs; in the Tower account; owner or session key, on the TEE):** `store_act(ops)`
   (claim, discard, take mail, keep / drop a Hero Book run, equip, unequip, glow, merge, dissolve, craft; up to 16,
   all-or-nothing; stardust and town resources from the Profile); `crack_request(id)` pays a Crack step, `crack_apply`
-  (VRF callback) rolls it, `retry_crack` after VRF_TIMEOUT_SLOTS. Equipment (Tower rules 3) is not on chain.
+  (VRF callback) rolls it, `retry_crack` after VRF_TIMEOUT_SLOTS. Equipment (Tower rules 3) is not on chain: future
+  scope (owner 2026-12-04), behind the server's `TOWER_GEAR` switch, which stays off; nothing on chain reads it and no
+  account keeps room for it.
 - **market (stage 4, src/market.rs):** `init_market(shard)` (any payer, 4 shards ["market", shard], public, kind 10),
   `market_list(kind, id, price)` (1 Moonstone, 2 Seal, 3 Kit; the item leaves the store; 10 a player),
   `market_cancel(slot, nonce)`, `market_buy(slot, nonce, max)` (the buyer's stardust; the seller's Profile gets the

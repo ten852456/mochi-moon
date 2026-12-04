@@ -16,6 +16,7 @@ import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-en
 import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
 import * as C from '../features/chain/chain';
+import * as CC from '../features/chain/cardChain';
 import { mountChainUi, setChainHandlers } from '../features/chain/chainUi';
 import { GROUP_ICON, RELICS_BY_ID, relicFitsBuild, relicHint, relicText } from '../../sim/relics';
 import { T } from '../../sim/tuning';
@@ -921,7 +922,7 @@ function chainTownChanged() {
 }
 /** the finish_run of a run that just ended on chain, then the town read again */
 function chainFinishUi() {
-  void C.chainFinish().then(chainTownChanged, (e) => { toast = (e as Error).message; render(); });
+  void C.chainFinish(playerName()).then(chainTownChanged, (e) => { toast = (e as Error).message; render(); });
 }
 /** the Ranked offer was used up or refused: forget it and drop any answer still on its way */
 function dropRankedOffer() {
@@ -2544,7 +2545,9 @@ function renderLeaderboard() {
   if (!lbData && !lbLoading) {
     lbLoading = true;
     const period = lbPeriod;
-    void M.getLeaderboard(period).then((lb) => {
+    // chain mode: the live public board from chain data (Arena tabs); the Tower tab is unchanged
+    const read = C.chainOn() && period !== 'tower' ? CC.chainLeaderboard().catch(() => null) : M.getLeaderboard(period);
+    void read.then((lb) => {
       if (period !== lbPeriod) return;
       lbLoading = false;
       lbData = lb ?? { entries: [] };
@@ -2568,7 +2571,8 @@ function mountScout() {
   }
   const box = slot;
   const day = r.day;
-  void M.scout(day, r.rating, r.id).then((s) => {
+  // chain mode: finished runs in the public pool only (never the server's builds)
+  void (C.chainOn() ? CC.chainScout(day).catch(() => null) : M.scout(day, r.rating, r.id)).then((s) => {
     if (view === 'shop' && run?.day === day && box.isConnected) box.innerHTML = P.scoutChip(s, day);
   });
 }
@@ -2839,9 +2843,14 @@ function phaseView(r: R.RunState): View {
 
 async function openReplay(id: string) {
   try {
-    replay = await api.replay(id);
-  } catch {
-    toast = L('ไม่พบ replay นี้', 'Replay not found');
+    if (CC.isChainReplay(id)) {
+      // chain mode: read from the public Card (the run must be finished), checked against the recorded result
+      for (let i = 0; i < 120 && !C.chainParts(); i++) await new Promise((ok) => setTimeout(ok, 500));
+      if (!C.chainParts()) throw new Error(L('เชื่อมต่อกระเป๋าเพื่อดู replay บน chain', 'Connect your wallet to watch a chain replay'));
+      replay = await CC.chainReplay(id);
+    } else replay = await api.replay(id);
+  } catch (e) {
+    toast = CC.isChainReplay(id) && e instanceof Error ? e.message : L('ไม่พบ replay นี้', 'Replay not found');
     view = 'title';
     render();
     return;
@@ -3975,7 +3984,7 @@ async function chainFightUi(r: R.RunState, build: Build) {
   const result = simulate(build, f.opp, f.seed, f.day);
   if ((result.winner === 0) !== f.won) console.error('[chain] TS replay winner differs from the chain');
   const res: FightResponse = {
-    seed: f.seed, day: f.day, result, won: f.won, rating: r.rating,
+    seed: f.seed, day: f.day, result, won: f.won, rating: r.rating, fightId: f.fightId,
     opponent: { name: `${f.ghost ? 'Ghost' : 'AI'} · ${withLang('th', () => HEROES_BY_ID[f.opp.hero].name)}`, ai: !f.ghost, build: f.opp, rating: r.rating },
   };
   last = res;
@@ -4032,7 +4041,7 @@ async function chainBoot(interactive = false, take = false) {
     const st = await C.chainConnect((msg) => { if (msg) { toast = msg; render(); } }, !interactive, take);
     if (st.run) adoptChain(st.run);
     // a run that ended while the page was away (closed after the last fight): archive it now
-    if (st.status === 3 && !st.pending) await C.chainFinish().catch(() => { /* retried on the next connect */ });
+    if (st.status === 3 && !st.pending) await C.chainFinish(playerName()).catch(() => { /* retried on the next connect */ });
     chainChoices = st.choices;
     chainPreview = st.preview;
     chainLook = st.lookSeed;

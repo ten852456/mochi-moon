@@ -168,7 +168,8 @@ try {
   let vault = await TW.chainVault();
   check('Hero Book: the run\'s build is waiting (pending) or saved', Object.keys(vault.pending).length + Object.keys(vault.saves).length > 0, `pending ${Object.keys(vault.pending).join(',')} saves ${Object.keys(vault.saves).join(',')}`);
   check('line rank grew from the run', Object.values(vault.lineRank).some((n) => n > 0), JSON.stringify(vault.lineRank));
-  check(`Seal offer ${wins1 >= 3 ? 'in the tray (3+ wins)' : 'none (under 3 wins)'}`, wins1 >= 3 ? vault.tray.length + vault.mail.length > 0 : vault.tray.length === 0, `tray ${vault.tray.length}, mail ${vault.mail.length}`);
+  // owner 2026-12-03: a 3+ win run's Seal goes straight into the stash, free (the tray only holds it when the stash is full)
+  check(`Seal ${wins1 >= 3 ? 'straight into the stash, free (3+ wins)' : 'none (under 3 wins)'}`, wins1 >= 3 ? vault.seals.length > 0 && vault.tray.length === 0 : vault.seals.length === 0 && vault.tray.length === 0, `stash ${vault.seals.length}, tray ${vault.tray.length}, mail ${vault.mail.length}`);
 
   // ---------------- no ticket left: Ranked refused, Casual still works (the reported UI bug) ----------------
   farm = await TC.chainFarm();
@@ -331,7 +332,7 @@ try {
       if (r1.wood <= r0.wood) throw new Error(`no Overtime wood: ${r0.wood} → ${r1.wood}`);
       return `${worker} at the lumber yard wearing a Seal: wood ${r0.wood} → ${r1.wood}`;
     });
-    await refused('Overtime a second time the same day', () => TW.chainOvertime(), /ClaimedToday|6025|0x/);
+    await refused('Overtime a second time the same day', () => TW.chainOvertime(), /ClaimedToday|6029|0x/);
   }
 } catch (e) {
   check('game flow', false, String((e as Error).stack ?? e).slice(0, 600));

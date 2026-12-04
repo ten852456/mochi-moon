@@ -999,13 +999,14 @@ impl Farm {
                 ticket = true;
             }
         } else if wins >= CASUAL_TICKET_WINS {
+            // once a day: a full bag loses that day's egg (farm.ts runEnded, main 2026-12-03), it does not wait for a later run
             if !self.flag(F_CASUAL_EGG) {
                 earned = 1;
-            }
-            if !self.flag(F_CASUAL_EGG) && (self.n_eggs as usize) < NEST {
-                self.push_egg(EGG10, now);
                 self.set_flag(F_CASUAL_EGG, true);
-                eggs = 1;
+                if (self.n_eggs as usize) < NEST {
+                    self.push_egg(EGG10, now);
+                    eggs = 1;
+                }
             }
             if !self.flag(F_CASUAL_TICKET) && (self.tickets as i64) < TICKET_HOLD {
                 self.tickets += 1;

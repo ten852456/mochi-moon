@@ -288,16 +288,16 @@ fn prune(s: &mut Store, now_s: u32) {
         }
     }
 }
-fn claim_cost(s: &Store, grade: u8) -> (i64, i64) {
-    if grade == 0 {
-        if s.free_d < FREE_D_SEALS { (0, 0) } else { (SEAL_COST_D, 0) }
-    } else {
-        (SEAL_COST_C, 1)
-    }
+/// vault.ts claimCost: nothing (owner 2026-12-03: Seals are free and unlimited; before, D 50 stardust after the first
+/// FREE_D_SEALS free and C 150 stardust + 1 crystal, 1 claim a day). The old constants stay for the account layout notes.
+fn claim_cost(_s: &Store, _grade: u8) -> (i64, i64) {
+    (0, 0)
 }
 
 /// vault.ts onRunEnd without the Hero Book (climb::book_run does that): line rank (first 5 runs a day), and with 3+
-/// wins the line's Seal offer (C at 5+ wins once the line has rank 30). `rnd`: two u32 from the run's VRF secret.
+/// wins the line's Seal (C at 5+ wins once the line has rank 30). `rnd`: two u32 from the run's VRF secret.
+/// vault.ts offerSeal (owner 2026-12-03): the Seal goes straight into the stash while it has room; with a full stash it
+/// waits in the tray, and a full tray sends it to the mailbox.
 pub fn on_run_end(s: &mut Store, hero: u8, wins: i64, now: i64, rnd: [u32; 2]) {
     let line = HERO_LINE[hero as usize];
     let day = day_of(now);
@@ -320,7 +320,11 @@ pub fn on_run_end(s: &mut Store, hero: u8, wins: i64, now: i64, rnd: [u32; 2]) {
     let now_s = (now / 1000) as u32;
     prune(s, now_s);
     let roll = 1 + core::cmp::min(9, ((rnd[0] as u64 * 10) >> 32) as u8);
-    let offer = OfferRec { exp: now_s + TRAY_SECS, id: new_id(s), line, grade, roll, late: (rnd[1] >= 1 << 31) as u8, hero, wins: wins.clamp(0, 255) as u8, _p: [0; 4] };
+    let late = (rnd[1] >= 1 << 31) as u8;
+    if (s.n_seals as usize) < STASH_MAX && add_seal(s, line, grade, roll, late, false).is_ok() {
+        return;
+    }
+    let offer = OfferRec { exp: now_s + TRAY_SECS, id: new_id(s), line, grade, roll, late, hero, wins: wins.clamp(0, 255) as u8, _p: [0; 4] };
     if (s.n_tray as usize) < TRAY_MAX {
         s.tray[s.n_tray as usize] = offer;
         s.n_tray += 1;
@@ -373,7 +377,6 @@ fn apply_op(t: &mut Tower, b: &[u8], i: usize, owned: &dyn Fn(u8) -> bool, w: &m
             let id = u16_at(b, i + 1)?;
             prune(s, now_s);
             let k = s.tray[..s.n_tray as usize].iter().position(|o| o.id == id).ok_or(GameError::NoItem)?;
-            require!(s.claim_day != day, GameError::ClaimedToday);
             let o = s.tray[k];
             let (sd, cr) = claim_cost(s, o.grade);
             require!(have.stardust - w.stardust >= sd && have.res[2] - w.res[2] >= cr, GameError::NotEnough);
@@ -383,7 +386,6 @@ fn apply_op(t: &mut Tower, b: &[u8], i: usize, owned: &dyn Fn(u8) -> bool, w: &m
                 s.free_d += 1;
             }
             remove_offer(&mut s.tray, &mut s.n_tray, k);
-            s.claim_day = day;
             w.stardust += sd;
             w.res[2] += cr;
             Ok(3)
@@ -875,4 +877,48 @@ pub struct LocalCrackApply<'info> {
     /// CHECK: as CrackApply
     #[account(mut)]
     pub board: Option<UncheckedAccount<'info>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const NOW: i64 = 1_800_000_000_000;
+    // a zeroed Store is a valid empty one (zero_copy: Pod)
+    fn empty() -> Store {
+        unsafe { core::mem::zeroed() }
+    }
+
+    /// owner 2026-12-03 (vault.ts offerSeal): a 3+ win run's Seal goes straight into the stash, free
+    #[test]
+    fn a_run_seal_goes_straight_into_the_stash() {
+        let mut s = empty();
+        on_run_end(&mut s, 0, 3, NOW, [0, 0]);
+        assert_eq!((s.n_seals, s.n_tray, s.n_mail), (1, 0, 0));
+        assert_eq!(s.seals[0].grade, 0);
+        assert_eq!(s.seals[0].line, HERO_LINE[0]);
+        on_run_end(&mut s, 0, 2, NOW, [0, 0]);
+        assert_eq!(s.n_seals, 1, "under 3 wins: no Seal");
+    }
+
+    /// with a full stash it waits in the tray, then the mailbox
+    #[test]
+    fn a_full_stash_sends_it_to_the_tray_then_the_mailbox() {
+        let mut s = empty();
+        s.n_seals = STASH_MAX as u8;
+        for _ in 0..TRAY_MAX {
+            on_run_end(&mut s, 0, 3, NOW, [0, 0]);
+        }
+        assert_eq!((s.n_seals as usize, s.n_tray as usize, s.n_mail), (STASH_MAX, TRAY_MAX, 0));
+        on_run_end(&mut s, 0, 3, NOW, [0, 0]);
+        assert_eq!(s.n_mail, 1);
+    }
+
+    /// Seals are free and unlimited (vault.ts claimCost)
+    #[test]
+    fn claiming_costs_nothing() {
+        let mut s = empty();
+        s.free_d = 200;
+        assert_eq!(claim_cost(&s, 0), (0, 0));
+        assert_eq!(claim_cost(&s, 1), (0, 0));
+    }
 }

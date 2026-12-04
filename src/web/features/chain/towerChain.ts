@@ -40,7 +40,7 @@ const S = {
 const BUILD = 93, SAVE = 3 + BUILD, NH = 10;
 const TS = { IDLE: 0, SEEDING: 1, CLIMBING: 2, DONE: 3 } as const;
 const BANK_MAX = 3, ORE_PER_FLOOR = 2, ORE_FLOORS = 15, FIRST_CLEARS = [5, 10, 15, 20];
-const CRAFTS_PER_DAY = 4, FREE_D_SEALS = 5, MOON_WEEK_CAP = 2, LINE_RANK_C = 30;
+const CRAFTS_PER_DAY = 4, MOON_WEEK_CAP = 2, LINE_RANK_C = 30;
 const SF = { BOUND: 1, MUTATED: 2, GLOW: 4 };
 const OP = { claim: 1, discard: 2, takeMail: 3, keepSave: 4, dropPending: 5, equip: 6, unequip: 7, glow: 8, merge: 9, dissolve: 10, craft: 11 } as const;
 const RULES = ['auto', 'heartsOnly', 'none'] as const;
@@ -143,7 +143,8 @@ export function kitOf(b: Uint8Array): ChainKit {
 export function storeOf(t: Uint8Array, now = Date.now()): ChainStore {
   const s = t.subarray(T.store, T.store + S.size);
   const d = dv(s);
-  const claimCost = (g: SealGrade) => (g === 'D' ? (s[S.freeD] < FREE_D_SEALS ? { stardust: 0, crystal: 0 } : { stardust: 50, crystal: 0 }) : { stardust: 150, crystal: 1 });
+  // Seals are free and unlimited (owner 2026-12-03; store.rs claim_cost)
+  const claimCost = (_g: SealGrade) => ({ stardust: 0, crystal: 0 });
   const offer = (o: Uint8Array): SealOfferView => {
     const od = dv(o);
     const exp = od.getUint32(0, true) * 1000;
@@ -249,7 +250,7 @@ function vaultOf(t: Uint8Array, farm: { res: { crystal: number }; stardust: numb
     stored: true, seals: s.seals, saves: bookOf(t, T.saves), pending: bookOf(t, T.pending),
     lineRank: s.lineRank, cLines: LINES.filter((l) => s.lineRank[l] >= LINE_RANK_C),
     tray: s.tray, mail: s.mail,
-    claim: { left: s.claimDay !== day, freeD: Math.max(0, FREE_D_SEALS - s.freeD), next: CLOCK_EPOCH + (day + 1) * DAY_MS },
+    claim: { left: true, freeD: 0, next: CLOCK_EPOCH + (day + 1) * DAY_MS },
     crystal: farm.res.crystal, stardust: farm.stardust, kit: s.kit,
     runs: dv(t).getUint32(T.runs, true),
     supplies: s.supplies, moonstone: s.moon,

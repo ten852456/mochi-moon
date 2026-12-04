@@ -276,7 +276,10 @@ pub mod mochi_game {
         full[..n].copy_from_slice(&seeds[..n]);
         full[n] = &b;
         let signer_seeds = &full[..n + 1];
-        let exists = a.permission.lamports() > 0;
+        // a permission made on the TEE holds no lamports (its rent is ephemeral), only data: checking lamports alone
+        // took it for missing, so a second set_permission (a key renewal, a returning wallet's Profile in a new season)
+        // tried to create it again and failed (devnet 2026-12-04)
+        let exists = a.permission.lamports() > 0 || !a.permission.data_is_empty();
         let cpi = |members: Vec<Member>| permission_cpi(&acc, &a.permission, &a.permission_program, &a.ephemeral_vault, &a.magic_program, members, signer_seeds, true);
         match kind {
             K_MONUMENT => {

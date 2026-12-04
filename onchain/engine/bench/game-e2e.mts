@@ -279,10 +279,16 @@ try {
     if (seal) await step('Seal worn for the counted climb', async () => { vault = await TW.chainVaultOps([{ op: 'equip', id: seal.id, hero: saved[0] }]); return `on ${saved[0]}`; });
     if (tv.left.counted > 0) {
       const t1 = Date.now();
+      // the client logs "the browser replay reached …" when the chain's climb and the TS replay differ
+      const errs: string[] = [];
+      const logErr = console.error;
+      console.error = (...a: unknown[]) => { errs.push(a.map(String).join(' ')); logErr(...a); };
       await step('Tower counted climb on chain (chunked fights, bands, rewards)', async () => {
         const c = await TW.chainTowerClimb({ heroes: saved, counted: true, supplyRule: 'auto', supplies: { ration: Math.min(1, vault.supplies.ration ?? 0), spareHeart: 0 } });
         return `reached ${c.climb.floors.length}, ore ${c.rewards.ore}, moonstone ${c.rewards.moonstone}, ${Math.round((Date.now() - t1) / 1000)} s`;
       });
+      console.error = logErr;
+      check('the counted climb on chain = its replay in the browser (TS engine)', !errs.some((e) => e.includes('replay reached')), errs.join(' | ').slice(0, 120));
       const tv2 = await TW.chainTower();
       const sl1 = await sliceInfo();
       check('player cost: the counted climb made the Tower fight storage (3 slices of the program, 8,920 B)', sl1.every((x) => !!x && x.data.length === 8920 && x.owner.toBase58() === C.chainParts()!.cfg.program), sl1.map((x) => x?.data.length ?? 0).join(','));

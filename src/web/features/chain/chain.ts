@@ -288,8 +288,8 @@ async function confirm(c: Connection, sig: string): Promise<string> {
   throw new Error('transaction timeout');
 }
 /** gameplay: signed and paid by the session key */
-async function sendSession(ixs: TransactionInstruction[]): Promise<string> {
-  const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs);
+async function sendSession(ixs: TransactionInstruction[], units = 1_400_000): Promise<string> {
+  const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units }), ...ixs);
   tx.feePayer = session.publicKey;
   tx.recentBlockhash = (await game.getLatestBlockhash('confirmed')).blockhash;
   tx.sign(session);

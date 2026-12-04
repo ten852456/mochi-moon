@@ -59,10 +59,14 @@ const RES_ORE: usize = 1;
 pub const CLOCK_EPOCH_MS: i64 = 1_795_971_600_000;
 const DAY_MS: i64 = 86_400_000;
 
-/// compute kept back when a chunk stops (saving the fight, or paying a climb's end, and the logs must fit)
-pub const CHUNK_RESERVE: u64 = 200_000;
-/// the remaining compute is checked every CHECK_EVERY ticks (the syscall costs 100 CU)
-const CHECK_EVERY: u32 = 2;
+/// A transaction plays at most `budget` fight ticks (the client's choice; a starting floor counts FLOOR_TICKS).
+/// Not the remaining compute: devnet has the sol_remaining_compute_units syscall switched off (feature
+/// 5TuppMutoyzhUSfuYdhgzD47F92GL1g89KpCZQKqedxP inactive, 2026-12-04), so a build that calls it cannot be deployed.
+/// A budget too large for the compute limit fails the transaction with no change; the client retries with half.
+/// The fight resumes bit-exact from its slices, so where a transaction stops never changes the result.
+pub const FLOOR_TICKS: u32 = 64;
+/// at least this many ticks (a budget of 0 would play nothing)
+pub const MIN_BUDGET: u32 = 16;
 
 pub const TS_IDLE: u8 = 0;
 /// locked, waiting for the VRF seed
@@ -177,15 +181,6 @@ fn slice_pda(owner: &Pubkey, i: u16) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[b"tslice", owner.as_ref(), &i.to_le_bytes()], &crate::ID)
 }
 
-/// remaining compute of this transaction (u64::MAX off chain)
-fn remaining_cu() -> u64 {
-    #[cfg(target_os = "solana")]
-    unsafe {
-        solana_define_syscall::definitions::sol_remaining_compute_units()
-    }
-    #[cfg(not(target_os = "solana"))]
-    u64::MAX
-}
 fn game_day(now_ms: i64) -> u32 {
     core::cmp::max(0, (now_ms - CLOCK_EPOCH_MS).div_euclid(DAY_MS)) as u32
 }
@@ -478,9 +473,10 @@ pub fn do_seed(tower: &AccountLoader<Tower>, randomness: &[u8; 32], no: u32) -> 
     Ok(())
 }
 
-/// PLAY: carry the climb on as far as this transaction's compute goes (whole floors, or a floor's fight in chunks);
-/// the transaction that ends the climb pays it. `no` / `cursor` must name the climb and this transaction's place.
-pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32) -> Result<()> {
+/// PLAY: carry the climb on for up to `budget` fight ticks (whole floors, or a floor's fight in chunks); the
+/// transaction that ends the climb pays it. `no` / `cursor` must name the climb and this transaction's place.
+pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32, budget: u32) -> Result<()> {
+    let budget = core::cmp::max(budget, MIN_BUDGET);
     let a = &ctx.accounts;
     let sl = slice_infos(a);
     let mut t = a.tower.load_mut()?;
@@ -495,13 +491,13 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32) -> Result<()> {
     // `c`: the climb as before the floor being fought (it changes only when a floor ends)
     let mut c = read_climb(&t);
     let mut sim: Option<Box<TSim>> = None;
-    let mut n = 0u32;
+    let used = core::cell::Cell::new(0u32);
     let mut stop = || {
-        n += 1;
-        n % CHECK_EVERY == 0 && remaining_cu() < CHUNK_RESERVE
+        used.set(used.get() + 1);
+        used.get() >= budget
     };
     loop {
-        if remaining_cu() < CHUNK_RESERVE {
+        if used.get() >= budget {
             break;
         }
         let mut w = c;
@@ -525,6 +521,7 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32) -> Result<()> {
             let mut p = a.profile.load_mut()?;
             town::check_profile_of(&p, &t.owner)?;
             pay_climb(&mut t, &mut p, &w, &floors, a.board.as_ref())?;
+            msg!("tower_play ticks {} of {} (paid)", used.get(), budget);
             return Ok(());
         };
         let s = sim.get_or_insert_with(new_sim);
@@ -533,6 +530,7 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32) -> Result<()> {
         } else {
             // a new floor (or a fight saved by another engine: the same fight again from its start)
             fight_init(s, &input);
+            used.set(used.get().saturating_add(FLOOR_TICKS));
             t.engine_tag = ENGINE_TAG;
             t.fight_on = 1;
         }
@@ -547,6 +545,7 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32) -> Result<()> {
         write_climb(&mut t, &c);
     }
     write_climb(&mut t, &c);
+    msg!("tower_play ticks {} of {}", used.get(), budget);
     Ok(())
 }
 

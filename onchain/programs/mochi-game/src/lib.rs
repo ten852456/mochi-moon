@@ -875,9 +875,10 @@ pub mod mochi_game {
         market::do_buy(ctx, slot, nonce, max)
     }
 
-    /// TEE, owner or session key: play the climb on (floors, or a long fight in chunks); the last one pays it
-    pub fn tower_play(ctx: Context<TowerPlay>, climb_no: u32, cursor: u32) -> Result<()> {
-        climb::do_play(ctx, climb_no, cursor)
+    /// TEE, owner or session key: play the climb on (floors, or a long fight in chunks); the last one pays it.
+    /// `budget`: at most this many fight ticks in this transaction (the client halves it after a failed one)
+    pub fn tower_play(ctx: Context<TowerPlay>, climb_no: u32, cursor: u32, budget: u32) -> Result<()> {
+        climb::do_play(ctx, climb_no, cursor, budget)
     }
 
     // ---------------- bench only (feature "bench"): replay recorded runs exactly ----------------

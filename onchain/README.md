@@ -108,9 +108,13 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   rolled from the run's VRF secret). A counted climb: `tower_lock(heroes, rule, ration, spare)`
   (3 owned heroes with a Save, their worn Seal and Kit, the supplies taken; spends a banked climb, 1 a day up to 3;
   VRF request), `tower_seed` (VRF callback),
-  `retry_tower_seed` (after VRF_TIMEOUT_SLOTS), then `tower_play(climb_no, cursor)` until the climb is paid: floors are
-  fought one after another; a fight that reaches the compute reserve (200K CU left) stops between two ticks, is saved
-  in the slices and goes on in the next `tower_play` (the client sends them). The last one pays the climb: ore
+  `retry_tower_seed` (after VRF_TIMEOUT_SLOTS), then `tower_play(climb_no, cursor, budget)` until the climb is paid:
+  floors are fought one after another; a transaction plays at most `budget` fight ticks (a new floor counts 64), then
+  the fight stops between two ticks, is saved in the slices and goes on in the next `tower_play`. The client starts at
+  1,200 ticks (about 700 CU a tick, measured locally) and halves the budget after a transaction that fails (one over
+  the compute limit changes nothing). Not the remaining compute: devnet has the `sol_remaining_compute_units`
+  syscall switched off (feature `5TuppMutoyzhUSfuYdhgzD47F92GL1g89KpCZQKqedxP`, 2026-12-04), and a build that calls it
+  cannot be deployed there; the local validator script runs with `--deactivate-feature` for it. The last one pays the climb: ore
   (2 per floor F1-15) and eggs into the Profile's town, Moonstone (weekly F20, first clears F10 / F20), first clears,
   the season board, unused supplies back, worn Seals 1 use and Kit 2. Practice climbs run in the browser only.
 - **store (stage 4, src/store.rs; in the Tower account; owner or session key, on the TEE):** `store_act(ops)`

@@ -416,6 +416,11 @@ function teamOf(t: Uint8Array): TW.TowerTeam {
  * its team, gear and supplies are the ones it was locked with. The wallet's first counted climb makes the Tower's
  * fight storage first (before the lock, so a climb is never spent without the storage to play it).
  */
+/** fight ticks per tower_play transaction (program `budget`): devnet has no remaining-compute syscall, so the client
+ *  chooses; a transaction over the compute limit fails with no change and the next one gets half */
+const BUDGET_MIN = 16, BUDGET_MAX = 1_600, BUDGET_START = 1_200;
+let playBudget = BUDGET_START;
+
 async function countedClimb(body: ClimbReq, onStatus: (s: string) => void): Promise<TowerClimbView> {
   const c = parts();
   await chainEnsureSlices(onStatus);
@@ -456,16 +461,22 @@ async function countedClimb(body: ClimbReq, onStatus: (s: string) => void): Prom
     const d = dv(t);
     const no = d.getUint32(T.climbNo, true), cursor = d.getUint32(T.cursor, true);
     onStatus(L(`ปีนบนเชน… (ธุรกรรม ${sent + 1})`, `climbing on chain… (transaction ${sent + 1})`));
+    const budget = Math.round(playBudget);
     try {
-      await c.sendSession([c.ix('tower_play', [...c.u32(no), ...c.u32(cursor)], [
+      await c.sendSession([c.ix('tower_play', [...c.u32(no), ...c.u32(cursor), ...c.u32(budget)], [
         c.Rd(c.session.publicKey, true), c.W(tw), c.W(c.profilePda()), c.W(c.slicePda(0)), c.W(c.slicePda(1)), c.W(c.slicePda(2)), boardKey,
       ])]);
       sent++;
       fails = 0;
+      playBudget = Math.min(BUDGET_MAX, playBudget * 1.25);
     } catch (e) {
-      // refused (already played by a duplicate, or out of date) or lost: read the climb again and go on from there
-      if (++fails > 5) throw e;
-      await sleep(500 * fails);
+      // refused (already played by a duplicate, or out of date), lost, or too many ticks for the compute limit:
+      // read the climb again and go on from there; if it did not move, the next one gets half the ticks
+      t = await readTower();
+      if (t[T.state] === TS.CLIMBING && dv(t).getUint32(T.cursor, true) === cursor) playBudget = Math.max(BUDGET_MIN, playBudget / 2);
+      if (++fails > 8) throw e;
+      await sleep(300 * fails);
+      continue;
     }
     t = await readTower();
   }

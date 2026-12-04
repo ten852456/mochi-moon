@@ -1,7 +1,7 @@
 /**
- * On-chain mode overlay (opt-in with ?chain=1): a badge in the top-right corner on every screen (network, wallet, SOL,
- * connection state, last on-chain fight) and a profile window with what the chain holds for this player.
- * Self-contained DOM + CSS: the game's screens are not touched.
+ * On-chain mode (opt-in with ?chain=1): a wallet button in the screen's top bar (network, wallet, SOL, connection
+ * state; Connect when logged out) and a profile window with what the chain holds for this player.
+ * Self-contained DOM + CSS: the game's screens are not touched (the button moves itself into their bars).
  */
 import * as C from './chain';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -12,25 +12,64 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 let badge: HTMLElement;
 let connectSince = 0;
 // re-render once a second while connecting so the "stuck? reset" hint appears
-setInterval(() => { const s = C.chainStatus().state; if (badge && (s === 'connecting' || s === 'approve')) renderBadge(); }, 1000);
+setInterval(() => { const s = C.chainStatus().state; if (badge && (s === 'connecting' || s === 'approve' || (s === 'error' && errorAt && Date.now() - errorAt < ERROR_NOTE_MS + 1500))) renderBadge(); }, 1000);
 /** set by the UI: log in (connect the wallet) and log out (forget this browser's session) */
 let handlers: { login: () => void; logout: () => Promise<void>; take: () => void } = { login: () => {}, logout: async () => {}, take: () => {} };
 export const setChainHandlers = (h: typeof handlers) => { handlers = h; };
 let modal: HTMLElement | null = null;
 let solCache: number | null = null;
 
+// ---------- the wallet button, in the screen's own top bar ----------
+// The town's bar when the town shows (beside its gear), else the site header (beside the 🔗 button); where neither
+// shows (the shop and the fight on a phone or a short window), a small round button beside the screen's gear.
+// Narrow screens (phones) show the wallet icon and its status dot only. Setup steps and errors drop down under it.
+const WALLET_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><path d="M4 7.5V17a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H6.5A2.5 2.5 0 0 1 4 7.5z"/><circle cx="16" cy="13.5" r="1.3"/></svg>';
+const FONT = 'system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif';
 const CSS = `
-#chain-badge{position:fixed;top:40px;right:8px;z-index:9999;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;
-  background:rgba(24,18,34,.88);color:#f4ecff;font:600 12px/1.2 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;
-  box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer;user-select:none;border:1px solid rgba(255,255,255,.12);max-width:calc(100vw - 16px)}
-#chain-badge .dot{width:8px;height:8px;border-radius:50%;background:#888;flex:none}
-#chain-badge .dot.ready{background:#4ade80}#chain-badge .dot.sending,#chain-badge .dot.connecting,#chain-badge .dot.approve{background:#facc15}
-#chain-badge .dot.error{background:#f87171}
-#chain-badge .net{opacity:.75;font-weight:500}
-#chain-badge .login{background:#ab9ff2;color:#1c1530;border-radius:999px;padding:3px 10px;font-weight:700}#chain-badge .fight{opacity:.85;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chain-badge{display:inline-flex;align-items:center;gap:8px;flex:none;position:relative;height:36px;padding:0 12px 0 10px;border-radius:999px;
+  background:rgba(255,226,160,.1);color:#ffe9c2;border:1px solid var(--moon-line,rgba(255,217,138,.45));font:600 13px/1 ${FONT};
+  cursor:pointer;user-select:none;white-space:nowrap;box-sizing:border-box}
+#chain-badge:hover{background:rgba(255,226,160,.2);border-color:var(--moon,#ffe2a0)}
+#chain-badge:focus-visible{outline:2px solid var(--moon,#ffe2a0);outline-offset:2px}
+#chain-badge .cw-ico{position:relative;width:18px;height:18px;flex:none;display:block}
+#chain-badge .cw-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#chain-badge .dot{position:absolute;right:-4px;bottom:-3px;width:9px;height:9px;border-radius:50%;background:#8d86a3;box-shadow:0 0 0 2px #1e1646}
+#chain-badge .dot.ready{background:#4ade80}#chain-badge .dot.error{background:#f87171}
+#chain-badge .dot.sending,#chain-badge .dot.connecting,#chain-badge .dot.approve{background:#facc15;animation:cw-pulse 1s ease-in-out infinite}
+@keyframes cw-pulse{50%{opacity:.35}}
+#chain-badge .cw-full{display:inline-flex;align-items:center;gap:8px}
+#chain-badge .cw-net{font-size:11px;font-weight:700;padding:3px 7px;border-radius:999px;background:rgba(212,200,247,.16);color:#d4c8f7}
+#chain-badge .cw-sol{color:#ffe3a3}#chain-badge .cw-state{color:#d4c8f7;font-weight:500}
+#chain-badge.cta{background:linear-gradient(180deg,#e0d6ff,#ab9ff2);color:#1c1530;border-color:transparent;font-weight:700}
+#chain-badge.cta:hover{filter:brightness(1.06)}
+#chain-badge .cw-note{position:absolute;top:calc(100% + 8px);right:0;z-index:70;width:max-content;max-width:min(320px,calc(100vw - 20px));
+  white-space:normal;text-align:left;padding:8px 12px;border-radius:12px;background:#1f1829;color:#f4ecff;font:500 12px/1.4 ${FONT};
+  border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 24px rgba(0,0,0,.45);pointer-events:none}
+#chain-badge .cw-note.err{border-color:#f87171}
+/* the town's bar: the gear's size */
+.tn-top>#chain-badge{height:38px;margin-left:auto}.tn-strip~#chain-badge{margin-left:0}
+@media (max-aspect-ratio:1/1){.tn-top>#chain-badge{grid-row:1;grid-column:2;justify-self:end;margin-right:8px}}
+/* phones and short windows, and the floating button: icon and dot only (a call to act keeps its short word) */
+@media (max-aspect-ratio:1/1),(max-height:520px){
+  #chain-badge .cw-full{display:none}#chain-badge{width:38px;height:38px;padding:0;justify-content:center}
+  #chain-badge.cta{width:auto;padding:0 12px}.tn-top>#chain-badge{height:34px;width:34px}.tn-top>#chain-badge.cta{width:auto}}
+/* the shop's own row (header folded away): its buttons' size */
+.stats-right>#chain-badge{width:36px;height:36px;padding:0;justify-content:center;background:rgba(255,226,160,.1)}.stats-right>#chain-badge .cw-full{display:none}.stats-right>#chain-badge.cta{width:auto;padding:0 10px}
+/* folded into the gear's menu (upright phones in the shop and the result): hidden until the gear opens the header;
+   the gear carries the status dot */
+body.cw-docked #chain-badge{display:none}
+body.cw-docked #panel .stats-right>.hdr-gear{position:relative}
+body.cw-docked #panel .hdr-gear::after{content:"";position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;
+  background:#4ade80;box-shadow:0 0 0 2px #1e1646;pointer-events:none}
+body.cw-docked[data-cw="connecting"] #panel .hdr-gear::after,body.cw-docked[data-cw="approve"] #panel .hdr-gear::after,
+body.cw-docked[data-cw="sending"] #panel .hdr-gear::after{background:#facc15;animation:cw-pulse 1s ease-in-out infinite}
+body.cw-docked[data-cw="error"] #panel .hdr-gear::after{background:#f87171}
+body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
+#chain-badge.float{position:fixed;top:10px;right:58px;z-index:20;width:40px;height:40px;padding:0;justify-content:center;background:rgba(21,14,39,.75)}
+#chain-badge.float .cw-full{display:none}#chain-badge.float.cta{width:auto;padding:0 12px;background:linear-gradient(180deg,#e0d6ff,#ab9ff2)}
 #chain-modal{position:fixed;inset:0;z-index:10000;background:rgba(10,6,16,.6);display:flex;align-items:flex-start;justify-content:center;padding:56px 16px 16px;overflow:auto}
 #chain-modal .card{width:min(520px,100%);background:#1f1829;color:#f4ecff;border-radius:16px;padding:16px 18px;border:1px solid rgba(255,255,255,.12);
-  font:14px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+  font:14px/1.45 ${FONT};box-shadow:0 10px 40px rgba(0,0,0,.5)}
 #chain-modal h3{margin:0 0 4px;font-size:17px}#chain-modal .sub{opacity:.7;font-size:12px;margin-bottom:12px}
 #chain-modal .sec{border-top:1px solid rgba(255,255,255,.1);padding:10px 0}
 #chain-modal .row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:3px 0;flex-wrap:wrap}
@@ -42,32 +81,71 @@ const CSS = `
 #chain-modal .note{font-size:12px;opacity:.7}
 `;
 
+/** an error stays under the button this long after it happens (it stays in the button's tooltip) */
+const ERROR_NOTE_MS = 10_000;
+let errorAt = 0;
+let lastError = '';
+
 function renderBadge() {
   const st = C.chainStatus();
   const info = C.chainInfo();
-  const net = info ? (info.mode === 'tee' ? 'Devnet · TEE' : 'Local') : '…';
-  const lf = C.chainLastFight();
-  const state = {
-    off: '', loggedout: '', othertab: '', connecting: L('กำลังเชื่อมต่อ…', 'connecting…'), approve: L('รออนุมัติใน wallet', 'approve in wallet'),
-    ready: '', sending: L('ส่งขึ้น chain…', 'sending…'), error: L('ผิดพลาด', 'error'),
-  }[st.state];
-  const wallet = info ? `${info.phantom ? 'Phantom' : 'burner'} ${short(info.owner)}` : '';
-  const fight = lf ? `⚔ ${L('วัน', 'day')} ${lf.day} ${lf.won ? L('ชนะ', 'won') : lf.draw ? L('เสมอ', 'draw') : L('แพ้', 'lost')} · ${lf.ghost ? 'ghost' : 'bot'}` : '';
+  const net = info ? (info.mode === 'tee' ? 'Devnet' : 'Local') : 'Solana';
+  const ico = (dot: string) => `<span class="cw-ico">${WALLET_ICON}<i class="dot ${dot}"></i></span>`;
+  const set = (html: string, title: string, cta = false) => {
+    // the gear's status dot while the button is folded into its menu (CSS body.cw-docked)
+    document.body.dataset.cw = cta ? 'cta' : st.state;
+    badge.innerHTML = html;
+    badge.title = title;
+    badge.setAttribute('aria-label', title);
+    badge.classList.toggle('cta', cta);
+  };
   if (st.state === 'othertab') {
-    badge.innerHTML = `<span class="dot"></span><span>${L('เปิดเล่นอยู่ในแท็บอื่น', 'Playing in another tab')}</span><span class="login">${L('เล่นในแท็บนี้', 'Play here')}</span>`;
-    badge.title = L('กระเป๋านี้เล่นอยู่ในอีกแท็บ กดเพื่อย้ายมาเล่นที่แท็บนี้ (แท็บเดิมจะหยุด)', 'This wallet is playing in another tab. Click to move the game here (the other tab stops).');
-    return;
+    return set(`${ico('')}<span>${L('เล่นที่นี่', 'Play here')}</span>`, L('กระเป๋านี้เล่นอยู่ในอีกแท็บ กดเพื่อย้ายมาเล่นที่แท็บนี้ (แท็บเดิมจะหยุด)', 'This wallet is playing in another tab. Click to move the game here (the other tab stops).'), true);
   }
   if (st.state === 'loggedout') {
-    badge.innerHTML = `<span class="dot"></span><span>◎ <span class="net">${net === '…' ? 'Solana' : net}</span></span><span class="login">${L('เชื่อมต่อ Phantom', 'Connect Phantom')}</span>`;
-    badge.title = L('เข้าสู่ระบบด้วย Phantom เพื่อเล่นบน chain', 'Log in with Phantom to play on chain');
-    return;
+    return set(`${ico('')}<span>${L('เชื่อมต่อ', 'Connect')}</span>`, L(`เชื่อมต่อ Phantom เพื่อเล่นบน chain (${net})`, `Connect Phantom to play on chain (${net})`), true);
   }
-  const stepMsg = (st.state === 'connecting' || st.state === 'approve' || st.state === 'error') && st.msg ? st.msg : '';
-  if (st.state === 'connecting' || st.state === 'approve') { if (!connectSince) connectSince = Date.now(); } else connectSince = 0;
-  const slow = connectSince && Date.now() - connectSince > 25_000;
-  badge.innerHTML = `<span class="dot ${st.state}"></span><span>◎ <span class="net">${net}</span></span>${wallet ? `<span>${esc(wallet)}</span>` : ''}${solCache !== null ? `<span class="net">${solCache.toFixed(3)} SOL</span>` : ''}${stepMsg ? `<span class="net">${esc(stepMsg.length > 70 ? stepMsg.slice(0, 70) + '…' : stepMsg)}</span>` : state ? `<span class="net">${state}</span>` : ''}${fight ? `<span class="fight">${esc(fight)}</span>` : ''}${slow ? `<span class="login">${L('ค้าง? กดเพื่อรีเซ็ต', 'Stuck? Click to reset')}</span>` : ''}`;
-  badge.title = st.msg || L('ข้อมูลบน blockchain ของคุณ', 'Your on-chain profile');
+  const busy = st.state === 'connecting' || st.state === 'approve';
+  if (busy) { if (!connectSince) connectSince = Date.now(); } else connectSince = 0;
+  if (st.state === 'error' && st.msg !== lastError) { lastError = st.msg ?? ''; errorAt = Date.now(); }
+  if (st.state !== 'error') lastError = '';
+  if (connectSince && Date.now() - connectSince > 25_000) {
+    return set(`${ico(st.state)}<span>${L('ค้าง? รีเซ็ต', 'Stuck? Reset')}</span>`, L('ค้างอยู่ กดเพื่อล้างข้อมูล chain ของเบราว์เซอร์นี้แล้วเริ่มใหม่ (บัญชีบน chain ยังอยู่)', 'Stuck. Click to forget this browser\'s chain data and start over (your account on chain is kept).'), true);
+  }
+  const state = { connecting: L('กำลังเชื่อมต่อ…', 'Connecting…'), approve: L('รออนุมัติ…', 'Approve…'), error: L('ผิดพลาด', 'Error') }[st.state as 'connecting'] ?? '';
+  const wallet = info ? `${info.phantom ? 'Phantom' : 'burner'} ${short(info.owner)}` : '';
+  const sol = solCache !== null ? `${solCache.toFixed(3)} SOL` : '';
+  const full = `<span class="cw-full"><span class="cw-net">${net}</span>${state ? `<span class="cw-state">${state}</span>` : `${info ? `<span>${esc(short(info.owner))}</span>` : ''}${sol ? `<span class="cw-sol">${sol}</span>` : ''}`}</span>`;
+  const msg = st.msg ?? '';
+  const note = msg && (busy || (st.state === 'error' && Date.now() - errorAt < ERROR_NOTE_MS))
+    ? `<span class="cw-note${st.state === 'error' ? ' err' : ''}" role="status">${esc(msg.length > 160 ? `${msg.slice(0, 160)}…` : msg)}</span>` : '';
+  const lf = C.chainLastFight();
+  const fight = lf ? ` · ${L('วัน', 'day')} ${lf.day} ${lf.won ? L('ชนะ', 'won') : lf.draw ? L('เสมอ', 'draw') : L('แพ้', 'lost')}` : '';
+  set(`${ico(st.state)}${full}${note}`, msg || `${net} · ${wallet}${sol ? ` · ${sol}` : ''}${fight} · ${L('ดูโปรไฟล์บน chain', 'your on-chain profile')}`);
+}
+
+/** keep the button in the bar the screen shows (screens redraw their bars, and the bars hide by screen size) */
+const UPRIGHT = matchMedia('(max-aspect-ratio: 1/1)');
+function placeBadge() {
+  const shown = (el: Element | null): el is HTMLElement => !!el && el.getClientRects().length > 0;
+  const town = document.querySelector('#panel .tn-top');
+  const header = document.querySelector('header');
+  // the shop's own top row, when the header is folded away (phones, short windows): beside its gear
+  // (an upright phone's row is full: there the button folds into the gear's menu with the header, and the gear
+  // shows the status dot)
+  const shop = UPRIGHT.matches ? null : document.querySelector('#panel .stats-right');
+  const [host, before] = shown(town)
+    ? [town, town.querySelector('.tn-gear')]
+    : shown(header)
+      ? [header, header.querySelector('.chain-open')]
+      : shown(shop)
+        ? [shop, shop.querySelector('.hdr-gear')]
+        : [null, null];
+  const docked = !host && shown(document.querySelector('#panel .hdr-gear'));
+  badge.classList.toggle('float', !host && !docked);
+  document.body.classList.toggle('cw-docked', docked);
+  const parent = host ?? document.body;
+  if (badge.parentElement !== parent || (before && badge.nextElementSibling !== before)) parent.insertBefore(badge, before && before.parentElement === parent ? before : null);
 }
 
 async function refreshSol() {
@@ -164,6 +242,9 @@ export function mountChainUi() {
   document.head.appendChild(style);
   badge = document.createElement('div');
   badge.id = 'chain-badge';
+  badge.setAttribute('role', 'button');
+  badge.tabIndex = 0;
+  badge.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); badge.click(); } });
   badge.addEventListener('click', () => {
     const s = C.chainStatus().state;
     if (s === 'othertab') handlers.take();
@@ -174,8 +255,15 @@ export function mountChainUi() {
       location.reload();
     } else if (s !== 'connecting' && s !== 'approve') void openModal();
   });
-  document.body.appendChild(badge);
   renderBadge();
+  placeBadge();
+  // a bar redrawn (the town's, or a screen change) or hidden (body classes, window size): put the button back
+  new MutationObserver((ms) => {
+    const bar = (n: Node) => n instanceof Element && (n.matches('.tn-top, header, .stats-right') || !!n.querySelector('.tn-top, .stats-right'));
+    if (!badge.isConnected || ms.some((m) => [...m.addedNodes].some(bar))) placeBadge();
+  }).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver(placeBadge).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-view'] });
+  addEventListener('resize', placeBadge);
   C.onChain(() => {
     renderBadge();
     if (C.chainStatus().state === 'ready') void refreshSol();

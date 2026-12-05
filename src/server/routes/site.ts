@@ -147,6 +147,8 @@ const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** Event names the browser may send. Server-side events (fight, run_end, waitlist, feedback) are added by the server. */
 const CLIENT_EVENTS = new Set(['landing_view', 'play_click', 'game_open', 'tutorial_start', 'tutorial_done', 'run_start', 'feedback_open', 'docs_view', 'perf_summary']);
 const PROP_KEYS = ['screen', 'hero', 'src', 'lang', 'device', 'day', 'wins', 'tier', 'p50', 'p95', 'longtasks', 'secs', 'mem'] as const;
+/** the largest number kept per field (999 unless named): a scene can stay open for hours before its summary is sent */
+const PROP_MAX: Partial<Record<(typeof PROP_KEYS)[number], number>> = { secs: 86_400, longtasks: 99_999, mem: 9_999 };
 
 export interface EventRow {
   e: string;
@@ -180,7 +182,7 @@ export function handleEvents(body: any, ip: string): Res {
     const row: EventRow = { e, t: Date.now(), v, p };
     for (const k of PROP_KEYS) {
       const x = ev?.[k];
-      if (typeof x === 'number' && Number.isFinite(x)) row[k] = Math.max(0, Math.min(999, Math.round(x)));
+      if (typeof x === 'number' && Number.isFinite(x)) row[k] = Math.max(0, Math.min(PROP_MAX[k] ?? 999, Math.round(x)));
       else if (typeof x === 'string') row[k] = x.slice(0, 24).replace(/[^\w.-]/g, '');
     }
     logEvent(row);

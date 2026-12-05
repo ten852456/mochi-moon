@@ -55,6 +55,7 @@ function shell(body: string) {
 
 interface Overview {
   days: number;
+  performance: { device: string; tier: string; scene: string; visitors: number; count: number; minutes: number; p50: number; p95: number; longPerMin: number | null; mem: number | null }[];
   totals: Record<string, number>;
   perDay: { day: string; visitors: number; playClicks: number; players: number; fights: number; runs: number; waitlist: number; feedback: number }[];
   funnel: { step: string; n: number }[];
@@ -101,6 +102,19 @@ async function overview() {
               .join('')}</tbody></table>`
           : '<p class="note">No finished runs in this window yet.</p>'
       }</div>
+    </section>
+    <section class="card"><h2>Frame times on real devices</h2>
+      <p class="note">From the game's own summaries in the last ${o.days} days (one per scene when a tab is hidden or closed). p50 / p95: time between frames in ms, the median over the summaries; 17 ms = 60 fps, 33 ms = 30 fps. The town and the low tier cap themselves at 30 fps. Long tasks: main-thread blocks over 50 ms (Chromium only). Heap: the page's JavaScript memory (Chromium only).</p>
+      ${
+        o.performance.length
+          ? `<table><thead><tr><th>Device</th><th>Tier</th><th>Scene</th><th>Browsers</th><th>Summaries</th><th>Minutes</th><th>p50 ms</th><th>p95 ms</th><th>Long tasks / min</th><th>Heap MB</th></tr></thead><tbody>${o.performance
+              .map(
+                (r) =>
+                  `<tr><td>${esc(r.device)}</td><td>${esc(r.tier)}</td><td>${esc(r.scene)}</td><td>${r.visitors}</td><td>${r.count}</td><td>${r.minutes}</td><td>${r.p50}</td><td>${r.p95}</td><td>${r.longPerMin ?? '–'}</td><td>${r.mem ?? '–'}</td></tr>`,
+              )
+              .join('')}</tbody></table>`
+          : '<p class="note">No frame-time summaries in this window yet.</p>'
+      }
     </section>
     <section class="grid2">
       <div class="card"><h2>Language (game opens)</h2><p>TH ${o.lang.th ?? 0} · EN ${o.lang.en ?? 0}</p></div>

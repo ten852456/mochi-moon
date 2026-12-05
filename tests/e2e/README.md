@@ -74,6 +74,11 @@ console errors" and "no failed requests" for what it did.
   an upright touch phone shows no key caps and the concede question answers Esc / Enter.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
+- `e2e-soak.mjs` (`FIGHTS=25 ADMIN_TOKEN=… node e2e-soak.mjs <baseUrl> <outDir>`): one player plays Arena fights
+  back to back and after each one the script logs the game's texture count, how many of them are hero looks
+  (`__perf()`) and the JS heap after a forced GC (`soak.json`); the hero-look textures must stay bounded (chibi.ts
+  keeps what is on screen plus 6 looks). Then the page is hidden like a phone going to its home screen: one
+  frame-time summary per scene must be sent, reach the admin overview and show on `/admin` (screenshot).
 - `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page (Play on the first
   screen at four sizes, the night pattern, no game code or YouTube before a tap, reduced motion), old `/?replay=` links,
   TH / EN, waitlist, feedback, Play → `/play`, `/admin` and the waitlist / feedback / events / admin API rules. It

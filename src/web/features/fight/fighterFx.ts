@@ -50,7 +50,9 @@ const BURN = mix(0xff8a3d, 0.5);
 const SLOW = 0xc4bbdc;
 
 export class FighterFx {
-  readonly still = reducedMotion();
+  get still() {
+    return reducedMotion();
+  }
   private glaze: Phaser.GameObjects.Image[] = [];
   private cube: Phaser.GameObjects.Image[] = [];
   private bubble: Phaser.GameObjects.Image[] = [];
@@ -247,7 +249,7 @@ export class FighterFx {
       let tint = -1;
       if (fa < 200 && fa >= 80) tint = PINK;
       else if (s.frozen) tint = ICE;
-      else if (s.burning && Math.floor(now / 100) % 2 === 0) tint = BURN;
+      else if (s.burning && (this.still || Math.floor(now / 100) % 2 === 0)) tint = BURN; // no flicker with less motion
       else if (s.slowed) tint = SLOW;
       if (tint < 0) f.clearTint();
       else f.setTint(tint);

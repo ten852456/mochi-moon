@@ -28,7 +28,9 @@ export class ArenaLife {
   private bunnies: Phaser.GameObjects.Image[] = [];
   /** per bunny: base y, next hop time, hop start time, hop height */
   private bv = new Float32Array(BUNNIES * 4);
-  private still = reducedMotion();
+  private get still() {
+    return reducedMotion();
+  }
   /** graphics tier (perf.ts): how many petals fall, whether the stands hop */
   private nPetals = PETALS;
   private hops = true;
@@ -156,7 +158,9 @@ export class HeroIdle {
   private sparks: Phaser.GameObjects.Image[] = [];
   /** per spark: vx, vy, born */
   private sv = new Float32Array(SPARKS * 3);
-  private still = reducedMotion();
+  private get still() {
+    return reducedMotion();
+  }
 
   constructor(private scene: Phaser.Scene) {
     for (let i = 0; i < SPARKS; i++) {

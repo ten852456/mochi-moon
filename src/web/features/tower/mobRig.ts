@@ -62,7 +62,9 @@ abstract class MobRig extends RigBase {
   private drop = 0;
   private ambAt = 0;
   protected ambEvery = 600;
-  private readonly calm = reducedMotion();
+  private get calm() {
+    return reducedMotion();
+  }
   private readonly pt: Pt = { x: 0, y: 0 };
 
   constructor(scene: Phaser.Scene, protected art: MobArt, h: number, depth: number, portrait: boolean) {

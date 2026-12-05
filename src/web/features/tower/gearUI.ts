@@ -238,7 +238,7 @@ function rollHTML(g: GearItem): string {
     </section>
     <section class="gw-box gw-roll"><h4>${esc(SPECIAL_WORD[s.id]())} T${g.tier}${oreChip()}</h4>
       ${ladder(s.id)}
-      <div class="gw-vs"><div><small>${L('ค่าเดิม', 'Now')}</small><b style="color:${SPECIAL_COL[s.id]}">${esc(specialFx(s, g.tier))}</b></div><div class="${n ? (better ? 'up' : 'down') : ''}"><small>${L('ค่าใหม่', 'New')}</small><b>${n ? esc(specialFx(n, g.tier)) : L('ยังไม่ได้สุ่ม', 'not rolled yet')}</b></div></div>
+      <div class="gw-vs"><div><small>${L('ค่าเดิม', 'Now')}</small><b style="color:${SPECIAL_COL[s.id]}">${esc(specialFx(s, g.tier))}</b></div><div class="${n ? (better ? 'up' : 'down') : ''}"><small>${L('ค่าใหม่', 'New')}${n ? (better ? ` · ▲ ${L('ดีกว่า', 'better')}` : ` · ▼ ${L('ไม่ดีกว่า', 'not better')}`) : ''}</small><b>${n ? esc(specialFx(n, g.tier)) : L('ยังไม่ได้สุ่ม', 'not rolled yet')}</b></div></div>
       ${n ? `<div class="gw-acts gw-hit"><button class="small" data-a="towerGearPick" data-i="keep" ${busy ? 'disabled' : ''}>${L('เก็บค่าเดิม', 'Keep the old')}</button><button class="gw-go" data-a="towerGearPick" data-i="take" ${busy ? 'disabled' : ''}>${L('เอาค่าใหม่', 'Take the new')}</button></div>` : ''}
       ${msgHTML()}
       <button class="gw-keep${keepKind ? ' on' : ''}" data-a="towerGearKeep" aria-pressed="${keepKind}">${keepKind ? L('✓ คงแบบเดิม สุ่มแค่เลข', '✓ Keep the kind, roll the number') : L('สุ่มทั้งแบบและเลข (แตะเพื่อคงแบบเดิม)', 'Rolls the kind and the number (tap to keep the kind)')}</button>

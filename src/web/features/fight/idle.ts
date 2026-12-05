@@ -34,6 +34,9 @@ export class ArenaLife {
   /** graphics tier (perf.ts): how many petals fall, whether the stands hop */
   private nPetals = PETALS;
   private hops = true;
+  /** the tier's petal count, and the motion setting the petals were last shown for (it can change mid-scene) */
+  private tierPetals = PETALS;
+  private shownStill = reducedMotion();
 
   constructor(
     private scene: Phaser.Scene,
@@ -68,11 +71,18 @@ export class ArenaLife {
       this.resetPetal(i, false);
     }
     onPerf((p) => {
-      this.nPetals = this.still ? 0 : p.petals;
+      this.tierPetals = p.petals;
       this.hops = p.hops;
-      this.petals.forEach((pt, i) => pt.setVisible(i < this.nPetals));
+      this.showPetals();
       if (!p.hops) for (let i = 0; i < BUNNIES; i++) this.bunnies[i].y = this.bv[i * 4];
     });
+  }
+
+  /** petals on show: none with less motion, else the tier's count */
+  private showPetals() {
+    this.shownStill = this.still;
+    this.nPetals = this.shownStill ? 0 : this.tierPetals;
+    this.petals.forEach((pt, i) => pt.setVisible(i < this.nPetals));
   }
 
   private resetPetal(i: number, top: boolean) {
@@ -95,6 +105,7 @@ export class ArenaLife {
 
   update(now: number, delta: number) {
     const dt = Math.min(delta, 50);
+    if (this.still !== this.shownStill) this.showPetals(); // the Calm screen setting changed mid-scene
     // lanterns: a slow sway, each a little out of phase; their glow breathes
     for (let i = 0; i < this.lanterns.length; i++) {
       const ph = now / 900 + i * 1.3;

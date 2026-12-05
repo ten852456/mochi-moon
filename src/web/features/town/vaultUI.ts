@@ -266,6 +266,14 @@ const errText = (e: unknown) => {
   return L(ERR_TH[why] ?? why, why);
 };
 
+/**
+ * A Crack keeps its request id until the server has answered it: after a lost answer or a failed save (the roll may
+ * be made and paid already) the next press on the same Seal sends the same id, so the server gives back that roll
+ * instead of making, and charging, another one.
+ */
+let pendingCrack: { seal: string; rid: string } | null = null;
+const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
 /** Run a store button (data-a="vault…"). Returns a toast (error or result) or ''. */
 export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
   const i = el.dataset.i ?? '';
@@ -278,7 +286,10 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     case 'vaultUnequip': op = { op: 'unequip', id: i }; break;
     case 'vaultKeep': op = { op: 'keepSave', hero: i }; break;
     case 'vaultDrop': op = { op: 'dropPending', hero: i }; break;
-    case 'vaultCrack': op = { op: 'crack', id: i, rid: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}` }; break;
+    case 'vaultCrack':
+      if (pendingCrack?.seal !== i) pendingCrack = { seal: i, rid: newRid() };
+      op = { op: 'crack', id: i, rid: pendingCrack.rid };
+      break;
     case 'vaultGlow': op = { op: 'glow', id: i }; break;
     case 'vaultMerge': op = { op: 'merge', ids: i.split(',') }; break;
     case 'vaultDissolve': op = { op: 'dissolve', id: i }; break;
@@ -298,6 +309,7 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     }
     if (a === 'vaultTakeMail') return L('ย้ายจดหมายเข้าถาดแล้ว', 'Moved into the tray');
     if (a === 'vaultCrack') {
+      pendingCrack = null;
       const c = res.cracks?.[0];
       if (!c) return '';
       if (c.bright) return L(`✨ Bright #${c.bright}! ค่า 10`, `✨ Bright #${c.bright}! Roll 10`);
@@ -309,8 +321,11 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     if (a === 'vaultKeep') return L(`เก็บลงสมุดฮีโร่ของ ${name(i)} แล้ว`, `Saved to ${name(i)}'s Hero Book page`);
     return '';
   } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // a clear refusal (4xx, except "still saving the last roll") settles the Crack; anything else keeps its id
+    if (a === 'vaultCrack' && /^4\d\d /.test(msg) && !/^409 .*"code":"busy"/.test(msg)) pendingCrack = null;
     // a roll the server could not save (503 save_failed) may still be in its memory: show what the store holds now
-    if (a === 'vaultCrack' && /^503 /.test(e instanceof Error ? e.message : '')) {
+    if (a === 'vaultCrack' && /^503 /.test(msg)) {
       await api.vault(M.playerId()).then(
         (v) => {
           vault = v;

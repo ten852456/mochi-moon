@@ -595,6 +595,6 @@ body.hdragging, body.hdragging * { cursor: grabbing !important; }
 
 /* the top bar: a name under each number, tap for its card (owner 2026-12-03) */
 .tn-res .tres { position: relative; cursor: pointer; }
-.tn-res .tres-n { position: absolute; left: 0; right: 0; bottom: -13px; text-align: center; font-size: 10px; line-height: 1; color: #d6cdf5; white-space: nowrap; pointer-events: none; }
+.tn-res .tres-n { position: absolute; left: 0; right: 0; bottom: -13px; text-align: center; font-size: 11px; line-height: 1; color: #d6cdf5; white-space: nowrap; pointer-events: none; }
 .tn-res { padding-bottom: 12px; }
 .tn-res .tres-ticket { box-shadow: 0 0 0 2px #ffd572; border-radius: 999px; }

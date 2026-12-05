@@ -3,6 +3,9 @@ import { BUILDINGS } from './townData';
 import { IMAGES } from '../../art/assets';
 import { ZOOM } from '../../app/view';
 import { setSceneCap } from '../../app/perf';
+import { onStagePlaced, stageScale } from '../../app/layout';
+import { sceneFont } from '../../ui/sceneText';
+import { isBigText, onBigText } from '../../ui/textSize';
 import { L } from '../../../shared/i18n';
 import type { FarmView } from '../../app/api';
 import { reducedMotion } from '../fight/fx';
@@ -28,6 +31,13 @@ const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
 /** the two front-corner rooms' names stand a little towards the plaza: clear of the zoom buttons and the screen's
  * edge at the default view (world units) */
 const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
+/**
+ * The most the map's text grows (sceneText.ts): names up to LABEL_MAX world px, bubbles and tags up to TAG_GROW times
+ * their design size. Zoomed all the way out, an upright phone shows the whole town about 350 px wide; this is what
+ * fits between two landmarks there and still reads at 11 CSS px.
+ */
+const LABEL_MAX = 21;
+const TAG_GROW = 2.05;
 const LOOK_WAIT_MS = 2500;
 /** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
 const TOWN_FPS = 30;
@@ -67,6 +77,9 @@ export class TownScene extends Phaser.Scene {
   private loading = new Map<string, Promise<void>>();
   private lastFarm: FarmView | null = null;
   private lastUnlock = false;
+  /** what the map's text was last sized for (CSS px per world unit | Large text) and the badges' pulse */
+  private textKey = '';
+  private badgeTweens: Phaser.Tweens.Tween[] = [];
 
   constructor() {
     super({ key: 'town', active: true });
@@ -155,6 +168,10 @@ export class TownScene extends Phaser.Scene {
     this.events.on(Phaser.Scenes.Events.WAKE, () => setSceneCap(TOWN_FPS));
     this.events.on(Phaser.Scenes.Events.SLEEP, () => setSceneCap(0));
     this.refreshLabels();
+    // the map's text follows the zoom and the Large text setting; a drag or pinch in flight is left alone
+    onStagePlaced(() => this.syncText());
+    onBigText(() => this.syncText());
+    this.events.on(Phaser.Scenes.Events.WAKE, () => this.syncText());
     // for checks and the console: what the living town runs (counts, tier, night)
     (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length, looks: Object.fromEntries(this.looks) });
     // for checks: show a landmark at another level (display only, the next farm refresh puts it back): plays the moment
@@ -218,8 +235,59 @@ export class TownScene extends Phaser.Scene {
     const g = this.add.graphics().fillStyle(color).fillCircle(0, 0, 7).lineStyle(1.5, 0x1d1612).strokeCircle(0, 0, 7);
     const t = this.add.text(0, 0, mark, { fontFamily: FONT, fontSize: '10px', color: '#1d1612', fontStyle: 'bold' }).setOrigin(0.5);
     const c = this.add.container(x, y, [g, t]).setDepth(DEPTH.ui + 20).setVisible(false);
-    if (!reducedMotion()) this.tweens.add({ targets: c, scale: 1.15, duration: 600, yoyo: true, repeat: -1 });
     this.badges.set(id, c);
+  }
+
+  /**
+   * Size the map's text for the zoom the map stands at (and Large text): names and worker counts get a font size,
+   * the bubbles, level tags and badges are scaled whole (their text is redrawn at that scale, so it stays sharp).
+   * Runs when the canvas is placed at rest; a size that did not change costs one string compare.
+   */
+  private syncText() {
+    if (!this.sys.isActive()) return;
+    const st = stageScale();
+    if (!st || st.moving) return;
+    const key = `${st.s.toFixed(2)}|${isBigText()}`;
+    if (key === this.textKey) return;
+    this.textKey = key;
+    for (const b of BUILDINGS) {
+      this.labels.get(b.id)?.setFontSize(sceneFont(11, st.s, LABEL_MAX));
+      this.subs.get(b.id)?.setFontSize(sceneFont(9, st.s, LABEL_MAX));
+      this.placeLabel(b.id);
+    }
+    const k = sceneFont(10, st.s, 10 * TAG_GROW) / 10;
+    const res = Math.min(4, Math.ceil(ZOOM * k * 2) / 2);
+    const sharp = (t: Phaser.GameObjects.Text) => t.style.resolution !== res && t.setResolution(res);
+    for (const b of this.bubbles.values()) {
+      b.box.setScale(k);
+      sharp(b.text);
+    }
+    for (const t of this.lvTags.values()) {
+      t.box.setScale(k);
+      t.up.setScale(k);
+      sharp(t.text);
+      sharp(t.upText);
+    }
+    for (const tw of this.badgeTweens) tw.stop();
+    this.badgeTweens = [];
+    for (const c of this.badges.values()) {
+      c.setScale(k);
+      sharp(c.list[1] as Phaser.GameObjects.Text);
+      if (!reducedMotion()) this.badgeTweens.push(this.tweens.add({ targets: c, scale: 1.15 * k, duration: 600, yoyo: true, repeat: -1 }));
+    }
+    this.life.textK = k;
+    this.moments.textK = k;
+  }
+
+  /** a landmark's name and its worker count ("Mine 1/2"), centred together on the plot */
+  private placeLabel(id: string) {
+    const label = this.labels.get(id);
+    const sub = this.subs.get(id);
+    const img = this.images.get(id);
+    if (!label || !sub || !img || !sub.text) return;
+    const total = label.width + sub.width;
+    label.setOrigin(0, 0).setX(img.x - total / 2);
+    sub.setX(label.x + label.width);
   }
 
   private tapBuilding(id: string) {
@@ -253,10 +321,9 @@ export class TownScene extends Phaser.Scene {
       const label = this.labels.get(id);
       if (sub && label) {
         sub.setText(f ? ` ${jobs.length}/${f.slots[id as 'lumber']}` : '');
-        // the label and its worker count centred together on the plot
-        const total = label.width + sub.width;
-        label.setOrigin(0, 0).setX(this.images.get(id)!.x - total / 2);
-        sub.setX(label.x + label.width);
+        // no farm: the name alone, centred as it was made
+        if (!f) label.setOrigin(0.5, 0).setX(this.images.get(id)!.x + (LABEL_DX[id] ?? 0));
+        this.placeLabel(id);
       }
     }
     // the "!" on the Hatchery: an egg is ready to hatch, or one waits in the bag while a machine stands empty

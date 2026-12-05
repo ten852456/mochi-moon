@@ -117,7 +117,7 @@
 @keyframes mk-spin { to { filter: hue-rotate(360deg); } }
 .mk-count { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: #d9cff5; cursor: help; }
 .mk-count b { color: var(--m-moon); margin-left: 2px; }
-.mk-dot { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-style: normal; font-size: 9px; border: 1.5px solid var(--ink-deep); background: var(--mkc, var(--m-lav)); color: var(--ink); }
+.mk-dot { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-style: normal; font-size: 10px; line-height: 1; border: 1.5px solid var(--ink-deep); background: var(--mkc, var(--m-lav)); color: var(--ink); }
 .mk-dot.off { background: transparent; border: 1.5px dashed rgba(212, 200, 247, 0.4); }
 /* the reveal on the result screen */
 .mk-reveal {
@@ -238,7 +238,7 @@ i.up.l3.on { background: var(--epic); }
 .bc-tags { display: flex; align-items: center; gap: 3px; min-height: 16px; flex-wrap: wrap; }
 .bc-tags .star-pips { margin-left: 0; }
 .bc-tags .mk { margin-left: 0; }
-.bc-rar { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 6px; background: var(--epic); color: #fff; }
+.bc-rar { font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 6px; background: var(--epic); color: #fff; }
 .bc-sk.rar-rare .bc-rar { background: var(--rare); color: var(--rare-deep); }
 .bc-relics { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .bc-relic { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }

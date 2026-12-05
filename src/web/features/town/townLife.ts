@@ -849,6 +849,8 @@ export class TownLife {
   private t = 0;
   private busy = new Set<string>();
   private popTexts: { txt: Phaser.GameObjects.Text; life: number; y0: number }[] = [];
+  /** how much larger than designed the "+N" pops are drawn (the town sets it from the map's zoom and Large text) */
+  textK = 1;
   private popNext = 0;
   /** a hero was tapped: show its job's window */
   onHeroTap?: (id: string) => void;
@@ -1018,7 +1020,7 @@ export class TownLife {
     }
     const p = this.popTexts[this.popNext];
     this.popNext = (this.popNext + 1) % this.popTexts.length;
-    p.txt.setText(`+${n}`).setPosition(x, y - 8).setAlpha(1).setVisible(true);
+    p.txt.setText(`+${n}`).setPosition(x, y - 8).setAlpha(1).setScale(this.textK).setVisible(true);
     p.life = 0;
     p.y0 = y - 8;
     fightSfx('pop', { vol: 0.8 });

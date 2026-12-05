@@ -272,6 +272,8 @@ const errText = (e: unknown) => {
  * instead of making, and charging, another one.
  */
 let pendingCrack: { seal: string; rid: string } | null = null;
+/** a Crack is on its way: another press waits for its answer (one roll at a time, as on the server) */
+let cracking = false;
 const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 /** Run a store button (data-a="vault…"). Returns a toast (error or result) or ''. */
@@ -287,6 +289,7 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     case 'vaultKeep': op = { op: 'keepSave', hero: i }; break;
     case 'vaultDrop': op = { op: 'dropPending', hero: i }; break;
     case 'vaultCrack':
+      if (cracking) return '';
       if (pendingCrack?.seal !== i) pendingCrack = { seal: i, rid: newRid() };
       op = { op: 'crack', id: i, rid: pendingCrack.rid };
       break;
@@ -295,6 +298,12 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     case 'vaultDissolve': op = { op: 'dissolve', id: i }; break;
     default: return '';
   }
+  const crackRid = op.op === 'crack' ? op.rid : '';
+  // only the answer to this very request settles it
+  const settle = () => {
+    if (crackRid && pendingCrack?.rid === crackRid) pendingCrack = null;
+  };
+  if (crackRid) cracking = true;
   try {
     const before = vault;
     const res = await api.vaultOps(M.playerId(), [op]);
@@ -309,7 +318,7 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     }
     if (a === 'vaultTakeMail') return L('ย้ายจดหมายเข้าถาดแล้ว', 'Moved into the tray');
     if (a === 'vaultCrack') {
-      pendingCrack = null;
+      settle();
       const c = res.cracks?.[0];
       if (!c) return '';
       if (c.bright) return L(`✨ Bright #${c.bright}! ค่า 10`, `✨ Bright #${c.bright}! Roll 10`);
@@ -323,7 +332,7 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     // a clear refusal (4xx, except "still saving the last roll") settles the Crack; anything else keeps its id
-    if (a === 'vaultCrack' && /^4\d\d /.test(msg) && !/^409 .*"code":"busy"/.test(msg)) pendingCrack = null;
+    if (a === 'vaultCrack' && /^4\d\d /.test(msg) && !/^409 .*"code":"busy"/.test(msg)) settle();
     // a roll the server could not save (503 save_failed) may still be in its memory: show what the store holds now
     if (a === 'vaultCrack' && /^503 /.test(msg)) {
       await api.vault(M.playerId()).then(
@@ -338,5 +347,7 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
       );
     }
     return errText(e);
+  } finally {
+    if (crackRid) cracking = false;
   }
 }

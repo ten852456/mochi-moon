@@ -258,7 +258,7 @@ async function queue(vp, lang) {
   }
 }
 
-// ---------- the browser cannot store the waiting list (storage full): the save is kept until the run is closed ----------
+// ---------- storage is full: the old save makes room for the waiting entry, so the run can still be closed later ----------
 async function full(vp, lang) {
   const L = `${vp.label}: storage full ${lang}`;
   const pid = `carry-f-${vp.label}-${Date.now()}`;
@@ -269,25 +269,25 @@ async function full(vp, lang) {
     const run = await ageInBrowser(s);
     await ageOnServer(run.id);
     s.clean('storage full: the run');
-    // from the next load on, writing the waiting list fails like a full storage
-    await s.ctx.addInitScript((key) => {
+    // from the next load on, the waiting list cannot be written while the old save still takes its room
+    await s.ctx.addInitScript(({ key, save }) => {
       const set = Storage.prototype.setItem;
       Storage.prototype.setItem = function (k, v) {
-        if (k === key) throw new DOMException('full', 'QuotaExceededError');
+        if (k === key && this.getItem(save) !== null) throw new DOMException('full', 'QuotaExceededError');
         return set.call(this, k, v);
       };
-    }, OLD_KEY);
+    }, { key: OLD_KEY, save: RUN_KEY });
     await s.p.route('**/api/run/finish', (route) => route.abort());
     await reload(s);
-    ok(`${L}: server out of reach and nothing stored: the note says later`, await s.waitFor('.rc-note[data-rc="later"]', 8000));
-    ok(`${L}: the original save is kept (nothing else remembers the run)`, (await saved(s, RUN_KEY))?.id === run.id && (await saved(s, OLD_KEY)) === null);
+    ok(`${L}: server out of reach: the note says later`, await s.waitFor('.rc-note[data-rc="later"]', 8000));
+    ok(`${L}: the old save made room and the run is on the stored waiting list`, (await saved(s, RUN_KEY)) === null && [(await saved(s, OLD_KEY)) ?? []].flat()[0]?.id === run.id);
     await s.tap('.rc-ok', 500);
     s.errs.length = 0;
     s.bad.length = 0;
     await s.p.unroute('**/api/run/finish');
     await reload(s);
-    ok(`${L}: back in reach: the run is closed from the kept save`, await s.waitFor('.rc-note[data-rc="closed"]', 8000));
-    ok(`${L}: the save is gone once the server closed the run`, (await saved(s, RUN_KEY)) === null);
+    ok(`${L}: back in reach: the run is closed`, await s.waitFor('.rc-note[data-rc="closed"]', 8000));
+    ok(`${L}: nothing waits any more`, (await saved(s, OLD_KEY)) === null);
     const prof = await get('/api/profile?playerId=' + pid);
     ok(`${L}: server: the run is in the records`, (prof.recent ?? []).some((r) => r.runId === run.id));
     await s.tap('.rc-ok', 500);

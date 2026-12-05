@@ -34,8 +34,6 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const int = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
 /** the waiting list when the browser could not store it (storage full or off): kept for this visit */
 let unsaved: OldRun[] | null = null;
-/** removes the original save of a run whose waiting entry could not be stored, once the server has closed it */
-let dropLater: (() => void) | null = null;
 /** the old runs still waiting to be closed with the server, oldest first */
 function read(): OldRun[] {
   if (unsaved) return unsaved;
@@ -64,8 +62,9 @@ const update = (id: string, next?: OldRun) => write(read().flatMap((x) => (x.id 
 /**
  * The saved run as this build can use it: the run itself when its version is the current one or one that carries
  * over (then it is stamped with the current version), else null and the run is set aside to be closed by `settle`.
- * `drop` removes the original save: it is called once the run is safely on the waiting list (or needs none), so a
- * browser that cannot store the list keeps the save and tries again on the next visit.
+ * `drop` removes the original save, once the run is on the waiting list (or needs none). A browser whose storage
+ * is full cannot take the waiting entry: the save (far bigger than the entry) is removed first to make room, and
+ * the entry stored then, so the run is never without a stored record that a later visit can close.
  */
 export function carryRun(saved: unknown, drop: () => void): RunState | null {
   const r = saved as (Partial<RunState> & { v?: unknown }) | null;
@@ -76,16 +75,19 @@ export function carryRun(saved: unknown, drop: () => void): RunState | null {
   if (id && M.claimed(id)) return drop(), null;
   // every old run waits its turn: one that could not be closed yet (server out of reach) is never replaced
   const waiting = read();
-  let stored = true;
   if (!waiting.some((x) => x.id === id)) {
     waiting.push({
       id, hero: typeof r.hero === 'string' ? r.hero : '', wins: int(r.wins), losses: int(r.losses),
       days: Array.isArray(r.log) ? r.log.length : 0, mode: r.mode === 'ranked' ? 'ranked' : 'casual',
     });
-    stored = write(waiting.slice(-MAX_WAITING));
+    const list = waiting.slice(-MAX_WAITING);
+    if (!write(list)) {
+      drop();
+      write(list); // still refused: storage is off altogether, the list lives in memory for this visit
+      return null;
+    }
   }
-  if (stored) drop();
-  else dropLater = drop;
+  drop();
   return null;
 }
 
@@ -112,9 +114,6 @@ export async function settle(name: string, onSettled: () => void, onClosed: (moo
         continue;
       }
       update(old.id);
-      // the server has answered for good: a save that was kept because the list could not be stored can go now
-      dropLater?.();
-      dropLater = null;
       if (res === 'none') {
         // the server has nothing on this run (it never fought, or its record is gone): nothing was spent
         if (!old.told) await show(old, 'none', onClosed);

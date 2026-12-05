@@ -5,7 +5,7 @@
  */
 import { L } from '../../../shared/i18n';
 import { RELIC_DAYS } from '../../../sim/relics';
-import { WIN_TARGET, priceOf, slotsFor, slotsOf, upgradeOf, type RunState } from '../../../sim/run';
+import { LATE_DAY, LV3_DAY, STAR_DAY, WIN_TARGET, priceOf, slotsFor, slotsOf, upgradeOf, type RunState } from '../../../sim/run';
 
 const GIFT =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v10H4zM2 7h20v3H2zM12 7v13M12 7c-2-4-6-4-6-1s6 1 6 1c0 0 6 2 6-1s-4-3-6 1" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
@@ -19,12 +19,22 @@ const MAX_DOTS = 9;
 /** A relic day still ahead (picked or skipped ones are gone). */
 const relicAhead = (r: RunState, d: number) => RELIC_DAYS.includes(d) && !(r.relicDays ?? []).includes(d);
 
-/** What is special about day d (for the path's caption and the day card), '' = nothing. */
-export function dayNews(r: RunState, d: number) {
-  if (relicAhead(r, d)) return L('เลือกของวิเศษ', 'pick a relic');
-  if (slotsFor(d) > slotsFor(d - 1)) return L('ช่อง skill +1', '+1 skill slot');
-  return '';
+/**
+ * Everything special about day d, most important first: relic, slot, then the shop's milestones (Lv3 upgrades,
+ * star cards, the late shop), so the middle of a run has things to look forward to too.
+ */
+export function dayNewsList(r: RunState, d: number): string[] {
+  return [
+    relicAhead(r, d) ? L('เลือกของวิเศษ', 'pick a relic') : '',
+    d > 1 && slotsFor(d) > slotsFor(d - 1) ? L('ช่อง skill +1', '+1 skill slot') : '',
+    d === LV3_DAY ? L('อัปเกรด Lv3 ได้แล้ว', 'Lv3 upgrades open') : '',
+    d === STAR_DAY ? L('การ์ดดาว ★ เริ่มมา', '★ star cards start') : '',
+    d === LATE_DAY ? L('ร้านเน้นอัปเกรดของที่มี', 'the shop leans to upgrades') : '',
+  ].filter(Boolean);
 }
+
+/** The most important news of day d (the path's caption, one line), '' = nothing. */
+export const dayNews = (r: RunState, d: number) => dayNewsList(r, d)[0] ?? '';
 
 /** The run path: one dot per day (✓ won, ✕ lost, = draw), today big, gift on relic days, crown at the end. */
 export function runPathHTML(r: RunState) {

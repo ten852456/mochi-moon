@@ -36,7 +36,7 @@ import { COIN as COIN_I, coinFly, coinHTML, goldPillHTML, hudAfterRender, hudHTM
 import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
 import { checkUndo, dropUndo, holdUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
-import { dayNews, nextStepHTML, runPathHTML } from '../features/shop/runPath';
+import { dayNewsList, nextStepHTML, runPathHTML } from '../features/shop/runPath';
 import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
 import { clearPick, goToPick, picked } from '../features/shop/pick';
 import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
@@ -1772,8 +1772,11 @@ function daySplashHTML(r: R.RunState) {
   const today = [
     R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? L('วันนี้ ช่อง skill +1', 'Today: +1 skill slot') : '',
     r.phase === 'relic' ? L('🎁 วันนี้ เลือกของวิเศษ 1 ชิ้น', '🎁 Today: pick a relic') : '',
+    r.day === R.LV3_DAY ? L('วันนี้ อัปเกรด Lv3 ได้แล้ว', 'Today: Lv3 upgrades open') : '',
+    r.day === R.STAR_DAY ? L('วันนี้ การ์ดดาว ★ เริ่มมา', 'Today: ★ star cards start') : '',
+    r.day === R.LATE_DAY ? L('วันนี้ ร้านเน้นอัปเกรดของที่มี', 'Today: the shop leans to upgrades') : '',
   ].filter(Boolean);
-  const tmr = dayNews(r, r.day + 1);
+  const tmr = dayNewsList(r, r.day + 1).join(' · ');
   const rows = [
     yLine ? `<li class="${y?.won ? 'won' : y?.draw ? '' : 'lost'}"><i aria-hidden="true">${y?.won ? '★' : '♥'}</i><span>${yLine}</span></li>` : '',
     ...today.map((t) => `<li><i aria-hidden="true">✦</i><span>${esc(t)}</span></li>`),

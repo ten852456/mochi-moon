@@ -2701,7 +2701,7 @@ async function doFight() {
   }
   try {
     // playerId lets the server keep a profile for this browser (extra field; older servers ignore it)
-    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed } : {}) };
+    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed } : {}) };
     tutorialFight = false;
     res = await api.fight(body as Parameters<typeof api.fight>[0]);
     M.rememberFromFight(res);
@@ -2735,6 +2735,15 @@ async function doFight() {
         toast = L('ฮีโร่แรงค์ชุดนี้ใช้ไม่ได้แล้ว (ไม่เสียตั๋ว) · เลือกใหม่จากชุดที่เซิร์ฟเวอร์สุ่มให้', 'This Ranked offer is no longer valid (no ticket spent) · pick again from the server’s offer');
         busy = false;
         view = 'title';
+        render();
+        return;
+      }
+      if (code === 'run_outdated') {
+        // this tab is older than the server (the game was updated while it was open): the new page closes the run
+        // properly (features/run-carry), this one can only ask for a reload
+        toast = L('เกมอัปเดตแล้ว · รีโหลดหน้านี้เพื่อเล่นต่อ (รอบนี้จะถูกปิดให้ และคุณได้ของตามที่ชนะมา)', 'The game was updated · reload this page to go on (this run will be closed for you, and you keep what it earned)');
+        busy = false;
+        view = phaseView(r);
         render();
         return;
       }

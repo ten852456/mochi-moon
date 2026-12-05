@@ -422,6 +422,9 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
     check('old-version Ranked run: closed, paid for its wins, the ticket comes back once', c3 === 200 && r3.reward?.refund === true && a.free + a.tickets === b.free + b.tickets + 1, `${c3} refund ${r3.reward?.refund} runs ${b.free + b.tickets}→${a.free + a.tickets}`);
     const [c4, r4] = await close(Q, Q + '-r1');
     check('old-version Ranked run: a second close pays and refunds nothing more', c4 === 200 && r4.already === true && (await farm(Q)).tickets === a.tickets, String(c4));
+    // a client of an older run version (a tab left open across an update) cannot start or continue a run
+    const [ov, oj] = await post('/api/fight', { runId: Q + '-oldtab', playerId: Q, day: 1, rating: 1000, build, rv: 1 });
+    check('a client of an older run version cannot start a run → 409 run_outdated', ov === 409 && oj.code === 'run_outdated', `${ov} ${oj.code}`);
     // an update that removed the run's hero: the run is still closed and paid, the ticket still comes back
     const G = P + 'g';
     const [fg] = await ranked(G, G + '-r1');

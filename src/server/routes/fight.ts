@@ -2,7 +2,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { SIM_VERSION, simulate } from '../../sim/combat';
 import { RUN_VERSION, START_HP, WIN_TARGET, damageFor, markKindFor } from '../../sim/run';
-import { recordRunVersion, runCarries } from '../../shared/runVersion';
+import { RUN_VERSION_UNSTAMPED, recordRunVersion, runCarries } from '../../shared/runVersion';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { LINES, type Build, type Line } from '../../sim/types';
 import { aiBuildFor, avoidMirror, candidates, lineOf, closest, streakOf, tierFor, tutorialOpponent } from '../game/match';
@@ -124,7 +124,10 @@ export function handleFight(body: any, ip = '?'): Res {
   if (prev?.finished) return { status: 409, json: { error: 'run already finished' } };
   // a run from a run version this build does not carry takes no more fights: its rolls and prices may have changed.
   // The current client closes it on load (POST /api/run/finish { outdated: true }); an open old tab is told to reload.
-  if (prev && !runCarries(recordRunVersion(prev))) return { status: 409, json: { error: 'this run is from before a game update: reload the page to close it', code: 'run_outdated' } };
+  // The client says which run version it plays (`rv`; clients from before this field were all RUN_VERSION_UNSTAMPED):
+  // a tab left open across an update is refused too, before a new run of its old rules is started or a ticket taken.
+  const clientRv = body?.rv === undefined ? RUN_VERSION_UNSTAMPED : body.rv;
+  if (!runCarries(clientRv) || (prev && !runCarries(recordRunVersion(prev)))) return { status: 409, json: { error: 'this run is from before a game update: reload the page to close it', code: 'run_outdated' } };
   if (prev) syncLegacy(prev);
   if (prev?.over) return { status: 409, json: { error: 'run is over' } };
   // days are fought one by one in order: no skipping ahead, no repeating a day

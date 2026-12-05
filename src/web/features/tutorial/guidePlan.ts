@@ -94,10 +94,11 @@ export function tutorialSeed(offer: (seed: number) => string[] = (seed) => R.her
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     const heroes = offer(seed);
     let n = 0;
+    // every hero is scored (2 = a pair that wins the training fight, 1 = a pair, 0 = none), so the fallback is the
+    // seed that serves the most heroes whatever their order
     for (const h of heroes) {
       const p = tutorialPair(R.newRun(h, seed, 'guide'));
-      if (!p) break; // a hero without a pair: this seed cannot be the one (best-so-far still counts what it has)
-      n += p.ok ? 2 : 1;
+      n += p ? (p.ok ? 2 : 1) : 0;
     }
     if (heroes.length && n === heroes.length * 2) return seed;
     if (n > bestN) [best, bestN] = [seed, n];

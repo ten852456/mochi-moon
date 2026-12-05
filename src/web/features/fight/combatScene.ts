@@ -158,7 +158,9 @@ export class CombatScene extends Phaser.Scene {
   /** status looks on the fighters + damage numbers (fighterFx.ts) */
   private ffx!: FighterFx;
   private fstate: FighterState[] = [0, 1].map(() => ({ frozen: false, burning: false, slowed: false, shield: false, thorns: false, dead: false }));
-  private readonly still = reducedMotion();
+  private get still() {
+    return reducedMotion();
+  }
   /**
    * Visual clock (ms): runs at 1x normally, ~0 during hit-stop and 0.3x during the kill slow-mo. Fighter motion,
    * particles, numbers and the skill strip's fire animations all run on it, so a hit-stop freezes the whole picture.

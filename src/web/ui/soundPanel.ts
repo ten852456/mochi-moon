@@ -6,6 +6,7 @@ import { getAudioSettings, setMuted, setVoiceTalk, setVolume, sfx, voice, voiceT
 import './sound.css';
 import { isDetail, onInfoMode, setDetail, settingsRowHTML } from './infoMode';
 import { bigTextRowHTML, isBigText, setBigText } from './textSize';
+import { calmRowHTML, isCalm, setCalm } from './calm';
 import { holdRowHTML, holdToBuy, setHoldToBuy } from '../features/shop/buyMode';
 import { device, needsReload, onPerf, perfMode, perfTier, setPerfMode, type PerfMode, type Tier } from '../app/perf';
 
@@ -80,6 +81,7 @@ export function mountSoundPanel(onChange: () => void) {
       ${talkRowHTML()}
       ${settingsRowHTML()}
       ${bigTextRowHTML()}
+      ${calmRowHTML()}
       ${holdRowHTML()}
       ${perfRowHTML()}`;
   };
@@ -103,6 +105,10 @@ export function mountSoundPanel(onChange: () => void) {
     const t = ev.target as HTMLInputElement;
     if (t.type === 'checkbox' && t.dataset.bigtext !== undefined) {
       if (t.checked !== isBigText()) setBigText(t.checked);
+      return;
+    }
+    if (t.type === 'checkbox' && t.dataset.calm !== undefined) {
+      if (t.checked !== isCalm()) setCalm(t.checked);
       return;
     }
     if (t.type === 'checkbox' && t.dataset.holdbuy !== undefined) {

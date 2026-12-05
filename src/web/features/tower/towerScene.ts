@@ -27,7 +27,7 @@ import type { TowerEvent, TowerFightOut } from '../../../sim/towerFight';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
 import { armOf } from './gearFacts';
 import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId } from '../../art/assets';
-import { FxLayer, fxPlan, type FxKind } from '../fight/fx';
+import { FxLayer, calmCamera, fxPlan, type FxKind } from '../fight/fx';
 import { fightSfx, heroVoice, sfx } from '../../art/audio';
 import { ART, ROOM, paintTowerArt } from './towerArt';
 import { CUT, CUT_NONE, RIG_H, makeRig, type BossRig } from './bossRig';
@@ -244,6 +244,7 @@ export class TowerScene extends Phaser.Scene {
 
   /** lazy: the caller builds it in idle steps (buildIdle) or all at once when it is needed (finishBuild) */
   create(data?: { lazy?: boolean }) {
+    calmCamera(this.cameras.main); // its shakes and flashes (and the bosses') follow reduced motion / Calm screen
     this.todo = this.build();
     if (!data?.lazy) this.finishBuild();
     // text sizes follow the screen and the Large text setting (sceneText.ts)

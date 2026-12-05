@@ -238,7 +238,7 @@ function rollHTML(g: GearItem): string {
     </section>
     <section class="gw-box gw-roll"><h4>${esc(SPECIAL_WORD[s.id]())} T${g.tier}${oreChip()}</h4>
       ${ladder(s.id)}
-      <div class="gw-vs"><div><small>${L('ค่าเดิม', 'Now')}</small><b style="color:${SPECIAL_COL[s.id]}">${esc(specialFx(s, g.tier))}</b></div><div class="${n ? (better ? 'up' : 'down') : ''}"><small>${L('ค่าใหม่', 'New')}</small><b>${n ? esc(specialFx(n, g.tier)) : L('ยังไม่ได้สุ่ม', 'not rolled yet')}</b></div></div>
+      <div class="gw-vs"><div><small>${L('ค่าเดิม', 'Now')}</small><b style="color:${SPECIAL_COL[s.id]}">${esc(specialFx(s, g.tier))}</b></div><div class="${n ? (better ? 'up' : 'down') : ''}"><small>${L('ค่าใหม่', 'New')}${n ? (better ? ` · ▲ ${L('ดีกว่า', 'better')}` : ` · ▼ ${L('ไม่ดีกว่า', 'not better')}`) : ''}</small><b>${n ? esc(specialFx(n, g.tier)) : L('ยังไม่ได้สุ่ม', 'not rolled yet')}</b></div></div>
       ${n ? `<div class="gw-acts gw-hit"><button class="small" data-a="towerGearPick" data-i="keep" ${busy ? 'disabled' : ''}>${L('เก็บค่าเดิม', 'Keep the old')}</button><button class="gw-go" data-a="towerGearPick" data-i="take" ${busy ? 'disabled' : ''}>${L('เอาค่าใหม่', 'Take the new')}</button></div>` : ''}
       ${msgHTML()}
       <button class="gw-keep${keepKind ? ' on' : ''}" data-a="towerGearKeep" aria-pressed="${keepKind}">${keepKind ? L('✓ คงแบบเดิม สุ่มแค่เลข', '✓ Keep the kind, roll the number') : L('สุ่มทั้งแบบและเลข (แตะเพื่อคงแบบเดิม)', 'Rolls the kind and the number (tap to keep the kind)')}</button>
@@ -411,6 +411,7 @@ export function climbGearHTML(c: TowerClimbView): string {
 
 // ---------- actions ----------
 const ERR_TH: Record<string, string> = {
+  'could not save, try again': 'บันทึกไม่สำเร็จ ลองอีกครั้งนะ', 'the last roll is still being saved': 'กำลังบันทึกครั้งก่อนอยู่ รอสักครู่นะ',
   'bag full': 'กระเป๋าเต็ม', 'not enough ore': 'แร่ไม่พอ', 'not worn out': 'ยังไม่สึก', 'worn': 'ใส่อยู่ ถอดก่อน', 'hero not owned': 'ยังไม่มีฮีโร่ตัวนี้', 'no such item': 'ไม่พบชิ้นนี้', 'pick a special first': 'เลือกค่าพิเศษก่อน',
   'not enough parts': 'วัตถุดิบไม่พอ', 'weekly T3 limit': 'ใช้สิทธิ์ T3 สัปดาห์นี้ครบแล้ว', 'top tier': 'ขั้นสูงสุดแล้ว', 'no special': 'ชิ้นนี้ไม่มีค่าพิเศษ', 'nothing to pick': 'ยังไม่ได้สุ่ม',
   'lantern full': 'โคมเต็มแล้ว', 'not enough light shards': 'เศษแสงไม่พอ', 'no light core': 'ไม่มีแกนแสง', 'not enough wood': 'ไม้ไม่พอ',
@@ -448,7 +449,9 @@ async function send(ops: VaultOpReq[]): Promise<string> {
     return scrapped && before && v.gear && GEAR_SLOTS.some((s) => v.gear!.parts[s] > before[s]) ? L('แยกเป็นวัตถุดิบแล้ว', 'Taken apart into parts') : '';
   } catch (e) {
     // no answer, or a server / gateway error that may come after the roll was saved: the retry keeps the id
-    noAnswer = !/^4\d\d /.test(e instanceof Error ? e.message : String(e));
+    // (409 busy: the server is still saving this account's last roll, so that one is not settled either)
+    const msg = e instanceof Error ? e.message : String(e);
+    noAnswer = !/^4\d\d /.test(msg) || /^409 .*"code":"busy"/.test(msg);
     return gearErr(e);
   } finally {
     busy = false;

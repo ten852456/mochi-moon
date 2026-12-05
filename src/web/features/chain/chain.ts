@@ -20,6 +20,8 @@
  * onchain/scripts/local-vrf.mjs there: it answers the randomness requests in place of the VRF oracle).
  */
 import './chainPolyfill';
+import { chainOn } from './chainMode';
+export { chainOn } from './chainMode';
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { ed25519 } from '@noble/curves/ed25519';
 import { sha256 } from '@noble/hashes/sha256';
@@ -120,7 +122,6 @@ export class StaleState extends Error {}
 export const chainDropQueue = () => { queue.length = 0; };
 
 /** chain mode is opt-in (`?chain=1`); without it /play is the normal server game that live players use */
-export const chainOn = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('chain') === '1';
 
 let cfg: ChainConfig | null = null;
 let base: Connection;

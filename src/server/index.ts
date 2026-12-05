@@ -48,6 +48,8 @@ function readBody(req: IncomingMessage): Promise<unknown> {
       } else chunks.push(c);
     });
     req.on('end', () => {
+      // shutting down and the last write has started: a slow body that ends now must not change anything
+      if (closed) return fail(new Error('restarting, try again in a moment'));
       try {
         ok(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
       } catch (e) {
@@ -167,8 +169,8 @@ setInterval(recordStock, 3_600_000).unref();
 
 // A deploy (Railway sends SIGTERM) or Ctrl+C. Saves are throttled (store.ts), so the last changes may be in memory
 // only: 1. write at once (the platform may kill the process before step 2 ends); 2. stop taking requests and let the
-// open ones finish, for at most DRAIN_MS; 3. write once more and go. From step 3 on a request that still gets in is
-// refused, so no change is answered "done" and then lost. Every write goes through the store's one writer.
+// open ones finish, for at most DRAIN_MS; 3. write once more and go. From step 3 on a request that still gets in, or
+// whose body is still arriving, is refused, so no change is answered "done" and then lost. Every write goes through the store's one writer.
 const DRAIN_MS = 5000;
 let draining = false;
 function shutdown() {
@@ -183,7 +185,10 @@ function shutdown() {
   });
   void Promise.all([first, drained])
     .then(() => {
+      // every handler changes the store in the same turn its body ended (only a roll waits, after its change),
+      // so from here nothing new can change it: bodies that end later are refused (readBody), the rest is cut
       closed = true;
+      server.closeAllConnections();
       return requestSave();
     })
     .then(

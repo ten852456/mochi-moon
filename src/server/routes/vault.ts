@@ -72,8 +72,9 @@ export function handleVaultGet(q: URLSearchParams): Res {
  * - one roll per account at a time: a second roll request while the first is being saved gets 409 `busy`
  *   (otherwise it could read, or get replayed, a roll that is not on disk yet);
  * - a failed write answers 503 `save_failed` and keeps the roll in memory (the next save writes it). Nothing is put
- *   back: restoring the old objects would undo what other requests did meanwhile. A retry with the same request id
- *   gets the roll's answer only once a save worked;
+ *   back: restoring the old objects would undo what other requests did meanwhile. Until a save worked the account
+ *   makes no other roll (the store remembers only the last one, so a new roll would make the unsaved one's retry
+ *   roll and pay again), and a retry with the same request id gets the roll's answer only then;
  * - what is NOT promised (owner decision 2026-12-06): other routes, such as GET /api/vault, read the roll from
  *   memory while its write is pending (milliseconds) or failed. A crash in that window loses at most that one roll.
  */
@@ -108,6 +109,8 @@ export async function handleVaultOps(raw: unknown): Promise<Res> {
   if (rolling.has(playerId)) return BUSY;
   rolling.add(playerId);
   try {
+    // an earlier roll of this account is not on disk yet (its write failed): that first, or nothing
+    if (unsavedRoll.has(playerId) && !(await rollSaved(playerId))) return SAVE_FAILED;
     return await handleVaultOpsInner(raw);
   } finally {
     rolling.delete(playerId); // always: an exception must not lock the account
@@ -132,7 +135,6 @@ async function handleVaultOpsInner(raw: unknown): Promise<Res> {
   const rid = isCrack ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (isCrack && (typeof rid !== 'string' || !/^[\w-]{8,64}$/.test(rid))) return { status: 400, json: { error: 'a crack needs a request id', at: 0 } };
   if (isCrack && v.lastCrack && v.lastCrack.rid === rid) {
-    if (unsavedRoll.has(playerId) && !(await rollSaved(playerId))) return SAVE_FAILED;
     return { status: 200, json: { ...view(v, playerId, now), cracks: [v.lastCrack.res] } };
   }
   // an equipment upgrade or reroll is random too: the same rules as a Crack
@@ -141,7 +143,6 @@ async function handleVaultOpsInner(raw: unknown): Promise<Res> {
   const gearRid = gearRandom ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (gearRandom && (typeof gearRid !== 'string' || !/^[\w-]{8,64}$/.test(gearRid))) return { status: 400, json: { error: 'a roll needs a request id', at: 0 } };
   if (gearRandom && v.gear?.last && v.gear.last.rid === gearRid) {
-    if (unsavedRoll.has(playerId) && !(await rollSaved(playerId))) return SAVE_FAILED;
     return { status: 200, json: { ...view(v, playerId, now), gearRes: v.gear.last.res } };
   }
   const copy = structuredClone(v);

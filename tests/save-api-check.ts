@@ -110,6 +110,10 @@ try {
     const [s2, j2] = await crack(P, seal.id, 'fail-test-1');
     check('fail: the retry while the fault lasts → 503 again', s2 === 503 && j2.code === 'save_failed');
     const [, mid] = (await get('/api/vault?playerId=' + P)) as unknown as [number, View];
+    // the store remembers only the last roll: a different roll now would make the unsaved one's retry roll again
+    const [s2b, j2b] = await crack(P, seal.id, 'fail-test-2');
+    const [, mid2] = (await get('/api/vault?playerId=' + P)) as unknown as [number, View];
+    check('fail: no other roll is made while one is unsaved', s2b === 503 && j2b.code === 'save_failed' && moon(mid2) === moon(mid) && JSON.stringify(mid2.seals) === JSON.stringify(mid.seals), JSON.stringify(j2b));
     rmSync(TMP, { recursive: true });
     const [s3, j3] = await crack(P, seal.id, 'fail-test-1');
     check('fail: the retry after the fault → 200 with the roll, charged once', s3 === 200 && !!j3.cracks?.[0] && moon(j3) === moon(mid) && moon(mid) < moon(first[1]) && moon(first[1]) < moon(v), JSON.stringify({ s3, moon: [moon(v), moon(first[1]), moon(mid)] }));

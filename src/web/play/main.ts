@@ -40,6 +40,7 @@ import { playerId } from '../features/records/meta';
 import { initDepthArt } from '../art/depthArt';
 import { attachPerf, bootProfile, loopLimit, perf, whenIdle } from '../app/perf';
 import '../styles/perf.css'; // graphics tiers: after every other sheet so it wins
+import { attachTextProbe } from '../app/textProbe';
 
 initIcons();
 
@@ -97,6 +98,7 @@ async function boot() {
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.NO_CENTER }, // #stage always has the game's aspect (layout.ts)
     scene: [TownScene], // the arena and the Tower are added below, when they are needed; the UI keeps one awake
   });
+  attachTextProbe(game);
   attachPerf(game); // frame cap follows the tier; auto mode drops a tier if the frame rate stays low
   // re-read #stage's size first: refresh() alone would scale to the stale parent size
   const refresh = () => {

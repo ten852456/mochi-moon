@@ -96,6 +96,12 @@ console errors" and "no failed requests" for what it did.
   screen at four sizes, the night pattern, no game code or YouTube before a tap, reduced motion), old `/?replay=` links,
   TH / EN, waitlist, feedback, Play → `/play`, `/admin` and the waitlist / feedback / events / admin API rules. It
   signs up test entries and trips the admin lockout: run it on its own fresh server, and before `npm run security`.
+- `text-size.mjs` (`ADMIN_TOKEN=… node text-size.mjs <baseUrl> <outDir>`, server with `TEST_TOOLS=on`): how big the
+  canvas text really is on screen, in CSS px, at the three viewports with "Large text" off and on: the town (as it
+  opens and at the farthest zoom), a fight and a Tower climb (in a room and in the whole-tower view). It reads
+  `window.__sceneText()` (`src/web/app/textProbe.ts`), writes the table to `text-size.md`, and fails when a text is
+  under 11 px (`FLOOR=<px>`, `FLOOR=0` only measures) or two standing canvas texts overlap. `ONLY=town|fight|tower`,
+  `BIG=0,1`.
 
 Each script makes many new players from one IP and the server allows 30 new towns per IP per hour, so give every
 script its own fresh server. On Windows, node sometimes ends a finished script with a libuv assertion (exit code

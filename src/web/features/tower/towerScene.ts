@@ -13,6 +13,9 @@
 import Phaser from 'phaser';
 import { ZOOM } from '../../app/view';
 import { whenIdle } from '../../app/perf';
+import { onStagePlaced, stageScale } from '../../app/layout';
+import { sceneFont } from '../../ui/sceneText';
+import { isBigText, onBigText } from '../../ui/textSize';
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { hashSeed } from '../../../sim/rng';
@@ -198,7 +201,12 @@ export class TowerScene extends Phaser.Scene {
   /** objects that live as long as the room's fight (weak icons, panel texts, result card) */
   private roomObjs: Phaser.GameObjects.GameObject[] = [];
   private weakObjs: Phaser.GameObjects.GameObject[] = [];
-  private cards: { x: number; y: number; portrait: Phaser.GameObjects.Image; name: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Text; hpT: Phaser.GameObjects.Text }[] = [];
+  private cards: { x: number; y: number; portrait: Phaser.GameObjects.Image; name: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Text; hpT: Phaser.GameObjects.Text; tagText: string; hpText: string }[] = [];
+  /** CSS px one world unit takes on screen in a room (layout.ts stageScale), and what the texts were last sized for */
+  private ts = 1;
+  private textKey = '';
+  /** the team cards use the large layout: the HP number sits on a taller bar (small screens, Large text) */
+  private cardBig = false;
   private fxl!: FxLayer;
   /** floor-level drawing under the fighters (shadows, target rings) and the team panel */
   private under!: Phaser.GameObjects.Graphics;
@@ -239,7 +247,63 @@ export class TowerScene extends Phaser.Scene {
     calmCamera(this.cameras.main); // its shakes and flashes (and the bosses') follow reduced motion / Calm screen
     this.todo = this.build();
     if (!data?.lazy) this.finishBuild();
+    // text sizes follow the screen and the Large text setting (sceneText.ts)
+    onStagePlaced(() => this.sys.isActive() && this.syncText());
+    onBigText(() => this.syncText());
+    this.events.on('wake', () => this.syncText());
     resolveReady(this);
+  }
+
+  /** font size (world px) of a text read in a room, designed at `base`; `cap`: the most its place holds */
+  private fs(base: number, cap?: number) {
+    return sceneFont(base, this.ts, cap);
+  }
+  /** the same for a text read in the tower view (the camera is zoomed out to Z_TOWER) */
+  private fsTower(base: number, cap?: number) {
+    return sceneFont(base, this.ts * Z_TOWER, cap);
+  }
+  /** a pop-up number or word: at least the floor, and a bigger hit still reads bigger */
+  private popSize(size: number) {
+    return Math.max(this.fs(size), this.fs(11) + (size - 11) * 0.5);
+  }
+
+  /**
+   * Size every standing text for the screen as it is now: called when the canvas is placed, when the Large text
+   * setting changes and before a room is entered. Texts made later ask fs() as they are made.
+   */
+  private syncText() {
+    const st = this.sys.isActive() ? stageScale() : null;
+    if (st && !st.moving) this.ts = st.s;
+    const key = `${this.ts.toFixed(2)}|${isBigText()}`;
+    // (before the build's last step there is nothing to size yet: it calls this again)
+    if (key === this.textKey || !this.hint) return;
+    this.textKey = key;
+    for (let n = 1; n <= TOWER_FLOORS; n++) {
+      const r = this.rooms[n - 1];
+      const sh = this.shells[n - 1];
+      if (!r || !sh) continue;
+      r.head.setFontSize(this.fs(13));
+      r.status.setFontSize(this.fs(15));
+      r.lock.setFontSize(this.fs(16));
+      sh.label.setFontSize(this.fsTower(64));
+      sh.info.setFontSize(this.fsTower(44));
+      sh.fell.setFontSize(this.fsTower(38));
+      this.fitShell(n);
+    }
+    this.hint?.setFontSize(this.fsTower(40));
+    this.layoutCards();
+  }
+
+  /** a floor's lines beside the tower: the fallen under the monster's line, both inside what the tower view shows */
+  private fitShell(n: number) {
+    const sh = this.shells[n - 1];
+    if (!sh) return;
+    // the tower view is H / Z_TOWER world units tall and W / Z_TOWER wide, centred on the tower
+    const room = W / Z_TOWER / 2 - (TX + RW + 34 - CX) - 20;
+    for (const t of [sh.info, sh.fell]) t.setScale(Math.min(1, room / Math.max(1, t.width)));
+    sh.fell.setY(roomMid(n) + Math.max(56, this.fsTower(44) * 0.62 + this.fsTower(38) * 0.62));
+    const head = this.rooms[n - 1]?.head;
+    head?.setScale(Math.min(1, (RW - 110) / Math.max(1, head.width)));
   }
 
   finishBuild() {
@@ -294,6 +358,7 @@ export class TowerScene extends Phaser.Scene {
     for (const id of LINE_ICON_IDS) if (!this.textures.exists(`ln_${id}`)) this.load.image(`ln_${id}`, lineIcon(id));
     this.load.start();
     this.applyCam();
+    this.syncText();
 
     // tower view: drag or wheel to scroll, tap a lit floor to watch it
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.mode === 'tower' && this.scrollBy(dy * 0.8 / this.camZ));
@@ -430,7 +495,7 @@ export class TowerScene extends Phaser.Scene {
     const top = Math.max(1, c.reached);
     this.marker = this.add
       .text(TX + RW + 34, roomMid(top) - 90, c.reached ? L(`ถึงชั้น ${c.reached}!`, `Reached F${c.reached}!`) : L('ยังไม่ผ่านชั้นแรก', 'F1 not cleared'), {
-        fontFamily: FONT, fontSize: '72px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 10, fontStyle: 'bold',
+        fontFamily: FONT, fontSize: `${this.fsTower(72)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 10, fontStyle: 'bold',
       })
       .setOrigin(0, 0.5)
       .setDepth(25);
@@ -645,10 +710,12 @@ export class TowerScene extends Phaser.Scene {
       if (n > tried) r.dark.fillStyle(0x0b0820, 0.62).fillRect(TX, roomTop(n), RW, RH);
       r.lock.setText(n <= tried ? '' : n === tried + 1 ? L('ยังไปไม่ถึง', 'Not reached yet') : '🔒');
       this.shells[n - 1].info.setText(bits);
+      // (the lines are fitted below, after the fallen are written)
       // who fell on this floor: a red outline and their names on the wall, a gravestone in the room
       const lost = done ? this.fellOn(done) : [];
       const sh = this.shells[n - 1];
       sh.fell.setText(lost.length ? `🪦 ${lost.map(heroName).join(', ')}` : '');
+      this.fitShell(n);
       sh.ring.clear();
       if (lost.length) sh.ring.lineStyle(10, 0xff6b7a, 0.85).strokeRoundedRect(TX - 24, roomTop(n) + 6, RW + 48, RH - 12, 18);
       for (const g of this.staticGraves.get(n) ?? []) g.destroy();
@@ -857,7 +924,7 @@ export class TowerScene extends Phaser.Scene {
       const key = `ln_${line}`;
       const icon = this.textures.exists(key)
         ? this.add.image(cx, y, key).setDisplaySize(12, 12).setDepth(7.6)
-        : this.add.text(cx, y, line.slice(0, 1), { fontFamily: FONT, fontSize: '9px', color: '#fff' }).setOrigin(0.5).setDepth(7.6);
+        : this.add.text(cx, y, line.slice(0, 1), { fontFamily: FONT, fontSize: `${this.fs(9, 12)}px`, color: '#fff' }).setOrigin(0.5).setDepth(7.6);
       if (!weak) {
         icon.setAlpha(0.45);
         const slash = this.add.rectangle(cx, y, 14, 1.6, 0xff8a8a).setAngle(-45).setDepth(7.7);
@@ -882,8 +949,36 @@ export class TowerScene extends Phaser.Scene {
       const tag = this.add.text(x + CARD_W - 28, py + 4, '', { fontFamily: FONT, fontSize: '9px', color: '#cfc6ff' }).setOrigin(1, 0).setDepth(31);
       const hpT = this.add.text(x + 40, py + 30, '', { fontFamily: FONT, fontSize: '9px', color: '#ffffff' }).setDepth(31);
       this.roomObjs.push(portrait, name, tag, hpT);
-      return { x, y: py, portrait, name, tag, hpT };
+      return { x, y: py, portrait, name, tag, hpT, tagText: '', hpText: '' };
     });
+    this.syncText();
+    this.layoutCards();
+  }
+
+  /**
+   * The team cards' text for the screen as it is. Where the design sizes (11 / 9 px) are readable the card keeps its
+   * look: name, bar, the HP number under it. Where they are not (a phone: one world unit is well under a CSS px, or
+   * Large text) the card has two rows: name and place, then a taller bar with the HP number on it.
+   */
+  private layoutCards() {
+    const fh = this.fs(9, 19);
+    this.cardBig = fh > 10.5;
+    const big = this.cardBig;
+    for (const c of this.cards) {
+      c.name.setFontSize(this.fs(11, 19)).setOrigin(0, big ? 0.5 : 0).setPosition(c.x + 40, c.y + (big ? 12 : 3));
+      c.tag.setFontSize(this.fs(9, 19)).setOrigin(1, big ? 0.5 : 0).setPosition(c.x + CARD_W - (big ? 6 : 28), c.y + (big ? 12 : 4));
+      c.hpT.setFontSize(fh).setOrigin(big ? 0.5 : 0, big ? 0.5 : 0).setPosition(big ? c.x + 40 + (CARD_W - 70) / 2 : c.x + 40, c.y + (big ? 32.5 : 30));
+      c.hpT.setStroke('#1d1612', big ? 3 : 0);
+      this.fitCard(c);
+    }
+  }
+
+  /** a card's texts inside their places: a long name shrinks first, then gives way to the place tag's room */
+  private fitCard(c: TowerScene['cards'][number]) {
+    // (large layout: the number may reach a little past the bar's ends, up to the ultimate's dot)
+    c.hpT.setScale(Math.min(1, (CARD_W - (this.cardBig ? 66 : 44)) / Math.max(1, c.hpT.width)));
+    const room = this.cardBig ? CARD_W - 46 - (c.tag.text ? c.tag.width + 6 : 0) : CARD_W - 40 - 30 - (c.tag.text ? c.tag.width + 4 : 0);
+    c.name.setScale(Math.min(1, room / Math.max(1, c.name.width)));
   }
 
   /** the heroes still standing take the formation in fight order (0 = front, nearest the monster) */
@@ -955,23 +1050,36 @@ export class TowerScene extends Phaser.Scene {
     const objs: Phaser.GameObjects.GameObject[] = [];
     const dim = this.add.rectangle(TX, rt, RW, RH, 0x0b0820, 0).setOrigin(0, 0).setDepth(25);
     const band = this.add.rectangle(CX, rt + 110, RW + 120, 86, 0x1b1236, 0.92).setStrokeStyle(2, 0xffd56b, 0.8).setAngle(-3).setDepth(26).setScale(1, 0);
-    const title = this.add.text(CX, rt + 84, kindTag(fl.kind), { fontFamily: FONT, fontSize: '13px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27).setAlpha(0);
+    const title = this.add.text(CX, rt + 84, kindTag(fl.kind), { fontFamily: FONT, fontSize: `${this.fs(13, 18)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27).setAlpha(0);
     const name = this.add
       .text(CX, rt + 108, L(m.name.th, m.name.en), { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 7, fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(27)
       .setScale(1.6)
       .setAlpha(0);
-    const lab = this.add.text(CX - 150, rt + 140, `${L('จุดอ่อน', 'Weak')}                ${L('ต้าน', 'Resists')}`, { fontFamily: FONT, fontSize: '11px', color: '#cfc6ff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0, 0.5).setDepth(27).setAlpha(0);
-    objs.push(dim, band, title, name, lab);
-    const icons = [...m.weak.map((l) => [l, true] as const), ...m.resist.map((l) => [l, false] as const)];
-    icons.forEach(([l, weak], i) => {
-      const cx = CX - 150 + (weak ? 52 + i * 22 : 150 + (i - m.weak.length) * 22);
-      const key = `ln_${l}`;
-      const ic = this.textures.exists(key) ? this.add.image(cx, rt + 140, key).setDisplaySize(18, 18) : this.add.text(cx, rt + 140, l, { fontSize: '10px' }).setOrigin(0.5);
-      ic.setDepth(27).setAlpha(0);
-      objs.push(ic);
-    });
+    // "Weak" + its line icons, then "Resists" + its icons: laid out in a row, so a larger font moves what follows
+    const labStyle = { fontFamily: FONT, fontSize: `${this.fs(11, 18)}px`, color: '#cfc6ff', stroke: '#1d1612', strokeThickness: 3 };
+    const row: (Phaser.GameObjects.Text | Phaser.GameObjects.Image)[] = [];
+    let cur = CX - 150;
+    const part = (word: string, lines: readonly string[]) => {
+      if (!lines.length) return;
+      const lab = this.add.text(cur, rt + 140, word, labStyle).setOrigin(0, 0.5);
+      row.push(lab);
+      cur += lab.width + 6;
+      for (const l of lines) {
+        const key = `ln_${l}`;
+        const ic = this.textures.exists(key) ? this.add.image(cur + 11, rt + 140, key).setDisplaySize(18, 18) : this.add.text(cur + 11, rt + 140, l, { fontSize: `${this.fs(10, 12)}px` }).setOrigin(0.5);
+        row.push(ic);
+        cur += 22;
+      }
+      cur += 14;
+    };
+    part(L('จุดอ่อน', 'Weak'), m.weak);
+    part(L('ต้าน', 'Resists'), m.resist);
+    // a row too long for its place under the name (large text) moves left to stay centred on the band
+    const over = Math.max(0, cur - 14 - (CX + 150));
+    for (const o of row) o.setX(o.x - over / 2).setDepth(27).setAlpha(0);
+    objs.push(dim, band, title, name, ...row);
     this.tweens.add({ targets: dim, fillAlpha: 0.55, duration: 180 });
     this.tweens.add({ targets: band, scaleY: 1, duration: 200, ease: 'Back.easeOut' });
     this.tweens.add({ targets: name, scale: 1, alpha: 1, duration: 260, delay: 120, ease: 'Back.easeOut', onComplete: () => this.cameras.main.shake(160, 0.008) });
@@ -992,9 +1100,9 @@ export class TowerScene extends Phaser.Scene {
     const objs: Phaser.GameObjects.GameObject[] = [];
     const card = this.add.rectangle(CX, rt + 100, 280, 100, 0x140e26, 0.92).setStrokeStyle(2, ok ? 0x8fdcb0 : 0xff8a8a).setDepth(26).setScale(0.6).setAlpha(0);
     const t1 = this.add.text(CX, rt + 68, head, { fontFamily: FONT, fontSize: '22px', color: ok ? '#8fdcb0' : '#ff8a8a', stroke: '#1d1612', strokeThickness: 5, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
-    const t2 = this.add.text(CX, rt + 95, `⏱ ${fightSecs(fl)}s  ·  💫 ${res.breaks} ${L('สะดุด', 'breaks')}`, { fontFamily: FONT, fontSize: '12px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0.5).setDepth(27);
+    const t2 = this.add.text(CX, rt + 95, `⏱ ${fightSecs(fl)}s  ·  💫 ${res.breaks} ${L('สะดุด', 'breaks')}`, { fontFamily: FONT, fontSize: `${this.fs(12, 19)}px`, color: '#ffffff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0.5).setDepth(27);
     const hero = this.heroes[mvp];
-    const t3 = this.add.text(CX + 12, rt + 124, `MVP ${hero ? heroName(hero.id) : ''} · ${dealt[mvp] ?? 0}`, { fontFamily: FONT, fontSize: '13px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 3, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
+    const t3 = this.add.text(CX + 12, rt + 124, `MVP ${hero ? heroName(hero.id) : ''} · ${dealt[mvp] ?? 0}`, { fontFamily: FONT, fontSize: `${this.fs(13, 19)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 3, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
     const face = hero?.prefix ? this.add.image(t3.x - t3.width / 2 - 13, rt + 136, hero.prefix + '_idle').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(22)).setDepth(27) : null;
     objs.push(card, t1, t2, t3, ...(face ? [face] : []));
     for (const o of objs.slice(1)) (o as unknown as Phaser.GameObjects.Components.Alpha).setAlpha(0);
@@ -1283,7 +1391,7 @@ export class TowerScene extends Phaser.Scene {
     const s = obj.scale;
     this.tweens.add({ targets: obj, scale: s * (ult ? 2.2 : 1.7), alpha: 0, duration: 400, ease: 'Back.easeOut', onComplete: () => obj.destroy() });
     const t = this.add
-      .text(x, y - 16, name, { fontFamily: FONT, fontSize: ult ? '15px' : '10px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
+      .text(x, y - 16, name, { fontFamily: FONT, fontSize: `${this.fs(ult ? 15 : 10)}px`, color: '#ffffff', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(12)
       .setScale(0.4);
@@ -1480,7 +1588,7 @@ export class TowerScene extends Phaser.Scene {
     const ultName = HEROES_BY_ID[a.id]?.ult.name;
     const hex = '#' + col.toString(16).padStart(6, '0');
     const t2 = this.add
-      .text(CX + 70, rt + 126, ultName ? `★ ${ultName} ★` : L('ท่าไม้ตาย!', 'ULTIMATE!'), { fontFamily: FONT, fontSize: '15px', color: hex, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
+      .text(CX + 70, rt + 126, ultName ? `★ ${ultName} ★` : L('ท่าไม้ตาย!', 'ULTIMATE!'), { fontFamily: FONT, fontSize: `${this.fs(15)}px`, color: hex, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(27)
       .setAlpha(0);
@@ -1533,7 +1641,7 @@ export class TowerScene extends Phaser.Scene {
     const onUpdate = (_: number, dt: number) => faceOn && face?.update(dt, { x: fp.x, y: fp.y, rot: 0.06, alpha: 1, visible: true, tint: null }, CX - 200, false, false);
     this.events.on('update', onUpdate);
     const t1 = this.add
-      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: '16px', color: look.text, stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
+      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: `${this.fs(16)}px`, color: look.text, stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(27)
       .setAlpha(0);
@@ -1905,7 +2013,7 @@ export class TowerScene extends Phaser.Scene {
   private banner(text: string, color: string, big = false) {
     const y = roomTop(this.roomN) + 92;
     const t = this.add
-      .text(CX, y, text, { fontFamily: FONT, fontSize: big ? '28px' : '17px', color, stroke: '#1d1612', strokeThickness: 6, fontStyle: 'bold' })
+      .text(CX, y, text, { fontFamily: FONT, fontSize: `${this.fs(big ? 28 : 17)}px`, color, stroke: '#1d1612', strokeThickness: 6, fontStyle: 'bold' })
       .setOrigin(0.5)
       .setDepth(13)
       .setScale(0.3);
@@ -2015,7 +2123,7 @@ export class TowerScene extends Phaser.Scene {
   }
 
   private float(x: number, y: number, text: string, color: string, size: number, delay = 0) {
-    const t = this.add.text(x, y, text, { fontFamily: FONT, fontSize: `${size}px`, color, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(12).setAlpha(0).setScale(0.6);
+    const t = this.add.text(x, y, text, { fontFamily: FONT, fontSize: `${this.popSize(size)}px`, color, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(12).setAlpha(0).setScale(0.6);
     this.tweens.add({ targets: t, alpha: 1, scale: 1, duration: 120, delay, ease: 'Back.easeOut' });
     this.tweens.add({ targets: t, y: y - 34, alpha: 0, duration: 800, delay: delay + 450, onComplete: () => t.destroy() });
   }
@@ -2137,15 +2245,26 @@ export class TowerScene extends Phaser.Scene {
       if (h.down) c.portrait.setTint(0x777777);
       else c.portrait.clearTint();
       c.name.setColor(h.down ? '#7a7290' : '#ffe3a3');
-      c.tag.setText(h.down ? '🪦' : tags[Math.min(2, h.slot)]);
+      const big = this.cardBig;
+      const tag = h.down ? '🪦' : tags[Math.min(2, h.slot)];
+      // the large layout has no room for spaces round the slash
+      const hp = h.down ? '' : big ? `${Math.max(0, h.hp)}/${h.max}${h.sh > 0 ? ` 🛡${h.sh}` : ''}` : `${Math.max(0, h.hp)} / ${h.max}${h.sh > 0 ? `  🛡${h.sh}` : ''}`;
+      if (tag !== c.tagText || hp !== c.hpText) {
+        c.tagText = tag;
+        c.hpText = hp;
+        c.tag.setText(tag);
+        c.hpT.setText(hp);
+        this.fitCard(c);
+      }
       const bx = c.x + 40;
       const bw = CARD_W - 40 - 30;
       const f = h.down ? 0 : Math.max(0, Math.min(1, h.hp / h.max));
-      g.fillStyle(0x1d1612, 0.9).fillRoundedRect(bx - 1, c.y + 19, bw + 2, 9, 3);
-      g.fillStyle(f < 0.3 ? 0xffb35c : 0x7be08f).fillRoundedRect(bx, c.y + 20, Math.max(1, bw * f), 7, 3);
-      if (h.sh > 0 && !h.down) g.fillStyle(0x9fd3ff, 0.95).fillRect(bx, c.y + 17, Math.max(1, bw * Math.min(1, h.sh / h.max)), 2);
-      c.hpT.setText(h.down ? '' : `${Math.max(0, h.hp)} / ${h.max}${h.sh > 0 ? `  🛡${h.sh}` : ''}`);
-      if (h.ult >= 0) this.ultDot(g, c.x + CARD_W - 15, c.y + 24, 9, h.down || h.ult > 100 ? -1 : h.ult / 100, 0xffd56b);
+      // bar: 9 tall under the name, or (large layout) 17 tall with the number on it
+      const [by, bh] = big ? [c.y + 24, 17] : [c.y + 19, 9];
+      g.fillStyle(0x1d1612, 0.9).fillRoundedRect(bx - 1, by, bw + 2, bh, 3);
+      g.fillStyle(f < 0.3 ? (big ? 0xc9822f : 0xffb35c) : big ? 0x3f9e5a : 0x7be08f).fillRoundedRect(bx, by + 1, Math.max(1, bw * f), bh - 2, 3);
+      if (h.sh > 0 && !h.down) g.fillStyle(0x9fd3ff, 0.95).fillRect(bx, by - 2, Math.max(1, bw * Math.min(1, h.sh / h.max)), 2);
+      if (h.ult >= 0) this.ultDot(g, c.x + CARD_W - 15, c.y + (big ? 32.5 : 24), 9, h.down || h.ult > 100 ? -1 : h.ult / 100, 0xffd56b);
     });
   }
 }

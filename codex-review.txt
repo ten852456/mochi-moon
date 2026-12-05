@@ -1,0 +1,1753 @@
+OpenAI Codex v0.164.0
+--------
+workdir: C:\Users\Tenny\orca\workspaces\arena-game-jj\scene-text-size
+model: gpt-6.1-terra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a24820-bf41-7ee3-a426-ce94b5234a4c
+--------
+user
+changes against 'origin/main'
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff 67786e34ee50ca89bc2ec59736d8cc1e85043bce; git status --short; Get-ChildItem -Name AGENTS*' in C:\Users\Tenny\orca\workspaces\arena-game-jj\scene-text-size
+ succeeded in 500ms:
+diff --git a/docs/FACTS.md b/docs/FACTS.md
+index 08e7e04..7c7eb82 100644
+--- a/docs/FACTS.md
++++ b/docs/FACTS.md
+@@ -162,6 +162,7 @@ fallback if TEE costs do not fit.
+ 
+ ## Change log
+ 
++- 2026-12-06: Canvas text keeps a readable size (PR fix/scene-text-size): the text drawn in the game scenes (Tower hero cards, floor names and damage numbers, the town's landmark names, worker counts, level tags and bubbles, the fight's names, status words and numbers) is now sized from the screen, so it is at least 11 CSS px where its place holds that (before: a 9 px label was 5 to 6 px on an upright phone, the Tower's hero HP 5.2 px). The "Large text" setting now also reaches the scenes: small canvas text is 25% larger and its floor is 13.75 px; headings of 40 px and up stay. On small screens and with Large text the Tower's hero card shows the HP number on a taller bar. The town's resource names and the build card's rarity tag are 11 px (were 10), the mark dots 10 px (were 9), and Large text covers all three. `tests/e2e/text-size.mjs` measures the on-screen size at 1280x720, 844x390 and 390x844 with Large text off and on.
+ - 2026-12-06: Saving a Crack or an equipment roll no longer stops the server for everyone (PR fix/save-async). The store has one writer: every save (the timed one, a roll, shutdown) goes through it, never two at once, and requests that arrive during a write share the next one. A roll's success reply is still sent only after the write that holds it is on disk; if that write fails the reply is 503 `save_failed`, the roll stays in the server's memory for the next save, and the game says "could not save", reloads the store, and the next press sends the same request again (no second roll); until that save works the account makes no other roll. A second roll from the same account while one is being saved gets 409 `busy`. On a deploy (SIGTERM) the server stops taking requests, lets the open ones finish, then writes once more. New check `npm run save-api` (starts its own local server; includes kill -9 right after a roll's reply).
+ - 2026-12-06: chain mode loads only when asked for (PR perf/chain-lazy, not live): the Solana wallet code (`@solana/web3.js`, the buffer polyfill, `@noble`, `bs58`) moved out of the main play bundle and loads only with `/play?chain=1`; the play bundle went from 489 KB to 397 KB gzip. No rule changed.
+ - 2026-12-06: audit quick wins (PR fix/audit-quick-wins, not live; from an audit against the Claude-Code-Game-Studios and awesome-gamedev-agent-skills checklists). The guided tutorial's buy steps say "tap" (or "hold" when Hold to buy is on); before, they said "hold" while one tap buys. New setting "Less screen shake and flashing": the game scenes then act as with the operating system's reduce-motion setting, and the Tower and its bosses now follow both (before, they shook and flashed regardless). The burn tint no longer flickers with less motion. The day card and run path announce Lv3 upgrades (day 4), star cards (day 7) and the late shop (day 9). The gear reroll box says "▲ better" or "▼ not better" as well as its colour. Short sound effects that repeat (buy, click, hits...) vary ±3% in pitch. On touch screens, small buttons (shop lock, settings ✕, header buttons) get a tap area of about 44 px. Display and sound only: run rules, `SIM_VERSION` and the Rust parity are unchanged.
+diff --git a/src/web/app/layout.ts b/src/web/app/layout.ts
+index 476f638..f702027 100644
+--- a/src/web/app/layout.ts
++++ b/src/web/app/layout.ts
+@@ -40,6 +40,8 @@ let placed: Placed | null = null;
+ let stageFill: (f: { w: number; h: number; slot: HTMLElement } | null) => void = () => {};
+ /** the slot on screen pans (the town) */
+ let panOn = false;
++/** the slot on screen is a `fill` one (the fight) */
++let fillOn = false;
+ /** the scale the canvas is laid out at; while a pinch or an eased zoom runs, a CSS scale shows the rest (moveStage) */
+ let laidS = 0;
+ /** the clip's corner on screen (CSS px), read once per placement */
+@@ -300,6 +302,16 @@ export function stageView() {
+ }
+ export type StageView = NonNullable<ReturnType<typeof stageView>>;
+ 
++/**
++ * CSS px one world unit of the 640×300 canvas takes on screen now (fit, cover and pan slots; null for a `fill` slot,
++ * where the scene picks its own shot, and while no slot shows). `moving`: a drag, pinch or eased zoom runs.
++ * The scenes size their text from it (sceneText.ts), so small print never falls under a readable size.
++ */
++export function stageScale(): { s: number; moving: boolean } | null {
++  if (!placed || fillOn || clip?.classList.contains('off')) return null;
++  return { s: placed.s, moving: dragging || zooming };
++}
++
+ /** Put the canvas over the current screen's slot. Cheap; safe to call often. */
+ export function placeStage() {
+   if (!clip) return;
+@@ -323,6 +335,7 @@ export function placeStage() {
+   const pan = cover && 'pan' in slot.dataset;
+   clip.classList.toggle('pan', pan);
+   panOn = pan;
++  fillOn = fill;
+   // full-bleed slots (town, run-over backdrop) have no frame
+   clip.classList.toggle('bleed', slot.classList.contains('bleed'));
+   const coverS = Math.max(r.width / GW, r.height / GH);
+diff --git a/src/web/app/textProbe.ts b/src/web/app/textProbe.ts
+new file mode 100644
+index 0000000..2fb5400
+--- /dev/null
++++ b/src/web/app/textProbe.ts
+@@ -0,0 +1,67 @@
++/**
++ * `window.__sceneText()`: every canvas text on screen now with the size it really has in CSS px (font size × object
++ * scale × camera zoom × how far the page scales the canvas). The text-size checks read it (tests/e2e/text-size.mjs);
++ * the game does not.
++ */
++import type Phaser from 'phaser';
++
++export interface SceneTextRow {
++  scene: string;
++  text: string;
++  /** the style's font size (world units) */
++  font: number;
++  /** height of the letters on screen, CSS px */
++  px: number;
++  /** the scene camera's zoom now, and the depth of the text (of the container it sits in) */
++  cam: number;
++  depth: number;
++  /** box on screen, CSS px */
++  x: number;
++  y: number;
++  w: number;
++  h: number;
++}
++
++export function attachTextProbe(game: Phaser.Game) {
++  const probe = (): SceneTextRow[] => {
++    const cr = game.canvas.getBoundingClientRect();
++    if (!cr.width) return [];
++    const k = cr.width / game.scale.width;
++    const out: SceneTextRow[] = [];
++    for (const scene of game.scene.getScenes(true)) {
++      const cam = scene.cameras.main;
++      const walk = (list: Phaser.GameObjects.GameObject[], shown: number, top?: number) => {
++        for (const o of list) {
++          const v = o as unknown as { visible?: boolean; alpha?: number; depth?: number; list?: Phaser.GameObjects.GameObject[] };
++          if (v.visible === false) continue;
++          const a = shown * (v.alpha ?? 1);
++          if (a < 0.05) continue;
++          const depth = top ?? v.depth ?? 0;
++          if (v.list) walk(v.list, a, depth);
++          if (o.type !== 'Text') continue;
++          const t = o as Phaser.GameObjects.Text;
++          if (!t.text.trim()) continue;
++          const m = t.getWorldTransformMatrix();
++          const b = t.getBounds();
++          const sx = t.scrollFactorX;
++          const sy = t.scrollFactorY;
++          const cm = (cam as unknown as { matrix: Phaser.GameObjects.Components.TransformMatrix }).matrix;
++          const p0 = cm.transformPoint(b.x - cam.scrollX * sx, b.y - cam.scrollY * sy);
++          const p1 = cm.transformPoint(b.right - cam.scrollX * sx, b.bottom - cam.scrollY * sy);
++          const font = Number.parseFloat(String(t.style.fontSize));
++          const r = (n: number) => Math.round(n * 10) / 10;
++          const x = cr.left + p0.x * k;
++          const y = cr.top + p0.y * k;
++          const w = (p1.x - p0.x) * k;
++          const h = (p1.y - p0.y) * k;
++          // off the page: not something a player reads
++          if (x + w < 0 || y + h < 0 || x > innerWidth || y > innerHeight) continue;
++          out.push({ scene: scene.sys.settings.key, text: t.text.slice(0, 24), font, px: r(font * Math.abs(m.scaleY) * cam.zoom * k), cam: r(cam.zoom * 10) / 10, depth, x: r(x), y: r(y), w: r(w), h: r(h) });
++        }
++      };
++      walk(scene.children.list, 1);
++    }
++    return out;
++  };
++  (window as unknown as { __sceneText: typeof probe }).__sceneText = probe;
++}
+diff --git a/src/web/features/fight/combatScene.ts b/src/web/features/fight/combatScene.ts
+index f5d2f64..e6d225b 100644
+--- a/src/web/features/fight/combatScene.ts
++++ b/src/web/features/fight/combatScene.ts
+@@ -3,6 +3,9 @@ import Phaser from 'phaser';
+ import { DangerVignette } from './danger';
+ import { confetti, drawPlate } from './winFx';
+ import { ZOOM } from '../../app/view';
++import { stageScale } from '../../app/layout';
++import { sceneFont } from '../../ui/sceneText';
++import { onBigText } from '../../ui/textSize';
+ import { HEROES_BY_ID } from '../../../sim/heroes';
+ import { SKILLS, nodeOf } from '../../../sim/skills';
+ import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '../../../sim/types';
+@@ -253,12 +256,21 @@ export class CombatScene extends Phaser.Scene {
+     );
+     this.heroIdle = new HeroIdle(this);
+     this.idle(null);
++    // Large text switched: the standing texts are sized again (texts made later ask fs() as they are made)
++    onBigText(() => this.sizeTexts());
+     resolveReady(this);
+   }
+ 
+   /** the shot (stageView.ts) and the canvas pixels per world unit it is drawn with */
+   private view: FightView = WHOLE;
+   private px = ZOOM;
++  /** CSS px one world unit takes on screen, and whether the canvas is over a fight screen's slot (setView) */
++  private unit = 1;
++  private inFight = false;
++  /** font size (world px) for a text designed at `base` (sceneText.ts: the on-screen floor, Large text) */
++  private fs(base: number, cap?: number) {
++    return sceneFont(base, this.unit, cap);
++  }
+ 
+   /**
+    * The canvas was placed (layout.ts): over a fight screen's slot, w × h CSS px at k canvas px each, or anywhere else
+@@ -274,7 +286,9 @@ export class CombatScene extends Phaser.Scene {
+       v = fightView(f.w, f.h, hudPx);
+     }
+     this.view = v;
++    this.inFight = !!f;
+     this.px = f ? v.s * f.k : ZOOM;
++    this.unit = f ? v.s : (stageScale()?.s ?? 1);
+     POS[0] = v.pos[0];
+     POS[1] = v.pos[1];
+     const cam = this.cameras.main;
+@@ -287,12 +301,20 @@ export class CombatScene extends Phaser.Scene {
+     const res = f ? Math.max(ZOOM, Math.min(4, Math.ceil(this.px))) : ZOOM;
+     this.ffx.setView(v.x, v.x + v.w, v.hud, res, f ? 0.75 : 1);
+     // an upright phone's shot is too narrow for the skill's name beside the status words: it goes on the floor there
+-    this.skillText.setFontSize(f ? 18 : 26).setY(!f ? 100 : v.w < 340 ? Math.min(v.y + v.h - 16, GROUND + 34) : v.hud + 12);
++    this.sizeTexts();
++    this.skillText.setY(!f ? 100 : v.w < 340 ? Math.min(v.y + v.h - 16, GROUND + 34) : v.hud + 12);
+     for (const t of [this.skillText, this.banner, ...this.lockTexts]) if (t.style.resolution !== res) t.setResolution(res);
+     if (!this.idleKey) this.fighters.forEach((x, i) => x.setX(this.dead[i] ? this.fallX(i) : POS[i]));
+     if (this.endWinner !== null && this.banner.text) this.paintPlate();
+   }
+ 
++  /** the standing texts' sizes for the shot and the Large text setting */
++  private sizeTexts() {
++    this.skillText.setFontSize(this.fs(this.inFight ? 18 : 26));
++    for (const t of this.lockTexts) t.setFontSize(this.fs(15));
++    this.ffx.setUnit(this.unit);
++  }
++
+   /** where a fallen fighter's feet end up: far enough in that its body stays in the shot */
+   private fallX(i: number) {
+     const v = this.view;
+@@ -512,6 +534,10 @@ export class CombatScene extends Phaser.Scene {
+     const mid = (top + bot) / 2;
+     const cx = [0.25, 0.75].map((u) => v.x + v.w * u);
+     const fit = (t: Phaser.GameObjects.Text) => t.setScale(Math.min(1, (v.w / 2 - 14) / Math.max(1, t.width)));
++    // the name block's sizes (larger with Large text): the lines below the title move down by what it grew
++    const fTitle = this.fs(13);
++    const fName = this.fs(22);
++    const fSub = this.fs(14);
+     const slant = 34;
+     const panels = [0, 1].map((i) => {
+       const g = add(this.add.graphics().setDepth(41));
+@@ -553,19 +579,19 @@ export class CombatScene extends Phaser.Scene {
+       const extra: Phaser.GameObjects.GameObject[] = [];
+       if (card?.title) {
+         const t = TITLE_BY_ID[card.title];
+-        extra.push(fit(add(this.add.text(i === 0 ? -200 : W + 200, top + 2, L(t.name.th, t.name.en), { fontFamily: FONT, fontSize: '13px', color: t.color, stroke: '#1d1238', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(43))));
++        extra.push(fit(add(this.add.text(i === 0 ? -200 : W + 200, top + 2, L(t.name.th, t.name.en), { fontFamily: FONT, fontSize: `${fTitle}px`, color: t.color, stroke: '#1d1238', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(43))));
+       }
+       // Moon Points off (before MOON_START): no tier on the strip, so a card with no badges has no strip at all
+       if (card && (!card.off || card.badges.some((b) => b.id !== 'tier'))) extra.push(...this.cardStrip(card, i === 0 ? -200 : W + 200, bot - 16, add));
+       const nm = add(
+         this.add
+-          .text(i === 0 ? -200 : W + 200, top + 18 + (card?.title ? 12 : 0), side[i].name, { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
++          .text(i === 0 ? -200 : W + 200, top + 18 + (fName - 22) * 0.5 + (card?.title ? (12 * fTitle) / 13 : 0), side[i].name, { fontFamily: FONT, fontSize: `${fName}px`, color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
+           .setOrigin(0.5)
+           .setDepth(43),
+       );
+       const sub = add(
+         this.add
+-          .text(i === 0 ? -200 : W + 200, top + 40 + (card?.title ? 12 : 0), hero?.name ?? '', { fontFamily: FONT, fontSize: '14px', color: SIDE_COLOR[i], stroke: '#1d1238', strokeThickness: 4 })
++          .text(i === 0 ? -200 : W + 200, top + 40 + (fName - 22) + (fSub - 14) * 0.5 + (card?.title ? (12 * fTitle) / 13 : 0), hero?.name ?? '', { fontFamily: FONT, fontSize: `${fSub}px`, color: SIDE_COLOR[i], stroke: '#1d1238', strokeThickness: 4 })
+           .setOrigin(0.5)
+           .setDepth(43),
+       );
+@@ -626,8 +652,10 @@ export class CombatScene extends Phaser.Scene {
+   private cardStrip(card: NameCard, x: number, y: number, add: <O extends Phaser.GameObjects.GameObject>(o: O) => O) {
+     const out: Phaser.GameObjects.GameObject[] = [];
+     const off = !!card.off;
+-    const label = this.add.text(0, y, off ? '' : rankName(card, L), { fontFamily: FONT, fontSize: '13px', color: card.tier === 'king' ? '#ffd572' : '#ffe3a3' }).setOrigin(0, 0.5).setDepth(44);
+-    const bw = 18;
++    const label = this.add.text(0, y, off ? '' : rankName(card, L), { fontFamily: FONT, fontSize: `${this.fs(13, 17)}px`, color: card.tier === 'king' ? '#ffd572' : '#ffe3a3' }).setOrigin(0, 0.5).setDepth(44);
++    // the badge diamonds grow with their number, as far as the 26-tall strip holds them
++    const bk = this.fs(8, 9.5) / 8;
++    const bw = 18 * bk;
+     // the strip already shows the tier: its badge would only repeat it
+     const badges = card.badges.filter((b) => b.id !== 'tier');
+     // off: badges only (no moon, no tier name)
+@@ -654,7 +682,7 @@ export class CombatScene extends Phaser.Scene {
+       out.push(d);
+       const txt = b.v;
+       {
+-        const t = add(this.add.text(0, y, txt, { fontFamily: FONT, fontSize: txt.length > 3 ? '7px' : '8px', fontStyle: 'bold', color: '#150e27' }).setOrigin(0.5).setDepth(45));
++        const t = add(this.add.text(0, y, txt, { fontFamily: FONT, fontSize: `${(txt.length > 3 ? 7 : 8) * bk}px`, fontStyle: 'bold', color: '#150e27' }).setOrigin(0.5).setDepth(45));
+         t.setData('dx', cx);
+         out.push(t);
+       }
+diff --git a/src/web/features/fight/fighterFx.ts b/src/web/features/fight/fighterFx.ts
+index 5f55d4b..1fde153 100644
+--- a/src/web/features/fight/fighterFx.ts
++++ b/src/web/features/fight/fighterFx.ts
+@@ -1,4 +1,5 @@
+ import Phaser from 'phaser';
++import { sceneFont } from '../../ui/sceneText';
+ import { fightSfx } from '../../art/audio';
+ import { type FxLayer, reducedMotion } from './fx';
+ 
+@@ -84,6 +85,8 @@ export class FighterFx {
+   private top = 0;
+   /** text size in this shot: a close shot draws everything bigger, the words need not grow as much */
+   private tk = 1;
++  /** CSS px one world unit takes on screen (the numbers keep to sceneText.ts's floor and grow with Large text) */
++  private unit = 1;
+ 
+   constructor(
+     private scene: Phaser.Scene,
+@@ -120,6 +123,11 @@ export class FighterFx {
+     for (const t of this.nums) if (t.style.resolution !== res) t.setResolution(res);
+   }
+ 
++  /** CSS px one world unit takes on screen now (the next numbers are sized for it) */
++  setUnit(unit: number) {
++    this.unit = unit;
++  }
++
+   /** Hide everything (new fight, shop, skip). */
+   clear() {
+     for (let i = 0; i < 2; i++) {
+@@ -182,7 +190,7 @@ export class FighterFx {
+       y = this.ground - this.heroH * 0.9 + 10 - this.stack[i] * 17 * this.tk;
+     }
+     t.setText(gold ? text + '!' : text)
+-      .setFontSize(Math.round(28 * size * this.tk))
++      .setFontSize(Math.round(sceneFont(28 * size * this.tk, this.unit)))
+       .setColor(gold ? '#ffd84a' : (color ?? NUM_COLOR[kind]))
+       .setStroke(gold ? '#6a2a00' : NUM_STROKE[kind], (kind === 'status' ? 4 : 5) * this.tk);
+     const half = Math.min(t.width / 2, (this.x1 - this.x0) / 2);
+diff --git a/src/web/features/tower/towerScene.ts b/src/web/features/tower/towerScene.ts
+index 370c4bc..3b48686 100644
+--- a/src/web/features/tower/towerScene.ts
++++ b/src/web/features/tower/towerScene.ts
+@@ -13,6 +13,9 @@
+ import Phaser from 'phaser';
+ import { ZOOM } from '../../app/view';
+ import { whenIdle } from '../../app/perf';
++import { onStagePlaced, stageScale } from '../../app/layout';
++import { sceneFont } from '../../ui/sceneText';
++import { isBigText, onBigText } from '../../ui/textSize';
+ import { L } from '../../../shared/i18n';
+ import { HEROES_BY_ID } from '../../../sim/heroes';
+ import { hashSeed } from '../../../sim/rng';
+@@ -198,7 +201,12 @@ export class TowerScene extends Phaser.Scene {
+   /** objects that live as long as the room's fight (weak icons, panel texts, result card) */
+   private roomObjs: Phaser.GameObjects.GameObject[] = [];
+   private weakObjs: Phaser.GameObjects.GameObject[] = [];
+-  private cards: { x: number; y: number; portrait: Phaser.GameObjects.Image; name: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Text; hpT: Phaser.GameObjects.Text }[] = [];
++  private cards: { x: number; y: number; portrait: Phaser.GameObjects.Image; name: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Text; hpT: Phaser.GameObjects.Text; tagText: string; hpText: string }[] = [];
++  /** CSS px one world unit takes on screen in a room (layout.ts stageScale), and what the texts were last sized for */
++  private ts = 1;
++  private textKey = '';
++  /** the team cards use the large layout: the HP number sits on a taller bar (small screens, Large text) */
++  private cardBig = false;
+   private fxl!: FxLayer;
+   /** floor-level drawing under the fighters (shadows, target rings) and the team panel */
+   private under!: Phaser.GameObjects.Graphics;
+@@ -239,9 +247,65 @@ export class TowerScene extends Phaser.Scene {
+     calmCamera(this.cameras.main); // its shakes and flashes (and the bosses') follow reduced motion / Calm screen
+     this.todo = this.build();
+     if (!data?.lazy) this.finishBuild();
++    // text sizes follow the screen and the Large text setting (sceneText.ts)
++    onStagePlaced(() => this.sys.isActive() && this.syncText());
++    onBigText(() => this.syncText());
++    this.events.on('wake', () => this.syncText());
+     resolveReady(this);
+   }
+ 
++  /** font size (world px) of a text read in a room, designed at `base`; `cap`: the most its place holds */
++  private fs(base: number, cap?: number) {
++    return sceneFont(base, this.ts, cap);
++  }
++  /** the same for a text read in the tower view (the camera is zoomed out to Z_TOWER) */
++  private fsTower(base: number, cap?: number) {
++    return sceneFont(base, this.ts * Z_TOWER, cap);
++  }
++  /** a pop-up number or word: at least the floor, and a bigger hit still reads bigger */
++  private popSize(size: number) {
++    return Math.max(this.fs(size), this.fs(11) + (size - 11) * 0.5);
++  }
++
++  /**
++   * Size every standing text for the screen as it is now: called when the canvas is placed, when the Large text
++   * setting changes and before a room is entered. Texts made later ask fs() as they are made.
++   */
++  private syncText() {
++    const st = this.sys.isActive() ? stageScale() : null;
++    if (st && !st.moving) this.ts = st.s;
++    const key = `${this.ts.toFixed(2)}|${isBigText()}`;
++    // (before the build's last step there is nothing to size yet: it calls this again)
++    if (key === this.textKey || !this.hint) return;
++    this.textKey = key;
++    for (let n = 1; n <= TOWER_FLOORS; n++) {
++      const r = this.rooms[n - 1];
++      const sh = this.shells[n - 1];
++      if (!r || !sh) continue;
++      r.head.setFontSize(this.fs(13));
++      r.status.setFontSize(this.fs(15));
++      r.lock.setFontSize(this.fs(16));
++      sh.label.setFontSize(this.fsTower(64));
++      sh.info.setFontSize(this.fsTower(44));
++      sh.fell.setFontSize(this.fsTower(38));
++      this.fitShell(n);
++    }
++    this.hint?.setFontSize(this.fsTower(40));
++    this.layoutCards();
++  }
++
++  /** a floor's lines beside the tower: the fallen under the monster's line, both inside what the tower view shows */
++  private fitShell(n: number) {
++    const sh = this.shells[n - 1];
++    if (!sh) return;
++    // the tower view is H / Z_TOWER world units tall and W / Z_TOWER wide, centred on the tower
++    const room = W / Z_TOWER / 2 - (TX + RW + 34 - CX) - 20;
++    for (const t of [sh.info, sh.fell]) t.setScale(Math.min(1, room / Math.max(1, t.width)));
++    sh.fell.setY(roomMid(n) + Math.max(56, this.fsTower(44) * 0.62 + this.fsTower(38) * 0.62));
++    const head = this.rooms[n - 1]?.head;
++    head?.setScale(Math.min(1, (RW - 110) / Math.max(1, head.width)));
++  }
++
+   finishBuild() {
+     while (this.todo && !this.todo.next().done);
+     this.todo = null;
+@@ -294,6 +358,7 @@ export class TowerScene extends Phaser.Scene {
+     for (const id of LINE_ICON_IDS) if (!this.textures.exists(`ln_${id}`)) this.load.image(`ln_${id}`, lineIcon(id));
+     this.load.start();
+     this.applyCam();
++    this.syncText();
+ 
+     // tower view: drag or wheel to scroll, tap a lit floor to watch it
+     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.mode === 'tower' && this.scrollBy(dy * 0.8 / this.camZ));
+@@ -430,7 +495,7 @@ export class TowerScene extends Phaser.Scene {
+     const top = Math.max(1, c.reached);
+     this.marker = this.add
+       .text(TX + RW + 34, roomMid(top) - 90, c.reached ? L(`ถึงชั้น ${c.reached}!`, `Reached F${c.reached}!`) : L('ยังไม่ผ่านชั้นแรก', 'F1 not cleared'), {
+-        fontFamily: FONT, fontSize: '72px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 10, fontStyle: 'bold',
++        fontFamily: FONT, fontSize: `${this.fsTower(72)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 10, fontStyle: 'bold',
+       })
+       .setOrigin(0, 0.5)
+       .setDepth(25);
+@@ -645,10 +710,12 @@ export class TowerScene extends Phaser.Scene {
+       if (n > tried) r.dark.fillStyle(0x0b0820, 0.62).fillRect(TX, roomTop(n), RW, RH);
+       r.lock.setText(n <= tried ? '' : n === tried + 1 ? L('ยังไปไม่ถึง', 'Not reached yet') : '🔒');
+       this.shells[n - 1].info.setText(bits);
++      // (the lines are fitted below, after the fallen are written)
+       // who fell on this floor: a red outline and their names on the wall, a gravestone in the room
+       const lost = done ? this.fellOn(done) : [];
+       const sh = this.shells[n - 1];
+       sh.fell.setText(lost.length ? `🪦 ${lost.map(heroName).join(', ')}` : '');
++      this.fitShell(n);
+       sh.ring.clear();
+       if (lost.length) sh.ring.lineStyle(10, 0xff6b7a, 0.85).strokeRoundedRect(TX - 24, roomTop(n) + 6, RW + 48, RH - 12, 18);
+       for (const g of this.staticGraves.get(n) ?? []) g.destroy();
+@@ -857,7 +924,7 @@ export class TowerScene extends Phaser.Scene {
+       const key = `ln_${line}`;
+       const icon = this.textures.exists(key)
+         ? this.add.image(cx, y, key).setDisplaySize(12, 12).setDepth(7.6)
+-        : this.add.text(cx, y, line.slice(0, 1), { fontFamily: FONT, fontSize: '9px', color: '#fff' }).setOrigin(0.5).setDepth(7.6);
++        : this.add.text(cx, y, line.slice(0, 1), { fontFamily: FONT, fontSize: `${this.fs(9, 12)}px`, color: '#fff' }).setOrigin(0.5).setDepth(7.6);
+       if (!weak) {
+         icon.setAlpha(0.45);
+         const slash = this.add.rectangle(cx, y, 14, 1.6, 0xff8a8a).setAngle(-45).setDepth(7.7);
+@@ -882,8 +949,36 @@ export class TowerScene extends Phaser.Scene {
+       const tag = this.add.text(x + CARD_W - 28, py + 4, '', { fontFamily: FONT, fontSize: '9px', color: '#cfc6ff' }).setOrigin(1, 0).setDepth(31);
+       const hpT = this.add.text(x + 40, py + 30, '', { fontFamily: FONT, fontSize: '9px', color: '#ffffff' }).setDepth(31);
+       this.roomObjs.push(portrait, name, tag, hpT);
+-      return { x, y: py, portrait, name, tag, hpT };
++      return { x, y: py, portrait, name, tag, hpT, tagText: '', hpText: '' };
+     });
++    this.syncText();
++    this.layoutCards();
++  }
++
++  /**
++   * The team cards' text for the screen as it is. Where the design sizes (11 / 9 px) are readable the card keeps its
++   * look: name, bar, the HP number under it. Where they are not (a phone: one world unit is well under a CSS px, or
++   * Large text) the card has two rows: name and place, then a taller bar with the HP number on it.
++   */
++  private layoutCards() {
++    const fh = this.fs(9, 19);
++    this.cardBig = fh > 10.5;
++    const big = this.cardBig;
++    for (const c of this.cards) {
++      c.name.setFontSize(this.fs(11, 19)).setOrigin(0, big ? 0.5 : 0).setPosition(c.x + 40, c.y + (big ? 12 : 3));
++      c.tag.setFontSize(this.fs(9, 19)).setOrigin(1, big ? 0.5 : 0).setPosition(c.x + CARD_W - (big ? 6 : 28), c.y + (big ? 12 : 4));
++      c.hpT.setFontSize(fh).setOrigin(big ? 0.5 : 0, big ? 0.5 : 0).setPosition(big ? c.x + 40 + (CARD_W - 70) / 2 : c.x + 40, c.y + (big ? 32.5 : 30));
++      c.hpT.setStroke('#1d1612', big ? 3 : 0);
++      this.fitCard(c);
++    }
++  }
++
++  /** a card's texts inside their places: a long name shrinks first, then gives way to the place tag's room */
++  private fitCard(c: TowerScene['cards'][number]) {
++    // (large layout: the number may reach a little past the bar's ends, up to the ultimate's dot)
++    c.hpT.setScale(Math.min(1, (CARD_W - (this.cardBig ? 66 : 44)) / Math.max(1, c.hpT.width)));
++    const room = this.cardBig ? CARD_W - 46 - (c.tag.text ? c.tag.width + 6 : 0) : CARD_W - 40 - 30 - (c.tag.text ? c.tag.width + 4 : 0);
++    c.name.setScale(Math.min(1, room / Math.max(1, c.name.width)));
+   }
+ 
+   /** the heroes still standing take the formation in fight order (0 = front, nearest the monster) */
+@@ -955,23 +1050,36 @@ export class TowerScene extends Phaser.Scene {
+     const objs: Phaser.GameObjects.GameObject[] = [];
+     const dim = this.add.rectangle(TX, rt, RW, RH, 0x0b0820, 0).setOrigin(0, 0).setDepth(25);
+     const band = this.add.rectangle(CX, rt + 110, RW + 120, 86, 0x1b1236, 0.92).setStrokeStyle(2, 0xffd56b, 0.8).setAngle(-3).setDepth(26).setScale(1, 0);
+-    const title = this.add.text(CX, rt + 84, kindTag(fl.kind), { fontFamily: FONT, fontSize: '13px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27).setAlpha(0);
++    const title = this.add.text(CX, rt + 84, kindTag(fl.kind), { fontFamily: FONT, fontSize: `${this.fs(13, 18)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27).setAlpha(0);
+     const name = this.add
+       .text(CX, rt + 108, L(m.name.th, m.name.en), { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 7, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(27)
+       .setScale(1.6)
+       .setAlpha(0);
+-    const lab = this.add.text(CX - 150, rt + 140, `${L('จุดอ่อน', 'Weak')}                ${L('ต้าน', 'Resists')}`, { fontFamily: FONT, fontSize: '11px', color: '#cfc6ff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0, 0.5).setDepth(27).setAlpha(0);
+-    objs.push(dim, band, title, name, lab);
+-    const icons = [...m.weak.map((l) => [l, true] as const), ...m.resist.map((l) => [l, false] as const)];
+-    icons.forEach(([l, weak], i) => {
+-      const cx = CX - 150 + (weak ? 52 + i * 22 : 150 + (i - m.weak.length) * 22);
+-      const key = `ln_${l}`;
+-      const ic = this.textures.exists(key) ? this.add.image(cx, rt + 140, key).setDisplaySize(18, 18) : this.add.text(cx, rt + 140, l, { fontSize: '10px' }).setOrigin(0.5);
+-      ic.setDepth(27).setAlpha(0);
+-      objs.push(ic);
+-    });
++    // "Weak" + its line icons, then "Resists" + its icons: laid out in a row, so a larger font moves what follows
++    const labStyle = { fontFamily: FONT, fontSize: `${this.fs(11, 18)}px`, color: '#cfc6ff', stroke: '#1d1612', strokeThickness: 3 };
++    const row: (Phaser.GameObjects.Text | Phaser.GameObjects.Image)[] = [];
++    let cur = CX - 150;
++    const part = (word: string, lines: readonly string[]) => {
++      if (!lines.length) return;
++      const lab = this.add.text(cur, rt + 140, word, labStyle).setOrigin(0, 0.5);
++      row.push(lab);
++      cur += lab.width + 6;
++      for (const l of lines) {
++        const key = `ln_${l}`;
++        const ic = this.textures.exists(key) ? this.add.image(cur + 11, rt + 140, key).setDisplaySize(18, 18) : this.add.text(cur + 11, rt + 140, l, { fontSize: `${this.fs(10, 12)}px` }).setOrigin(0.5);
++        row.push(ic);
++        cur += 22;
++      }
++      cur += 14;
++    };
++    part(L('จุดอ่อน', 'Weak'), m.weak);
++    part(L('ต้าน', 'Resists'), m.resist);
++    // a row too long for its place under the name (large text) moves left to stay centred on the band
++    const over = Math.max(0, cur - 14 - (CX + 150));
++    for (const o of row) o.setX(o.x - over / 2).setDepth(27).setAlpha(0);
++    objs.push(dim, band, title, name, ...row);
+     this.tweens.add({ targets: dim, fillAlpha: 0.55, duration: 180 });
+     this.tweens.add({ targets: band, scaleY: 1, duration: 200, ease: 'Back.easeOut' });
+     this.tweens.add({ targets: name, scale: 1, alpha: 1, duration: 260, delay: 120, ease: 'Back.easeOut', onComplete: () => this.cameras.main.shake(160, 0.008) });
+@@ -992,9 +1100,9 @@ export class TowerScene extends Phaser.Scene {
+     const objs: Phaser.GameObjects.GameObject[] = [];
+     const card = this.add.rectangle(CX, rt + 100, 280, 100, 0x140e26, 0.92).setStrokeStyle(2, ok ? 0x8fdcb0 : 0xff8a8a).setDepth(26).setScale(0.6).setAlpha(0);
+     const t1 = this.add.text(CX, rt + 68, head, { fontFamily: FONT, fontSize: '22px', color: ok ? '#8fdcb0' : '#ff8a8a', stroke: '#1d1612', strokeThickness: 5, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
+-    const t2 = this.add.text(CX, rt + 95, `⏱ ${fightSecs(fl)}s  ·  💫 ${res.breaks} ${L('สะดุด', 'breaks')}`, { fontFamily: FONT, fontSize: '12px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0.5).setDepth(27);
++    const t2 = this.add.text(CX, rt + 95, `⏱ ${fightSecs(fl)}s  ·  💫 ${res.breaks} ${L('สะดุด', 'breaks')}`, { fontFamily: FONT, fontSize: `${this.fs(12, 19)}px`, color: '#ffffff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0.5).setDepth(27);
+     const hero = this.heroes[mvp];
+-    const t3 = this.add.text(CX + 12, rt + 124, `MVP ${hero ? heroName(hero.id) : ''} · ${dealt[mvp] ?? 0}`, { fontFamily: FONT, fontSize: '13px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 3, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
++    const t3 = this.add.text(CX + 12, rt + 124, `MVP ${hero ? heroName(hero.id) : ''} · ${dealt[mvp] ?? 0}`, { fontFamily: FONT, fontSize: `${this.fs(13, 19)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 3, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
+     const face = hero?.prefix ? this.add.image(t3.x - t3.width / 2 - 13, rt + 136, hero.prefix + '_idle').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(22)).setDepth(27) : null;
+     objs.push(card, t1, t2, t3, ...(face ? [face] : []));
+     for (const o of objs.slice(1)) (o as unknown as Phaser.GameObjects.Components.Alpha).setAlpha(0);
+@@ -1283,7 +1391,7 @@ export class TowerScene extends Phaser.Scene {
+     const s = obj.scale;
+     this.tweens.add({ targets: obj, scale: s * (ult ? 2.2 : 1.7), alpha: 0, duration: 400, ease: 'Back.easeOut', onComplete: () => obj.destroy() });
+     const t = this.add
+-      .text(x, y - 16, name, { fontFamily: FONT, fontSize: ult ? '15px' : '10px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
++      .text(x, y - 16, name, { fontFamily: FONT, fontSize: `${this.fs(ult ? 15 : 10)}px`, color: '#ffffff', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(12)
+       .setScale(0.4);
+@@ -1480,7 +1588,7 @@ export class TowerScene extends Phaser.Scene {
+     const ultName = HEROES_BY_ID[a.id]?.ult.name;
+     const hex = '#' + col.toString(16).padStart(6, '0');
+     const t2 = this.add
+-      .text(CX + 70, rt + 126, ultName ? `★ ${ultName} ★` : L('ท่าไม้ตาย!', 'ULTIMATE!'), { fontFamily: FONT, fontSize: '15px', color: hex, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
++      .text(CX + 70, rt + 126, ultName ? `★ ${ultName} ★` : L('ท่าไม้ตาย!', 'ULTIMATE!'), { fontFamily: FONT, fontSize: `${this.fs(15)}px`, color: hex, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(27)
+       .setAlpha(0);
+@@ -1533,7 +1641,7 @@ export class TowerScene extends Phaser.Scene {
+     const onUpdate = (_: number, dt: number) => faceOn && face?.update(dt, { x: fp.x, y: fp.y, rot: 0.06, alpha: 1, visible: true, tint: null }, CX - 200, false, false);
+     this.events.on('update', onUpdate);
+     const t1 = this.add
+-      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: '16px', color: look.text, stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
++      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: `${this.fs(16)}px`, color: look.text, stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(27)
+       .setAlpha(0);
+@@ -1905,7 +2013,7 @@ export class TowerScene extends Phaser.Scene {
+   private banner(text: string, color: string, big = false) {
+     const y = roomTop(this.roomN) + 92;
+     const t = this.add
+-      .text(CX, y, text, { fontFamily: FONT, fontSize: big ? '28px' : '17px', color, stroke: '#1d1612', strokeThickness: 6, fontStyle: 'bold' })
++      .text(CX, y, text, { fontFamily: FONT, fontSize: `${this.fs(big ? 28 : 17)}px`, color, stroke: '#1d1612', strokeThickness: 6, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(13)
+       .setScale(0.3);
+@@ -2015,7 +2123,7 @@ export class TowerScene extends Phaser.Scene {
+   }
+ 
+   private float(x: number, y: number, text: string, color: string, size: number, delay = 0) {
+-    const t = this.add.text(x, y, text, { fontFamily: FONT, fontSize: `${size}px`, color, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(12).setAlpha(0).setScale(0.6);
++    const t = this.add.text(x, y, text, { fontFamily: FONT, fontSize: `${this.popSize(size)}px`, color, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(12).setAlpha(0).setScale(0.6);
+     this.tweens.add({ targets: t, alpha: 1, scale: 1, duration: 120, delay, ease: 'Back.easeOut' });
+     this.tweens.add({ targets: t, y: y - 34, alpha: 0, duration: 800, delay: delay + 450, onComplete: () => t.destroy() });
+   }
+@@ -2137,15 +2245,26 @@ export class TowerScene extends Phaser.Scene {
+       if (h.down) c.portrait.setTint(0x777777);
+       else c.portrait.clearTint();
+       c.name.setColor(h.down ? '#7a7290' : '#ffe3a3');
+-      c.tag.setText(h.down ? '🪦' : tags[Math.min(2, h.slot)]);
++      const big = this.cardBig;
++      const tag = h.down ? '🪦' : tags[Math.min(2, h.slot)];
++      // the large layout has no room for spaces round the slash
++      const hp = h.down ? '' : big ? `${Math.max(0, h.hp)}/${h.max}${h.sh > 0 ? ` 🛡${h.sh}` : ''}` : `${Math.max(0, h.hp)} / ${h.max}${h.sh > 0 ? `  🛡${h.sh}` : ''}`;
++      if (tag !== c.tagText || hp !== c.hpText) {
++        c.tagText = tag;
++        c.hpText = hp;
++        c.tag.setText(tag);
++        c.hpT.setText(hp);
++        this.fitCard(c);
++      }
+       const bx = c.x + 40;
+       const bw = CARD_W - 40 - 30;
+       const f = h.down ? 0 : Math.max(0, Math.min(1, h.hp / h.max));
+-      g.fillStyle(0x1d1612, 0.9).fillRoundedRect(bx - 1, c.y + 19, bw + 2, 9, 3);
+-      g.fillStyle(f < 0.3 ? 0xffb35c : 0x7be08f).fillRoundedRect(bx, c.y + 20, Math.max(1, bw * f), 7, 3);
+-      if (h.sh > 0 && !h.down) g.fillStyle(0x9fd3ff, 0.95).fillRect(bx, c.y + 17, Math.max(1, bw * Math.min(1, h.sh / h.max)), 2);
+-      c.hpT.setText(h.down ? '' : `${Math.max(0, h.hp)} / ${h.max}${h.sh > 0 ? `  🛡${h.sh}` : ''}`);
+-      if (h.ult >= 0) this.ultDot(g, c.x + CARD_W - 15, c.y + 24, 9, h.down || h.ult > 100 ? -1 : h.ult / 100, 0xffd56b);
++      // bar: 9 tall under the name, or (large layout) 17 tall with the number on it
++      const [by, bh] = big ? [c.y + 24, 17] : [c.y + 19, 9];
++      g.fillStyle(0x1d1612, 0.9).fillRoundedRect(bx - 1, by, bw + 2, bh, 3);
++      g.fillStyle(f < 0.3 ? (big ? 0xc9822f : 0xffb35c) : big ? 0x3f9e5a : 0x7be08f).fillRoundedRect(bx, by + 1, Math.max(1, bw * f), bh - 2, 3);
++      if (h.sh > 0 && !h.down) g.fillStyle(0x9fd3ff, 0.95).fillRect(bx, by - 2, Math.max(1, bw * Math.min(1, h.sh / h.max)), 2);
++      if (h.ult >= 0) this.ultDot(g, c.x + CARD_W - 15, c.y + (big ? 32.5 : 24), 9, h.down || h.ult > 100 ? -1 : h.ult / 100, 0xffd56b);
+     });
+   }
+ }
+diff --git a/src/web/features/town/townLife.ts b/src/web/features/town/townLife.ts
+index 66a0976..1eeec6a 100644
+--- a/src/web/features/town/townLife.ts
++++ b/src/web/features/town/townLife.ts
+@@ -849,6 +849,8 @@ export class TownLife {
+   private t = 0;
+   private busy = new Set<string>();
+   private popTexts: { txt: Phaser.GameObjects.Text; life: number; y0: number }[] = [];
++  /** how much larger than designed the "+N" pops are drawn (the town sets it from the map's zoom and Large text) */
++  textK = 1;
+   private popNext = 0;
+   /** a hero was tapped: show its job's window */
+   onHeroTap?: (id: string) => void;
+@@ -1018,7 +1020,7 @@ export class TownLife {
+     }
+     const p = this.popTexts[this.popNext];
+     this.popNext = (this.popNext + 1) % this.popTexts.length;
+-    p.txt.setText(`+${n}`).setPosition(x, y - 8).setAlpha(1).setVisible(true);
++    p.txt.setText(`+${n}`).setPosition(x, y - 8).setAlpha(1).setScale(this.textK).setVisible(true);
+     p.life = 0;
+     p.y0 = y - 8;
+     fightSfx('pop', { vol: 0.8 });
+diff --git a/src/web/features/town/townMoments.ts b/src/web/features/town/townMoments.ts
+index 5400454..1eec42e 100644
+--- a/src/web/features/town/townMoments.ts
++++ b/src/web/features/town/townMoments.ts
+@@ -46,6 +46,8 @@ export class TownMoments {
+   private hammer: Phaser.GameObjects.Image;
+   private knock: Phaser.GameObjects.Text;
+   private glow: Phaser.GameObjects.Image;
++  /** how much larger than designed the moment's words are drawn (the town sets it from the map's zoom and Large text) */
++  textK = 1;
+   private tagBg: Phaser.GameObjects.Graphics;
+   private tagBig: Phaser.GameObjects.Text;
+   private tagSmall: Phaser.GameObjects.Text;
+@@ -180,7 +182,7 @@ export class TownMoments {
+         this.scene.tweens.add({ targets: this.hammer, angle: 25, duration: 140, yoyo: true, repeat: 2, ease: 'Quad.easeIn' });
+         const s = baseScale();
+         this.scene.tweens.add({ targets: img, scaleY: s * 0.94, scaleX: s * 1.03, duration: 140, yoyo: true, repeat: 2, ease: 'Quad.easeOut' });
+-        this.knock.setText(L('ก๊อก ก๊อก', 'tap tap')).setPosition(x, top - 2).setAlpha(1).setVisible(true);
++        this.knock.setText(L('ก๊อก ก๊อก', 'tap tap')).setPosition(x, top - 2).setAlpha(1).setScale(this.textK).setVisible(true);
+         for (let i = 0; i < 3; i++) at(450 + 140 + i * 280, () => fightSfx('thump', { pitch: i, vol: 0.5 }));
+       });
+       at(900, () => this.life.dust(x, img.y - 4, 6));
+@@ -231,10 +233,11 @@ export class TownMoments {
+     const w = Math.max(this.tagBig.width, this.tagSmall.width) + 22;
+     const h = small ? 46 : 30;
+     this.tagBg.clear().fillStyle(0x150e27, 0.82).fillRoundedRect(-w / 2, -21, w, h, 12).lineStyle(2, c.fill, 1).strokeRoundedRect(-w / 2, -21, w, h, 12);
+-    // the tag rises 10 after it lands: keep its top (−21) on the map
+-    const y = Math.max(34, top - 8);
+-    this.tag.setPosition(x, y).setAlpha(1).setScale(this.still ? 1 : 0.6).setVisible(true);
+-    if (!this.still) this.scene.tweens.add({ targets: this.tag, scale: 1, y: y - 10, duration: 360, ease: 'Back.easeOut' });
++    // the tag rises 10 after it lands: keep its top (−21, times its scale) on the map
++    const k = this.textK;
++    const y = Math.max(13 + 21 * k, top - 8);
++    this.tag.setPosition(x, y).setAlpha(1).setScale(this.still ? k : 0.6 * k).setVisible(true);
++    if (!this.still) this.scene.tweens.add({ targets: this.tag, scale: k, y: y - 10, duration: 360, ease: 'Back.easeOut' });
+   }
+ 
+   /** a tap: jump to the end of the moment playing (and any queued ones) */
+diff --git a/src/web/features/town/townScene.ts b/src/web/features/town/townScene.ts
+index bc434de..7e93387 100644
+--- a/src/web/features/town/townScene.ts
++++ b/src/web/features/town/townScene.ts
+@@ -3,6 +3,9 @@ import { BUILDINGS } from './townData';
+ import { IMAGES } from '../../art/assets';
+ import { ZOOM } from '../../app/view';
+ import { setSceneCap } from '../../app/perf';
++import { onStagePlaced, stageScale } from '../../app/layout';
++import { sceneFont } from '../../ui/sceneText';
++import { isBigText, onBigText } from '../../ui/textSize';
+ import { L } from '../../../shared/i18n';
+ import type { FarmView } from '../../app/api';
+ import { reducedMotion } from '../fight/fx';
+@@ -28,6 +31,13 @@ const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
+ /** the two front-corner rooms' names stand a little towards the plaza: clear of the zoom buttons and the screen's
+  * edge at the default view (world units) */
+ const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
++/**
++ * The most the map's text grows (sceneText.ts): names up to LABEL_MAX world px, bubbles and tags up to TAG_GROW times
++ * their design size. Zoomed all the way out, an upright phone shows the whole town about 350 px wide; this is what
++ * fits between two landmarks there and still reads at 11 CSS px.
++ */
++const LABEL_MAX = 21;
++const TAG_GROW = 2.05;
+ const LOOK_WAIT_MS = 2500;
+ /** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
+ const TOWN_FPS = 30;
+@@ -67,6 +77,9 @@ export class TownScene extends Phaser.Scene {
+   private loading = new Map<string, Promise<void>>();
+   private lastFarm: FarmView | null = null;
+   private lastUnlock = false;
++  /** what the map's text was last sized for (CSS px per world unit | Large text) and the badges' pulse */
++  private textKey = '';
++  private badgeTweens: Phaser.Tweens.Tween[] = [];
+ 
+   constructor() {
+     super({ key: 'town', active: true });
+@@ -155,6 +168,10 @@ export class TownScene extends Phaser.Scene {
+     this.events.on(Phaser.Scenes.Events.WAKE, () => setSceneCap(TOWN_FPS));
+     this.events.on(Phaser.Scenes.Events.SLEEP, () => setSceneCap(0));
+     this.refreshLabels();
++    // the map's text follows the zoom and the Large text setting; a drag or pinch in flight is left alone
++    onStagePlaced(() => this.syncText());
++    onBigText(() => this.syncText());
++    this.events.on(Phaser.Scenes.Events.WAKE, () => this.syncText());
+     // for checks and the console: what the living town runs (counts, tier, night)
+     (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length, looks: Object.fromEntries(this.looks) });
+     // for checks: show a landmark at another level (display only, the next farm refresh puts it back): plays the moment
+@@ -218,10 +235,61 @@ export class TownScene extends Phaser.Scene {
+     const g = this.add.graphics().fillStyle(color).fillCircle(0, 0, 7).lineStyle(1.5, 0x1d1612).strokeCircle(0, 0, 7);
+     const t = this.add.text(0, 0, mark, { fontFamily: FONT, fontSize: '10px', color: '#1d1612', fontStyle: 'bold' }).setOrigin(0.5);
+     const c = this.add.container(x, y, [g, t]).setDepth(DEPTH.ui + 20).setVisible(false);
+-    if (!reducedMotion()) this.tweens.add({ targets: c, scale: 1.15, duration: 600, yoyo: true, repeat: -1 });
+     this.badges.set(id, c);
+   }
+ 
++  /**
++   * Size the map's text for the zoom the map stands at (and Large text): names and worker counts get a font size,
++   * the bubbles, level tags and badges are scaled whole (their text is redrawn at that scale, so it stays sharp).
++   * Runs when the canvas is placed at rest; a size that did not change costs one string compare.
++   */
++  private syncText() {
++    if (!this.sys.isActive()) return;
++    const st = stageScale();
++    if (!st || st.moving) return;
++    const key = `${st.s.toFixed(2)}|${isBigText()}`;
++    if (key === this.textKey) return;
++    this.textKey = key;
++    for (const b of BUILDINGS) {
++      this.labels.get(b.id)?.setFontSize(sceneFont(11, st.s, LABEL_MAX));
++      this.subs.get(b.id)?.setFontSize(sceneFont(9, st.s, LABEL_MAX));
++      this.placeLabel(b.id);
++    }
++    const k = sceneFont(10, st.s, 10 * TAG_GROW) / 10;
++    const res = Math.min(4, Math.ceil(ZOOM * k * 2) / 2);
++    const sharp = (t: Phaser.GameObjects.Text) => t.style.resolution !== res && t.setResolution(res);
++    for (const b of this.bubbles.values()) {
++      b.box.setScale(k);
++      sharp(b.text);
++    }
++    for (const t of this.lvTags.values()) {
++      t.box.setScale(k);
++      t.up.setScale(k);
++      sharp(t.text);
++      sharp(t.upText);
++    }
++    for (const tw of this.badgeTweens) tw.stop();
++    this.badgeTweens = [];
++    for (const c of this.badges.values()) {
++      c.setScale(k);
++      sharp(c.list[1] as Phaser.GameObjects.Text);
++      if (!reducedMotion()) this.badgeTweens.push(this.tweens.add({ targets: c, scale: 1.15 * k, duration: 600, yoyo: true, repeat: -1 }));
++    }
++    this.life.textK = k;
++    this.moments.textK = k;
++  }
++
++  /** a landmark's name and its worker count ("Mine 1/2"), centred together on the plot */
++  private placeLabel(id: string) {
++    const label = this.labels.get(id);
++    const sub = this.subs.get(id);
++    const img = this.images.get(id);
++    if (!label || !sub || !img || !sub.text) return;
++    const total = label.width + sub.width;
++    label.setOrigin(0, 0).setX(img.x - total / 2);
++    sub.setX(label.x + label.width);
++  }
++
+   private tapBuilding(id: string) {
+     if (id === 'arena') return this.onEnter?.('arena');
+     this.onSelect?.(id);
+@@ -253,10 +321,9 @@ export class TownScene extends Phaser.Scene {
+       const label = this.labels.get(id);
+       if (sub && label) {
+         sub.setText(f ? ` ${jobs.length}/${f.slots[id as 'lumber']}` : '');
+-        // the label and its worker count centred together on the plot
+-        const total = label.width + sub.width;
+-        label.setOrigin(0, 0).setX(this.images.get(id)!.x - total / 2);
+-        sub.setX(label.x + label.width);
++        // no farm: the name alone, centred as it was made
++        if (!f) label.setOrigin(0.5, 0).setX(this.images.get(id)!.x + (LABEL_DX[id] ?? 0));
++        this.placeLabel(id);
+       }
+     }
+     // the "!" on the Hatchery: an egg is ready to hatch, or one waits in the bag while a machine stands empty
+diff --git a/src/web/play/main.ts b/src/web/play/main.ts
+index f5b9e9c..c55d266 100644
+--- a/src/web/play/main.ts
++++ b/src/web/play/main.ts
+@@ -40,6 +40,7 @@ import { playerId } from '../features/records/meta';
+ import { initDepthArt } from '../art/depthArt';
+ import { attachPerf, bootProfile, loopLimit, perf, whenIdle } from '../app/perf';
+ import '../styles/perf.css'; // graphics tiers: after every other sheet so it wins
++import { attachTextProbe } from '../app/textProbe';
+ 
+ initIcons();
+ 
+@@ -97,6 +98,7 @@ async function boot() {
+     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.NO_CENTER }, // #stage always has the game's aspect (layout.ts)
+     scene: [TownScene], // the arena and the Tower are added below, when they are needed; the UI keeps one awake
+   });
++  attachTextProbe(game);
+   attachPerf(game); // frame cap follows the tier; auto mode drops a tier if the frame rate stays low
+   // re-read #stage's size first: refresh() alone would scale to the stale parent size
+   const refresh = () => {
+diff --git a/src/web/styles/depth.css b/src/web/styles/depth.css
+index 70ffbfd..de71e74 100644
+--- a/src/web/styles/depth.css
++++ b/src/web/styles/depth.css
+@@ -117,7 +117,7 @@
+ @keyframes mk-spin { to { filter: hue-rotate(360deg); } }
+ .mk-count { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: #d9cff5; cursor: help; }
+ .mk-count b { color: var(--m-moon); margin-left: 2px; }
+-.mk-dot { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-style: normal; font-size: 9px; border: 1.5px solid var(--ink-deep); background: var(--mkc, var(--m-lav)); color: var(--ink); }
++.mk-dot { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-style: normal; font-size: 10px; line-height: 1; border: 1.5px solid var(--ink-deep); background: var(--mkc, var(--m-lav)); color: var(--ink); }
+ .mk-dot.off { background: transparent; border: 1.5px dashed rgba(212, 200, 247, 0.4); }
+ /* the reveal on the result screen */
+ .mk-reveal {
+@@ -238,7 +238,7 @@ i.up.l3.on { background: var(--epic); }
+ .bc-tags { display: flex; align-items: center; gap: 3px; min-height: 16px; flex-wrap: wrap; }
+ .bc-tags .star-pips { margin-left: 0; }
+ .bc-tags .mk { margin-left: 0; }
+-.bc-rar { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 6px; background: var(--epic); color: #fff; }
++.bc-rar { font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 6px; background: var(--epic); color: #fff; }
+ .bc-sk.rar-rare .bc-rar { background: var(--rare); color: var(--rare-deep); }
+ .bc-relics { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+ .bc-relic { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+diff --git a/src/web/styles/farm.css b/src/web/styles/farm.css
+index 91921fe..af21330 100644
+--- a/src/web/styles/farm.css
++++ b/src/web/styles/farm.css
+@@ -595,6 +595,6 @@ body.hdragging, body.hdragging * { cursor: grabbing !important; }
+ 
+ /* the top bar: a name under each number, tap for its card (owner 2026-12-03) */
+ .tn-res .tres { position: relative; cursor: pointer; }
+-.tn-res .tres-n { position: absolute; left: 0; right: 0; bottom: -13px; text-align: center; font-size: 10px; line-height: 1; color: #d6cdf5; white-space: nowrap; pointer-events: none; }
++.tn-res .tres-n { position: absolute; left: 0; right: 0; bottom: -13px; text-align: center; font-size: 11px; line-height: 1; color: #d6cdf5; white-space: nowrap; pointer-events: none; }
+ .tn-res { padding-bottom: 12px; }
+ .tn-res .tres-ticket { box-shadow: 0 0 0 2px #ffd572; border-radius: 999px; }
+diff --git a/src/web/ui/sceneText.ts b/src/web/ui/sceneText.ts
+new file mode 100644
+index 0000000..29eb6bb
+--- /dev/null
++++ b/src/web/ui/sceneText.ts
+@@ -0,0 +1,32 @@
++/**
++ * Sizes for text drawn on the Phaser canvas. The canvas is a 640×300 world scaled to fit the screen, so a 9 px label
++ * is 5–6 px on an upright phone. A scene asks `sceneFont(designSize, cssPxPerWorldUnit)` when it builds a text and
++ * again when the screen or the "Large text" setting changes (layout.ts `stageScale`, textSize.ts `onBigText`):
++ * - no text is under TEXT_FLOOR CSS px on screen (TEXT_FLOOR_BIG with Large text), as far as `cap` allows: a caller
++ *   passes the largest size its box can hold;
++ * - Large text also makes the small print 25% larger; text that is a heading already (40 px and up) stays.
++ */
++import { isBigText } from './textSize';
++
++/** smallest canvas text on screen, CSS px */
++export const TEXT_FLOOR = 11;
++const BIG = 1.25;
++export const TEXT_FLOOR_BIG = TEXT_FLOOR * BIG;
++
++/** how much Large text grows a design size: ×1.25 up to 20 px, fading to ×1 at 40 px (the order of sizes is kept) */
++const grown = (base: number) => base * (1 + (BIG - 1) * Math.max(0, Math.min(1, (40 - base) / 20)));
++
++/**
++ * Font size in world px for a text designed at `base`. `perUnit`: CSS px per world unit where the text shows
++ * (canvas scale × the camera's zoom over the canvas's own). `cap`: the most its place can hold (default 2.2 × base).
++ */
++export function sceneFont(base: number, perUnit: number, cap = base * 2.2): number {
++  const big = isBigText();
++  const floor = (big ? TEXT_FLOOR_BIG : TEXT_FLOOR) / Math.max(0.05, perUnit);
++  const want = Math.max(big ? grown(base) : base, floor);
++  // half pixels: the text is drawn at 2× or more, and a size that moves by less would redraw for nothing
++  return Math.round(Math.max(base, Math.min(cap, want)) * 2) / 2;
++}
++
++/** `sceneFont` as a style value */
++export const scenePx = (base: number, perUnit: number, cap?: number) => `${sceneFont(base, perUnit, cap)}px`;
+diff --git a/src/web/ui/textSize.ts b/src/web/ui/textSize.ts
+index 85f38fe..d70f29c 100644
+--- a/src/web/ui/textSize.ts
++++ b/src/web/ui/textSize.ts
+@@ -1,6 +1,7 @@
+ /**
+  * "Large text" (settings panel): html.big-text raises the small print (skill pills, tags, notes, tooltips,
+  * fight summary, log) to a readable size without changing the one-screen layout. Saved per device.
++ * The canvas text follows it too (sceneText.ts): the scenes ask for their font sizes there and hear `onBigText`.
+  * Asked for by the retiree persona in the Nov 2026 playtests (11–13px text was unreadable for him).
+  */
+ import { L } from '../../shared/i18n';
+@@ -20,7 +21,13 @@ function apply() {
+ apply();
+ 
+ export const isBigText = () => on;
++const heard: (() => void)[] = [];
++/** Called when the setting changes (the scenes redraw their text at the new size). */
++export function onBigText(fn: () => void) {
++  heard.push(fn);
++}
+ export function setBigText(v: boolean) {
++  if (v === on) return;
+   on = v;
+   try {
+     localStorage.setItem(KEY, v ? '1' : '0');
+@@ -28,6 +35,7 @@ export function setBigText(v: boolean) {
+     /* private mode: this visit only */
+   }
+   apply();
++  for (const fn of heard) fn();
+ }
+ 
+ /** checkbox row for the 🎚 settings panel */
+diff --git a/src/web/ui/textsize.css b/src/web/ui/textsize.css
+index 8573127..f40f6c9 100644
+--- a/src/web/ui/textsize.css
++++ b/src/web/ui/textsize.css
+@@ -14,3 +14,8 @@ html.big-text .gd-text { font-size: 17px; }
+ html.big-text .bp-diff, html.big-text .bp-ba { font-size: 16px; }
+ html.big-text .relic-card, html.big-text .rv-lead { font-size: 15px; }
+ html.big-text small, html.big-text .small, html.big-text .muted.small { font-size: max(13px, 0.92em); }
++/* the town bar's resource names (a <small> with its own size), the mark dots on a skill row, the build card's rarity tag */
++html.big-text .tn-res .tres-n { font-size: 13px; bottom: -15px; }
++html.big-text .tn-res { padding-bottom: 16px; }
++html.big-text .mk-dot { width: 18px; height: 18px; font-size: 12px; }
++html.big-text .bc-rar { font-size: 13px; }
+diff --git a/tests/e2e/README.md b/tests/e2e/README.md
+index c48505e..ce17382 100644
+--- a/tests/e2e/README.md
++++ b/tests/e2e/README.md
+@@ -78,6 +78,12 @@ console errors" and "no failed requests" for what it did.
+   screen at four sizes, the night pattern, no game code or YouTube before a tap, reduced motion), old `/?replay=` links,
+   TH / EN, waitlist, feedback, Play → `/play`, `/admin` and the waitlist / feedback / events / admin API rules. It
+   signs up test entries and trips the admin lockout: run it on its own fresh server, and before `npm run security`.
++- `text-size.mjs` (`ADMIN_TOKEN=… node text-size.mjs <baseUrl> <outDir>`, server with `TEST_TOOLS=on`): how big the
++  canvas text really is on screen, in CSS px, at the three viewports with "Large text" off and on: the town (as it
++  opens and at the farthest zoom), a fight and a Tower climb (in a room and in the whole-tower view). It reads
++  `window.__sceneText()` (`src/web/app/textProbe.ts`), writes the table to `text-size.md`, and fails when a text is
++  under 11 px (`FLOOR=<px>`, `FLOOR=0` only measures) or two standing canvas texts overlap. `ONLY=town|fight|tower`,
++  `BIG=0,1`.
+ 
+ Each script makes many new players from one IP and the server allows 30 new towns per IP per hour, so give every
+ script its own fresh server. On Windows, node sometimes ends a finished script with a libuv assertion (exit code
+diff --git a/tests/e2e/text-size.mjs b/tests/e2e/text-size.mjs
+new file mode 100644
+index 0000000..79878ac
+--- /dev/null
++++ b/tests/e2e/text-size.mjs
+@@ -0,0 +1,221 @@
++// How big the canvas text really is on screen (CSS px), per screen and viewport, with "Large text" off and on.
++// Reads window.__sceneText() (src/web/app/textProbe.ts) while the town, a fight and a Tower climb are on screen.
++// Usage: ADMIN_TOKEN=<the server's> node text-size.mjs <baseUrl> <outDir>   (server with TEST_TOOLS=on; VP=desktop,land,phone;
++// BIG=0,1; ONLY=town|fight|tower; FLOOR=<px>, 0 = measure only). Writes screenshots, text-size.json and text-size.md
++// (the table), and fails when a text a player reads is under FLOOR px or two standing canvas texts overlap.
++import fs from 'node:fs';
++import path from 'node:path';
++import { BASE, OUT, VIEWPORTS, ok, only, session, summary } from './lib.mjs';
++
++const TOKEN = process.env.ADMIN_TOKEN ?? '';
++/** smallest canvas text allowed on screen, CSS px (sceneText.ts TEXT_FLOOR; 0.3 px of slack for rounding) */
++const FLOOR = Number(process.env.FLOOR ?? 11);
++const vps = (process.env.VP ?? 'desktop,land,phone').split(',').map((k) => VIEWPORTS[k]).filter(Boolean);
++const bigs = (process.env.BIG ?? '0,1').split(',').map((b) => b === '1');
++const rid = () => 'ts' + Math.random().toString(36).slice(2, 12);
++const table = [];
++
++async function testPlayer(pid) {
++  if (!TOKEN) return false;
++  const r = await fetch(BASE + '/api/admin/test-player', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOKEN }, body: JSON.stringify({ playerId: pid }) });
++  return r.status === 200;
++}
++
++/** read the canvas texts every `step` ms for `ms`: one frame per read, added to `frames` */
++async function record(s, frames, ms, step = 150) {
++  const end = Date.now() + ms;
++  do {
++    frames.push(await s.p.evaluate(() => window.__sceneText?.() ?? []).catch(() => []));
++    if (Date.now() < end) await s.p.waitForTimeout(step);
++  } while (Date.now() < end);
++}
++
++/** one kind of text: the font size and the words, numbers folded ("-12" and "-7" are one kind) */
++const kindOf = (r) => `${r.font}|${r.text.replace(/\d+/g, '#')}`;
++const at = (r) => `${Math.round(r.x / 4)},${Math.round(r.y / 4)}`;
++
++/**
++ * What the frames say. Per kind of text: the size it is read at (the largest seen: a pop-up number grows in, a
++ * standing text never changes). Standing overlaps: two texts on top of each other at the same places in 5 frames or
++ * more (pop-up numbers cross each other for a moment by design). `keep` drops frames and rows that are not judged.
++ */
++function analyse(frames, keep = (rows) => rows) {
++  const kinds = new Map();
++  const over = new Map();
++  let prev = null;
++  for (const all of frames) {
++    const rows = keep(all, prev);
++    prev = all;
++    for (const r of rows) {
++      const k = kindOf(r);
++      const x = kinds.get(k);
++      if (!x) kinds.set(k, { ...r, max: r.px, n: 1 });
++      else {
++        x.max = Math.max(x.max, r.px);
++        x.n++;
++      }
++    }
++    for (let i = 0; i < rows.length; i++)
++      for (let j = i + 1; j < rows.length; j++) {
++        const a = rows[i];
++        const b = rows[j];
++        const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
++        const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
++        // text boxes carry empty line padding (Thai marks): only a real overlap counts
++        if (w <= 3 || h <= Math.min(a.h, b.h) * 0.45) continue;
++        const k = `"${a.text}" × "${b.text}" @${at(a)}/${at(b)}`;
++        over.set(k, (over.get(k) ?? 0) + 1);
++      }
++  }
++  // a pop-up caught in one or two frames only was still growing in: not enough to know its size
++  return { kinds: [...kinds.values()].filter((r) => r.n >= 3), over: [...over].filter(([, n]) => n >= 5).map(([k]) => k.replace(/ @.*$/, '')) };
++}
++
++function report(vp, big, screen, res) {
++  const tag = `${vp.label}${big ? ' large' : ''}: ${screen}`;
++  const small = res.kinds.filter((r) => r.max < FLOOR - 0.3);
++  ok(`${tag}: canvas text is on screen`, res.kinds.length > 0, `${res.kinds.length} kinds`);
++  if (FLOOR) ok(`${tag}: no canvas text under ${FLOOR}px`, small.length === 0, small.map((r) => `"${r.text}" ${r.max}px`).join(', '));
++  ok(`${tag}: no standing canvas texts overlap`, res.over.length === 0, [...new Set(res.over)].slice(0, 4).join(', '));
++  // the table: one row per font size, the range of sizes on screen and two examples
++  const by = new Map();
++  for (const r of res.kinds) {
++    const x = by.get(r.font) ?? { font: r.font, lo: r.max, hi: r.max, eg: [] };
++    x.lo = Math.min(x.lo, r.max);
++    x.hi = Math.max(x.hi, r.max);
++    if (x.eg.length < 2) x.eg.push(r.text.trim());
++    by.set(r.font, x);
++  }
++  for (const r of [...by.values()].sort((a, b) => a.lo - b.lo)) table.push({ vp: vp.label, big, screen, font: r.font, text: r.eg.join(' , '), px: r.lo, max: r.hi });
++}
++
++const keys = (pid, big, more = {}) => ({ keys: { 'mochi.pid': pid, 'mochi.bigText': big ? '1' : '0', ...more } });
++
++async function town(vp, big, pid) {
++  const s = await session(vp, keys(pid, big));
++  try {
++    await s.open();
++    await s.waitView('town');
++    // heroes at work: the map shows the worker counts
++    await s.tap('[data-a="farmFill"]', 600);
++    await s.p.waitForTimeout(3500);
++    await s.shot(`town${big ? '-large' : ''}`);
++    let frames = [];
++    await record(s, frames, 1500);
++    report(vp, big, 'town', analyse(frames));
++    if (!big) {
++      // the setting works at once: the map's names grow when Large text is switched on, and go back when it is off
++      const names = async () => Math.max(0, ...(await s.p.evaluate(() => window.__sceneText?.() ?? [])).filter((r) => r.scene === 'town').map((r) => r.px));
++      const flip = async (on) => {
++        await s.p.evaluate((v) => {
++          if (!document.querySelector('.vol-panel input[data-bigtext]')) document.querySelector('.vol-btn')?.click();
++          const cb = document.querySelector('.vol-panel input[data-bigtext]');
++          if (!cb) return;
++          cb.checked = v;
++          cb.dispatchEvent(new Event('change', { bubbles: true }));
++        }, on);
++        await s.p.waitForTimeout(400);
++      };
++      const off = await names();
++      await flip(true);
++      const on = await names();
++      await flip(false);
++      const back = await names();
++      await s.p.evaluate(() => document.querySelector('.vol-panel .vol-x')?.click());
++      ok(`${vp.label}: town: switching Large text on makes the map's text larger at once, off puts it back`, on > off * 1.1 && Math.abs(back - off) < 0.2, `${off} → ${on} → ${back} px`);
++    }
++    // the farthest zoom: the whole town on screen, the smallest the map's text gets
++    for (let i = 0; i < 6; i++) await s.tap('.tn-zoom [data-zoom="out"]', 350);
++    await s.p.waitForTimeout(900);
++    await s.shot(`town-far${big ? '-large' : ''}`);
++    frames = [];
++    await record(s, frames, 1200);
++    report(vp, big, 'town (farthest zoom)', analyse(frames));
++    s.clean(`text size town${big ? ' large' : ''}`);
++  } finally {
++    await s.close();
++  }
++}
++
++async function fight(vp, big, pid) {
++  const s = await session(vp, keys(pid, big));
++  try {
++    await s.open();
++    await s.waitView('town');
++    await s.tap('.tn-play[data-a="enterArena"]', 1200);
++    await s.waitFor('.pk-card', 6000);
++    await s.p.waitForTimeout(700);
++    await s.tap('.pk-card', 800);
++    await s.tap('.pk-start', 1800);
++    await s.waitView('shop');
++    if (await s.has('.day-splash')) await s.tap('.day-splash .ds-card', 500);
++    for (let i = 0; i < 4; i++) {
++      const b = s.p.locator('.card.offer:not(.cant):not(.sold)').first();
++      if (!(await b.count())) break;
++      await (s.touch ? b.tap({ timeout: 3000 }) : b.click({ timeout: 3000 })).catch(() => {});
++      await s.p.waitForTimeout(450);
++    }
++    await s.tap('[data-a="fight"]', 600);
++    if ((await s.view()) === 'shop') await s.tap('[data-a="fight"]', 600);
++    await s.waitView('fighting', 6000);
++    const frames = [];
++    await record(s, frames, 350, 100);
++    await s.shot(`fight-vs${big ? '-large' : ''}`);
++    await record(s, frames, 4500, 120);
++    await s.shot(`fight${big ? '-large' : ''}`);
++    await record(s, frames, 6000, 120);
++    await s.shot(`fight-late${big ? '-large' : ''}`);
++    report(vp, big, 'fight', analyse(frames));
++    s.clean(`text size fight${big ? ' large' : ''}`);
++  } finally {
++    await s.close();
++  }
++}
++
++async function tower(vp, big, pid) {
++  const s = await session(vp, keys(pid, big, { 'mm.story.zones.v1': '["garden","cave","spire","crown"]' }));
++  try {
++    await s.open();
++    await s.waitView('town');
++    await s.waitFor('.tn-nav', 6000);
++    await s.tap('.tn-n-tower[data-a="goto"]', 2000);
++    await s.waitFor('[data-a="towerTaster"], [data-a="towerClimb"]', 6000);
++    if (!(await s.tap('[data-a="towerTaster"]:not([disabled])', 1500))) {
++      await s.tap('[data-a="towerAuto"]', 700);
++      await s.tap('[data-a="towerClimb"][data-i="practice"]:not([disabled])', 1500);
++    }
++    if (await s.has('.st-skip')) await s.tap('.st-skip', 900);
++    const frames = [];
++    await record(s, frames, 4000);
++    await s.shot(`tower${big ? '-large' : ''}`);
++    await record(s, frames, 8000);
++    await s.shot(`tower-late${big ? '-large' : ''}`);
++    // the camera dives into a room and pulls back out: only frames where it stands still are read. In a room
++    // (its closest zoom) every text counts; in the tower view only what is drawn on the outer wall and over it
++    // (depth 20 to 29: the rooms' own texts are behind the wall there, the team panel belongs to a room).
++    const tw = (rows) => rows.filter((r) => r.scene === 'tower');
++    const room = Math.max(0, ...frames.flatMap((f) => tw(f).map((r) => r.cam)));
++    const still = (rows, prev) => !!prev && tw(rows).length > 0 && tw(prev)[0]?.cam === tw(rows)[0].cam;
++    report(vp, big, 'tower (a room)', analyse(frames, (rows, prev) => (still(rows, prev) && tw(rows)[0].cam >= room * 0.97 ? tw(rows) : [])));
++    report(vp, big, 'tower (whole tower)', analyse(frames, (rows, prev) => (still(rows, prev) && tw(rows)[0].cam <= room * 0.35 ? tw(rows).filter((r) => r.depth >= 20 && r.depth < 30) : [])));
++    s.clean(`text size tower${big ? ' large' : ''}`);
++  } finally {
++    await s.close();
++  }
++}
++
++for (const vp of vps)
++  for (const big of bigs) {
++    const pid = rid();
++    ok(`${vp.label}: the test player is set up`, await testPlayer(pid), TOKEN ? '' : 'ADMIN_TOKEN is not set');
++    if (only('town')) await town(vp, big, pid);
++    if (only('fight')) await fight(vp, big, pid);
++    if (only('tower')) await tower(vp, big, pid);
++  }
++
++const md = ['| viewport | Large text | screen | font (world px) | examples | on screen (CSS px) |', '|---|---|---|---|---|---|'];
++for (const r of table) md.push(`| ${r.vp} | ${r.big ? 'on' : 'off'} | ${r.screen} | ${r.font} | ${String(r.text).replace(/\|/g, '/').replace(/\n/g, ' ')} | ${r.px}${r.max > r.px + 0.2 ? `–${r.max}` : ''} |`);
++fs.writeFileSync(path.join(OUT, 'text-size.md'), md.join('\n') + '\n');
++fs.writeFileSync(path.join(OUT, 'text-size.json'), JSON.stringify(table, null, 1));
++console.log('\n' + md.join('\n'));
++summary('text-size-checks.json');
+?? codex-review.txt
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --stat 67786e34ee50ca89bc2ec59736d8cc1e85043bce; git diff 67786e34ee50ca89bc2ec59736d8cc1e85043bce -- src/web/features/tower/towerScene.ts src/web/features/town/townScene.ts' in C:\Users\Tenny\orca\workspaces\arena-game-jj\scene-text-size
+ succeeded in 273ms:
+ docs/FACTS.md                         |   1 +
+ src/web/app/layout.ts                 |  13 ++
+ src/web/app/textProbe.ts              |  67 +++++++++++
+ src/web/features/fight/combatScene.ts |  42 +++++--
+ src/web/features/fight/fighterFx.ts   |  10 +-
+ src/web/features/tower/towerScene.ts  | 175 ++++++++++++++++++++++-----
+ src/web/features/town/townLife.ts     |   4 +-
+ src/web/features/town/townMoments.ts  |  13 +-
+ src/web/features/town/townScene.ts    |  77 +++++++++++-
+ src/web/play/main.ts                  |   2 +
+ src/web/styles/depth.css              |   4 +-
+ src/web/styles/farm.css               |   2 +-
+ src/web/ui/sceneText.ts               |  32 +++++
+ src/web/ui/textSize.ts                |   8 ++
+ src/web/ui/textsize.css               |   5 +
+ tests/e2e/README.md                   |   6 +
+ tests/e2e/text-size.mjs               | 221 ++++++++++++++++++++++++++++++++++
+ 17 files changed, 632 insertions(+), 50 deletions(-)
+diff --git a/src/web/features/tower/towerScene.ts b/src/web/features/tower/towerScene.ts
+index 370c4bc..3b48686 100644
+--- a/src/web/features/tower/towerScene.ts
++++ b/src/web/features/tower/towerScene.ts
+@@ -13,6 +13,9 @@
+ import Phaser from 'phaser';
+ import { ZOOM } from '../../app/view';
+ import { whenIdle } from '../../app/perf';
++import { onStagePlaced, stageScale } from '../../app/layout';
++import { sceneFont } from '../../ui/sceneText';
++import { isBigText, onBigText } from '../../ui/textSize';
+ import { L } from '../../../shared/i18n';
+ import { HEROES_BY_ID } from '../../../sim/heroes';
+ import { hashSeed } from '../../../sim/rng';
+@@ -198,7 +201,12 @@ export class TowerScene extends Phaser.Scene {
+   /** objects that live as long as the room's fight (weak icons, panel texts, result card) */
+   private roomObjs: Phaser.GameObjects.GameObject[] = [];
+   private weakObjs: Phaser.GameObjects.GameObject[] = [];
+-  private cards: { x: number; y: number; portrait: Phaser.GameObjects.Image; name: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Text; hpT: Phaser.GameObjects.Text }[] = [];
++  private cards: { x: number; y: number; portrait: Phaser.GameObjects.Image; name: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Text; hpT: Phaser.GameObjects.Text; tagText: string; hpText: string }[] = [];
++  /** CSS px one world unit takes on screen in a room (layout.ts stageScale), and what the texts were last sized for */
++  private ts = 1;
++  private textKey = '';
++  /** the team cards use the large layout: the HP number sits on a taller bar (small screens, Large text) */
++  private cardBig = false;
+   private fxl!: FxLayer;
+   /** floor-level drawing under the fighters (shadows, target rings) and the team panel */
+   private under!: Phaser.GameObjects.Graphics;
+@@ -239,9 +247,65 @@ export class TowerScene extends Phaser.Scene {
+     calmCamera(this.cameras.main); // its shakes and flashes (and the bosses') follow reduced motion / Calm screen
+     this.todo = this.build();
+     if (!data?.lazy) this.finishBuild();
++    // text sizes follow the screen and the Large text setting (sceneText.ts)
++    onStagePlaced(() => this.sys.isActive() && this.syncText());
++    onBigText(() => this.syncText());
++    this.events.on('wake', () => this.syncText());
+     resolveReady(this);
+   }
+ 
++  /** font size (world px) of a text read in a room, designed at `base`; `cap`: the most its place holds */
++  private fs(base: number, cap?: number) {
++    return sceneFont(base, this.ts, cap);
++  }
++  /** the same for a text read in the tower view (the camera is zoomed out to Z_TOWER) */
++  private fsTower(base: number, cap?: number) {
++    return sceneFont(base, this.ts * Z_TOWER, cap);
++  }
++  /** a pop-up number or word: at least the floor, and a bigger hit still reads bigger */
++  private popSize(size: number) {
++    return Math.max(this.fs(size), this.fs(11) + (size - 11) * 0.5);
++  }
++
++  /**
++   * Size every standing text for the screen as it is now: called when the canvas is placed, when the Large text
++   * setting changes and before a room is entered. Texts made later ask fs() as they are made.
++   */
++  private syncText() {
++    const st = this.sys.isActive() ? stageScale() : null;
++    if (st && !st.moving) this.ts = st.s;
++    const key = `${this.ts.toFixed(2)}|${isBigText()}`;
++    // (before the build's last step there is nothing to size yet: it calls this again)
++    if (key === this.textKey || !this.hint) return;
++    this.textKey = key;
++    for (let n = 1; n <= TOWER_FLOORS; n++) {
++      const r = this.rooms[n - 1];
++      const sh = this.shells[n - 1];
++      if (!r || !sh) continue;
++      r.head.setFontSize(this.fs(13));
++      r.status.setFontSize(this.fs(15));
++      r.lock.setFontSize(this.fs(16));
++      sh.label.setFontSize(this.fsTower(64));
++      sh.info.setFontSize(this.fsTower(44));
++      sh.fell.setFontSize(this.fsTower(38));
++      this.fitShell(n);
++    }
++    this.hint?.setFontSize(this.fsTower(40));
++    this.layoutCards();
++  }
++
++  /** a floor's lines beside the tower: the fallen under the monster's line, both inside what the tower view shows */
++  private fitShell(n: number) {
++    const sh = this.shells[n - 1];
++    if (!sh) return;
++    // the tower view is H / Z_TOWER world units tall and W / Z_TOWER wide, centred on the tower
++    const room = W / Z_TOWER / 2 - (TX + RW + 34 - CX) - 20;
++    for (const t of [sh.info, sh.fell]) t.setScale(Math.min(1, room / Math.max(1, t.width)));
++    sh.fell.setY(roomMid(n) + Math.max(56, this.fsTower(44) * 0.62 + this.fsTower(38) * 0.62));
++    const head = this.rooms[n - 1]?.head;
++    head?.setScale(Math.min(1, (RW - 110) / Math.max(1, head.width)));
++  }
++
+   finishBuild() {
+     while (this.todo && !this.todo.next().done);
+     this.todo = null;
+@@ -294,6 +358,7 @@ export class TowerScene extends Phaser.Scene {
+     for (const id of LINE_ICON_IDS) if (!this.textures.exists(`ln_${id}`)) this.load.image(`ln_${id}`, lineIcon(id));
+     this.load.start();
+     this.applyCam();
++    this.syncText();
+ 
+     // tower view: drag or wheel to scroll, tap a lit floor to watch it
+     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.mode === 'tower' && this.scrollBy(dy * 0.8 / this.camZ));
+@@ -430,7 +495,7 @@ export class TowerScene extends Phaser.Scene {
+     const top = Math.max(1, c.reached);
+     this.marker = this.add
+       .text(TX + RW + 34, roomMid(top) - 90, c.reached ? L(`ถึงชั้น ${c.reached}!`, `Reached F${c.reached}!`) : L('ยังไม่ผ่านชั้นแรก', 'F1 not cleared'), {
+-        fontFamily: FONT, fontSize: '72px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 10, fontStyle: 'bold',
++        fontFamily: FONT, fontSize: `${this.fsTower(72)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 10, fontStyle: 'bold',
+       })
+       .setOrigin(0, 0.5)
+       .setDepth(25);
+@@ -645,10 +710,12 @@ export class TowerScene extends Phaser.Scene {
+       if (n > tried) r.dark.fillStyle(0x0b0820, 0.62).fillRect(TX, roomTop(n), RW, RH);
+       r.lock.setText(n <= tried ? '' : n === tried + 1 ? L('ยังไปไม่ถึง', 'Not reached yet') : '🔒');
+       this.shells[n - 1].info.setText(bits);
++      // (the lines are fitted below, after the fallen are written)
+       // who fell on this floor: a red outline and their names on the wall, a gravestone in the room
+       const lost = done ? this.fellOn(done) : [];
+       const sh = this.shells[n - 1];
+       sh.fell.setText(lost.length ? `🪦 ${lost.map(heroName).join(', ')}` : '');
++      this.fitShell(n);
+       sh.ring.clear();
+       if (lost.length) sh.ring.lineStyle(10, 0xff6b7a, 0.85).strokeRoundedRect(TX - 24, roomTop(n) + 6, RW + 48, RH - 12, 18);
+       for (const g of this.staticGraves.get(n) ?? []) g.destroy();
+@@ -857,7 +924,7 @@ export class TowerScene extends Phaser.Scene {
+       const key = `ln_${line}`;
+       const icon = this.textures.exists(key)
+         ? this.add.image(cx, y, key).setDisplaySize(12, 12).setDepth(7.6)
+-        : this.add.text(cx, y, line.slice(0, 1), { fontFamily: FONT, fontSize: '9px', color: '#fff' }).setOrigin(0.5).setDepth(7.6);
++        : this.add.text(cx, y, line.slice(0, 1), { fontFamily: FONT, fontSize: `${this.fs(9, 12)}px`, color: '#fff' }).setOrigin(0.5).setDepth(7.6);
+       if (!weak) {
+         icon.setAlpha(0.45);
+         const slash = this.add.rectangle(cx, y, 14, 1.6, 0xff8a8a).setAngle(-45).setDepth(7.7);
+@@ -882,8 +949,36 @@ export class TowerScene extends Phaser.Scene {
+       const tag = this.add.text(x + CARD_W - 28, py + 4, '', { fontFamily: FONT, fontSize: '9px', color: '#cfc6ff' }).setOrigin(1, 0).setDepth(31);
+       const hpT = this.add.text(x + 40, py + 30, '', { fontFamily: FONT, fontSize: '9px', color: '#ffffff' }).setDepth(31);
+       this.roomObjs.push(portrait, name, tag, hpT);
+-      return { x, y: py, portrait, name, tag, hpT };
++      return { x, y: py, portrait, name, tag, hpT, tagText: '', hpText: '' };
+     });
++    this.syncText();
++    this.layoutCards();
++  }
++
++  /**
++   * The team cards' text for the screen as it is. Where the design sizes (11 / 9 px) are readable the card keeps its
++   * look: name, bar, the HP number under it. Where they are not (a phone: one world unit is well under a CSS px, or
++   * Large text) the card has two rows: name and place, then a taller bar with the HP number on it.
++   */
++  private layoutCards() {
++    const fh = this.fs(9, 19);
++    this.cardBig = fh > 10.5;
++    const big = this.cardBig;
++    for (const c of this.cards) {
++      c.name.setFontSize(this.fs(11, 19)).setOrigin(0, big ? 0.5 : 0).setPosition(c.x + 40, c.y + (big ? 12 : 3));
++      c.tag.setFontSize(this.fs(9, 19)).setOrigin(1, big ? 0.5 : 0).setPosition(c.x + CARD_W - (big ? 6 : 28), c.y + (big ? 12 : 4));
++      c.hpT.setFontSize(fh).setOrigin(big ? 0.5 : 0, big ? 0.5 : 0).setPosition(big ? c.x + 40 + (CARD_W - 70) / 2 : c.x + 40, c.y + (big ? 32.5 : 30));
++      c.hpT.setStroke('#1d1612', big ? 3 : 0);
++      this.fitCard(c);
++    }
++  }
++
++  /** a card's texts inside their places: a long name shrinks first, then gives way to the place tag's room */
++  private fitCard(c: TowerScene['cards'][number]) {
++    // (large layout: the number may reach a little past the bar's ends, up to the ultimate's dot)
++    c.hpT.setScale(Math.min(1, (CARD_W - (this.cardBig ? 66 : 44)) / Math.max(1, c.hpT.width)));
++    const room = this.cardBig ? CARD_W - 46 - (c.tag.text ? c.tag.width + 6 : 0) : CARD_W - 40 - 30 - (c.tag.text ? c.tag.width + 4 : 0);
++    c.name.setScale(Math.min(1, room / Math.max(1, c.name.width)));
+   }
+ 
+   /** the heroes still standing take the formation in fight order (0 = front, nearest the monster) */
+@@ -955,23 +1050,36 @@ export class TowerScene extends Phaser.Scene {
+     const objs: Phaser.GameObjects.GameObject[] = [];
+     const dim = this.add.rectangle(TX, rt, RW, RH, 0x0b0820, 0).setOrigin(0, 0).setDepth(25);
+     const band = this.add.rectangle(CX, rt + 110, RW + 120, 86, 0x1b1236, 0.92).setStrokeStyle(2, 0xffd56b, 0.8).setAngle(-3).setDepth(26).setScale(1, 0);
+-    const title = this.add.text(CX, rt + 84, kindTag(fl.kind), { fontFamily: FONT, fontSize: '13px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27).setAlpha(0);
++    const title = this.add.text(CX, rt + 84, kindTag(fl.kind), { fontFamily: FONT, fontSize: `${this.fs(13, 18)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27).setAlpha(0);
+     const name = this.add
+       .text(CX, rt + 108, L(m.name.th, m.name.en), { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 7, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(27)
+       .setScale(1.6)
+       .setAlpha(0);
+-    const lab = this.add.text(CX - 150, rt + 140, `${L('จุดอ่อน', 'Weak')}                ${L('ต้าน', 'Resists')}`, { fontFamily: FONT, fontSize: '11px', color: '#cfc6ff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0, 0.5).setDepth(27).setAlpha(0);
+-    objs.push(dim, band, title, name, lab);
+-    const icons = [...m.weak.map((l) => [l, true] as const), ...m.resist.map((l) => [l, false] as const)];
+-    icons.forEach(([l, weak], i) => {
+-      const cx = CX - 150 + (weak ? 52 + i * 22 : 150 + (i - m.weak.length) * 22);
+-      const key = `ln_${l}`;
+-      const ic = this.textures.exists(key) ? this.add.image(cx, rt + 140, key).setDisplaySize(18, 18) : this.add.text(cx, rt + 140, l, { fontSize: '10px' }).setOrigin(0.5);
+-      ic.setDepth(27).setAlpha(0);
+-      objs.push(ic);
+-    });
++    // "Weak" + its line icons, then "Resists" + its icons: laid out in a row, so a larger font moves what follows
++    const labStyle = { fontFamily: FONT, fontSize: `${this.fs(11, 18)}px`, color: '#cfc6ff', stroke: '#1d1612', strokeThickness: 3 };
++    const row: (Phaser.GameObjects.Text | Phaser.GameObjects.Image)[] = [];
++    let cur = CX - 150;
++    const part = (word: string, lines: readonly string[]) => {
++      if (!lines.length) return;
++      const lab = this.add.text(cur, rt + 140, word, labStyle).setOrigin(0, 0.5);
++      row.push(lab);
++      cur += lab.width + 6;
++      for (const l of lines) {
++        const key = `ln_${l}`;
++        const ic = this.textures.exists(key) ? this.add.image(cur + 11, rt + 140, key).setDisplaySize(18, 18) : this.add.text(cur + 11, rt + 140, l, { fontSize: `${this.fs(10, 12)}px` }).setOrigin(0.5);
++        row.push(ic);
++        cur += 22;
++      }
++      cur += 14;
++    };
++    part(L('จุดอ่อน', 'Weak'), m.weak);
++    part(L('ต้าน', 'Resists'), m.resist);
++    // a row too long for its place under the name (large text) moves left to stay centred on the band
++    const over = Math.max(0, cur - 14 - (CX + 150));
++    for (const o of row) o.setX(o.x - over / 2).setDepth(27).setAlpha(0);
++    objs.push(dim, band, title, name, ...row);
+     this.tweens.add({ targets: dim, fillAlpha: 0.55, duration: 180 });
+     this.tweens.add({ targets: band, scaleY: 1, duration: 200, ease: 'Back.easeOut' });
+     this.tweens.add({ targets: name, scale: 1, alpha: 1, duration: 260, delay: 120, ease: 'Back.easeOut', onComplete: () => this.cameras.main.shake(160, 0.008) });
+@@ -992,9 +1100,9 @@ export class TowerScene extends Phaser.Scene {
+     const objs: Phaser.GameObjects.GameObject[] = [];
+     const card = this.add.rectangle(CX, rt + 100, 280, 100, 0x140e26, 0.92).setStrokeStyle(2, ok ? 0x8fdcb0 : 0xff8a8a).setDepth(26).setScale(0.6).setAlpha(0);
+     const t1 = this.add.text(CX, rt + 68, head, { fontFamily: FONT, fontSize: '22px', color: ok ? '#8fdcb0' : '#ff8a8a', stroke: '#1d1612', strokeThickness: 5, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
+-    const t2 = this.add.text(CX, rt + 95, `⏱ ${fightSecs(fl)}s  ·  💫 ${res.breaks} ${L('สะดุด', 'breaks')}`, { fontFamily: FONT, fontSize: '12px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0.5).setDepth(27);
++    const t2 = this.add.text(CX, rt + 95, `⏱ ${fightSecs(fl)}s  ·  💫 ${res.breaks} ${L('สะดุด', 'breaks')}`, { fontFamily: FONT, fontSize: `${this.fs(12, 19)}px`, color: '#ffffff', stroke: '#1d1612', strokeThickness: 3 }).setOrigin(0.5).setDepth(27);
+     const hero = this.heroes[mvp];
+-    const t3 = this.add.text(CX + 12, rt + 124, `MVP ${hero ? heroName(hero.id) : ''} · ${dealt[mvp] ?? 0}`, { fontFamily: FONT, fontSize: '13px', color: '#ffd56b', stroke: '#1d1612', strokeThickness: 3, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
++    const t3 = this.add.text(CX + 12, rt + 124, `MVP ${hero ? heroName(hero.id) : ''} · ${dealt[mvp] ?? 0}`, { fontFamily: FONT, fontSize: `${this.fs(13, 19)}px`, color: '#ffd56b', stroke: '#1d1612', strokeThickness: 3, fontStyle: 'bold' }).setOrigin(0.5).setDepth(27);
+     const face = hero?.prefix ? this.add.image(t3.x - t3.width / 2 - 13, rt + 136, hero.prefix + '_idle').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(22)).setDepth(27) : null;
+     objs.push(card, t1, t2, t3, ...(face ? [face] : []));
+     for (const o of objs.slice(1)) (o as unknown as Phaser.GameObjects.Components.Alpha).setAlpha(0);
+@@ -1283,7 +1391,7 @@ export class TowerScene extends Phaser.Scene {
+     const s = obj.scale;
+     this.tweens.add({ targets: obj, scale: s * (ult ? 2.2 : 1.7), alpha: 0, duration: 400, ease: 'Back.easeOut', onComplete: () => obj.destroy() });
+     const t = this.add
+-      .text(x, y - 16, name, { fontFamily: FONT, fontSize: ult ? '15px' : '10px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
++      .text(x, y - 16, name, { fontFamily: FONT, fontSize: `${this.fs(ult ? 15 : 10)}px`, color: '#ffffff', stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(12)
+       .setScale(0.4);
+@@ -1480,7 +1588,7 @@ export class TowerScene extends Phaser.Scene {
+     const ultName = HEROES_BY_ID[a.id]?.ult.name;
+     const hex = '#' + col.toString(16).padStart(6, '0');
+     const t2 = this.add
+-      .text(CX + 70, rt + 126, ultName ? `★ ${ultName} ★` : L('ท่าไม้ตาย!', 'ULTIMATE!'), { fontFamily: FONT, fontSize: '15px', color: hex, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
++      .text(CX + 70, rt + 126, ultName ? `★ ${ultName} ★` : L('ท่าไม้ตาย!', 'ULTIMATE!'), { fontFamily: FONT, fontSize: `${this.fs(15)}px`, color: hex, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(27)
+       .setAlpha(0);
+@@ -1533,7 +1641,7 @@ export class TowerScene extends Phaser.Scene {
+     const onUpdate = (_: number, dt: number) => faceOn && face?.update(dt, { x: fp.x, y: fp.y, rot: 0.06, alpha: 1, visible: true, tint: null }, CX - 200, false, false);
+     this.events.on('update', onUpdate);
+     const t1 = this.add
+-      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: '16px', color: look.text, stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
++      .text(CX - 60, rt + 96, m ? L(m.name.th, m.name.en) : '', { fontFamily: FONT, fontSize: `${this.fs(16)}px`, color: look.text, stroke: '#06140a', strokeThickness: 5, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(27)
+       .setAlpha(0);
+@@ -1905,7 +2013,7 @@ export class TowerScene extends Phaser.Scene {
+   private banner(text: string, color: string, big = false) {
+     const y = roomTop(this.roomN) + 92;
+     const t = this.add
+-      .text(CX, y, text, { fontFamily: FONT, fontSize: big ? '28px' : '17px', color, stroke: '#1d1612', strokeThickness: 6, fontStyle: 'bold' })
++      .text(CX, y, text, { fontFamily: FONT, fontSize: `${this.fs(big ? 28 : 17)}px`, color, stroke: '#1d1612', strokeThickness: 6, fontStyle: 'bold' })
+       .setOrigin(0.5)
+       .setDepth(13)
+       .setScale(0.3);
+@@ -2015,7 +2123,7 @@ export class TowerScene extends Phaser.Scene {
+   }
+ 
+   private float(x: number, y: number, text: string, color: string, size: number, delay = 0) {
+-    const t = this.add.text(x, y, text, { fontFamily: FONT, fontSize: `${size}px`, color, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(12).setAlpha(0).setScale(0.6);
++    const t = this.add.text(x, y, text, { fontFamily: FONT, fontSize: `${this.popSize(size)}px`, color, stroke: '#1d1612', strokeThickness: 4, fontStyle: 'bold' }).setOrigin(0.5).setDepth(12).setAlpha(0).setScale(0.6);
+     this.tweens.add({ targets: t, alpha: 1, scale: 1, duration: 120, delay, ease: 'Back.easeOut' });
+     this.tweens.add({ targets: t, y: y - 34, alpha: 0, duration: 800, delay: delay + 450, onComplete: () => t.destroy() });
+   }
+@@ -2137,15 +2245,26 @@ export class TowerScene extends Phaser.Scene {
+       if (h.down) c.portrait.setTint(0x777777);
+       else c.portrait.clearTint();
+       c.name.setColor(h.down ? '#7a7290' : '#ffe3a3');
+-      c.tag.setText(h.down ? '🪦' : tags[Math.min(2, h.slot)]);
++      const big = this.cardBig;
++      const tag = h.down ? '🪦' : tags[Math.min(2, h.slot)];
++      // the large layout has no room for spaces round the slash
++      const hp = h.down ? '' : big ? `${Math.max(0, h.hp)}/${h.max}${h.sh > 0 ? ` 🛡${h.sh}` : ''}` : `${Math.max(0, h.hp)} / ${h.max}${h.sh > 0 ? `  🛡${h.sh}` : ''}`;
++      if (tag !== c.tagText || hp !== c.hpText) {
++        c.tagText = tag;
++        c.hpText = hp;
++        c.tag.setText(tag);
++        c.hpT.setText(hp);
++        this.fitCard(c);
++      }
+       const bx = c.x + 40;
+       const bw = CARD_W - 40 - 30;
+       const f = h.down ? 0 : Math.max(0, Math.min(1, h.hp / h.max));
+-      g.fillStyle(0x1d1612, 0.9).fillRoundedRect(bx - 1, c.y + 19, bw + 2, 9, 3);
+-      g.fillStyle(f < 0.3 ? 0xffb35c : 0x7be08f).fillRoundedRect(bx, c.y + 20, Math.max(1, bw * f), 7, 3);
+-      if (h.sh > 0 && !h.down) g.fillStyle(0x9fd3ff, 0.95).fillRect(bx, c.y + 17, Math.max(1, bw * Math.min(1, h.sh / h.max)), 2);
+-      c.hpT.setText(h.down ? '' : `${Math.max(0, h.hp)} / ${h.max}${h.sh > 0 ? `  🛡${h.sh}` : ''}`);
+-      if (h.ult >= 0) this.ultDot(g, c.x + CARD_W - 15, c.y + 24, 9, h.down || h.ult > 100 ? -1 : h.ult / 100, 0xffd56b);
++      // bar: 9 tall under the name, or (large layout) 17 tall with the number on it
++      const [by, bh] = big ? [c.y + 24, 17] : [c.y + 19, 9];
++      g.fillStyle(0x1d1612, 0.9).fillRoundedRect(bx - 1, by, bw + 2, bh, 3);
++      g.fillStyle(f < 0.3 ? (big ? 0xc9822f : 0xffb35c) : big ? 0x3f9e5a : 0x7be08f).fillRoundedRect(bx, by + 1, Math.max(1, bw * f), bh - 2, 3);
++      if (h.sh > 0 && !h.down) g.fillStyle(0x9fd3ff, 0.95).fillRect(bx, by - 2, Math.max(1, bw * Math.min(1, h.sh / h.max)), 2);
++      if (h.ult >= 0) this.ultDot(g, c.x + CARD_W - 15, c.y + (big ? 32.5 : 24), 9, h.down || h.ult > 100 ? -1 : h.ult / 100, 0xffd56b);
+     });
+   }
+ }
+diff --git a/src/web/features/town/townScene.ts b/src/web/features/town/townScene.ts
+index bc434de..7e93387 100644
+--- a/src/web/features/town/townScene.ts
++++ b/src/web/features/town/townScene.ts
+@@ -3,6 +3,9 @@ import { BUILDINGS } from './townData';
+ import { IMAGES } from '../../art/assets';
+ import { ZOOM } from '../../app/view';
+ import { setSceneCap } from '../../app/perf';
++import { onStagePlaced, stageScale } from '../../app/layout';
++import { sceneFont } from '../../ui/sceneText';
++import { isBigText, onBigText } from '../../ui/textSize';
+ import { L } from '../../../shared/i18n';
+ import type { FarmView } from '../../app/api';
+ import { reducedMotion } from '../fight/fx';
+@@ -28,6 +31,13 @@ const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
+ /** the two front-corner rooms' names stand a little towards the plaza: clear of the zoom buttons and the screen's
+  * edge at the default view (world units) */
+ const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
++/**
++ * The most the map's text grows (sceneText.ts): names up to LABEL_MAX world px, bubbles and tags up to TAG_GROW times
++ * their design size. Zoomed all the way out, an upright phone shows the whole town about 350 px wide; this is what
++ * fits between two landmarks there and still reads at 11 CSS px.
++ */
++const LABEL_MAX = 21;
++const TAG_GROW = 2.05;
+ const LOOK_WAIT_MS = 2500;
+ /** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
+ const TOWN_FPS = 30;
+@@ -67,6 +77,9 @@ export class TownScene extends Phaser.Scene {
+   private loading = new Map<string, Promise<void>>();
+   private lastFarm: FarmView | null = null;
+   private lastUnlock = false;
++  /** what the map's text was last sized for (CSS px per world unit | Large text) and the badges' pulse */
++  private textKey = '';
++  private badgeTweens: Phaser.Tweens.Tween[] = [];
+ 
+   constructor() {
+     super({ key: 'town', active: true });
+@@ -155,6 +168,10 @@ export class TownScene extends Phaser.Scene {
+     this.events.on(Phaser.Scenes.Events.WAKE, () => setSceneCap(TOWN_FPS));
+     this.events.on(Phaser.Scenes.Events.SLEEP, () => setSceneCap(0));
+     this.refreshLabels();
++    // the map's text follows the zoom and the Large text setting; a drag or pinch in flight is left alone
++    onStagePlaced(() => this.syncText());
++    onBigText(() => this.syncText());
++    this.events.on(Phaser.Scenes.Events.WAKE, () => this.syncText());
+     // for checks and the console: what the living town runs (counts, tier, night)
+     (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length, looks: Object.fromEntries(this.looks) });
+     // for checks: show a landmark at another level (display only, the next farm refresh puts it back): plays the moment
+@@ -218,10 +235,61 @@ export class TownScene extends Phaser.Scene {
+     const g = this.add.graphics().fillStyle(color).fillCircle(0, 0, 7).lineStyle(1.5, 0x1d1612).strokeCircle(0, 0, 7);
+     const t = this.add.text(0, 0, mark, { fontFamily: FONT, fontSize: '10px', color: '#1d1612', fontStyle: 'bold' }).setOrigin(0.5);
+     const c = this.add.container(x, y, [g, t]).setDepth(DEPTH.ui + 20).setVisible(false);
+-    if (!reducedMotion()) this.tweens.add({ targets: c, scale: 1.15, duration: 600, yoyo: true, repeat: -1 });
+     this.badges.set(id, c);
+   }
+ 
++  /**
++   * Size the map's text for the zoom the map stands at (and Large text): names and worker counts get a font size,
++   * the bubbles, level tags and badges are scaled whole (their text is redrawn at that scale, so it stays sharp).
++   * Runs when the canvas is placed at rest; a size that did not change costs one string compare.
++   */
++  private syncText() {
++    if (!this.sys.isActive()) return;
++    const st = stageScale();
++    if (!st || st.moving) return;
++    const key = `${st.s.toFixed(2)}|${isBigText()}`;
++    if (key === this.textKey) return;
++    this.textKey = key;
++    for (const b of BUILDINGS) {
++      this.labels.get(b.id)?.setFontSize(sceneFont(11, st.s, LABEL_MAX));
++      this.subs.get(b.id)?.setFontSize(sceneFont(9, st.s, LABEL_MAX));
++      this.placeLabel(b.id);
++    }
++    const k = sceneFont(10, st.s, 10 * TAG_GROW) / 10;
++    const res = Math.min(4, Math.ceil(ZOOM * k * 2) / 2);
++    const sharp = (t: Phaser.GameObjects.Text) => t.style.resolution !== res && t.setResolution(res);
++    for (const b of this.bubbles.values()) {
++      b.box.setScale(k);
++      sharp(b.text);
++    }
++    for (const t of this.lvTags.values()) {
++      t.box.setScale(k);
++      t.up.setScale(k);
++      sharp(t.text);
++      sharp(t.upText);
++    }
++    for (const tw of this.badgeTweens) tw.stop();
++    this.badgeTweens = [];
++    for (const c of this.badges.values()) {
++      c.setScale(k);
++      sharp(c.list[1] as Phaser.GameObjects.Text);
++      if (!reducedMotion()) this.badgeTweens.push(this.tweens.add({ targets: c, scale: 1.15 * k, duration: 600, yoyo: true, repeat: -1 }));
++    }
++    this.life.textK = k;
++    this.moments.textK = k;
++  }
++
++  /** a landmark's name and its worker count ("Mine 1/2"), centred together on the plot */
++  private placeLabel(id: string) {
++    const label = this.labels.get(id);
++    const sub = this.subs.get(id);
++    const img = this.images.get(id);
++    if (!label || !sub || !img || !sub.text) return;
++    const total = label.width + sub.width;
++    label.setOrigin(0, 0).setX(img.x - total / 2);
++    sub.setX(label.x + label.width);
++  }
++
+   private tapBuilding(id: string) {
+     if (id === 'arena') return this.onEnter?.('arena');
+     this.onSelect?.(id);
+@@ -253,10 +321,9 @@ export class TownScene extends Phaser.Scene {
+       const label = this.labels.get(id);
+       if (sub && label) {
+         sub.setText(f ? ` ${jobs.length}/${f.slots[id as 'lumber']}` : '');
+-        // the label and its worker count centred together on the plot
+-        const total = label.width + sub.width;
+-        label.setOrigin(0, 0).setX(this.images.get(id)!.x - total / 2);
+-        sub.setX(label.x + label.width);
++        // no farm: the name alone, centred as it was made
++        if (!f) label.setOrigin(0.5, 0).setX(this.images.get(id)!.x + (LABEL_DX[id] ?? 0));
++        this.placeLabel(id);
+       }
+     }
+     // the "!" on the Hatchery: an egg is ready to hatch, or one waits in the bag while a machine stands empty
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'this.life|this.moments|onStagePlaced|placeStage\\(' src/web/features/town/townScene.ts src/web/app/layout.ts; git diff 67786e34ee50ca89bc2ec59736d8cc1e85043bce -- src/web/features/town/townLife.ts src/web/features/town/townMoments.ts; rg -n 'setView\\(|stageFill|onStagePlaced' src/web" in C:\Users\Tenny\orca\workspaces\arena-game-jj\scene-text-size
+ succeeded in 579ms:
+src/web/app/layout.ts:15: *   cost a layout per frame. placeStage() is the full placement (reads the slot, sizes the canvas).
+src/web/app/layout.ts:86:export function onStagePlaced(fn: () => void) {
+src/web/app/layout.ts:173:  placeStage();
+src/web/app/layout.ts:200:  placeStage();
+src/web/app/layout.ts:280:  placeStage();
+src/web/app/layout.ts:316:export function placeStage() {
+src/web/app/layout.ts:510:      placeStage();
+src/web/app/layout.ts:535:  raf = requestAnimationFrame(() => placeStage());
+src/web/app/layout.ts:541:  placeStage();
+src/web/app/layout.ts:550:  placeStage();
+src/web/features/town/townScene.ts:6:import { onStagePlaced, stageScale } from '../../app/layout';
+src/web/features/town/townScene.ts:152:    this.life = new TownLife(
+src/web/features/town/townScene.ts:163:    this.life.onHeroTap = (id) => this.onSelect?.(id);
+src/web/features/town/townScene.ts:164:    this.moments = new TownMoments(this, this.life, (r) => this.barAt(r), (r) => this.bumpPill(r));
+src/web/features/town/townScene.ts:172:    onStagePlaced(() => this.syncText());
+src/web/features/town/townScene.ts:176:    (window as unknown as { __town?: () => unknown }).__town = () => ({ ...this.lifeStats(), objects: this.children.length, looks: Object.fromEntries(this.looks) });
+src/web/features/town/townScene.ts:182:    initTownWorld(() => this.life.nightTint());
+src/web/features/town/townScene.ts:187:    this.life.update(dt);
+src/web/features/town/townScene.ts:278:    this.life.textK = k;
+src/web/features/town/townScene.ts:279:    this.moments.textK = k;
+src/web/features/town/townScene.ts:308:        this.life.collected(id, b.ready - ready, [b.box.x, b.box.y]);
+src/web/features/town/townScene.ts:309:        this.moments.collected(PRODUCER[id], b.ready - ready, [b.box.x, b.box.y]);
+src/web/features/town/townScene.ts:333:    this.life.setFarm(f);
+src/web/features/town/townScene.ts:378:        this.moments.upgrade({
+src/web/features/town/townScene.ts:500:    return { ...this.life.stats(), tiles: LAYOUT.ground.size, plots: [...LAYOUT.plotOf.keys()].length, nest: `${NEST[0]},${NEST[1]}` };
+diff --git a/src/web/features/town/townLife.ts b/src/web/features/town/townLife.ts
+index 66a0976..1eeec6a 100644
+--- a/src/web/features/town/townLife.ts
++++ b/src/web/features/town/townLife.ts
+@@ -849,6 +849,8 @@ export class TownLife {
+   private t = 0;
+   private busy = new Set<string>();
+   private popTexts: { txt: Phaser.GameObjects.Text; life: number; y0: number }[] = [];
++  /** how much larger than designed the "+N" pops are drawn (the town sets it from the map's zoom and Large text) */
++  textK = 1;
+   private popNext = 0;
+   /** a hero was tapped: show its job's window */
+   onHeroTap?: (id: string) => void;
+@@ -1018,7 +1020,7 @@ export class TownLife {
+     }
+     const p = this.popTexts[this.popNext];
+     this.popNext = (this.popNext + 1) % this.popTexts.length;
+-    p.txt.setText(`+${n}`).setPosition(x, y - 8).setAlpha(1).setVisible(true);
++    p.txt.setText(`+${n}`).setPosition(x, y - 8).setAlpha(1).setScale(this.textK).setVisible(true);
+     p.life = 0;
+     p.y0 = y - 8;
+     fightSfx('pop', { vol: 0.8 });
+diff --git a/src/web/features/town/townMoments.ts b/src/web/features/town/townMoments.ts
+index 5400454..1eec42e 100644
+--- a/src/web/features/town/townMoments.ts
++++ b/src/web/features/town/townMoments.ts
+@@ -46,6 +46,8 @@ export class TownMoments {
+   private hammer: Phaser.GameObjects.Image;
+   private knock: Phaser.GameObjects.Text;
+   private glow: Phaser.GameObjects.Image;
++  /** how much larger than designed the moment's words are drawn (the town sets it from the map's zoom and Large text) */
++  textK = 1;
+   private tagBg: Phaser.GameObjects.Graphics;
+   private tagBig: Phaser.GameObjects.Text;
+   private tagSmall: Phaser.GameObjects.Text;
+@@ -180,7 +182,7 @@ export class TownMoments {
+         this.scene.tweens.add({ targets: this.hammer, angle: 25, duration: 140, yoyo: true, repeat: 2, ease: 'Quad.easeIn' });
+         const s = baseScale();
+         this.scene.tweens.add({ targets: img, scaleY: s * 0.94, scaleX: s * 1.03, duration: 140, yoyo: true, repeat: 2, ease: 'Quad.easeOut' });
+-        this.knock.setText(L('ก๊อก ก๊อก', 'tap tap')).setPosition(x, top - 2).setAlpha(1).setVisible(true);
++        this.knock.setText(L('ก๊อก ก๊อก', 'tap tap')).setPosition(x, top - 2).setAlpha(1).setScale(this.textK).setVisible(true);
+         for (let i = 0; i < 3; i++) at(450 + 140 + i * 280, () => fightSfx('thump', { pitch: i, vol: 0.5 }));
+       });
+       at(900, () => this.life.dust(x, img.y - 4, 6));
+@@ -231,10 +233,11 @@ export class TownMoments {
+     const w = Math.max(this.tagBig.width, this.tagSmall.width) + 22;
+     const h = small ? 46 : 30;
+     this.tagBg.clear().fillStyle(0x150e27, 0.82).fillRoundedRect(-w / 2, -21, w, h, 12).lineStyle(2, c.fill, 1).strokeRoundedRect(-w / 2, -21, w, h, 12);
+-    // the tag rises 10 after it lands: keep its top (−21) on the map
+-    const y = Math.max(34, top - 8);
+-    this.tag.setPosition(x, y).setAlpha(1).setScale(this.still ? 1 : 0.6).setVisible(true);
+-    if (!this.still) this.scene.tweens.add({ targets: this.tag, scale: 1, y: y - 10, duration: 360, ease: 'Back.easeOut' });
++    // the tag rises 10 after it lands: keep its top (−21, times its scale) on the map
++    const k = this.textK;
++    const y = Math.max(13 + 21 * k, top - 8);
++    this.tag.setPosition(x, y).setAlpha(1).setScale(this.still ? k : 0.6 * k).setVisible(true);
++    if (!this.still) this.scene.tweens.add({ targets: this.tag, scale: k, y: y - 10, duration: 360, ease: 'Back.easeOut' });
+   }
+ 
+   /** a tap: jump to the end of the moment playing (and any queued ones) */
+src/web\play\main.ts:119:    stage.combat?.setView(f ? { ...f, k } : null);
+src/web\features\fight\danger.ts:30:  setView(x: number, y: number, w: number, h: number) {
+src/web\features\fight\combatScene.ts:279:  setView(f: { w: number; h: number; k: number; slot: HTMLElement } | null) {
+src/web\features\fight\combatScene.ts:300:    this.danger.setView(v.x, v.y, v.w, v.h);
+src/web\features\fight\combatScene.ts:302:    this.ffx.setView(v.x, v.x + v.w, v.hud, res, f ? 0.75 : 1);
+src/web\features\town\townWorld.ts:9:import { onStagePlaced, panZoomBy, setPanWorld, setPanZoom, stageView, type FreeRect, type StageView } from '../../app/layout';
+src/web\features\town\townWorld.ts:62:  onStagePlaced(place);
+src/web\features\town\townScene.ts:6:import { onStagePlaced, stageScale } from '../../app/layout';
+src/web\features\town\townScene.ts:172:    onStagePlaced(() => this.syncText());
+src/web\features\tower\towerScene.ts:16:import { onStagePlaced, stageScale } from '../../app/layout';
+src/web\features\tower\towerScene.ts:251:    onStagePlaced(() => this.sys.isActive() && this.syncText());
+src/web\features\fight\fighterFx.ts:117:  setView(x0: number, x1: number, top: number, res: number, tk: number) {
+src/web\app\layout.ts:40:let stageFill: (f: { w: number; h: number; slot: HTMLElement } | null) => void = () => {};
+src/web\app\layout.ts:86:export function onStagePlaced(fn: () => void) {
+src/web\app\layout.ts:406:    stageFill(fill ? { w, h, slot } : null);
+src/web\app\layout.ts:539:export function setView(view: string) {
+src/web\app\layout.ts:546:export function setGameRefresh(fn: () => void, fill: typeof stageFill) {
+src/web\app\layout.ts:548:  stageFill = fill;
+src/web\app\ui.ts:48:import { onStagePlaced, panToWorld, setPanHooks, setView, stageView } from './layout';
+src/web\app\ui.ts:720:  setView(view);
+src/web\app\ui.ts:3761:  onStagePlaced(bubbles);
+
+codex
+The review did not identify a discrete, actionable regression introduced by the patch.
+The review did not identify a discrete, actionable regression introduced by the patch.

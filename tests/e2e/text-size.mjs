@@ -36,8 +36,9 @@ const at = (r) => `${Math.round(r.x / 4)},${Math.round(r.y / 4)}`;
 
 /**
  * What the frames say. Per kind of text: the size it is read at (the largest seen: a pop-up number grows in, a
- * standing text never changes). Standing overlaps: two texts on top of each other at the same places in 5 frames or
- * more (pop-up numbers cross each other for a moment by design). `keep` drops frames and rows that are not judged.
+ * standing text never changes). Standing overlaps: two texts on top of each other at the same places in 12 frames
+ * (or half of a short recording): pop-up numbers cross each other for a moment by design, and the knock-out's slow
+ * motion holds the last one in place for a second. `keep` drops frames and rows that are not judged.
  */
 function analyse(frames, keep = (rows) => rows) {
   const kinds = new Map();
@@ -68,7 +69,7 @@ function analyse(frames, keep = (rows) => rows) {
       }
   }
   // a pop-up caught in one or two frames only was still growing in: not enough to know its size
-  return { kinds: [...kinds.values()].filter((r) => r.n >= 3), over: [...over].filter(([, n]) => n >= 5).map(([k]) => k.replace(/ @.*$/, '')) };
+  return { kinds: [...kinds.values()].filter((r) => r.n >= 3), over: [...over].filter(([, n]) => n >= Math.min(12, Math.ceil(frames.length / 2))).map(([k]) => k.replace(/ @.*$/, '')) };
 }
 
 function report(vp, big, screen, res) {

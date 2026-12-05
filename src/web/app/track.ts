@@ -33,7 +33,7 @@ export function deviceKind(): 'phone' | 'tablet' | 'desktop' {
   return w < 600 ? 'phone' : 'tablet';
 }
 
-type Props = Partial<Record<'screen' | 'hero' | 'src' | 'lang' | 'device' | 'day' | 'wins' | 'tier' | 'p50' | 'p95' | 'longtasks', string | number>>;
+type Props = Partial<Record<'screen' | 'hero' | 'src' | 'lang' | 'device' | 'day' | 'wins' | 'tier' | 'p50' | 'p95' | 'longtasks' | 'secs' | 'mem', string | number>>;
 let queue: ({ e: string } & Props)[] = [];
 let timer: number | undefined;
 

@@ -146,7 +146,7 @@ const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 // ---------- events ----------
 /** Event names the browser may send. Server-side events (fight, run_end, waitlist, feedback) are added by the server. */
 const CLIENT_EVENTS = new Set(['landing_view', 'play_click', 'game_open', 'tutorial_start', 'tutorial_done', 'run_start', 'feedback_open', 'docs_view', 'perf_summary']);
-const PROP_KEYS = ['screen', 'hero', 'src', 'lang', 'device', 'day', 'wins', 'tier', 'p50', 'p95', 'longtasks'] as const;
+const PROP_KEYS = ['screen', 'hero', 'src', 'lang', 'device', 'day', 'wins', 'tier', 'p50', 'p95', 'longtasks', 'secs', 'mem'] as const;
 
 export interface EventRow {
   e: string;
@@ -307,6 +307,69 @@ function lastDays(n: number): string[] {
   return out;
 }
 
+const PERF_DEVICES = ['phone', 'tablet', 'desktop'];
+const PERF_TIERS = ['high', 'medium', 'low'];
+const PERF_SCENES = ['town', 'combat', 'tower'];
+export interface PerfRow {
+  device: string;
+  tier: string;
+  scene: string;
+  /** browsers that sent a summary, summaries, minutes measured */
+  visitors: number;
+  count: number;
+  minutes: number;
+  /** median over the summaries of each one's p50 / p95 frame time, ms */
+  p50: number;
+  p95: number;
+  /** long tasks per measured minute (null: no browser in the row reports them) */
+  longPerMin: number | null;
+  /** median JS heap in MB (null: no browser in the row reports it) */
+  mem: number | null;
+}
+
+/** Frame times from the browsers' `perf_summary` events (web/app/perf.ts), one row per device class, tier and scene. */
+export function perfTable(evs: EventRow[]): PerfRow[] {
+  const groups = new Map<string, { v: Set<string>; p50: number[]; p95: number[]; mem: number[]; secs: number; long: number; longSecs: number }>();
+  for (const e of evs) {
+    if (e.e !== 'perf_summary' || typeof e.p50 !== 'number' || typeof e.p95 !== 'number') continue;
+    if (!PERF_DEVICES.includes(e.device as string) || !PERF_TIERS.includes(e.tier as string) || !PERF_SCENES.includes(e.screen as string)) continue;
+    const key = `${e.device}|${e.tier}|${e.screen}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { v: new Set(), p50: [], p95: [], mem: [], secs: 0, long: 0, longSecs: 0 }));
+    const secs = typeof e.secs === 'number' ? e.secs : 0;
+    if (e.v) g.v.add(e.v);
+    g.p50.push(e.p50);
+    g.p95.push(e.p95);
+    g.secs += secs;
+    if (typeof e.longtasks === 'number') {
+      g.long += e.longtasks;
+      g.longSecs += secs;
+    }
+    if (typeof e.mem === 'number') g.mem.push(e.mem);
+  }
+  const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  const rows: PerfRow[] = [];
+  for (const device of PERF_DEVICES)
+    for (const tier of PERF_TIERS)
+      for (const scene of PERF_SCENES) {
+        const g = groups.get(`${device}|${tier}|${scene}`);
+        if (!g) continue;
+        rows.push({
+          device,
+          tier,
+          scene,
+          visitors: g.v.size,
+          count: g.p50.length,
+          minutes: Math.round(g.secs / 6) / 10,
+          p50: median(g.p50),
+          p95: median(g.p95),
+          longPerMin: g.longSecs ? Math.round((g.long / g.longSecs) * 600) / 10 : null,
+          mem: g.mem.length ? median(g.mem) : null,
+        });
+      }
+  return rows;
+}
+
 export function adminOverview(q: URLSearchParams): Res {
   const n = Math.max(1, Math.min(60, Number(q.get('days')) || 14));
   const days = lastDays(n);
@@ -341,7 +404,8 @@ export function adminOverview(q: URLSearchParams): Res {
   const firstSeen = new Map<string, string>();
   const seenOn = new Map<string, Set<string>>();
   for (const e of evs) {
-    if (!e.p) continue;
+    // a frame-time summary is sent when a tab is hidden or closed, which can be the day after the visit
+    if (!e.p || e.e === 'perf_summary') continue;
     const d = dayOf(e.t);
     if (!firstSeen.has(e.p) || firstSeen.get(e.p)! > d) firstSeen.set(e.p, d);
     if (!seenOn.has(e.p)) seenOn.set(e.p, new Set());
@@ -371,16 +435,7 @@ export function adminOverview(q: URLSearchParams): Res {
     if (typeof e.lang === 'string' && e.lang in lang) lang[e.lang]++;
     if (typeof e.device === 'string' && e.device in device) device[e.device]++;
   }
-  const perfGroups = new Map<string, { device: string; tier: string; p50: number[]; p95: number[]; longtasks: number }>();
-  for (const e of evs) {
-    if (e.e !== 'perf_summary' || !['phone', 'tablet', 'desktop'].includes(String(e.device)) || !['low', 'medium', 'high'].includes(String(e.tier)) || typeof e.p50 !== 'number' || typeof e.p95 !== 'number') continue;
-    const key = `${e.device}|${e.tier}`;
-    let group = perfGroups.get(key);
-    if (!group) perfGroups.set(key, group = { device: String(e.device), tier: String(e.tier), p50: [], p95: [], longtasks: 0 });
-    group.p50.push(e.p50); group.p95.push(e.p95); group.longtasks += Number(e.longtasks) || 0;
-  }
-  const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
-  const performance = [...perfGroups.values()].map((g) => ({ device: g.device, tier: g.tier, count: g.p50.length, p50: median(g.p50), p95: median(g.p95), longtasks: g.longtasks }));
+  const performance = perfTable(evs);
   return {
     status: 200,
     json: {

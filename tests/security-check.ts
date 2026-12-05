@@ -351,6 +351,29 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
     check('site: admin locks out after 10 wrong tokens', first429 >= 0 && first429 <= 10 && codes.slice(first429).every((c) => c === 429), codes.join(','));
     if (process.env.ADMIN_TOKEN) check('site: the right token still gets in during a lockout', (await adm(process.env.ADMIN_TOKEN)) === 200);
   }
+  // frame-time summaries (web/app/perf.ts): numbers are clamped, text is stripped, and only known devices / tiers /
+  // scenes reach the admin table
+  const [, e5] = await post('/api/events', {
+    v: 'sec-perf-' + tag,
+    events: [
+      { e: 'perf_summary', screen: 'combat', tier: 'low', device: 'tablet', p50: 1e12, p95: -5, secs: 60, longtasks: 3, mem: 'lots', note: 'x'.repeat(500) },
+      { e: 'perf_summary', screen: '<img src=x onerror=alert(1)>', tier: 'low', device: 'tablet', p50: 16, p95: 20, secs: 60 },
+      { e: 'perf_summary', screen: 'combat', tier: 'ultra', device: 'tablet', p50: 16, p95: 20, secs: 60 },
+    ],
+  });
+  check('site: frame-time summaries are accepted', e5.ok === 3, JSON.stringify(e5));
+  if (process.env.ADMIN_TOKEN) {
+    const o = (await fetch(BASE + '/api/admin/overview', { headers: { authorization: 'Bearer ' + process.env.ADMIN_TOKEN } }).then((r) => r.json())) as {
+      performance?: { device: string; tier: string; scene: string; count: number; p50: number; p95: number; longPerMin: number | null; mem: number | null }[];
+    };
+    const rows = (o.performance ?? []).filter((r) => r.device === 'tablet');
+    const r = rows[0];
+    check(
+      'site: the admin frame-time table keeps the clamped row only (unknown scene and tier dropped)',
+      rows.length === 1 && r.tier === 'low' && r.scene === 'combat' && r.count >= 1 && r.p50 <= 999 && r.p95 >= 0 && r.mem === null && r.longPerMin !== null,
+      JSON.stringify(rows),
+    );
+  }
   // waitlist sign-ups are rate limited per IP
   const codes: number[] = [];
   for (let i = 0; i < 8; i++) codes.push((await post('/api/waitlist', { telegram: `@sec_${tag}_${i}`, consent: true }))[0]);

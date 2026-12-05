@@ -601,6 +601,7 @@ function svgCanvas(svg: string): Promise<HTMLCanvasElement> {
  */
 export function ensureChibi(scene: Phaser.Scene, hero: string, seed: number, arm?: Arm): Promise<string> {
   const prefix = texPrefix(hero, seed) + armKey(arm);
+  touch(prefix);
   if (scene.textures.exists(prefix + '_idle')) return Promise.resolve(prefix);
   let p = pending.get(prefix);
   if (!p) {
@@ -611,10 +612,70 @@ export function ensureChibi(scene: Phaser.Scene, hero: string, seed: number, arm
           if (!scene.textures.exists(`${prefix}_${pose}`)) scene.textures.addCanvas(`${prefix}_${pose}`, cv);
         }),
       ),
-    ).then(() => prefix);
+    )
+      .then(() => prefix)
+      .finally(() => made(scene.game, prefix));
     pending.set(prefix, p);
   }
   return p;
+}
+
+// ---------------------------------------------------------------- texture cache
+//
+// Every opponent has its own look, and one look is 3 to 5 canvas textures of about 0.4 MB each (and the same again on
+// the GPU). Without a limit a long session keeps every look it ever met. So: a look some game object still shows is
+// always kept (looked up on the display lists, so no caller has to count references), and of the looks nothing shows
+// only the CHIBI_KEEP used last stay (the player's own hero is asked for before every fight, so it is one of them).
+
+/** looks nothing on screen uses that stay in memory, most recently used last */
+export const CHIBI_KEEP = 6;
+/** texture prefix → nothing; a Map keeps insertion order, so the first key is the one used longest ago */
+const lru = new Map<string, true>();
+let sweepTimer: ReturnType<typeof setTimeout> | undefined;
+
+function touch(prefix: string) {
+  lru.delete(prefix);
+  lru.set(prefix, true);
+}
+
+/** a look's textures were just made (or failed): forget the finished promise and tidy up soon */
+function made(game: Phaser.Game, key: string) {
+  pending.delete(key);
+  // not now: the callers waiting on this promise put the texture on their sprites first
+  if (lru.size > CHIBI_KEEP && !sweepTimer)
+    sweepTimer = setTimeout(() => {
+      sweepTimer = undefined;
+      sweepChibi(game);
+    }, 500);
+}
+
+/** the look a chibi texture key belongs to (`chibi_knight_123_idle` → `chibi_knight_123`), '' for any other texture */
+const prefixOf = (key: string) => (key.startsWith('chibi_') ? key.slice(0, key.lastIndexOf('_')) : '');
+
+function collect(list: Phaser.GameObjects.GameObject[], into: Set<string>) {
+  for (const o of list) {
+    const x = o as unknown as { texture?: { key?: string }; list?: Phaser.GameObjects.GameObject[] };
+    const p = typeof x.texture?.key === 'string' ? prefixOf(x.texture.key) : '';
+    if (p) into.add(p);
+    if (Array.isArray(x.list)) collect(x.list, into);
+  }
+}
+
+/**
+ * Free the chibi textures of looks no game object shows, except the CHIBI_KEEP used last. Hidden sprites and sleeping
+ * scenes count as showing (they still hold the texture). Returns how many looks were freed.
+ */
+export function sweepChibi(game: Phaser.Game): number {
+  const shown = new Set<string>();
+  for (const s of game.scene.scenes) if (s.sys.displayList) collect(s.sys.displayList.list, shown);
+  // a look still being painted is left alone: its textures arrive one by one
+  const idle = [...lru.keys()].filter((p) => !shown.has(p) && !pending.has(p) && !pending.has(p + ':extra'));
+  const drop = idle.slice(0, Math.max(0, idle.length - CHIBI_KEEP));
+  for (const p of drop) {
+    for (const pose of [...POSES, ...EXTRA_POSES]) if (game.textures.exists(`${p}_${pose}`)) game.textures.remove(`${p}_${pose}`);
+    lru.delete(p);
+  }
+  return drop.length;
 }
 
 /**
@@ -624,6 +685,7 @@ export function ensureChibi(scene: Phaser.Scene, hero: string, seed: number, arm
 export function ensureChibiExtras(scene: Phaser.Scene, hero: string, seed: number): Promise<string> {
   const prefix = texPrefix(hero, seed);
   const key = prefix + ':extra';
+  touch(prefix);
   if (scene.textures.exists(prefix + '_happy')) return Promise.resolve(prefix);
   let p = pending.get(key);
   if (!p) {
@@ -634,7 +696,9 @@ export function ensureChibiExtras(scene: Phaser.Scene, hero: string, seed: numbe
           if (!scene.textures.exists(`${prefix}_${pose}`)) scene.textures.addCanvas(`${prefix}_${pose}`, cv);
         }),
       ),
-    ).then(() => prefix);
+    )
+      .then(() => prefix)
+      .finally(() => made(scene.game, key));
     pending.set(key, p);
   }
   return p;

@@ -6,6 +6,7 @@ import * as C from '../../../sim/cosmetics';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { esc } from '../../ui/html';
 import { eggImg, eggName } from './eggs';
+import { openLayer } from '../../ui/layers';
 
 export interface HatchResult {
   got: string;
@@ -67,13 +68,18 @@ export async function playHatch(kind: C.EggKind, result: Promise<HatchResult>, o
     <div class="hs-acts"><button class="primary" data-hs="ok">${L('เยี่ยม!', 'Nice!')}</button>${r.dupe ? '' : `<button data-hs="wear">${L('ไปห้องแต่งตัว', 'Dressing Room')}</button>`}</div>`;
   el.appendChild(card);
   el.classList.add('reveal');
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     document.removeEventListener('keydown', onKey);
     el.classList.add('out');
     setTimeout(() => el.remove(), fast ? 0 : 250);
+    done();
   };
+  // Escape and Back close the card through the layer stack; Enter closes it too
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' || e.key === 'Enter') close();
+    if (e.key === 'Enter') close();
   };
   document.addEventListener('keydown', onKey);
   el.addEventListener('click', (e) => {
@@ -81,6 +87,6 @@ export async function playHatch(kind: C.EggKind, result: Promise<HatchResult>, o
     if (b?.dataset.hs === 'wear') onDressingRoom();
     close();
   });
-  card.querySelector<HTMLButtonElement>('[data-hs="ok"]')?.focus();
+  const done = openLayer(el, close, { focus: card.querySelector<HTMLButtonElement>('[data-hs="ok"]') ?? undefined });
   return r;
 }

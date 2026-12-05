@@ -73,7 +73,7 @@ function resetIfNewSeason(season: number): void {
       console.info('[chain] step: clearing this browser\'s old chain data');
       chainResetBrowser();
       localStorage.setItem('arena.chain.season', String(season));
-      if (url.searchParams.has('reset')) { url.searchParams.delete('reset'); history.replaceState(null, '', url); }
+      if (url.searchParams.has('reset')) { url.searchParams.delete('reset'); history.replaceState(history.state, '', url); }
     }
   } catch { /* private mode */ }
 }

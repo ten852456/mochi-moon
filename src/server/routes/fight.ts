@@ -1,7 +1,8 @@
 // POST /api/fight and GET /api/scout.
 import { randomInt, randomUUID } from 'node:crypto';
 import { SIM_VERSION, simulate } from '../../sim/combat';
-import { START_HP, WIN_TARGET, damageFor, markKindFor } from '../../sim/run';
+import { RUN_VERSION, START_HP, WIN_TARGET, damageFor, markKindFor } from '../../sim/run';
+import { RUN_VERSION_UNSTAMPED, recordRunVersion, runCarries } from '../../shared/runVersion';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { LINES, type Build, type Line } from '../../sim/types';
 import { aiBuildFor, avoidMirror, candidates, lineOf, closest, streakOf, tierFor, tutorialOpponent } from '../game/match';
@@ -78,6 +79,7 @@ function trackOf(runId: string, playerId: string, name: string): RunTrack {
   t.name = name;
   t.playerId ??= playerId; // the run belongs to the player who started it
   t.relicSeed ??= randomInt(0, 2 ** 32 - 1); // server-only: the run's relic offers (never sent)
+  t.rv = RUN_VERSION; // a new run, or an older one this version carries on (checked in handleFight)
   t.t = Date.now();
   return t;
 }
@@ -120,6 +122,12 @@ export function handleFight(body: any, ip = '?'): Res {
   // runIds are public (leaderboard, replays): only the run's owner may fight its days
   if (prev && prev.playerId !== playerId) return { status: 403, json: { error: 'not your run' } };
   if (prev?.finished) return { status: 409, json: { error: 'run already finished' } };
+  // a run from a run version this build does not carry takes no more fights: its rolls and prices may have changed.
+  // The current client closes it on load (POST /api/run/finish { outdated: true }); an open old tab is told to reload.
+  // The client says which run version it plays (`rv`; clients from before this field were all RUN_VERSION_UNSTAMPED):
+  // a tab left open across an update is refused too, before a new run of its old rules is started or a ticket taken.
+  const clientRv = body?.rv === undefined ? RUN_VERSION_UNSTAMPED : body.rv;
+  if (!runCarries(clientRv) || (prev && !runCarries(recordRunVersion(prev)))) return { status: 409, json: { error: 'this run is from before a game update: reload the page to close it', code: 'run_outdated' } };
   if (prev) syncLegacy(prev);
   if (prev?.over) return { status: 409, json: { error: 'run is over' } };
   // days are fought one by one in order: no skipping ahead, no repeating a day

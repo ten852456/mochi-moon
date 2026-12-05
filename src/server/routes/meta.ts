@@ -2,13 +2,15 @@
 // playerId is a random id the client keeps: it is untrusted and works like a password, so it is never returned in lists.
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { WIN_TARGET } from '../../sim/run';
+import type { Build } from '../../sim/types';
 import { lineOf } from '../game/match';
 import { SEASON, db, save, type FinishedRun, type Player } from '../store';
 import { MAX_DAY, cleanId, cleanName, intIn, relicOfferCheck, spendCheck, validateBuild } from '../game/validate';
 import { recordOf } from './fight';
 import { bad, type Res } from '../http/http';
 import { allow } from './site';
-import { onRunFinished } from './farm';
+import { onRunFinished, refundRankedTicket } from './farm';
+import { recordRunVersion, runCarries } from '../../shared/runVersion';
 import { onVaultRunEnd } from './vault';
 import { ledgerAdd } from '../game/ledger';
 import { bkDay, stardustMult } from '../../sim/farm';
@@ -45,25 +47,36 @@ export function rewardFor(wins: number, losses: number) {
   return { base, flawless, stardust: base + flawless };
 }
 
+/**
+ * POST /api/run/finish. Two shapes:
+ * - the run's own end (won, dead or given up): the client sends its result and final build, checked against the record;
+ * - `{ playerId, runId, name, outdated: true }`: the client found a saved run from another run version that it
+ *   cannot continue (src/shared/runVersion.ts). Nothing of the old save is trusted or even read: the run is settled
+ *   from the server's own record as if it was given up right after its last fight (same stardust, eggs, Moon
+ *   Points and history as a give-up). A Ranked run gets its ticket back when the server itself sees that the run is
+ *   from a version it no longer carries and the run was not over yet, so a player cannot ask for a refund at will.
+ */
 export function handleFinish(body: any): Res {
   const playerId = cleanId(body?.playerId);
   const runId = cleanId(body?.runId);
-  const day = intIn(body?.day, 1, MAX_DAY);
-  const wins = intIn(body?.wins, 0, WIN_TARGET);
-  const losses = intIn(body?.losses, 0, MAX_DAY);
-  const hero = String(body?.hero ?? '');
-  if (!playerId || !runId || day === null || wins === null || losses === null || !HEROES_BY_ID[hero]) return bad('bad request');
+  const outdated = body?.outdated === true;
+  let day = outdated ? 1 : intIn(body?.day, 1, MAX_DAY);
+  const wins = outdated ? 0 : intIn(body?.wins, 0, WIN_TARGET);
+  const losses = outdated ? 0 : intIn(body?.losses, 0, MAX_DAY);
+  let hero = outdated ? '' : String(body?.hero ?? '');
+  if (!playerId || !runId || day === null || wins === null || losses === null || (!outdated && !HEROES_BY_ID[hero])) return bad('bad request');
   // one fight per day: the run ends after day `day`'s fight, or during day `day` when conceded before fighting
-  if (wins + losses !== day && wins + losses !== day - 1) return bad('wins + losses do not match day');
+  if (!outdated && wins + losses !== day && wins + losses !== day - 1) return bad('wins + losses do not match day');
 
   const done = db.runs.find((r) => r.runId === runId);
   if (done) {
     if (done.playerId !== playerId) return bad('run belongs to another player', 403);
     const p = db.players[playerId] ?? newPlayer(playerId, done.name);
-    return { status: 200, json: { already: true, reward: { stardust: done.stardust, wins: done.wins, capped: !!done.capped, ...(done.receipt ?? {}) }, run: runRow(done), player: publicPlayer(p), ...(done.moon ? { moon: done.moon } : {}) } };
+    return { status: 200, json: { already: true, reward: { stardust: done.stardust, wins: done.wins, capped: !!done.capped, mode: done.mode ?? 'ranked', ...(done.receipt ?? {}) }, run: runRow(done), player: publicPlayer(p), ...(done.moon ? { moon: done.moon } : {}) } };
   }
   const track = Object.hasOwn(db.tracks, runId) ? db.tracks[runId] : undefined;
-  if (!track) return bad('unknown run', 404);
+  // an old save may be of a run that never fought (the server first sees a run at its day-1 fight): a plain answer
+  if (!track) return outdated ? { status: 200, json: { none: true } } : bad('unknown run', 404);
   if (track.playerId !== playerId) return bad('run belongs to another player', 403);
   if (track.finished) return bad('run already finished', 409);
 
@@ -73,17 +86,28 @@ export function handleFinish(body: any): Res {
   const seenLosses = days.length - seenWins;
   // the claim must match the fights the server ran (and `day` is the last fought day or the next one), BEFORE the build
   // is looked at (security review: relic checks first were an offer oracle through /finish)
-  if (wins + losses !== days.length || (day !== days.length && day !== days.length + 1)) return bad('result does not match the fights on record', 409);
-  // the final build: valid for the run's record, its hero, relics that follow the server's offers, and paid for by the
-  // run's ledger. Every rejection here gets the same error (no oracle).
-  const build = validateBuild(body?.build, day, recordOf(track).slice(0, day - 1), track.lastChoice);
-  if (
-    typeof build === 'string' || build.hero !== hero || (track.hero && track.hero !== hero) ||
-    relicOfferCheck(track, build, day) || !spendCheck(track, build, day, recordOf(track).slice(0, day - 1), track.lastChoice).length
-  ) return bad('implausible build');
+  if (!outdated && (wins + losses !== days.length || (day !== days.length && day !== days.length + 1))) return bad('result does not match the fights on record', 409);
+  let build: Build | string;
+  if (outdated) {
+    // closed by an update: the build, hero and day of the last fight the server ran (already checked back then).
+    // The hero or its skills need not be in the game any more (an update may have removed them), and a very old
+    // record may have no build: the run is still paid for its wins.
+    hero = track.hero ?? track.build?.hero ?? '';
+    if (!hero || !days.length) return bad('implausible build');
+    build = track.build ?? { hero, skills: [] };
+    day = days.length;
+  } else {
+    // the final build: valid for the run's record, its hero, relics that follow the server's offers, and paid for by the
+    // run's ledger. Every rejection here gets the same error (no oracle).
+    build = validateBuild(body?.build, day, recordOf(track).slice(0, day - 1), track.lastChoice);
+    if (
+      typeof build === 'string' || build.hero !== hero || (track.hero && track.hero !== hero) ||
+      relicOfferCheck(track, build, day) || !spendCheck(track, build, day, recordOf(track).slice(0, day - 1), track.lastChoice).length
+    ) return bad('implausible build');
+  }
   const countedWins = seenWins;
   const countedLosses = seenLosses;
-  const capped = countedWins < wins;
+  const capped = !outdated && countedWins < wins;
   // a guided-tutorial win (day 1 against a training bot) earns no stardust: player ids are free to make, so it must not be farmable
   const tutorialWin = track.tutorial && track.days[1] === 1 ? 1 : 0;
   const base = rewardFor(countedWins - tutorialWin, countedLosses);
@@ -95,7 +119,7 @@ export function handleFinish(body: any): Res {
   const name = cleanName(body?.name, playerId);
   const player = (db.players[playerId] ??= newPlayer(playerId, name));
   const run: FinishedRun = {
-    runId, playerId, name, hero, line: lineOf(build), wins: countedWins, losses: countedLosses, day, build,
+    runId, playerId, name, hero, line: HEROES_BY_ID[build.hero] ? lineOf(build) : undefined, wins: countedWins, losses: countedLosses, day, build,
     stardust: reward.stardust, ...(capped ? { capped } : {}), mode, season: SEASON, finishedAt: Date.now(),
   };
   db.runs.push(run);
@@ -108,7 +132,10 @@ export function handleFinish(body: any): Res {
   // v5.1 account store: line rank and the Hero Book Save (outside the run, never in a Ranked build)
   // the Seal tray offer counts the same wins as the stardust (a guided-tutorial win does not count)
   const { rank, saved, offer, core } = onVaultRunEnd(playerId, { runId, hero, build, wins: countedWins, losses: countedLosses, mode }, countedWins - tutorialWin);
-  const receipt = { ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
+  // the ticket of a Ranked run the update cut short comes back (unless its 7+ wins already returned one): only when
+  // the server's own record says the run is from a version it no longer carries, and the run was not over
+  const refund = outdated && !track.over && mode === 'ranked' && !ticket && !runCarries(recordRunVersion(track)) && refundRankedTicket(playerId);
+  const receipt = { ...(outdated ? { outdated: true as const } : {}), ...(refund ? { refund: true as const } : {}), ...(outdated && eggs ? { eggs } : {}), ...(outdated && ticket ? { ticket: true as const } : {}), ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
   if (Object.keys(receipt).length) run.receipt = receipt; // a retried /finish (lost answer) shows the same receipt
   player.runs++;
   player.wins += countedWins;

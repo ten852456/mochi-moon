@@ -60,6 +60,9 @@ export function loadFarm(onDone?: () => void): Promise<void> {
   return loading;
 }
 
+/** Load the farm again after something changed on the server: a request already on its way is from before the change, so it is waited out first. */
+export const reloadFarm = (onDone?: () => void): Promise<void> => (loading ?? Promise.resolve()).then(() => loadFarm(onDone));
+
 /** Heroes the hero pick may offer (null: no farm data or the gate is off → every hero). */
 // owned + today's rotation (the server also accepts yesterday's rotation, for a run picked just before midnight)
 export const usablePool = (): string[] | null => (farm && farm.runLimit ? [...new Set([...farm.owned, ...farm.rotation])] : null);

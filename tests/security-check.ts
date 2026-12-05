@@ -351,6 +351,29 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
     check('site: admin locks out after 10 wrong tokens', first429 >= 0 && first429 <= 10 && codes.slice(first429).every((c) => c === 429), codes.join(','));
     if (process.env.ADMIN_TOKEN) check('site: the right token still gets in during a lockout', (await adm(process.env.ADMIN_TOKEN)) === 200);
   }
+  // frame-time summaries (web/app/perf.ts): numbers are clamped, text is stripped, and only known devices / tiers /
+  // scenes reach the admin table
+  const [, e5] = await post('/api/events', {
+    v: 'sec-perf-' + tag,
+    events: [
+      { e: 'perf_summary', screen: 'combat', tier: 'low', device: 'tablet', p50: 1e12, p95: -5, secs: 1e12, longtasks: 1e12, mem: 'lots', note: 'x'.repeat(500) },
+      { e: 'perf_summary', screen: '<img src=x onerror=alert(1)>', tier: 'low', device: 'tablet', p50: 16, p95: 20, secs: 60 },
+      { e: 'perf_summary', screen: 'combat', tier: 'ultra', device: 'tablet', p50: 16, p95: 20, secs: 60 },
+    ],
+  });
+  check('site: frame-time summaries are accepted', e5.ok === 3, JSON.stringify(e5));
+  if (process.env.ADMIN_TOKEN) {
+    const o = (await fetch(BASE + '/api/admin/overview', { headers: { authorization: 'Bearer ' + process.env.ADMIN_TOKEN } }).then((r) => r.json())) as {
+      performance?: { device: string; tier: string; scene: string; count: number; minutes: number; p50: number; p95: number; longPerMin: number | null; mem: number | null }[];
+    };
+    const rows = (o.performance ?? []).filter((r) => r.device === 'tablet');
+    const r = rows[0];
+    check(
+      'site: the admin frame-time table keeps the clamped row only (unknown scene and tier dropped)',
+      rows.length === 1 && r.tier === 'low' && r.scene === 'combat' && r.count >= 1 && r.p50 <= 999 && r.p95 >= 0 && r.minutes <= 1440 && r.mem === null && r.longPerMin !== null && r.longPerMin < 100,
+      JSON.stringify(rows),
+    );
+  }
   // waitlist sign-ups are rate limited per IP
   const codes: number[] = [];
   for (let i = 0; i < 8; i++) codes.push((await post('/api/waitlist', { telegram: `@sec_${tag}_${i}`, consent: true }))[0]);
@@ -382,4 +405,63 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   check('leaderboard: an unknown period is refused', b3 === 400, String(b3));
   const [r1, jr] = await get('/api/rank');
   check('rank: works without a player (the table and the boost)', r1 === 200 && Array.isArray(jr.table) && typeof jr.mult === 'number', String(r1));
+}
+// a run from before a game update (src/shared/runVersion.ts): POST /api/run/finish { outdated: true } closes it from
+// the server's own record; the Ranked ticket only comes back when the SERVER sees the run's version is an old one
+{
+  const P = 'sec-old-' + Date.now();
+  const farm = async (pid: string) => (await (await fetch(`${BASE}/api/farm?playerId=${pid}`)).json()) as { free: number; tickets: number };
+  const ranked = async (pid: string, runId: string) => {
+    const [, o] = await post('/api/ranked/offer', { playerId: pid });
+    return post('/api/fight', { runId, playerId: pid, day: 1, rating: 1000, build: aiBuild(o.heroes[0], 1, [], 7), seed: o.seed, mode: 'ranked' });
+  };
+  const close = (pid: string, runId: string) => post('/api/run/finish', { runId, playerId: pid, name: '', outdated: true });
+  const [n1, nj] = await close(P, P + '-never');
+  check('outdated close: a run the server never saw → a plain "nothing on record", nothing paid', n1 === 200 && nj.none === true && !nj.reward, String(n1) + ' ' + JSON.stringify(nj));
+  // a current-version Ranked run: closing it "as outdated" is a give-up, never a refund
+  const [f1, j1] = await ranked(P, P + '-r1');
+  const before = await farm(P);
+  const [o1] = await close(P + 'x', P + '-r1');
+  check('outdated close: another player → 403', o1 === 403, String(o1));
+  const [c1, r1] = await close(P, P + '-r1');
+  const after = await farm(P);
+  const want = Math.round((j1?.won ? 10 : 5) * 1.2); // 1 win or none, at the Ranked rate
+  check('outdated close of a current run: settled like a give-up, no ticket back', f1 === 200 && c1 === 200 && r1.reward?.outdated === true && !r1.reward?.refund && r1.reward?.stardust === want && after.free + after.tickets === before.free + before.tickets, `${f1} ${c1} stardust ${r1.reward?.stardust}/${want} runs ${before.free + before.tickets}→${after.free + after.tickets}`);
+  const [c2, r2] = await close(P, P + '-r1');
+  check('outdated close: asked twice → the same answer, nothing paid again', c2 === 200 && r2.already === true && r2.reward?.stardust === r1.reward?.stardust && r2.reward?.mode === 'ranked' && (await farm(P)).tickets === after.tickets, `${c2} ${JSON.stringify(r2).slice(0, 100)}`);
+  check('outdated close: the closed run takes no more fights → 409', (await post('/api/fight', { runId: P + '-r1', playerId: P, day: 2, rating: 1000, build }))[0] === 409);
+  // with the test tools (TEST_TOOLS=on and ADMIN_TOKEN): a run whose server record is from an older run version
+  const tool = (runId: string, rv: number, hero?: string) => fetch(BASE + '/api/admin/test-run-version', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (process.env.ADMIN_TOKEN ?? '') }, body: JSON.stringify({ runId, rv, ...(hero ? { hero } : {}) }) }).then((r) => r.status);
+  const Q = P + 'q';
+  const [f2] = await ranked(Q, Q + '-r1');
+  const t = await tool(Q + '-r1', 1);
+  if (t !== 200) console.log(`· outdated close with a really old run: skipped (the test tool answered ${t}: needs TEST_TOOLS=on and ADMIN_TOKEN)`);
+  else {
+    const b = await farm(Q);
+    const [g1, gj] = await post('/api/fight', { runId: Q + '-r1', playerId: Q, day: 2, rating: 1000, build });
+    check('old-version run: no more fights → 409 run_outdated', f2 === 200 && g1 === 409 && gj.code === 'run_outdated', `${g1} ${gj.code}`);
+    const [c3, r3] = await close(Q, Q + '-r1');
+    const a = await farm(Q);
+    check('old-version Ranked run: closed, paid for its wins, the ticket comes back once', c3 === 200 && r3.reward?.refund === true && a.free + a.tickets === b.free + b.tickets + 1, `${c3} refund ${r3.reward?.refund} runs ${b.free + b.tickets}→${a.free + a.tickets}`);
+    const [c4, r4] = await close(Q, Q + '-r1');
+    check('old-version Ranked run: a second close pays and refunds nothing more', c4 === 200 && r4.already === true && (await farm(Q)).tickets === a.tickets, String(c4));
+    // a client of an older run version (a tab left open across an update) cannot start or continue a run
+    const [ov, oj] = await post('/api/fight', { runId: Q + '-oldtab', playerId: Q, day: 1, rating: 1000, build, rv: 1 });
+    check('a client of an older run version cannot start a run → 409 run_outdated', ov === 409 && oj.code === 'run_outdated', `${ov} ${oj.code}`);
+    // an update that removed the run's hero: the run is still closed and paid, the ticket still comes back
+    const G = P + 'g';
+    const [fg] = await ranked(G, G + '-r1');
+    const bg = await farm(G);
+    await tool(G + '-r1', 1, 'gonehero');
+    const [cg, rg] = await close(G, G + '-r1');
+    const ag = await farm(G);
+    check('old-version run of a hero no longer in the game: closed, paid, ticket back', fg === 200 && cg === 200 && rg.reward?.stardust > 0 && rg.reward?.refund === true && ag.free + ag.tickets === bg.free + bg.tickets + 1, `${fg} ${cg} ${JSON.stringify(rg).slice(0, 120)}`);
+    const [pg, pj] = [0, await (await fetch(`${BASE}/api/profile?playerId=${G}`)).json()];
+    check('old-version run of a removed hero: the profile still answers', pg === 0 && pj.recent?.[0]?.hero === 'gonehero', JSON.stringify(pj.recent?.[0] ?? null).slice(0, 100));
+    // a casual run of an old version: closed, and no ticket appears
+    const [f3] = await post('/api/fight', { runId: Q + '-c1', playerId: Q, day: 1, rating: 1000, build });
+    await tool(Q + '-c1', 1);
+    const [c5, r5] = await close(Q, Q + '-c1');
+    check('old-version Casual run: closed with no ticket', f3 === 200 && c5 === 200 && !r5.reward?.refund && (await farm(Q)).tickets === a.tickets, `${f3} ${c5}`);
+  }
 }

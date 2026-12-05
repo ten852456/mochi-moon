@@ -7,14 +7,14 @@ import { join } from 'node:path';
 import { serveStatic } from './http/static';
 import { handleFight, handleScout, type Res } from './routes/fight';
 import { handleFinish, handleLeaderboard, handleLook, handleRank, handleProfile, handleRename } from './routes/meta';
-import { ROOT, db, saveNow } from './store';
+import { ROOT, closeStore, db, requestSave } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
 import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
 import { handleMarketGet, handleMarketOp } from './routes/market';
 import { adminV51, recordStock } from './routes/telemetry';
 import { adminVaultGrant, handleVaultGet, handleVaultOps } from './routes/vault';
-import { adminTestPlayer } from './routes/testtools';
+import { adminTestPlayer, adminTestRunVersion } from './routes/testtools';
 import { adminEconomy } from './game/ledger';
 import { adminErrors, adminErrorsClear, flushClientErrors, handleClientError } from './routes/clientErrors';
 import { WIN_TARGET } from '../sim/run';
@@ -49,6 +49,8 @@ function readBody(req: IncomingMessage, max = 64 * 1024): Promise<unknown> {
       } else chunks.push(c);
     });
     req.on('end', () => {
+      // shutting down and the last write has started: a slow body that ends now must not change anything
+      if (closed) return fail(new Error('restarting, try again in a moment'));
       try {
         ok(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
       } catch (e) {
@@ -130,9 +132,13 @@ const adminRoutes: Record<string, Route> = {
   'POST /api/admin/announce': async (req) => adminAnnounce(await readBody(req)),
   'POST /api/admin/vault/grant': async (req) => adminVaultGrant(await readBody(req)),
   'POST /api/admin/test-player': async (req) => adminTestPlayer(await readBody(req)),
+  'POST /api/admin/test-run-version': async (req) => adminTestRunVersion(await readBody(req)),
 };
 
-createServer(async (req, res) => {
+/** shutting down, the last write has started: nothing more is taken (see shutdown below) */
+let closed = false;
+const server = createServer(async (req, res) => {
+  if (closed) return send(res, 503, { error: 'restarting, try again in a moment' });
   const url = new URL(req.url ?? '/', 'http://x');
   try {
     const key = `${req.method} ${url.pathname}`;
@@ -167,10 +173,39 @@ createServer(async (req, res) => {
 // v5.1 telemetry: the stock of every currency, once an hour (the admin v5.1 tab also writes it when opened)
 setInterval(recordStock, 3_600_000).unref();
 
-// a deploy or Ctrl+C: write the db once more before going (saves are throttled, see store.ts)
-for (const sig of ['SIGTERM', 'SIGINT'] as const)
-  process.on(sig, () => {
-    saveNow();
-    flushClientErrors();
-    process.exit(0);
+// A deploy (Railway sends SIGTERM) or Ctrl+C. Saves are throttled (store.ts), so the last changes may be in memory
+// only: 1. write at once (the platform may kill the process before step 2 ends); 2. stop taking requests and let the
+// open ones finish, for at most DRAIN_MS; 3. write once more and go. From step 3 on a request that still gets in, or
+// whose body is still arriving, is refused, so no change is answered "done" and then lost. Every write goes through the store's one writer.
+const DRAIN_MS = 5000;
+let draining = false;
+function shutdown() {
+  if (draining) return;
+  draining = true;
+  const log = (e: Error) => console.error('could not save on shutdown', e.message);
+  const first = requestSave().catch(log);
+  const drained = new Promise<void>((done) => {
+    server.close(() => done());
+    server.closeIdleConnections();
+    setTimeout(done, DRAIN_MS).unref();
   });
+  void Promise.all([first, drained])
+    .then(() => {
+      // every handler changes the store in the same turn its body ended (only a roll waits: after its change, or
+      // for an earlier roll's save and then it asks the store if it is closed),
+      // so from here nothing new can change it: bodies that end later are refused (readBody), the rest is cut
+      closed = true;
+      closeStore();
+      server.closeAllConnections();
+      flushClientErrors(); // client error reports wait up to 2 s for their own file
+      return requestSave();
+    })
+    .then(
+      () => process.exit(0),
+      (e: Error) => {
+        log(e);
+        process.exit(1);
+      },
+    );
+}
+for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, shutdown);

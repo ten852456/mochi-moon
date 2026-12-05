@@ -70,12 +70,30 @@ console errors" and "no failed requests" for what it did.
 - `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
   reveal, tap to skip, reduced motion, records, share card, Enter / R, quick start, the rating sheet). The reward call
   is stubbed.
+- `e2e-run-carry.mjs` (`ADMIN_TOKEN=… node e2e-run-carry.mjs <baseUrl> <outDir>`, server started with
+  `TEST_TOOLS=on`): a run in progress when the game moves to a new run version (`src/shared/runVersion.ts`). A real
+  Ranked run with one fight is made an old-version one (in the browser and, with the test tool, on the server), the
+  page reloaded: the note (TH / EN, three viewports, what happened and what the player keeps), the server (ticket
+  back, the run in the records, no more fights, nothing paid twice) and the browser's storage. Also a run that had
+  not fought yet (nothing spent), the server out of reach (told once, closed on a later visit), a day-1 fight
+  whose answer never came back (closed from the server's record), two old runs waiting, a full browser storage, and a run of the current version (untouched).
 - `e2e-keys.mjs`: keyboard-only play (`docs/design/KEYBOARD.md`): a whole run at 1280x720 by keys (Enter = Play,
   1-3 and Enter at the hero pick, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
   fight and skip, Enter to go on and a held Enter that must not act twice, relics, the run end and play again), then
   an upright touch phone shows no key caps and the concede question answers Esc / Enter.
+- `e2e-back.mjs`: the browser's Back and the focus of windows (`src/web/ui/layers.ts`) at 1280x720 and 390x844
+  touch: every window (a building's, restore, settings, codex, How to play, glossary, rule slides, the skill sheet,
+  the give-up question) opens with the focus inside, keeps Tab inside, closes on Back (`page.goBack`) and on Escape and
+  gives the focus back; a window over a window closes one at a time; Back from the hero pick, the shop, a result and
+  the leaderboard returns to the town and Play resumes the same run; Back mid-fight skips to the saved result; Back
+  in the town leaves the page; a reload mid-run leaves no history entry behind. `VP=desktop,phone` picks viewports.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
+- `e2e-soak.mjs` (`FIGHTS=25 ADMIN_TOKEN=… node e2e-soak.mjs <baseUrl> <outDir>`): one player plays Arena fights
+  back to back and after each one the script logs the game's texture count, how many of them are hero looks
+  (`__perf()`) and the JS heap after a forced GC (`soak.json`); the hero-look textures must stay bounded (chibi.ts
+  keeps what is on screen plus 6 looks). Then the page is hidden like a phone going to its home screen: one
+  frame-time summary per scene must be sent, reach the admin overview and show on `/admin` (screenshot).
 - `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page (Play on the first
   screen at four sizes, the night pattern, no game code or YouTube before a tap, reduced motion), old `/?replay=` links,
   TH / EN, waitlist, feedback, Play → `/play`, a script error thrown in the game (reported once per message, compact,

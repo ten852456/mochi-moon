@@ -145,6 +145,46 @@ export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | 
   };
 }
 
+/** What the server did with a run from another run version (POST /api/run/finish { outdated: true }). */
+export interface OutdatedClose {
+  hero: string;
+  wins: number;
+  losses: number;
+  days: number;
+  stardust: number;
+  mode: 'casual' | 'ranked';
+  /** the Ranked ticket came back because the update cut the run short */
+  refund: boolean;
+  /** the Ranked ticket came back the usual way (enough wins) */
+  ticket: boolean;
+  eggs: number;
+  moon?: MoonResult;
+}
+/**
+ * Close a saved run this build cannot continue. 'none' = the server has nothing to settle for it (it never fought,
+ * its record is gone, or it is not this player's); null = the server could not be reached (try again later).
+ */
+export async function closeOutdatedRun(runId: string, playerId: string, name: string): Promise<OutdatedClose | 'none' | null> {
+  let r: Response;
+  let j: J | null;
+  try {
+    r = await fetch('/api/run/finish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runId, playerId, name, outdated: true }) });
+    j = (await r.json().catch(() => null)) as J | null;
+  } catch {
+    return null;
+  }
+  // 429 (rate limit) and 5xx: the run is still open on the server, ask again next time
+  if (r.status === 429 || r.status >= 500) return null;
+  const stardust = num(j?.reward?.stardust);
+  if (!r.ok || !j || stardust === undefined) return 'none';
+  return {
+    hero: str(j.run?.hero) ?? '', wins: num(j.run?.wins, j.reward?.wins) ?? 0, losses: num(j.run?.losses) ?? 0, days: num(j.run?.day) ?? 0,
+    stardust, mode: j.reward?.mode === 'ranked' ? 'ranked' : 'casual', refund: j.reward?.refund === true, ticket: j.reward?.ticket === true,
+    eggs: num(j.reward?.eggs) ?? 0,
+    ...(j.moon && typeof j.moon.after === 'number' ? { moon: j.moon as MoonResult } : {}),
+  };
+}
+
 // ---------- profile ----------
 export interface RunSummary {
   runId: string;
@@ -154,6 +194,8 @@ export interface RunSummary {
   days: number;
   stardust?: number;
   conceded?: boolean;
+  /** closed by a game update before it ended (features/run-carry) */
+  updated?: boolean;
   at?: number;
   /** replay of the best fight of that run */
   bestFightId?: string;
@@ -185,6 +227,7 @@ const runOf = (x: J): RunSummary => ({
   days: num(x.days, x.day) ?? 0,
   stardust: num(x.stardust, x.reward),
   conceded: !!x.conceded,
+  ...(x.updated ? { updated: true } : {}),
   at: num(x.at, x.endedAt, x.createdAt, x.finishedAt),
   bestFightId: str(x.bestFightId, x.best?.fightId, x.replayId),
   bestText: str(x.bestText, x.best?.text),

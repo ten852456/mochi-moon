@@ -18,7 +18,7 @@
  */
 
 /** overlays outside the panel that run their own keys (story, guide, help, rule slides, release notes, sound...) */
-const OVERLAYS = '.st-root, .gd-root, .gd-help, .tut-backdrop, body > .modal, .vol-panel:not([hidden]), .fb-sheet, .rk-up';
+export const OVERLAYS = '.st-root, .gd-root, .gd-help, .tut-backdrop, body > .modal, .vol-panel:not([hidden]), .fb-sheet, .rk-up, .rc-note';
 /** a window inside the panel: only its marked buttons answer while it is open */
 const LAYERS = '.modal, .concede-box, [data-key-layer]';
 /** a layer whose keys win but which does not block the screen under it */
@@ -78,8 +78,9 @@ function onKeyDown(e: KeyboardEvent) {
   // an open window (the concede question...) outranks the day card
   const soft = layer ? undefined : [...root.querySelectorAll<HTMLElement>(SOFT_LAYERS)].filter(usable).pop();
   const top = layer ?? soft;
-  // a focused button is left to the browser only when nothing sits on top of it (else the window's keys answer)
-  if ((k === 'Enter' || k === 'Space') && t?.closest?.(NATIVE) && root.contains(t) && (!top || top.contains(t))) {
+  // a focused button is left to the browser only when nothing sits on top of it (else the window's keys answer);
+  // that goes for the header's buttons too (settings, codex, help): Enter on one opens it, it is not the screen's Enter
+  if ((k === 'Enter' || k === 'Space') && t?.closest?.(NATIVE) && (!top || top.contains(t))) {
     // the browser presses the focused button, once: a held key's repeats never press it (or the next screen) again
     if (e.repeat) {
       e.preventDefault();

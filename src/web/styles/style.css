@@ -735,6 +735,12 @@ header .lang button, header .tut-open, header .mute-btn { min-height: 44px; }
   #panel button:not(.tut-dot), #panel .chip, #panel a.mm-btn, .modal button, .tut-nav button { min-height: 44px; }
   #panel button.small, #panel button.mv, #panel button.info { min-width: 44px; }
   #panel .chip { display: inline-flex; align-items: center; gap: 4px; }
+  /* buttons drawn smaller than 44px (simple-mode shop lock, settings ✕, header buttons on a phone on its side):
+     an invisible ring makes the tap area about 44px without moving anything */
+  #panel .shopv .card.offer .offer-top .lock, .vol-x, header .vol-btn, header .lang button, header .tut-open, header .mute-btn { position: relative; }
+  #panel .shopv .card.offer .offer-top .lock::after, .vol-x::after { content: ''; position: absolute; inset: -7px; }
+  /* header buttons sit side by side: grow up and down only, so a ring never covers the next button */
+  header .vol-btn::after, header .lang button::after, header .tut-open::after, header .mute-btn::after { content: ''; position: absolute; inset: -8px 0; }
 }
 
 /* Screen layouts (landscape one-screen dashboard, phones, the arena canvas slot): see layout.css */

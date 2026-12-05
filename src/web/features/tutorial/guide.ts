@@ -9,6 +9,7 @@
  */
 import { L } from '../../../shared/i18n';
 import { keyboardDevice } from '../../ui/hotkeys';
+import { holdToBuy } from '../shop/buyMode';
 import { onLang } from '../../i18n/lang';
 import { guideHooks as H } from '../../app/ui';
 import { chainPair, partnerOffer, tutorialSeed } from './guidePlan';
@@ -101,7 +102,11 @@ const STEPS: Step[] = [
       if (r && !r.skills.length) pair ??= chainPair(r);
       return offerCard(pair?.[0] ?? -1) ?? anyBuyable();
     },
-    text: () => L('กดค้างที่ skill นี้จนเต็มเพื่อซื้อ ตอนสู้มันจะทำงานเอง', 'Hold this skill until it fills to buy it. In a fight it fires all by itself.'),
+    // one tap buys by default; "Hold to buy" is a setting (buyMode.ts)
+    text: () =>
+      holdToBuy()
+        ? L('กดค้างที่ skill นี้จนเต็มเพื่อซื้อ ตอนสู้มันจะทำงานเอง', 'Hold this skill until it fills to buy it. In a fight it fires all by itself.')
+        : L('แตะ skill นี้เพื่อซื้อ ตอนสู้มันจะทำงานเอง', 'Tap this skill to buy it. In a fight it fires all by itself.'),
     done: () => skills() >= 1,
   },
   {
@@ -115,8 +120,12 @@ const STEPS: Step[] = [
     title: () => (H.run() && partnerOffer(H.run()!) >= 0 ? L('🔗 ตัวนี้ต่อโซ่ได้!', '🔗 This one chains!') : ''),
     text: () =>
       H.run() && partnerOffer(H.run()!) >= 0
-        ? L('กดค้างซื้อเลย มันจะไปวางติดกับตัวแรก', 'Hold to buy it: it goes right next to your first skill.')
-        : L('กดค้างซื้ออีก 1 skill', 'Hold to buy one more skill.'),
+        ? holdToBuy()
+          ? L('กดค้างซื้อเลย มันจะไปวางติดกับตัวแรก', 'Hold to buy it: it goes right next to your first skill.')
+          : L('แตะซื้อเลย มันจะไปวางติดกับตัวแรก', 'Tap to buy it: it goes right next to your first skill.')
+        : holdToBuy()
+          ? L('กดค้างซื้ออีก 1 skill', 'Hold to buy one more skill.')
+          : L('แตะซื้ออีก 1 skill', 'Tap to buy one more skill.'),
     done: () => skills() >= 2 || !anyBuyable(),
   },
   {

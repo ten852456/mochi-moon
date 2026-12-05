@@ -2,6 +2,7 @@
 // issues the team already knows about. A light page like the wiki: no game code runs here; the run numbers come from
 // the code at build time (__SITE__, the landing page's facts). The team's side of a playtest is docs/ops/PLAYTEST.md.
 // Keep "Known issues" current: add what a round turns up, remove what a release fixes.
+import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
 import { esc } from '../ui/html';
 import type { SiteFacts } from '../landing/siteFacts';
 import './playtest.css';

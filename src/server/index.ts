@@ -37,18 +37,51 @@ function send(res: ServerResponse, status: number, json: unknown) {
   res.end(JSON.stringify(json));
 }
 
-function readBody(req: IncomingMessage, max = 64 * 1024): Promise<unknown> {
+/** an answer the request plumbing gives itself (a handler's own errors stay 400, see the catch below) */
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+/** a JSON body's size limit (bytes); a route may ask for less */
+const BODY_MAX = 64 * 1024;
+/**
+ * A body over the limit is answered 413, and nothing of it is kept or parsed. What is still arriving is read and
+ * thrown away for a moment: cutting a connection that still has unread data resets it, and the sender then sees a
+ * network error in place of our answer. The moment is short (TOO_LARGE_DRAIN_MS or TOO_LARGE_DRAIN_BYTES, whichever
+ * comes first); after it the connection is cut. A body that arrived whole within it leaves the connection usable.
+ */
+const TOO_LARGE_DRAIN_BYTES = 1024 * 1024;
+const TOO_LARGE_DRAIN_MS = 2000;
+
+function readBody(req: IncomingMessage, max = BODY_MAX): Promise<unknown> {
   return new Promise((ok, fail) => {
     let size = 0;
-    const chunks: Buffer[] = [];
+    let chunks: Buffer[] = [];
+    let over = false;
+    let cut: NodeJS.Timeout | undefined;
+    const tooLarge = () => {
+      over = true;
+      chunks = [];
+      fail(new HttpError(413, 'too large'));
+      cut = setTimeout(() => req.socket.destroy(), TOO_LARGE_DRAIN_MS);
+      cut.unref();
+      req.once('close', () => clearTimeout(cut));
+    };
+    // the sender says how big it is: answered before any of it is read
+    if (Number(req.headers['content-length']) > max) tooLarge();
     req.on('data', (c: Buffer) => {
       size += c.length;
-      if (size > max) {
-        fail(new Error('too large'));
-        req.destroy();
-      } else chunks.push(c);
+      if (over) {
+        if (size > max + TOO_LARGE_DRAIN_BYTES) req.socket.destroy();
+      } else if (size > max) tooLarge();
+      else chunks.push(c);
     });
     req.on('end', () => {
+      if (over) return clearTimeout(cut); // the whole body came in time: the connection stays usable
       // shutting down and the last write has started: a slow body that ends now must not change anything
       if (closed) return fail(new Error('restarting, try again in a moment'));
       try {
@@ -167,7 +200,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     await serveStatic(DIST, req, res, req.url ?? '/', () => send(res, 404, { error: 'not found (run `npm run build` or use `npm run dev`)' }));
   } catch (e) {
-    send(res, 400, { error: String((e as Error).message ?? e) });
+    send(res, e instanceof HttpError ? e.status : 400, { error: String((e as Error).message ?? e) });
   }
 }).listen(PORT, () => console.log(`arena server on http://localhost:${PORT}`));
 // v5.1 telemetry: the stock of every currency, once an hour (the admin v5.1 tab also writes it when opened)

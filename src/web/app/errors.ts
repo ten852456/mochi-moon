@@ -1,13 +1,16 @@
-// Client error reports: a script error or an unhandled promise rejection on the game page is sent to our own server
-// (POST /api/errors) so the team sees it in /admin → Errors. Small and careful on purpose:
-// - compact: the message, the top stack lines, the screen, the build version and the device class. No player id, no
-//   page address (query strings are cut: a link may carry a replay id)
-// - what the player typed is cut out of the text: the saved name, whatever sits in a text field at that moment, and
-//   the quoted piece of input a JSON error carries
+// Client error reports: a script error or an unhandled promise rejection on one of our pages (the game, the landing
+// page, the wiki, the playtest guide, /admin) is sent to our own server (POST /api/errors) so the team sees it in
+// /admin → Errors. Small and careful on purpose:
+// - compact: the message, the top stack lines, the page, the screen, the build version and the device class. No
+//   player id, no page address (query strings are cut: a link may carry a replay id)
+// - what the player typed is cut out of the text: the saved name, the admin token, whatever sits in a text field at
+//   that moment, and the quoted piece of input a JSON error carries
 // - deduplicated: one report per message per page load
 // - rate-limited: at most 8 reports per page load, and the server has its own limits
 // - quiet: a failed report is dropped, and nothing here may throw
-// Imported first by play/main.ts and free of game code (only the tiny tracking helpers), so it is listening before the rest of the game starts.
+// Imported first by play/main.ts (and by the wiki, the playtest guide and /admin) and free of game code (only the
+// tiny tracking helpers), so it is listening before the rest of the page starts. The landing page has a measured
+// budget: it holds the events itself and loads this file only when there is one to report (landing.ts, replayErrors below).
 import { deviceKind, visitorId } from './track';
 
 declare const __APP_VERSION__: string;
@@ -17,6 +20,11 @@ const MAX_PER_LOAD = 8;
 const STACK_LINES = 6;
 /** browser noise that is not a game bug: layout observer notices, extension scripts, cross-origin "Script error." */
 const IGNORE = /ResizeObserver loop|^Script error\.?$|(?:chrome|moz|safari(?:-web)?)-extension:\/\//;
+
+/** which of our pages this is: the first piece of the address ('/' is the landing page) */
+const PAGES = ['play', 'wiki', 'admin', 'playtest'];
+const seg = location.pathname.split('/')[1] ?? '';
+const PAGE = seg === '' || seg === 'index.html' ? 'landing' : PAGES.includes(seg) ? seg : 'other';
 
 const seen = new Set<string>();
 let sent = 0;
@@ -38,8 +46,9 @@ function topStack(stack: unknown): string {
     .join('\n');
 }
 
-/** browser keys that hold what the player typed (the name: ui.ts NAME_KEY, meta.ts SNAME_KEY) */
+/** browser keys that hold what the player typed (the name: ui.ts NAME_KEY, meta.ts SNAME_KEY; /admin's token, kept for the tab) */
 const TYPED_KEYS = ['arena.name', 'mochi.serverName'];
+const TYPED_TAB_KEYS = ['mochi.admin'];
 /** what the player typed, longest first: the saved name and the value of every text field on the page now */
 function typedTexts(): string[] {
   const out = new Set<string>();
@@ -49,6 +58,7 @@ function typedTexts(): string[] {
   };
   try {
     for (const k of TYPED_KEYS) add(localStorage.getItem(k));
+    for (const k of TYPED_TAB_KEYS) add(sessionStorage.getItem(k));
   } catch {
     /* no storage: nothing saved to cut */
   }
@@ -85,7 +95,9 @@ export function reportError(kind: ErrorKind, message: unknown, stack?: unknown, 
       msg,
       stack: st,
       src: clean(redact(src)).slice(0, 160),
-      screen: document.body?.dataset.view ?? 'boot',
+      page: PAGE,
+      // the game says which screen is open; the other pages are one screen each
+      screen: document.body?.dataset.view ?? (PAGE === 'play' ? 'boot' : PAGE),
       device: deviceKind(),
       ver: VERSION,
       v: visitorId(),
@@ -96,28 +108,44 @@ export function reportError(kind: ErrorKind, message: unknown, stack?: unknown, 
   }
 }
 
+/** a script error, or a script or style sheet of ours that did not load */
+function onError(ev: Event) {
+  const t = ev.target as (EventTarget & { tagName?: string; src?: string; href?: string }) | null;
+  // a script or style sheet of the page that did not load (capture phase: these events do not bubble)
+  if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+    const url = String(t.src ?? t.href ?? '');
+    if (url.startsWith(location.origin)) reportError('load', 'failed to load ' + clean(url), '', url);
+    return;
+  }
+  if (!(ev instanceof ErrorEvent)) return;
+  const e = ev.error as { stack?: unknown } | null | undefined;
+  reportError('error', ev.message || String(ev.error ?? ''), e?.stack, ev.filename ? `${ev.filename}:${ev.lineno}:${ev.colno}` : '');
+}
+function onRejection(ev: PromiseRejectionEvent) {
+  const r = ev.reason as { message?: unknown; stack?: unknown; name?: unknown } | string | null | undefined;
+  if (r && typeof r === 'object') reportError('promise', `${typeof r.name === 'string' && r.name !== 'Error' ? r.name + ': ' : ''}${String(r.message ?? r)}`, r.stack);
+  else reportError('promise', String(r ?? 'unhandled rejection'));
+}
+
 let on = false;
-/** Listen for script errors, unhandled rejections and game files that fail to load. */
+/** Listen for script errors, unhandled rejections and page files that fail to load. */
 export function initErrorReports() {
   if (on) return;
   on = true;
-  addEventListener('error', (ev) => {
-    const t = ev.target as (EventTarget & { tagName?: string; src?: string; href?: string }) | null;
-    // a script or style sheet of the game that did not load (capture phase: these events do not bubble)
-    if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
-      const url = String(t.src ?? t.href ?? '');
-      if (url.startsWith(location.origin)) reportError('load', 'failed to load ' + clean(url), '', url);
-      return;
+  addEventListener('error', onError, true);
+  addEventListener('unhandledrejection', onRejection);
+}
+
+/** Report events a page held before this file was loaded (the landing page), in the order they happened. */
+export function replayErrors(held: Event[]) {
+  for (const ev of held) {
+    try {
+      if (ev.type === 'unhandledrejection') onRejection(ev as PromiseRejectionEvent);
+      else onError(ev);
+    } catch {
+      /* reporting must never break the page */
     }
-    if (!(ev instanceof ErrorEvent)) return;
-    const e = ev.error as { stack?: unknown } | null | undefined;
-    reportError('error', ev.message || String(ev.error ?? ''), e?.stack, ev.filename ? `${ev.filename}:${ev.lineno}:${ev.colno}` : '');
-  }, true);
-  addEventListener('unhandledrejection', (ev) => {
-    const r = ev.reason as { message?: unknown; stack?: unknown; name?: unknown } | string | null | undefined;
-    if (r && typeof r === 'object') reportError('promise', `${typeof r.name === 'string' && r.name !== 'Error' ? r.name + ': ' : ''}${String(r.message ?? r)}`, r.stack);
-    else reportError('promise', String(r ?? 'unhandled rejection'));
-  });
+  }
 }
 
 initErrorReports();

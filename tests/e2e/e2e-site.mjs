@@ -154,6 +154,50 @@ const boom = 'e2e boom ' + uniq;
   for (const n of [7, 8]) await api('/api/errors', { kind: 'error', msg: `Uncaught Error: ${boom} at index ${n} https://example.com/x?token=secret`, screen: 'shop', device: 'desktop', ver: '0.0.0', v: 'visitor-' + uniq });
 }
 
+// ---------- the other pages report too, each with its page tag (landing, wiki, playtest guide, /admin) ----------
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const seen = {};
+  for (const [page, url] of [['landing', '/'], ['wiki', '/wiki'], ['playtest', '/playtest'], ['admin', '/admin']]) {
+    const p = await ctx.newPage();
+    const posts = [];
+    p.on('request', (q) => { if (q.url().endsWith('/api/errors')) posts.push(JSON.parse(q.postData() ?? '{}')); });
+    await p.goto(BASE + url, { waitUntil: 'load' });
+    await p.waitForTimeout(600);
+    if (page === 'admin') await p.fill('input[name="t"]', 'admin-token-typed-' + uniq);
+    await p.evaluate(([m, pg, typed]) => {
+      setTimeout(() => { throw new Error(`${m} on ${pg} https://example.com/x?token=secret ${typed}`); }, 0);
+      setTimeout(() => void Promise.reject(new Error(`${m} promise on ${pg}`)), 30);
+    }, [boom, page, page === 'admin' ? 'admin-token-typed-' + uniq : '']);
+    await p.waitForTimeout(1200);
+    seen[page] = posts;
+    await p.close();
+  }
+  const bad = Object.entries(seen).filter(([page, posts]) => !(posts.length === 2 && posts.every((x) => x.page === page && x.screen === page && /^\d+\.\d+\.\d+$/.test(x.ver) && !/secret|token=/.test(JSON.stringify(x))) && posts[0].kind === 'error' && posts[1].kind === 'promise'));
+  ok('errors: the landing page, the wiki, the playtest guide and /admin each report a script error and a rejected promise with their page tag', bad.length === 0, JSON.stringify(bad.map(([page, posts]) => [page, posts.map((x) => [x.page, x.kind, x.msg])])).slice(0, 300));
+  ok('errors: /admin cuts the typed admin token out of its report', !!seen.admin[0] && seen.admin[0].msg.includes('<typed>') && !JSON.stringify(seen.admin).includes('admin-token-typed'), JSON.stringify(seen.admin[0]?.msg ?? null));
+
+  // the landing page has a budget: a healthy visit never fetches the reporter; the first error does, and is reported
+  const p = await ctx.newPage();
+  const posts = [];
+  const fetched = [];
+  p.on('request', (q) => {
+    if (q.url().endsWith('/api/errors')) posts.push(JSON.parse(q.postData() ?? '{}'));
+    if (/\/assets\/errors-[\w-]+\.js$/.test(q.url())) fetched.push(q.url());
+  });
+  await p.goto(BASE + '/', { waitUntil: 'load' });
+  await p.waitForTimeout(1500);
+  await p.mouse.wheel(0, 3000);
+  await p.waitForTimeout(500);
+  const healthy = fetched.length;
+  await p.evaluate((m) => { setTimeout(() => { throw new Error(m + ' first on landing'); }, 0); }, boom);
+  await p.waitForTimeout(1200);
+  ok('errors: a healthy landing visit does not fetch the reporter; the first error fetches it and is reported', healthy === 0 && fetched.length === 1 && posts.length === 1 && posts[0].page === 'landing' && posts[0].msg.includes('first on landing'), `fetched ${healthy} → ${fetched.length} · reports ${posts.length} · ${posts[0]?.msg ?? ''}`);
+  const html = await (await fetch(BASE + '/')).text();
+  ok('errors: the HTML of the landing page does not ask for the reporter up front (no script or preload for it)', !/errors-[\w-]+\.js/.test(html), (html.match(/<(script|link)[^>]*assets[^>]*>/g) ?? []).join(' ').slice(0, 300));
+  await ctx.close();
+}
+
 // ---------- admin page ----------
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -178,7 +222,7 @@ const boom = 'e2e boom ' + uniq;
     await p.click('[data-tab="errors"]');
     await p.waitForSelector('.er', { timeout: 8000 }).catch(() => {});
     const erText = (await p.textContent('main')) ?? '';
-    ok('/admin errors lists the thrown error as one group with its count, browsers and screen', erText.includes(boom + ' at index') && erText.includes(boom + ' promise') && /3×/.test(erText) && /2 browsers/.test(erText) && /screens: /.test(erText), erText.slice(0, 200));
+    ok('/admin errors lists the thrown error as one group with its count, browsers and screen', erText.includes(boom + ' at index') && erText.includes(boom + ' promise') && /3×/.test(erText) && /2 browsers/.test(erText) && /pages: /.test(erText) && /screens: /.test(erText), erText.slice(0, 200));
     await p.locator('.er details').first().evaluate((d) => (d.open = true)).catch(() => {});
     await p.screenshot({ path: path.join(OUT, 'admin-errors.png'), fullPage: true });
     await p.click('[data-tab="feedback"]');

@@ -97,7 +97,8 @@ console errors" and "no failed requests" for what it did.
 - `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page (Play on the first
   screen at four sizes, the night pattern, no game code or YouTube before a tap, reduced motion), old `/?replay=` links,
   TH / EN, waitlist, feedback, Play → `/play`, a script error thrown in the game (reported once per message, compact,
-  no query string or player id) and found in `/admin` → Errors as one group, `/admin` and the waitlist / feedback /
+  no query string or player id) and found in `/admin` → Errors as one group, the same from the landing page, the wiki,
+  the playtest guide and `/admin` with their page tag (the landing page fetches the reporter only on its first error), `/admin` and the waitlist / feedback /
   client error / events / admin API rules (sizes, cleaning, limits). It
   signs up test entries and trips the admin lockout: run it on its own fresh server, and before `npm run security`.
 - `text-size.mjs` (`ADMIN_TOKEN=… node text-size.mjs <baseUrl> <outDir>`, server with `TEST_TOOLS=on`): how big the

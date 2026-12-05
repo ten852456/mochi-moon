@@ -61,6 +61,8 @@ A replay link stores builds and seed, and any client re-simulates the exact same
 | `npm test` | determinism, text coverage, upgrades, build validation, fights, town rules, damage kinds |
 | `npm run typecheck` | TypeScript check |
 | `npm run security` / `npm run farm-api` / `npm run smoke` | against a running server (`BASE=http://localhost:8787`) |
+| `npm run save-api` | save checks; starts its own local server on `PORT` (default 18242) in a temp folder |
+| `npm run bench` / `npm run bench-save` | server cost at the store caps; what 20 rolls at once cost everyone |
 | `npm run sim` / `npm run runs` / `npm run balance` | bot simulations: run clear rates, hero spread, matchups |
 | `npm run farm-sim` | the idle town over a season |
 | `npm run tune` / `npm run exploit` | balance tuning, exploit search |

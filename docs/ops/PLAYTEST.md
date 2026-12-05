@@ -107,10 +107,15 @@ or a fresh playtest deployment before testers join, never on live or staging.
 | **Economy / V51** | mint and burn, the v5.1 numbers above | only on a deployment with those systems switched on |
 
 What the Errors tab holds: script errors, unhandled promise rejections and game files that failed to load, sent by
-the game page itself (`src/web/app/errors.ts`): message, top stack lines, screen, build version, device class. No
+the page itself (`src/web/app/errors.ts`; the game, the landing page, the wiki, the playtest guide and `/admin`):
+message, top stack lines, page, screen, build version, device class. No
 player id, no IP; what a player typed (the saved name, text fields, the input a JSON error quotes) is cut out of the
 text before it is sent. A report is sent once per message per page load, at most 8 per page load;
 the server allows 20 per IP per 10 minutes and keeps 300 groups.
+
+A round in one room (a class, an office: one shared IP): the server allows 30 new players and 20 name changes per IP
+per hour, so the 31st new player cannot start a run and the 21st cannot set a name until the hour passes. Try the
+size of the round first on a local server: `npm run load` (`N=30`, one shared address by default).
 
 ### Collect and triage feedback
 

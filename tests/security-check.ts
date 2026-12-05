@@ -327,9 +327,47 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
 // ---- the public site: waitlist, feedback, events, admin (site.ts) ----
 {
   const tag = Date.now().toString(36);
-  // a body over 64 KB is refused before it is parsed
-  const big = await fetch(BASE + '/api/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'x'.repeat(70_000) }) }).then((r) => r.status).catch(() => 0);
-  check('site: a 70 KB body is refused', big === 400 || big === 0, String(big));
+  // a body over the limit (64 KB; 8 KB for an error report) is answered 413 with a small JSON error, on every route
+  // that reads a body, and the connection is not dropped under the sender
+  const raw = async (path: string, body: BodyInit, init: RequestInit = {}) => {
+    try {
+      const r = await fetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body, ...init });
+      return [r.status, await r.text()] as const;
+    } catch (e) {
+      return [0, String((e as Error).cause ?? e)] as const;
+    }
+  };
+  const is413 = ([st, text]: readonly [number, string]) => st === 413 && text === '{"error":"too large"}';
+  const bigJson = (n: number) => JSON.stringify({ text: 'x'.repeat(n) });
+  const big = await raw('/api/feedback', bigJson(70_000));
+  check('site: a 70 KB body → 413 {"error":"too large"}', is413(big), big.join(' '));
+  const routes413 = ['/api/fight', '/api/run/finish', '/api/waitlist', '/api/events', '/api/profile/name', '/api/profile/look', '/api/farm', '/api/farm/hatch', '/api/vault', '/api/ranked/offer', '/api/tower/climb', '/api/tower/craft', '/api/market'];
+  const all413 = await Promise.all(routes413.map((p) => raw(p, bigJson(70_000))));
+  const not413 = routes413.filter((_, i) => !is413(all413[i]));
+  check(`too large: every route that reads a body answers 413 (${routes413.length} routes)`, !not413.length, not413.join(' '));
+  const err9 = await raw('/api/errors', bigJson(9_000));
+  const err7 = await raw('/api/errors', JSON.stringify({ msg: 'sec big body ' + tag, stack: 'x'.repeat(7_000) }));
+  check('too large: an error report over 8 KB → 413, one just under is taken', is413(err9) && err7[0] === 200, `${err9[0]} ${err7[0]}`);
+  const padded = (n: number) => JSON.stringify({ v: 'sec-' + tag, events: [], pad: 'x'.repeat(n) });
+  const pad = (bytes: number) => padded(bytes - padded(0).length);
+  const at = await raw('/api/events', pad(64 * 1024));
+  const past = await raw('/api/events', pad(64 * 1024 + 1));
+  check('too large: a body of exactly 64 KB is read, one byte more → 413 (the limit did not move)', pad(64 * 1024).length === 64 * 1024 && at[0] === 200 && is413(past), `${at[0]} ${past[0]}`);
+  // no content-length (a streamed body): the size is only known while it arrives
+  const stream = (n: number) => new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < n; i += 16_384) c.enqueue(new Uint8Array(Math.min(16_384, n - i)).fill(120)); c.close(); } });
+  const chunked = await raw('/api/feedback', stream(200_000), { duplex: 'half' } as RequestInit);
+  check('too large: a 200 KB body sent in chunks (no content-length) → 413', is413(chunked), chunked.join(' '));
+  // far over the limit: the server answers at once and stops reading; the sender gets the 413 or (if it was still
+  // sending when the connection was cut) a network error, and the server takes no harm
+  const huge = await raw('/api/feedback', 'x'.repeat(8_000_000));
+  const hugeStream = await raw('/api/feedback', stream(8_000_000), { duplex: 'half' } as RequestInit);
+  check('too large: an 8 MB body → 413 (or the connection is cut), never read to the end', (is413(huge) || huge[0] === 0) && (is413(hugeStream) || hugeStream[0] === 0), `${huge[0]} ${hugeStream[0]}`);
+  const alive = await fetch(BASE + '/api/version').then((r) => r.status).catch(() => 0);
+  const [okAfter] = await post('/api/events', { v: 'sec-' + tag, events: [] });
+  check('too large: the server answers normally afterwards', alive === 200 && okAfter === 200, `${alive} ${okAfter}`);
+  // an admin route is refused for its missing token before any of its body is read
+  const adminBig = await raw('/api/admin/announce', bigJson(70_000));
+  check('too large: an admin route without a token is refused (401; 429 after many tries; 503 with no ADMIN_TOKEN set), body not read', [401, 429, 503].includes(adminBig[0]), String(adminBig[0]));
   // contact fields must look like what they claim to be (no markup or formulas reach the CSV)
   const [s1] = await post('/api/waitlist', { telegram: '=HYPERLINK("x")', consent: true });
   const [s2] = await post('/api/waitlist', { x: '<script>', consent: true });

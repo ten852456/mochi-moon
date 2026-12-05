@@ -15,8 +15,9 @@ import * as RF from '../features/run-end/runEndFx';
 import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-end/shareCard';
 import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
-import * as C from '../features/chain/chain';
-import { mountChainUi, setChainHandlers } from '../features/chain/chainUi';
+import type * as Chain from '../features/chain/chain';
+import { chainOn } from '../features/chain/chainMode';
+
 import { GROUP_ICON, RELICS_BY_ID, relicFitsBuild, relicHint, relicText } from '../../sim/relics';
 import { T } from '../../sim/tuning';
 import { HASTE_BONUS, POWER_BONUS, activeBonuses, bonusTotals, bonusValue, matches } from '../../sim/links';
@@ -126,7 +127,8 @@ let rankedGen = 0;
 /** the hero-pick launch animation is playing (a re-render must not allow a second start) */
 let launching = false;
 /** on-chain mode (opt-in: ?chain=1): connection state; the hero choices of a run being started (from the chain's VRF) */
-let chainConn: 'off' | 'connecting' | 'ready' | 'error' = C.chainOn() ? 'connecting' : 'off';
+let C: typeof Chain;
+let chainConn: 'off' | 'connecting' | 'ready' | 'error' = chainOn() ? 'connecting' : 'off';
 let chainChoices: string[] | null = null;
 /** their day-1 shops (published by the program with the choices) */
 let chainPreview: Record<string, (R.Offer | null)[]> | null = null;
@@ -942,7 +944,7 @@ function sealNeed(): string[] | undefined {
   return FU.farm.owned.filter((h) => !seals.some((s) => s.on === h));
 }
 function heroOffer(): string[] {
-  if (!C.chainOn()) return offerOf(offerSeed());
+  if (!chainOn()) return offerOf(offerSeed());
   if (!chainChoices && chainConn === 'ready' && !chainStarting && !runActive()) {
     chainStarting = true;
     void C.chainBeginRun().then(
@@ -957,7 +959,7 @@ function heroOffer(): string[] {
  * Offline it is rolled from the next run's seed; on chain the program publishes it with the hero choices.
  */
 function day1Shop(id: string): (R.Offer | null)[] {
-  if (C.chainOn()) return chainPreview?.[id] ?? [];
+  if (chainOn()) return chainPreview?.[id] ?? [];
   const seed = offerSeed();
   return seed === null ? [] : R.newRun(id, seed, 'preview').shop;
 }
@@ -971,7 +973,7 @@ function day1HTML(id: string) {
 }
 /** cosmetic look of an offered hero = the look its run will have (on chain: from the run's published cosmetic seed) */
 const offerLook = (id: string) => {
-  if (C.chainOn()) return chainLook ? R.lookFor(chainLook, id) : 0;
+  if (chainOn()) return chainLook ? R.lookFor(chainLook, id) : 0;
   const seed = offerSeed();
   return seed === null ? 0 : R.lookFor(seed, id);
 };
@@ -994,7 +996,7 @@ function renderTitle() {
       <button role="tab" class="mode casual${pickMode === 'casual' ? ' on' : ''}" aria-selected="${pickMode === 'casual'}" data-a="pickMode" data-i="casual" data-key="c"><b>${L('ทั่วไป', 'Casual')}</b><small>${L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust')}</small></button>
       <button role="tab" class="mode ranked${pickMode === 'ranked' ? ' on' : ''}" aria-selected="${pickMode === 'ranked'}" data-a="pickMode" data-i="ranked" data-key="r"><b>${L('แรงค์', 'Ranked')} ${FU.resIcon('ticket')}×${tickets}</b><small>${L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes')}</small>${RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank())}</button>
     </div>`;
-  const look = (id: string) => (C.chainOn() || (pickMode === 'ranked' ? rankedSeed : nextSeed) != null ? offerLook(id) : 0);
+  const look = (id: string) => (chainOn() || (pickMode === 'ranked' ? rankedSeed : nextSeed) != null ? offerLook(id) : 0);
   // the arena fills the screen; 3 cards are dealt over it. Tap one → it flips to its details and slides aside while
   // that hero steps onto a platform in the arena, the radar slides in on the left and Start waits under the hero.
   // Focus / back are DOM class swaps (pickFocusDom), so the motion is never cut by a re-render; pickFocus only
@@ -1053,7 +1055,7 @@ function renderTitle() {
   </div>
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
   ${modeTabs ? `<div class="pk-modes">${modeTabs}${noRuns ? `<p class="toast">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>` : ''}</div>` : ''}
-  <div class="pk-cards">${cards}${!runActive() && !C.chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}</div>
+  <div class="pk-cards">${cards}${!runActive() && !chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}</div>
   ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
   <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${L('เริ่ม!', 'Start!')} ▶</button>
@@ -1138,7 +1140,7 @@ function startHero(id: string) {
   const seed = offerSeed();
   // a Casual start waits while the store or the farm is still on its way (the first-runs offer guarantee is worked
   // out with them); a request that failed does not block play: the usual offer stands
-  if (pickMode === 'casual' && !C.chainOn() && (vaultLoading || (!VU.vault && !vaultTried) || (!FU.farm && !farmTried))) {
+  if (pickMode === 'casual' && !chainOn() && (vaultLoading || (!VU.vault && !vaultTried) || (!FU.farm && !farmTried))) {
     toast = L('กำลังโหลดข้อมูลฮีโร่ อีกครู่เดียว', 'Loading your heroes, one moment');
     return render();
   }
@@ -1265,7 +1267,7 @@ function undoShop() {
   render();
 }
 /** a buy / sell can be undone (not in chain mode: the action is already queued for the program) */
-const undoable = () => !C.chainOn();
+const undoable = () => !chainOn();
 
 /** Why shop offer i can't be bought right now ('' = it can). Same checks as run.buy, for the UI. */
 function offerWhy(r: R.RunState, i: number) {
@@ -2330,7 +2332,7 @@ function renderOver() {
     ? { day: lastLog.day, close: !!lastNote?.close, why: (en ? lastNote?.whyEn : undefined) ?? lastNote?.why, tip: (en ? lastNote?.tipEn : undefined) ?? lastNote?.tip }
     : null;
   // the next run's heroes (the same offer the hero-pick screen shows): one tap starts it
-  const offered = C.chainOn() ? chainChoices ?? [] : offerOf(offerSeed());
+  const offered = chainOn() ? chainChoices ?? [] : offerOf(offerSeed());
   const quick: P.QuickHero[] = offered
     .map((id) => ({ id, name: HEROES_BY_ID[id].name, art: heroArt(id, 'tiny', offerLook(id)), tag: (id === r.hero ? 'again' : recap.cur.heroes.includes(id) ? '' : 'new') as P.QuickHero['tag'] }))
     .sort((a, b) => Number(b.tag === 'again') - Number(a.tag === 'again'));
@@ -2670,7 +2672,7 @@ async function doFight() {
   lastDamage = R.damageFor(r.day);
   lastHearts = Math.max(0, r.hp);
   let res: FightResponse;
-  if (C.chainOn()) {
+  if (chainOn()) {
     await chainFightUi(r, build);
     return;
   }
@@ -3024,14 +3026,14 @@ function onClick(ev: Event) {
   const n = Number(arg);
   let err: string | null = null;
   // on chain, actions with a random outcome are rolled by the program (request + VRF callback)
-  if (C.chainOn() && run && CHAIN_ROLL[a]) {
+  if (chainOn() && run && CHAIN_ROLL[a]) {
     const [code, aa] = CHAIN_ROLL[a](n, arg);
     void chainRollUi(code, aa, a);
     return;
   }
   switch (a) {
     case 'start':
-      if (C.chainOn()) {
+      if (chainOn()) {
         void chainStart(arg);
         return;
       }
@@ -3224,7 +3226,7 @@ function onClick(ev: Event) {
     case 'concedeYes':
       confirmConcede = false;
       R.concede(run!);
-      if (C.chainOn()) void C.chainFinish().catch((e) => { toast = (e as Error).message; render(); });
+      if (chainOn()) void C.chainFinish().catch((e) => { toast = (e as Error).message; render(); });
       if (view === 'fighting') {
         scene.idle(null); // stop the replay
         busy = false;
@@ -3873,8 +3875,8 @@ export function startUI(st: Stage) {
     if (view === 'fighting' || view === 'replay') logHist.slice(-80).forEach(writeLog);
   });
   window.addEventListener('keydown', overKey);
-  run = C.chainOn() ? null : loadRun();
-  if (C.chainOn()) void chainBoot();
+  run = chainOn() ? null : loadRun();
+  if (chainOn()) void chainBoot();
   const rid = new URLSearchParams(location.search).get('replay');
   if (rid) {
     stage.show('combat');
@@ -3920,7 +3922,7 @@ async function chainRollUi(code: number, a: number, what: string) {
 }
 /** the fight on chain: request + VRF callback; replay it with the TS sim; then take the chain's state */
 async function chainFightUi(r: R.RunState, build: Build) {
-  let f: C.ChainFight;
+  let f: Chain.ChainFight;
   try {
     f = await C.chainFight();
   } catch (err) {
@@ -3971,8 +3973,21 @@ async function chainPendingUi() {
 }
 /** on load: reconnect silently if this browser logged in before; otherwise wait for "Connect Phantom" */
 async function chainBoot(interactive = false, take = false) {
-  mountChainUi();
-  setChainHandlers({ login: () => void chainBoot(true), logout: chainLogout, take: () => void chainBoot(true, true) });
+  if (!C) {
+    try {
+      const [chain, ui] = await Promise.all([import('../features/chain/chain'), import('../features/chain/chainUi')]);
+      C = chain;
+      R.setChainQueue(chain.chainQueue);
+      ui.mountChainUi();
+      ui.setChainHandlers({ login: () => void chainBoot(true), logout: chainLogout, take: () => void chainBoot(true, true) });
+    } catch (e) {
+      chainConn = 'error';
+      toast = L('\u0e42\u0e2b\u0e25\u0e14 chain \u0e44\u0e21\u0e48\u0e2a\u0e33\u0e40\u0e23\u0e47\u0e08 \u0e01\u0e23\u0e38\u0e13\u0e32\u0e42\u0e2b\u0e25\u0e14\u0e2b\u0e19\u0e49\u0e32\u0e43\u0e2b\u0e21\u0e48', 'Could not load chain mode. Please reload the page.');
+      console.error('[chain] load', e);
+      render();
+      return;
+    }
+  }
   C.setOnTabLost(() => {
     chainConn = 'off';
     run = null;

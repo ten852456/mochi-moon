@@ -134,7 +134,7 @@ export function handleFinish(body: any): Res {
   const { rank, saved, offer, core } = onVaultRunEnd(playerId, { runId, hero, build, wins: countedWins, losses: countedLosses, mode }, countedWins - tutorialWin);
   // the ticket of a Ranked run the update cut short comes back (unless its 7+ wins already returned one): only when
   // the server's own record says the run is from a version it no longer carries, and the run was not over
-  const refund = outdated && !track.over && track.mode === 'ranked' && !ticket && !runCarries(track.rv ?? RUN_VERSION_UNSTAMPED) && refundRankedTicket(playerId);
+  const refund = outdated && !track.over && mode === 'ranked' && !ticket && !runCarries(track.rv ?? RUN_VERSION_UNSTAMPED) && refundRankedTicket(playerId);
   const receipt = { ...(outdated ? { outdated: true as const } : {}), ...(refund ? { refund: true as const } : {}), ...(outdated && eggs ? { eggs } : {}), ...(outdated && ticket ? { ticket: true as const } : {}), ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
   if (Object.keys(receipt).length) run.receipt = receipt; // a retried /finish (lost answer) shows the same receipt
   player.runs++;

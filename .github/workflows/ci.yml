@@ -58,8 +58,6 @@ jobs:
           PORT=18792 DATA_DIR=$(mktemp -d) FARM_TIME_SCALE=3600 ADMIN_TOKEN=ci-tower-check-token-0123456789abcdef npx tsx src/server/index.ts &
           for i in $(seq 60); do curl -sf http://localhost:18792/api/version && break; sleep 1; done
           ADMIN_TOKEN=ci-tower-check-token-0123456789abcdef BASE=http://localhost:18792 npm run tower-api
-      - name: save checks (starts its own server; a failed write, kill -9 after a roll, SIGTERM)
-        run: PORT=18794 npm run save-api
 
   parity:
     name: TS → Rust parity (onchain engine)

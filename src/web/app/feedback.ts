@@ -9,6 +9,7 @@ import { deviceKind, track, visitorId } from './track';
 import { icon } from '../ui/icons';
 import { holdToBuy } from '../features/shop/buyMode';
 import './feedback.css';
+import { openLayer } from '../ui/layers';
 
 interface Ctx {
   screen: string;
@@ -83,14 +84,14 @@ export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
       el.querySelectorAll<HTMLButtonElement>('.fb-ease button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     }),
   );
-  const close = () => el.remove();
+  const close = () => {
+    el.remove();
+    done();
+  };
   el.querySelector('.fb-x')!.addEventListener('click', close);
   el.querySelector('.fb-later')?.addEventListener('click', close);
   el.addEventListener('click', (e) => {
     if (e.target === el) close();
-  });
-  el.addEventListener('keydown', (e) => {
-    if ((e as KeyboardEvent).key === 'Escape') close();
   });
   const form = el.querySelector('form')!;
   form.addEventListener('submit', async (e) => {
@@ -116,7 +117,7 @@ export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
       msg.textContent = L('ส่งไม่สำเร็จ ลองอีกครั้ง', 'Could not send. Try again.');
     }
   });
-  el.querySelector<HTMLButtonElement>('.fb-star')?.focus();
+  const done = openLayer(el, close, { focus: el.querySelector<HTMLButtonElement>('.fb-star') ?? undefined });
 }
 
 /** answers to "was buying easy?" [Thai, English label] */

@@ -6,6 +6,7 @@ import { L, getLang } from '../../../shared/i18n';
 import { onLang, setLang } from '../../i18n/lang';
 import { SLIDES, TUTORIAL_KEY, type Slide } from './tutorialSlides';
 import { esc } from '../../ui/html';
+import { openLayer } from '../../ui/layers';
 
 let open = false;
 /** re-draws the open tutorial (language change) */
@@ -75,18 +76,19 @@ export function showTutorial() {
   };
   redraw = draw;
   const close = () => {
+    if (!open) return;
     markSeen();
     wrap.remove();
     window.removeEventListener('keydown', onKey);
     open = false;
+    done();
   };
   const go = (k: number) => {
     i = Math.max(0, Math.min(SLIDES.length - 1, k));
     draw();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowRight') i === SLIDES.length - 1 ? close() : go(i + 1);
+    if (e.key === 'ArrowRight') i === SLIDES.length - 1 ? close() : go(i + 1);
     else if (e.key === 'ArrowLeft') go(i - 1);
   };
   wrap.addEventListener('click', (e) => {
@@ -111,6 +113,8 @@ export function showTutorial() {
   });
   window.addEventListener('keydown', onKey);
   draw();
+  // Escape and Back close the slides through the layer stack; draw() keeps the focus on Next
+  const done = openLayer(wrap, close, { focus: false });
 }
 
 /**

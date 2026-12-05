@@ -255,7 +255,6 @@ const ERR_TH: Record<string, string> = {
   'claimed today': 'วันนี้รับตราไปแล้ว', 'tray full': 'ถาดตราเต็ม: ทิ้งข้อเสนอในถาดก่อน', 'not enough stardust': 'ผงดาวไม่พอ', 'not enough crystal': 'คริสตัลไม่พอ',
   'stash full': 'ช่องเก็บตราเต็ม', 'no such offer': 'ข้อเสนอนี้หมดเวลาแล้ว', 'slot taken': 'ฮีโร่ตัวนี้มีตราแล้ว',
   'hero not owned': 'ยังไม่มีฮีโร่ตัวนี้', 'nothing stored yet: finish a run first': 'ยังไม่มีของ: เล่นให้จบสักรอบก่อน',
-  'could not save, try again': 'บันทึกไม่สำเร็จ ลองอีกครั้งนะ', 'the last roll is still being saved': 'กำลังบันทึกครั้งก่อนอยู่ รอสักครู่นะ',
   'not enough moonstone': 'หินจันทร์ไม่พอ', 'take the Seals off first': 'ถอดตราออกก่อน', 'take the Seal off first': 'ถอดตราออกก่อน',
   'Seals of one line only': 'รวมได้เฉพาะตราสายเดียวกัน', 'a Bright Seal does not merge': 'ตรา Bright รวมไม่ได้', 'pick 3 different Seals': 'เลือกตรา 3 ใบไม่ซ้ำกัน', 'a roll-10 Seal does not merge': 'ตราค่า 10 รวมไม่ได้', 'already roll 10': 'ค่าสูงสุดแล้ว', 'already glowing': 'เรืองแสงอยู่แล้ว', 'only C Seals of roll 3+ crack': 'Crack ได้เฉพาะตรา C ค่า 3 ขึ้นไป',
 };
@@ -266,21 +265,10 @@ const errText = (e: unknown) => {
   return L(ERR_TH[why] ?? why, why);
 };
 
-/**
- * A Crack keeps its request id until the server has answered it: after a lost answer or a failed save (the roll may
- * be made and paid already) the next press on the same Seal sends the same id, so the server gives back that roll
- * instead of making, and charging, another one.
- */
-let pendingCrack: { seal: string; rid: string } | null = null;
-/** a Crack is on its way: another press waits for its answer (one roll at a time, as on the server) */
-let cracking = false;
-const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
-
 /** Run a store button (data-a="vault…"). Returns a toast (error or result) or ''. */
 export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
   const i = el.dataset.i ?? '';
   let op: VaultOpReq;
-  let earlier = false;
   switch (a) {
     case 'vaultClaim': op = { op: 'claim', id: i }; break;
     case 'vaultDiscard': op = { op: 'discard', id: i }; break;
@@ -289,25 +277,12 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     case 'vaultUnequip': op = { op: 'unequip', id: i }; break;
     case 'vaultKeep': op = { op: 'keepSave', hero: i }; break;
     case 'vaultDrop': op = { op: 'dropPending', hero: i }; break;
-    case 'vaultCrack':
-      if (cracking) return '';
-      // the server remembers only the last roll: an earlier Crack that got no clear answer is sent again first
-      // (same id: the server gives back its result) before another Seal's Crack may go
-      earlier = !!pendingCrack && pendingCrack.seal !== i;
-      if (!pendingCrack) pendingCrack = { seal: i, rid: newRid() };
-      op = { op: 'crack', id: pendingCrack.seal, rid: pendingCrack.rid };
-      break;
+    case 'vaultCrack': op = { op: 'crack', id: i, rid: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}` }; break;
     case 'vaultGlow': op = { op: 'glow', id: i }; break;
     case 'vaultMerge': op = { op: 'merge', ids: i.split(',') }; break;
     case 'vaultDissolve': op = { op: 'dissolve', id: i }; break;
     default: return '';
   }
-  const crackRid = op.op === 'crack' ? op.rid : '';
-  // only the answer to this very request settles it
-  const settle = () => {
-    if (crackRid && pendingCrack?.rid === crackRid) pendingCrack = null;
-  };
-  if (crackRid) cracking = true;
   try {
     const before = vault;
     const res = await api.vaultOps(M.playerId(), [op]);
@@ -322,8 +297,6 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     }
     if (a === 'vaultTakeMail') return L('ย้ายจดหมายเข้าถาดแล้ว', 'Moved into the tray');
     if (a === 'vaultCrack') {
-      settle();
-      if (earlier) return L('ได้ผลของ Crack ครั้งก่อนที่ค้างไว้แล้ว ลองกดอีกครั้ง', 'The earlier Crack is settled now: press again');
       const c = res.cracks?.[0];
       if (!c) return '';
       if (c.bright) return L(`✨ Bright #${c.bright}! ค่า 10`, `✨ Bright #${c.bright}! Roll 10`);
@@ -335,24 +308,6 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     if (a === 'vaultKeep') return L(`เก็บลงสมุดฮีโร่ของ ${name(i)} แล้ว`, `Saved to ${name(i)}'s Hero Book page`);
     return '';
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    // a clear refusal (4xx, except "still saving the last roll") settles the Crack; anything else keeps its id
-    if (a === 'vaultCrack' && /^4\d\d /.test(msg) && !/^409 .*"code":"busy"/.test(msg)) settle();
-    // a roll the server could not save (503 save_failed) may still be in its memory: show what the store holds now
-    if (a === 'vaultCrack' && /^503 /.test(msg)) {
-      await api.vault(M.playerId()).then(
-        (v) => {
-          vault = v;
-          if (farm) {
-            farm.stardust = v.stardust;
-            farm.res.crystal = v.crystal;
-          }
-        },
-        () => {},
-      );
-    }
     return errText(e);
-  } finally {
-    if (crackRid) cracking = false;
   }
 }

@@ -3,6 +3,7 @@
 // Add a NOTES entry (newest first) with every version bump: it is what players see in "What's new".
 import { L, getLang } from '../../shared/i18n';
 import { esc } from '../ui/html';
+import { openLayer } from '../ui/layers';
 
 declare const __APP_VERSION__: string;
 export const VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
@@ -218,20 +219,18 @@ export function openNotes(onlySince?: string) {
     const t = ev.target as HTMLElement;
     if (t === box || t.closest('.rn-x')) close();
   });
-  document.addEventListener('keydown', onKey);
   document.body.appendChild(box);
-  box.querySelector<HTMLButtonElement>('.rn-x')?.focus();
+  layerDone = openLayer(box, close, { focus: box.querySelector<HTMLButtonElement>('.rn-x') ?? undefined });
   localStorage.setItem(SEEN_KEY, VERSION);
 }
 
-/** a modal dialog closes with Esc too */
-function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') close();
-}
+/** tells the layer stack the notes closed (Escape and Back close them through it) */
+let layerDone: (() => void) | null = null;
 function close() {
   box?.remove();
   box = null;
-  document.removeEventListener('keydown', onKey);
+  layerDone?.();
+  layerDone = null;
 }
 
 /** On load: show "What's new" once after an update (not on a player's very first visit). */

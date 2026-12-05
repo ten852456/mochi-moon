@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { sceneFont } from '../../ui/sceneText';
 import { fightSfx } from '../../art/audio';
 import { type FxLayer, reducedMotion } from './fx';
 
@@ -82,6 +83,8 @@ export class FighterFx {
   private top = 0;
   /** text size in this shot: a close shot draws everything bigger, the words need not grow as much */
   private tk = 1;
+  /** CSS px one world unit takes on screen (the numbers keep to sceneText.ts's floor and grow with Large text) */
+  private unit = 1;
 
   constructor(
     private scene: Phaser.Scene,
@@ -109,8 +112,9 @@ export class FighterFx {
   }
 
   /** the shot changed (screen size): the fighters' places (pos) moved with it; res = text pixels per world unit */
-  setView(x0: number, x1: number, top: number, res: number, tk: number) {
+  setView(x0: number, x1: number, top: number, res: number, tk: number, unit = 1) {
     this.tk = tk;
+    this.unit = unit;
     this.x0 = x0;
     this.x1 = x1;
     this.top = top;
@@ -180,7 +184,7 @@ export class FighterFx {
       y = this.ground - this.heroH * 0.9 + 10 - this.stack[i] * 17 * this.tk;
     }
     t.setText(gold ? text + '!' : text)
-      .setFontSize(Math.round(28 * size * this.tk))
+      .setFontSize(Math.round(sceneFont(28 * size * this.tk, this.unit)))
       .setColor(gold ? '#ffd84a' : (color ?? NUM_COLOR[kind]))
       .setStroke(gold ? '#6a2a00' : NUM_STROKE[kind], (kind === 'status' ? 4 : 5) * this.tk);
     const half = Math.min(t.width / 2, (this.x1 - this.x0) / 2);

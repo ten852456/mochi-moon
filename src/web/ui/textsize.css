@@ -14,3 +14,8 @@ html.big-text .gd-text { font-size: 17px; }
 html.big-text .bp-diff, html.big-text .bp-ba { font-size: 16px; }
 html.big-text .relic-card, html.big-text .rv-lead { font-size: 15px; }
 html.big-text small, html.big-text .small, html.big-text .muted.small { font-size: max(13px, 0.92em); }
+/* the town bar's resource names (a <small> with its own size), the mark dots on a skill row, the build card's rarity tag */
+html.big-text .tn-res .tres-n { font-size: 13px; bottom: -15px; }
+html.big-text .tn-res { padding-bottom: 16px; }
+html.big-text .mk-dot { width: 18px; height: 18px; font-size: 12px; }
+html.big-text .bc-rar { font-size: 13px; }

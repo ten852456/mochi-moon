@@ -46,6 +46,8 @@ export class TownMoments {
   private hammer: Phaser.GameObjects.Image;
   private knock: Phaser.GameObjects.Text;
   private glow: Phaser.GameObjects.Image;
+  /** how much larger than designed the moment's words are drawn (the town sets it from the map's zoom and Large text) */
+  textK = 1;
   private tagBg: Phaser.GameObjects.Graphics;
   private tagBig: Phaser.GameObjects.Text;
   private tagSmall: Phaser.GameObjects.Text;
@@ -180,7 +182,7 @@ export class TownMoments {
         this.scene.tweens.add({ targets: this.hammer, angle: 25, duration: 140, yoyo: true, repeat: 2, ease: 'Quad.easeIn' });
         const s = baseScale();
         this.scene.tweens.add({ targets: img, scaleY: s * 0.94, scaleX: s * 1.03, duration: 140, yoyo: true, repeat: 2, ease: 'Quad.easeOut' });
-        this.knock.setText(L('ก๊อก ก๊อก', 'tap tap')).setPosition(x, top - 2).setAlpha(1).setVisible(true);
+        this.knock.setText(L('ก๊อก ก๊อก', 'tap tap')).setPosition(x, top - 2).setAlpha(1).setScale(this.textK).setVisible(true);
         for (let i = 0; i < 3; i++) at(450 + 140 + i * 280, () => fightSfx('thump', { pitch: i, vol: 0.5 }));
       });
       at(900, () => this.life.dust(x, img.y - 4, 6));
@@ -231,10 +233,11 @@ export class TownMoments {
     const w = Math.max(this.tagBig.width, this.tagSmall.width) + 22;
     const h = small ? 46 : 30;
     this.tagBg.clear().fillStyle(0x150e27, 0.82).fillRoundedRect(-w / 2, -21, w, h, 12).lineStyle(2, c.fill, 1).strokeRoundedRect(-w / 2, -21, w, h, 12);
-    // the tag rises 10 after it lands: keep its top (−21) on the map
-    const y = Math.max(34, top - 8);
-    this.tag.setPosition(x, y).setAlpha(1).setScale(this.still ? 1 : 0.6).setVisible(true);
-    if (!this.still) this.scene.tweens.add({ targets: this.tag, scale: 1, y: y - 10, duration: 360, ease: 'Back.easeOut' });
+    // the tag rises 10 after it lands: keep its top (−21, times its scale) on the map
+    const k = this.textK;
+    const y = Math.max(13 + 21 * k, top - 8);
+    this.tag.setPosition(x, y).setAlpha(1).setScale(this.still ? k : 0.6 * k).setVisible(true);
+    if (!this.still) this.scene.tweens.add({ targets: this.tag, scale: k, y: y - 10, duration: 360, ease: 'Back.easeOut' });
   }
 
   /** a tap: jump to the end of the moment playing (and any queued ones) */

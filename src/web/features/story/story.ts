@@ -12,6 +12,7 @@
 import { L } from '../../../shared/i18n';
 import { onLang } from '../../i18n/lang';
 import { perf } from '../../app/perf';
+import { reducedMotion } from '../../ui/calm';
 import { storyMusicEnd, storyMusicStart, storyScore, storyStinger, storyVoice, stopVoice } from '../../art/audio';
 import { MONSTERS_BY_ID } from '../../../sim/monsters';
 import { PROLOGUE, ZONES, zoneStartingAt, type Cam, type Panel, type Zone } from './storyData';
@@ -21,7 +22,7 @@ export const PROLOGUE_KEY = 'mm.story.prologue.v1';
 export const ZONES_KEY = 'mm.story.zones.v1';
 
 const imgUrl = (f: string) => `${import.meta.env.BASE_URL}assets/img/story/${f}.webp`;
-const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = reducedMotion;
 const FADE = 700;
 /** particles per panel on the high tier (medium gets ~60 %, low none) */
 const FX_MAX = 16;

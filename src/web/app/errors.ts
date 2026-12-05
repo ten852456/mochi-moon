@@ -22,7 +22,11 @@ const seen = new Set<string>();
 let sent = 0;
 
 /** no origin, no query string, no fragment: only the file and the position are of use */
-const clean = (s: string) => s.replace(new RegExp(location.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '').replace(/(\.[a-z]{2,5}|\/[\w.-]*)[?#][^\s)'":]*/g, '$1');
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** not right after / right before a letter, a mark or a digit (any script): the value stands as a word of its own */
+const NOT_IN_WORD_BEFORE = String.raw`(?<![\p{L}\p{M}\p{N}])`;
+const NOT_IN_WORD_AFTER = String.raw`(?![\p{L}\p{M}\p{N}])`;
+const clean = (s: string) => s.replace(new RegExp(escRe(location.origin), 'g'), '').replace(/(\.[a-z]{2,5}|\/[\w.-]*)[?#][^\s)'":]*/g, '$1');
 
 function topStack(stack: unknown): string {
   if (typeof stack !== 'string') return '';
@@ -41,7 +45,7 @@ function typedTexts(): string[] {
   const out = new Set<string>();
   const add = (v: string | null | undefined) => {
     const x = (v ?? '').trim();
-    if (x.length >= 3) out.add(x);
+    if (x) out.add(x);
   };
   try {
     for (const k of TYPED_KEYS) add(localStorage.getItem(k));
@@ -54,7 +58,12 @@ function typedTexts(): string[] {
 /** An error text without what the player typed. A JSON error quotes the text it choked on: that piece goes too. */
 function redact(text: string): string {
   let s = text;
-  for (const v of typedTexts()) s = s.split(v).join('<typed>');
+  for (const v of typedTexts()) {
+    // a value of 3+ characters goes wherever it shows; a 1-2 character one (a name such as "Al") only where it stands
+    // as a word of its own, or it would chew up every other word of the message
+    if (v.length >= 3) s = s.split(v).join('<typed>');
+    else s = s.replace(new RegExp(NOT_IN_WORD_BEFORE + escRe(v) + NOT_IN_WORD_AFTER, 'gu'), '<typed>');
+  }
   if (/JSON/i.test(s)) s = s.replace(/"[^"]*"([.]{3})?|'[^']{2,}'/g, '<text>');
   return s;
 }

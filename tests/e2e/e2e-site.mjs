@@ -141,11 +141,14 @@ const boom = 'e2e boom ' + uniq;
     localStorage.setItem('arena.name', 'Secret Rabbit');
     setTimeout(() => { throw new Error(m + ' name Secret Rabbit could not be drawn'); }, 100);
     setTimeout(() => JSON.parse('private words here'), 150);
+    // a 2-letter name goes only where it stands as a word
+    localStorage.setItem('mochi.serverName', 'Al');
+    setTimeout(() => { throw new Error(m + ' greeting Al met Alfred'); }, 200);
   }, boom);
   await p.waitForTimeout(1500);
-  ok('errors: three throws of one message (only its number differs) are one report, a rejected promise is another', posts.length === 4 && posts[0].kind === 'error' && posts[1].kind === 'promise', JSON.stringify(posts.map((x) => [x.kind, x.msg])));
+  ok('errors: three throws of one message (only its number differs) are one report, a rejected promise is another', posts.length === 5 && posts[0].kind === 'error' && posts[1].kind === 'promise', JSON.stringify(posts.map((x) => [x.kind, x.msg])));
   ok('errors: the report is compact (message, top stack lines, screen, build, device) with no query string and no player id', posts.every((x) => typeof x.screen === 'string' && x.screen && /^\d+\.\d+\.\d+$/.test(x.ver) && x.device === 'phone' && x.stack.split('\n').length <= 6 && !/secret|token=/.test(JSON.stringify(x)) && x.p === undefined && JSON.stringify(x).length < 2500), JSON.stringify(posts[0] ?? {}).slice(0, 300));
-  ok('errors: typed text is cut out (the saved name, the input a JSON error quotes)', posts.length === 4 && posts[2].msg.includes('name <typed> could not be drawn') && !/Secret Rabbit|private words/.test(JSON.stringify(posts)) && /JSON/.test(posts[3].msg), JSON.stringify(posts.slice(2).map((x) => x.msg)));
+  ok('errors: typed text is cut out (the saved name, the input a JSON error quotes)', posts.length === 5 && posts[2].msg.includes('name <typed> could not be drawn') && !/Secret Rabbit|private words/.test(JSON.stringify(posts)) && /JSON/.test(posts[3].msg) && posts[4].msg.includes('greeting <typed> met Alfred'), JSON.stringify(posts.slice(2).map((x) => x.msg)));
   await ctx.close();
   // the same message from another browser, twice (the server counts reports and browsers per message)
   for (const n of [7, 8]) await api('/api/errors', { kind: 'error', msg: `Uncaught Error: ${boom} at index ${n} https://example.com/x?token=secret`, screen: 'shop', device: 'desktop', ver: '0.0.0', v: 'visitor-' + uniq });

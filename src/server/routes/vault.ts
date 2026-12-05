@@ -109,7 +109,11 @@ export async function handleVaultOps(raw: unknown): Promise<Res> {
   if (rolling.has(playerId)) return BUSY;
   rolling.add(playerId);
   try {
-    // an earlier roll of this account is not on disk yet (its write failed): that first, or nothing
+    // An earlier roll of this account is not on disk yet (its write failed): that first, or nothing.
+    // Once it is on disk a DIFFERENT roll may go, and it replaces the remembered last roll, as it always has (one
+    // remembered roll per kind, also on a lost answer). Both pages therefore send an unanswered roll again before
+    // any other (gearUI sendRoll, vaultUI pendingCrack). Refusing other rolls until the first one was answered
+    // would lock out an account whose page lost the id (a reload) until the server restarts, so it is not done.
     if (unsavedRoll.has(playerId) && !(await rollSaved(playerId))) return SAVE_FAILED;
     return await handleVaultOpsInner(raw);
   } finally {

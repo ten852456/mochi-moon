@@ -255,6 +255,7 @@ const ERR_TH: Record<string, string> = {
   'claimed today': 'วันนี้รับตราไปแล้ว', 'tray full': 'ถาดตราเต็ม: ทิ้งข้อเสนอในถาดก่อน', 'not enough stardust': 'ผงดาวไม่พอ', 'not enough crystal': 'คริสตัลไม่พอ',
   'stash full': 'ช่องเก็บตราเต็ม', 'no such offer': 'ข้อเสนอนี้หมดเวลาแล้ว', 'slot taken': 'ฮีโร่ตัวนี้มีตราแล้ว',
   'hero not owned': 'ยังไม่มีฮีโร่ตัวนี้', 'nothing stored yet: finish a run first': 'ยังไม่มีของ: เล่นให้จบสักรอบก่อน',
+  'could not save, try again': 'บันทึกไม่สำเร็จ ลองอีกครั้งนะ', 'the last roll is still being saved': 'กำลังบันทึกครั้งก่อนอยู่ รอสักครู่นะ',
   'not enough moonstone': 'หินจันทร์ไม่พอ', 'take the Seals off first': 'ถอดตราออกก่อน', 'take the Seal off first': 'ถอดตราออกก่อน',
   'Seals of one line only': 'รวมได้เฉพาะตราสายเดียวกัน', 'a Bright Seal does not merge': 'ตรา Bright รวมไม่ได้', 'pick 3 different Seals': 'เลือกตรา 3 ใบไม่ซ้ำกัน', 'a roll-10 Seal does not merge': 'ตราค่า 10 รวมไม่ได้', 'already roll 10': 'ค่าสูงสุดแล้ว', 'already glowing': 'เรืองแสงอยู่แล้ว', 'only C Seals of roll 3+ crack': 'Crack ได้เฉพาะตรา C ค่า 3 ขึ้นไป',
 };
@@ -308,6 +309,19 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     if (a === 'vaultKeep') return L(`เก็บลงสมุดฮีโร่ของ ${name(i)} แล้ว`, `Saved to ${name(i)}'s Hero Book page`);
     return '';
   } catch (e) {
+    // a roll the server could not save (503 save_failed) may still be in its memory: show what the store holds now
+    if (a === 'vaultCrack' && /^503 /.test(e instanceof Error ? e.message : '')) {
+      await api.vault(M.playerId()).then(
+        (v) => {
+          vault = v;
+          if (farm) {
+            farm.stardust = v.stardust;
+            farm.res.crystal = v.crystal;
+          }
+        },
+        () => {},
+      );
+    }
     return errText(e);
   }
 }

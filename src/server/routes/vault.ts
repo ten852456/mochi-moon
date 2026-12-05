@@ -65,7 +65,36 @@ export function handleVaultGet(q: URLSearchParams): Res {
   return { status: 200, json: view(vaultOf(playerId, now, false), playerId, now) };
 }
 
+/**
+ * Rolls (a Crack, an equipment upgrade or reroll) and the disk. The promise: a roll's SUCCESS REPLY is sent only
+ * after the write that holds the roll is on disk, so a crash after the reply cannot undo a bad roll. The write does
+ * not block the server (store.ts requestSave), so three rules keep the promise honest:
+ * - one roll per account at a time: a second roll request while the first is being saved gets 409 `busy`
+ *   (otherwise it could read, or get replayed, a roll that is not on disk yet);
+ * - a failed write answers 503 `save_failed` and keeps the roll in memory (the next save writes it). Nothing is put
+ *   back: restoring the old objects would undo what other requests did meanwhile. A retry with the same request id
+ *   gets the roll's answer only once a save worked;
+ * - what is NOT promised (owner decision 2026-12-06): other routes, such as GET /api/vault, read the roll from
+ *   memory while its write is pending (milliseconds) or failed. A crash in that window loses at most that one roll.
+ */
 const rolling = new Set<string>();
+/** accounts whose last roll is in memory but not known to be on disk (its write is pending or failed) */
+const unsavedRoll = new Set<string>();
+const BUSY: Res = { status: 409, json: { code: 'busy', error: 'the last roll is still being saved' } };
+const SAVE_FAILED: Res = { status: 503, json: { code: 'save_failed', error: 'could not save, try again' } };
+
+/** wait until the account's roll is on disk; false = the write failed (it is tried again with the next save) */
+async function rollSaved(playerId: string): Promise<boolean> {
+  try {
+    await requestSave();
+    unsavedRoll.delete(playerId);
+    return true;
+  } catch (e) {
+    console.error('could not save a roll', (e as Error).message);
+    save();
+    return false;
+  }
+}
 
 export async function handleVaultOps(raw: unknown): Promise<Res> {
   const body = raw as { playerId?: unknown; ops?: unknown } | null;
@@ -76,10 +105,13 @@ export async function handleVaultOps(raw: unknown): Promise<Res> {
     return op === 'crack' || G.GEAR_RANDOM.includes(op as string);
   });
   if (!playerId || !random) return handleVaultOpsInner(raw);
-  if (rolling.has(playerId)) return { status: 409, json: { code: 'busy' } };
+  if (rolling.has(playerId)) return BUSY;
   rolling.add(playerId);
-  try { return await handleVaultOpsInner(raw); }
-  finally { rolling.delete(playerId); }
+  try {
+    return await handleVaultOpsInner(raw);
+  } finally {
+    rolling.delete(playerId); // always: an exception must not lock the account
+  }
 }
 
 async function handleVaultOpsInner(raw: unknown): Promise<Res> {
@@ -100,7 +132,7 @@ async function handleVaultOpsInner(raw: unknown): Promise<Res> {
   const rid = isCrack ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (isCrack && (typeof rid !== 'string' || !/^[\w-]{8,64}$/.test(rid))) return { status: 400, json: { error: 'a crack needs a request id', at: 0 } };
   if (isCrack && v.lastCrack && v.lastCrack.rid === rid) {
-    try { await requestSave(); } catch { save(); return { status: 503, json: { code: 'save_failed' } }; }
+    if (unsavedRoll.has(playerId) && !(await rollSaved(playerId))) return SAVE_FAILED;
     return { status: 200, json: { ...view(v, playerId, now), cracks: [v.lastCrack.res] } };
   }
   // an equipment upgrade or reroll is random too: the same rules as a Crack
@@ -109,7 +141,7 @@ async function handleVaultOpsInner(raw: unknown): Promise<Res> {
   const gearRid = gearRandom ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (gearRandom && (typeof gearRid !== 'string' || !/^[\w-]{8,64}$/.test(gearRid))) return { status: 400, json: { error: 'a roll needs a request id', at: 0 } };
   if (gearRandom && v.gear?.last && v.gear.last.rid === gearRid) {
-    try { await requestSave(); } catch { save(); return { status: 503, json: { code: 'save_failed' } }; }
+    if (unsavedRoll.has(playerId) && !(await rollSaved(playerId))) return SAVE_FAILED;
     return { status: 200, json: { ...view(v, playerId, now), gearRes: v.gear.last.res } };
   }
   const copy = structuredClone(v);
@@ -199,16 +231,7 @@ async function handleVaultOpsInner(raw: unknown): Promise<Res> {
   if (spent.crystal) ledgerAdd('crystal', 'burn', spent.crystal);
   if (spent.ore) ledgerAdd('ore', 'burn', spent.ore);
   if (spent.wood) ledgerAdd('wood', 'burn', spent.wood);
-  // Keep the mutation in memory on failure; rolling it back could undo concurrent work.
-  if (isCrack || gearRandom) {
-    try { await requestSave(); }
-    catch (e) {
-      console.error('could not save roll', (e as Error).message);
-      save();
-      return { status: 503, json: { code: 'save_failed' } };
-    }
-  }
-  // telemetry: what the player did (after it is kept)
+  // telemetry: what the player did (it is kept in memory from here; a roll's telemetry goes into the same write as the roll)
   for (const o of ops as { op?: string; hero?: string }[]) {
     if (o?.op === 'claim') ev('seal_claim', playerId);
     else if (o?.op === 'equip') ev('seal_equip', playerId);
@@ -219,8 +242,14 @@ async function handleVaultOpsInner(raw: unknown): Promise<Res> {
   if (gearRes) ev(gearRes.kind === 'up' ? 'gear_up' : 'gear_roll', playerId, gearRes.kind === 'up' ? { ok: gearRes.ok, tier: gearRes.tier } : { step: gearRes.next.step });
   for (const k of keeps) ev('save_keep', playerId, k);
   for (const c of cracks as { ok: boolean; to: number; bright?: number }[]) ev('crack', playerId, { ok: c.ok, roll: c.to, ...(c.bright ? { bright: c.bright } : {}) });
+  const reply: Res = { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}), ...(gearRes ? { gearRes } : {}) } };
+  if (isCrack || gearRandom) {
+    // the roll is shown only once it is on disk (see `rolling` above)
+    unsavedRoll.add(playerId);
+    return (await rollSaved(playerId)) ? reply : SAVE_FAILED;
+  }
   save();
-  return { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}), ...(gearRes ? { gearRes } : {}) } };
+  return reply;
 }
 
 export const rnd = () => randomInt(0, 2 ** 31) / 2 ** 31;

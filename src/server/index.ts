@@ -127,7 +127,10 @@ const adminRoutes: Record<string, Route> = {
   'POST /api/admin/test-player': async (req) => adminTestPlayer(await readBody(req)),
 };
 
+/** shutting down, the last write has started: nothing more is taken (see shutdown below) */
+let closed = false;
 const server = createServer(async (req, res) => {
+  if (closed) return send(res, 503, { error: 'restarting, try again in a moment' });
   const url = new URL(req.url ?? '/', 'http://x');
   try {
     const key = `${req.method} ${url.pathname}`;
@@ -162,13 +165,33 @@ const server = createServer(async (req, res) => {
 // v5.1 telemetry: the stock of every currency, once an hour (the admin v5.1 tab also writes it when opened)
 setInterval(recordStock, 3_600_000).unref();
 
-// a deploy or Ctrl+C: write the db once more before going (saves are throttled, see store.ts)
-for (const sig of ['SIGTERM', 'SIGINT'] as const)
-  process.once(sig, () => {
-    server.close(() => {
-      void requestSave().then(() => process.exit(0), (e: Error) => {
-        console.error('could not save on shutdown', e.message);
-        process.exit(1);
-      });
-    });
+// A deploy (Railway sends SIGTERM) or Ctrl+C. Saves are throttled (store.ts), so the last changes may be in memory
+// only: 1. write at once (the platform may kill the process before step 2 ends); 2. stop taking requests and let the
+// open ones finish, for at most DRAIN_MS; 3. write once more and go. From step 3 on a request that still gets in is
+// refused, so no change is answered "done" and then lost. Every write goes through the store's one writer.
+const DRAIN_MS = 5000;
+let draining = false;
+function shutdown() {
+  if (draining) return;
+  draining = true;
+  const log = (e: Error) => console.error('could not save on shutdown', e.message);
+  const first = requestSave().catch(log);
+  const drained = new Promise<void>((done) => {
+    server.close(() => done());
+    server.closeIdleConnections();
+    setTimeout(done, DRAIN_MS).unref();
   });
+  void Promise.all([first, drained])
+    .then(() => {
+      closed = true;
+      return requestSave();
+    })
+    .then(
+      () => process.exit(0),
+      (e: Error) => {
+        log(e);
+        process.exit(1);
+      },
+    );
+}
+for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, shutdown);

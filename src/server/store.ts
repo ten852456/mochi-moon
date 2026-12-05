@@ -420,15 +420,21 @@ export function enforceCaps() {
 }
 
 /**
- * Saving (perf pass, v0.0.1): the db is one JSON file, and at the caps it is ~17 MB, whose stringify blocks the
- * server for ~70 ms (npm run bench). Saves were debounced to 300 ms, so steady play paid that several times a
- * second. Now: at most one save every SAVE_EVERY_MS, the file is written without blocking, and the server saves
- * once more on shutdown (a Railway deploy sends SIGTERM) so nothing in the window is lost.
+ * Saving. The db is one JSON file; at the caps it is ~17 MB and its stringify blocks the server for ~70-100 ms
+ * (npm run bench), so saves are throttled: at most one timed save every SAVE_EVERY_MS.
+ *
+ * ONE writer (requestSave): the timed save, a roll that must be on disk before its reply (routes/vault.ts) and
+ * shutdown all go through it. Never two writes at once (they would share the tmp file), the file itself is written
+ * without blocking, and callers that arrive while a write runs share the NEXT write, which starts after it: a
+ * caller's promise settles only for a snapshot taken after its request, so its change is in the file.
+ * tmp file + rename: a crash mid-write never leaves a half-written db.json.
  */
 const SAVE_EVERY_MS = Math.max(50, Number(process.env.SAVE_EVERY_MS ?? 2000) || 2000);
 let saveTimer: NodeJS.Timeout | null = null;
-let active: Promise<void> | null = null;
-let next: Promise<void> | null = null;
+type Waiters = { promise: Promise<void>; resolve: () => void; reject: (e: Error) => void };
+/** callers waiting for the next write to start */
+let waiting: Waiters | null = null;
+let writing = false;
 
 function snapshot(): string {
   enforceCaps();
@@ -443,30 +449,43 @@ async function writeSnapshot(): Promise<void> {
   await rename(tmp, DB_FILE);
 }
 
-/** Each caller waits for a snapshot started after its request. Only one writer uses the temporary file. */
+async function pump(): Promise<void> {
+  writing = true;
+  while (waiting) {
+    const batch = waiting;
+    waiting = null; // a request from here on is not in this snapshot: it waits for the next one
+    try {
+      await writeSnapshot();
+      batch.resolve();
+    } catch (e) {
+      batch.reject(e as Error);
+    }
+  }
+  writing = false;
+}
+
+/**
+ * Write the db; resolves once a snapshot taken after this call is on disk, rejects if that write failed (the
+ * caller decides: a roll answers 503, the timed save logs and the next change tries again).
+ */
 export function requestSave(): Promise<void> {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
-  if (active) {
-    if (!next) {
-      const previous = active;
-      next = previous.catch(() => {}).then(() => {
-        next = null;
-        return startWrite();
-      });
-    }
-    return next;
+  if (!waiting) {
+    let resolve!: () => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    waiting = { promise, resolve, reject };
   }
-  return startWrite();
+  const mine = waiting.promise;
+  if (!writing) void pump();
+  return mine;
 }
 
-function startWrite(): Promise<void> {
-  const operation = Promise.resolve().then(writeSnapshot);
-  active = operation;
-  void operation.finally(() => { if (active === operation) active = null; }).catch(() => {});
-  return operation;
-}
-
+/** Save soon (throttled). A failed write (no volume, no permission, disk full) must not take the server down. */
 export function save() {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {

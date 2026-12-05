@@ -769,6 +769,9 @@ function syncWindows() {
 function backScreen() {
   if (view === 'town' || launching || document.querySelector('.gd-root')) return; // the guided tutorial keeps its screen
   if (view === 'fighting' || view === 'replay') return void scene.skip();
+  // a fight (or a chain action) was asked for and its answer is on its way: stay, or the answer would pull the player
+  // back from the town into the fight
+  if (busy) return;
   // a finished run stays (the logo drops it): its end screen is still one tap on Play away after a stray Back
   treeOpen = null;
   branchOpen = null;

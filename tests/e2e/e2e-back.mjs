@@ -175,6 +175,24 @@ async function play(vp) {
     await s.p.waitForTimeout(3500);
 
     // mid-fight: the result is saved before the fight plays; Back skips to it and never leaves the fight half-shown
+    // Back while the fight request is still on its way keeps the shop (its answer would pull the player back)
+    let asked = false;
+    let answer = () => {};
+    await s.p.route('**/api/fight', async (route) => {
+      asked = true;
+      await new Promise((r) => (answer = r));
+      await route.continue().catch(() => {});
+    });
+    // the first press may only point at a card that can still be bought; the next one fights
+    for (let i = 0; i < 3 && !asked; i++) {
+      await s.p.evaluate(() => document.querySelector('[data-a="fight"]')?.click());
+      await s.p.waitForTimeout(700);
+    }
+    await back(s, 700);
+    ok(`${L}: fight asked: Back keeps the shop until the answer comes`, (await s.view()) === 'shop' && (await depth(s)) === 1, `${await s.view()} ${await depth(s)}`);
+    answer();
+    await s.p.waitForTimeout(400);
+    await s.p.unroute('**/api/fight').catch(() => {});
     for (let i = 0; i < 3 && (await s.view()) === 'shop'; i++) {
       await s.p.evaluate(() => document.querySelector('[data-a="fight"]')?.click());
       await s.p.waitForTimeout(1500);

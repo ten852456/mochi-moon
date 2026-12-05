@@ -51,7 +51,7 @@ import { bonusRows, detailTipHTML, showingDetail, simpleDeltaHTML, simpleSkillHT
 import * as D from '../ui/depthUI';
 import { simpleText } from '../ui/skillText';
 import { skillBlurb } from '../ui/skillBlurb';
-import { askAfterRun } from './feedback';
+import { askAfterRun, setFeedbackContext } from './feedback';
 import { icon } from '../ui/icons';
 import { track } from './track';
 import { reducedMotion } from '../features/fight/fx';
@@ -2470,7 +2470,7 @@ let overFocused = '';
 function overAfterRender() {
   const r = run;
   if (!r) return;
-  askAfterRun({ runId: r.id, hero: r.hero, wins: r.wins }, () => RF.revealing());
+  askAfterRun({ runId: r.id, hero: r.hero, wins: r.wins, day: r.day, heroName: HEROES_BY_ID[r.hero]?.name }, () => RF.revealing());
   RF.countUps($panel, () => {
     if (overFocused === r.id) return;
     overFocused = r.id;
@@ -3784,6 +3784,8 @@ export function startUI(st: Stage) {
   IC.initItemCards(); // before the keys: Esc closes an open item card first
   initHotkeys($panel); // first: a key that acts on a marked button is not seen by the listeners below
   stage = st;
+  // feedback sent from any screen says which run it is about (day, hero, wins): only while a run is open
+  setFeedbackContext(() => (run && run.phase !== 'won' && run.phase !== 'dead' ? { runId: run.id, hero: run.hero, wins: run.wins, day: run.day, heroName: HEROES_BY_ID[run.hero]?.name } : {}));
   // the farm also carries the player's saved looks (Dressing Room): ask for it now, so a fight or a climb started
   // before the town is ever opened still draws the player's heroes in them (a look never creates a farm record)
   void FU.loadFarm(() => {

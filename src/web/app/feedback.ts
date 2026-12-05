@@ -1,5 +1,7 @@
 // Player feedback and the announcement banner, inside the game.
-// - a feedback button in the header (wide screens only: on phones the header is already full) opens a small form
+// - a feedback button in the header opens a small form; on phones the header sits behind the gear, so the same form
+//   is also one tap away in the settings panel (soundPanel.ts) and on the town's gear row
+// - the form sends where the player is (screen, run day, hero, wins): no screenshot, nothing the player did not type
 // - the run-end page gets a one-tap "how was this run?" row at the bottom (never on top of the run-end buttons)
 // - /api/announce, when switched on in /admin, shows a slim banner under the header
 // Everything is plain DOM (no alert/confirm dialogs) and fails quietly when offline.
@@ -7,23 +9,48 @@ import { L, getLang } from '../../shared/i18n';
 import { SIM_VERSION } from '../../sim/combat';
 import { deviceKind, track, visitorId } from './track';
 import { icon } from '../ui/icons';
+import { esc } from '../ui/html';
 import { holdToBuy } from '../features/shop/buyMode';
 import './feedback.css';
 import { openLayer } from '../ui/layers';
+
+declare const __APP_VERSION__: string;
+/** the build (package.json version), so a report says which release it is about */
+const VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
 
 interface Ctx {
   screen: string;
   runId?: string;
   hero?: string;
   wins?: number;
+  /** the run day (1-based) */
+  day?: number;
+  /** the hero's name as the player sees it: for the form's own line only, never sent */
+  heroName?: string;
 }
 
-async function send(rating: number | undefined, text: string, ctx: Ctx): Promise<boolean> {
+/** the open run, as the game shell knows it (ui.ts sets this; the landing page has none) */
+let runContext: () => Omit<Ctx, 'screen'> = () => ({});
+export function setFeedbackContext(f: () => Omit<Ctx, 'screen'>) {
+  runContext = f;
+}
+/** where the player is right now: the screen on show and the open run, if any */
+export function feedbackContext(): Ctx {
+  let run: Omit<Ctx, 'screen'> = {};
+  try {
+    run = runContext();
+  } catch {
+    /* feedback still goes out without the run */
+  }
+  return { ...run, screen: document.body.dataset.view || 'game' };
+}
+
+async function send(rating: number | undefined, text: string, { heroName: _shown, ...ctx }: Ctx): Promise<boolean> {
   try {
     const r = await fetch('/api/feedback', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ rating, text, ...ctx, lang: getLang(), device: deviceKind(), ver: 'sim' + SIM_VERSION, v: visitorId() }),
+      body: JSON.stringify({ rating, text, ...ctx, lang: getLang(), device: deviceKind(), ver: `${VERSION}-sim${SIM_VERSION}`, v: visitorId() }),
     });
     return r.ok;
   } catch {
@@ -57,7 +84,7 @@ function bindStars(root: HTMLElement, onPick: (n: number) => void) {
 }
 
 /** The feedback form (a small sheet over the page). */
-export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
+export function openFeedback(ctx: Ctx = feedbackContext(), afterRun = false) {
   document.querySelector('.fb-sheet')?.remove();
   track('feedback_open', { screen: ctx.screen });
   const el = document.createElement('div');
@@ -71,6 +98,7 @@ export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
     <textarea maxlength="1000" rows="${afterRun ? 2 : 4}" placeholder="${L('ชอบอะไร ติดตรงไหน อยากให้มีอะไรเพิ่ม…', 'What did you like? Where did you get stuck? What should we add?')}"></textarea>
     <input class="fb-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     <p class="fb-msg" role="status"></p>
+    <p class="fb-ctx">${ctxLine(ctx)} · <a href="/playtest" target="_blank" rel="noopener">${L('ลองอะไรดี · ปัญหาที่รู้แล้ว', 'What to try · known issues')}</a></p>
     <div class="fb-row">${afterRun ? `<button type="button" class="fb-later" data-sfx="none">${L('ไว้ทีหลัง', 'Not now')}</button>` : '<span></span>'}<button type="submit" class="fb-send" data-sfx="none">${L('ส่ง', 'Send')}</button></div>
   </form>`;
   document.body.appendChild(el);
@@ -120,6 +148,14 @@ export function openFeedback(ctx: Ctx = { screen: 'game' }, afterRun = false) {
   const done = openLayer(el, close, { focus: el.querySelector<HTMLButtonElement>('.fb-star') ?? undefined });
 }
 
+/** what goes out with the words, said plainly (no screenshot, no personal data) */
+function ctxLine(ctx: Ctx) {
+  const bits = [L('หน้า', 'screen') + ' ' + esc(ctx.screen)];
+  if (ctx.day) bits.push(L(`วันที่ ${ctx.day}`, `day ${ctx.day}`));
+  if (ctx.hero) bits.push(esc(ctx.heroName ?? ctx.hero));
+  return L('ส่งไปด้วย: ', 'Sent with it: ') + bits.join(', ') + L(' (ไม่มีภาพหน้าจอ)', ' (no screenshot)');
+}
+
 /** answers to "was buying easy?" [Thai, English label] */
 const EASE: Record<string, [string, string]> = { easy: ['ง่าย', 'easy'], ok: ['พอได้', 'okay'], hard: ['ยาก', 'hard'] };
 function buyEaseHTML() {
@@ -136,7 +172,7 @@ const asked = new Set<string>();
  * After a run ends: once the run-end reveal has played, a small sheet asks how the run was (stars + optional words).
  * At most once every 20 hours per browser, never twice for one run, and "Not now" just closes it.
  */
-export function askAfterRun(ctx: { runId: string; hero: string; wins: number }, revealing: () => boolean) {
+export function askAfterRun(ctx: { runId: string; hero: string; wins: number; day?: number; heroName?: string }, revealing: () => boolean) {
   if (asked.has(ctx.runId)) return;
   asked.add(ctx.runId);
   let last = 0;
@@ -163,7 +199,7 @@ export function askAfterRun(ctx: { runId: string; hero: string; wins: number }, 
   setTimeout(tick, 600);
 }
 
-/** Header feedback button (wide screens) + the announcement banner. */
+/** Header feedback button + the announcement banner. */
 export function mountFeedback() {
   const header = document.querySelector('header');
   if (header && !header.querySelector('.fb-open')) {
@@ -177,7 +213,7 @@ export function mountFeedback() {
       b.setAttribute('aria-label', b.title);
     };
     label();
-    b.addEventListener('click', () => openFeedback({ screen: 'header' }));
+    b.addEventListener('click', () => openFeedback());
     header.appendChild(b);
   }
   void fetch('/api/announce')

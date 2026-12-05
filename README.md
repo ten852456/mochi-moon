@@ -18,7 +18,8 @@ npm run dev          # game server on :8787 + live-reload client on :5173 → ht
 npm run build && npm start   # the way it is hosted: one server that also serves the built pages → :8787
 ```
 
-Pages: `/` landing, `/play` the game, `/admin` back office (needs `ADMIN_TOKEN`). Chain mode is opt-in:
+Pages: `/` landing, `/play` the game, `/wiki` the game wiki, `/playtest` the guide for playtesters, `/admin` back
+office (needs `ADMIN_TOKEN`). Chain mode is opt-in:
 `/play?chain=1` (devnet, see `onchain/README.md`).
 
 ## Layout

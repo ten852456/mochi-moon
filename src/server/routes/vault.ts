@@ -16,7 +16,7 @@ import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
-import { GEAR_ON, SEASON, db, save, saveNow } from '../store';
+import { GEAR_ON, SEASON, db, save, requestSave } from '../store';
 import { ev } from './telemetry';
 
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
@@ -65,7 +65,24 @@ export function handleVaultGet(q: URLSearchParams): Res {
   return { status: 200, json: view(vaultOf(playerId, now, false), playerId, now) };
 }
 
-export function handleVaultOps(raw: unknown): Res {
+const rolling = new Set<string>();
+
+export async function handleVaultOps(raw: unknown): Promise<Res> {
+  const body = raw as { playerId?: unknown; ops?: unknown } | null;
+  const playerId = cleanId(body?.playerId);
+  const ops = body?.ops;
+  const random = Array.isArray(ops) && ops.some((o) => {
+    const op = (o as { op?: unknown } | null)?.op;
+    return op === 'crack' || G.GEAR_RANDOM.includes(op as string);
+  });
+  if (!playerId || !random) return handleVaultOpsInner(raw);
+  if (rolling.has(playerId)) return { status: 409, json: { code: 'busy' } };
+  rolling.add(playerId);
+  try { return await handleVaultOpsInner(raw); }
+  finally { rolling.delete(playerId); }
+}
+
+async function handleVaultOpsInner(raw: unknown): Promise<Res> {
   const body = raw as { playerId?: unknown; ops?: unknown } | null;
   const playerId = cleanId(body?.playerId);
   if (!playerId) return bad('bad request');
@@ -82,13 +99,19 @@ export function handleVaultOps(raw: unknown): Res {
   // a Crack carries a request id: a retry (lost answer) gets the same answer instead of another paid roll
   const rid = isCrack ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (isCrack && (typeof rid !== 'string' || !/^[\w-]{8,64}$/.test(rid))) return { status: 400, json: { error: 'a crack needs a request id', at: 0 } };
-  if (isCrack && v.lastCrack && v.lastCrack.rid === rid) return { status: 200, json: { ...view(v, playerId, now), cracks: [v.lastCrack.res] } };
+  if (isCrack && v.lastCrack && v.lastCrack.rid === rid) {
+    try { await requestSave(); } catch { save(); return { status: 503, json: { code: 'save_failed' } }; }
+    return { status: 200, json: { ...view(v, playerId, now), cracks: [v.lastCrack.res] } };
+  }
   // an equipment upgrade or reroll is random too: the same rules as a Crack
   const gearRandom = ops.some((o) => G.GEAR_RANDOM.includes((o as { op?: unknown } | null)?.op as string));
   if (gearRandom && ops.length > 1) return { status: 409, json: { error: 'a roll goes alone', at: 0 } };
   const gearRid = gearRandom ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (gearRandom && (typeof gearRid !== 'string' || !/^[\w-]{8,64}$/.test(gearRid))) return { status: 400, json: { error: 'a roll needs a request id', at: 0 } };
-  if (gearRandom && v.gear?.last && v.gear.last.rid === gearRid) return { status: 200, json: { ...view(v, playerId, now), gearRes: v.gear.last.res } };
+  if (gearRandom && v.gear?.last && v.gear.last.rid === gearRid) {
+    try { await requestSave(); } catch { save(); return { status: 503, json: { code: 'save_failed' } }; }
+    return { status: 200, json: { ...view(v, playerId, now), gearRes: v.gear.last.res } };
+  }
   const copy = structuredClone(v);
   const owned = ownedOf(playerId);
   // a Seal claim pays from the profile's stardust and the town's crystal: counted here, taken once every op passed
@@ -170,25 +193,21 @@ export function handleVaultOps(raw: unknown): Res {
   if (farm && spent.crystal) farm.res.crystal -= spent.crystal;
   if (farm && spent.ore) farm.res.ore -= spent.ore;
   if (farm && spent.wood) farm.res.wood -= spent.wood;
-  // a Crack's roll is shown only once it is on disk: a crash cannot undo a bad roll (Codex review)
-  if ((isCrack || gearRandom) && !saveNow()) {
-    db.vaults[playerId] = v;
-    if (player) player.stardust += spent.stardust;
-    if (farm) {
-      farm.res.crystal += spent.crystal;
-      farm.res.ore += spent.ore;
-      farm.res.wood += spent.wood;
-    }
-    if (serialBefore === undefined) delete db.brights[SEASON];
-    else db.brights[SEASON] = serialBefore;
-    return { status: 503, json: { error: 'could not save, try again', at: 0 } };
-  }
   const moonSpent = moonBefore - (copy.moonstone.bound + copy.moonstone.tradable);
   if (moonSpent > 0) ledgerAdd('moonstone', 'burn', moonSpent);
   if (spent.stardust) ledgerAdd('stardust', 'burn', spent.stardust);
   if (spent.crystal) ledgerAdd('crystal', 'burn', spent.crystal);
   if (spent.ore) ledgerAdd('ore', 'burn', spent.ore);
   if (spent.wood) ledgerAdd('wood', 'burn', spent.wood);
+  // Keep the mutation in memory on failure; rolling it back could undo concurrent work.
+  if (isCrack || gearRandom) {
+    try { await requestSave(); }
+    catch (e) {
+      console.error('could not save roll', (e as Error).message);
+      save();
+      return { status: 503, json: { code: 'save_failed' } };
+    }
+  }
   // telemetry: what the player did (after it is kept)
   for (const o of ops as { op?: string; hero?: string }[]) {
     if (o?.op === 'claim') ev('seal_claim', playerId);

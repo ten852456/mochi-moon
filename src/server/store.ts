@@ -1,8 +1,8 @@
 // JSON-file store (data/db.json). Fine for one Railway replica; swap for Postgres/Redis later.
 // Every collection has a cap so the file cannot grow without bound, and a failed write never stops the server.
 import type { EggKind } from '../sim/cosmetics';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { SIM_VERSION } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
@@ -427,57 +427,50 @@ export function enforceCaps() {
  */
 const SAVE_EVERY_MS = Math.max(50, Number(process.env.SAVE_EVERY_MS ?? 2000) || 2000);
 let saveTimer: NodeJS.Timeout | null = null;
-let writing = false;
-let dirtyWhileWriting = false;
+let active: Promise<void> | null = null;
+let next: Promise<void> | null = null;
 
 function snapshot(): string {
   enforceCaps();
   return JSON.stringify(db);
 }
 
-async function flush() {
+async function writeSnapshot(): Promise<void> {
+  const json = snapshot();
+  await mkdir(DATA_DIR, { recursive: true });
+  const tmp = DB_FILE + '.tmp';
+  await writeFile(tmp, json);
+  await rename(tmp, DB_FILE);
+}
+
+/** Each caller waits for a snapshot started after its request. Only one writer uses the temporary file. */
+export function requestSave(): Promise<void> {
+  if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
-  if (writing) {
-    dirtyWhileWriting = true;
-    return;
-  }
-  writing = true;
-  // a failed write (no volume, no permission, disk full) must not take the server down: log it and keep playing
-  try {
-    const json = snapshot();
-    mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = DB_FILE + '.tmp';
-    await writeFile(tmp, json);
-    renameSync(tmp, DB_FILE); // a crash mid-write never leaves a half-written db.json
-  } catch (e) {
-    console.error('could not save', DB_FILE, (e as Error).message);
-  } finally {
-    writing = false;
-    if (dirtyWhileWriting) {
-      dirtyWhileWriting = false;
-      save();
+  if (active) {
+    if (!next) {
+      const previous = active;
+      next = previous.catch(() => {}).then(() => {
+        next = null;
+        return startWrite();
+      });
     }
+    return next;
   }
+  return startWrite();
+}
+
+function startWrite(): Promise<void> {
+  const operation = Promise.resolve().then(writeSnapshot);
+  active = operation;
+  void operation.finally(() => { if (active === operation) active = null; }).catch(() => {});
+  return operation;
 }
 
 export function save() {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => void flush(), SAVE_EVERY_MS);
-}
-
-/** Write now, synchronously (shutdown). */
-/** write the store now; false = the write failed (the caller can refuse the action) */
-export function saveNow(): boolean {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = null;
-  try {
-    mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = DB_FILE + '.tmp';
-    writeFileSync(tmp, snapshot());
-    renameSync(tmp, DB_FILE);
-    return true;
-  } catch (e) {
-    console.error('could not save', DB_FILE, (e as Error).message);
-    return false;
-  }
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void requestSave().catch((e: Error) => console.error('could not save', DB_FILE, e.message));
+  }, SAVE_EVERY_MS);
 }

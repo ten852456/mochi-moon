@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { serveStatic } from './http/static';
 import { handleFight, handleScout, type Res } from './routes/fight';
 import { handleFinish, handleLeaderboard, handleLook, handleRank, handleProfile, handleRename } from './routes/meta';
-import { ROOT, db, saveNow } from './store';
+import { ROOT, db, requestSave } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
 import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
@@ -127,7 +127,7 @@ const adminRoutes: Record<string, Route> = {
   'POST /api/admin/test-player': async (req) => adminTestPlayer(await readBody(req)),
 };
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   try {
     const key = `${req.method} ${url.pathname}`;
@@ -164,7 +164,11 @@ setInterval(recordStock, 3_600_000).unref();
 
 // a deploy or Ctrl+C: write the db once more before going (saves are throttled, see store.ts)
 for (const sig of ['SIGTERM', 'SIGINT'] as const)
-  process.on(sig, () => {
-    saveNow();
-    process.exit(0);
+  process.once(sig, () => {
+    server.close(() => {
+      void requestSave().then(() => process.exit(0), (e: Error) => {
+        console.error('could not save on shutdown', e.message);
+        process.exit(1);
+      });
+    });
   });

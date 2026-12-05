@@ -108,7 +108,8 @@ or a fresh playtest deployment before testers join, never on live or staging.
 
 What the Errors tab holds: script errors, unhandled promise rejections and game files that failed to load, sent by
 the game page itself (`src/web/app/errors.ts`): message, top stack lines, screen, build version, device class. No
-player id, no IP, nothing a player typed. A report is sent once per message per page load, at most 8 per page load;
+player id, no IP; what a player typed (the saved name, text fields, the input a JSON error quotes) is cut out of the
+text before it is sent. A report is sent once per message per page load, at most 8 per page load;
 the server allows 20 per IP per 10 minutes and keeps 300 groups.
 
 ### Collect and triage feedback

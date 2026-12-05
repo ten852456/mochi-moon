@@ -1,6 +1,7 @@
 // Client error reports (first public playtest): the game page sends a compact report when a script error or an
 // unhandled promise rejection happens (src/web/app/errors.ts). Reports with the same message are one group; /admin
-// lists the groups (Errors tab). No personal data: no IP, no player id, no free text from the player. The random
+// lists the groups (Errors tab). No personal data: no IP, no player id; the page cuts what the player typed out of
+// the text before it sends (the saved name, text fields, the input a JSON error quotes). The random
 // per-browser visitor id is only kept as a short hash, to count how many browsers hit a group.
 // Kept in its own file (data/client-errors.json), apart from the game store and the contact file.
 import { createHash } from 'node:crypto';

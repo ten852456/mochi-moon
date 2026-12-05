@@ -16,7 +16,7 @@ import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
-import { GEAR_ON, SEASON, db, save, saveNow } from '../store';
+import { GEAR_ON, SEASON, db, save, requestSave, storeClosed } from '../store';
 import { ev } from './telemetry';
 
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
@@ -65,7 +65,67 @@ export function handleVaultGet(q: URLSearchParams): Res {
   return { status: 200, json: view(vaultOf(playerId, now, false), playerId, now) };
 }
 
-export function handleVaultOps(raw: unknown): Res {
+/**
+ * Rolls (a Crack, an equipment upgrade or reroll) and the disk. The promise: a roll's SUCCESS REPLY is sent only
+ * after the write that holds the roll is on disk, so a crash after the reply cannot undo a bad roll. The write does
+ * not block the server (store.ts requestSave), so three rules keep the promise honest:
+ * - one roll per account at a time: a second roll request while the first is being saved gets 409 `busy`
+ *   (otherwise it could read, or get replayed, a roll that is not on disk yet);
+ * - a failed write answers 503 `save_failed` and keeps the roll in memory (the next save writes it). Nothing is put
+ *   back: restoring the old objects would undo what other requests did meanwhile. Until a save worked the account
+ *   makes no other roll (the store remembers only the last one, so a new roll would make the unsaved one's retry
+ *   roll and pay again), and a retry with the same request id gets the roll's answer only then;
+ * - what is NOT promised (owner decision 2026-12-06): other routes, such as GET /api/vault, read the roll from
+ *   memory while its write is pending (milliseconds) or failed. A crash in that window loses at most that one roll.
+ */
+const rolling = new Set<string>();
+/** accounts whose last roll is in memory but not known to be on disk (its write is pending or failed) */
+const unsavedRoll = new Set<string>();
+const BUSY: Res = { status: 409, json: { code: 'busy', error: 'the last roll is still being saved' } };
+const SAVE_FAILED: Res = { status: 503, json: { code: 'save_failed', error: 'could not save, try again' } };
+
+/** wait until the account's roll is on disk; false = the write failed (it is tried again with the next save) */
+async function rollSaved(playerId: string): Promise<boolean> {
+  try {
+    await requestSave();
+    unsavedRoll.delete(playerId);
+    return true;
+  } catch (e) {
+    console.error('could not save a roll', (e as Error).message);
+    save();
+    return false;
+  }
+}
+
+export async function handleVaultOps(raw: unknown): Promise<Res> {
+  const body = raw as { playerId?: unknown; ops?: unknown } | null;
+  const playerId = cleanId(body?.playerId);
+  const ops = body?.ops;
+  const random = Array.isArray(ops) && ops.some((o) => {
+    const op = (o as { op?: unknown } | null)?.op;
+    return op === 'crack' || G.GEAR_RANDOM.includes(op as string);
+  });
+  if (!playerId || !random) return handleVaultOpsInner(raw);
+  if (rolling.has(playerId)) return BUSY;
+  rolling.add(playerId);
+  try {
+    // An earlier roll of this account is not on disk yet (its write failed): that first, or nothing.
+    // Once it is on disk a DIFFERENT roll may go, and it replaces the remembered last roll, as it always has (one
+    // remembered roll per kind, also on a lost answer). Both pages therefore send an unanswered roll again before
+    // any other (gearUI sendRoll, vaultUI pendingCrack). Refusing other rolls until the first one was answered
+    // would lock out an account whose page lost the id (a reload) until the server restarts, so it is not done.
+    if (unsavedRoll.has(playerId)) {
+      if (!(await rollSaved(playerId))) return SAVE_FAILED;
+      // the server began its last write of a shutdown while this waited: nothing new is made now
+      if (storeClosed()) return { status: 503, json: { error: 'restarting, try again in a moment' } };
+    }
+    return await handleVaultOpsInner(raw);
+  } finally {
+    rolling.delete(playerId); // always: an exception must not lock the account
+  }
+}
+
+async function handleVaultOpsInner(raw: unknown): Promise<Res> {
   const body = raw as { playerId?: unknown; ops?: unknown } | null;
   const playerId = cleanId(body?.playerId);
   if (!playerId) return bad('bad request');
@@ -82,13 +142,17 @@ export function handleVaultOps(raw: unknown): Res {
   // a Crack carries a request id: a retry (lost answer) gets the same answer instead of another paid roll
   const rid = isCrack ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (isCrack && (typeof rid !== 'string' || !/^[\w-]{8,64}$/.test(rid))) return { status: 400, json: { error: 'a crack needs a request id', at: 0 } };
-  if (isCrack && v.lastCrack && v.lastCrack.rid === rid) return { status: 200, json: { ...view(v, playerId, now), cracks: [v.lastCrack.res] } };
+  if (isCrack && v.lastCrack && v.lastCrack.rid === rid) {
+    return { status: 200, json: { ...view(v, playerId, now), cracks: [v.lastCrack.res] } };
+  }
   // an equipment upgrade or reroll is random too: the same rules as a Crack
   const gearRandom = ops.some((o) => G.GEAR_RANDOM.includes((o as { op?: unknown } | null)?.op as string));
   if (gearRandom && ops.length > 1) return { status: 409, json: { error: 'a roll goes alone', at: 0 } };
   const gearRid = gearRandom ? (ops[0] as { rid?: unknown }).rid : undefined;
   if (gearRandom && (typeof gearRid !== 'string' || !/^[\w-]{8,64}$/.test(gearRid))) return { status: 400, json: { error: 'a roll needs a request id', at: 0 } };
-  if (gearRandom && v.gear?.last && v.gear.last.rid === gearRid) return { status: 200, json: { ...view(v, playerId, now), gearRes: v.gear.last.res } };
+  if (gearRandom && v.gear?.last && v.gear.last.rid === gearRid) {
+    return { status: 200, json: { ...view(v, playerId, now), gearRes: v.gear.last.res } };
+  }
   const copy = structuredClone(v);
   const owned = ownedOf(playerId);
   // a Seal claim pays from the profile's stardust and the town's crystal: counted here, taken once every op passed
@@ -170,26 +234,13 @@ export function handleVaultOps(raw: unknown): Res {
   if (farm && spent.crystal) farm.res.crystal -= spent.crystal;
   if (farm && spent.ore) farm.res.ore -= spent.ore;
   if (farm && spent.wood) farm.res.wood -= spent.wood;
-  // a Crack's roll is shown only once it is on disk: a crash cannot undo a bad roll (Codex review)
-  if ((isCrack || gearRandom) && !saveNow()) {
-    db.vaults[playerId] = v;
-    if (player) player.stardust += spent.stardust;
-    if (farm) {
-      farm.res.crystal += spent.crystal;
-      farm.res.ore += spent.ore;
-      farm.res.wood += spent.wood;
-    }
-    if (serialBefore === undefined) delete db.brights[SEASON];
-    else db.brights[SEASON] = serialBefore;
-    return { status: 503, json: { error: 'could not save, try again', at: 0 } };
-  }
   const moonSpent = moonBefore - (copy.moonstone.bound + copy.moonstone.tradable);
   if (moonSpent > 0) ledgerAdd('moonstone', 'burn', moonSpent);
   if (spent.stardust) ledgerAdd('stardust', 'burn', spent.stardust);
   if (spent.crystal) ledgerAdd('crystal', 'burn', spent.crystal);
   if (spent.ore) ledgerAdd('ore', 'burn', spent.ore);
   if (spent.wood) ledgerAdd('wood', 'burn', spent.wood);
-  // telemetry: what the player did (after it is kept)
+  // telemetry: what the player did (it is kept in memory from here; a roll's telemetry goes into the same write as the roll)
   for (const o of ops as { op?: string; hero?: string }[]) {
     if (o?.op === 'claim') ev('seal_claim', playerId);
     else if (o?.op === 'equip') ev('seal_equip', playerId);
@@ -200,8 +251,14 @@ export function handleVaultOps(raw: unknown): Res {
   if (gearRes) ev(gearRes.kind === 'up' ? 'gear_up' : 'gear_roll', playerId, gearRes.kind === 'up' ? { ok: gearRes.ok, tier: gearRes.tier } : { step: gearRes.next.step });
   for (const k of keeps) ev('save_keep', playerId, k);
   for (const c of cracks as { ok: boolean; to: number; bright?: number }[]) ev('crack', playerId, { ok: c.ok, roll: c.to, ...(c.bright ? { bright: c.bright } : {}) });
+  const reply: Res = { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}), ...(gearRes ? { gearRes } : {}) } };
+  if (isCrack || gearRandom) {
+    // the roll is shown only once it is on disk (see `rolling` above)
+    unsavedRoll.add(playerId);
+    return (await rollSaved(playerId)) ? reply : SAVE_FAILED;
+  }
   save();
-  return { status: 200, json: { ...view(copy, playerId, now), ...(cracks.length ? { cracks } : {}), ...(gearRes ? { gearRes } : {}) } };
+  return reply;
 }
 
 export const rnd = () => randomInt(0, 2 ** 31) / 2 ** 31;

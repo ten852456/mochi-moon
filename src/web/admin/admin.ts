@@ -1,5 +1,6 @@
 // /admin: the team's back office. Every call carries the ADMIN_TOKEN (kept in this tab's sessionStorage only).
-// Overview (players, funnel, retention, heroes from real runs), feedback inbox, waitlist (+ CSV), recent runs, banner.
+// Overview (players, funnel, retention, heroes from real runs), feedback inbox (with the screen, run day and hero it
+// was sent from), client errors grouped by message, waitlist (+ CSV), recent runs, banner.
 import { HEROES_EN } from '../i18n/i18n_en';
 import './admin.css';
 import { esc } from '../ui/html';
@@ -7,7 +8,7 @@ import { esc } from '../ui/html';
 const KEY = 'mochi.admin';
 const root = document.getElementById('admin')!;
 let token = sessionStorage.getItem(KEY) ?? '';
-let tab: 'overview' | 'economy' | 'v51' | 'feedback' | 'waitlist' | 'runs' | 'announce' | 'test' = 'overview';
+let tab: 'overview' | 'economy' | 'v51' | 'feedback' | 'errors' | 'waitlist' | 'runs' | 'announce' | 'test' = 'overview';
 
 const when = (t: number) => new Date(t).toLocaleString();
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '–');
@@ -35,7 +36,7 @@ function login(err = '') {
 }
 
 function shell(body: string) {
-  const tabs = ['overview', 'economy', 'v51', 'feedback', 'waitlist', 'runs', 'announce', 'test'] as const;
+  const tabs = ['overview', 'economy', 'v51', 'feedback', 'errors', 'waitlist', 'runs', 'announce', 'test'] as const;
   root.innerHTML = `<nav class="bar"><img src="/assets/img/logo.webp" alt="" width="110"><b>Admin</b>
     ${tabs.map((t) => `<button data-tab="${t}" aria-pressed="${t === tab}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
     <span class="sp"></span><a href="/" target="_blank">Site ↗</a><a href="/play" target="_blank">Game ↗</a><button data-out>Log out</button></nav>
@@ -77,7 +78,7 @@ async function overview() {
   const T = o.totals;
   const tiles: [string, number | string][] = [
     ['Players (all time)', T.players], ['Finished runs kept', T.runs], ['Waitlist', T.waitlist],
-    ['Feedback (open)', `${T.feedback} (${T.feedbackOpen})`], ['D1 retention', `${pct(o.retentionD1.back, o.retentionD1.cohort)} of ${o.retentionD1.cohort}`],
+    ['Feedback (open)', `${T.feedback} (${T.feedbackOpen})`], ['Client errors today (groups)', `${T.errorsToday ?? 0} (${T.errorGroups ?? 0})`], ['D1 retention', `${pct(o.retentionD1.back, o.retentionD1.cohort)} of ${o.retentionD1.cohort}`],
   ];
   const top = o.funnel[0]?.n || 0;
   const heroRows = Object.entries(o.heroes).sort((a, b) => b[1].runs - a[1].runs);
@@ -108,7 +109,7 @@ async function overview() {
     </section>`;
 }
 
-interface Fb { id: string; rating?: number; text: string; screen: string; hero?: string; wins?: number; lang: string; device: string; ver: string; at: number; done?: boolean }
+interface Fb { id: string; rating?: number; text: string; screen: string; hero?: string; wins?: number; day?: number; lang: string; device: string; ver: string; at: number; done?: boolean }
 interface Economy {
   days: number;
   rows: ({ day: string } & Record<string, { mint: number; burn: number }>)[];
@@ -176,15 +177,45 @@ async function v51() {
       .join('')}</tbody></table></section>`;
 }
 
+/** Feedback inbox: every row says where it was sent from (screen, hero, run day, wins), the language, device and build. */
 async function feedback() {
   const { rows } = await call<{ rows: Fb[] }>('/api/admin/feedback');
   if (!rows.length) return '<p class="note">No feedback yet.</p>';
-  return `<section class="list">${rows
+  const open = rows.filter((f) => !f.done).length;
+  const rated = rows.filter((f) => f.rating);
+  const avg = rated.length ? (rated.reduce((n, f) => n + (f.rating ?? 0), 0) / rated.length).toFixed(1) : '–';
+  const byScreen = new Map<string, number>();
+  for (const f of rows) byScreen.set(f.screen, (byScreen.get(f.screen) ?? 0) + 1);
+  const screens = [...byScreen].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
+  return `<p class="note fb-sum">${rows.length} shown · ${open} open · average rating ${avg} (${rated.length} rated) · by screen: ${screens}</p>
+    <section class="list">${rows
     .map((f) => `<article class="fb ${f.done ? 'done' : ''}"><header><b>${f.rating ? '★'.repeat(f.rating) + '☆'.repeat(5 - f.rating) : '—'}</b>
-      <span>${esc(f.screen)}${f.hero ? ' · ' + esc(HEROES_EN[f.hero]?.name ?? f.hero) : ''}${f.wins !== undefined ? ' · ' + f.wins + ' wins' : ''} · ${esc(f.lang)} · ${esc(f.device)} · ${esc(f.ver)}</span>
+      <span class="fb-from">${esc(f.screen)}${f.hero ? ' · ' + esc(HEROES_EN[f.hero]?.name ?? f.hero) : ''}${f.day !== undefined ? ' · day ' + f.day : ''}${f.wins !== undefined ? ' · ' + f.wins + ' wins' : ''} · ${esc(f.lang)} · ${esc(f.device)} · ${esc(f.ver)}</span>
       <time>${when(f.at)}</time><button data-done="${f.id}" data-v="${!f.done}">${f.done ? 'Reopen' : 'Mark done'}</button></header>
       ${f.text ? `<p>${esc(f.text)}</p>` : ''}</article>`)
     .join('')}</section>`;
+}
+
+interface ErrGroup {
+  id: string; kind: string; msg: string; stack: string; src: string; n: number; today: number; first: number; last: number;
+  browsers: number; browsersCapped: boolean; screens: Record<string, number>; devices: Record<string, number>; vers: Record<string, number>;
+}
+const split = (m: Record<string, number>) =>
+  Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
+/** Client errors (POST /api/errors from the game page), one row per message: how often, how many browsers, where. */
+async function errors() {
+  const { rows, cap } = await call<{ rows: ErrGroup[]; cap: number }>('/api/admin/errors');
+  const head = `<p class="note">Script errors and unhandled promise rejections reported by the game page, grouped by message (numbers in a message do not split a group). No player ids and no typed text are kept. At most ${cap} groups; Clear removes a fixed one (it comes back if it happens again).</p>`;
+  if (!rows.length) return head + '<p class="note">No client errors reported.</p>';
+  return `${head}<div class="row"><b>${rows.length} groups · ${rows.reduce((n, g) => n + g.today, 0)} reports today</b><button data-errclear="*">Clear all</button></div>
+    <section class="list">${rows
+      .map((g) => `<article class="fb er"><header><b>${g.n}×</b>
+        <span>${g.today} today · ${g.browsers}${g.browsersCapped ? '+' : ''} browser${g.browsers === 1 ? '' : 's'} · ${esc(g.kind)}</span>
+        <time>last ${when(g.last)} · first ${when(g.first)}</time><button data-errclear="${esc(g.id)}">Clear</button></header>
+        <p class="er-msg">${esc(g.msg)}</p>
+        <p class="note">screens: ${split(g.screens)} · devices: ${split(g.devices)} · builds: ${split(g.vers)}</p>
+        ${g.stack || g.src ? `<details><summary>Stack</summary><pre>${esc([g.src, g.stack].filter(Boolean).join('\n'))}</pre></details>` : ''}</article>`)
+      .join('')}</section>`;
 }
 
 interface Wait { id: string; telegram?: string; x?: string; email?: string; wallet?: string; lang: string; src: string; at: number }
@@ -233,7 +264,7 @@ async function test() {
 async function show() {
   if (!token) return login();
   try {
-    const body = await { overview, economy, v51, feedback, waitlist, runs, announce, test }[tab]();
+    const body = await { overview, economy, v51, feedback, errors, waitlist, runs, announce, test }[tab]();
     shell(body);
     bindTab();
   } catch (e) {
@@ -250,6 +281,18 @@ function bindTab() {
   root.querySelectorAll<HTMLButtonElement>('[data-done]').forEach((b) =>
     b.addEventListener('click', async () => {
       await call('/api/admin/feedback/done', { method: 'POST', body: JSON.stringify({ id: b.dataset.done, done: b.dataset.v === 'true' }) });
+      void show();
+    }),
+  );
+  root.querySelectorAll<HTMLButtonElement>('[data-errclear]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      // "Clear all" asks twice (no dialog): the first click arms the button
+      if (b.dataset.errclear === '*' && !b.dataset.armed) {
+        b.dataset.armed = '1';
+        b.textContent = 'Clear all: click again';
+        return;
+      }
+      await call('/api/admin/errors/clear', { method: 'POST', body: JSON.stringify(b.dataset.errclear === '*' ? { all: true } : { id: b.dataset.errclear }) });
       void show();
     }),
   );

@@ -1,0 +1,87 @@
+// Client error reports: a script error or an unhandled promise rejection on the game page is sent to our own server
+// (POST /api/errors) so the team sees it in /admin → Errors. Small and careful on purpose:
+// - compact: the message, the top stack lines, the screen, the build version and the device class. No player id, no
+//   text the player typed, no page address (query strings are cut: a link may carry a replay id)
+// - deduplicated: one report per message per page load
+// - rate-limited: at most 8 reports per page load, and the server has its own limits
+// - quiet: a failed report is dropped, and nothing here may throw
+// Imported first by play/main.ts and free of game code (only the tiny tracking helpers), so it is listening before the rest of the game starts.
+import { deviceKind, visitorId } from './track';
+
+declare const __APP_VERSION__: string;
+const VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
+
+const MAX_PER_LOAD = 8;
+const STACK_LINES = 6;
+/** browser noise that is not a game bug: layout observer notices, extension scripts, cross-origin "Script error." */
+const IGNORE = /ResizeObserver loop|^Script error\.?$|(?:chrome|moz|safari(?:-web)?)-extension:\/\//;
+
+const seen = new Set<string>();
+let sent = 0;
+
+/** no origin, no query string, no fragment: only the file and the position are of use */
+const clean = (s: string) => s.replace(new RegExp(location.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '').replace(/(\.[a-z]{2,5}|\/[\w.-]*)[?#][^\s)'":]*/g, '$1');
+
+function topStack(stack: unknown): string {
+  if (typeof stack !== 'string') return '';
+  return stack
+    .split('\n')
+    .map((l) => clean(l.trim()).slice(0, 200))
+    .filter(Boolean)
+    .slice(0, STACK_LINES)
+    .join('\n');
+}
+
+export type ErrorKind = 'error' | 'promise' | 'load';
+
+/** Send one report (also for code that catches an error but wants the team to know). Never throws. */
+export function reportError(kind: ErrorKind, message: unknown, stack?: unknown, src = '') {
+  try {
+    const msg = clean(String(message ?? '')).slice(0, 300);
+    const st = topStack(stack);
+    if (!msg || IGNORE.test(msg) || IGNORE.test(st) || IGNORE.test(src)) return;
+    const key = kind + ':' + msg.replace(/\d+/g, '#');
+    if (seen.has(key) || sent >= MAX_PER_LOAD) return;
+    seen.add(key);
+    sent++;
+    const body = JSON.stringify({
+      kind,
+      msg,
+      stack: st,
+      src: clean(src).slice(0, 160),
+      screen: document.body?.dataset.view ?? 'boot',
+      device: deviceKind(),
+      ver: VERSION,
+      v: visitorId(),
+    });
+    void fetch('/api/errors', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {});
+  } catch {
+    /* reporting must never break the game */
+  }
+}
+
+let on = false;
+/** Listen for script errors, unhandled rejections and game files that fail to load. */
+export function initErrorReports() {
+  if (on) return;
+  on = true;
+  addEventListener('error', (ev) => {
+    const t = ev.target as (EventTarget & { tagName?: string; src?: string; href?: string }) | null;
+    // a script or style sheet of the game that did not load (capture phase: these events do not bubble)
+    if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+      const url = String(t.src ?? t.href ?? '');
+      if (url.startsWith(location.origin)) reportError('load', 'failed to load ' + clean(url), '', url);
+      return;
+    }
+    if (!(ev instanceof ErrorEvent)) return;
+    const e = ev.error as { stack?: unknown } | null | undefined;
+    reportError('error', ev.message || String(ev.error ?? ''), e?.stack, ev.filename ? `${ev.filename}:${ev.lineno}:${ev.colno}` : '');
+  }, true);
+  addEventListener('unhandledrejection', (ev) => {
+    const r = ev.reason as { message?: unknown; stack?: unknown; name?: unknown } | string | null | undefined;
+    if (r && typeof r === 'object') reportError('promise', `${typeof r.name === 'string' && r.name !== 'Error' ? r.name + ': ' : ''}${String(r.message ?? r)}`, r.stack);
+    else reportError('promise', String(r ?? 'unhandled rejection'));
+  });
+}
+
+initErrorReports();

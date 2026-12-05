@@ -222,6 +222,7 @@ function render() {
   <footer class="foot">
     <div class="foot-links">
       <a href="/wiki">${t('Game wiki', 'วิกิของเกม')}</a>
+      <a href="/playtest">${t('Playtest guide', 'คู่มือผู้ทดสอบ')}</a>
       <a href="${LINKS.youtube}" target="_blank" rel="noopener">YouTube</a>
       <a href="${LINKS.x}" target="_blank" rel="noopener">X @tenny2201</a>
       <a href="${LINKS.telegram}" target="_blank" rel="noopener">Telegram @ten852456</a>

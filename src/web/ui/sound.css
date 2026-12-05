@@ -20,3 +20,8 @@ header .vol-btn { min-width: 44px; min-height: 44px; padding: 0 6px; font-size: 
   .vol-panel { top: 46px; padding: 8px 12px 10px; max-height: calc(100dvh - 54px); }
   .vol-row { padding: 2px 0; }
 }
+/* Send feedback, at the foot of the settings panel */
+.vol-panel .vol-fb {
+  display: block; width: 100%; min-height: 44px; margin-top: 12px; padding: 8px 12px; border-radius: 12px; cursor: pointer;
+  background: #ffd572; color: #3a2b33; border: 2px solid #3a2b33; font: 700 14px Kanit, sans-serif; text-align: center;
+}

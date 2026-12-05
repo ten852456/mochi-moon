@@ -41,9 +41,11 @@ console errors" and "no failed requests" for what it did.
   the whole town clear of the screen's UI with the moon round it, a drag there, + to the closest), the restore milestones, the Today card (rows with
   buttons; Fill jobs sends the heroes), the glossary, the Idle card (every hero and its job), the folds on short
   screens, a map tap on the Hatchery (the odds) and on the Dressing Room (a look goes on the mirror, the Preview note,
-  nothing is sent), the Hero Hall without the egg, the gear → header → settings (hold-to-buy switch), TH / EN, mute, Heroes → the Hero Hall, the rank pill →
+  nothing is sent), the Hero Hall without the egg, the gear → header → settings (hold-to-buy switch, Send feedback:
+  the form opens, says what goes with it and posts the screen, device class and build), TH / EN, mute, Heroes → the Hero Hall, the rank pill →
   leaderboard and back, Play → hero pick.
-- **run**: hero pick (3 cards, the Ranked card's Moon Points table), the day card, the shop (reroll, one tap buys and
+- **run**: hero pick (3 cards, the Ranked card's Moon Points table), the day card, the shop (feedback from the
+  settings panel carries the run day and hero, reroll, one tap buys and
   Undo, hold-to-buy on: a tap does not buy and a hold does, the carousel swipe on upright phones, lock, sell from
   the skill sheet and Undo), the first fight (the arena's share of the screen, the HP bars on its top edge, live feed, speed, a status chip's explain card, Skip), the result (why
   you won / lost), relic days, last chance and marks as they come, the run end (reward, Play again). The desktop
@@ -76,7 +78,9 @@ console errors" and "no failed requests" for what it did.
   CSS layers, the watchdog).
 - `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page (Play on the first
   screen at four sizes, the night pattern, no game code or YouTube before a tap, reduced motion), old `/?replay=` links,
-  TH / EN, waitlist, feedback, Play → `/play`, `/admin` and the waitlist / feedback / events / admin API rules. It
+  TH / EN, waitlist, feedback, Play → `/play`, a script error thrown in the game (reported once per message, compact,
+  no query string or player id) and found in `/admin` → Errors as one group, `/admin` and the waitlist / feedback /
+  client error / events / admin API rules (sizes, cleaning, limits). It
   signs up test entries and trips the admin lockout: run it on its own fresh server, and before `npm run security`.
 
 Each script makes many new players from one IP and the server allows 30 new towns per IP per hour, so give every

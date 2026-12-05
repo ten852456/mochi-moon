@@ -56,6 +56,8 @@ header .fb-open { min-width: 2.4em; }
 .fb-card textarea::placeholder { color: #8f84bd; }
 .fb-card textarea:focus { outline: 3px solid #ffd572; outline-offset: 1px; }
 .fb-msg { margin: 8px 0 0; min-height: 1.2em; color: #ffb4a8; font-size: 0.9rem; }
+.fb-ctx { margin: 6px 0 0; color: #a79cd3; font-size: 0.8rem; line-height: 1.4; text-align: center; }
+.fb-ctx a { color: #ffd572; }
 .fb-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .fb-sheet .fb-send {
   padding: 9px 26px; border-radius: 999px; border: 3px solid #3a2b33; background: #ffd572; color: #3a2b33;
@@ -65,6 +67,25 @@ header .fb-open { min-width: 2.4em; }
 .fb-sheet .fb-send:disabled { opacity: 0.6; cursor: default; }
 .fb-sheet .fb-later { padding: 9px 14px; border-radius: 999px; color: #c9bfe8; font-weight: 600; }
 .fb-sheet .fb-later:hover { color: #fff4e4; background: rgba(255, 255, 255, 0.06); }
+/* short screens (a phone on its side): the whole form stays on screen with Send in reach; it scrolls if it must */
+.fb-sheet { overflow-y: auto; overscroll-behavior: contain; }
+@media (max-height: 520px) {
+  .fb-sheet { padding: 6px 16px; place-items: start center; }
+  .fb-card { padding: 10px 18px 10px; border-radius: 18px; }
+  .fb-card h3 { font-size: 1.1rem; margin: 0; }
+  .fb-sub { margin: 0 0 6px; font-size: 0.85rem; }
+  .fb-sheet .fb-x { top: 6px; right: 8px; }
+  .fb-sheet .fb-star { width: 40px; height: 40px; border-radius: 12px; }
+  .fb-star svg { width: 24px; height: 24px; }
+  .fb-ease { margin-top: 6px; }
+  .fb-ease-q { flex-basis: auto; }
+  .fb-sheet .fb-ease button { min-height: 36px; }
+  .fb-card textarea { margin-top: 8px; padding: 6px 10px; height: 3.6em; min-height: 3.6em; }
+  .fb-msg { margin: 2px 0 0; min-height: 0; }
+  .fb-ctx { margin: 2px 0 0; }
+  .fb-row { margin-top: 2px; }
+  .fb-sheet .fb-send { padding: 6px 24px; }
+}
 .fb-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 
 .announce {

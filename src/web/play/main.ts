@@ -1,3 +1,4 @@
+import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
 import Phaser from 'phaser';
 import { CombatScene, H, W, sceneReady } from '../features/fight/combatScene';
 import { TownScene, townReady } from '../features/town/townScene';

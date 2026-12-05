@@ -3918,7 +3918,9 @@ export function startUI(st: Stage) {
   window.addEventListener('keydown', overKey);
   run = chainOn() ? null : loadRun();
   if (chainOn()) void chainBoot();
-  // Back: the town (and a replay opened from a link) is where Back leaves the page; any other screen is one step in
+  // Back: the town (and a replay opened from a link) is where Back leaves the page; any other screen is one step in.
+  // `replay` is only ever set by the `?replay=` address below: the game's own replay buttons are links to that
+  // address (a page load with its own history entry, so Back from it returns to the game); a re-watch has no `replay`
   initLayers({ screenDepth: () => (shownView === null || view === 'town' || view === 'replayDone' || (view === 'replay' && !!replay) ? 0 : 1), onBack: backScreen });
   const rid = new URLSearchParams(location.search).get('replay');
   if (rid) {

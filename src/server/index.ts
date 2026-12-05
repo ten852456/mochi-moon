@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { serveStatic } from './http/static';
 import { handleFight, handleScout, type Res } from './routes/fight';
 import { handleFinish, handleLeaderboard, handleLook, handleRank, handleProfile, handleRename } from './routes/meta';
-import { ROOT, db, requestSave } from './store';
+import { ROOT, closeStore, db, requestSave } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
 import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
@@ -185,9 +185,11 @@ function shutdown() {
   });
   void Promise.all([first, drained])
     .then(() => {
-      // every handler changes the store in the same turn its body ended (only a roll waits, after its change),
+      // every handler changes the store in the same turn its body ended (only a roll waits: after its change, or
+      // for an earlier roll's save and then it asks the store if it is closed),
       // so from here nothing new can change it: bodies that end later are refused (readBody), the rest is cut
       closed = true;
+      closeStore();
       server.closeAllConnections();
       return requestSave();
     })

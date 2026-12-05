@@ -16,7 +16,7 @@ import * as V from '../../shared/vault';
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
-import { GEAR_ON, SEASON, db, save, requestSave } from '../store';
+import { GEAR_ON, SEASON, db, save, requestSave, storeClosed } from '../store';
 import { ev } from './telemetry';
 
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
@@ -114,7 +114,11 @@ export async function handleVaultOps(raw: unknown): Promise<Res> {
     // remembered roll per kind, also on a lost answer). Both pages therefore send an unanswered roll again before
     // any other (gearUI sendRoll, vaultUI pendingCrack). Refusing other rolls until the first one was answered
     // would lock out an account whose page lost the id (a reload) until the server restarts, so it is not done.
-    if (unsavedRoll.has(playerId) && !(await rollSaved(playerId))) return SAVE_FAILED;
+    if (unsavedRoll.has(playerId)) {
+      if (!(await rollSaved(playerId))) return SAVE_FAILED;
+      // the server began its last write of a shutdown while this waited: nothing new is made now
+      if (storeClosed()) return { status: 503, json: { error: 'restarting, try again in a moment' } };
+    }
     return await handleVaultOpsInner(raw);
   } finally {
     rolling.delete(playerId); // always: an exception must not lock the account

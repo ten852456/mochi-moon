@@ -485,6 +485,13 @@ export function requestSave(): Promise<void> {
   return mine;
 }
 
+/** Shutdown has started its last write (index.ts): a handler that waited for something must not change the db now. */
+let closed = false;
+export const storeClosed = () => closed;
+export function closeStore() {
+  closed = true;
+}
+
 /** Save soon (throttled). A failed write (no volume, no permission, disk full) must not take the server down. */
 export function save() {
   if (saveTimer) return;

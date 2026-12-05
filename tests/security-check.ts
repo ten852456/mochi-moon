@@ -408,7 +408,7 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   check('outdated close: asked twice → the same answer, nothing paid again', c2 === 200 && r2.already === true && r2.reward?.stardust === r1.reward?.stardust && r2.reward?.mode === 'ranked' && (await farm(P)).tickets === after.tickets, `${c2} ${JSON.stringify(r2).slice(0, 100)}`);
   check('outdated close: the closed run takes no more fights → 409', (await post('/api/fight', { runId: P + '-r1', playerId: P, day: 2, rating: 1000, build }))[0] === 409);
   // with the test tools (TEST_TOOLS=on and ADMIN_TOKEN): a run whose server record is from an older run version
-  const tool = (runId: string, rv: number) => fetch(BASE + '/api/admin/test-run-version', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (process.env.ADMIN_TOKEN ?? '') }, body: JSON.stringify({ runId, rv }) }).then((r) => r.status);
+  const tool = (runId: string, rv: number, hero?: string) => fetch(BASE + '/api/admin/test-run-version', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (process.env.ADMIN_TOKEN ?? '') }, body: JSON.stringify({ runId, rv, ...(hero ? { hero } : {}) }) }).then((r) => r.status);
   const Q = P + 'q';
   const [f2] = await ranked(Q, Q + '-r1');
   const t = await tool(Q + '-r1', 1);
@@ -422,6 +422,16 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
     check('old-version Ranked run: closed, paid for its wins, the ticket comes back once', c3 === 200 && r3.reward?.refund === true && a.free + a.tickets === b.free + b.tickets + 1, `${c3} refund ${r3.reward?.refund} runs ${b.free + b.tickets}→${a.free + a.tickets}`);
     const [c4, r4] = await close(Q, Q + '-r1');
     check('old-version Ranked run: a second close pays and refunds nothing more', c4 === 200 && r4.already === true && (await farm(Q)).tickets === a.tickets, String(c4));
+    // an update that removed the run's hero: the run is still closed and paid, the ticket still comes back
+    const G = P + 'g';
+    const [fg] = await ranked(G, G + '-r1');
+    const bg = await farm(G);
+    await tool(G + '-r1', 1, 'gonehero');
+    const [cg, rg] = await close(G, G + '-r1');
+    const ag = await farm(G);
+    check('old-version run of a hero no longer in the game: closed, paid, ticket back', fg === 200 && cg === 200 && rg.reward?.stardust > 0 && rg.reward?.refund === true && ag.free + ag.tickets === bg.free + bg.tickets + 1, `${fg} ${cg} ${JSON.stringify(rg).slice(0, 120)}`);
+    const [pg, pj] = [0, await (await fetch(`${BASE}/api/profile?playerId=${G}`)).json()];
+    check('old-version run of a removed hero: the profile still answers', pg === 0 && pj.recent?.[0]?.hero === 'gonehero', JSON.stringify(pj.recent?.[0] ?? null).slice(0, 100));
     // a casual run of an old version: closed, and no ticket appears
     const [f3] = await post('/api/fight', { runId: Q + '-c1', playerId: Q, day: 1, rating: 1000, build });
     await tool(Q + '-c1', 1);

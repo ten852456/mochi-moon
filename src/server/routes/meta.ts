@@ -89,10 +89,12 @@ export function handleFinish(body: any): Res {
   if (!outdated && (wins + losses !== days.length || (day !== days.length && day !== days.length + 1))) return bad('result does not match the fights on record', 409);
   let build: Build | string;
   if (outdated) {
-    // closed by an update: the build, hero and day of the last fight the server ran (already checked back then)
-    if (!track.build || !days.length || !HEROES_BY_ID[track.hero ?? track.build.hero]) return bad('implausible build');
-    build = track.build;
-    hero = track.hero ?? track.build.hero;
+    // closed by an update: the build, hero and day of the last fight the server ran (already checked back then).
+    // The hero or its skills need not be in the game any more (an update may have removed them), and a very old
+    // record may have no build: the run is still paid for its wins.
+    hero = track.hero ?? track.build?.hero ?? '';
+    if (!hero || !days.length) return bad('implausible build');
+    build = track.build ?? { hero, skills: [] };
     day = days.length;
   } else {
     // the final build: valid for the run's record, its hero, relics that follow the server's offers, and paid for by the
@@ -117,7 +119,7 @@ export function handleFinish(body: any): Res {
   const name = cleanName(body?.name, playerId);
   const player = (db.players[playerId] ??= newPlayer(playerId, name));
   const run: FinishedRun = {
-    runId, playerId, name, hero, line: lineOf(build), wins: countedWins, losses: countedLosses, day, build,
+    runId, playerId, name, hero, line: HEROES_BY_ID[build.hero] ? lineOf(build) : undefined, wins: countedWins, losses: countedLosses, day, build,
     stardust: reward.stardust, ...(capped ? { capped } : {}), mode, season: SEASON, finishedAt: Date.now(),
   };
   db.runs.push(run);

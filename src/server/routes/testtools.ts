@@ -101,19 +101,25 @@ export function adminTestPlayer(raw: unknown): Res {
 }
 
 /**
- * POST /api/admin/test-run-version {runId, rv}: admin only, TEST_TOOLS=on only. Writes the run version of a run's
+ * POST /api/admin/test-run-version {runId, rv, hero?}: admin only, TEST_TOOLS=on only. Writes the run version of a run's
  * server record, so a check can make "a run from before an update" without shipping a new RUN_VERSION
  * (tests/e2e/e2e-run-carry.mjs, tests/security-check.ts).
  */
 export function adminTestRunVersion(raw: unknown): Res {
   if (!TEST_TOOLS) return { status: 403, json: { error: 'test tools are off on this server (TEST_TOOLS=on turns them on)' } };
-  const b = raw as { runId?: unknown; rv?: unknown } | null;
+  const b = raw as { runId?: unknown; rv?: unknown; hero?: unknown } | null;
   const runId = cleanId(b?.runId);
   const rv = Number(b?.rv);
   if (!runId || !Number.isInteger(rv) || rv < 0 || rv > 1e6) return bad('bad request');
   const t = Object.hasOwn(db.tracks, runId) ? db.tracks[runId] : undefined;
   if (!t) return bad('unknown run', 404);
   t.rv = rv;
+  // `hero`: the run becomes one of a hero that is no longer in the game (an update removed it)
+  const hero = b?.hero === undefined ? null : cleanId(b.hero);
+  if (hero) {
+    t.hero = hero;
+    if (t.build) t.build = { ...t.build, hero };
+  }
   save();
   return { status: 200, json: { ok: true, runId, rv } };
 }

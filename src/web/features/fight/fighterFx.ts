@@ -114,14 +114,18 @@ export class FighterFx {
   }
 
   /** the shot changed (screen size): the fighters' places (pos) moved with it; res = text pixels per world unit */
-  setView(x0: number, x1: number, top: number, res: number, tk: number, unit = 1) {
+  setView(x0: number, x1: number, top: number, res: number, tk: number) {
     this.tk = tk;
-    this.unit = unit;
     this.x0 = x0;
     this.x1 = x1;
     this.top = top;
     for (let i = 0; i < 2; i++) for (const o of [this.swirl[i], this.thornImg[i], this.cube[i], this.bubble[i]]) o.setX(this.pos[i]);
     for (const t of this.nums) if (t.style.resolution !== res) t.setResolution(res);
+  }
+
+  /** CSS px one world unit takes on screen now (the next numbers are sized for it) */
+  setUnit(unit: number) {
+    this.unit = unit;
   }
 
   /** Hide everything (new fight, shop, skip). */

@@ -257,16 +257,16 @@ export class CombatScene extends Phaser.Scene {
     this.heroIdle = new HeroIdle(this);
     this.idle(null);
     // Large text switched: the standing texts are sized again (texts made later ask fs() as they are made)
-    onBigText(() => this.setView(this.placedFor));
+    onBigText(() => this.sizeTexts());
     resolveReady(this);
   }
 
   /** the shot (stageView.ts) and the canvas pixels per world unit it is drawn with */
   private view: FightView = WHOLE;
   private px = ZOOM;
-  /** CSS px one world unit takes on screen, and the placement it came from (setView) */
+  /** CSS px one world unit takes on screen, and whether the canvas is over a fight screen's slot (setView) */
   private unit = 1;
-  private placedFor: { w: number; h: number; k: number; slot: HTMLElement } | null = null;
+  private inFight = false;
   /** font size (world px) for a text designed at `base` (sceneText.ts: the on-screen floor, Large text) */
   private fs(base: number, cap?: number) {
     return sceneFont(base, this.unit, cap);
@@ -286,7 +286,7 @@ export class CombatScene extends Phaser.Scene {
       v = fightView(f.w, f.h, hudPx);
     }
     this.view = v;
-    this.placedFor = f;
+    this.inFight = !!f;
     this.px = f ? v.s * f.k : ZOOM;
     this.unit = f ? v.s : (stageScale()?.s ?? 1);
     POS[0] = v.pos[0];
@@ -299,13 +299,20 @@ export class CombatScene extends Phaser.Scene {
     }
     this.danger.setView(v.x, v.y, v.w, v.h);
     const res = f ? Math.max(ZOOM, Math.min(4, Math.ceil(this.px))) : ZOOM;
-    this.ffx.setView(v.x, v.x + v.w, v.hud, res, f ? 0.75 : 1, this.unit);
+    this.ffx.setView(v.x, v.x + v.w, v.hud, res, f ? 0.75 : 1);
     // an upright phone's shot is too narrow for the skill's name beside the status words: it goes on the floor there
-    this.skillText.setFontSize(this.fs(f ? 18 : 26)).setY(!f ? 100 : v.w < 340 ? Math.min(v.y + v.h - 16, GROUND + 34) : v.hud + 12);
-    for (const t of this.lockTexts) t.setFontSize(this.fs(15));
+    this.sizeTexts();
+    this.skillText.setY(!f ? 100 : v.w < 340 ? Math.min(v.y + v.h - 16, GROUND + 34) : v.hud + 12);
     for (const t of [this.skillText, this.banner, ...this.lockTexts]) if (t.style.resolution !== res) t.setResolution(res);
     if (!this.idleKey) this.fighters.forEach((x, i) => x.setX(this.dead[i] ? this.fallX(i) : POS[i]));
     if (this.endWinner !== null && this.banner.text) this.paintPlate();
+  }
+
+  /** the standing texts' sizes for the shot and the Large text setting */
+  private sizeTexts() {
+    this.skillText.setFontSize(this.fs(this.inFight ? 18 : 26));
+    for (const t of this.lockTexts) t.setFontSize(this.fs(15));
+    this.ffx.setUnit(this.unit);
   }
 
   /** where a fallen fighter's feet end up: far enough in that its body stays in the shot */

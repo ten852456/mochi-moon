@@ -49,8 +49,11 @@ function analyse(frames, keep = (rows) => rows) {
     for (const r of rows) {
       const k = kindOf(r);
       const x = kinds.get(k);
-      if (!x) kinds.set(k, { ...r, max: r.px });
-      else x.max = Math.max(x.max, r.px);
+      if (!x) kinds.set(k, { ...r, max: r.px, n: 1 });
+      else {
+        x.max = Math.max(x.max, r.px);
+        x.n++;
+      }
     }
     for (let i = 0; i < rows.length; i++)
       for (let j = i + 1; j < rows.length; j++) {
@@ -64,7 +67,8 @@ function analyse(frames, keep = (rows) => rows) {
         over.set(k, (over.get(k) ?? 0) + 1);
       }
   }
-  return { kinds: [...kinds.values()], over: [...over].filter(([, n]) => n >= 5).map(([k]) => k.replace(/ @.*$/, '')) };
+  // a pop-up caught in one or two frames only was still growing in: not enough to know its size
+  return { kinds: [...kinds.values()].filter((r) => r.n >= 3), over: [...over].filter(([, n]) => n >= 5).map(([k]) => k.replace(/ @.*$/, '')) };
 }
 
 function report(vp, big, screen, res) {
@@ -99,6 +103,27 @@ async function town(vp, big, pid) {
     let frames = [];
     await record(s, frames, 1500);
     report(vp, big, 'town', analyse(frames));
+    if (!big) {
+      // the setting works at once: the map's names grow when Large text is switched on, and go back when it is off
+      const names = async () => Math.max(0, ...(await s.p.evaluate(() => window.__sceneText?.() ?? [])).filter((r) => r.scene === 'town').map((r) => r.px));
+      const flip = async (on) => {
+        await s.p.evaluate((v) => {
+          if (!document.querySelector('.vol-panel input[data-bigtext]')) document.querySelector('.vol-btn')?.click();
+          const cb = document.querySelector('.vol-panel input[data-bigtext]');
+          if (!cb) return;
+          cb.checked = v;
+          cb.dispatchEvent(new Event('change', { bubbles: true }));
+        }, on);
+        await s.p.waitForTimeout(400);
+      };
+      const off = await names();
+      await flip(true);
+      const on = await names();
+      await flip(false);
+      const back = await names();
+      await s.p.evaluate(() => document.querySelector('.vol-panel .vol-x')?.click());
+      ok(`${vp.label}: town: switching Large text on makes the map's text larger at once, off puts it back`, on > off * 1.1 && Math.abs(back - off) < 0.2, `${off} → ${on} → ${back} px`);
+    }
     // the farthest zoom: the whole town on screen, the smallest the map's text gets
     for (let i = 0; i < 6; i++) await s.tap('.tn-zoom [data-zoom="out"]', 350);
     await s.p.waitForTimeout(900);

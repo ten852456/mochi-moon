@@ -7,7 +7,8 @@
  */
 import * as Run from '../../../sim/run';
 import { nextVariants } from '../../../sim/skills';
-import { chainQueue } from './chain';
+let chainQueue: (code: number, a?: number, b?: number) => void = () => {};
+export const setChainQueue = (queue: typeof chainQueue) => { chainQueue = queue; };
 
 export * from '../../../sim/run';
 

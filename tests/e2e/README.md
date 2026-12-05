@@ -72,6 +72,12 @@ console errors" and "no failed requests" for what it did.
   1-3 and Enter at the hero pick, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
   fight and skip, Enter to go on and a held Enter that must not act twice, relics, the run end and play again), then
   an upright touch phone shows no key caps and the concede question answers Esc / Enter.
+- `e2e-back.mjs`: the browser's Back and the focus of windows (`src/web/ui/layers.ts`) at 1280x720 and 390x844
+  touch: every window (a building's, restore, settings, codex, How to play, glossary, rule slides, the skill sheet,
+  the give-up question) opens with the focus inside, keeps Tab inside, closes on Back (`page.goBack`) and on Escape and
+  gives the focus back; a window over a window closes one at a time; Back from the hero pick, the shop, a result and
+  the leaderboard returns to the town and Play resumes the same run; Back mid-fight skips to the saved result; Back
+  in the town leaves the page; a reload mid-run leaves no history entry behind. `VP=desktop,phone` picks viewports.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
 - `e2e-soak.mjs` (`FIGHTS=25 ADMIN_TOKEN=… node e2e-soak.mjs <baseUrl> <outDir>`): one player plays Arena fights

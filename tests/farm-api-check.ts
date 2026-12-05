@@ -4,6 +4,7 @@
 // (3600: one game hour per real second, so a 12 h storage fills in 12 s.)
 import { aiBuild } from '../src/sim/bot';
 import { offerFor } from '../src/sim/run';
+import { HEROES } from '../src/sim/heroes';
 
 const BASE = process.env.BASE ?? 'http://localhost:8787';
 const post = async (u: string, b: unknown) => {
@@ -80,7 +81,11 @@ check('pour a negative amount → 409', (await post('/api/farm', { playerId: P, 
 
 // arena gate
 {
-  check('a locked hero cannot start a casual run', (await fight(P, P + '-locked', 'sage'))[1]?.code === 'hero_locked');
+  // a hero this player cannot use today: not owned and not in today's free rotation (the rotation changes daily, so a
+  // fixed hero made this check fail on the days it was free)
+  const [, farmNow] = await get(`/api/farm?playerId=${P}`);
+  const locked = HEROES.map((h) => h.id).find((id) => !farmNow.usable.includes(id));
+  check('a locked hero cannot start a casual run', !!locked && (await fight(P, P + '-locked', locked))[1]?.code === 'hero_locked', String(locked));
   const o1 = await offer(P);
   const o2 = await offer(P);
   check('v5.1: the server issues one Ranked offer per player (asking again cannot re-roll)', o1.seed === o2.seed && o1.heroes.length === 3 && JSON.stringify(o1.heroes) === JSON.stringify(offerFor('ranked', o1.seed)));

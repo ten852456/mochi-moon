@@ -103,7 +103,7 @@ export interface RunTrack {
   finished?: number;
   /**
    * RUN_VERSION of the server that last ran a fight of this run (none: a record from before this field, read as
-   * RUN_VERSION_UNSTAMPED). When the game moves to a run version that does not carry it (src/shared/runVersion.ts)
+   * the version recordRunVersion works out from its date). When the game moves to a run version that does not carry it (src/shared/runVersion.ts)
    * the run takes no more fights and is closed with POST /api/run/finish { outdated: true }.
    */
   rv?: number;

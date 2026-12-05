@@ -12,6 +12,11 @@ export const RUN_CARRY: readonly number[] = [];
 
 /** the run version of server records made before the server wrote one down (RunTrack.rv, added at RUN_VERSION 14) */
 export const RUN_VERSION_UNSTAMPED = 14;
+/** RUN_VERSION 14 was made on 2026-11-25 (UTC+7): a record with no version that was last touched before is older */
+const V14_SINCE = Date.UTC(2026, 10, 24, 17);
+
+/** the run version of a server record: the one written on it, else by when it was last touched (`t`, ms) */
+export const recordRunVersion = (r: { rv?: number; t: number }): number => r.rv ?? (r.t < V14_SINCE ? RUN_VERSION_UNSTAMPED - 1 : RUN_VERSION_UNSTAMPED);
 
 /** true when a run saved at version `v` can go on in this build (the same version, or one listed in RUN_CARRY) */
 export const runCarries = (v: unknown): boolean => v === RUN_VERSION || (typeof v === 'number' && RUN_CARRY.includes(v));

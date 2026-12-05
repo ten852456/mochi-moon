@@ -393,8 +393,8 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
     return post('/api/fight', { runId, playerId: pid, day: 1, rating: 1000, build: aiBuild(o.heroes[0], 1, [], 7), seed: o.seed, mode: 'ranked' });
   };
   const close = (pid: string, runId: string) => post('/api/run/finish', { runId, playerId: pid, name: '', outdated: true });
-  const [n1] = await close(P, P + '-never');
-  check('outdated close: a run the server never saw → 404', n1 === 404, String(n1));
+  const [n1, nj] = await close(P, P + '-never');
+  check('outdated close: a run the server never saw → a plain "nothing on record", nothing paid', n1 === 200 && nj.none === true && !nj.reward, String(n1) + ' ' + JSON.stringify(nj));
   // a current-version Ranked run: closing it "as outdated" is a give-up, never a refund
   const [f1, j1] = await ranked(P, P + '-r1');
   const before = await farm(P);
@@ -405,7 +405,7 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   const want = Math.round((j1?.won ? 10 : 5) * 1.2); // 1 win or none, at the Ranked rate
   check('outdated close of a current run: settled like a give-up, no ticket back', f1 === 200 && c1 === 200 && r1.reward?.outdated === true && !r1.reward?.refund && r1.reward?.stardust === want && after.free + after.tickets === before.free + before.tickets, `${f1} ${c1} stardust ${r1.reward?.stardust}/${want} runs ${before.free + before.tickets}→${after.free + after.tickets}`);
   const [c2, r2] = await close(P, P + '-r1');
-  check('outdated close: asked twice → the same answer, nothing paid again', c2 === 200 && r2.already === true && r2.reward?.stardust === r1.reward?.stardust && (await farm(P)).tickets === after.tickets, `${c2} ${JSON.stringify(r2).slice(0, 100)}`);
+  check('outdated close: asked twice → the same answer, nothing paid again', c2 === 200 && r2.already === true && r2.reward?.stardust === r1.reward?.stardust && r2.reward?.mode === 'ranked' && (await farm(P)).tickets === after.tickets, `${c2} ${JSON.stringify(r2).slice(0, 100)}`);
   check('outdated close: the closed run takes no more fights → 409', (await post('/api/fight', { runId: P + '-r1', playerId: P, day: 2, rating: 1000, build }))[0] === 409);
   // with the test tools (TEST_TOOLS=on and ADMIN_TOKEN): a run whose server record is from an older run version
   const tool = (runId: string, rv: number) => fetch(BASE + '/api/admin/test-run-version', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (process.env.ADMIN_TOKEN ?? '') }, body: JSON.stringify({ runId, rv }) }).then((r) => r.status);

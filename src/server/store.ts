@@ -135,7 +135,7 @@ export interface FinishedRun {
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
   /** and the eggs the run laid (types), and the ones the full bag could not take; a light core (Tower equipment) */
-  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number; outdated?: true; refund?: true };
+  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number; outdated?: true; refund?: true; eggs?: number; ticket?: true };
   /** Moon Points this Ranked run moved (game/rank.ts MoonResult), kept for a retried /finish */
   moon?: { before: number; after: number; delta: number; base: number; mult: number; checkpoint: number; up?: unknown; frame?: TierId };
 }

@@ -3,7 +3,7 @@
 // from an older run version (and the server's record of it too, with the test tool) and the page reloaded.
 // Checks the note, the browser's storage and the server (ticket back, the run in the records, no more fights).
 // Usage: ADMIN_TOKEN=… node e2e-run-carry.mjs <baseUrl> <outDir>   on a fresh server started with TEST_TOOLS=on
-// (VP=desktop,land,phone picks viewports, ONLY=<regex> scenarios: ranked, unfought, offline, current).
+// (VP=desktop,land,phone picks viewports, ONLY=<regex> scenarios: ranked, unfought, offline, lost, queue, current).
 import { BASE, VIEWPORTS, ok, only, session, summary } from './lib.mjs';
 
 const TOKEN = process.env.ADMIN_TOKEN ?? '';
@@ -128,7 +128,7 @@ async function ranked(vp, lang) {
   }
 }
 
-// ---------- a run that had not fought yet: nothing was spent, the server is not asked ----------
+// ---------- a run that had not fought yet: the server has nothing on it, nothing was spent ----------
 async function unfought(vp, lang) {
   const L = `${vp.label}: unfought ${lang}`;
   const pid = `carry-u-${vp.label}-${Date.now()}`;
@@ -142,7 +142,7 @@ async function unfought(vp, lang) {
     ok(`${L}: the note shows`, await s.waitFor('.rc-note[data-rc="none"]', 8000));
     const text = await s.text('.rc-note');
     ok(`${L}: it says nothing was spent`, lang === 'en' ? /had not fought yet/.test(text) && /no ticket/.test(text) : /ยังไม่ได้สู้/.test(text), text.slice(0, 260));
-    ok(`${L}: the server was not asked about a run it never saw`, asked === 0, `${asked} calls`);
+    ok(`${L}: the server was asked once (a day-1 fight whose answer was lost would be on its record)`, asked === 1, `${asked} calls`);
     await s.fits('the update note (no fight yet)');
     await s.shot(`carry-unfought-${lang}`);
     // Escape closes it too (keyboards)
@@ -173,10 +173,10 @@ async function offline(vp, lang) {
     await s.fits('the update note (server out of reach)');
     await s.shot(`carry-offline-${lang}`);
     await s.tap('.rc-ok', 500);
-    ok(`${L}: the run still waits to be closed`, (await saved(s, OLD_KEY))?.id === run.id && (await saved(s, RUN_KEY)) === null);
+    ok(`${L}: the run still waits to be closed`, [(await saved(s, OLD_KEY)) ?? []].flat()[0]?.id === run.id && (await saved(s, RUN_KEY)) === null);
     await reload(s);
     await s.p.waitForTimeout(1500);
-    ok(`${L}: still out of reach: the player is not told twice`, !(await s.has('.rc-note')) && (await saved(s, OLD_KEY))?.id === run.id);
+    ok(`${L}: still out of reach: the player is not told twice`, !(await s.has('.rc-note')) && [(await saved(s, OLD_KEY)) ?? []].flat()[0]?.id === run.id);
     s.errs.length = 0;
     s.bad.length = 0;
     await s.p.unroute('**/api/run/finish');
@@ -190,6 +190,69 @@ async function offline(vp, lang) {
     await s.tap('.rc-ok', 500);
     ok(`${L}: nothing waits any more`, (await saved(s, OLD_KEY)) === null);
     s.clean('offline: closed');
+  } finally {
+    await s.close();
+  }
+}
+
+// ---------- the day-1 fight reached the server but its answer never came back: the save shows no fight ----------
+async function lost(vp, lang) {
+  const L = `${vp.label}: lost answer ${lang}`;
+  const pid = `carry-l-${vp.label}-${Date.now()}`;
+  const s = await session(vp, { keys: { 'mochi.pid': pid, 'mochi.lang': lang } });
+  try {
+    ok(`${L}: a Ranked run starts`, await startRun(s, 'ranked'));
+    await fightOnce(s);
+    const afterFight = await runsLeft(pid);
+    // the save as it was before the fight's answer: no fight in its log
+    const run = await s.p.evaluate(({ k, v }) => {
+      const r = JSON.parse(localStorage.getItem(k));
+      Object.assign(r, { v, log: [], wins: 0, losses: 0, day: 1 });
+      localStorage.setItem(k, JSON.stringify(r));
+      return r;
+    }, { k: RUN_KEY, v: OLD_V });
+    await ageOnServer(run.id);
+    await reload(s);
+    ok(`${L}: the run is closed from the server's record all the same`, await s.waitFor('.rc-note[data-rc="closed"]', 8000), (await s.text('.rc-note')).slice(0, 200));
+    ok(`${L}: server: the Ranked ticket is back`, (await runsLeft(pid)) === afterFight + 1);
+    await s.tap('.rc-ok', 500);
+    s.clean('lost answer');
+  } finally {
+    await s.close();
+  }
+}
+
+// ---------- two old runs waiting (the first could not be closed before the second went old too) ----------
+async function queue(vp, lang) {
+  const L = `${vp.label}: two waiting ${lang}`;
+  const pid = `carry-q-${vp.label}-${Date.now()}`;
+  const s = await session(vp, { keys: { 'mochi.pid': pid, 'mochi.lang': lang } });
+  try {
+    ok(`${L}: a first run starts`, await startRun(s, 'casual'));
+    await fightOnce(s);
+    const a = await ageInBrowser(s);
+    await ageOnServer(a.id);
+    s.clean('two waiting: the first run');
+    await s.p.route('**/api/run/finish', (route) => route.abort());
+    await reload(s);
+    ok(`${L}: the first run waits (server out of reach)`, await s.waitFor('.rc-note[data-rc="later"]', 8000));
+    await s.tap('.rc-ok', 500);
+    ok(`${L}: a second run starts`, await startRun(s, 'casual'));
+    const b = await ageInBrowser(s);
+    await reload(s);
+    const waiting = [(await saved(s, OLD_KEY)) ?? []].flat();
+    ok(`${L}: both runs wait, the first is not replaced`, waiting.length === 2 && waiting[0].id === a.id && waiting[1].id === b.id, JSON.stringify(waiting.map((x) => x.id)));
+    await s.tap('.rc-ok', 500); // the second run's own "later" note
+    s.errs.length = 0;
+    s.bad.length = 0;
+    await s.p.unroute('**/api/run/finish');
+    await reload(s);
+    ok(`${L}: back in reach: the first run's note (closed)`, await s.waitFor('.rc-note[data-rc="closed"]', 8000));
+    await s.tap('.rc-ok', 800);
+    ok(`${L}: nothing is left waiting, no note stays`, (await saved(s, OLD_KEY)) === null && !(await s.has('.rc-note')));
+    const prof = await get('/api/profile?playerId=' + pid);
+    ok(`${L}: server: the first run is in the records`, (prof.recent ?? []).some((r) => r.runId === a.id));
+    s.clean('two waiting: closed');
   } finally {
     await s.close();
   }
@@ -222,5 +285,7 @@ for (const vp of vps) {
   if (only('unfought')) await unfought(vp, lang === 'en' ? 'th' : 'en');
 }
 if (only('offline')) await offline(vps[0], 'en');
+if (only('lost')) await lost(vps.at(-1), 'th');
+if (only('queue')) await queue(vps.at(-1), 'en');
 if (only('current')) await current(vps[0]);
 summary('e2e-run-carry.json');

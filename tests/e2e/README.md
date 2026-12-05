@@ -73,8 +73,8 @@ console errors" and "no failed requests" for what it did.
   Ranked run with one fight is made an old-version one (in the browser and, with the test tool, on the server), the
   page reloaded: the note (TH / EN, three viewports, what happened and what the player keeps), the server (ticket
   back, the run in the records, no more fights, nothing paid twice) and the browser's storage. Also a run that had
-  not fought yet (nothing spent, the server is not asked), the server out of reach (told once, closed on a later
-  visit) and a run of the current version (untouched).
+  not fought yet (nothing spent), the server out of reach (told once, closed on a later visit), a day-1 fight
+  whose answer never came back (closed from the server's record), two old runs waiting and a run of the current version (untouched).
 - `e2e-keys.mjs`: keyboard-only play (`docs/design/KEYBOARD.md`): a whole run at 1280x720 by keys (Enter = Play,
   1-3 and Enter at the hero pick, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
   fight and skip, Enter to go on and a held Enter that must not act twice, relics, the run end and play again), then

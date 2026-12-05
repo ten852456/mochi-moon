@@ -72,10 +72,11 @@ export function handleFinish(body: any): Res {
   if (done) {
     if (done.playerId !== playerId) return bad('run belongs to another player', 403);
     const p = db.players[playerId] ?? newPlayer(playerId, done.name);
-    return { status: 200, json: { already: true, reward: { stardust: done.stardust, wins: done.wins, capped: !!done.capped, ...(done.receipt ?? {}) }, run: runRow(done), player: publicPlayer(p), ...(done.moon ? { moon: done.moon } : {}) } };
+    return { status: 200, json: { already: true, reward: { stardust: done.stardust, wins: done.wins, capped: !!done.capped, mode: done.mode ?? 'ranked', ...(done.receipt ?? {}) }, run: runRow(done), player: publicPlayer(p), ...(done.moon ? { moon: done.moon } : {}) } };
   }
   const track = Object.hasOwn(db.tracks, runId) ? db.tracks[runId] : undefined;
-  if (!track) return bad('unknown run', 404);
+  // an old save may be of a run that never fought (the server first sees a run at its day-1 fight): a plain answer
+  if (!track) return outdated ? { status: 200, json: { none: true } } : bad('unknown run', 404);
   if (track.playerId !== playerId) return bad('run belongs to another player', 403);
   if (track.finished) return bad('run already finished', 409);
 
@@ -132,7 +133,7 @@ export function handleFinish(body: any): Res {
   // the ticket of a Ranked run the update cut short comes back (unless its 7+ wins already returned one): only when
   // the server's own record says the run is from a version it no longer carries, and the run was not over
   const refund = outdated && !track.over && track.mode === 'ranked' && !ticket && !runCarries(track.rv ?? RUN_VERSION_UNSTAMPED) && refundRankedTicket(playerId);
-  const receipt = { ...(outdated ? { outdated: true as const } : {}), ...(refund ? { refund: true as const } : {}), ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
+  const receipt = { ...(outdated ? { outdated: true as const } : {}), ...(refund ? { refund: true as const } : {}), ...(outdated && eggs ? { eggs } : {}), ...(outdated && ticket ? { ticket: true as const } : {}), ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
   if (Object.keys(receipt).length) run.receipt = receipt; // a retried /finish (lost answer) shows the same receipt
   player.runs++;
   player.wins += countedWins;

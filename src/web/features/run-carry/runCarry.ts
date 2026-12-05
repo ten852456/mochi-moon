@@ -15,6 +15,8 @@ import * as M from '../records/meta';
 import './runCarry.css';
 
 const KEY = 'mochi.run.outdated.v1';
+/** old runs kept waiting at most (each needs its own version bump while the server was out of reach) */
+const MAX_WAITING = 5;
 
 /** what is kept of an old save until the server has closed it */
 interface OldRun {
@@ -24,30 +26,31 @@ interface OldRun {
   losses: number;
   days: number;
   mode: 'casual' | 'ranked';
-  /** false only when the save clearly shows no fight yet: the server never saw such a run, so it is not asked */
-  fought: boolean;
   /** the player has already been told once (the server could not be reached then) */
   told?: boolean;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const int = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
-function read(): OldRun | null {
+/** the old runs still waiting to be closed with the server, oldest first */
+function read(): OldRun[] {
   try {
-    const o = JSON.parse(localStorage.getItem(KEY) ?? 'null') as OldRun | null;
-    return o && typeof o.id === 'string' ? o : null;
+    const o = JSON.parse(localStorage.getItem(KEY) ?? 'null') as OldRun | OldRun[] | null;
+    return (Array.isArray(o) ? o : o ? [o] : []).filter((x) => x && typeof x.id === 'string');
   } catch {
-    return null;
+    return [];
   }
 }
-function write(o: OldRun | null) {
+function write(list: OldRun[]) {
   try {
-    if (o) localStorage.setItem(KEY, JSON.stringify(o));
+    if (list.length) localStorage.setItem(KEY, JSON.stringify(list));
     else localStorage.removeItem(KEY);
   } catch {
     /* private mode etc. */
   }
 }
+/** take a run off the waiting list, or replace it (`next`) */
+const update = (id: string, next?: OldRun) => write(read().flatMap((x) => (x.id === id ? (next ? [next] : []) : [x])));
 
 /**
  * The saved run as this build can use it: the run itself when its version is the current one or one that carries
@@ -60,47 +63,53 @@ export function carryRun(saved: unknown): RunState | null {
   const id = typeof r.id === 'string' ? r.id.slice(0, 80) : '';
   // a run that already ended and was paid (its results page was seen) has nothing left to close or to say
   if (id && M.claimed(id)) return null;
-  // one old run at a time: a run still waiting for the server is not replaced
-  if (!read()) {
-    write({
+  // every old run waits its turn: one that could not be closed yet (server out of reach) is never replaced
+  const waiting = read();
+  if (!waiting.some((x) => x.id === id)) {
+    waiting.push({
       id, hero: typeof r.hero === 'string' ? r.hero : '', wins: int(r.wins), losses: int(r.losses),
       days: Array.isArray(r.log) ? r.log.length : 0, mode: r.mode === 'ranked' ? 'ranked' : 'casual',
-      fought: !(Array.isArray(r.log) && r.log.length === 0),
     });
+    write(waiting.slice(-MAX_WAITING));
   }
   return null;
 }
 
 let settling = false;
 /**
- * Close the old run that was set aside (if any) with the server and tell the player. `onSettled` runs when the server
- * answered (fresh stardust, tickets, rank), `onClosed` when the note is closed (with the Moon Points it moved).
+ * Close the old runs that were set aside (if any) with the server and tell the player, one note after the other.
+ * `onSettled` runs when the server closed a run (fresh stardust, tickets, rank), `onClosed` when a note is closed
+ * (with the Moon Points that run moved).
  */
 export async function settle(name: string, onSettled: () => void, onClosed: (moon?: M.FinishRunResult['moon']) => void) {
-  const old = read();
-  if (!old || settling) return;
+  if (settling) return;
   settling = true;
-  // no id (a broken save) or no fight yet (the server first sees a run at its day-1 fight, and a Ranked ticket is
-  // only spent there): there is nothing to ask the server about
-  const res = old.id && old.fought !== false ? await M.closeOutdatedRun(old.id, M.playerId(), name) : 'none';
-  settling = false;
-  if (res === null) {
-    // the server could not be reached: say so once, try again on the next visit
-    if (!old.told) {
-      write({ ...old, told: true });
-      show(old, null, onClosed);
+  try {
+    for (const old of read()) {
+      // the server is asked whenever the run has an id, even when the save shows no fight yet: a day-1 fight whose
+      // answer never arrived is on the server's record (and took the Ranked ticket) all the same
+      const res = old.id ? await M.closeOutdatedRun(old.id, M.playerId(), name) : 'none';
+      if (res === null) {
+        // the server could not be reached: say so once, try again on the next visit
+        if (!old.told) {
+          update(old.id, { ...old, told: true });
+          await show(old, null, onClosed);
+        }
+        continue;
+      }
+      update(old.id);
+      if (res === 'none') {
+        // the server has nothing on this run (it never fought, or its record is gone): nothing was spent
+        if (!old.told) await show(old, 'none', onClosed);
+        continue;
+      }
+      M.saveLocalRun({ runId: old.id, hero: res.hero || old.hero, wins: res.wins, losses: res.losses, days: res.days, stardust: res.stardust, updated: true, at: Date.now(), mode: res.mode });
+      onSettled();
+      await show({ ...old, hero: res.hero || old.hero, wins: res.wins, losses: res.losses, days: res.days, mode: res.mode }, res, onClosed);
     }
-    return;
+  } finally {
+    settling = false;
   }
-  write(null);
-  if (res === 'none') {
-    // the server has nothing on this run (it never fought, or its record is gone): nothing was spent
-    if (!old.told) show(old, 'none', onClosed);
-    return;
-  }
-  M.saveLocalRun({ runId: old.id, hero: res.hero || old.hero, wins: res.wins, losses: res.losses, days: res.days, stardust: res.stardust, updated: true, at: Date.now(), mode: res.mode });
-  onSettled();
-  show({ ...old, hero: res.hero || old.hero, wins: res.wins, losses: res.losses, days: res.days, mode: res.mode }, res, onClosed);
 }
 
 /** the note's HTML (exported for the checks) */
@@ -148,7 +157,10 @@ export function noteHTML(old: OldRun, res: M.OutdatedClose | 'none' | null): str
   </div>`;
 }
 
-function show(old: OldRun, res: M.OutdatedClose | 'none' | null, onClosed: (moon?: M.FinishRunResult['moon']) => void) {
+/** show the note; resolves when the player closes it */
+function show(old: OldRun, res: M.OutdatedClose | 'none' | null, onClosed: (moon?: M.FinishRunResult['moon']) => void): Promise<void> {
+  let closed: () => void = () => {};
+  const done = new Promise<void>((r) => (closed = r));
   document.querySelector('.rc-note')?.remove();
   const box = document.createElement('div');
   box.innerHTML = noteHTML(old, res);
@@ -159,6 +171,7 @@ function show(old: OldRun, res: M.OutdatedClose | 'none' | null, onClosed: (moon
     el.remove();
     back?.focus?.();
     onClosed(res && res !== 'none' ? res.moon : undefined);
+    closed();
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -174,4 +187,5 @@ function show(old: OldRun, res: M.OutdatedClose | 'none' | null, onClosed: (moon
   document.addEventListener('keydown', onKey, true);
   document.body.appendChild(el);
   (el.querySelector('.rc-ok') as HTMLButtonElement | null)?.focus();
+  return done;
 }

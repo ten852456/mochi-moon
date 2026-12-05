@@ -99,3 +99,21 @@ export function adminTestPlayer(raw: unknown): Res {
   save();
   return { status: 200, json: { ok: true, playerId, heroes: f.owned.length, gear: GEAR_ON, gearGiven, ...(GEAR_ON && !gearGiven ? { note: 'the equipment bag is full: no pieces added' } : {}), market: process.env.MOON_MARKET === 'on' } };
 }
+
+/**
+ * POST /api/admin/test-run-version {runId, rv}: admin only, TEST_TOOLS=on only. Writes the run version of a run's
+ * server record, so a check can make "a run from before an update" without shipping a new RUN_VERSION
+ * (tests/e2e/e2e-run-carry.mjs, tests/security-check.ts).
+ */
+export function adminTestRunVersion(raw: unknown): Res {
+  if (!TEST_TOOLS) return { status: 403, json: { error: 'test tools are off on this server (TEST_TOOLS=on turns them on)' } };
+  const b = raw as { runId?: unknown; rv?: unknown } | null;
+  const runId = cleanId(b?.runId);
+  const rv = Number(b?.rv);
+  if (!runId || !Number.isInteger(rv) || rv < 0 || rv > 1e6) return bad('bad request');
+  const t = Object.hasOwn(db.tracks, runId) ? db.tracks[runId] : undefined;
+  if (!t) return bad('unknown run', 404);
+  t.rv = rv;
+  save();
+  return { status: 200, json: { ok: true, runId, rv } };
+}

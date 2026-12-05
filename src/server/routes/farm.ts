@@ -322,6 +322,20 @@ export function startRunGate(playerId: string, hero: string, tutorial: boolean, 
   return { mode, shiny, ...(casualNth ? { casualNth } : {}) };
 }
 
+/**
+ * The ticket of a Ranked run that a game update closed goes back to the player (POST /api/run/finish, outdated).
+ * It lands with the crafted tickets and is never lost to a full bag: it was already paid for.
+ */
+export function refundRankedTicket(playerId: string): boolean {
+  if (!RUN_LIMIT) return false; // gate off: nothing was charged
+  const f = farmOf(playerId, Date.now(), false);
+  if (!f) return false;
+  f.tickets++;
+  ledgerAdd('tickets', 'mint', 1);
+  save();
+  return true;
+}
+
 /** A run ended: eggs and tickets by mode. */
 export function onRunFinished(playerId: string, wins: number, mode: F.Mode): { eggs: number; kinds: EggKind[]; missed: number; ticket: boolean } {
   const now = Date.now();

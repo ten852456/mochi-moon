@@ -383,3 +383,49 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   const [r1, jr] = await get('/api/rank');
   check('rank: works without a player (the table and the boost)', r1 === 200 && Array.isArray(jr.table) && typeof jr.mult === 'number', String(r1));
 }
+// a run from before a game update (src/shared/runVersion.ts): POST /api/run/finish { outdated: true } closes it from
+// the server's own record; the Ranked ticket only comes back when the SERVER sees the run's version is an old one
+{
+  const P = 'sec-old-' + Date.now();
+  const farm = async (pid: string) => (await (await fetch(`${BASE}/api/farm?playerId=${pid}`)).json()) as { free: number; tickets: number };
+  const ranked = async (pid: string, runId: string) => {
+    const [, o] = await post('/api/ranked/offer', { playerId: pid });
+    return post('/api/fight', { runId, playerId: pid, day: 1, rating: 1000, build: aiBuild(o.heroes[0], 1, [], 7), seed: o.seed, mode: 'ranked' });
+  };
+  const close = (pid: string, runId: string) => post('/api/run/finish', { runId, playerId: pid, name: '', outdated: true });
+  const [n1] = await close(P, P + '-never');
+  check('outdated close: a run the server never saw → 404', n1 === 404, String(n1));
+  // a current-version Ranked run: closing it "as outdated" is a give-up, never a refund
+  const [f1, j1] = await ranked(P, P + '-r1');
+  const before = await farm(P);
+  const [o1] = await close(P + 'x', P + '-r1');
+  check('outdated close: another player → 403', o1 === 403, String(o1));
+  const [c1, r1] = await close(P, P + '-r1');
+  const after = await farm(P);
+  const want = Math.round((j1?.won ? 10 : 5) * 1.2); // 1 win or none, at the Ranked rate
+  check('outdated close of a current run: settled like a give-up, no ticket back', f1 === 200 && c1 === 200 && r1.reward?.outdated === true && !r1.reward?.refund && r1.reward?.stardust === want && after.free + after.tickets === before.free + before.tickets, `${f1} ${c1} stardust ${r1.reward?.stardust}/${want} runs ${before.free + before.tickets}→${after.free + after.tickets}`);
+  const [c2, r2] = await close(P, P + '-r1');
+  check('outdated close: asked twice → the same answer, nothing paid again', c2 === 200 && r2.already === true && r2.reward?.stardust === r1.reward?.stardust && (await farm(P)).tickets === after.tickets, `${c2} ${JSON.stringify(r2).slice(0, 100)}`);
+  check('outdated close: the closed run takes no more fights → 409', (await post('/api/fight', { runId: P + '-r1', playerId: P, day: 2, rating: 1000, build }))[0] === 409);
+  // with the test tools (TEST_TOOLS=on and ADMIN_TOKEN): a run whose server record is from an older run version
+  const tool = (runId: string, rv: number) => fetch(BASE + '/api/admin/test-run-version', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (process.env.ADMIN_TOKEN ?? '') }, body: JSON.stringify({ runId, rv }) }).then((r) => r.status);
+  const Q = P + 'q';
+  const [f2] = await ranked(Q, Q + '-r1');
+  const t = await tool(Q + '-r1', 1);
+  if (t !== 200) console.log(`· outdated close with a really old run: skipped (the test tool answered ${t}: needs TEST_TOOLS=on and ADMIN_TOKEN)`);
+  else {
+    const b = await farm(Q);
+    const [g1, gj] = await post('/api/fight', { runId: Q + '-r1', playerId: Q, day: 2, rating: 1000, build });
+    check('old-version run: no more fights → 409 run_outdated', f2 === 200 && g1 === 409 && gj.code === 'run_outdated', `${g1} ${gj.code}`);
+    const [c3, r3] = await close(Q, Q + '-r1');
+    const a = await farm(Q);
+    check('old-version Ranked run: closed, paid for its wins, the ticket comes back once', c3 === 200 && r3.reward?.refund === true && a.free + a.tickets === b.free + b.tickets + 1, `${c3} refund ${r3.reward?.refund} runs ${b.free + b.tickets}→${a.free + a.tickets}`);
+    const [c4, r4] = await close(Q, Q + '-r1');
+    check('old-version Ranked run: a second close pays and refunds nothing more', c4 === 200 && r4.already === true && (await farm(Q)).tickets === a.tickets, String(c4));
+    // a casual run of an old version: closed, and no ticket appears
+    const [f3] = await post('/api/fight', { runId: Q + '-c1', playerId: Q, day: 1, rating: 1000, build });
+    await tool(Q + '-c1', 1);
+    const [c5, r5] = await close(Q, Q + '-c1');
+    check('old-version Casual run: closed with no ticket', f3 === 200 && c5 === 200 && !r5.reward?.refund && (await farm(Q)).tickets === a.tickets, `${f3} ${c5}`);
+  }
+}

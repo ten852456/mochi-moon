@@ -12,6 +12,7 @@ import * as RC from '../features/records/records';
 import * as RU from '../features/records/rank';
 import type { BadgeId, TitleId } from '../../shared/rank';
 import * as RF from '../features/run-end/runEndFx';
+import * as RunCarry from '../features/run-carry/runCarry';
 import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-end/shareCard';
 import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
@@ -225,8 +226,10 @@ function fetchStore(key: string): string | null {
 const saveRun = () => store(RUN_KEY, run ? JSON.stringify(run) : null);
 function loadRun(): R.RunState | null {
   try {
-    const r = JSON.parse(fetchStore(RUN_KEY) ?? 'null') as R.RunState | null;
-    if (!r || r.v !== R.RUN_VERSION) return null;
+    // a run from another run version is carried on when it can be, else set aside to be closed with the server and
+    // explained to the player (features/run-carry): it is never dropped without a word
+    const r = RunCarry.carryRun(JSON.parse(fetchStore(RUN_KEY) ?? 'null'));
+    if (!r) store(RUN_KEY, null);
     return r;
   } catch {
     return null;
@@ -2058,6 +2061,28 @@ function showRankUp(m: RU.MoonResult) {
   sfx('champion');
 }
 
+/** A saved run from before a game update (features/run-carry): close it with the server and tell the player. */
+function settleOldRun() {
+  void RunCarry.settle(
+    playerName(),
+    () => {
+      // fresh numbers: the stardust and the ticket it gave back, the Seal offer, Moon Points
+      vaultAsked = false;
+      RU.dropRankCache();
+      rankAsked = 0;
+      farmAsked = true;
+      farmFetchedAt = Date.now();
+      void FU.reloadFarm(() => {
+        if (view === 'town') render();
+      });
+      if (view === 'town') render();
+    },
+    (moon) => {
+      if (moon?.up) showRankUp(moon);
+    },
+  );
+}
+
 /** Reward for a finished run from the server (asked once per run), plus the local history entry. */
 function claimReward(r: R.RunState) {
   if (claimAsked.has(r.id) || M.claimed(r.id)) return;
@@ -3877,6 +3902,7 @@ export function startUI(st: Stage) {
   window.addEventListener('keydown', overKey);
   run = chainOn() ? null : loadRun();
   if (chainOn()) void chainBoot();
+  else settleOldRun();
   const rid = new URLSearchParams(location.search).get('replay');
   if (rid) {
     stage.show('combat');

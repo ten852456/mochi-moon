@@ -177,8 +177,9 @@ keeps the name and sends it with its next fight. 20 renames per IP per hour, che
 
 ## Pages
 
-The server serves three pages from `dist/`: the landing page `/` (`src/web/index.html`, `landing.ts`), the game
-`/play` (`src/web/play/index.html`) and the back office `/admin` (`src/web/admin/`). An old share link
+The server serves these pages from `dist/`: the landing page `/` (`src/web/index.html`, `landing.ts`), the game
+`/play` (`src/web/play/index.html`), the back office `/admin` (`src/web/admin/`), the wiki `/wiki` and the playtest
+guide `/playtest` (`src/web/playtest/`). An old share link
 `/?replay=…` (any `/` with a query) is forwarded to `/play` with the same query.
 
 ## Public site (src/server/routes/site.ts)
@@ -189,12 +190,14 @@ Stored apart from the game: `data/site.json` (waitlist, feedback, banner) and `d
 | Route | Body / answer | Rules |
 |---|---|---|
 | `POST /api/waitlist` | `{ telegram?, x?, email?, wallet?, consent: true, lang, src, hp }` → `{ ok }` (the same answer for a new and a repeat sign-up, so the form never tells who is on the list) | at least one of Telegram, X, email; each must match its format (Solana address is base58); one entry per handle or email (case-insensitive); 6 well-formed sign-ups per IP per hour; `hp` is a honeypot |
-| `POST /api/feedback` | `{ rating?: 1–5, text?, screen, runId?, hero?, wins?, lang, device, ver }` → `{ ok }` | rating or text required; text cut at 1000 characters; 20 per IP per hour |
+| `POST /api/feedback` | `{ rating?: 1–5, text?, screen, runId?, hero?, wins?, day?, lang, device, ver }` → `{ ok }` | rating or text required; text cut at 1000 characters; 20 per IP per hour. `screen` is the screen the player was on; `day`, `hero`, `wins` and `runId` come with an open run |
+| `POST /api/errors` | `{ kind: 'error' \| 'promise' \| 'load', msg, stack?, src?, screen, device, ver, v? }` → `{ ok }` | a client error report from the game page (`src/web/app/errors.ts`). Body at most 8 KB; message cut at 300 characters, stack at 8 lines; origins, query strings, e-mail addresses and long ids are removed; 20 per IP per 10 minutes and 1,500 per hour from everyone. Kept in `data/client-errors.json`, one group per message (numbers and build hashes do not split a group), at most 300 groups; no IP, no player id; the visitor id only as a short hash, to count browsers. The page cuts what the player typed (saved name, text fields, the input a JSON error quotes) out of the text before sending |
 | `POST /api/events` | `{ v: visitorId, p?: playerId, events: [{ e, screen?, hero?, src?, lang?, device?, day?, wins?, tier?, p50?, p95?, longtasks?, secs?, mem? }] }` → `{ ok: counted }` | browser events allowed: `landing_view`, `play_click`, `game_open`, `tutorial_start`, `tutorial_done`, `run_start`, `feedback_open`, `docs_view`, `perf_summary` (frame times of one scene: `screen` town / combat / tower, `tier`, `device`, `p50` / `p95` ms between frames, `secs` measured, `longtasks`, `mem` JS heap MB; sent when the tab is hidden or closed); numbers are rounded and kept within 0–999 (`secs` up to 86,400, `longtasks` up to 99,999, `mem` up to 9,999), text is cut to 24 safe characters; at most 30 per batch, 240 per IP per minute |
 | `GET /api/announce` | `{ on, th, en, at }` | the banner set in /admin |
 
 The server adds its own events: `fight` (after every fight it ran: player, day, won, AI, tutorial), `run_end` (a
-newly finished run: hero, counted wins, cleared), `waitlist` and `feedback`. The browser cannot send these names.
+newly finished run: hero, counted wins, cleared), `waitlist`, `feedback` and `client_error` (group key, screen, device).
+The browser cannot send these names.
 
 ## Admin API
 
@@ -204,7 +207,8 @@ admin answers 503). Ten wrong tokens from one IP, or 50 in total, within 10 minu
 | Route | Answer |
 |---|---|
 | `GET /api/admin/overview?days=14` | totals, per-day players / visitors / fights / runs / waitlist / feedback, funnel (landing → play click → game open → first fight → run end → waitlist), day-1 retention, heroes from real finished runs, language and device split |
-| `GET /api/admin/feedback` · `POST /api/admin/feedback/done {id, done}` | newest 500 feedback rows; mark done / reopen |
+| `GET /api/admin/feedback` · `POST /api/admin/feedback/done {id, done}` | newest 500 feedback rows, each with where it was sent from (screen, hero, run day, wins, language, device, build); mark done / reopen |
+| `GET /api/admin/errors` · `POST /api/admin/errors/clear {id}` or `{all: true}` | client error groups, newest first: message, kind, count, reports today, browsers, screens, devices, builds, the newest stack; clear one group or all (a cleared error comes back if it happens again) |
 | `GET /api/admin/waitlist` · `GET /api/admin/waitlist.csv` | the list, newest first; CSV with formula-safe cells |
 | `GET /api/admin/runs` | newest 100 finished runs and 50 fights (with replay ids) |
 | `POST /api/admin/announce {on, th, en}` | set or clear the banner |

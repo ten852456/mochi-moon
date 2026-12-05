@@ -16,6 +16,7 @@ import { adminV51, recordStock } from './routes/telemetry';
 import { adminVaultGrant, handleVaultGet, handleVaultOps } from './routes/vault';
 import { adminTestPlayer, adminTestRunVersion } from './routes/testtools';
 import { adminEconomy } from './game/ledger';
+import { adminErrors, adminErrorsClear, flushClientErrors, handleClientError } from './routes/clientErrors';
 import { WIN_TARGET } from '../sim/run';
 import { cleanName, isDefaultName } from './game/validate';
 import {
@@ -36,13 +37,13 @@ function send(res: ServerResponse, status: number, json: unknown) {
   res.end(JSON.stringify(json));
 }
 
-function readBody(req: IncomingMessage): Promise<unknown> {
+function readBody(req: IncomingMessage, max = 64 * 1024): Promise<unknown> {
   return new Promise((ok, fail) => {
     let size = 0;
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => {
       size += c.length;
-      if (size > 64 * 1024) {
+      if (size > max) {
         fail(new Error('too large'));
         req.destroy();
       } else chunks.push(c);
@@ -89,6 +90,8 @@ const routes: Record<string, Route> = {
   'POST /api/waitlist': async (req) => handleWaitlist(await readBody(req), ipOf(req)),
   'POST /api/feedback': async (req) => handleFeedback(await readBody(req), ipOf(req)),
   'POST /api/events': async (req) => handleEvents(await readBody(req), ipOf(req)),
+  // a client error report is small: a bigger body is refused before it is parsed
+  'POST /api/errors': async (req) => handleClientError(await readBody(req, 8 * 1024), ipOf(req)),
   'GET /api/announce': () => handleAnnounce(),
   'GET /api/scout': (_req, q) => handleScout(q),
   'GET /api/profile': (_req, q) => handleProfile(q),
@@ -121,6 +124,8 @@ const adminRoutes: Record<string, Route> = {
   'GET /api/admin/v51': (_req, q) => adminV51(q),
   'GET /api/admin/feedback': () => adminFeedback(),
   'POST /api/admin/feedback/done': async (req) => adminFeedbackDone(await readBody(req)),
+  'GET /api/admin/errors': () => adminErrors(),
+  'POST /api/admin/errors/clear': async (req) => adminErrorsClear(await readBody(req)),
   'GET /api/admin/waitlist': () => adminWaitlist(),
   'GET /api/admin/runs': () => adminRuns(),
   'GET /api/admin/economy': (_req, q) => adminEconomy(q),
@@ -192,6 +197,7 @@ function shutdown() {
       closed = true;
       closeStore();
       server.closeAllConnections();
+      flushClientErrors(); // client error reports wait up to 2 s for their own file
       return requestSave();
     })
     .then(

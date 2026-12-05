@@ -1,5 +1,5 @@
 // End-to-end check of the public site around the game: landing page (/), the /play and /admin pages, waitlist,
-// feedback, usage events and the admin API. Usage: ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>
+// feedback, client error reports, usage events and the admin API. Usage: ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>
 // Without ADMIN_TOKEN the admin checks only test that the API refuses (401/503). Same setup as e2e.mjs (README).
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -123,6 +123,37 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
   await ctx.close();
 }
 
+// ---------- a script error in the game reaches the server (and /admin → Errors below) ----------
+const boom = 'e2e boom ' + uniq;
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/play?chain=0', { waitUntil: 'load' });
+  await p.waitForSelector('canvas', { timeout: 15000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  const posts = [];
+  p.on('request', (q) => { if (q.url().endsWith('/api/errors')) posts.push(JSON.parse(q.postData() ?? '{}')); });
+  // the same error three times (the number differs: still one message), then a rejected promise
+  await p.evaluate((m) => {
+    for (const n of [1, 2, 3]) setTimeout(() => { throw new Error(`${m} at index ${n} https://example.com/x?token=secret`); }, 0);
+    setTimeout(() => void Promise.reject(new TypeError(m + ' promise')), 50);
+    // what the player typed must not ride along: the saved name, and the input a JSON error quotes
+    localStorage.setItem('arena.name', 'Secret Rabbit');
+    setTimeout(() => { throw new Error(m + ' name Secret Rabbit could not be drawn'); }, 100);
+    setTimeout(() => JSON.parse('private words here'), 150);
+    // a 2-letter name goes only where it stands as a word
+    localStorage.setItem('mochi.serverName', 'Al');
+    setTimeout(() => { throw new Error(m + ' greeting Al met Alfred'); }, 200);
+  }, boom);
+  await p.waitForTimeout(1500);
+  ok('errors: three throws of one message (only its number differs) are one report, a rejected promise is another', posts.length === 5 && posts[0].kind === 'error' && posts[1].kind === 'promise', JSON.stringify(posts.map((x) => [x.kind, x.msg])));
+  ok('errors: the report is compact (message, top stack lines, screen, build, device) with no query string and no player id', posts.every((x) => typeof x.screen === 'string' && x.screen && /^\d+\.\d+\.\d+$/.test(x.ver) && x.device === 'phone' && x.stack.split('\n').length <= 6 && !/secret|token=/.test(JSON.stringify(x)) && x.p === undefined && JSON.stringify(x).length < 2500), JSON.stringify(posts[0] ?? {}).slice(0, 300));
+  ok('errors: typed text is cut out (the saved name, the input a JSON error quotes)', posts.length === 5 && posts[2].msg.includes('name <typed> could not be drawn') && !/Secret Rabbit|private words/.test(JSON.stringify(posts)) && /JSON/.test(posts[3].msg) && posts[4].msg.includes('greeting <typed> met Alfred'), JSON.stringify(posts.slice(2).map((x) => x.msg)));
+  await ctx.close();
+  // the same message from another browser, twice (the server counts reports and browsers per message)
+  for (const n of [7, 8]) await api('/api/errors', { kind: 'error', msg: `Uncaught Error: ${boom} at index ${n} https://example.com/x?token=secret`, screen: 'shop', device: 'desktop', ver: '0.0.0', v: 'visitor-' + uniq });
+}
+
 // ---------- admin page ----------
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -139,11 +170,20 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
     await p.waitForSelector('.tiles', { timeout: 8000 }).catch(() => {});
     ok('/admin overview opens with the token', (await p.locator('.tiles div').count()) >= 4);
     await p.screenshot({ path: path.join(OUT, 'admin-overview.png'), fullPage: true });
-    for (const t of ['feedback', 'waitlist', 'runs', 'announce']) {
+    for (const t of ['feedback', 'errors', 'waitlist', 'runs', 'announce']) {
       await p.click(`[data-tab="${t}"]`);
       await p.waitForTimeout(500);
       await p.screenshot({ path: path.join(OUT, `admin-${t}.png`), fullPage: true });
     }
+    await p.click('[data-tab="errors"]');
+    await p.waitForSelector('.er', { timeout: 8000 }).catch(() => {});
+    const erText = (await p.textContent('main')) ?? '';
+    ok('/admin errors lists the thrown error as one group with its count, browsers and screen', erText.includes(boom + ' at index') && erText.includes(boom + ' promise') && /3×/.test(erText) && /2 browsers/.test(erText) && /screens: /.test(erText), erText.slice(0, 200));
+    await p.locator('.er details').first().evaluate((d) => (d.open = true)).catch(() => {});
+    await p.screenshot({ path: path.join(OUT, 'admin-errors.png'), fullPage: true });
+    await p.click('[data-tab="feedback"]');
+    await p.waitForSelector('.fb', { timeout: 8000 }).catch(() => {});
+    ok('/admin feedback says where each message came from', /landing · en · (desktop|phone) · \d+\.\d+\.\d+-sim\d+/.test((await p.textContent('main')) ?? ''), ((await p.textContent('.fb-from')) ?? '').slice(0, 120));
     await p.click('[data-tab="waitlist"]');
     await p.waitForSelector('table.wide', { timeout: 8000 }).catch(() => {});
     ok('/admin waitlist lists the e2e sign-up', (await p.textContent('main')).includes('mochi_e2e_' + uniq));
@@ -169,6 +209,15 @@ r = await api('/api/feedback', { rating: 6 });
 ok('API feedback: rating 6 and no text → 400', r.status === 400, r.json?.error);
 r = await api('/api/feedback', { text: 'x'.repeat(5000), screen: '<script>' });
 ok('API feedback: long text is accepted and cut', r.status === 200);
+r = await api('/api/feedback', { text: 'e2e: with a run', screen: 'shop', hero: 'knight', day: 3, wins: 2 });
+ok('API feedback: takes the run day', r.status === 200);
+// client error reports: no message → 400, a body over 8 KB is refused, long fields are cut
+r = await api('/api/errors', { kind: 'error' });
+ok('API errors: no message → 400', r.status === 400, r.json?.error);
+r = await api('/api/errors', { kind: 'error', msg: 'big ' + uniq, stack: 'x'.repeat(20000) }).catch(() => ({ status: 0 })); // the server may drop the connection
+ok('API errors: a body over 8 KB is refused', r.status !== 200, String(r.status));
+r = await api('/api/errors', { kind: 'nope', msg: `e2e api ${uniq} mail me@example.com ` + 'm'.repeat(600), stack: Array.from({ length: 30 }, (_, i) => `at f${i} (${BASE}/assets/play-AbCdEf12.js?v=1:1:${i})`).join('\n'), screen: '<script>', device: 'toaster', ver: '9.9.9', v: 'visitor-' + uniq });
+ok('API errors: a report is accepted', r.status === 200, JSON.stringify(r.json));
 r = await api('/api/events', { v: 'visitor-' + uniq, events: [{ e: 'landing_view' }, { e: 'evil_event' }, { e: 'run_end', wins: 10 }] });
 ok('API events: only allowed browser events count', r.status === 200 && r.json?.ok === 1, JSON.stringify(r.json));
 // rename from the profile page
@@ -198,6 +247,26 @@ if (TOKEN) {
   ok('API admin: the same email twice is one entry', (r.text.toLowerCase().match(new RegExp(mixedTag, 'g')) ?? []).length === 1);
   ok('API admin CSV download', r.status === 200 && r.text.includes('telegram') && r.text.includes('mochi_e2e_' + uniq));
   ok('API admin CSV leaves out the honeypot', !r.text.includes('honey_pot_' + uniq));
+  r = await api('/api/admin/feedback', undefined, auth);
+  const withRun = (r.json?.rows ?? []).find((x) => x.text === 'e2e: with a run');
+  ok('API admin feedback keeps the context (screen, hero, run day, wins)', withRun?.screen === 'shop' && withRun?.hero === 'knight' && withRun?.day === 3 && withRun?.wins === 2, JSON.stringify(withRun));
+  r = await api('/api/admin/errors', undefined, auth);
+  const groups = r.json?.rows ?? [];
+  const g = groups.find((x) => x.msg.includes(boom + ' at index'));
+  ok('API admin errors: reports of one message are one group (count 3, 2 browsers, screens and builds counted)', g?.n === 3 && g?.browsers === 2 && g?.kind === 'error' && g?.screens?.shop === 2 && Object.keys(g?.screens ?? {}).length === 2 && Object.keys(g?.vers ?? {}).length === 2 && g?.today === 3, JSON.stringify(g));
+  ok('API admin errors: the big report was not kept', !groups.some((x) => x.msg.includes('big ' + uniq)));
+  ok('API admin errors: no address query, visitor id or raw visitor list is kept', !/secret|token=|visitor-/.test(JSON.stringify(groups)) && typeof g?.browsers === 'number', '');
+  const a = groups.find((x) => x.msg.includes('e2e api ' + uniq));
+  ok('API admin errors: fields are cut and cleaned (message 300, 8 stack lines, no e-mail, no origin, known kind and device)', !!a && a.msg.length <= 300 && a.stack.split('\n').length === 8 && !a.stack.includes(BASE) && !/\?v=1/.test(a.stack) && /play-AbCdEf12\.js:1:0\)/.test(a.stack) && !a.msg.includes('me@example.com') && a.kind === 'error' && a.devices.desktop === 1 && !Object.keys(a.screens).some((k) => /[<>]/.test(k)), JSON.stringify(a).slice(0, 300));
+  r = await api('/api/admin/overview?days=7', undefined, auth);
+  ok('API admin overview counts the client errors', r.json?.totals?.errorGroups >= 3 && r.json?.totals?.errorsToday >= 5, JSON.stringify(r.json?.totals));
+  r = await api('/api/admin/errors/clear', { id: a?.id }, auth);
+  const left = await api('/api/admin/errors', undefined, auth);
+  ok('API admin errors: Clear removes a group', r.status === 200 && !(left.json?.rows ?? []).some((x) => x.id === a?.id), JSON.stringify(r.json));
+  // the per-IP limit: 20 reports per 10 minutes, then 429
+  codes = [];
+  for (let i = 0; i < 22; i++) codes.push((await api('/api/errors', { msg: 'e2e flood ' + uniq })).status);
+  ok('API errors: 20 per IP per 10 minutes, then 429', codes.includes(200) && codes.at(-1) === 429 && codes.filter((c) => c === 200).length <= 20, codes.join(','));
   r = await api('/api/admin/announce', { on: true, th: 'ทดสอบ', en: 'e2e banner' }, auth);
   const pub = await api('/api/announce');
   ok('API admin sets the banner, the game can read it', r.status === 200 && pub.json?.on === true && pub.json?.en === 'e2e banner');

@@ -32,6 +32,8 @@ export interface FeedbackEntry {
   runId?: string;
   hero?: string;
   wins?: number;
+  /** the run day the player was on (1-based), when a run was open */
+  day?: number;
   lang: 'th' | 'en';
   device: string;
   ver: string;
@@ -238,6 +240,7 @@ export function handleFeedback(body: any, ip: string): Res {
   const hero = HEROES_BY_ID[String(body?.hero ?? '')] ? String(body.hero) : undefined;
   const wins = Number.isInteger(body?.wins) && body.wins >= 0 && body.wins <= 99 ? body.wins : undefined;
   const runId = typeof body?.runId === 'string' && ID.test(body.runId) ? body.runId : undefined;
+  const day = Number.isInteger(body?.day) && body.day >= 1 && body.day <= 99 ? body.day : undefined;
   const entry: FeedbackEntry = {
     id: randomUUID(),
     ...(rating ? { rating } : {}),
@@ -246,9 +249,10 @@ export function handleFeedback(body: any, ip: string): Res {
     ...(runId ? { runId } : {}),
     ...(hero ? { hero } : {}),
     ...(wins !== undefined ? { wins } : {}),
+    ...(day !== undefined ? { day } : {}),
     lang: lang(body?.lang),
     device: body?.device === 'phone' ? 'phone' : body?.device === 'tablet' ? 'tablet' : 'desktop',
-    ver: str(body?.ver, 16).replace(/[^\w.-]/g, ''),
+    ver: str(body?.ver, 24).replace(/[^\w.-]/g, ''),
     at: Date.now(),
   };
   site.feedback.push(entry);
@@ -307,6 +311,12 @@ function lastDays(n: number): string[] {
   const out: string[] = [];
   for (let i = n - 1; i >= 0; i--) out.push(dayOf(Date.now() - i * 864e5));
   return out;
+}
+
+/** more overview tiles from other modules (client errors): set by the module, so site.ts does not import it */
+let extraTotals: () => Record<string, number> = () => ({});
+export function addOverviewTotals(f: () => Record<string, number>) {
+  extraTotals = f;
 }
 
 const PERF_DEVICES = ['phone', 'tablet', 'desktop'];
@@ -449,6 +459,7 @@ export function adminOverview(q: URLSearchParams): Res {
         waitlist: site.waitlist.length,
         feedback: site.feedback.length,
         feedbackOpen: site.feedback.filter((f) => !f.done).length,
+        ...extraTotals(),
       },
       perDay,
       performance,

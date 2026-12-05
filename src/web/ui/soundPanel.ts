@@ -1,4 +1,5 @@
-// Settings: a 🎚 button in the header opens a small panel: one slider per audio channel, skill info, graphics.
+// Settings: a 🎚 button in the header opens a small panel: one slider per audio channel, skill info, graphics,
+// and a Send feedback button (the way to feedback on phones, from every screen that shows the header or its gear).
 // Values are saved by audio.ts (localStorage) and applied immediately.
 import { L } from '../../shared/i18n';
 import { onLang } from '../i18n/lang';
@@ -8,6 +9,7 @@ import { isDetail, onInfoMode, setDetail, settingsRowHTML } from './infoMode';
 import { bigTextRowHTML, isBigText, setBigText } from './textSize';
 import { calmRowHTML, isCalm, setCalm } from './calm';
 import { holdRowHTML, holdToBuy, setHoldToBuy } from '../features/shop/buyMode';
+import { openFeedback } from '../app/feedback';
 import { device, needsReload, onPerf, perfMode, perfTier, setPerfMode, type PerfMode, type Tier } from '../app/perf';
 import { openLayer } from './layers';
 
@@ -84,7 +86,8 @@ export function mountSoundPanel(onChange: () => void) {
       ${bigTextRowHTML()}
       ${calmRowHTML()}
       ${holdRowHTML()}
-      ${perfRowHTML()}`;
+      ${perfRowHTML()}
+      <button type="button" class="vol-fb" data-sfx="none" data-feedback>💬 ${L('ส่งความเห็น / แจ้งปัญหา', 'Send feedback / report a problem')}</button>`;
   };
 
   panel.addEventListener('input', (ev) => {
@@ -131,6 +134,12 @@ export function mountSoundPanel(onChange: () => void) {
   panel.addEventListener('click', (ev) => {
     const el = ev.target as HTMLElement;
     if (el.closest('.vol-x')) close();
+    // feedback from any screen (phones have no room for the header button next to the others)
+    if (el.closest('[data-feedback]')) {
+      close();
+      openFeedback();
+      return;
+    }
     const pb = el.closest<HTMLElement>('[data-perf]');
     if (pb) {
       setPerfMode(pb.dataset.perf as PerfMode);

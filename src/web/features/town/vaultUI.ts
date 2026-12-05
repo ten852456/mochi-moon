@@ -280,6 +280,7 @@ const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-$
 export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
   const i = el.dataset.i ?? '';
   let op: VaultOpReq;
+  let earlier = false;
   switch (a) {
     case 'vaultClaim': op = { op: 'claim', id: i }; break;
     case 'vaultDiscard': op = { op: 'discard', id: i }; break;
@@ -290,8 +291,11 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     case 'vaultDrop': op = { op: 'dropPending', hero: i }; break;
     case 'vaultCrack':
       if (cracking) return '';
-      if (pendingCrack?.seal !== i) pendingCrack = { seal: i, rid: newRid() };
-      op = { op: 'crack', id: i, rid: pendingCrack.rid };
+      // the server remembers only the last roll: an earlier Crack that got no clear answer is sent again first
+      // (same id: the server gives back its result) before another Seal's Crack may go
+      earlier = !!pendingCrack && pendingCrack.seal !== i;
+      if (!pendingCrack) pendingCrack = { seal: i, rid: newRid() };
+      op = { op: 'crack', id: pendingCrack.seal, rid: pendingCrack.rid };
       break;
     case 'vaultGlow': op = { op: 'glow', id: i }; break;
     case 'vaultMerge': op = { op: 'merge', ids: i.split(',') }; break;
@@ -319,6 +323,7 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     if (a === 'vaultTakeMail') return L('ย้ายจดหมายเข้าถาดแล้ว', 'Moved into the tray');
     if (a === 'vaultCrack') {
       settle();
+      if (earlier) return L('ได้ผลของ Crack ครั้งก่อนที่ค้างไว้แล้ว ลองกดอีกครั้ง', 'The earlier Crack is settled now: press again');
       const c = res.cracks?.[0];
       if (!c) return '';
       if (c.bright) return L(`✨ Bright #${c.bright}! ค่า 10`, `✨ Bright #${c.bright}! Roll 10`);

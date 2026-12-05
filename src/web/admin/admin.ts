@@ -55,6 +55,7 @@ function shell(body: string) {
 
 interface Overview {
   days: number;
+  performance: { device: string; tier: string; count: number; p50: number; p95: number; longtasks: number }[];
   totals: Record<string, number>;
   perDay: { day: string; visitors: number; playClicks: number; players: number; fights: number; runs: number; waitlist: number; feedback: number }[];
   funnel: { step: string; n: number }[];
@@ -102,6 +103,8 @@ async function overview() {
           : '<p class="note">No finished runs in this window yet.</p>'
       }</div>
     </section>
+    <section class="card"><h2>Frame times by device and tier</h2><p class="note">Median of scene summaries in the last ${o.days} days; frame times in milliseconds.</p>
+      <table><thead><tr><th>Device</th><th>Tier</th><th>Summaries</th><th>p50</th><th>p95</th><th>Long tasks</th></tr></thead><tbody>${o.performance.map((r) => `<tr><td>${esc(r.device)}</td><td>${esc(r.tier)}</td><td>${r.count}</td><td>${r.p50}</td><td>${r.p95}</td><td>${r.longtasks}</td></tr>`).join('')}</tbody></table></section>
     <section class="grid2">
       <div class="card"><h2>Language (game opens)</h2><p>TH ${o.lang.th ?? 0} · EN ${o.lang.en ?? 0}</p></div>
       <div class="card"><h2>Device (game opens)</h2><p>Phone ${o.device.phone ?? 0} · Tablet ${o.device.tablet ?? 0} · Desktop ${o.device.desktop ?? 0}</p></div>

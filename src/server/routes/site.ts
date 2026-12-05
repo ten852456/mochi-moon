@@ -145,8 +145,8 @@ const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 // ---------- events ----------
 /** Event names the browser may send. Server-side events (fight, run_end, waitlist, feedback) are added by the server. */
-const CLIENT_EVENTS = new Set(['landing_view', 'play_click', 'game_open', 'tutorial_start', 'tutorial_done', 'run_start', 'feedback_open', 'docs_view']);
-const PROP_KEYS = ['screen', 'hero', 'src', 'lang', 'device', 'day', 'wins'] as const;
+const CLIENT_EVENTS = new Set(['landing_view', 'play_click', 'game_open', 'tutorial_start', 'tutorial_done', 'run_start', 'feedback_open', 'docs_view', 'perf_summary']);
+const PROP_KEYS = ['screen', 'hero', 'src', 'lang', 'device', 'day', 'wins', 'tier', 'p50', 'p95', 'longtasks'] as const;
 
 export interface EventRow {
   e: string;
@@ -371,6 +371,16 @@ export function adminOverview(q: URLSearchParams): Res {
     if (typeof e.lang === 'string' && e.lang in lang) lang[e.lang]++;
     if (typeof e.device === 'string' && e.device in device) device[e.device]++;
   }
+  const perfGroups = new Map<string, { device: string; tier: string; p50: number[]; p95: number[]; longtasks: number }>();
+  for (const e of evs) {
+    if (e.e !== 'perf_summary' || !['phone', 'tablet', 'desktop'].includes(String(e.device)) || !['low', 'medium', 'high'].includes(String(e.tier)) || typeof e.p50 !== 'number' || typeof e.p95 !== 'number') continue;
+    const key = `${e.device}|${e.tier}`;
+    let group = perfGroups.get(key);
+    if (!group) perfGroups.set(key, group = { device: String(e.device), tier: String(e.tier), p50: [], p95: [], longtasks: 0 });
+    group.p50.push(e.p50); group.p95.push(e.p95); group.longtasks += Number(e.longtasks) || 0;
+  }
+  const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  const performance = [...perfGroups.values()].map((g) => ({ device: g.device, tier: g.tier, count: g.p50.length, p50: median(g.p50), p95: median(g.p95), longtasks: g.longtasks }));
   return {
     status: 200,
     json: {
@@ -384,6 +394,7 @@ export function adminOverview(q: URLSearchParams): Res {
         feedbackOpen: site.feedback.filter((f) => !f.done).length,
       },
       perDay,
+      performance,
       funnel,
       retentionD1: { cohort, back },
       heroes,

@@ -16,6 +16,7 @@
  * prefers-reduced-motion is separate (fx.ts / idle.ts) and still wins: no particles at any tier.
  */
 import type Phaser from 'phaser';
+import { deviceKind, flushTracking, track } from './track';
 
 export type Tier = 'high' | 'medium' | 'low';
 export type PerfMode = 'auto' | Tier;
@@ -256,9 +257,57 @@ const watchdog = {
   },
 };
 
+// Bounded histograms hold one millisecond bucket per frame interval, grouped by scene and tier.
+// A summary is sent only once per group when the page is leaving.
+function fieldMetrics(g: Phaser.Game) {
+  type Sample = { bins: number[]; count: number; longtasks: number };
+  const samples = new Map<string, Sample>();
+  let last = 0;
+  const active = () => g.scene.getScenes(true).map((s) => s.scene.key).sort()[0] ?? '';
+  const bucket = () => {
+    const scene = active();
+    if (!scene) return null;
+    const key = `${scene}|${perfTier()}`;
+    let sample = samples.get(key);
+    if (!sample) samples.set(key, sample = { bins: Array<number>(1001).fill(0), count: 0, longtasks: 0 });
+    return sample;
+  };
+  g.events.on('poststep', () => {
+    const now = performance.now();
+    if (!document.hidden && last) {
+      const sample = bucket();
+      if (sample) { sample.bins[Math.min(1000, Math.round(now - last))]++; sample.count++; }
+    }
+    last = document.hidden ? 0 : now;
+  });
+  document.addEventListener('visibilitychange', () => { last = 0; });
+  try {
+    if (PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+      new PerformanceObserver((list) => { const sample = bucket(); if (sample && !document.hidden) sample.longtasks += list.getEntries().length; }).observe({ entryTypes: ['longtask'] });
+    }
+  } catch { /* unsupported browser */ }
+  let sent = false;
+  addEventListener('pagehide', () => {
+    if (sent) return;
+    sent = true;
+    for (const [key, sample] of samples) {
+      if (!sample.count) continue;
+      const percentile = (fraction: number) => {
+        let n = 0;
+        for (let i = 0; i < sample.bins.length; i++) { n += sample.bins[i]; if (n >= sample.count * fraction) return i; }
+        return 1000;
+      };
+      const [screen, tier] = key.split('|');
+      track('perf_summary', { screen, tier, device: deviceKind(), p50: percentile(0.5), p95: percentile(0.95), longtasks: sample.longtasks });
+    }
+    flushTracking(true);
+  });
+}
+
 /** Hook the game loop: frame cap for the tier, and the auto-mode watchdog. */
 export function attachPerf(g: Phaser.Game) {
   game = g;
+  fieldMetrics(g);
   g.events.on('poststep', () => stepped++);
   onPerf(applyFps);
   watchdog.reset();

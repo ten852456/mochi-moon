@@ -12,6 +12,7 @@ import * as RC from '../features/records/records';
 import * as RU from '../features/records/rank';
 import type { BadgeId, TitleId } from '../../shared/rank';
 import * as RF from '../features/run-end/runEndFx';
+import * as RunCarry from '../features/run-carry/runCarry';
 import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-end/shareCard';
 import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
@@ -67,6 +68,7 @@ import * as FS from '../features/tutorial/firstSteps';
 import { esc } from '../ui/html';
 import * as IC from '../features/town/itemCards';
 import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
+import { initLayers, openLayer, syncLayers, type LayerSpec } from '../ui/layers';
 
 export interface Stage {
   town: TownScene;
@@ -225,9 +227,9 @@ function fetchStore(key: string): string | null {
 const saveRun = () => store(RUN_KEY, run ? JSON.stringify(run) : null);
 function loadRun(): R.RunState | null {
   try {
-    const r = JSON.parse(fetchStore(RUN_KEY) ?? 'null') as R.RunState | null;
-    if (!r || r.v !== R.RUN_VERSION) return null;
-    return r;
+    // a run from another run version is carried on when it can be, else set aside to be closed with the server and
+    // explained to the player (features/run-carry): it is never dropped without a word
+    return RunCarry.carryRun(JSON.parse(fetchStore(RUN_KEY) ?? 'null'), () => store(RUN_KEY, null));
   } catch {
     return null;
   }
@@ -389,7 +391,7 @@ function treeHTML() {
       <div class="tb-row">${treeNode(id, b, cur, offer)}<span class="tarrow" aria-hidden="true">→</span>
         <div class="tleaves">${treeNode(id, `${b}1` as Variant, cur, offer)}${treeNode(id, `${b}2` as Variant, cur, offer)}</div></div>
     </div>`;
-  return `<div class="modal" data-a="treeClose"><div class="modal-box line-${d.line}" role="dialog" aria-label="${L('ต้นไม้ skill', 'Skill tree')} ${d.name}">
+  return `<div class="modal" data-a="treeClose"><div class="modal-box line-${d.line}" role="dialog" aria-modal="true" aria-label="${L('ต้นไม้ skill', 'Skill tree')} ${d.name}">
     <div class="modal-h"><b>${L('ต้นไม้ skill', 'Skill tree')}: ${d.name}</b> <span class="muted small">${lineLabel(d.line)}${d.hero ? L(' · เฉพาะฮีโร่', ' · hero only') : ''}</span>
       <button class="small ghost" data-a="treeClose">${L('ปิด ✕', 'Close ✕')}</button></div>
     <p class="muted small">${L(
@@ -736,6 +738,52 @@ function render() {
     const input = document.getElementById('name') as HTMLInputElement | null;
     input?.addEventListener('input', () => store(NAME_KEY, input.value.trim()));
   }
+  syncWindows();
+}
+
+/**
+ * The windows this screen has open, told to the layer stack (ui/layers.ts) after every redraw: it gives each one a
+ * history entry (Back closes it), the focus, and Escape. Bottom first.
+ */
+function syncWindows() {
+  const q = (sel: string) => $panel.querySelector<HTMLElement>(sel);
+  const list: (Omit<LayerSpec, 'el'> & { el: HTMLElement | null })[] = [];
+  const shut = (f: () => void) => () => {
+    f();
+    render();
+  };
+  // the opened hero card is not a window (the screen stays in use): Back and Escape fold it, Start keeps the focus
+  if (view === 'title' && pickFocus) list.push({ key: 'hero', el: q('.pk-card.focused'), close: () => pickFocusDom(null), modal: false, focus: false });
+  if (view === 'town' && (selected || restoreOpen))
+    list.push({ key: `town:${selected ?? 'restore'}`, el: q('.town-modal'), close: shut(() => { selected = null; restoreOpen = false; }) });
+  if (confirmConcede) list.push({ key: 'concede', el: q('.concede-box'), close: shut(() => (confirmConcede = false)), modal: false });
+  if (treeOpen) list.push({ key: 'tree', el: q('.modal[data-a="treeClose"]'), close: shut(() => (treeOpen = null)) });
+  if (branchOpen !== null) list.push({ key: 'branch', el: q('.bp-modal'), close: shut(() => (branchOpen = null)) });
+  syncLayers(list.filter((l): l is LayerSpec => !!l.el));
+}
+
+/**
+ * The browser's Back with no window open: every screen but the town goes back to the town, like the header logo.
+ * Nothing is lost: the run is saved after every action and Play resumes it. A fight's result is saved before it
+ * plays, so Back there skips to the result instead of leaving a fight that would pull the player back when it ends.
+ */
+function backScreen() {
+  // the guided tutorial keeps the screen its step is on (its steps are tied to the screen). In the town it holds no
+  // history entry on purpose: Back in the town always leaves the page, tutorial or not (never trap the player)
+  if (view === 'town' || launching || document.querySelector('.gd-root')) return;
+  if (view === 'fighting' || view === 'replay') return void scene.skip();
+  // a fight (or a chain action) was asked for and its answer is on its way: stay, or the answer would pull the player
+  // back from the town into the fight
+  if (busy) return;
+  // a finished run stays (the logo drops it): its end screen is still one tap on Play away after a stray Back
+  treeOpen = null;
+  branchOpen = null;
+  confirmConcede = false;
+  hideTip();
+  farmAsked = false; // fresh farm numbers on every visit
+  selected = null;
+  view = 'town';
+  render();
 }
 
 /** the farm is fetched once per town visit (a failed fetch is not retried in a loop) */
@@ -1132,6 +1180,7 @@ function pickFocusDom(id: string | null) {
     sfx('pickup');
     start?.focus({ preventScroll: true });
   } else sfx('drop');
+  syncWindows();
 }
 
 /** Hero select: the chosen card bursts into the arena, then the run starts (same start as before: seed, track, voice). */
@@ -1416,7 +1465,7 @@ function branchHTML() {
       <button class="buy primary" data-a="buy" data-i="${branchOpen}" data-v="${v}" data-key-focus="${j + 1} ${j ? 'b ArrowRight' : 'a ArrowLeft'}"${j ? '' : ' data-key-autofocus'} ${why ? 'disabled' : ''}>${buyLabel(why, L('เลือกทางนี้', 'Take this branch'), price, poor)}</button>
     </div>`;
   };
-  return `<div class="modal bp-modal" data-a="branchClose"><div class="modal-box bp-box" role="dialog" aria-label="${esc(L('เลือกทางอัปเกรด', 'Pick an upgrade branch'))}">
+  return `<div class="modal bp-modal" data-a="branchClose"><div class="modal-box bp-box" role="dialog" aria-modal="true" aria-label="${esc(L('เลือกทางอัปเกรด', 'Pick an upgrade branch'))}">
     <div class="bp-head"><img class="skill-icon" src="${skillIcon(o.id)}" alt=""><h3>${L('เลือกทาง', 'Pick a branch')}: ${esc(nodeOf(up).name)} Lv${lvOf(up.v)} → Lv${lvOf(o.v)}<small class="info-det">${L('เลือกแล้วย้อนกลับไม่ได้ · ช่องเดิม โบนัสเชื่อมต่อเดิม', 'No going back · same slot, same connect bonuses')}</small>${finePointer() ? `<small class="bp-keys">${L('<kbd>1</kbd> <kbd>2</kbd> หรือ <kbd>←</kbd> <kbd>→</kbd> เลือก · <kbd>⏎</kbd> ซื้อทางนี้ · <kbd>Esc</kbd> ปิด', '<kbd>1</kbd> <kbd>2</kbd> or <kbd>←</kbd> <kbd>→</kbd> choose · <kbd>⏎</kbd> take it · <kbd>Esc</kbd> close')}</small>` : ''}</h3>
       <button class="small ghost" data-a="branchClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>
     <div class="bp-opts">${opts.map(card).join('')}</div>
@@ -2041,21 +2090,41 @@ function showRankUp(m: RU.MoonResult) {
   box.innerHTML = html;
   const el = box.firstElementChild as HTMLElement;
   const close = () => {
+    if (el.classList.contains('out')) return;
     el.classList.add('out');
     window.setTimeout(() => el.remove(), 250);
-    document.removeEventListener('keydown', onKey);
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close();
+    done();
   };
   el.querySelector('[data-a="rankUpOk"]')?.addEventListener('click', (e) => {
     e.stopPropagation();
     close();
   });
-  document.addEventListener('keydown', onKey);
   document.body.appendChild(el);
-  (el.querySelector('.rk-up-ok') as HTMLButtonElement | null)?.focus();
+  // Escape and Back close it through the layer stack
+  const done = openLayer(el, close, { focus: el.querySelector<HTMLButtonElement>('.rk-up-ok') ?? undefined });
   sfx('champion');
+}
+
+/** A saved run from before a game update (features/run-carry): close it with the server and tell the player. */
+function settleOldRun() {
+  void RunCarry.settle(
+    playerName(),
+    () => {
+      // fresh numbers: the stardust and the ticket it gave back, the Seal offer, Moon Points
+      vaultAsked = false;
+      RU.dropRankCache();
+      rankAsked = 0;
+      farmAsked = true;
+      farmFetchedAt = Date.now();
+      void FU.reloadFarm(() => {
+        if (view === 'town') render();
+      });
+      if (view === 'town') render();
+    },
+    (moon) => {
+      if (moon?.up) showRankUp(moon);
+    },
+  );
 }
 
 /** Reward for a finished run from the server (asked once per run), plus the local history entry. */
@@ -2678,7 +2747,7 @@ async function doFight() {
   }
   try {
     // playerId lets the server keep a profile for this browser (extra field; older servers ignore it)
-    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed } : {}) };
+    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed } : {}) };
     tutorialFight = false;
     res = await api.fight(body as Parameters<typeof api.fight>[0]);
     M.rememberFromFight(res);
@@ -2712,6 +2781,15 @@ async function doFight() {
         toast = L('ฮีโร่แรงค์ชุดนี้ใช้ไม่ได้แล้ว (ไม่เสียตั๋ว) · เลือกใหม่จากชุดที่เซิร์ฟเวอร์สุ่มให้', 'This Ranked offer is no longer valid (no ticket spent) · pick again from the server’s offer');
         busy = false;
         view = 'title';
+        render();
+        return;
+      }
+      if (code === 'run_outdated') {
+        // this tab is older than the server (the game was updated while it was open): the new page closes the run
+        // properly (features/run-carry), this one can only ask for a reload
+        toast = L('เกมอัปเดตแล้ว · รีโหลดหน้านี้เพื่อเล่นต่อ (รอบนี้จะถูกปิดให้ และคุณได้ของตามที่ชนะมา)', 'The game was updated · reload this page to go on (this run will be closed for you, and you keep what it earned)');
+        busy = false;
+        view = phaseView(r);
         render();
         return;
       }
@@ -3378,7 +3456,7 @@ function onClick(ev: Event) {
       return;
     }
     case 'leaveReplay':
-      history.replaceState(null, '', location.pathname);
+      history.replaceState(history.state, '', location.pathname);
       replay = null;
       view = 'town';
       break;
@@ -3788,24 +3866,19 @@ export function startUI(st: Stage) {
     };
     void Promise.all([FU.loadFarm(), TU.loadTower(undefined, true)]).then(redraw);
   }, 20_000);
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && view === 'title' && pickFocus) {
-      pickFocusDom(null);
-    } else if (e.key === 'Escape' && treeOpen) {
-      treeOpen = null;
-      render();
-    } else if (e.key === 'Escape' && view === 'town' && (selected || restoreOpen)) {
-      selected = null;
-      restoreOpen = false;
-      render();
-    } else if (e.key === 'Escape' && view === 'shop' && $panel.querySelector('.day-splash')) {
-      closeSplash();
-    } else if (e.key === 'Escape' && view === 'shop' && drawerOpen) {
-      setDrawer(false);
-    } else if (e.key === 'Escape' && picked >= 0) {
+  // open windows close on Escape and Back in the layer stack (ui/layers.ts), before this listener; what is left
+  // here are the shop's light things that are not windows
+  const escapeShop = () => {
+    if (view === 'shop' && $panel.querySelector('.day-splash')) closeSplash();
+    else if (view === 'shop' && drawerOpen) setDrawer(false);
+    else if (picked >= 0) {
       clearPick($panel);
       showHints($panel, run, -1);
-    } else shopKey(e);
+    } else return false;
+    return true;
+  };
+  window.addEventListener('keydown', (e) => {
+    if (!(e.key === 'Escape' && escapeShop())) shopKey(e);
   });
   // the phone carousel ↔ the 3 x 2 pages when the window crosses the phone shape (rotating, resizing)
   if (typeof matchMedia === 'function')
@@ -3877,6 +3950,11 @@ export function startUI(st: Stage) {
   window.addEventListener('keydown', overKey);
   run = chainOn() ? null : loadRun();
   if (chainOn()) void chainBoot();
+  else settleOldRun();
+  // Back: the town (and a replay opened from a link) is where Back leaves the page; any other screen is one step in.
+  // `replay` is only ever set by the `?replay=` address below: the game's own replay buttons are links to that
+  // address (a page load with its own history entry, so Back from it returns to the game); a re-watch has no `replay`
+  initLayers({ screenDepth: () => (shownView === null || view === 'town' || view === 'replayDone' || (view === 'replay' && !!replay) ? 0 : 1), onBack: backScreen });
   const rid = new URLSearchParams(location.search).get('replay');
   if (rid) {
     stage.show('combat');

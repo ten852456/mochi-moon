@@ -17,6 +17,7 @@ import { showTutorial } from './tutorial';
 import { TUTORIAL_KEY } from './tutorialSlides';
 import { playPrologue, prologueSeen, replayZone, seenZones } from '../story/story';
 import './guide.css';
+import { openLayer } from '../../ui/layers';
 
 /** Bump to offer the guide again to everyone. */
 export const GUIDE_KEY = 'mm.guide.v1';
@@ -441,15 +442,10 @@ export function openHelp() {
   draw();
   redrawHelp = draw;
   const close = () => {
+    if (!box.isConnected) return;
     box.remove();
     redrawHelp = null;
-    window.removeEventListener('keydown', key, true);
-  };
-  const key = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      close();
-    }
+    done();
   };
   box.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-h]');
@@ -469,9 +465,9 @@ export function openHelp() {
       void replayZone(b.dataset.z ?? '');
     }
   });
-  window.addEventListener('keydown', key, true);
   document.body.appendChild(box);
-  (box.querySelector('[data-h="guide"]:not([disabled])') as HTMLElement | null)?.focus();
+  // Escape and Back close the chooser through the layer stack
+  const done = openLayer(box, close, { focus: box.querySelector<HTMLElement>('[data-h="guide"]:not([disabled])') ?? undefined });
 }
 
 /** Offer the story and then the guide on the first visit (not to players who already saw the old slides, not mid-run, not on a replay link). */

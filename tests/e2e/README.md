@@ -68,6 +68,13 @@ console errors" and "no failed requests" for what it did.
 - `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
   reveal, tap to skip, reduced motion, records, share card, Enter / R, quick start, the rating sheet). The reward call
   is stubbed.
+- `e2e-run-carry.mjs` (`ADMIN_TOKEN=… node e2e-run-carry.mjs <baseUrl> <outDir>`, server started with
+  `TEST_TOOLS=on`): a run in progress when the game moves to a new run version (`src/shared/runVersion.ts`). A real
+  Ranked run with one fight is made an old-version one (in the browser and, with the test tool, on the server), the
+  page reloaded: the note (TH / EN, three viewports, what happened and what the player keeps), the server (ticket
+  back, the run in the records, no more fights, nothing paid twice) and the browser's storage. Also a run that had
+  not fought yet (nothing spent), the server out of reach (told once, closed on a later visit), a day-1 fight
+  whose answer never came back (closed from the server's record), two old runs waiting, a full browser storage, and a run of the current version (untouched).
 - `e2e-keys.mjs`: keyboard-only play (`docs/design/KEYBOARD.md`): a whole run at 1280x720 by keys (Enter = Play,
   1-3 and Enter at the hero pick, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
   fight and skip, Enter to go on and a held Enter that must not act twice, relics, the run end and play again), then

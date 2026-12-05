@@ -44,3 +44,10 @@ A hotfix is a `fix/` branch to `main` like any other change, then a release.
 
 Live data lives on the Railway volume of `mochi-list` (`/app/data/db.json`). Staging has its own volume. A
 `SIM_VERSION` bump drops saved fights and opponent builds (they no longer replay the same), so plan it with a release.
+
+A `RUN_VERSION` bump (`src/sim/run.ts`) meets players who are mid-run. Decide in the same pull request, in
+`src/shared/runVersion.ts`: when the saved run has the same shape and nothing it already rolled or paid for changed,
+add the old number to `RUN_CARRY` and those runs simply go on. Otherwise leave it out: on the player's next visit the
+run is closed by the server like a run they gave up (stardust, eggs and Moon Points for its wins), a Ranked run that
+was not over gets its ticket back, and the player reads a short note about it. The server refuses more fights on
+such a run (`409 run_outdated`), so an old tab left open has to reload.

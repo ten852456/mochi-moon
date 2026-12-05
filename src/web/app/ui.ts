@@ -12,6 +12,7 @@ import * as RC from '../features/records/records';
 import * as RU from '../features/records/rank';
 import type { BadgeId, TitleId } from '../../shared/rank';
 import * as RF from '../features/run-end/runEndFx';
+import * as RunCarry from '../features/run-carry/runCarry';
 import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-end/shareCard';
 import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
@@ -226,9 +227,9 @@ function fetchStore(key: string): string | null {
 const saveRun = () => store(RUN_KEY, run ? JSON.stringify(run) : null);
 function loadRun(): R.RunState | null {
   try {
-    const r = JSON.parse(fetchStore(RUN_KEY) ?? 'null') as R.RunState | null;
-    if (!r || r.v !== R.RUN_VERSION) return null;
-    return r;
+    // a run from another run version is carried on when it can be, else set aside to be closed with the server and
+    // explained to the player (features/run-carry): it is never dropped without a word
+    return RunCarry.carryRun(JSON.parse(fetchStore(RUN_KEY) ?? 'null'), () => store(RUN_KEY, null));
   } catch {
     return null;
   }
@@ -2104,6 +2105,28 @@ function showRankUp(m: RU.MoonResult) {
   sfx('champion');
 }
 
+/** A saved run from before a game update (features/run-carry): close it with the server and tell the player. */
+function settleOldRun() {
+  void RunCarry.settle(
+    playerName(),
+    () => {
+      // fresh numbers: the stardust and the ticket it gave back, the Seal offer, Moon Points
+      vaultAsked = false;
+      RU.dropRankCache();
+      rankAsked = 0;
+      farmAsked = true;
+      farmFetchedAt = Date.now();
+      void FU.reloadFarm(() => {
+        if (view === 'town') render();
+      });
+      if (view === 'town') render();
+    },
+    (moon) => {
+      if (moon?.up) showRankUp(moon);
+    },
+  );
+}
+
 /** Reward for a finished run from the server (asked once per run), plus the local history entry. */
 function claimReward(r: R.RunState) {
   if (claimAsked.has(r.id) || M.claimed(r.id)) return;
@@ -2724,7 +2747,7 @@ async function doFight() {
   }
   try {
     // playerId lets the server keep a profile for this browser (extra field; older servers ignore it)
-    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed } : {}) };
+    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed } : {}) };
     tutorialFight = false;
     res = await api.fight(body as Parameters<typeof api.fight>[0]);
     M.rememberFromFight(res);
@@ -2758,6 +2781,15 @@ async function doFight() {
         toast = L('ฮีโร่แรงค์ชุดนี้ใช้ไม่ได้แล้ว (ไม่เสียตั๋ว) · เลือกใหม่จากชุดที่เซิร์ฟเวอร์สุ่มให้', 'This Ranked offer is no longer valid (no ticket spent) · pick again from the server’s offer');
         busy = false;
         view = 'title';
+        render();
+        return;
+      }
+      if (code === 'run_outdated') {
+        // this tab is older than the server (the game was updated while it was open): the new page closes the run
+        // properly (features/run-carry), this one can only ask for a reload
+        toast = L('เกมอัปเดตแล้ว · รีโหลดหน้านี้เพื่อเล่นต่อ (รอบนี้จะถูกปิดให้ และคุณได้ของตามที่ชนะมา)', 'The game was updated · reload this page to go on (this run will be closed for you, and you keep what it earned)');
+        busy = false;
+        view = phaseView(r);
         render();
         return;
       }
@@ -3918,6 +3950,7 @@ export function startUI(st: Stage) {
   window.addEventListener('keydown', overKey);
   run = chainOn() ? null : loadRun();
   if (chainOn()) void chainBoot();
+  else settleOldRun();
   // Back: the town (and a replay opened from a link) is where Back leaves the page; any other screen is one step in.
   // `replay` is only ever set by the `?replay=` address below: the game's own replay buttons are links to that
   // address (a page load with its own history entry, so Back from it returns to the game); a re-watch has no `replay`

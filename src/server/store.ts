@@ -102,6 +102,12 @@ export interface RunTrack {
   /** set when POST /api/run/finish recorded this run */
   finished?: number;
   /**
+   * RUN_VERSION of the server that last ran a fight of this run (none: a record from before this field, read as
+   * the version recordRunVersion works out from its date). When the game moves to a run version that does not carry it (src/shared/runVersion.ts)
+   * the run takes no more fights and is closed with POST /api/run/finish { outdated: true }.
+   */
+  rv?: number;
+  /**
    * Server-only seed of the run's relic offers (sim v17, security review): crypto random, made on the run's first fight,
    * never sent. Each relic day's 3 offers are rollRelicOffer(relicSeed, hero, day, owned); the client only gets the
    * offer itself (fight response `nextRelics`). First step of docs/ops/SERVER_RUN.md (the server owns the run's seed).
@@ -129,7 +135,7 @@ export interface FinishedRun {
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
   /** and the eggs the run laid (types), and the ones the full bag could not take; a light core (Tower equipment) */
-  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number };
+  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number; outdated?: true; refund?: true; eggs?: number; ticket?: true };
   /** Moon Points this Ranked run moved (game/rank.ts MoonResult), kept for a retried /finish */
   moon?: { before: number; after: number; delta: number; base: number; mult: number; checkpoint: number; up?: unknown; frame?: TierId };
 }

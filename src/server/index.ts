@@ -14,7 +14,7 @@ import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tow
 import { handleMarketGet, handleMarketOp } from './routes/market';
 import { adminV51, recordStock } from './routes/telemetry';
 import { adminVaultGrant, handleVaultGet, handleVaultOps } from './routes/vault';
-import { adminTestPlayer } from './routes/testtools';
+import { adminTestPlayer, adminTestRunVersion } from './routes/testtools';
 import { adminEconomy } from './game/ledger';
 import { WIN_TARGET } from '../sim/run';
 import { cleanName, isDefaultName } from './game/validate';
@@ -127,6 +127,7 @@ const adminRoutes: Record<string, Route> = {
   'POST /api/admin/announce': async (req) => adminAnnounce(await readBody(req)),
   'POST /api/admin/vault/grant': async (req) => adminVaultGrant(await readBody(req)),
   'POST /api/admin/test-player': async (req) => adminTestPlayer(await readBody(req)),
+  'POST /api/admin/test-run-version': async (req) => adminTestRunVersion(await readBody(req)),
 };
 
 /** shutting down, the last write has started: nothing more is taken (see shutdown below) */

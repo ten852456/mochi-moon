@@ -767,7 +767,9 @@ function syncWindows() {
  * plays, so Back there skips to the result instead of leaving a fight that would pull the player back when it ends.
  */
 function backScreen() {
-  if (view === 'town' || launching || document.querySelector('.gd-root')) return; // the guided tutorial keeps its screen
+  // the guided tutorial keeps the screen its step is on (its steps are tied to the screen). In the town it holds no
+  // history entry on purpose: Back in the town always leaves the page, tutorial or not (never trap the player)
+  if (view === 'town' || launching || document.querySelector('.gd-root')) return;
   if (view === 'fighting' || view === 'replay') return void scene.skip();
   // a fight (or a chain action) was asked for and its answer is on its way: stay, or the answer would pull the player
   // back from the town into the fight

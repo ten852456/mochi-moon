@@ -32,8 +32,13 @@ interface OldRun {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const int = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
+/** the waiting list when the browser could not store it (storage full or off): kept for this visit */
+let unsaved: OldRun[] | null = null;
+/** removes the original save of a run whose waiting entry could not be stored, once the server has closed it */
+let dropLater: (() => void) | null = null;
 /** the old runs still waiting to be closed with the server, oldest first */
 function read(): OldRun[] {
+  if (unsaved) return unsaved;
   try {
     const o = JSON.parse(localStorage.getItem(KEY) ?? 'null') as OldRun | OldRun[] | null;
     return (Array.isArray(o) ? o : o ? [o] : []).filter((x) => x && typeof x.id === 'string');
@@ -41,12 +46,16 @@ function read(): OldRun[] {
     return [];
   }
 }
-function write(list: OldRun[]) {
+/** store the waiting list; false when the browser could not (it is then kept in memory for this visit) */
+function write(list: OldRun[]): boolean {
   try {
     if (list.length) localStorage.setItem(KEY, JSON.stringify(list));
     else localStorage.removeItem(KEY);
+    unsaved = null;
+    return true;
   } catch {
-    /* private mode etc. */
+    unsaved = list;
+    return false;
   }
 }
 /** take a run off the waiting list, or replace it (`next`) */
@@ -55,23 +64,28 @@ const update = (id: string, next?: OldRun) => write(read().flatMap((x) => (x.id 
 /**
  * The saved run as this build can use it: the run itself when its version is the current one or one that carries
  * over (then it is stamped with the current version), else null and the run is set aside to be closed by `settle`.
+ * `drop` removes the original save: it is called once the run is safely on the waiting list (or needs none), so a
+ * browser that cannot store the list keeps the save and tries again on the next visit.
  */
-export function carryRun(saved: unknown): RunState | null {
+export function carryRun(saved: unknown, drop: () => void): RunState | null {
   const r = saved as (Partial<RunState> & { v?: unknown }) | null;
   if (!r || typeof r !== 'object') return null;
   if (runCarries(r.v)) return { ...(r as RunState), v: RUN_VERSION };
   const id = typeof r.id === 'string' ? r.id.slice(0, 80) : '';
   // a run that already ended and was paid (its results page was seen) has nothing left to close or to say
-  if (id && M.claimed(id)) return null;
+  if (id && M.claimed(id)) return drop(), null;
   // every old run waits its turn: one that could not be closed yet (server out of reach) is never replaced
   const waiting = read();
+  let stored = true;
   if (!waiting.some((x) => x.id === id)) {
     waiting.push({
       id, hero: typeof r.hero === 'string' ? r.hero : '', wins: int(r.wins), losses: int(r.losses),
       days: Array.isArray(r.log) ? r.log.length : 0, mode: r.mode === 'ranked' ? 'ranked' : 'casual',
     });
-    write(waiting.slice(-MAX_WAITING));
+    stored = write(waiting.slice(-MAX_WAITING));
   }
+  if (stored) drop();
+  else dropLater = drop;
   return null;
 }
 
@@ -98,6 +112,9 @@ export async function settle(name: string, onSettled: () => void, onClosed: (moo
         continue;
       }
       update(old.id);
+      // the server has answered for good: a save that was kept because the list could not be stored can go now
+      dropLater?.();
+      dropLater = null;
       if (res === 'none') {
         // the server has nothing on this run (it never fought, or its record is gone): nothing was spent
         if (!old.told) await show(old, 'none', onClosed);

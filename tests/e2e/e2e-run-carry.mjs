@@ -3,7 +3,7 @@
 // from an older run version (and the server's record of it too, with the test tool) and the page reloaded.
 // Checks the note, the browser's storage and the server (ticket back, the run in the records, no more fights).
 // Usage: ADMIN_TOKEN=… node e2e-run-carry.mjs <baseUrl> <outDir>   on a fresh server started with TEST_TOOLS=on
-// (VP=desktop,land,phone picks viewports, ONLY=<regex> scenarios: ranked, unfought, offline, lost, queue, current).
+// (VP=desktop,land,phone picks viewports, ONLY=<regex> scenarios: ranked, unfought, offline, lost, queue, full, current).
 import { BASE, VIEWPORTS, ok, only, session, summary } from './lib.mjs';
 
 const TOKEN = process.env.ADMIN_TOKEN ?? '';
@@ -258,6 +258,45 @@ async function queue(vp, lang) {
   }
 }
 
+// ---------- the browser cannot store the waiting list (storage full): the save is kept until the run is closed ----------
+async function full(vp, lang) {
+  const L = `${vp.label}: storage full ${lang}`;
+  const pid = `carry-f-${vp.label}-${Date.now()}`;
+  const s = await session(vp, { keys: { 'mochi.pid': pid, 'mochi.lang': lang } });
+  try {
+    ok(`${L}: a Casual run starts`, await startRun(s, 'casual'));
+    await fightOnce(s);
+    const run = await ageInBrowser(s);
+    await ageOnServer(run.id);
+    s.clean('storage full: the run');
+    // from the next load on, writing the waiting list fails like a full storage
+    await s.ctx.addInitScript((key) => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (k === key) throw new DOMException('full', 'QuotaExceededError');
+        return set.call(this, k, v);
+      };
+    }, OLD_KEY);
+    await s.p.route('**/api/run/finish', (route) => route.abort());
+    await reload(s);
+    ok(`${L}: server out of reach and nothing stored: the note says later`, await s.waitFor('.rc-note[data-rc="later"]', 8000));
+    ok(`${L}: the original save is kept (nothing else remembers the run)`, (await saved(s, RUN_KEY))?.id === run.id && (await saved(s, OLD_KEY)) === null);
+    await s.tap('.rc-ok', 500);
+    s.errs.length = 0;
+    s.bad.length = 0;
+    await s.p.unroute('**/api/run/finish');
+    await reload(s);
+    ok(`${L}: back in reach: the run is closed from the kept save`, await s.waitFor('.rc-note[data-rc="closed"]', 8000));
+    ok(`${L}: the save is gone once the server closed the run`, (await saved(s, RUN_KEY)) === null);
+    const prof = await get('/api/profile?playerId=' + pid);
+    ok(`${L}: server: the run is in the records`, (prof.recent ?? []).some((r) => r.runId === run.id));
+    await s.tap('.rc-ok', 500);
+    s.clean('storage full: closed');
+  } finally {
+    await s.close();
+  }
+}
+
 // ---------- a run of the current version is untouched (no note, the shop comes back) ----------
 async function current(vp) {
   const L = `${vp.label}: current`;
@@ -287,5 +326,6 @@ for (const vp of vps) {
 if (only('offline')) await offline(vps[0], 'en');
 if (only('lost')) await lost(vps.at(-1), 'th');
 if (only('queue')) await queue(vps.at(-1), 'en');
+if (only('full')) await full(vps[0], 'th');
 if (only('current')) await current(vps[0]);
 summary('e2e-run-carry.json');

@@ -228,9 +228,7 @@ function loadRun(): R.RunState | null {
   try {
     // a run from another run version is carried on when it can be, else set aside to be closed with the server and
     // explained to the player (features/run-carry): it is never dropped without a word
-    const r = RunCarry.carryRun(JSON.parse(fetchStore(RUN_KEY) ?? 'null'));
-    if (!r) store(RUN_KEY, null);
-    return r;
+    return RunCarry.carryRun(JSON.parse(fetchStore(RUN_KEY) ?? 'null'), () => store(RUN_KEY, null));
   } catch {
     return null;
   }

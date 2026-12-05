@@ -1,6 +1,9 @@
 // Player feedback and the announcement banner, inside the game.
 // - a feedback button in the header opens a small form; on phones the header sits behind the gear, so the same form
 //   is also one tap away in the settings panel (soundPanel.ts) and on the town's gear row
+// - screens without the header or its gear (a fight or a Tower climb playing) and the screens a session ends on (a
+//   fight's result, the run end) carry their own small button (feedbackBtnHTML): one tap, and the game goes on under
+//   the form
 // - the form sends where the player is (screen, run day, hero, wins): no screenshot, nothing the player did not type
 // - the run-end page gets a one-tap "how was this run?" row at the bottom (never on top of the run-end buttons)
 // - /api/announce, when switched on in /admin, shows a slim banner under the header
@@ -148,6 +151,15 @@ export function openFeedback(ctx: Ctx = feedbackContext(), afterRun = false) {
   const done = openLayer(el, close, { focus: el.querySelector<HTMLButtonElement>('.fb-star') ?? undefined });
 }
 
+/**
+ * A small feedback button for a screen's own markup. Any element with `data-fb` opens the form (one listener on the
+ * page, set in mountFeedback), so a screen only has to place it. `label`: the word next to the icon.
+ */
+export function feedbackBtnHTML(cls = '', label = false): string {
+  const t = L('ส่งความเห็น', 'Send feedback');
+  return `<button type="button" class="fb-quick ${cls}" data-fb data-sfx="none" aria-label="${t}" title="${t}">💬${label ? ` ${L('ความเห็น', 'Feedback')}` : ''}</button>`;
+}
+
 /** what goes out with the words, said plainly (no screenshot, no personal data) */
 function ctxLine(ctx: Ctx) {
   const bits = [L('หน้า', 'screen') + ' ' + esc(ctx.screen)];
@@ -216,6 +228,10 @@ export function mountFeedback() {
     b.addEventListener('click', () => openFeedback());
     header.appendChild(b);
   }
+  // the screens' own feedback buttons (feedbackBtnHTML)
+  document.addEventListener('click', (e) => {
+    if ((e.target as Element | null)?.closest?.('[data-fb]')) openFeedback();
+  });
   void fetch('/api/announce')
     .then((r) => (r.ok ? r.json() : null))
     .then((a: { on: boolean; th?: string; en?: string; at?: number } | null) => {

@@ -1,8 +1,10 @@
 /**
- * Pure helpers for the guided tutorial: which shop cards chain with each other, and a run seed whose heroes all
- * have such a pair in their day-1 shop. Nothing here changes the game rules: the seed is picked by the client
- * anyway (it only decides the heroes offered and the rolled connect bonuses).
+ * Pure helpers for the guided tutorial: which shop cards chain with each other, which chaining pair also wins the
+ * training fight, and a run seed whose heroes all have such a pair in their day-1 shop. Nothing here changes the game rules: the seed of a Casual run is picked by
+ * the client anyway (it decides the heroes offered and what the shops roll), and the shop is rolled by the sim as ever.
  */
+import { randomAiBuild } from '../../../sim/bot';
+import { simulate } from '../../../sim/combat';
 import { matches } from '../../../sim/links';
 import * as R from '../../../sim/run';
 import type { SkillInstance } from '../../../sim/types';
@@ -16,15 +18,19 @@ export const chains = (a: Skillish, b: Skillish) =>
 
 const isNew = (o: Offer | null): o is Offer => !!o && o.v === '';
 
-/** Two new-skill offers that chain and that the gold can pay for together: [first, second] shop indexes. */
-export function chainPair(r: Readonly<R.RunState>): [number, number] | null {
+/** Every two new-skill offers that chain and that the gold can pay for together: [first, second] shop indexes. */
+export function* chainPairs(r: Readonly<R.RunState>): Generator<[number, number]> {
   for (let i = 0; i < r.shop.length; i++)
     for (let j = 0; j < r.shop.length; j++) {
       const a = r.shop[i];
       const b = r.shop[j];
       if (i === j || !isNew(a) || !isNew(b)) continue;
-      if (R.priceOf(a) + R.priceOf(b) <= r.gold && chains(a, b)) return [i, j];
+      if (R.priceOf(a) + R.priceOf(b) <= r.gold && chains(a, b)) yield [i, j];
     }
+}
+/** The first such pair (null = none). */
+export function chainPair(r: Readonly<R.RunState>): [number, number] | null {
+  for (const p of chainPairs(r)) return p;
   return null;
 }
 
@@ -33,12 +39,73 @@ export function partnerOffer(r: Readonly<R.RunState>): number {
   return r.shop.findIndex((o) => isNew(o) && R.priceOf(o) <= r.gold && r.skills.some((k) => chains(k, o)));
 }
 
-/** A run seed where every offered hero's day-1 shop has a chaining pair (falls back to a random seed). */
-export function tutorialSeed(tries = 300): number {
-  let seed = 0;
-  for (let k = 0; k < tries; k++) {
-    seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    if (R.heroChoices(seed).every((h) => chainPair(R.newRun(h, seed, 'guide')))) return seed;
+/** how many training fights `trainingWins` plays, and how many of them a pair must win to be the guide's pair */
+const TRAINING_FIGHTS = 8;
+const TRAINING_PASS = 5;
+
+/**
+ * How the build of two bought cards does in the tutorial's first fight: wins out of `n` against the kind of
+ * opponent the server sends there (server/game/match.ts tutorialOpponent: an easy day-1 bot cut down to its first
+ * skill; the server tries 24 of them and keeps the first one the player beats). A pair with no damage in it (a
+ * guard and a helper) beats none of them, and the "first game is a win" is lost. Client-side planning only: the
+ * real fight is the server's.
+ */
+export function trainingWins(r: Readonly<R.RunState>, pair: readonly [number, number], n = TRAINING_FIGHTS): number {
+  const run = structuredClone(r) as R.RunState;
+  if (R.buy(run, pair[0]) !== null || R.buy(run, pair[1]) !== null) return 0;
+  const build = R.toBuild(run);
+  let wins = 0;
+  for (let k = 0; k < n; k++) {
+    const seed = (r.seed + Math.imul(k + 1, 0x9e3779b1)) >>> 0;
+    const bot = randomAiBuild(run.day, seed, 'easy');
+    if (simulate(build, { ...bot, skills: bot.skills.slice(0, 1) }, seed ^ 0x5bd1e995, run.day).winner === 0) wins++;
   }
-  return seed;
+  return wins;
+}
+
+/**
+ * The two cards the guide points at: a chaining pair the gold pays for whose build wins the training fight
+ * (`ok`: it won TRAINING_PASS of TRAINING_FIGHTS). With several pairs the first that passes; with none that
+ * passes, the one that won the most (the guide still teaches the chain; the fight may be lost, and the guide's last
+ * step has words for that). null = the shop has no chaining pair.
+ */
+export function tutorialPair(r: Readonly<R.RunState>): { pair: [number, number]; ok: boolean } | null {
+  let best: [number, number] | null = null;
+  let bestWins = -1;
+  for (const pair of chainPairs(r)) {
+    const w = trainingWins(r, pair);
+    if (w >= TRAINING_PASS) return { pair, ok: true };
+    if (w > bestWins) [best, bestWins] = [pair, w];
+  }
+  return best ? { pair: best, ok: false } : null;
+}
+
+/**
+ * A run seed where every offered hero's day-1 shop has a chaining pair that wins the training fight. `offer` is the
+ * hero offer the player will really get for a seed (a Casual offer depends on the heroes they may use and on the
+ * first-runs guarantee, so the caller passes its own); the default is the plain offer from all heroes. When no seed
+ * in `tries` does it for every hero, the one that does it for the most heroes is returned: the guide then only
+ * claims a chain where one forms.
+ */
+export function tutorialSeed(offer: (seed: number) => string[] = (seed) => R.heroChoices(seed), tries = 120): number {
+  let best = 0;
+  let bestN = -1;
+  for (let k = 0; k < tries; k++) {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const heroes = offer(seed);
+    let n = 0;
+    for (const h of heroes) {
+      const p = tutorialPair(R.newRun(h, seed, 'guide'));
+      if (!p) break; // a hero without a pair: this seed cannot be the one (best-so-far still counts what it has)
+      n += p.ok ? 2 : 1;
+    }
+    if (heroes.length && n === heroes.length * 2) return seed;
+    if (n > bestN) [best, bestN] = [seed, n];
+  }
+  return best;
+}
+
+/** Do two skills that sit next to each other in this build chain (the chain panel shows an active chain)? */
+export function hasChain(skills: readonly Skillish[]): boolean {
+  return skills.some((k, i) => i > 0 && chains(skills[i - 1], k));
 }

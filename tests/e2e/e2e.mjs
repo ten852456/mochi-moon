@@ -778,6 +778,14 @@ async function tower(vp, pid) {
   const L = vp.label;
   const s = await session(vp, { keys: { 'mochi.pid': pid } });
   try {
+    // as it is: this player finished one run with no Seal and no Save. The Tower window still offers the free taster
+    // (First steps sends every new player there after the first run), not the "still closed" page
+    await s.open();
+    await s.waitView('town');
+    await s.waitFor('.tn-nav', 6000);
+    await s.tap('.tn-n-tower[data-a="goto"]', 2000);
+    ok(`${L}: tower: a new player with no Seal and no Save still gets the free taster, not a closed door`, (await s.waitFor('[data-a="towerTaster"]', 6000)) && !(await s.has('.tw-locked')), (await s.text('.town-box')).slice(0, 120));
+    await s.shot('tower-new-player');
     // the Tower opens in the browser with a first Seal or 3 Hero Book Saves: the vault answer gets 3 Saves (the
     // free taster itself borrows bot builds on the server, so the climb stays real)
     await s.p.route('**/api/vault?*', async (route) => {

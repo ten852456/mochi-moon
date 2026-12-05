@@ -24,6 +24,8 @@ interface Ctx {
   wins?: number;
   /** the run day (1-based) */
   day?: number;
+  /** the hero's name as the player sees it: for the form's own line only, never sent */
+  heroName?: string;
 }
 
 /** the open run, as the game shell knows it (ui.ts sets this; the landing page has none) */
@@ -42,7 +44,7 @@ export function feedbackContext(): Ctx {
   return { ...run, screen: document.body.dataset.view || 'game' };
 }
 
-async function send(rating: number | undefined, text: string, ctx: Ctx): Promise<boolean> {
+async function send(rating: number | undefined, text: string, { heroName: _shown, ...ctx }: Ctx): Promise<boolean> {
   try {
     const r = await fetch('/api/feedback', {
       method: 'POST',
@@ -149,7 +151,7 @@ export function openFeedback(ctx: Ctx = feedbackContext(), afterRun = false) {
 function ctxLine(ctx: Ctx) {
   const bits = [L('หน้า', 'screen') + ' ' + esc(ctx.screen)];
   if (ctx.day) bits.push(L(`วันที่ ${ctx.day}`, `day ${ctx.day}`));
-  if (ctx.hero) bits.push(esc(ctx.hero));
+  if (ctx.hero) bits.push(esc(ctx.heroName ?? ctx.hero));
   return L('ส่งไปด้วย: ', 'Sent with it: ') + bits.join(', ') + L(' (ไม่มีภาพหน้าจอ)', ' (no screenshot)');
 }
 
@@ -169,7 +171,7 @@ const asked = new Set<string>();
  * After a run ends: once the run-end reveal has played, a small sheet asks how the run was (stars + optional words).
  * At most once every 20 hours per browser, never twice for one run, and "Not now" just closes it.
  */
-export function askAfterRun(ctx: { runId: string; hero: string; wins: number }, revealing: () => boolean) {
+export function askAfterRun(ctx: { runId: string; hero: string; wins: number; day?: number; heroName?: string }, revealing: () => boolean) {
   if (asked.has(ctx.runId)) return;
   asked.add(ctx.runId);
   let last = 0;

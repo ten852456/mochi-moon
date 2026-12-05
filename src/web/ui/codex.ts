@@ -17,6 +17,7 @@ import { skillIcon } from '../art/assets';
 import { MARK_MAX, esc, groupLabel, relicMedal, relicRisk, starGain } from './depthUI';
 import { onLang } from '../i18n/lang';
 import { simpleText } from './skillText';
+import { openLayer } from './layers';
 
 type Sec = 'run' | 'lines' | 'heroes' | 'skills' | 'stars' | 'relics' | 'marks' | 'shop' | 'status';
 const SECS: Sec[] = ['run', 'lines', 'heroes', 'skills', 'stars', 'relics', 'marks', 'shop', 'status'];
@@ -217,7 +218,8 @@ let sec: Sec = 'run';
 let query = '';
 let lineFilter: Line | 'all' = 'all';
 let entries: Entry[] = [];
-let lastFocus: HTMLElement | null = null;
+/** tells the layer stack the codex closed (set while it is open) */
+let layerDone: (() => void) | null = null;
 
 function entryHTML(e: Entry, showSec = false) {
   return `<article class="cx-entry" id="cx-${e.sec}-${e.id}" data-id="${e.sec}:${e.id}"><h3>${showSec ? `<small class="cx-from">${SEC_ICON[e.sec]} ${secName(e.sec)}</small>` : ''}${e.title}</h3>${e.html}</article>`;
@@ -286,7 +288,6 @@ export function openCodex(target = '') {
     });
     document.body.appendChild($box);
   }
-  lastFocus = document.activeElement as HTMLElement | null;
   // out of the page while closed (it shares the .modal look with the game's other windows, which tests look for)
   if (!$box.isConnected) document.body.appendChild($box);
   $box.hidden = false;
@@ -300,14 +301,16 @@ export function openCodex(target = '') {
     el.querySelector('details')?.setAttribute('open', '');
     requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
   }
-  ($box.querySelector<HTMLElement>('.cx-x'))?.focus({ preventScroll: true });
+  // one window on the stack however often a link inside re-opens it at another entry
+  layerDone ??= openLayer($box, closeCodex, { focus: $box.querySelector<HTMLElement>('.cx-x') ?? undefined });
 }
 export function closeCodex() {
   if (!codexOpen()) return;
   $box!.hidden = true;
   $box!.remove();
   document.body.classList.remove('cx-on');
-  lastFocus?.focus?.({ preventScroll: true });
+  layerDone?.(); // the focus goes back to what opened it
+  layerDone = null;
 }
 export const codexOpen = () => !!$box && $box.isConnected && !$box.hidden;
 
@@ -365,10 +368,4 @@ export function initCodex() {
     },
     true,
   );
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && codexOpen()) {
-      ev.stopPropagation();
-      closeCodex();
-    }
-  }, true);
 }

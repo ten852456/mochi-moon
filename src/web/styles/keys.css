@@ -24,3 +24,6 @@
   /* hero cards: a card picked with its number shows the same lift as a hovered one */
   #panel .pk-card:focus-visible { outline: 3px solid var(--m-moon, #ffe3a3); outline-offset: 4px; border-radius: 18px; }
 }
+
+/* a window takes the focus as a whole when it opens (ui/layers.ts): no ring round the whole box */
+.layer-box:focus { outline: none; }

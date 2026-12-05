@@ -12,6 +12,7 @@ import * as M from '../records/meta';
 import { farm } from '../town/farmUI';
 import { vault } from '../town/vaultUI';
 import { tower } from '../tower/towerUI';
+import { openLayer } from '../../ui/layers';
 
 // per player: another account in the same browser starts its own path
 const KEY = () => 'mm.steps.v1:' + M.playerId();
@@ -125,7 +126,7 @@ export function hideSteps(show = false) {
 // ---------- glossary ----------
 let box: HTMLDivElement | null = null;
 export function openGlossary() {
-  box?.remove();
+  box?.querySelector<HTMLElement>('.rn-x')?.click();
   box = document.createElement('div');
   box.className = 'modal rn-modal';
   box.setAttribute('role', 'dialog');
@@ -137,19 +138,17 @@ export function openGlossary() {
     <div class="rn-body"><section><h3>${L('เริ่มต้น', 'To start')}</h3><ul>${GLOSSARY.filter((t) => t.s1).map(row).join('')}</ul></section>
     <section><h3>${L('หอเวทและตลาด', 'Tower and market')}</h3><ul>${GLOSSARY.filter((t) => !t.s1).map(row).join('')}</ul></section></div></div>`;
   // closes on ✕, a tap outside the box, or Esc (a modal dialog must close with Esc)
+  const el = box;
   const close = () => {
-    box?.remove();
-    box = null;
-    document.removeEventListener('keydown', onKey);
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close();
+    if (!el.isConnected) return;
+    el.remove();
+    if (box === el) box = null;
+    done();
   };
   box.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     if (t === box || t.closest('.rn-x')) close();
   });
-  document.addEventListener('keydown', onKey);
   document.body.appendChild(box);
-  box.querySelector<HTMLButtonElement>('.rn-x')?.focus();
+  const done = openLayer(box, close, { focus: box.querySelector<HTMLButtonElement>('.rn-x') ?? undefined });
 }

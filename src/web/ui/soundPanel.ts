@@ -9,6 +9,7 @@ import { bigTextRowHTML, isBigText, setBigText } from './textSize';
 import { calmRowHTML, isCalm, setCalm } from './calm';
 import { holdRowHTML, holdToBuy, setHoldToBuy } from '../features/shop/buyMode';
 import { device, needsReload, onPerf, perfMode, perfTier, setPerfMode, type PerfMode, type Tier } from '../app/perf';
+import { openLayer } from './layers';
 
 const TIER_NAME: Record<Tier, [string, string]> = { high: ['สูง', 'High'], medium: ['กลาง', 'Medium'], low: ['ต่ำ', 'Low'] };
 const MODES: PerfMode[] = ['auto', 'high', 'medium', 'low'];
@@ -148,20 +149,21 @@ export function mountSoundPanel(onChange: () => void) {
     render();
     panel.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
-    panel.querySelector<HTMLInputElement>('input[type=range]')?.focus();
+    // a light panel: Escape and Back close it and the focus returns to the gear, Tab is free to leave
+    done = openLayer(panel, close, { modal: false, focus: panel.querySelector<HTMLInputElement>('input[type=range]') ?? undefined });
   };
+  let done: (() => void) | null = null;
   const close = () => {
     panel.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
+    done?.();
+    done = null;
   };
   btn.addEventListener('click', () => (panel.hidden ? open() : close()));
   document.addEventListener('pointerdown', (ev) => {
     if (panel.hidden) return;
     const t = ev.target as Node;
     if (!panel.contains(t) && !btn.contains(t)) close();
-  });
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && !panel.hidden) close();
   });
   onLang(() => {
     btn.title = L('ตั้งค่า', 'Settings');

@@ -127,6 +127,8 @@ export function handleFinish(body: any): Res {
     runId, playerId, name, hero, line: HEROES_BY_ID[build.hero] ? lineOf(build) : undefined, wins: countedWins, losses: countedLosses, day, build,
     stardust: reward.stardust, ...(capped ? { capped } : {}), mode, season: SEASON, finishedAt: Date.now(),
   };
+  // telemetry: the titles held before this run changes anything (compared after it for title_earned)
+  const titles0 = mode === 'ranked' ? titlesOf(playerId) : [];
   db.runs.push(run);
   if (track) track.finished = run.finishedAt;
 
@@ -152,7 +154,6 @@ export function handleFinish(body: any): Res {
   const streakDays = tutorialWin ? Object.fromEntries(Object.entries(track.days).filter(([d]) => d !== '1')) : track.days;
   player.bestStreak = Math.max(player.bestStreak ?? 0, streakOf(streakDays));
   // null before MOON_START: Moon Points are off, the run moves nothing
-  const titles0 = mode === 'ranked' ? titlesOf(playerId) : [];
   const moon = mode === 'ranked' ? onRankedFinish(player, countedWins - tutorialWin, run.finishedAt) ?? undefined : undefined;
   if (moon) run.moon = moon; // a retried /finish shows the same points
   // telemetry: a new step or tier, and every title this run earned

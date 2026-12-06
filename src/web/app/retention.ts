@@ -55,6 +55,7 @@ function arrive() {
 function touch() {
   const now = Date.now();
   if (!sess || now - sess.at < TOUCH_EVERY_MS) return;
+  if (now - sess.at >= AWAY_MS) return arrive(); // the tab stayed open, the player was away: a new session
   sess.at = now;
   write(sess);
 }

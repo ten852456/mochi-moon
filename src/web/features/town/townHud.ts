@@ -144,7 +144,7 @@ function todayHTML(ctx: TownHudCtx): string {
   const sorted = [...rows.filter((r) => !r.done), ...rows.filter((r) => r.done)];
   return `<section class="tn-card tn-today" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
     <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span></div>
-    ${note}${ctx.steps}${f ? sorted.map(rowHTML).join('') : `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`}
+    ${note}${ctx.steps}${f ? sorted.map(rowHTML).join('') : FU.loadStateHTML()}
   </section>`;
 }
 
@@ -168,7 +168,7 @@ function idleHTML(ctx: TownHudCtx): string {
     .join('');
   return `<section class="tn-card tn-idle" aria-label="${esc(L('งาน idle', 'Idle work'))}">
     <div class="tn-card-h"><b>${L('งาน idle', 'Idle work')}</b><span>${L('ทำงานแม้ปิดเกม', 'works while you are away')}</span></div>
-    ${FU.farm ? body || `<p class="muted">${L('ยังไม่มีฮีโร่', 'No heroes yet')}</p>` : `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`}
+    ${FU.farm ? body || `<p class="muted">${L('ยังไม่มีฮีโร่', 'No heroes yet')}</p>` : FU.loadStateHTML()}
   </section>`;
 }
 

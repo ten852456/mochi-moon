@@ -81,6 +81,13 @@ console errors" and "no failed requests" for what it did.
 - `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
   reveal, tap to skip, reduced motion, records, share card, Enter / R, quick start, the rating sheet). The reward call
   is stubbed.
+- `e2e-net.mjs`: what the game says when the network lets it down, with stubbed replies at 390x844 and 1280x720 in
+  Thai and English: a town that cannot be fetched (the message and Retry instead of an endless "Loading…", Retry
+  loads it, a 429's reason in the player's language), `/api/fight` answering 429 (wait, not "refused this build") and
+  400 (the build advice stays), a slow fight reply ("Finding an opponent…", `aria-busy`), the server down for a
+  fight (a local AI, said at the start and on the result, and the run still goes on the next day), the run end after
+  giving up (its title, the stardust before "Play again" on an upright screen, both on the first screen) and the
+  leaderboard's first tab for a player with no Ranked run. `VP=desktop,phone` picks viewports.
 - `e2e-run-carry.mjs` (`ADMIN_TOKEN=… node e2e-run-carry.mjs <baseUrl> <outDir>`, server started with
   `TEST_TOOLS=on`): a run in progress when the game moves to a new run version (`src/shared/runVersion.ts`). A real
   Ranked run with one fight is made an old-version one (in the browser and, with the test tool, on the server), the

@@ -125,7 +125,7 @@ export const hatcheryHTML = () => FU.eggHTML(true);
 
 export function wardrobeHTML(): string {
   const f = FU.farm;
-  if (!f) return `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`;
+  if (!f) return FU.loadStateHTML();
   syncDraft();
   setMyWear(f.wear);
   const heroName = esc(name(hero));

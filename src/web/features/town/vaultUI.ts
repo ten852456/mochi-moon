@@ -10,6 +10,7 @@ import { HEROES_BY_ID } from '../../../sim/heroes';
 import { lineLabel } from '../../../sim/skills';
 import type { Line } from '../../../sim/types';
 import * as M from '../records/meta';
+import { nWins } from '../records/records';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
 import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealOn, sealRef, towerStatsHTML } from './itemCards';
@@ -86,7 +87,7 @@ export function trayHTML(): string {
   )}</small></h4>`;
   const wait = '';
   const from = (o: SealOfferView) =>
-    `<span>${L(`จาก ${esc(name(o.hero))} ชนะ ${o.wins} · หมดใน ${hoursLeft(o.exp)}`, `from ${esc(name(o.hero))}, ${o.wins} wins · expires in ${hoursLeft(o.exp)}`)}</span>`;
+    `<span>${L(`จาก ${esc(name(o.hero))} ชนะ ${o.wins} · หมดใน ${hoursLeft(o.exp)}`, `from ${esc(name(o.hero))}, ${nWins(o.wins)} · expires in ${hoursLeft(o.exp)}`)}</span>`;
   const del = (o: SealOfferView) => `<button class="small ghost" data-a="vaultDiscard" data-i="${esc(o.id)}" title="${esc(L('ทิ้งข้อเสนอนี้ (กู้คืนไม่ได้)', 'Delete this offer (cannot be undone)'))}">${L('ทิ้ง', 'Delete')}</button>`;
   const rows = v.tray.length
     ? v.tray.map((o) => `<div class="it-row line-${o.line}">${sealCell(o, from(o))}<div class="it-act">${claimBtn(o, v)}${del(o)}</div></div>`).join('')
@@ -201,10 +202,10 @@ export function bookHTML(): string {
 /** "Replace Witch's Save (4 wins) with this run (6 wins)?" (or: adopt the hero first) */
 function replaceAsk(h: string, s: VaultView['saves'][string] | undefined, p: VaultView['pending'][string], owned: boolean) {
   if (!owned)
-    return `<p class="small">${L(`รอบล่าสุด (ชนะ ${p.wins}) รอไว้ · รับ ${esc(name(h))} ที่หอฮีโร่ก่อนจึงจะเก็บได้`, `The last run (${p.wins} wins) is waiting · adopt ${esc(name(h))} in the Hero Hall to keep it`)}</p>`;
+    return `<p class="small">${L(`รอบล่าสุด (ชนะ ${p.wins}) รอไว้ · รับ ${esc(name(h))} ที่หอฮีโร่ก่อนจึงจะเก็บได้`, `The last run (${nWins(p.wins)}) is waiting · adopt ${esc(name(h))} in the Hero Hall to keep it`)}</p>`;
   const q = s
-    ? L(`แทน build ของ ${esc(name(h))} (ชนะ ${s.wins}) ด้วยรอบนี้ (ชนะ ${p.wins})?`, `Replace ${esc(name(h))}'s Save (${s.wins} wins) with this run (${p.wins} wins)?`)
-    : L(`เก็บรอบนี้ (ชนะ ${p.wins}) เป็น build ของ ${esc(name(h))}?`, `Keep this run (${p.wins} wins) as ${esc(name(h))}'s Save?`);
+    ? L(`แทน build ของ ${esc(name(h))} (ชนะ ${s.wins}) ด้วยรอบนี้ (ชนะ ${p.wins})?`, `Replace ${esc(name(h))}'s Save (${nWins(s.wins)}) with this run (${nWins(p.wins)})?`)
+    : L(`เก็บรอบนี้ (ชนะ ${p.wins}) เป็น build ของ ${esc(name(h))}?`, `Keep this run (${nWins(p.wins)}) as ${esc(name(h))}'s Save?`);
   return `<p class="vask small">${q} <button class="small primary" data-a="vaultKeep" data-i="${esc(h)}">${s ? L('แทนที่', 'Replace') : L('เก็บ', 'Keep')}</button><button class="small" data-a="vaultDrop" data-i="${esc(h)}">${s ? L('เก็บของเดิม', 'Keep the old one') : L('ไม่เก็บ', 'Skip')}</button></p>`;
 }
 export const hallVaultHTML = () => trayHTML() + stashHTML() + bookHTML();

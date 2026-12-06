@@ -94,6 +94,10 @@ const pendingClaim = new Set<string>();
 let profileData: M.Profile | null = null;
 let profileLoading = false;
 let lbPeriod: M.Period = 'moon';
+/** the player chose a leaderboard tab: it stays on the next visits */
+let lbPicked = false;
+/** this player has a Ranked run: Moon Points, a Ranked run in this browser's history, or one in progress */
+const playedRanked = () => (RU.cachedRank()?.pts ?? 0) > 0 || run?.mode === 'ranked' || M.localHistory().some((h) => h.mode === 'ranked');
 let lbData: M.Leaderboard | null = null;
 let lbLoading = false;
 /** "you" in the current language (fight names, explanations) */
@@ -155,6 +159,8 @@ let lastBuild: Build | null = null;
 let replayResult: CombatResult | null = null;
 let replay: ReplayRecord | null = null;
 let busy = false;
+/** a fight request is on its way to the server: the shop's FIGHT button says "Finding an opponent…" */
+let fightWait = false;
 // ---------- audio cues (music per screen, one-shot voice/sfx when a screen is entered) ----------
 let shownView: View | null = null;
 /** the last fight was close (winner at ≤10% HP): the result screen says so out loud */
@@ -1075,7 +1081,7 @@ function renderTitle() {
   const resume = runActive()
     ? `<button class="primary" data-a="resume" data-key="Enter">${L(
         `เล่นต่อ: ${HEROES_BY_ID[run!.hero].name} วันที่ ${run!.day} (ชนะ ${run!.wins})`,
-        `Continue: ${HEROES_BY_ID[run!.hero].name}, day ${run!.day} (${run!.wins} wins)`,
+        `Continue: ${HEROES_BY_ID[run!.hero].name}, day ${run!.day} (${RC.nWins(run!.wins)})`,
       )}</button>`
     : '';
   const cards = offered.map(
@@ -1609,7 +1615,7 @@ function renderShop() {
     </div>
     <div class="mm-scout-slot sv-scout"></div>
     <div class="sv-fight">
-      <button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>
+      ${fightWait ? `<button class="primary fightbtn finding" data-a="fight" disabled aria-busy="true"><span class="fb-find" role="status">⚔ ${L('กำลังหาคู่ต่อสู้…', 'Finding an opponent…')}</span></button>` : `<button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>`}
       <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>
       ${rerollHTML(r, 'fb-reroll')}
     </div>
@@ -2255,7 +2261,8 @@ function renderResult() {
   <div class="mm-result ${f.won ? 'won' : 'lost'}">
     <h2 class="${f.won ? 'win' : 'lose'}">${f.won ? L('ชนะ', 'Victory') : draw ? L('เสมอ (นับเป็นแพ้)', 'Draw (counts as a loss)') : L('แพ้', 'Defeat')} · ${L('วันที่', 'day')} ${lastDay}${x?.close ? ` <span class="mm-tag close">${L('สูสี!', 'Close!')}</span>` : ''}</h2>
     <p>${L('คู่ต่อสู้', 'Opponent')}: <b class="who s1">${esc(oname)}</b> · ${HEROES_BY_ID[f.opponent.build.hero].name}
-     ${f.offline ? `<span class="muted">${L('(ออฟไลน์: เซิร์ฟเวอร์ไม่ตอบ สู้กับ AI ในเครื่อง)', '(offline: the server did not answer, so you fought a local AI)')}</span>` : ''}</p>
+</p>
+    ${f.offline ? `<p class="rv-offline" role="status">📡 ${L('ไฟต์นี้สู้กับ AI ในเครื่อง เพราะติดต่อเซิร์ฟเวอร์ไม่ได้ (รอบนี้เล่นต่อได้ แต่จะไม่ได้รางวัล)', 'This fight was against a local AI, because the server could not be reached (you can play on, but this run will earn no rewards)')}</p>` : ''}
     <p class="info-det">${f.won ? L(`ชนะแล้ว ${r.wins}/${R.WIN_TARGET}`, `Wins: ${r.wins}/${R.WIN_TARGET}`) : L(`เสียเลือด ${lastDamage} · เหลือ ${Math.max(0, r.hp)}`, `Lost ${lastDamage} HP · ${Math.max(0, r.hp)} left`)} · ${L('คะแนน build ใหม่', 'new build rating')} ${f.rating}</p>
     ${card}
     ${f.won || card ? '' : `<p class="rv-hearts info-simp" aria-label="${L(`หัวใจของรอบ เหลือ ${Math.max(0, r.hp)} จาก ${R.START_HP}`, `Run hearts: ${Math.max(0, r.hp)} of ${R.START_HP} left`)}"><span class="rvh-h">❤</span> <s>${Math.max(0, r.hp) + lastDamage}</s> → <b>${Math.max(0, r.hp)}</b><small>${L(`หัวใจของทั้งรอบ (คนละอันกับเลือดในไฟต์) · หมดเมื่อไรจบรอบ`, `hearts for the whole run (not the fight's HP bar) · the run ends at 0`)}</small></p>`}
@@ -2480,7 +2487,7 @@ function cardData(r: R.RunState): CardData {
     relics: (r.relics ?? []).map((id) => `${RELICS_BY_ID[id]?.icon ?? ''} ${L(RELICS_BY_ID[id]?.name[0] ?? id, RELICS_BY_ID[id]?.name[1] ?? id)}`),
     title: flawless ? L('มงกุฎไร้พ่าย!', 'Flawless crown!') : L('มงกุฎดวงจันทร์!', 'Moon crown!'),
     sub: L(`ชนะครบ ${R.WIN_TARGET} ในสนามดวงจันทร์`, `All ${R.WIN_TARGET} wins in the moon arena`),
-    recordLine: L(`ชนะ ${r.wins} · แพ้ ${r.losses} · ชนะติด ${RC.bestStreakOf(r.log)}`, `${r.wins} wins · ${r.losses} losses · best streak ${RC.bestStreakOf(r.log)}`),
+    recordLine: L(`ชนะ ${r.wins} · แพ้ ${r.losses} · ชนะติด ${RC.bestStreakOf(r.log)}`, `${RC.nWins(r.wins)} · ${r.losses} ${r.losses === 1 ? 'loss' : 'losses'} · best streak ${RC.bestStreakOf(r.log)}`),
     footer: `${location.host} · ${new Date().toLocaleDateString(getLang() === 'en' ? 'en-GB' : 'th-TH')}`,
   };
 }
@@ -2765,11 +2772,15 @@ async function doFight() {
     await chainFightUi(r, build);
     return;
   }
+  // the request can take seconds on mobile data: the FIGHT button says "Finding an opponent…" until the answer is in
+  fightWait = true;
+  if (view === 'shop') render();
   try {
     // playerId lets the server keep a profile for this browser (extra field; older servers ignore it)
     const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed } : {}) };
     tutorialFight = false;
     res = await api.fight(body as Parameters<typeof api.fight>[0]);
+    fightWait = false;
     M.rememberFromFight(res);
     if (res.shiny && !r.shiny) {
       r.shiny = true;
@@ -2781,9 +2792,14 @@ async function doFight() {
       if (JSON.stringify(local) !== JSON.stringify(res.result)) console.warn('[arena] client/server sim mismatch');
     }
   } catch (err) {
-    // the server answered but refused the build (400/403/409): never fight offline then, say why and stay in the shop
+    fightWait = false;
+    // the server answered but did not take the fight (4xx): never fight offline then, say why and stay in the shop
     const m = /^(4\d\d) (.*)$/s.exec(err instanceof Error ? err.message : '');
-    if (m) {
+    // the server takes a run's days in order, so a run with a day it never saw (fought here while the server was
+    // down) is refused for good: such a run goes on against the local AI like that day did, instead of being stuck
+    // in the shop on "days must be fought in order" (found with the playtest audit's stubs, 2026-12-06)
+    const missedDay = !!m && m[1] === '409' && m[2].includes('days must be fought in order');
+    if (m && !missedDay) {
       let why = m[2];
       let code = '';
       try {
@@ -2813,14 +2829,21 @@ async function doFight() {
         render();
         return;
       }
-      console.warn('[arena] the server refused this build', m[1], why);
-      toast = L(`เซิร์ฟเวอร์ไม่รับ build นี้ (${why}) · ลองปรับ build แล้วสู้ใหม่ หรือเริ่มรอบใหม่`, `The server refused this build (${why}) · change the build and fight again, or start a new run`);
+      console.warn('[arena] the server did not take this fight', m[1], why);
+      why = why.slice(0, 140);
+      // 429: too fast, nothing is wrong with the build. 400 / 422: the build failed validation (validate.ts), the only
+      // case where "change the build" helps. The rest (403 not your run, 409 run over / day already fought): the run's
+      // state on the server differs from this tab's, which a reload or a new run settles
+      if (m[1] === '429') toast = L('สู้ถี่เกินไป รอสักครู่แล้วกดสู้อีกครั้ง', 'Too many fights in a row, wait a moment and fight again');
+      else if (m[1] === '400' || m[1] === '422')
+        toast = L(`เซิร์ฟเวอร์ไม่รับ build นี้ (${why}) · ลองปรับ build แล้วสู้ใหม่ หรือเริ่มรอบใหม่`, `The server refused this build (${why}) · change the build and fight again, or start a new run`);
+      else toast = L(`เซิร์ฟเวอร์ไม่รับไฟต์นี้ (${why}) · ลองรีโหลดหน้านี้ หรือเริ่มรอบใหม่`, `The server could not take this fight (${why}) · reload the page, or start a new run`);
       busy = false;
       view = phaseView(r);
       render();
       return;
     }
-    console.warn('[arena] server unavailable, fighting a local AI', err);
+    console.warn(missedDay ? '[arena] the server missed an earlier day of this run, fighting a local AI' : '[arena] server unavailable, fighting a local AI', err);
     const seed = hashSeed(r.seed, 'offline', r.day, Date.now());
     const opp = randomAiBuild(r.day, seed, r.day <= 2 ? 'easy' : 'normal', r.day <= 2 ? r.hero : undefined);
     const result = simulate(build, opp, seed, r.day);
@@ -2829,6 +2852,10 @@ async function doFight() {
       // Thai like the server's AI names (shown through displayName)
       opponent: { name: `AI · ${withLang('th', () => HEROES_BY_ID[opp.hero].name)}`, ai: true, build: opp, rating: r.rating },
     };
+    // said out loud as the fight starts (and again on the result): it used to be one grey line after the fight
+    toast = missedDay
+      ? L('ไฟต์ก่อนหน้าของรอบนี้ไปไม่ถึงเซิร์ฟเวอร์ · รอบนี้สู้ต่อกับ AI ในเครื่อง (รอบนี้เล่นต่อได้ แต่จะไม่ได้รางวัล)', 'An earlier fight of this run never reached the server · the run goes on against a local AI (you can play on, but this run will earn no rewards)')
+      : OFFLINE_FIGHT();
   }
   last = res;
   // apply the result before the replay plays, so reloading mid-replay can't undo a loss
@@ -2867,6 +2894,8 @@ async function doFight() {
   playLast();
 }
 
+/** the server could not be reached (network error or 5xx), so the fight ran here against a local AI */
+const OFFLINE_FIGHT = () => L('ติดต่อเซิร์ฟเวอร์ไม่ได้ · ไฟต์นี้สู้กับ AI ในเครื่อง (รอบนี้เล่นต่อได้ แต่จะไม่ได้รางวัล)', 'Could not reach the server · this fight is against a local AI (you can play on, but this run will earn no rewards)');
 /** hidden marks the last fight's response revealed: shown as a moment on the result screen */
 let lastReveal: { id: string; v: string; mark: Mark }[] = [];
 function revealHTML() {
@@ -3029,6 +3058,17 @@ function onClick(ev: Event) {
   }
   if (a === 'stepsHide') {
     FS.hideSteps();
+    render();
+    return;
+  }
+  if (a === 'farmRetry') {
+    // the town could not be fetched (FU.loadStateHTML): ask again, the cards say "Loading…" meanwhile
+    farmAsked = true;
+    farmFetchedAt = Date.now();
+    void FU.loadFarm(() => {
+      farmTried = true;
+      if (view === 'town' || view === 'title') render();
+    });
     render();
     return;
   }
@@ -3395,6 +3435,9 @@ function onClick(ev: Event) {
       view = 'profile';
       break;
     case 'leaderboard':
+      // the Ranked tab is empty for a player who never played Ranked: such a player lands on Today (runs of both
+      // modes), until they pick a tab themselves
+      if (!lbPicked) lbPeriod = playedRanked() ? 'moon' : 'day';
       lbData = null;
       lbLoading = false;
       view = 'leaderboard';
@@ -3443,6 +3486,7 @@ function onClick(ev: Event) {
     case 'lbPeriod':
       if (arg !== 'moon' && arg !== 'day' && arg !== 'tower') return;
       lbPeriod = arg;
+      lbPicked = true;
       lbData = null;
       lbLoading = false;
       break;
@@ -3880,7 +3924,8 @@ export function startUI(st: Stage) {
     // only when no window is open (a window may hold typed input), else just the map
     const full = FU.nextFullIn();
     const every = full !== null ? 19_000 : 60_000;
-    if (document.hidden || !FU.farm || (Date.now() - farmFetchedAt < every && !(full !== null && full <= 0))) return;
+    // a town that could not be fetched is asked for again once a minute (its cards also offer Retry)
+    if (document.hidden || (!FU.farm && !FU.farmLoadFailed()) || (Date.now() - farmFetchedAt < every && !(full !== null && full <= 0))) return;
     farmFetchedAt = Date.now();
     // the farm and the Tower's climbs left (a day may have turned) both feed the Today card: redraw once both are in
     const redraw = () => {
@@ -3911,6 +3956,11 @@ export function startUI(st: Stage) {
       matchMedia(q).addEventListener?.('change', () => {
         if (view === 'shop') render();
       });
+  // the run-end screen puts what the run earned above its buttons on an upright screen (pages.ts runOverPage)
+  if (typeof matchMedia === 'function')
+    matchMedia(P.UPRIGHT_Q).addEventListener?.('change', () => {
+      if (view === 'over') render();
+    });
   onBuyMode(() => {
     if (view === 'shop') render();
   });

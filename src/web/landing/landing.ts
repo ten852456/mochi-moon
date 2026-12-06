@@ -37,12 +37,15 @@ declare const __APP_VERSION__: string;
 if (location.search) location.replace('/play' + location.search + location.hash);
 
 const LANG_KEY = 'mochi.lang';
+// the saved choice, else the browser's language, like the game (i18n/lang.ts initLang): a Thai browser gets Thai
 let lang: Lang = (() => {
+  let saved: string | null = null;
   try {
-    return localStorage.getItem(LANG_KEY) === 'th' ? 'th' : 'en';
+    saved = localStorage.getItem(LANG_KEY);
   } catch {
-    return 'en';
+    /* private mode */
   }
+  return saved === 'th' || (saved !== 'en' && navigator.language?.toLowerCase().startsWith('th')) ? 'th' : 'en';
 })();
 const t = (en: string, th: string) => (lang === 'th' ? th : en);
 

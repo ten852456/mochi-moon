@@ -143,6 +143,24 @@
 .re-card img { display: block; width: 100%; height: auto; border-radius: 12px; border: 2.5px solid var(--ink-deep, #150e27); box-shadow: 0 3px 0 var(--ink-deep, #150e27); }
 .re-share-a { justify-content: center; margin: 4px 0 0; }
 
+/* upright screens: the same block sits in the summary card, above the buttons (pages.ts runOverPage); "Play again"
+   follows it and stays at the bottom edge of the screen while the card scrolls under it */
+.over-box .mm-over > .re-recap-top { width: 100%; margin: 6px 0 2px; text-align: left; }
+.over-box .mm-over > .re-stick {
+  position: sticky; bottom: 0; z-index: 4; width: calc(100% + 20px); margin: 0 -10px; padding: 10px 0 8px; text-align: center;
+  background: linear-gradient(180deg, rgba(27, 22, 64, 0), rgba(27, 22, 64, 0.96) 38%); pointer-events: none;
+}
+.re-stick .re-again { pointer-events: auto; }
+@media (max-aspect-ratio: 1/1) {
+  /* the four numbers in one row: the reward comes up above the fold of a phone */
+  .over-box .mm-statgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
+  .over-box .mm-statgrid > div { padding: 5px 2px; }
+  .over-box .mm-statgrid b { font-size: 19px; }
+  .over-box .mm-statgrid span { font-size: 11.5px; line-height: 1.2; }
+  .over-box .mm-over-hero .hero-art { --s: 2.4; }
+  .over-box .mm-actions.re-actions { margin-top: 2px; }
+}
+
 /* ---------- desktop: everything on the left card fits 1280x720 ---------- */
 .over-box .mm-over .mm-banner { width: min(300px, 100%); }
 .over-box .mm-over-hero .hero-art { --s: 3.3; }
@@ -209,3 +227,5 @@
   position: absolute; left: 50%; top: 49.5%; transform: translate(-50%, -50%); margin: 0; max-width: 56%;
 }
 .over-box .mm-over.won .mm-banner .mm-over-title { top: 55%; max-width: 62%; }
+/* a long title ("Run ended (gave up)") is set smaller, so it fits the band whole */
+.over-box .mm-banner .mm-over-title.long, .mm-banner .mm-over-title.long { font-size: clamp(10px, 5cqw, 16px); }

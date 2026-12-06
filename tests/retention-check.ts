@@ -45,7 +45,7 @@ for (const f of files('src/web')) {
 }
 check('the scan found the client track() calls', calls >= 12, calls);
 for (const [name, at] of sent) check(`client event "${name}" is on the allowlist (else the server drops it)`, isClientEvent(name), at.join(', '));
-for (const must of ['shop_undo', 'run_start', 'session_start', 'first_step', 'story', 'today_tap', 'quit', 'share_card', 'game_open', 'tutorial_start', 'tutorial_done'])
+for (const must of ['shop_undo', 'run_start', 'session_start', 'first_step', 'story', 'today_tap', 'quit', 'share_card', 'game_open', 'tutorial_start', 'tutorial_done', 'defense_card'])
   check(`the client sends "${must}"`, sent.has(must));
 check('no event name twice on the allowlist', new Set(CLIENT_EVENTS).size === CLIENT_EVENTS.length);
 check('no field twice', new Set(EVENT_PROPS).size === EVENT_PROPS.length);
@@ -184,6 +184,8 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'mochi-retention-'));
   check('quit: text is cleaned, a negative number is 0', one('quit').screen === 'shopscript' && one('quit').run_day === 0, one('quit'));
   check('run_start carries the mode', one('run_start').mode === 'ranked' && one('run_start').hero === 'knight', one('run_start'));
   check('first_step, story and today_tap keep their fields', one('first_step').step === 'repair' && one('story').action === 'skipped' && one('story').panel === 2 && one('today_tap').row === 'collect');
+  site.handleEvents({ v: 'visitor-abc123', p: pid, events: [{ e: 'defense_card', act: 'show', wins: 4, losses: 1 }, { e: 'defense_seen', wins: 9, losses: 9 }] }, '10.0.0.1');
+  check('defense_card keeps act, wins and losses; a server name (defense_seen) cannot come from a browser', rows().filter((x) => x.e === 'defense_card').at(-1)?.act === 'show' && rows().filter((x) => x.e === 'defense_card').at(-1)?.wins === 4 && rows().filter((x) => x.e === 'defense_card').at(-1)?.losses === 1 && !rows().some((x) => x.e === 'defense_seen'));
   check('no server event name came in from the browser', !got.some((x) => x.e === 'fight' || x.e === 'town_collect'));
 
   // the town: the server says what happened

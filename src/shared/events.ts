@@ -12,6 +12,8 @@ export const CLIENT_EVENTS = [
   'story', 'tutorial_start', 'tutorial_done', 'first_step',
   // play
   'run_start', 'shop_undo', 'today_tap', 'share_card',
+  // the town's "While you were away" card (your saved builds' fights): shown / closed
+  'defense_card',
   // feedback and frame times
   'feedback_open', 'perf_summary',
 ] as const;
@@ -33,6 +35,8 @@ export const EVENT_PROPS = [
   'row',
   // quit: the run day the player was on (0 = no run open)
   'run_day',
+  // defense_card: show / close (wins and losses ride in `wins` and `losses`)
+  'act', 'losses',
 ] as const;
 export type EventProp = (typeof EVENT_PROPS)[number];
 export type EventProps = Partial<Record<EventProp, string | number>>;

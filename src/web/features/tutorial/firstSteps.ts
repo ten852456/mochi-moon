@@ -21,6 +21,8 @@ const KEY = () => 'mm.steps.v1:' + M.playerId();
 const HIDE_KEY = () => 'mm.steps.hidden:' + M.playerId();
 /** runs this account finished: the server's count (any device), else this browser's history */
 const runsDone = () => Math.max(vault?.runs ?? 0, M.localHistory().length);
+/** a brand-new player (no finished run yet): the town shows the first steps only, no other news card */
+export const beforeFirstRun = () => runsDone() < 1;
 
 interface StepDef {
   /** also the `first_step` event's step: the admin funnel lists them in shared/events.ts order */

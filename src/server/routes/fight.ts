@@ -8,6 +8,7 @@ import { LINES, type Build, type Line } from '../../sim/types';
 import { aiBuildFor, avoidMirror, candidates, lineOf, closest, streakOf, tierFor, tutorialOpponent } from '../game/match';
 import { PER_DAY_CAP, db, save, type BotTier, type FightRec, type RunTrack, type Snapshot } from '../store';
 import { startRunGate, type RunStart } from './farm';
+import { recordDefense } from './defense';
 import { MAX_DAY, cleanId, cleanName, cleanRating, intIn, relicOfferCheck, serverRelicOffer, spendCheck, validateBuild, type RunRecord } from '../game/validate';
 
 import { cardOf } from '../game/rank';
@@ -203,7 +204,9 @@ export function handleFight(body: any, ip = '?'): Res {
   if (opp.snap) {
     opp.snap.rating = Math.round(opp.snap.rating + 32 * (1 - score - expected(opp.snap.rating, rating)));
     if (won) opp.snap.defLosses++;
-    else opp.snap.defWins++; // owner loses nothing; later: notify them their build won
+    else opp.snap.defWins++; // owner loses nothing
+    // the owner is told when they come back (routes/defense.ts); a draw is no result for them
+    if (result.winner !== -1) recordDefense(opp.snap.playerId, { won: !won, day, hero: opp.snap.build.hero, opp: name, oppHero: build.hero });
   }
 
   // What this run has met and how each day went (no repeats, streak for the AI tier, verified wins at run end).

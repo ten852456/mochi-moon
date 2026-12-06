@@ -51,6 +51,36 @@ export interface Snapshot {
   /** the build's hero is moonlit (shiny): opponents see it */
   shiny?: true;
 }
+/**
+ * One fight a player's saved build fought for them while they were away (routes/defense.ts). Display only: the
+ * other side's display name and hero (what a leaderboard row shows), never its player id or build.
+ */
+export interface DefenseEntry {
+  /** the owner's count of results when this one was added (results after the owner's `seen` count are new) */
+  n: number;
+  t: number;
+  /** the owner's build won (the attacker lost) */
+  won: boolean;
+  /** run day of the fight, and the hero of the owner's build */
+  day: number;
+  hero: string;
+  /** the attacker: display name and hero */
+  opp: string;
+  oppHero: string;
+}
+/** A player's defense record. Kept per owner: the saved build itself can be evicted (PER_DAY_CAP) or replaced. */
+export interface DefenseRec {
+  /** every win / loss recorded for this owner, and how many of them the owner has been shown */
+  wins: number;
+  losses: number;
+  seenWins: number;
+  seenLosses: number;
+  /** the latest results, oldest first (at most DEFENSE_LOG_CAP) */
+  log: DefenseEntry[];
+  /** when it last changed (the cap drops the longest-untouched records first) */
+  t: number;
+}
+export const DEFENSE_LOG_CAP = 20;
 export interface FightRec {
   id: string;
   day: number;
@@ -209,6 +239,8 @@ export interface Db {
   ledger: Record<string, Record<string, number>>;
   /** season → when its first Ranked run finished (no longer written: the boost runs from MOON_START; kept so old files load) */
   seasons: Record<string, { start: number }>;
+  /** playerId → what that player's saved builds did against other players' runs (routes/defense.ts) */
+  defense: Record<string, DefenseRec>;
 }
 export interface TowerRec {
   season: string;
@@ -290,6 +322,18 @@ function towerRows(b: Record<string, any>): Record<string, TowerRow> {
   return out;
 }
 
+/** a defense record from a store file: counts are whole numbers ≥ 0, seen never over the total, the log capped */
+function defenseRec(r: unknown): DefenseRec | null {
+  if (!isObj(r)) return null;
+  const int = (x: unknown) => (Number.isInteger(x) && (x as number) > 0 ? (x as number) : 0);
+  const wins = int(r.wins);
+  const losses = int(r.losses);
+  const log = (Array.isArray(r.log) ? r.log : []).filter(
+    (e: unknown): e is DefenseEntry => isObj(e) && Number.isInteger(e.n) && typeof e.t === 'number' && typeof e.won === 'boolean' && Number.isInteger(e.day) && typeof e.hero === 'string' && typeof e.opp === 'string' && typeof e.oppHero === 'string',
+  );
+  return { wins, losses, seenWins: Math.min(wins, int(r.seenWins)), seenLosses: Math.min(losses, int(r.seenLosses)), log: log.slice(-DEFENSE_LOG_CAP), t: Number(r.t) || 0 };
+}
+
 function loadDb(): Db {
   let d: Partial<Db> = {};
   try {
@@ -326,6 +370,7 @@ function loadDb(): Db {
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
     seasons: Object.assign(Object.create(null), isObj(d.seasons) ? d.seasons : {}),
+    defense: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.defense) ? d.defense : {}).flatMap(([k, r]) => (defenseRec(r) ? [[k, defenseRec(r)!]] : [])))),
   };
 }
 
@@ -423,6 +468,8 @@ export function enforceCaps() {
   const useKeys = Object.keys(db.towerUse);
   if (useKeys.length > 60) for (const k of useKeys.slice(0, useKeys.length - 60)) delete db.towerUse[k];
   if (db.feed.length > FEED_CAP) db.feed.splice(0, db.feed.length - FEED_CAP);
+  // defense records: one per owner, each with a short log (DEFENSE_LOG_CAP); the longest-untouched go first
+  capRecord(db.defense, PLAYER_CAP, (x) => x.t);
 }
 
 /**

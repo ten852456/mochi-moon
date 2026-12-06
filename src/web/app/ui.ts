@@ -822,8 +822,7 @@ const askVault = (when: View[]) => {
     vaultTried = true; // answered or failed: no automatic retry (a failed store leaves the usual hero offer)
     // the hero pick too: its offer may change once the store is known (the first-runs guarantee)
     if (when.includes(view) || view === 'title') render();
-    if (replayWaiting && view === (replayWaiting === 'end' ? 'over' : 'town')) replayGo(replayWaiting, true);
-    else replayWaiting = null;
+    resumeReplay();
   });
 };
 /** arena mode picked on the hero-pick screen (remembered): casual is free, ranked costs a ticket */
@@ -851,6 +850,7 @@ function renderTown() {
     farmFetchedAt = Date.now();
     void FU.loadFarm(() => {
       if (view === 'town') render();
+      resumeReplay();
     });
   }
   const b = selected ? BUILDING_BY_ID[selected] : null;
@@ -1313,8 +1313,15 @@ function casualSeedWith(hero: string): number | null {
   }
   return null;
 }
-/** a "Play again" tap that waits for the store (the first-runs guarantee is worked out with it): it starts when it arrives */
+/** a "Play again" tap that waits for the store or the farm (the first-runs guarantee is worked out with them): it starts when they arrive */
 let replayWaiting: 'end' | 'town' | null = null;
+/** the store or the farm arrived: a "Play again" that waited for it goes on, if its screen is still up */
+function resumeReplay() {
+  const w = replayWaiting;
+  if (!w) return;
+  if (view === (w === 'end' ? 'over' : 'town')) replayGo(w, true);
+  else replayWaiting = null;
+}
 /** "Play again": start the plan's run at once, else open the hero pick in the plan's mode (never a dead end) */
 function replayGo(src: 'end' | 'town', retry = false) {
   if (launching || runActive()) return;
@@ -3183,6 +3190,7 @@ function onClick(ev: Event) {
     void FU.loadFarm(() => {
       farmTried = true;
       if (view === 'town' || view === 'title') render();
+      resumeReplay();
     });
     render();
     return;
@@ -3980,6 +3988,7 @@ export function startUI(st: Stage) {
   void FU.loadFarm(() => {
     farmTried = true;
     if (view === 'title') render(); // the hero offer may change once the owned heroes are known
+    resumeReplay();
   });
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)
   const logo = document.querySelector<HTMLElement>('header .logo');

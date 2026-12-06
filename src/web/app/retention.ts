@@ -63,8 +63,11 @@ function touch() {
 function leave() {
   if (!sess) return;
   const now = Date.now();
-  sess.at = now;
-  write(sess);
+  // here until now, unless the tab sat untouched past the away time: then the session ended at the last tap
+  if (now - sess.at < AWAY_MS) {
+    sess.at = now;
+    write(sess);
+  }
   const ctx = feedbackContext();
   const where = `${ctx.screen}|${ctx.day ?? 0}`;
   if (where === quitWhere) return; // the same place again says nothing new

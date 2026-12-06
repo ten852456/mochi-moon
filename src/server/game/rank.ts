@@ -81,6 +81,8 @@ export function featsOf(playerId: string): RK.Feats {
     towerBest: towerBest(playerId),
   };
 }
+/** every title a player holds right now (title_earned telemetry compares it before and after a run or a climb) */
+export const titlesOf = (playerId: string): RK.TitleId[] => RK.titlesEarned(featsOf(playerId));
 /**
  * The title shown: the one picked while it is still held; none picked yet, or a pick no longer held (a place title
  * after dropping out of the top 100), shows the best earned (the last in TITLES order). '' = the player chose none.

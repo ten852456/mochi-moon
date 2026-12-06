@@ -2,12 +2,16 @@
 // admin API. Kept apart from the game store (store.ts): contact details live in their own file (data/site.json) and
 // events are appended to one file per day (data/events/YYYY-MM-DD.ndjson), so the game's db.json never holds them.
 // No third-party trackers, no raw IPs on disk (IPs are only kept in memory for rate limits).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { join } from 'node:path';
 import { DATA_DIR, db } from '../store';
 import { bad, type Res } from '../http/http';
 import { HEROES_BY_ID } from '../../sim/heroes';
+import { EVENT_PROPS, EVENT_PROP_MAX, PASSIVE_EVENTS, bkDayNum, isClientEvent } from '../../shared/events';
+import { EVENT_LOG_DEFAULTS, createEventLog, utcDay, type EventRow, type EventSource } from '../game/eventLog';
+import { RETURN_DAYS, retention, utcDaysFor } from '../game/cohorts';
+export type { EventRow } from '../game/eventLog';
 
 const SITE_FILE = join(DATA_DIR, 'site.json');
 const EVENTS_DIR = join(DATA_DIR, 'events');
@@ -141,7 +145,7 @@ const str = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice
 const lang = (x: unknown): 'th' | 'en' => (x === 'th' ? 'th' : 'en');
 /** a short, case-insensitive key: one person, one entry */
 const norm = (s: string) => s.replace(/^@/, '').toLowerCase();
-export const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
+export const dayOf = utcDay;
 
 const TG = /^@?[A-Za-z][A-Za-z0-9_]{4,31}$/;
 const XH = /^@?[A-Za-z0-9_]{1,15}$/;
@@ -149,29 +153,33 @@ const EMAIL = /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[A-Za-z]{2,24}$/;
 const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 // ---------- events ----------
-/** Event names the browser may send. Server-side events (fight, run_end, waitlist, feedback) are added by the server. */
-const CLIENT_EVENTS = new Set(['landing_view', 'play_click', 'game_open', 'tutorial_start', 'tutorial_done', 'run_start', 'feedback_open', 'docs_view', 'perf_summary']);
-const PROP_KEYS = ['screen', 'hero', 'src', 'lang', 'device', 'day', 'wins', 'tier', 'p50', 'p95', 'longtasks', 'secs', 'mem'] as const;
-/** the largest number kept per field (999 unless named): a scene can stay open for hours before its summary is sent */
-const PROP_MAX: Partial<Record<(typeof PROP_KEYS)[number], number>> = { secs: 86_400, longtasks: 99_999, mem: 9_999 };
+// Event names the browser may send: shared/events.ts (the client's track() takes the same list). Server-side events
+// (fight, run_end, waitlist, feedback, town_collect, ...) are added by the server.
+/** a whole number from the environment, or the default (unset, empty or not a number) */
+const envInt = (name: string, def: number, min: number) => {
+  const raw = process.env[name];
+  const x = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
+  return Number.isFinite(x) && x >= min ? Math.floor(x) : def;
+};
+/**
+ * Limits of the event log (game/eventLog.ts): EVENTS_CLIENT_DAY_MB and EVENTS_SERVER_DAY_MB (the two budgets per UTC
+ * day, default 8 and 24); EVENTS_KEEP_DAYS (days of files kept; default 0 = never delete: turning rotation on deletes
+ * live analytics, which is the owner's call); EVENTS_WARN_MB (default 200: past it the log and /admin say so).
+ */
+const eventLog = createEventLog(
+  EVENTS_DIR,
+  {
+    keepDays: envInt('EVENTS_KEEP_DAYS', EVENT_LOG_DEFAULTS.keepDays, 0),
+    clientDayBytes: envInt('EVENTS_CLIENT_DAY_MB', EVENT_LOG_DEFAULTS.clientDayBytes / 1048576, 1) * 1048576,
+    serverDayBytes: envInt('EVENTS_SERVER_DAY_MB', EVENT_LOG_DEFAULTS.serverDayBytes / 1048576, 1) * 1048576,
+    warnBytes: envInt('EVENTS_WARN_MB', EVENT_LOG_DEFAULTS.warnBytes / 1048576, 1) * 1048576,
+  },
+  isClientEvent,
+);
 
-export interface EventRow {
-  e: string;
-  t: number;
-  /** anonymous visitor id (random, per browser) */
-  v?: string;
-  /** game player id, when the event came from the game */
-  p?: string;
-  [k: string]: unknown;
-}
-
-export function logEvent(row: EventRow) {
-  try {
-    mkdirSync(EVENTS_DIR, { recursive: true });
-    appendFileSync(join(EVENTS_DIR, dayOf(row.t) + '.ndjson'), JSON.stringify(row) + '\n');
-  } catch (e) {
-    console.error('could not log event', (e as Error).message);
-  }
+/** one row into today's file (false: dropped); `source` picks the day's budget it counts against (the browser's rows have their own) */
+export function logEvent(row: EventRow, source: EventSource = 'server'): boolean {
+  return eventLog.log(row, source);
 }
 
 const ID = /^[\w-]{6,64}$/;
@@ -183,15 +191,14 @@ export function handleEvents(body: any, ip: string): Res {
   let n = 0;
   for (const ev of list) {
     const e = String(ev?.e ?? '');
-    if (!CLIENT_EVENTS.has(e)) continue;
+    if (!isClientEvent(e)) continue;
     const row: EventRow = { e, t: Date.now(), v, p };
-    for (const k of PROP_KEYS) {
+    for (const k of EVENT_PROPS) {
       const x = ev?.[k];
-      if (typeof x === 'number' && Number.isFinite(x)) row[k] = Math.max(0, Math.min(PROP_MAX[k] ?? 999, Math.round(x)));
+      if (typeof x === 'number' && Number.isFinite(x)) row[k] = Math.max(0, Math.min(EVENT_PROP_MAX[k] ?? 999, Math.round(x)));
       else if (typeof x === 'string') row[k] = x.slice(0, 24).replace(/[^\w.-]/g, '');
     }
-    logEvent(row);
-    n++;
+    if (logEvent(row, 'client')) n++; // not counted once today's browser budget is used up
   }
   return { status: 200, json: { ok: n } };
 }
@@ -293,22 +300,7 @@ export function adminGate(auth: string | undefined, ip: string): Res | null {
 /** the event log of the last `n` days (telemetry) */
 export const readEventsFor = (n: number) => readEvents(lastDays(n));
 
-function readEvents(days: string[]): EventRow[] {
-  const out: EventRow[] = [];
-  for (const d of days) {
-    const f = join(EVENTS_DIR, d + '.ndjson');
-    if (!existsSync(f)) continue;
-    for (const line of readFileSync(f, 'utf8').split('\n')) {
-      if (!line) continue;
-      try {
-        out.push(JSON.parse(line) as EventRow);
-      } catch {
-        /* skip a torn line */
-      }
-    }
-  }
-  return out;
-}
+const readEvents = (days: string[]): EventRow[] => eventLog.read(days);
 
 function lastDays(n: number): string[] {
   const out: string[] = [];
@@ -415,25 +407,12 @@ export function adminOverview(q: URLSearchParams): Res {
     { step: 'run_end', n: setOf('run_end', 'p').size },
     { step: 'waitlist', n: evs.filter((e) => e.e === 'waitlist').length },
   ];
-  // day-1 retention: players first seen on day d who came back on d+1
-  const firstSeen = new Map<string, string>();
-  const seenOn = new Map<string, Set<string>>();
-  for (const e of evs) {
-    // a frame-time summary is sent when a tab is hidden or closed, which can be the day after the visit
-    if (!e.p || e.e === 'perf_summary') continue;
-    const d = dayOf(e.t);
-    if (!firstSeen.has(e.p) || firstSeen.get(e.p)! > d) firstSeen.set(e.p, d);
-    if (!seenOn.has(e.p)) seenOn.set(e.p, new Set());
-    seenOn.get(e.p)!.add(d);
-  }
-  let cohort = 0;
-  let back = 0;
-  for (const [p, d] of firstSeen) {
-    const next = dayOf(Date.parse(d) + 864e5);
-    if (next > dayOf(Date.now() - 864e5)) continue; // cohort day+1 not over yet
-    cohort++;
-    if (seenOn.get(p)!.has(next)) back++;
-  }
+  // day-1 retention by game day (Bangkok): players first seen on a day who played again the day after. The files read
+  // are UTC days, so the first Bangkok day they cover is only half there: it is left out
+  scanOlder(days[0]);
+  const d1 = retention(evs, Date.now(), { days: Math.max(1, n - 1), born: bornOf }).total.d[1];
+  const cohort = d1?.of ?? 0;
+  const back = d1?.back ?? 0;
   // heroes from real finished runs in the window
   const heroes: Record<string, { runs: number; wins: number; clears: number }> = {};
   for (const e of evs) {
@@ -473,6 +452,54 @@ export function adminOverview(q: URLSearchParams): Res {
       device,
     },
   };
+}
+
+// The first game day each player was seen in the log's OLDER files (before the window an admin call reads), so a
+// player does not become "new" again when the window is shorter than their history. A finished UTC day's file never
+// changes: each is read once per process. Capped, so made-up ids cannot grow it without bound.
+const seenBefore = new Map<string, number>();
+const scannedDays = new Set<string>();
+const SEEN_BEFORE_CAP = 1_000_000;
+function scanOlder(before: string) {
+  for (const day of eventLog.days()) {
+    if (day >= before || scannedDays.has(day)) continue;
+    scannedDays.add(day);
+    for (const e of readEvents([day])) {
+      if (!e.p || typeof e.t !== 'number' || PASSIVE_EVENTS.includes(e.e)) continue;
+      const d = bkDayNum(e.t);
+      const cur = seenBefore.get(e.p);
+      if (cur === undefined ? seenBefore.size < SEEN_BEFORE_CAP : d < cur) seenBefore.set(e.p, d);
+    }
+  }
+}
+
+/**
+ * when the server first knew a player: their town or profile record, the guided first fight, or their first event in
+ * the log's older files (whichever is oldest)
+ */
+function bornOf(p: string): number | undefined {
+  const old = seenBefore.get(p);
+  const ts = [
+    // the start of that game day (Bangkok)
+    old !== undefined ? old * 864e5 - 7 * 3_600_000 : undefined,
+    Object.hasOwn(db.farms, p) ? db.farms[p].createdAt : undefined,
+    Object.hasOwn(db.players, p) ? db.players[p].createdAt : undefined,
+    Object.hasOwn(db.tutorials, p) ? db.tutorials[p] : undefined,
+  ].filter((t): t is number => typeof t === 'number' && t > 0);
+  return ts.length ? Math.min(...ts) : undefined;
+}
+
+/**
+ * GET /api/admin/retention?days=30: cohorts by first-seen game day (Bangkok) with D1 / D3 / D7 / D14 return rates,
+ * runs per player per day, the First steps funnel, quit points, and what the event log holds on disk.
+ */
+export function adminRetention(q: URLSearchParams): Res {
+  const days = Math.max(2, Math.min(60, Math.floor(Number(q.get('days'))) || 30));
+  const now = Date.now();
+  const files = utcDaysFor(now, days);
+  scanOlder(files[0]);
+  const out = retention(readEvents(files), now, { days, born: bornOf });
+  return { status: 200, json: { ...out, returnDays: RETURN_DAYS, log: eventLog.usage(now) } };
 }
 
 export const adminFeedback = (): Res => ({ status: 200, json: { rows: [...site.feedback].reverse().slice(0, 500) } });

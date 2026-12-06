@@ -12,6 +12,7 @@
 import { L } from '../../../shared/i18n';
 import { onLang } from '../../i18n/lang';
 import { perf } from '../../app/perf';
+import { track } from '../../app/track';
 import { reducedMotion } from '../../ui/calm';
 import { storyMusicEnd, storyMusicStart, storyScore, storyStinger, storyVoice, stopVoice } from '../../art/audio';
 import { MONSTERS_BY_ID } from '../../../sim/monsters';
@@ -213,6 +214,8 @@ function end(how: End) {
   show = null;
   r.classList.add('out');
   setTimeout(() => r.remove(), still() ? 0 : 450);
+  // which story, how it ended and on which panel (0 = skipped on the start card)
+  track('story', { action: how === 'done' ? 'watched' : 'skipped', panel: s.i + 1, src: s.zone ? s.panels[0].id : 'prologue' });
   s.resolve(how);
 }
 

@@ -15,7 +15,8 @@ import { onVaultRunEnd } from './vault';
 import { ledgerAdd } from '../game/ledger';
 import { bkDay, stardustMult } from '../../sim/farm';
 import * as RK from '../../shared/rank';
-import { boardIds, boardSize, cardOf, moonGate, moonOf, multNow, onRankedFinish, placeOf, rankView, streakOf } from '../game/rank';
+import { boardIds, boardSize, cardOf, moonGate, moonOf, multNow, onRankedFinish, placeOf, rankView, streakOf, titlesOf } from '../game/rank';
+import { ev } from './telemetry';
 import { towerFairTop } from './tower';
 import { FLAWLESS_BONUS, STARDUST_BY_WINS } from '../../shared/rewards';
 
@@ -126,6 +127,8 @@ export function handleFinish(body: any): Res {
     runId, playerId, name, hero, line: HEROES_BY_ID[build.hero] ? lineOf(build) : undefined, wins: countedWins, losses: countedLosses, day, build,
     stardust: reward.stardust, ...(capped ? { capped } : {}), mode, season: SEASON, finishedAt: Date.now(),
   };
+  // telemetry: the titles held before this run changes anything (compared after it for title_earned)
+  const titles0 = mode === 'ranked' ? titlesOf(playerId) : [];
   db.runs.push(run);
   if (track) track.finished = run.finishedAt;
 
@@ -153,6 +156,9 @@ export function handleFinish(body: any): Res {
   // null before MOON_START: Moon Points are off, the run moves nothing
   const moon = mode === 'ranked' ? onRankedFinish(player, countedWins - tutorialWin, run.finishedAt) ?? undefined : undefined;
   if (moon) run.moon = moon; // a retried /finish shows the same points
+  // telemetry: a new step or tier, and every title this run earned
+  if (moon?.up) ev('rank_up', playerId, { tier: moon.up.to.tier, step: moon.up.to.step, ...(moon.frame ? { frame: moon.frame } : {}) });
+  if (moon) for (const t of titlesOf(playerId)) if (!titles0.includes(t)) ev('title_earned', playerId, { title: t, from: 'ranked' });
   if (mode === 'ranked' && (!player.best || better(run, player.best) < 0)) {
     player.best = { runId, hero, wins: run.wins, losses: run.losses, day, finishedAt: run.finishedAt };
   }

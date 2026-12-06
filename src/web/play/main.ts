@@ -37,6 +37,7 @@ import { initCodex } from '../ui/codex';
 import { mountFeedback } from '../app/feedback';
 import { mountVersion, notesOnStart } from '../app/releaseNotes';
 import { deviceKind, track } from '../app/track';
+import { initRetention } from '../app/retention';
 import { playerId } from '../features/records/meta';
 import { initDepthArt } from '../art/depthArt';
 import { attachPerf, bootProfile, loopLimit, perf, whenIdle } from '../app/perf';
@@ -166,6 +167,7 @@ async function boot() {
   notesOnStart(); // "What's new" once after an update
   playerId(); // make sure the anonymous player id exists, so the open is counted per player
   track('game_open', { lang: getLang(), device: deviceKind() });
+  initRetention(); // session count, quit point, Today taps (anonymous: app/retention.ts)
   paintTagline();
   onLang(() => {
     town.refreshLabels();

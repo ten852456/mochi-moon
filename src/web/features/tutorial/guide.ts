@@ -13,6 +13,7 @@ import { keyboardDevice } from '../../ui/hotkeys';
 import { holdToBuy } from '../shop/buyMode';
 import { onLang } from '../../i18n/lang';
 import { guideHooks as H } from '../../app/ui';
+import { track } from '../../app/track';
 import { chains, hasChain, partnerOffer, tutorialPair, tutorialSeed } from './guidePlan';
 import { showTutorial } from './tutorial';
 import { TUTORIAL_KEY } from './tutorialSlides';
@@ -410,6 +411,7 @@ function onKey(e: KeyboardEvent) {
 function finish(how: 'done' | 'skipped') {
   if (!root) return;
   store(how);
+  track('tutorial_done', { action: how, step: idx }); // done or skipped, and the guide step it ended on
   H.setTutorialFight(false);
   H.dropSeedPick();
   cancelAnimationFrame(raf);
@@ -424,6 +426,7 @@ function finish(how: 'done' | 'skipped') {
 /** Start the guided tutorial from the welcome card. */
 export function startGuide() {
   if (root) return;
+  track('tutorial_start');
   pair = null;
   idx = 0;
   shownStep = -1;

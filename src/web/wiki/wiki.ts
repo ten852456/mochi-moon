@@ -2,6 +2,7 @@
 // A light page like the landing page: no game code runs here. Numbers and the game's own texts come from the code at
 // build time (wikiFacts.ts, __WIKI__), so the wiki changes with the rules. Each part says whether it is on today or
 // waits behind a server switch (docs/FACTS.md: built vs planned).
+import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
 import { setLangValue, type Lang } from '../../shared/i18n';
 import { esc } from '../ui/html';
 import './wiki.css';

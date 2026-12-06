@@ -11,6 +11,28 @@ import type { SiteFacts } from './siteFacts';
 declare const __SITE__: SiteFacts;
 declare const __APP_VERSION__: string;
 
+// Error reports (admin → Errors) at no cost to a healthy visit (this page has a measured budget, docs/design/LANDING.md):
+// two listeners hold what goes wrong from this line on, and the reporter (app/errors.ts, its own small file) is only
+// fetched when something did go wrong. It then takes over and reports what was held.
+{
+  const held: Event[] = [];
+  let asked = false;
+  const hold = (ev: Event) => {
+    if (held.length < 8) held.push(ev);
+    if (asked) return;
+    asked = true;
+    void import('../app/errors')
+      .then((m) => {
+        removeEventListener('error', hold, true);
+        removeEventListener('unhandledrejection', hold);
+        m.replayErrors(held);
+      })
+      .catch(() => {});
+  };
+  addEventListener('error', hold, true);
+  addEventListener('unhandledrejection', hold);
+}
+
 // old share links (/?replay=…, /?chain=1 …) belong to the game: send them there untouched
 if (location.search) location.replace('/play' + location.search + location.hash);
 

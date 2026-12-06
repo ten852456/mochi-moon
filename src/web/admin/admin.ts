@@ -1,6 +1,7 @@
 // /admin: the team's back office. Every call carries the ADMIN_TOKEN (kept in this tab's sessionStorage only).
 // Overview (players, funnel, retention, heroes from real runs), feedback inbox (with the screen, run day and hero it
 // was sent from), client errors grouped by message, waitlist (+ CSV), recent runs, banner.
+import '../app/errors'; // first: script errors are reported from here on (the Errors tab)
 import { HEROES_EN } from '../i18n/i18n_en';
 import './admin.css';
 import { esc } from '../ui/html';
@@ -212,14 +213,14 @@ async function feedback() {
 
 interface ErrGroup {
   id: string; kind: string; msg: string; stack: string; src: string; n: number; today: number; first: number; last: number;
-  browsers: number; browsersCapped: boolean; screens: Record<string, number>; devices: Record<string, number>; vers: Record<string, number>;
+  browsers: number; browsersCapped: boolean; pages: Record<string, number>; screens: Record<string, number>; devices: Record<string, number>; vers: Record<string, number>;
 }
 const split = (m: Record<string, number>) =>
   Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
-/** Client errors (POST /api/errors from the game page), one row per message: how often, how many browsers, where. */
+/** Client errors (POST /api/errors from our pages), one row per message: how often, how many browsers, where. */
 async function errors() {
   const { rows, cap } = await call<{ rows: ErrGroup[]; cap: number }>('/api/admin/errors');
-  const head = `<p class="note">Script errors and unhandled promise rejections reported by the game page, grouped by message (numbers in a message do not split a group). No player ids are kept, and the game cuts typed text (the name, text fields) out before it sends. At most ${cap} groups; Clear removes a fixed one (it comes back if it happens again).</p>`;
+  const head = `<p class="note">Script errors and unhandled promise rejections reported by our pages (the game, the landing page, the wiki, the playtest guide and this page), grouped by message (numbers in a message do not split a group). No player ids are kept, and the page cuts typed text (the name, text fields, the admin token) out before it sends. At most ${cap} groups; Clear removes a fixed one (it comes back if it happens again).</p>`;
   if (!rows.length) return head + '<p class="note">No client errors reported.</p>';
   return `${head}<div class="row"><b>${rows.length} groups · ${rows.reduce((n, g) => n + g.today, 0)} reports today</b><button data-errclear="*">Clear all</button></div>
     <section class="list">${rows
@@ -227,7 +228,7 @@ async function errors() {
         <span>${g.today} today · ${g.browsers}${g.browsersCapped ? '+' : ''} browser${g.browsers === 1 ? '' : 's'} · ${esc(g.kind)}</span>
         <time>last ${when(g.last)} · first ${when(g.first)}</time><button data-errclear="${esc(g.id)}">Clear</button></header>
         <p class="er-msg">${esc(g.msg)}</p>
-        <p class="note">screens: ${split(g.screens)} · devices: ${split(g.devices)} · builds: ${split(g.vers)}</p>
+        <p class="note">pages: ${split(g.pages)} · screens: ${split(g.screens)} · devices: ${split(g.devices)} · builds: ${split(g.vers)}</p>
         ${g.stack || g.src ? `<details><summary>Stack</summary><pre>${esc([g.src, g.stack].filter(Boolean).join('\n'))}</pre></details>` : ''}</article>`)
       .join('')}</section>`;
 }

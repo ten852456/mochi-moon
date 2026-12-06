@@ -2,7 +2,7 @@
 // Every collection has a cap so the file cannot grow without bound, and a failed write never stops the server.
 import type { EggKind } from '../sim/cosmetics';
 import { readFileSync } from 'node:fs';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { type FileHandle, mkdir, open, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { SIM_VERSION } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
@@ -433,7 +433,9 @@ export function enforceCaps() {
  * shutdown all go through it. Never two writes at once (they would share the tmp file), the file itself is written
  * without blocking, and callers that arrive while a write runs share the NEXT write, which starts after it: a
  * caller's promise settles only for a snapshot taken after its request, so its change is in the file.
- * tmp file + rename: a crash mid-write never leaves a half-written db.json.
+ * tmp file + rename: a crash mid-write never leaves a half-written db.json. The tmp file is flushed (fsync) before
+ * the rename and the folder after it, so "on disk" also holds through a power cut or a killed container, not only a
+ * crash of this process; measured cost: docs/FACTS.md change log, 2026-12-06 (npm run bench-save).
  */
 const SAVE_EVERY_MS = Math.max(50, Number(process.env.SAVE_EVERY_MS ?? 2000) || 2000);
 let saveTimer: NodeJS.Timeout | null = null;
@@ -447,12 +449,43 @@ function snapshot(): string {
   return JSON.stringify(db);
 }
 
+/**
+ * The folder's own entry for the renamed file is flushed too (a rename is only safe from a power cut once its folder
+ * is). Not every system can flush a folder (Windows cannot open one): there it is skipped after the first try, and
+ * said once. A real write error (EIO, a full disk) still fails the save.
+ */
+let dirSync = true;
+const NO_DIR_SYNC = new Set(['EPERM', 'EISDIR', 'EACCES', 'EINVAL', 'ENOTSUP', 'EBADF']);
+async function syncDir(): Promise<void> {
+  if (!dirSync) return;
+  let dir: FileHandle | undefined;
+  try {
+    dir = await open(DATA_DIR, 'r');
+    await dir.sync();
+  } catch (e) {
+    if (!NO_DIR_SYNC.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
+    dirSync = false;
+    console.log('store: this system cannot flush a folder (' + (e as NodeJS.ErrnoException).code + '): saves flush the file only');
+  } finally {
+    await dir?.close();
+  }
+}
+
 async function writeSnapshot(): Promise<void> {
   const json = snapshot();
   await mkdir(DATA_DIR, { recursive: true });
   const tmp = DB_FILE + '.tmp';
-  await writeFile(tmp, json);
+  // flushed to the disk before the rename: without it a power cut soon after could leave db.json empty or half
+  // written under its final name (the rename can reach the disk before the file's data does)
+  const file = await open(tmp, 'w');
+  try {
+    await file.writeFile(json);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
   await rename(tmp, DB_FILE);
+  await syncDir();
 }
 
 async function pump(): Promise<void> {

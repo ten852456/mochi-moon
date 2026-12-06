@@ -22,6 +22,7 @@
     "farm-sim": "tsx tools/farm-sim.ts",
     "bench": "tsx tools/bench-server.ts",
     "bench-save": "tsx tools/bench-save.ts",
+    "load": "tsx tools/load-first-session.ts",
     "runs": "tsx tools/runs.ts",
     "sim": "tsx tools/sim.ts",
     "exploit": "tsx tools/exploit.ts",

@@ -1,5 +1,6 @@
-// Client error reports (first public playtest): the game page sends a compact report when a script error or an
-// unhandled promise rejection happens (src/web/app/errors.ts). Reports with the same message are one group; /admin
+// Client error reports (first public playtest): our pages (the game, the landing page, the wiki, the playtest guide,
+// /admin) send a compact report when a script error or an unhandled promise rejection happens (src/web/app/errors.ts).
+// A report says which page it came from. Reports with the same message are one group; /admin
 // lists the groups (Errors tab). No personal data: no IP, no player id; the page cuts what the player typed out of
 // the text before it sends (the saved name, text fields, the input a JSON error quotes). The random
 // per-browser visitor id is only kept as a short hash, to count how many browsers hit a group.
@@ -20,6 +21,8 @@ const PER_HOUR = 1500;
 const DAYS_KEPT = 14;
 const BROWSERS_KEPT = 50;
 const KINDS = ['error', 'promise', 'load'] as const;
+/** the pages that report; a report without one is from the game page (the only reporter before the others had it) */
+const PAGES = ['play', 'landing', 'wiki', 'playtest', 'admin', 'other'] as const;
 
 export interface ErrorGroup {
   id: string;
@@ -31,6 +34,8 @@ export interface ErrorGroup {
   n: number;
   first: number;
   last: number;
+  /** reports per page (groups saved before pages reported have none) */
+  pages?: Record<string, number>;
   screens: Record<string, number>;
   devices: Record<string, number>;
   vers: Record<string, number>;
@@ -107,7 +112,7 @@ const bump = (m: Record<string, number>, k: string, cap = 12) => {
 const fields = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {});
 const VISITOR = /^[\w-]{6,64}$/;
 
-/** POST /api/errors {kind, msg, stack, src, screen, device, ver, v} */
+/** POST /api/errors {kind, msg, stack, src, page, screen, device, ver, v} */
 export function handleClientError(raw: unknown, ip: string): Res {
   const body = fields(raw);
   if (!allow('err:' + ip, PER_IP, 600_000)) return bad('slow down', 429);
@@ -142,6 +147,9 @@ export function handleClientError(raw: unknown, ip: string): Res {
   if (src) g.src = src;
   const screen = word(body.screen, 24) || '?';
   const device = body.device === 'phone' ? 'phone' : body.device === 'tablet' ? 'tablet' : 'desktop';
+  const page = PAGES.find((p) => p === body.page) ?? 'play';
+  g.pages ??= {};
+  bump(g.pages, page);
   bump(g.screens, screen);
   bump(g.devices, device);
   bump(g.vers, word(body.ver, 24) || '?');
@@ -154,7 +162,7 @@ export function handleClientError(raw: unknown, ip: string): Res {
     if (!g.browsers.includes(h) && g.browsers.length < BROWSERS_KEPT) g.browsers.push(h);
   }
   saveSoon();
-  logEvent({ e: 'client_error', t: now, key: id, screen, device });
+  logEvent({ e: 'client_error', t: now, key: id, page, screen, device });
   return { status: 200, json: { ok: true } };
 }
 
@@ -163,7 +171,7 @@ export function adminErrors(): Res {
   const today = dayOf(Date.now());
   const rows = [...groups.values()]
     .sort((a, b) => b.last - a.last)
-    .map(({ browsers, ...g }) => ({ ...g, browsers: browsers.length, browsersCapped: browsers.length >= BROWSERS_KEPT, today: g.days[today] ?? 0 }));
+    .map(({ browsers, ...g }) => ({ ...g, pages: g.pages ?? {}, browsers: browsers.length, browsersCapped: browsers.length >= BROWSERS_KEPT, today: g.days[today] ?? 0 }));
   return { status: 200, json: { rows, cap: ERROR_GROUP_CAP } };
 }
 

@@ -45,7 +45,7 @@ for (const f of files('src/web')) {
 }
 check('the scan found the client track() calls', calls >= 12, calls);
 for (const [name, at] of sent) check(`client event "${name}" is on the allowlist (else the server drops it)`, isClientEvent(name), at.join(', '));
-for (const must of ['shop_undo', 'run_start', 'session_start', 'first_step', 'story', 'today_tap', 'quit', 'share_card', 'game_open', 'tutorial_start', 'tutorial_done'])
+for (const must of ['shop_undo', 'run_start', 'session_start', 'first_step', 'story', 'today_tap', 'quit', 'share_card', 'game_open', 'tutorial_start', 'tutorial_done', 'replay_tap', 'next_goal_shown'])
   check(`the client sends "${must}"`, sent.has(must));
 check('no event name twice on the allowlist', new Set(CLIENT_EVENTS).size === CLIENT_EVENTS.length);
 check('no field twice', new Set(EVENT_PROPS).size === EVENT_PROPS.length);
@@ -127,6 +127,21 @@ check('the game day is the Bangkok day (same as the farm)', dayName(bkDayNum(T('
   // quit points: the last of each session
   assert.deepEqual(r.quits, [{ where: 'town', all: 2, first: 2 }, { where: 'fight · run day 1', all: 1, first: 1 }, { where: 'shop · run day 3', all: 1, first: 0 }], 'quit points: the last of each browser session');
   assert.deepEqual(r.story, { watched: 0, skipped: 1 });
+  {
+    // the next run: taps by place, how many were "the same again", goal cards by kind (most shown first)
+    const more: EventRow[] = [
+      ev('run_end', 'D', '2026-12-02T03:20:00Z'), ev('run_end', 'D', '2026-12-02T03:50:00Z'),
+      ev('replay_tap', 'D', '2026-12-02T03:21:00Z', { src: 'end', same: 1, mode: 'casual' }),
+      ev('replay_tap', 'D', '2026-12-02T03:51:00Z', { src: 'end', same: 0, mode: 'ranked' }),
+      ev('replay_tap', 'D', '2026-12-02T09:00:00Z', { src: 'town', same: 1, mode: 'casual' }),
+      ev('next_goal_shown', 'D', '2026-12-02T03:20:05Z', { kind: 'crown' }), ev('next_goal_shown', 'D', '2026-12-02T03:50:05Z', { kind: 'crown' }),
+      ev('next_goal_shown', 'D', '2026-12-02T09:30:00Z', { kind: 'seal' }),
+    ];
+    const base = r.replay.runEnds;
+    const rr = retention([...evs, ...more], now, { days: 20 }).replay;
+    check('replay: taps at the run end and in town, the same-again count, goals by kind', rr.runEnds === base + 2 && rr.end === 2 && rr.town === 1 && rr.same === 2 && JSON.stringify(rr.goals) === JSON.stringify([{ kind: 'crown', n: 2 }, { kind: 'seal', n: 1 }]), rr);
+    check('replay: nothing sent = zeros and no goals', r.replay.end === 0 && r.replay.town === 0 && r.replay.same === 0 && r.replay.goals.length === 0, r.replay);
+  }
   check('passive events are named', PASSIVE_EVENTS.includes('quit') && PASSIVE_EVENTS.includes('perf_summary'));
   check('return days', RETURN_DAYS.join() === '1,3,7,14');
   // the files to read: the Bangkok window starts 7 hours before its first UTC day
@@ -177,13 +192,14 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'mochi-retention-'));
   // every allowed name is kept, anything else is not; fields are cleaned
   const res = site.handleEvents({ v: 'visitor-abc123', p: pid, events: [...CLIENT_EVENTS.map((e) => ({ e })), { e: 'fight' }, { e: 'town_collect' }, { e: 'nope' }] }, '10.0.0.1');
   check('every allowlisted name is kept, server names and unknown ones are dropped', (res.json as { ok: number }).ok === CLIENT_EVENTS.length, res.json);
-  site.handleEvents({ v: 'visitor-abc123', p: pid, events: [{ e: 'session_start', session_n: 123456, days_since_last: 3.4, bogus: 'x' }, { e: 'quit', screen: 'shop<script>', run_day: -5 }, { e: 'run_start', hero: 'knight', mode: 'ranked' }, { e: 'first_step', step: 'repair' }, { e: 'story', action: 'skipped', panel: 2, src: 'prologue' }, { e: 'today_tap', row: 'collect' }] }, '10.0.0.1');
+  site.handleEvents({ v: 'visitor-abc123', p: pid, events: [{ e: 'session_start', session_n: 123456, days_since_last: 3.4, bogus: 'x' }, { e: 'quit', screen: 'shop<script>', run_day: -5 }, { e: 'run_start', hero: 'knight', mode: 'ranked' }, { e: 'first_step', step: 'repair' }, { e: 'story', action: 'skipped', panel: 2, src: 'prologue' }, { e: 'today_tap', row: 'collect' }, { e: 'replay_tap', src: 'end', same: 1, mode: 'casual' }, { e: 'next_goal_shown', kind: 'crown' }] }, '10.0.0.1');
   const got = rows();
   const one = (e: string) => got.filter((x) => x.e === e).at(-1)!;
   check('session_start: numbers are rounded and capped, unknown fields are dropped', one('session_start').session_n === 99_999 && one('session_start').days_since_last === 3 && !('bogus' in one('session_start')), one('session_start'));
   check('quit: text is cleaned, a negative number is 0', one('quit').screen === 'shopscript' && one('quit').run_day === 0, one('quit'));
   check('run_start carries the mode', one('run_start').mode === 'ranked' && one('run_start').hero === 'knight', one('run_start'));
   check('first_step, story and today_tap keep their fields', one('first_step').step === 'repair' && one('story').action === 'skipped' && one('story').panel === 2 && one('today_tap').row === 'collect');
+  check('replay_tap and next_goal_shown keep their fields', one('replay_tap').src === 'end' && one('replay_tap').same === 1 && one('replay_tap').mode === 'casual' && one('next_goal_shown').kind === 'crown', [one('replay_tap'), one('next_goal_shown')]);
   check('no server event name came in from the browser', !got.some((x) => x.e === 'fight' || x.e === 'town_collect'));
 
   // the town: the server says what happened

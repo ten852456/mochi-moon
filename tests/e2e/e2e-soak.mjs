@@ -50,7 +50,7 @@ try {
       await s.p.waitForTimeout(2500);
       await s.p.locator('.mm-over').first().click({ position: { x: 8, y: 8 }, timeout: 3000 }).catch(() => {});
       await s.p.waitForTimeout(600);
-      await s.p.locator('.re-again[data-a="home"]').first().click({ force: true, timeout: 3000 }).catch(() => {});
+      await s.p.locator('.re-again').first().click({ force: true, timeout: 3000 }).catch(() => {}); // the same hero again, straight to the shop
       await s.p.waitForTimeout(1500);
       continue;
     }

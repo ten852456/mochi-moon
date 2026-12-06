@@ -137,6 +137,7 @@ interface Retention {
   returnFirst: { collect: number; play: number; other: number };
   quits: { where: string; all: number; first: number }[];
   story: { watched: number; skipped: number };
+  replay?: { runEnds: number; end: number; town: number; same: number; goals: { kind: string; n: number }[] };
   log: { files: number; bytes: number; oldest: string | null; keepDays: number; warnBytes: number; big: boolean; today: { day: string; client: number; server: number; clientMax: number; serverMax: number; dropped: { client: number; server: number } } };
 }
 const STEP_NAMES: Record<string, string> = { repair: 'Repair a ruin', work: 'Send heroes to work', run1: 'Finish run 1', taster: 'Tower taster', lv2: 'A building at Lv2', run2: 'Finish run 2', seal: 'First Seal on a hero' };
@@ -181,7 +182,14 @@ async function retention() {
               .join('')}</tbody></table>`
           : '<p class="note">No quit points in this window yet.</p>'
       }<p class="note">The screen (and run day, with a run open) on show when the tab was last hidden in a session. A session ends after 30 minutes away.</p>
-      <p class="note">Days a player came back (${ret}): town collect first ${pct(o.returnFirst.collect, ret)} · a fight first ${pct(o.returnFirst.play, ret)} · neither ${pct(o.returnFirst.other, ret)}.</p></div>
+      <p class="note">Days a player came back (${ret}): town collect first ${pct(o.returnFirst.collect, ret)} · a fight first ${pct(o.returnFirst.play, ret)} · neither ${pct(o.returnFirst.other, ret)}.</p>
+      ${
+        o.replay
+          ? `<p class="note"><b>Play again</b> (finished runs: ${o.replay.runEnds}): ${o.replay.end} taps at the run end (${pct(o.replay.end, o.replay.runEnds)} of finished runs) · ${o.replay.town} on the town shortcut · ${pct(o.replay.same, o.replay.end + o.replay.town)} of the taps started the same hero and mode at once. Next-goal card shown: ${
+              o.replay.goals.length ? o.replay.goals.map((g) => `${esc(g.kind)} ${g.n}`).join(' · ') : 'none yet'
+            }.</p>`
+          : ''
+      }</div>
     </section>
     <section class="card"><h2>Runs per player per game day</h2>
       ${

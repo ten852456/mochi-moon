@@ -162,6 +162,8 @@ export function handleFarmOps(body: any, ip: string): Res {
   // Overtime counts the heroes working at the batch's first collect (a hero sent or recalled after it does not change it)
   const vlt = Object.hasOwn(db.vaults, playerId) ? db.vaults[playerId] : undefined;
   let otAt: ReturnType<typeof overtimeOf> | null = null;
+  const collected = { wood: 0, ore: 0, crystal: 0 };
+  const told: [string, Record<string, string | number>][] = [];
   for (let i = 0; i < ops.length; i++) {
     // only heroes who were already working before this request (a hero sent in the same request earns no morning bonus)
     if (!otAt && vlt && (ops[i] as { op?: unknown })?.op === 'collect') {
@@ -173,6 +175,13 @@ export function handleFarmOps(body: any, ip: string): Res {
     if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
     stardust -= r.stardust;
     const after = { ...copy.res, tickets: copy.tickets };
+    // telemetry (sent only once the whole batch is kept): what this op did, as the server saw it
+    const o = ops[i] as F.FarmOp;
+    if (o.op === 'collect') for (const k of ['wood', 'ore', 'crystal'] as const) collected[k] += Math.max(0, after[k] - before[k]);
+    else if (o.op === 'upgrade') told.push(['town_upgrade', { building: o.b, level: copy.lv[o.b] }]);
+    else if (o.op === 'unlock') told.push(['hero_adopt', { n: copy.owned.length, hero: o.hero }]);
+    else if (o.op === 'wear') told.push(['dress_save', { hero: o.hero, stardust: r.stardust }]);
+    else if (o.op === 'craft') told.push(['ticket_craft', { n: after.tickets - before.tickets }]);
     for (const k of ['wood', 'ore', 'crystal', 'tickets'] as const) {
       const d = after[k] - before[k];
       if (d > 0) flow[k].mint += d;
@@ -227,6 +236,9 @@ export function handleFarmOps(body: any, ip: string): Res {
   }
   db.farms[playerId] = copy;
   save();
+  // a collect that brought something in (the game also sends empty ones before other actions: those say nothing)
+  if (collected.wood + collected.ore + collected.crystal > 0) ev('town_collect', playerId, collected);
+  for (const [e, props] of told) ev(e, playerId, props);
   return { status: 200, json: { ...farmView(copy, playerId, now), ...(found.length ? { found } : {}), ...(overtime ? { overtimeGot: overtime } : {}) } };
 }
 
@@ -239,8 +251,11 @@ export function handleHatch(body: any): Res {
   if (!Number.isInteger(slot) || slot < 0 || slot >= F.MACHINES_MAX) return bad('bad request');
   const f = farmOf(playerId, now, false);
   if (!f) return bad('no egg', 409);
+  const inMachine = F.machineSlots(f)[slot];
+  const kind = inMachine ? F.eggKind(inMachine.egg) : undefined;
   const r = F.hatch(f, slot, now, FARM_TIME_SCALE, randomInt(0, 1_000_000) / 1_000_000, randomInt(0, 1_000_000) / 1_000_000);
   if (typeof r === 'string') return bad(r, 409);
+  ev('egg_hatch', playerId, { kind, rarity: r.rarity, dupe: r.dupe > 0 });
   // a variant already owned pays stardust (it lives on the player record: made now if the player never finished a run,
   // e.g. a Tower egg, so the reward is never lost)
   if (r.dupe) {
@@ -300,10 +315,12 @@ export function startRunGate(playerId: string, hero: string, tutorial: boolean, 
   let casualNth: number | undefined;
   if (mode === 'ranked') {
     // the day's free ticket is minted as it is used, so mint and burn stay comparable
-    if (f.free > 0) ledgerAdd('tickets', 'mint', 1);
+    const free = f.free > 0;
+    if (free) ledgerAdd('tickets', 'mint', 1);
     const err = F.spendRun(f, now);
     if (err) return { status: 409, json: { error: err, code: 'no_tickets' } };
     ledgerAdd('tickets', 'burn', 1);
+    ev('ticket_spend', playerId, { mode, free });
   } else {
     F.startCasual(f, now);
     casualNth = f.casualRuns;

@@ -67,6 +67,11 @@ console errors" and "no failed requests" for what it did.
   server's training fight, "why you won"), skips it (button and Esc), the story before the guide, and the town map
   (tapping a building opens its window, a drag is not a tap, the window closes, tapping the selected arena enters
   it). `ONLY=<regex>` runs some parts.
+- `e2e-retention.mjs` (`ADMIN_TOKEN=… node e2e-retention.mjs <baseUrl> <outDir>`; `VP=phone,desktop`): the usage
+  events of a real first visit (story, guide, the first step, a Today row, a Casual run, a buy and Undo, the tab
+  hidden, a visit "two days later"): every event the page sends carries the fields the admin page reads and only
+  those, every batch is answered 200, and `/admin` → Retention shows the player in today's cohort, the First steps
+  funnel, the quit point and the event log's size (screenshot `admin-retention.png`).
 - `e2e-flow.mjs` (`ADMIN_TOKEN=… node e2e-flow.mjs <baseUrl> <outDir>`): first-session flow at the three viewports.
   The Today card's Tower row for a player whose Tower opened by a first Seal (given with the admin API): with under 3
   hero builds it says what a climb needs (n/3) and leads to the free floor, then to the Arena; with 3 builds it

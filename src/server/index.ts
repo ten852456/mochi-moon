@@ -20,7 +20,7 @@ import { adminErrors, adminErrorsClear, flushClientErrors, handleClientError } f
 import { WIN_TARGET } from '../sim/run';
 import { cleanName, isDefaultName } from './game/validate';
 import {
-  adminAnnounce, adminFeedback, adminFeedbackDone, adminGate, adminOverview, adminRuns, adminWaitlist, handleAnnounce,
+  adminAnnounce, adminFeedback, adminFeedbackDone, adminGate, adminOverview, adminRetention, adminRuns, adminWaitlist, handleAnnounce,
   handleEvents, handleFeedback, handleWaitlist, logEvent, waitlistCsv,
 } from './routes/site';
 
@@ -155,6 +155,7 @@ const routes: Record<string, Route> = {
 const adminRoutes: Record<string, Route> = {
   'GET /api/admin/overview': (_req, q) => adminOverview(q),
   'GET /api/admin/v51': (_req, q) => adminV51(q),
+  'GET /api/admin/retention': (_req, q) => adminRetention(q),
   'GET /api/admin/feedback': () => adminFeedback(),
   'POST /api/admin/feedback/done': async (req) => adminFeedbackDone(await readBody(req)),
   'GET /api/admin/errors': () => adminErrors(),

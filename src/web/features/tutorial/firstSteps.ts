@@ -13,6 +13,8 @@ import { farm } from '../town/farmUI';
 import { vault } from '../town/vaultUI';
 import { tower } from '../tower/towerUI';
 import { openLayer } from '../../ui/layers';
+import { track } from '../../app/track';
+import type { FirstStepId } from '../../../shared/events';
 
 // per player: another account in the same browser starts its own path
 const KEY = () => 'mm.steps.v1:' + M.playerId();
@@ -21,7 +23,8 @@ const HIDE_KEY = () => 'mm.steps.hidden:' + M.playerId();
 const runsDone = () => Math.max(vault?.runs ?? 0, M.localHistory().length);
 
 interface StepDef {
-  id: string;
+  /** also the `first_step` event's step: the admin funnel lists them in shared/events.ts order */
+  id: FirstStepId;
   th: string;
   en: string;
   done: () => boolean;
@@ -86,6 +89,7 @@ const hidden = () => {
   }
 };
 
+const told = new Set<string>();
 /** the next step not done yet (steps done once stay done, even if a hero is recalled later) */
 function progress() {
   const done = doneSet();
@@ -94,6 +98,9 @@ function progress() {
     if (!done.has(s.id) && s.done()) {
       done.add(s.id);
       changed = true;
+      // once per step and browser (the done set is kept; `told` covers a browser that blocks storage)
+      if (!told.has(s.id)) track('first_step', { step: s.id });
+      told.add(s.id);
     }
   if (changed) saveDone(done);
   return { done, next: STEPS.find((s) => !done.has(s.id)) ?? null };

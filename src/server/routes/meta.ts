@@ -40,6 +40,12 @@ const runRow = (r: FinishedRun) => ({
 const better = (a: Pick<FinishedRun, 'wins' | 'losses' | 'day'>, b: Pick<FinishedRun, 'wins' | 'losses' | 'day'>) =>
   b.wins - a.wins || a.losses - b.losses || a.day - b.day;
 
+// Allow a class or office on one Wi-Fi.
+const LOOKS_PER_IP = 100;
+
+// Allow a class or office on one Wi-Fi.
+const NAMES_PER_IP = 100;
+
 export function rewardFor(wins: number, losses: number) {
   // never read past the table (the win target can change): the last entry is the full-run reward
   const base = STARDUST_BY_WINS[Math.max(0, Math.min(wins, WIN_TARGET, STARDUST_BY_WINS.length - 1))] ?? 0;
@@ -259,7 +265,7 @@ export function handleRank(q: URLSearchParams): Res {
 export function handleLook(body: any, ip: string): Res {
   const playerId = cleanId(body?.playerId);
   if (!playerId) return bad('bad request');
-  if (!allow('lkip:' + ip, 60, 3_600_000)) return bad('too many changes, try again later', 429);
+  if (!allow('lkip:' + ip, LOOKS_PER_IP, 3_600_000)) return bad('too many changes, try again later', 429);
   if (!Object.hasOwn(db.players, playerId)) return bad('unknown player', 404);
   if (!allow('lk:' + playerId, 30, 3_600_000)) return bad('too many changes, try again later', 429);
   const p = db.players[playerId];
@@ -297,7 +303,7 @@ export function handleRename(body: any, ip: string): Res {
   const playerId = cleanId(body?.playerId);
   if (!playerId) return bad('bad request');
   // the IP limit first: random ids from one IP stop here before they can add any per-player key
-  if (!allow('rnip:' + ip, 20, 3_600_000)) return bad('too many name changes, try again later', 429);
+  if (!allow('rnip:' + ip, NAMES_PER_IP, 3_600_000)) return bad('too many name changes, try again later', 429);
   const name = cleanName(body?.name, playerId);
   const known =
     Object.hasOwn(db.players, playerId) ||

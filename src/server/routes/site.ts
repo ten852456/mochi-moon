@@ -87,6 +87,12 @@ function saveSite() {
 // ---------- rate limits (memory only) ----------
 const hits = new Map<string, number[]>();
 /** true when `key` made fewer than `max` calls in the last `ms` (and counts this one) */
+// Allow a class or office on one Wi-Fi.
+const WAITLIST_PER_IP = 40;
+
+// Allow a class or office on one Wi-Fi.
+const FEEDBACK_PER_IP = 60;
+
 export function allow(key: string, max: number, ms: number): boolean {
   const now = Date.now();
   const list = (hits.get(key) ?? []).filter((t) => now - t < ms);
@@ -207,7 +213,7 @@ export function handleWaitlist(body: any, ip: string): Res {
   if (email && !EMAIL.test(email)) return bad('email looks wrong');
   if (wallet && !SOL.test(wallet)) return bad('Solana address looks wrong');
   // the limit counts well-formed sign-ups only: a typo answers 400 and does not use up the person's tries
-  if (!allow('wl:' + ip, 6, 3_600_000)) return bad('too many sign-ups from here, try later', 429);
+  if (!allow('wl:' + ip, WAITLIST_PER_IP, 3_600_000)) return bad('too many sign-ups from here, try later', 429);
   const keys = [telegram && 'tg:' + norm(telegram), x && 'x:' + norm(x), email && 'em:' + email.toLowerCase()].filter(Boolean) as string[];
   const known = site.waitlist.find((w) =>
     keys.some((k) => k === 'tg:' + norm(w.telegram ?? '') || k === 'x:' + norm(w.x ?? '') || k === 'em:' + (w.email ?? '').toLowerCase()),
@@ -233,7 +239,7 @@ export function handleWaitlist(body: any, ip: string): Res {
 // ---------- feedback ----------
 export function handleFeedback(body: any, ip: string): Res {
   if (str(body?.hp, 100)) return { status: 200, json: { ok: true } };
-  if (!allow('fb:' + ip, 20, 3_600_000)) return bad('too much feedback from here, try later', 429);
+  if (!allow('fb:' + ip, FEEDBACK_PER_IP, 3_600_000)) return bad('too much feedback from here, try later', 429);
   const rating = Number.isInteger(body?.rating) && body.rating >= 1 && body.rating <= 5 ? body.rating : undefined;
   const text = str(body?.text, 1000);
   if (!rating && !text) return bad('add a rating or a few words');

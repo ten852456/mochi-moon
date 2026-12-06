@@ -414,8 +414,8 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   }
   // waitlist sign-ups are rate limited per IP
   const codes: number[] = [];
-  for (let i = 0; i < 8; i++) codes.push((await post('/api/waitlist', { telegram: `@sec_${tag}_${i}`, consent: true }))[0]);
-  check('site: waitlist allows a few sign-ups per IP per hour, then 429', codes.includes(429) && codes.filter((c) => c === 200).length <= 6, codes.join(','));
+  for (let i = 0; i < 42; i++) codes.push((await post('/api/waitlist', { telegram: `@sec_${tag}_${i}`, consent: true }))[0]);
+  check('site: waitlist allows a few sign-ups per IP per hour, then 429', codes.includes(429) && codes.filter((c) => c === 200).length <= 40, codes.join(','));
 }
 
 // ---- Moon Points, titles and badges (routes/meta.ts, game/rank.ts): cosmetic, but only what was earned ----

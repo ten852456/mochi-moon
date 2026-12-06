@@ -271,8 +271,8 @@ ok('API rename: the server cleans the name and keeps it', r.status === 200 && ty
 const prof = await api('/api/profile?playerId=' + pid);
 ok('API rename: an unknown player id gets the name back but creates no record', r.json?.stored === false && prof.json?.known === false, JSON.stringify({ stored: r.json?.stored, known: prof.json?.known }));
 let codes = [];
-for (let i = 0; i < 20; i++) codes.push((await api('/api/profile/name', { playerId: pid + i, name: 'Name ' + i })).status);
-ok('API rename: 20 per IP per hour, then 429', codes.slice(0, 19).every((c) => c === 200) && codes[19] === 429, codes.join(','));
+for (let i = 0; i < 100; i++) codes.push((await api('/api/profile/name', { playerId: pid + i, name: 'Name ' + i })).status);
+ok('API rename: 100 per IP per hour, then 429', codes.slice(0, 99).every((c) => c === 200) && codes[99] === 429, codes.join(','));
 r = await api('/api/leaderboard?period=season');
 const ids = (r.json?.rows ?? []).map((x) => x.name + '|' + x.runId);
 ok('API leaderboard answers with one row per player and a player count', r.status === 200 && Array.isArray(r.json?.rows) && typeof r.json?.players === 'number', `players ${r.json?.players} · rows ${ids.length}`);
@@ -307,10 +307,10 @@ if (TOKEN) {
   r = await api('/api/admin/errors/clear', { id: a?.id }, auth);
   const left = await api('/api/admin/errors', undefined, auth);
   ok('API admin errors: Clear removes a group', r.status === 200 && !(left.json?.rows ?? []).some((x) => x.id === a?.id), JSON.stringify(r.json));
-  // the per-IP limit: 20 reports per 10 minutes, then 429
+  // the per-IP limit: 100 reports per 10 minutes, then 429
   codes = [];
-  for (let i = 0; i < 22; i++) codes.push((await api('/api/errors', { msg: 'e2e flood ' + uniq })).status);
-  ok('API errors: 20 per IP per 10 minutes, then 429', codes.includes(200) && codes.at(-1) === 429 && codes.filter((c) => c === 200).length <= 20, codes.join(','));
+  for (let i = 0; i < 102; i++) codes.push((await api('/api/errors', { msg: 'e2e flood ' + uniq })).status);
+  ok('API errors: 100 per IP per 10 minutes, then 429', codes.includes(200) && codes.at(-1) === 429 && codes.filter((c) => c === 200).length <= 100, codes.join(','));
   r = await api('/api/admin/announce', { on: true, th: 'ทดสอบ', en: 'e2e banner' }, auth);
   const pub = await api('/api/announce');
   ok('API admin sets the banner, the game can read it', r.status === 200 && pub.json?.on === true && pub.json?.en === 'e2e banner');

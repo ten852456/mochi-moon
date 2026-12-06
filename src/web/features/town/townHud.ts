@@ -19,6 +19,7 @@ export interface TownHudCtx {
   heroArt: (id: string) => string;
   /** a run is in progress (Play says Continue) */
   running: boolean;
+  marketOpen: boolean;
   /** phones: which card shows under the map; short landscape screens: which card is open (null = both folded) */
   tab: TownTab | null;
   restoreOpen: boolean;
@@ -195,7 +196,7 @@ function navHTML(ctx: TownHudCtx): string {
       <span class="tn-play-s">${ctx.running ? L('ต่อ', 'Go') : L('เล่น', 'Play')}</span>
       <span class="tn-play-l"><b>${ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น · สนามประลอง', 'Play · Arena')}</b><small>${f?.runLimit ? L(`ทั่วไปฟรี · แรงค์ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`) : L('ทั่วไปฟรี', 'Casual is free')}</small></span></button>
     <button class="tn-nav-i tn-n-tower" data-a="goto" data-i="tower" data-key="t">${ICON.tower}<span>${L('หอคอย', 'Tower')}</span></button>
-    <button class="tn-nav-i tn-n-market" data-a="goto" data-i="market" data-key="m">${ICON.market}<span>${L('ตลาด', 'Market')}</span></button>
+    ${ctx.marketOpen ? `<button class="tn-nav-i tn-n-market" data-a="goto" data-i="market" data-key="m">${ICON.market}<span>${L('ตลาด', 'Market')}</span></button>` : ''}
   </nav>`;
 }
 

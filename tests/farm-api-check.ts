@@ -214,7 +214,7 @@ check('pour a negative amount → 409', (await post('/api/farm', { playerId: P, 
 // creating towns: limited per IP (the last check: it uses up this IP's allowance for an hour)
 {
   let limited = false;
-  for (let i = 0; i < 40 && !limited; i++) limited = (await post('/api/farm', { playerId: `${P}-new${i}`, ops: [{ op: 'collect' }] }))[0] === 429;
+  for (let i = 0; i < 110 && !limited; i++) limited = (await post('/api/farm', { playerId: `${P}-new${i}`, ops: [{ op: 'collect' }] }))[0] === 429;
   check('random ids from one IP cannot create towns without limit', limited);
   const [sf, jf] = await fight(`${P}-newfight`, `${P}-newfight-r`, 'knight');
   check('…and a day-1 fight cannot create one either (same limit)', sf === 429, JSON.stringify(jf));

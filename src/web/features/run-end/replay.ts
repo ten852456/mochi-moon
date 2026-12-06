@@ -113,18 +113,19 @@ function goals(i: GoalInput): (Goal & { left: number })[] {
         : L(`อีก ${need} แต้มจันทร์ถึง${name}`, `${need} more Moon Points to ${name}`));
     }
   }
+  // goals of one run: a run's wins do not carry over, so each says the whole target and how short this run fell
   const toGo = i.winTarget - i.wins;
   if (!i.won && !i.crowned)
-    add('crown', toGo / i.winTarget, L(`อีก ${toGo} ชนะ ${i.heroName} จะได้สวมมงกุฎดวงจันทร์`, `${toGo} more ${wins(toGo)} and ${i.heroName} wears the moon crown`));
+    add('crown', toGo / i.winTarget, L(`มงกุฎดวงจันทร์ของ ${i.heroName}: ชนะ ${i.winTarget} ในรอบเดียว (รอบนี้ ${i.wins} ขาดอีก ${toGo})`, `The moon crown for ${i.heroName}: ${i.winTarget} wins in one run (this run: ${i.wins}, ${toGo} short)`));
   if (i.seals === 0 && i.wins < i.sealWins) {
     const n = i.sealWins - i.wins;
-    add('seal', n / i.sealWins, L(`ชนะอีก ${n} ครั้งในรอบเดียว ได้ตราใบแรก (ชนะ ${i.sealWins}+)`, `${n} more ${wins(n)} in one run earns your first Seal (${i.sealWins}+ wins)`));
+    add('seal', n / i.sealWins, L(`ตราใบแรก: ชนะ ${i.sealWins} ครั้งในรอบเดียว (รอบนี้ ${i.wins} ขาดอีก ${n})`, `Your first Seal: win ${i.sealWins} fights in one run (this run: ${i.wins}, ${n} short)`));
   }
   if (i.won && i.losses > 0 && !i.flawless)
     add('flawless', i.losses / i.winTarget, L(`มงกุฎไร้พ่าย: ชนะ ${i.winTarget} แพ้ 0 (รอบนี้แพ้ ${i.losses})`, `A flawless crown: ${i.winTarget} wins, 0 losses (this run: ${i.losses})`));
   if (!i.won && i.wins < i.bestWins) {
     const n = i.bestWins + 1 - i.wins;
-    add('best', n / i.winTarget, L(`ชนะให้เกินสถิติ ${i.bestWins} ครั้งของคุณ (อีก ${n} ชนะ)`, `Beat your best of ${i.bestWins} ${wins(i.bestWins)} (${n} more)`));
+    add('best', n / i.winTarget, L(`ชนะให้เกินสถิติ ${i.bestWins} ครั้งในรอบเดียวของคุณ (รอบนี้ ${i.wins})`, `Beat your best of ${i.bestWins} ${wins(i.bestWins)} in one run (this run: ${i.wins})`));
   }
   if (i.team !== null && i.team < 3) {
     const n = 3 - i.team;

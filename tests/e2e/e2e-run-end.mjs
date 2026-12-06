@@ -134,9 +134,9 @@ async function scenario(view, lang, won, opts = {}) {
   ok(`${label}: stars filled = wins`, (await p.locator('.re-star.on').count()) === (won ? 10 : 7) && (await p.locator('.re-star').count()) === 10);
   ok(`${label}: stardust counted up to the reward`, (lang === 'en' ? /\+\s*(160|80)\s*stardust/ : /\+\s*(160|80)\s*ผงดาว/).test(t), t.match(/\+\s*\d+\s*\S+/)?.[0]);
   ok(`${label}: stardust total + next title bar`, (await has('.re-bar i')) && (lang === 'en' ? /more stardust to/ : /ผงดาว ได้ฉายา/).test(t));
-  // one next goal, the nearest: a crown 3 wins away after the 7-win loss, the flawless crown after a 10-2 crown
+  // one next goal, the nearest: the crown (this run fell 3 short) after the 7-win loss, the flawless crown after a 10-2 crown
   const goal = (await p.locator('.re-goal').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
-  ok(`${label}: one next-goal card, the nearest goal`, (await p.locator('.re-goal').count()) === 1 && (lang === 'en' ? (won ? /Next goal.*flawless crown/i : /Next goal.*3 more wins and .+ wears the moon crown/i) : won ? /เป้าต่อไป.*มงกุฎไร้พ่าย/ : /เป้าต่อไป.*อีก 3 ชนะ/).test(goal), goal);
+  ok(`${label}: one next-goal card, the nearest goal`, (await p.locator('.re-goal').count()) === 1 && (lang === 'en' ? (won ? /Next goal.*flawless crown/i : /Next goal.*moon crown for .+: 10 wins in one run \(this run: 7, 3 short\)/i) : won ? /เป้าต่อไป.*มงกุฎไร้พ่าย/ : /เป้าต่อไป.*ชนะ 10 ในรอบเดียว \(รอบนี้ 7 ขาดอีก 3\)/).test(goal), goal);
   const gb = await p.locator('.re-goal').boundingBox();
   ok(`${label}: the goal sits right above "Play again"`, !!gb && !!again && gb.y + gb.height <= again.y + 1 && again.y - (gb.y + gb.height) < 40, gb && again ? `${Math.round(gb.y + gb.height)} → ${Math.round(again.y)}` : 'missing');
   // "Play again" says what it does: the same hero, Casual, free; "Other hero" is beside it

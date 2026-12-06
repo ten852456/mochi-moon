@@ -101,7 +101,7 @@ async function flow(vp) {
     ok(`${L}: run end: "Play again" will start the same hero at once, and says "Casual · free"`, b.go === 'start' && (en ? /Play again · .+ Casual · free/ : /เล่นอีกรอบ · .+ ทั่วไป · ฟรี/).test(b.text), `${b.go} ${b.text}`);
     ok(`${L}: run end: "Other hero" beside it`, await s.visible('.re-other[data-a="home"]'));
     const goal = await s.text('.re-goal');
-    ok(`${L}: run end: one next-goal card: the crown, 3 wins away`, (await s.count('.re-goal')) === 1 && (en ? /NEXT GOAL.*3 more wins and .+ wears the moon crown/i : /เป้าต่อไป.*อีก 3 ชนะ/).test(goal), goal);
+    ok(`${L}: run end: one next-goal card: the crown, the whole target and how short this run fell`, (await s.count('.re-goal')) === 1 && (en ? /NEXT GOAL.*moon crown for .+: 10 wins in one run \(this run: 7, 3 short\)/i : /เป้าต่อไป.*ชนะ 10 ในรอบเดียว \(รอบนี้ 7 ขาดอีก 3\)/).test(goal), goal);
     // the reading order on the screen: result → earnings → next goal → Play again (wide: the earnings head the right panel)
     const m = await s.p.evaluate(() => {
       const box = (q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r ? { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) } : null; };

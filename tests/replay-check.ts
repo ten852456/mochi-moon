@@ -50,12 +50,12 @@ const g: GoalInput = {
   moonPts: null, seals: 1, sealWins: 3, line: null, team: null, towerBest: null,
 };
 setLang('en');
-check('a lost run with 4 wins: the crown, 6 wins away', nearestGoal(g)?.kind === 'crown' && /6 more wins and Witch wears the moon crown/.test(nearestGoal(g)!.text), nearestGoal(g));
-check('9 wins: "1 more win" (singular)', /1 more win and/.test(nearestGoal({ ...g, wins: 9 })!.text));
+check('a lost run with 4 wins: the crown, the whole target and how short this run fell (wins do not carry over)', nearestGoal(g)?.kind === 'crown' && /^The moon crown for Witch: 10 wins in one run \(this run: 4, 6 short\)$/.test(nearestGoal(g)!.text), nearestGoal(g));
+check('no per-run goal reads as if the wins of this run carried over ("n more wins")', [g, { ...g, wins: 2, bestWins: 2, seals: 0 }, { ...g, wins: 5, crowned: true, bestWins: 7 }].every((x) => !/more win/.test(nearestGoal(x)!.text)));
 check('no wins at all and nothing else known: no goal (nothing in reach)', nearestGoal({ ...g, wins: 0, bestWins: 0 }) === null);
-check('2 wins and no Seal yet: the first Seal (1 win away) beats the crown (8 away)', nearestGoal({ ...g, wins: 2, bestWins: 2, seals: 0 })?.kind === 'seal', nearestGoal({ ...g, wins: 2, seals: 0 }));
+check('2 wins and no Seal yet: the first Seal (1 short of 3 in one run) beats the crown (8 short)', nearestGoal({ ...g, wins: 2, bestWins: 2, seals: 0 })?.kind === 'seal' && /^Your first Seal: win 3 fights in one run \(this run: 2, 1 short\)$/.test(nearestGoal({ ...g, wins: 2, bestWins: 2, seals: 0 })!.text), nearestGoal({ ...g, wins: 2, bestWins: 2, seals: 0 }));
 check('the store not loaded: no Seal goal', nearestGoal({ ...g, wins: 2, bestWins: 2, seals: null })?.kind === 'crown');
-check('under your best, hero already crowned: beat your best', nearestGoal({ ...g, wins: 5, crowned: true, bestWins: 7 })?.kind === 'best' && /Beat your best of 7 wins \(3 more\)/.test(nearestGoal({ ...g, wins: 5, crowned: true, bestWins: 7 })!.text));
+check('under your best, hero already crowned: beat your best', nearestGoal({ ...g, wins: 5, crowned: true, bestWins: 7 })?.kind === 'best' && /^Beat your best of 7 wins in one run \(this run: 5\)$/.test(nearestGoal({ ...g, wins: 5, crowned: true, bestWins: 7 })!.text));
 check('a crown with 2 losses, never flawless: the flawless crown', nearestGoal({ ...g, won: true, wins: 10, losses: 2, crowned: true, bestWins: 10 })?.kind === 'flawless');
 check('a flawless crown, all done: no goal', nearestGoal({ ...g, won: true, wins: 10, losses: 0, crowned: true, flawless: true, bestWins: 10 }) === null);
 {

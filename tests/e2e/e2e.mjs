@@ -655,12 +655,19 @@ async function run(vp, { ranked = false, full = false } = {}) {
     ok(`${L}: run end: shows a stardust reward`, await s.waitFor('.mm-reward-n b', 8000), (await s.text('.re-dust')).slice(0, 120));
     ok(`${L}: run end: Play again is on screen`, await s.visible('.mm-over [data-a="home"], .re-again'));
     if (ranked) ok(`${L}: run end: a Ranked run shows its Moon Points line`, await s.has('.mm-over .rk-receipt, .rk-receipt'));
-    // the button pulses (never "stable" for Playwright): a forced click, like a finger's tap
+    // "Play again" starts the same hero at once when that is possible (Casual: always here), else it opens the hero
+    // pick and says so on the button. It pulses (never "stable" for Playwright): a forced click, like a finger's tap
+    const go = await s.p.locator('.re-again').first().getAttribute('data-go').catch(() => null);
+    const hero0 = await s.p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || '{}').hero);
+    if (!ranked) ok(`${L}: run end: Play again will start the same hero (Casual, free)`, go === 'start' && /ทั่วไป · ฟรี/.test(await s.text('.re-again')), `${go} ${await s.text('.re-again')}`);
+    else ok(`${L}: run end: a Ranked "Play again" names the ticket or falls back to Casual`, /ตั๋ว 1 ใบ|ทั่วไป/.test(await s.text('.re-again')), await s.text('.re-again'));
     for (let i = 0; i < 2 && (await s.view()) === 'over'; i++) {
-      await s.p.locator('.re-again[data-a="home"]').first().click({ force: true, timeout: 3000 }).catch(() => {});
-      await s.p.waitForTimeout(1200);
+      await s.p.locator('.re-again').first().click({ force: true, timeout: 3000 }).catch(() => {});
+      await s.p.waitForTimeout(1500);
     }
-    ok(`${L}: run end: Play again goes to the hero pick`, (await s.view()) === 'title', await s.view());
+    const now = await s.p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || 'null'));
+    if (go === 'start') ok(`${L}: run end: Play again starts the next run: the same hero in the day-1 shop`, (await s.view()) === 'shop' && now?.hero === hero0 && now?.day === 1 && now?.wins === 0, `${await s.view()} ${hero0} → ${now?.hero}`);
+    else ok(`${L}: run end: Play again goes to the hero pick`, (await s.view()) === 'title', await s.view());
     s.clean('run');
   } finally {
     await s.close();

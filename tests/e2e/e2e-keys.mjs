@@ -4,7 +4,7 @@
 // Town: Enter = Play → hero pick: 1-3 pick a hero, Enter = Start → shop: 1-5 buy (an upgrade with two branches opens
 // the branch picker: 1 / 2, A / B or ← / → highlight, Enter takes it, Esc closes), Space = fight → fight: Space =
 // skip → result: Enter = next day (a held Enter does not also act on the next screen) → relic 1-3, last chance 1-3,
-// mark 1-9 → run end: Enter skips the reveal, Enter = play again.
+// mark 1-9 → run end: Enter skips the reveal, Enter = play again (the same hero, straight to the day-1 shop).
 import { VIEWPORTS, ok, session, summary } from './lib.mjs';
 
 const runOf = (s) => s.p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || 'null'));
@@ -181,9 +181,11 @@ async function desktop() {
     ok(`${L}: run end: still on the run end after Esc`, (await s.view()) === 'over', await s.view());
     await s.shot('run-end-keys');
     ok(`${L}: run end: Play again shows its key`, await s.visible('.re-again .re-kbd, .re-again .kb-hint'));
+    const ended = await runOf(s);
     await key(s, 'Enter', 1400);
     if ((await s.view()) === 'over') await key(s, 'Enter', 1400); // the reveal was still going
-    ok(`${L}: run end: Enter = play again goes to the hero pick`, (await s.view()) === 'title', await s.view());
+    const next = await runOf(s);
+    ok(`${L}: run end: Enter = play again starts the same hero in the day-1 shop`, (await s.view()) === 'shop' && next?.hero === ended?.hero && next?.id !== ended?.id && next?.day === 1 && next?.wins === 0, `${await s.view()} ${ended?.hero} → ${next?.hero} day ${next?.day}`);
     s.clean('keyboard run');
   } finally {
     await s.close();

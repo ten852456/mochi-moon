@@ -54,6 +54,11 @@ export interface Retention {
   quits: { where: string; all: number; first: number }[];
   /** the prologue, by each browser's first answer */
   story: { watched: number; skipped: number };
+  /**
+   * The next run: finished runs in the window, "Play again" taps at the run end and on the town's shortcut, how many
+   * of those taps started the same hero and mode at once, and the next-goal cards shown at a run's end, by kind.
+   */
+  replay: { runEnds: number; end: number; town: number; same: number; goals: { kind: string; n: number }[] };
 }
 
 export interface RetentionOpts {
@@ -196,8 +201,21 @@ export function retention(evs: EventRow[], now: number, opts: RetentionOpts): Re
     story[e.action === 'watched' ? 'watched' : 'skipped']++;
   }
 
+  // the next run: "Play again" taps and the next-goal cards
+  const replay = { runEnds: 0, end: 0, town: 0, same: 0, goals: [] as { kind: string; n: number }[] };
+  const goalN = new Map<string, number>();
+  for (const e of evs) {
+    if (typeof e.t !== 'number' || !inWindow(bkDayNum(e.t))) continue;
+    if (e.e === 'run_end') replay.runEnds++;
+    else if (e.e === 'replay_tap') {
+      replay[e.src === 'town' ? 'town' : 'end']++;
+      if (Number(e.same) === 1) replay.same++;
+    } else if (e.e === 'next_goal_shown' && typeof e.kind === 'string' && e.kind) goalN.set(e.kind, (goalN.get(e.kind) ?? 0) + 1);
+  }
+  replay.goals = [...goalN].map(([kind, n]) => ({ kind, n })).sort((a, b) => b.n - a.n || (a.kind < b.kind ? -1 : 1));
+
   const totalOut = { n: total.n, d: Object.fromEntries(RETURN_DAYS.map((k) => [k, total.d[k].of ? total.d[k] : null])) as Record<ReturnDay, Back> };
-  return { today: dayName(today), days, cohorts, total: totalOut, perDay, steps, returnFirst, quits, story };
+  return { today: dayName(today), days, cohorts, total: totalOut, perDay, steps, returnFirst, quits, story, replay };
 }
 
 /** the UTC days whose files cover the Bangkok days of the window (one more at the front: Bangkok is ahead of UTC) */

@@ -48,7 +48,7 @@ console errors" and "no failed requests" for what it did.
   settings panel carries the run day and hero, reroll, one tap buys and
   Undo, hold-to-buy on: a tap does not buy and a hold does, the carousel swipe on upright phones, lock, sell from
   the skill sheet and Undo), the first fight (the arena's share of the screen, the HP bars on its top edge, live feed, speed, a status chip's explain card, Skip), the result (why
-  you won / lost), relic days, last chance and marks as they come, the run end (reward, Play again). The desktop
+  you won / lost), relic days, last chance and marks as they come, the run end (reward, Play again starts the same hero in the day-1 shop). The desktop
   plays the whole run; the phones give up after the first relic day.
 - **ranks**: a Ranked run (the server's offer) with one fight, given up; the run-end claim answer is stubbed with a
   step up, so the rank-up screen shows (tier, new checkpoint, frame) and closes; the leaderboard (Ranked tab with the
@@ -79,8 +79,16 @@ console errors" and "no failed requests" for what it did.
   fight's result where the header is folded away, and at the run end (on the screen, nothing over it, one tap opens
   the form, closing it leaves the game where it was). `VP=` picks viewports.
 - `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
-  reveal, tap to skip, reduced motion, records, share card, Enter / R, quick start, the rating sheet). The reward call
-  is stubbed.
+  reveal, tap to skip, reduced motion, records, share card, the one next-goal card right above "Play again", the
+  button's hero and mode, Details folded and opened, Enter / R / a tap start the same hero in the day-1 shop, "Other
+  hero" opens the pick, the rating sheet). The reward call is stubbed.
+- `e2e-replay.mjs`: the next run in one tap, at 1280x800 (English), 844x390 and 390x844 (Thai): a new player's town
+  has no shortcut; a finished Casual run's end screen reads result, earnings, one next goal, Play again, all on the
+  first screen, and one tap lands in the day-1 shop with the same hero; the town's shortcut (beside Play on wide
+  screens, the Today card's first row on upright phones) does the same and is hidden while a run is open; a hero that
+  is no longer usable makes the button say so and open the hero pick; a Ranked run names the ticket on the button,
+  and with no ticket left (the farm answer is patched) it says "Play again (Casual)" and starts a Casual run. The
+  `replay_tap` and `next_goal_shown` events are read from what the page posts. `VP=desktop,land,phone` picks viewports.
 - `e2e-net.mjs`: what the game says when the network lets it down, with stubbed replies at 390x844 and 1280x720 in
   Thai and English: a town that cannot be fetched (the message and Retry instead of an endless "Loading…", Retry
   loads it, a 429's reason in the player's language), `/api/fight` answering 429 (wait, not "refused this build") and

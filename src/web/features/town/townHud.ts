@@ -29,6 +29,8 @@ export interface TownHudCtx {
   away: string;
   /** the rank pill (tier, Moon Points; a button to the leaderboard), in the top bar */
   rank: string;
+  /** "play again" beside Play: the last hero and mode in one tap (null = no finished run, or one tap cannot start it) */
+  again: { art: string; hero: string; label: string; note: string } | null;
 }
 
 const bname = (b: string) => BUILDING_BY_ID[b]?.name ?? b;
@@ -131,6 +133,16 @@ function todayRows(ctx: TownHudCtx): Row[] {
   return rows;
 }
 
+/**
+ * "Play again" as the Today card's first row: upright phones (the card sits right under the map; wide screens have
+ * the button beside Play instead, farm.css). Not one of the card's counted rows.
+ */
+function againRowHTML(ctx: TownHudCtx): string {
+  const a = ctx.again;
+  if (!a || ctx.running) return '';
+  return `<div class="tn-row tn-row-again"><span class="tn-ri">${a.art}</span><span class="tn-rt">${L('เล่นอีกรอบ', 'Play again')}: ${esc(a.hero)}<small>${esc(a.note)}</small></span>${act('again', 'replay', L('เล่นเลย', 'Play now'), 'pink', 'town')}</div>`;
+}
+
 function todayHTML(ctx: TownHudCtx): string {
   const f = FU.farm;
   const rows = todayRows(ctx);
@@ -146,7 +158,7 @@ function todayHTML(ctx: TownHudCtx): string {
   const sorted = [...rows.filter((r) => !r.done), ...rows.filter((r) => r.done)];
   return `<section class="tn-card tn-today" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
     <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span></div>
-    ${note}${ctx.away}${ctx.steps}${f ? sorted.map(rowHTML).join('') : FU.loadStateHTML()}
+    ${note}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? sorted.map(rowHTML).join('') : FU.loadStateHTML()}
   </section>`;
 }
 
@@ -198,6 +210,7 @@ function navHTML(ctx: TownHudCtx): string {
     <button class="tn-play" data-a="enterArena" data-key="Enter" aria-label="${esc(ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
       <span class="tn-play-s">${ctx.running ? L('ต่อ', 'Go') : L('เล่น', 'Play')}</span>
       <span class="tn-play-l"><b>${ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น · สนามประลอง', 'Play · Arena')}</b><small>${f?.runLimit ? L(`ทั่วไปฟรี · แรงค์ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`) : L('ทั่วไปฟรี', 'Casual is free')}</small></span></button>
+    ${ctx.again && !ctx.running ? `<button class="tn-again" data-a="replay" data-i="town" aria-label="${esc(`${ctx.again.label} · ${ctx.again.note}`)}" title="${esc(`${ctx.again.label} · ${ctx.again.note}`)}">${ctx.again.art}<span class="tn-again-t"><b>↻ ${L('เล่นอีกรอบ', 'Play again')}</b><small>${esc(ctx.again.hero)} · ${esc(ctx.again.note)}</small></span></button>` : ''}
     <button class="tn-nav-i tn-n-tower" data-a="goto" data-i="tower" data-key="t">${ICON.tower}<span>${L('หอคอย', 'Tower')}</span></button>
     ${ctx.marketOpen ? `<button class="tn-nav-i tn-n-market" data-a="goto" data-i="market" data-key="m">${ICON.market}<span>${L('ตลาด', 'Market')}</span></button>` : ''}
   </nav>`;

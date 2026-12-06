@@ -1,10 +1,10 @@
 /**
- * Personal records and goals for the end-of-run screen: best wins, best win streak, biggest hit, crowns,
+ * Personal records for the end-of-run screen (its one next goal is in run-end/replay.ts): best wins, best win streak, biggest hit, crowns,
  * heroes played, stardust titles. Kept in this browser (localStorage, may be unavailable) and merged with the
  * server's profile numbers where the server sends them. Pure apart from storage.
  */
 import { L } from '../../../shared/i18n';
-import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
+import { HEROES_BY_ID } from '../../../sim/heroes';
 import { WIN_TARGET } from '../../../sim/run';
 import { localHistory } from './meta';
 
@@ -161,27 +161,6 @@ export function titleFor(total: number) {
   const next = TITLES[i + 1];
   const frac = next ? (total - cur.at) / (next.at - cur.at) : 1;
   return { name: tName(cur), next: next ? { name: tName(next), at: next.at } : null, frac: Math.max(0, Math.min(1, frac)), index: i };
-}
-
-/** One "what next" line. */
-export function nextGoal(s: RunStats, r: Recap, winTarget: number): string {
-  const untried = HEROES.filter((h) => !r.cur.heroes.includes(h.id)).length;
-  const uncrowned = HEROES.filter((h) => !r.cur.crowned.includes(h.id)).length;
-  if (s.won) {
-    if (s.losses > 0 && r.cur.flawless === 0) return L(`เป้าต่อไป: มงกุฎแบบไร้พ่าย (ชนะ ${winTarget} แพ้ 0)`, `Next goal: a flawless crown (${winTarget} wins, 0 losses)`);
-    if (uncrowned > 0) return L(`เป้าต่อไป: สวมมงกุฎให้ฮีโร่ตัวอื่น (ยังเหลือ ${uncrowned} ตัว)`, `Next goal: crown another hero (${uncrowned} still uncrowned)`);
-    return L('เป้าต่อไป: ทำสถิติใหม่บนกระดานผู้นำ', 'Next goal: climb the leaderboard');
-  }
-  const best = r.cur.bestWins;
-  if (s.wins < best) return L(`เป้าต่อไป: ชนะให้เกินสถิติ ${best} ครั้งของคุณ`, `Next goal: beat your best of ${nWins(best)}`);
-  if (r.cur.crowns === 0) {
-    const t = Math.min(winTarget, s.wins + 1);
-    return t >= winTarget
-      ? L(`เป้าต่อไป: มงกุฎดวงจันทร์ (ชนะ ${winTarget})`, `Next goal: the moon crown (${winTarget} wins)`)
-      : L(`เป้าต่อไป: ชนะ ${t} ครั้ง แล้วไปให้ถึงมงกุฎ`, `Next goal: ${nWins(t)}, then on to the crown`);
-  }
-  if (untried > 0) return L(`เป้าต่อไป: ลองฮีโร่ที่ยังไม่เคยเล่น (เหลือ ${untried} ตัว)`, `Next goal: try a hero you have not played (${untried} left)`);
-  return L('เป้าต่อไป: มงกุฎอีกใบ', 'Next goal: another crown');
 }
 
 // ---------- reveal timing (shared by the page's CSS delays and the sounds / count-ups) ----------

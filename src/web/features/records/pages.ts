@@ -6,6 +6,7 @@ import { L } from '../../../shared/i18n';
 import { IMAGES } from '../../art/assets';
 import { icon } from '../../ui/icons';
 import { nWins, titleFor, type Fresh, type Recap, type RevealPlan } from './records';
+import type { Goal } from '../run-end/replay';
 import { displayName } from '../../i18n/lang';
 import type { Explanation, Lock } from '../../../sim/explain';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -54,13 +55,6 @@ function lockCallout(l: Lock) {
 
 // ---------- end of run ----------
 
-export interface QuickHero {
-  id: string;
-  name: string;
-  art: string;
-  /** again = the hero of this run, new = never finished a run with it */
-  tag: 'again' | 'new' | '';
-}
 export interface OverData {
   won: boolean;
   conceded: boolean;
@@ -82,11 +76,14 @@ export interface OverData {
   total: number | null;
   recap: Recap;
   fresh: Fresh[];
-  goal: string;
+  /** the one nearest goal (features/run-end/replay.ts), null = none in reach: no card */
+  goal: Goal | null;
   /** the fight that ended a lost run */
   ended: { day: number; why?: string; tip?: string; close: boolean } | null;
-  /** heroes offered for the next run: one tap starts it */
-  quick: QuickHero[];
+  /** "Play again": its label, the small line saying the mode and what it costs, and whether it starts the run at once */
+  again: { label: string; note: string; start: boolean };
+  /** the Details fold (the four numbers, best moment, final build, every fight) is open */
+  details: boolean;
   /** v5.1 receipt lines (line rank, the Seal offer, "Replace the Save?"), ready HTML (vaultUI.ts) */
   receiptHTML?: string;
   plan: RevealPlan;
@@ -196,38 +193,48 @@ export function runOverPage(d: OverData) {
     const on = i < d.wins;
     return `<i class="re-star${on ? ' on' : ''}"><span class="e">${icon('star')}</span>${on ? `<span class="f" ${at(p.star0 + i * p.starGap)}>${icon('star')}</span>` : ''}</i>`;
   }).join('');
-  const quick = d.quick.length
-    ? `<div class="re-quick" role="group" aria-label="${L('เริ่มรอบใหม่ทันทีด้วยฮีโร่', 'Start a new run right away as')}">
-        <span class="re-quick-h">${L('หรือเริ่มทันทีด้วย', 'or jump straight in as')}</span>
-        ${d.quick
-          .map(
-            (h) => `<button class="re-hero" data-a="start" data-i="${h.id}" title="${esc(h.name)}">${h.art}<span class="re-hn">${esc(h.name)}</span>${
-              h.tag === 'again' ? `<span class="re-tag again">${L('ตัวเดิม', 'again')}</span>` : h.tag === 'new' ? `<span class="re-tag new">${L('ใหม่', 'new')}</span>` : ''
-            }</button>`,
-          )
-          .join('')}
-      </div>`
-    : '';
   const best = d.best
     ? `<div class="mm-best"><div class="mm-best-h">🌟 ${L('ช่วงเวลาที่ดีที่สุด · วันที่', 'Best moment · day')} ${d.best.day}</div><p>${esc(noteText(d.best))}</p>${
         d.best.fightId ? `<a class="mm-btn" href="${replayHref(d.best.fightId)}">${L('▶ ดู replay ไฟต์นี้', '▶ Watch this fight')}</a>` : ''
       }</div>`
     : '';
   const banner = d.won ? IMAGES.bannerVictory : IMAGES.bannerDefeat;
-  // what the run earned (stardust, the Seal and the Hero Book choice, records, the next goal). Wide screens show it at
-  // the top of the right panel; an upright screen is one column, where it sat under every button and below the fold
-  // (playtest audit 2026-12-06), so there it comes before the buttons
-  // (there "Play again" stays in reach at the bottom edge while the card scrolls, runend.css .re-stick)
+  // The screen reads: result → what the run earned → the one next goal → Play again. Wide screens: the result, the
+  // goal and the buttons in the left card, the earnings at the top of the right panel. An upright screen is one
+  // column: the earnings and the goal come before the buttons, and "Play again" stays in reach at the bottom edge
+  // while the card scrolls (runend.css .re-stick). The four numbers, the best moment, the final build and the fight
+  // list sit behind "Details".
   const top = uprightOver();
-  const again = `<button class="primary re-again" data-a="home">${L('เล่นอีกรอบ', 'Play again')}<kbd class="re-kbd" aria-hidden="true">Enter</kbd></button>`;
+  // "Other hero" only beside a button that starts a run: when the button itself opens the hero pick it would do the same
+  const again = `<div class="re-play"><button class="primary re-again" data-a="replay" data-i="end" data-go="${d.again.start ? 'start' : 'pick'}"><span class="re-again-t"><b>${esc(d.again.label)}</b><small>${esc(d.again.note)}</small></span><kbd class="re-kbd" aria-hidden="true">Enter</kbd></button>
+    ${d.again.start ? `<button class="re-other" data-a="home">${L('ฮีโร่ตัวอื่น', 'Other hero')}</button>` : ''}</div>`;
+  const goal = d.goal
+    ? `<div class="re-goal re-in k-${d.goal.kind}" ${at(p.records + 100)}>${icon('target')}<div class="re-goal-m"><small>${L('เป้าต่อไป', 'Next goal')}</small><b>${esc(d.goal.text)}</b>
+        <span class="re-goal-bar" aria-hidden="true"><i style="width:${Math.round(d.goal.done * 100)}%"></i></span></div></div>`
+    : '';
   const recap = `<div class="re-recap${top ? ' re-recap-top' : ''}">
     ${rewardBlock(d)}
     ${d.receiptHTML ? `<div class="re-in" ${at(d.plan.records)}>${d.receiptHTML}</div>` : ''}
     ${recordChips(d)}
-    <p class="re-goal re-in" ${at(p.records + 100)}>${icon('target')} <span>${esc(d.goal)}</span></p>
   </div>`;
   // profile / town: under "play again"; phones held sideways have them at the end of the right panel instead
   const sec = `<button class="ghost" data-a="profile">${L('โปรไฟล์ของฉัน', 'My profile')}</button><button class="ghost" data-a="town">${L('กลับเมือง', 'Back to town')}</button>${feedbackBtnHTML('ghost', true)}`;
+  const fold = `<button class="re-fold" data-a="overDetails" aria-expanded="${d.details}" aria-controls="reDetails"><span>${L('รายละเอียด', 'Details')}</span><small>${L('สถิติ · build · ทุกไฟต์', 'stats · build · every fight')}</small><i aria-hidden="true">${d.details ? '▴' : '▾'}</i></button>`;
+  const details = d.details
+    ? `<div class="re-details" id="reDetails">
+  <div class="mm-statgrid">
+    ${statCell(d.wins, L('ชนะ', 'Wins'), 0)}
+    ${statCell(d.losses, L('แพ้', 'Losses'), 0)}
+    ${statCell(d.streak, L('ชนะติดสูงสุด', 'Best streak'), 0)}
+    ${statCell(d.rating, L('คะแนน build', 'Build rating'), 0, 1000, 600)}
+  </div>
+  ${best}
+  <h3>${L('build สุดท้าย', 'Final build')} · ${esc(heroName(d.hero))}</h3>
+  ${d.buildHTML}
+  <h3>${L('ทุกไฟต์ในรอบนี้', 'Every fight of this run')}</h3>
+  ${d.historyHTML}
+  </div>`
+    : '';
   return `<div class="over-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="over-box re-wrap${d.on ? ' re-on' : ''}" style="--el:${ms(d.el)}">
   <section class="mm-over ${d.won ? 'won' : 'lost'}">
     ${sky()}
@@ -236,16 +243,11 @@ export function runOverPage(d: OverData) {
     <div class="mm-over-hero re-in" ${at(p.hero)}>${d.won ? `<span class="re-spot" aria-hidden="true"></span><span class="re-crown" aria-hidden="true">${icon('crown')}</span>` : ''}${d.heroArt}</div>
     <p class="mm-over-sub re-in" ${at(p.hero + 120)}>${overSub(d)}</p>
     <div class="mm-pips re-stars" role="img" aria-label="${L(`ชนะ ${d.wins} จาก ${d.winTarget}`, `${d.wins} of ${d.winTarget} wins`)}">${stars}</div>
-    <div class="mm-statgrid re-in" ${at(p.stats)}>
-      ${statCell(d.wins, L('ชนะ', 'Wins'), p.stats)}
-      ${statCell(d.losses, L('แพ้', 'Losses'), p.stats)}
-      ${statCell(d.streak, L('ชนะติดสูงสุด', 'Best streak'), p.stats)}
-      ${statCell(d.rating, L('คะแนน build', 'Build rating'), p.stats, 1000, 600)}
-    </div>
-    ${top ? `${recap}<div class="re-stick re-in" ${at(p.actions)}>${again}</div>` : ''}
+    ${top ? recap : ''}
+    ${goal}
+    ${top ? `<div class="re-stick re-in" ${at(p.actions)}>${again}</div>` : ''}
     <div class="mm-actions re-actions re-in" ${at(p.actions)}>
       ${top ? '' : again}
-      ${quick}
       <div class="re-sec">${sec}</div>
     </div>
   </section>
@@ -254,11 +256,8 @@ export function runOverPage(d: OverData) {
   ${endedBlock(d)}
   ${defendBlock(d)}
   <div class="re-more re-in" ${at(p.actions)}>
-  ${best}
-  <h3>${L('build สุดท้าย', 'Final build')} · ${esc(heroName(d.hero))}</h3>
-  ${d.buildHTML}
-  <h3>${L('ทุกไฟต์ในรอบนี้', 'Every fight of this run')}</h3>
-  ${d.historyHTML}
+  ${fold}
+  ${details}
   <div class="re-sec re-sec-alt">${sec}</div>
   </div>
   </div>

@@ -12,6 +12,8 @@ import * as RC from '../features/records/records';
 import * as RU from '../features/records/rank';
 import type { BadgeId, TitleId } from '../../shared/rank';
 import * as RF from '../features/run-end/runEndFx';
+import * as RP from '../features/run-end/replay';
+import { LINE_RANK_C, SEAL_D_WINS } from '../../shared/vault';
 import * as RunCarry from '../features/run-carry/runCarry';
 import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-end/shareCard';
 import { hashSeed } from '../../sim/rng';
@@ -821,6 +823,7 @@ const askVault = (when: View[]) => {
     vaultTried = true; // answered or failed: no automatic retry (a failed store leaves the usual hero offer)
     // the hero pick too: its offer may change once the store is known (the first-runs guarantee)
     if (when.includes(view) || view === 'title') render();
+    resumeReplay();
   });
 };
 /** arena mode picked on the hero-pick screen (remembered): casual is free, ranked costs a ticket */
@@ -848,6 +851,7 @@ function renderTown() {
     farmFetchedAt = Date.now();
     void FU.loadFarm(() => {
       if (view === 'town') render();
+      resumeReplay();
     });
   }
   const b = selected ? BUILDING_BY_ID[selected] : null;
@@ -940,10 +944,22 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(), rank: rankPillHTML() },
+    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(), rank: rankPillHTML(), again: townAgain() },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail,
   );
+}
+
+/**
+ * The town's "play again" shortcut beside Play: only when no run is open (a finished run whose results were not seen
+ * yet goes to its results first), a run was finished in this browser, and one tap can really start the same hero
+ * (else Play's hero pick is the way, and a new player's town stays as it is).
+ */
+function townAgain(): TH.TownHudCtx['again'] {
+  if (run || chainOn()) return null;
+  const plan = replayNow();
+  if (plan?.go !== 'start') return null;
+  return { art: heroArt(plan.hero, 'tiny'), hero: HEROES_BY_ID[plan.hero].name, label: plan.label, note: plan.note };
 }
 
 /**
@@ -972,7 +988,7 @@ function offerSeed(): number | null {
 function askRankedOffer() {
   const gen = ++rankedGen;
   rankedAsk = 'loading';
-  const show = () => (view === 'title' || view === 'over') && !launching && render();
+  const show = () => (view === 'title' || view === 'over' || (view === 'town' && !selected)) && !launching && render();
   void api.rankedOffer(M.playerId()).then(
     (o) => {
       if (gen !== rankedGen) return;
@@ -1214,19 +1230,21 @@ function pickFocusDom(id: string | null) {
 }
 
 /** Hero select: the chosen card bursts into the arena, then the run starts (same start as before: seed, track, voice). */
-function startHero(id: string) {
-  if (launching) return;
+function startHero(id: string): 'ok' | 'wait' | 'no' {
+  if (launching) return 'ok';
   const seed = offerSeed();
   // a Casual start waits while the store or the farm is still on its way (the first-runs offer guarantee is worked
   // out with them); a request that failed does not block play: the usual offer stands
   if (pickMode === 'casual' && !chainOn() && (vaultLoading || (!VU.vault && !vaultTried) || (!FU.farm && !farmTried))) {
     toast = L('กำลังโหลดข้อมูลฮีโร่ อีกครู่เดียว', 'Loading your heroes, one moment');
-    return render();
+    render();
+    return 'wait';
   }
-  if (seed === null || !offerOf(seed).includes(id)) return; // only an offered hero can start a run
+  if (seed === null || !offerOf(seed).includes(id)) return 'no'; // only an offered hero can start a run
   if (pickMode === 'ranked' && FU.outOfRuns()) {
     toast = L('ไม่มีตั๋วแรงค์: เล่นแบบทั่วไปได้ฟรี', 'No ranked tickets: play Casual for free');
-    return render();
+    render();
+    return 'no';
   }
   const mode = pickMode;
   const go = () => {
@@ -1246,13 +1264,99 @@ function startHero(id: string) {
     render();
   };
   const root = $panel.querySelector<HTMLElement>('.pickv');
-  if (!root || reducedMotion()) return go();
-  if (root.classList.contains('launch')) return;
+  if (!root || reducedMotion()) {
+    go();
+    return 'ok';
+  }
+  if (root.classList.contains('launch')) return 'ok';
   root.classList.add('launch');
   launching = true;
   sfx('fight_start', { force: true });
   scene.react('buy');
   setTimeout(go, 650);
+  return 'ok';
+}
+
+// ---------- play again: the last hero and mode, one tap (the run-end screen, the town's shortcut) ----------
+/** the hero and mode of the last finished run: the one on the end screen, else the newest in this browser's history */
+function lastPlayed(): { hero: string; mode: RP.ArenaMode } | null {
+  if (run && (run.phase === 'won' || run.phase === 'dead')) return { hero: run.hero, mode: run.mode ?? 'casual' };
+  const h = M.localHistory()[0];
+  return h && HEROES_BY_ID[h.hero] ? { hero: h.hero, mode: h.mode === 'ranked' ? 'ranked' : 'casual' } : null;
+}
+/** what "Play again" does right now (features/run-end/replay.ts has the rules); null = no finished run to repeat */
+function replayNow(): (RP.ReplayPlan & { hero: string }) | null {
+  const last = lastPlayed();
+  if (!last || !HEROES_BY_ID[last.hero]) return null;
+  const usable = FU.usablePool();
+  const noTicket = FU.outOfRuns();
+  // the same hero in Ranked needs the server's offer to deal it again: ask for the offer (once, like the hero pick)
+  if (last.mode === 'ranked' && !noTicket && !chainOn() && rankedSeed === null && rankedAsk === 'idle') askRankedOffer();
+  return {
+    hero: last.hero,
+    ...RP.replayPlan({
+      hero: last.hero, heroName: HEROES_BY_ID[last.hero].name, mode: last.mode, chain: chainOn(),
+      casualOk: !seedPick && (!usable || usable.includes(last.hero)), noTicket,
+      rankedOffer: rankedSeed === null ? null : R.offerFor('ranked', rankedSeed),
+    }),
+  };
+}
+/**
+ * A Casual seed whose offer has this hero. The Casual seed is the browser's to roll (randSeed), and the offer for a
+ * seed stays the sim's (R.offerFor, with the usable heroes and the first-runs guarantee): this only rolls until the
+ * hero is among the offered ones, so the start is checked like any other pick.
+ */
+function casualSeedWith(hero: string): number | null {
+  if (seedPick) return null;
+  const usable = FU.usablePool() ?? undefined;
+  const need = sealNeed();
+  const has = (s: number) => R.offerFor('casual', s, usable, need).includes(hero);
+  if (nextSeed !== null && has(nextSeed)) return nextSeed;
+  for (let i = 0; i < 300; i++) {
+    const s = randSeed();
+    if (has(s)) return s;
+  }
+  return null;
+}
+/** a "Play again" tap that waits for the store or the farm (the first-runs guarantee is worked out with them): it starts when they arrive */
+let replayWaiting: 'end' | 'town' | null = null;
+/** the store or the farm arrived: a "Play again" that waited for it goes on, if its screen is still up */
+function resumeReplay() {
+  const w = replayWaiting;
+  if (!w) return;
+  if (view === (w === 'end' ? 'over' : 'town')) replayGo(w, true);
+  else replayWaiting = null;
+}
+/** "Play again": start the plan's run at once, else open the hero pick in the plan's mode (never a dead end) */
+function replayGo(src: 'end' | 'town', retry = false) {
+  if (launching || runActive()) return;
+  replayWaiting = null;
+  const plan = replayNow();
+  if (plan && !retry) track('replay_tap', { src, same: plan.same ? 1 : 0, mode: plan.mode });
+  if (plan && pickMode !== plan.mode) {
+    pickMode = plan.mode;
+    store('mochi.mode', pickMode);
+  }
+  if (plan?.go === 'start') {
+    if (plan.mode === 'casual') {
+      const s = casualSeedWith(plan.hero);
+      if (s !== null) nextSeed = s;
+    }
+    const res = startHero(plan.hero);
+    if (res === 'ok') {
+      sfx('fight_start', { force: true });
+      return;
+    }
+    if (res === 'wait') {
+      replayWaiting = src;
+      return;
+    }
+  }
+  if (run && (run.phase === 'won' || run.phase === 'dead')) run = null;
+  pickFocus = null;
+  view = 'title';
+  saveRun();
+  render();
 }
 
 /** Buy-button label: "Buy (coin) 3"; when it can't be bought, the reason, plus the price in red if gold is short. */
@@ -2432,16 +2536,31 @@ function renderOver() {
   const ended = !won && !r.conceded && lastLog && !lastLog.won
     ? { day: lastLog.day, close: !!lastNote?.close, why: (en ? lastNote?.whyEn : undefined) ?? lastNote?.why, tip: (en ? lastNote?.tipEn : undefined) ?? lastNote?.tip }
     : null;
-  // the next run's heroes (the same offer the hero-pick screen shows): one tap starts it
-  const offered = chainOn() ? chainChoices ?? [] : offerOf(offerSeed());
-  const quick: P.QuickHero[] = offered
-    .map((id) => ({ id, name: HEROES_BY_ID[id].name, art: heroArt(id, 'tiny', offerLook(id)), tag: (id === r.hero ? 'again' : recap.cur.heroes.includes(id) ? '' : 'new') as P.QuickHero['tag'] }))
-    .sort((a, b) => Number(b.tag === 'again') - Number(a.tag === 'again'));
+  // "Play again": the same hero and mode in one tap when that is possible now, else what the button does instead
+  const next = replayNow()!;
+  // the one nearest goal, from numbers the browser has (features/run-end/replay.ts); none in reach = no card
+  const line = HEROES_BY_ID[r.hero].line;
+  const v = VU.vault;
+  const goal = RP.nearestGoal({
+    heroName: HEROES_BY_ID[r.hero].name, won, wins: r.wins, losses: r.losses, winTarget: R.WIN_TARGET,
+    crowned: recap.cur.crowned.includes(r.hero), flawless: recap.cur.flawless > 0, bestWins: recap.cur.bestWins,
+    moonPts: reward?.moon ? reward.moon.after : null,
+    seals: v ? v.seals.length + v.tray.length + v.mail.length : null, sealWins: SEAL_D_WINS,
+    line: v ? { name: LINE_NAME[line], rank: v.lineRank[line] ?? 0, need: LINE_RANK_C } : null,
+    team: TU.towerTeamSize(),
+    towerBest: TU.tower && TU.towerRevealed() ? Math.max(0, ...TU.tower.firstClears) : null,
+  });
+  if (overFor !== r.id) {
+    overFor = r.id;
+    overDetails = false;
+  }
+  // counted once per run, when the reward (and with it the goal's numbers) is in
+  overGoal = reward !== undefined ? goal?.kind ?? null : null;
   return stageSlot(true, 'over-slot bleed') + P.runOverPage({
     won, conceded: !!r.conceded, hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), wins: r.wins, losses: r.losses,
     winTarget: R.WIN_TARGET, days: r.log.length, rating: r.rating, streak: stats.streak, buildHTML: buildCardBlock(r),
     historyHTML: P.historyList(r.log, notes), best: M.bestNote(r.id), reward, total, recap,
-    fresh: RC.freshRecords(stats, recap, reward?.bestWins), goal: RC.nextGoal(stats, recap, R.WIN_TARGET), ended, quick,
+    fresh: RC.freshRecords(stats, recap, reward?.bestWins), goal, ended, again: { label: next.label, note: next.note, start: next.go === 'start' }, details: overDetails,
     receiptHTML: VU.receiptHTML(r.hero, r.id, reward) + RU.moonReceiptHTML(reward?.moon) + DC.defenseLineHTML(r.log),
     plan, el: clock.el, on: clock.on, rewardAt,
   });
@@ -2498,11 +2617,20 @@ function cardData(r: R.RunState): CardData {
 }
 
 let overFocused = '';
+/** the run on the end screen, whether its Details are open, and its goal's kind (for the next_goal_shown event) */
+let overFor = '';
+let overDetails = false;
+let overGoal: RP.GoalKind | null = null;
+const GOAL_SEEN_KEY = 'mochi.goal.seen';
 /** After the end screen renders: count-ups, the share card, focus on "Play again" once the reveal is over. */
 function overAfterRender() {
   const r = run;
   if (!r) return;
   askAfterRun({ runId: r.id, hero: r.hero, wins: r.wins, day: r.day, heroName: HEROES_BY_ID[r.hero]?.name }, () => RF.revealing());
+  if (overGoal && fetchStore(GOAL_SEEN_KEY) !== r.id) {
+    store(GOAL_SEEN_KEY, r.id);
+    track('next_goal_shown', { kind: overGoal });
+  }
   RF.countUps($panel, () => {
     if (overFocused === r.id) return;
     overFocused = r.id;
@@ -2548,14 +2676,8 @@ function overKey(e: KeyboardEvent) {
   if (e.repeat) return;
   if ((e.key === 'Enter' && !onControl) || keyName(e) === 'r') {
     e.preventDefault();
-    playAgain();
+    replayGo('end');
   }
-}
-function playAgain() {
-  if (run && (run.phase === 'won' || run.phase === 'dead')) run = null;
-  view = 'title';
-  saveRun();
-  render();
 }
 
 /** Display names of a replay: "คุณ" (you) for your own fights, and never two identical names. */
@@ -3078,6 +3200,7 @@ function onClick(ev: Event) {
     void FU.loadFarm(() => {
       farmTried = true;
       if (view === 'town' || view === 'title') render();
+      resumeReplay();
     });
     render();
     return;
@@ -3180,6 +3303,7 @@ function onClick(ev: Event) {
     void chainRollUi(code, aa, a);
     return;
   }
+  if (a !== 'replay') replayWaiting = null; // any other tap: a "Play again" that was waiting for the store is off
   switch (a) {
     case 'start':
       if (chainOn()) {
@@ -3227,6 +3351,12 @@ function onClick(ev: Event) {
     case 'home':
       if (run && (run.phase === 'won' || run.phase === 'dead')) run = null;
       view = 'title';
+      break;
+    case 'replay':
+      replayGo(arg === 'town' ? 'town' : 'end');
+      return;
+    case 'overDetails':
+      overDetails = !overDetails;
       break;
     case 'town':
       if (run && (run.phase === 'won' || run.phase === 'dead')) run = null;
@@ -3868,6 +3998,7 @@ export function startUI(st: Stage) {
   void FU.loadFarm(() => {
     farmTried = true;
     if (view === 'title') render(); // the hero offer may change once the owned heroes are known
+    resumeReplay();
   });
   // header logo: back to the town from any screen (not while a fight is playing: its end would pull you back)
   const logo = document.querySelector<HTMLElement>('header .logo');

@@ -67,6 +67,12 @@ console errors" and "no failed requests" for what it did.
   server's training fight, "why you won"), skips it (button and Esc), the story before the guide, and the town map
   (tapping a building opens its window, a drag is not a tap, the window closes, tapping the selected arena enters
   it). `ONLY=<regex>` runs some parts.
+- `e2e-flow.mjs` (`ADMIN_TOKEN=… node e2e-flow.mjs <baseUrl> <outDir>`): first-session flow at the three viewports.
+  The Today card's Tower row for a player whose Tower opened by a first Seal (given with the admin API): with under 3
+  hero builds it says what a climb needs (n/3) and leads to the free floor, then to the Arena; with 3 builds it
+  counts the climbs left. And the screens' own feedback buttons: on a Tower climb and a fight while they play, on a
+  fight's result where the header is folded away, and at the run end (on the screen, nothing over it, one tap opens
+  the form, closing it leaves the game where it was). `VP=` picks viewports.
 - `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
   reveal, tap to skip, reduced motion, records, share card, Enter / R, quick start, the rating sheet). The reward call
   is stubbed.

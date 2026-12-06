@@ -13,6 +13,7 @@ import { LINE_NAME, lineLabel } from '../../../sim/skills';
 import { LINES } from '../../../sim/types';
 import { noteText, runBestText, type FinishRunResult, type FightNote, type LbEntry, type Leaderboard, type Period, type Profile, type RunSummary, type Scout } from './meta';
 import { esc } from '../../ui/html';
+import { feedbackBtnHTML } from '../../app/feedback';
 import { eggsGotHTML } from '../town/eggs';
 import * as RK from '../../../shared/rank';
 import * as RU from './rank';
@@ -210,7 +211,7 @@ export function runOverPage(d: OverData) {
     : '';
   const banner = d.won ? IMAGES.bannerVictory : IMAGES.bannerDefeat;
   // profile / town: under "play again"; phones held sideways have them at the end of the right panel instead
-  const sec = `<button class="ghost" data-a="profile">${L('โปรไฟล์ของฉัน', 'My profile')}</button><button class="ghost" data-a="town">${L('กลับเมือง', 'Back to town')}</button>`;
+  const sec = `<button class="ghost" data-a="profile">${L('โปรไฟล์ของฉัน', 'My profile')}</button><button class="ghost" data-a="town">${L('กลับเมือง', 'Back to town')}</button>${feedbackBtnHTML('ghost', true)}`;
   return `<div class="over-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="over-box re-wrap${d.on ? ' re-on' : ''}" style="--el:${ms(d.el)}">
   <section class="mm-over ${d.won ? 'won' : 'lost'}">
     ${sky()}

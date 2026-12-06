@@ -51,7 +51,7 @@ import { bonusRows, detailTipHTML, showingDetail, simpleDeltaHTML, simpleSkillHT
 import * as D from '../ui/depthUI';
 import { simpleText } from '../ui/skillText';
 import { skillBlurb } from '../ui/skillBlurb';
-import { askAfterRun, setFeedbackContext } from './feedback';
+import { askAfterRun, feedbackBtnHTML, setFeedbackContext } from './feedback';
 import { icon } from '../ui/icons';
 import { track } from './track';
 import { reducedMotion } from '../features/fight/fx';
@@ -121,6 +121,10 @@ let run: R.RunState | null = null;
 let view: View = 'title';
 /** seed of the next run: it also decides which heroes are offered. Kept until a run starts, so leaving the screen does not re-roll. */
 let nextSeed: number | null = null;
+/** the guided tutorial's way to pick `nextSeed` from the Casual offer a seed gives (guide.ts; null = no guide) */
+let seedPick: ((offer: (seed: number) => string[]) => number) | null = null;
+/** the offer inputs (usable heroes, first-runs guarantee) `seedPick` last picked for */
+let seedPickKey = '';
 /** v5.1: the Ranked offer's seed comes from the server (prize safety): the same one until a Ranked run starts with it */
 let rankedSeed: number | null = null;
 let rankedAsk: 'idle' | 'loading' | 'error' = 'idle';
@@ -934,7 +938,20 @@ function renderTown() {
  * this player (asked for once; null until it arrives or when the server cannot be reached).
  */
 function offerSeed(): number | null {
-  if (pickMode !== 'ranked') return (nextSeed ??= randSeed());
+  if (pickMode !== 'ranked') {
+    // the guided tutorial picks the seed from the offer this player really gets; that offer changes when the farm
+    // or the store arrives (usable heroes, the first-runs guarantee), so the pick is made again for the new one
+    if (seedPick && !chainOn()) {
+      const usable = FU.usablePool() ?? undefined;
+      const need = sealNeed();
+      const key = `${usable?.join() ?? '*'}:${need?.join() ?? '-'}`;
+      if (nextSeed === null || key !== seedPickKey) {
+        seedPickKey = key;
+        nextSeed = seedPick((s) => R.offerFor('casual', s, usable, need));
+      }
+    }
+    return (nextSeed ??= randSeed());
+  }
   if (rankedSeed === null && rankedAsk === 'idle') askRankedOffer();
   return rankedSeed;
 }
@@ -1204,6 +1221,7 @@ function startHero(id: string) {
     launching = false;
     if (mode === 'ranked') dropRankedOffer();
     else nextSeed = null;
+    seedPick = null;
     pickFocus = null;
     pickDealt = false;
     run = R.newRun(id, seed, uid());
@@ -1940,7 +1958,7 @@ function renderFighting() {
   return `<div class="fightv fv2">
   <div class="fv-arena">${stageSlot(false, 'fv-slot')}${h.over}${h.band}
   <details class="fv-logd info-det"><summary>${L('📜 บันทึกการสู้ทั้งหมด', '📜 Full fight log')}</summary><div id="fv-dots" class="fv-dots" aria-live="off"></div><ol id="log" class="log"></ol></details></div>
-  <div class="fv-top">${top}</div>
+  <div class="fv-top">${top}${feedbackBtnHTML()}</div>
   ${h.queues}
   ${h.feed}
   ${ctl}
@@ -2229,7 +2247,7 @@ function renderResult() {
     })
     : '';
   return `<div class="resv">
-  ${hdrGearHTML()}
+  ${hdrGearHTML()}${feedbackBtnHTML('small ghost')}
   <div class="rv-side">
   ${stageSlot(false, 'rv-slot')}
   <div class="mm-result ${f.won ? 'won' : 'lost'}">
@@ -2931,6 +2949,7 @@ function renderTowerClimb() {
   <div class="actions mm-speed">
     <button class="small speed-cycle" data-a="tcSpeed">▶ ${t.speed}x</button>
     ${room || t.mode === 'intro' ? `<button class="small" data-a="tcSkip" data-key="Space">⏭ ${L('ข้าม', 'Skip')}</button><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button>` : ''}
+    ${feedbackBtnHTML('small ghost')}
   </div>
   ${t.mode === 'tower' ? `<p class="small muted">${L('ลากขึ้นลงเพื่อดูแต่ละชั้น · แตะชั้นที่มีไฟเพื่อดูไฟต์', 'Drag up and down to see each floor · tap a lit floor to watch its fight')}</p>` : ''}
   <div class="actions"><button class="primary" data-a="tcBack" data-key="Enter Escape">${t.mode === 'tower' ? L('ดูผลและรางวัล', 'Result and rewards') : L('ข้ามไปดูผล', 'Skip to the result')}</button></div>
@@ -4166,17 +4185,37 @@ export const guideHooks = {
   setTutorialFight(on: boolean) {
     tutorialFight = on;
   },
-  /** Go to the town with the arena selected and in view. `seed` (no run active only) decides the heroes offered next. */
-  goTown(seed?: number) {
+  /**
+   * Go to the town with the arena selected and in view. `pick` (no run active only) chooses the seed of the coming
+   * Casual run from the hero offer a seed gives this player (offerSeed calls it once that offer is known).
+   */
+  goTown(pick?: (offer: (seed: number) => string[]) => number) {
     if (view === 'fighting' || view === 'replay') return;
-    if (seed !== undefined && !runActive()) nextSeed = seed;
+    if (pick && !runActive()) {
+      seedPick = pick;
+      nextSeed = null;
+    }
     if (run && (run.phase === 'won' || run.phase === 'dead')) run = null;
     treeOpen = null;
     selected = null; // back to the map (the arena is on it; a window would cover it)
     view = 'town';
     render();
   },
+  /** the guide is over: the next offer is an ordinary one again (an offer already on screen stays) */
+  dropSeedPick() {
+    seedPick = null;
+  },
   town: () => stage.town,
+  /**
+   * Turn the shop to the page that holds shop card `i` (phones show 1 or 3 cards a page). Through the shop's own
+   * pager, so the page stays over a re-render (a plain scroll is put back by the next one).
+   */
+  showOffer(i: number) {
+    if (view !== 'shop') return;
+    const card = $panel.querySelector<HTMLElement>(`.shop2 .stall .shop .card.offer[data-tip="s:${i}"]`);
+    const k = Number(card?.closest<HTMLElement>('.shop-page')?.dataset.page ?? -1);
+    if (k >= 0 && k !== shopPage) goShopPage(k);
+  },
   /** open / close the shop's skills drawer (the tutorial keeps it out of the way of the card it points at) */
   drawer(open: boolean) {
     if (view === 'shop' && drawerOpen !== open) setDrawer(open);

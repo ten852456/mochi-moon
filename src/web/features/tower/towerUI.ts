@@ -106,6 +106,8 @@ function roster(): string[] {
   const owned = farm?.owned ?? [];
   return Object.keys(vault?.saves ?? {}).filter((h) => owned.includes(h));
 }
+/** how many heroes can climb now (a counted or practice climb needs 3); null while the store or the farm is not in */
+export const towerTeamSize = (): number | null => (vault && farm ? roster().length : null);
 /** heroes with a Save the player does not own (played from the free rotation or a Ranked offer): not in the Tower */
 function unownedSaves(): string[] {
   const owned = farm?.owned ?? [];

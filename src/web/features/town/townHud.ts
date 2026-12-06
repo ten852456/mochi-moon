@@ -11,7 +11,7 @@ import { icon } from '../../ui/icons';
 import { BUILDING_BY_ID } from './townData';
 import { iso } from './townIso';
 import * as FU from './farmUI';
-import { tower, towerRevealed } from '../tower/towerUI';
+import { tower, towerRevealed, towerTeamSize } from '../tower/towerUI';
 import { stageView } from '../../app/layout';
 
 export type TownTab = 'today' | 'idle';
@@ -101,8 +101,18 @@ function todayRows(ctx: TownHudCtx): Row[] {
         ? { icon: FU.resIcon('ticket'), t: L(`แรงค์: ตั๋ว ${f.runsLeft} ใบ`, `Ranked: ${f.runsLeft} ticket${f.runsLeft > 1 ? 's' : ''}`), sub: L(`ชนะ ${F.RANKED_REFUND_WINS}+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ`, `${F.RANKED_REFUND_WINS}+ wins refunds it · counts on the leaderboard`), btn: act('enterArena', L('เล่น', 'Play'), 'pink', 'ranked') }
         : { icon: '', done: true, t: L('ใช้ตั๋วแรงค์หมดแล้ว', 'Ranked tickets used'), sub: L('ทั่วไปเล่นฟรีได้เสมอ · ได้ตั๋วฟรีใหม่พรุ่งนี้', 'Casual is always free · a free ticket tomorrow') },
     );
-  // the Tower (once it is open to this player)
-  if (tower && towerRevealed())
+  // the Tower (once it is open to this player). A first Seal opens it before the player has a team: a climb needs 3
+  // owned heroes with a Hero Book build, so until then the row says what is missing and leads to it (the free
+  // 1-floor taster while it is unused, else the Arena, where builds are made)
+  const team = towerTeamSize();
+  if (tower && towerRevealed() && team !== null && team < 3)
+    rows.push({
+      icon: '🗼',
+      t: L(`หอเวท: ต้องมี build ฮีโร่ 3 ตัว (${team}/3)`, `Tower: needs 3 hero builds (${team}/3)`),
+      sub: tower.left.taster ? L('ลองปีน 1 ชั้นฟรีได้ก่อน', 'try 1 floor free meanwhile') : L('เล่นรอบให้จบ แล้วเก็บ build', 'finish Arena runs and keep the builds'),
+      btn: tower.left.taster ? act('goto', L('ลองปีน', 'Try it'), 'lav', 'tower') : act('enterArena', ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น', 'Play'), 'pink'),
+    });
+  else if (tower && towerRevealed())
     rows.push(
       tower.left.counted > 0
         ? { icon: '🗼', t: L(`หอเวท: ปีนได้อีก ${tower.left.counted} ครั้ง`, `Tower: ${tower.left.counted} climb${tower.left.counted > 1 ? 's' : ''} left`), sub: L('ได้แร่และขึ้นกระดานหอ', 'pays ore, counts on the Tower board'), btn: act('goto', L('ปีน', 'Climb'), 'lav', 'tower') }

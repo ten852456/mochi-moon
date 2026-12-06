@@ -25,6 +25,8 @@ export interface TownHudCtx {
   restoreOpen: boolean;
   /** the first-steps card (firstSteps.ts), shown inside Today */
   steps: string;
+  /** the "While you were away" card (defenseCard.ts), shown inside Today above the first steps ('' = none) */
+  away: string;
   /** the rank pill (tier, Moon Points; a button to the leaderboard), in the top bar */
   rank: string;
   /** "play again" beside Play: the last hero and mode in one tap (null = no finished run, or one tap cannot start it) */
@@ -156,7 +158,7 @@ function todayHTML(ctx: TownHudCtx): string {
   const sorted = [...rows.filter((r) => !r.done), ...rows.filter((r) => r.done)];
   return `<section class="tn-card tn-today" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
     <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span></div>
-    ${note}${ctx.steps}${againRowHTML(ctx)}${f ? sorted.map(rowHTML).join('') : FU.loadStateHTML()}
+    ${note}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? sorted.map(rowHTML).join('') : FU.loadStateHTML()}
   </section>`;
 }
 

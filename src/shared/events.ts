@@ -14,6 +14,8 @@ export const CLIENT_EVENTS = [
   'run_start', 'shop_undo', 'today_tap', 'share_card',
   // the next run: a "Play again" tap (run end or the town's shortcut), and the next-goal card shown at a run's end
   'replay_tap', 'next_goal_shown',
+  // the town's "While you were away" card (your saved builds' fights): shown / closed
+  'defense_card',
   // feedback and frame times
   'feedback_open', 'perf_summary',
 ] as const;
@@ -38,6 +40,8 @@ export const EVENT_PROPS = [
   // replay_tap: 1 = the same hero and mode started at once, 0 = something else (the button said what); with `src`
   // (end / town) and `mode`. next_goal_shown: which goal (moon, crown, seal, flawless, best, team, line, tower)
   'same', 'kind',
+  // defense_card: show / close (wins and losses ride in `wins` and `losses`)
+  'act', 'losses',
 ] as const;
 export type EventProp = (typeof EVENT_PROPS)[number];
 export type EventProps = Partial<Record<EventProp, string | number>>;

@@ -205,6 +205,15 @@ body.map-dragged .tn-drag { opacity: 0; }
 .tn-card .fsteps-b { display: flex; width: 100%; gap: 6px; margin: 4px 0 2px; }
 #panel .tn-card .fsteps-b .primary { flex: 1 1 auto; }
 #panel .tn-card .fsteps-b button { white-space: nowrap; }
+/* "While you were away" (defenseCard.ts): the saved builds' results, in Today's flow above the first steps; one tap closes it */
+.tn-card .away { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 2px; padding: 6px 4px 6px 10px; border-radius: 12px; background: rgba(158, 233, 201, 0.08); border: 1px solid rgba(158, 233, 201, 0.4); font-size: 13px; }
+.tn-card .away-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tn-card .away-t > small { font-size: 11.5px; color: var(--m-mint); }
+.tn-card .away-t > b { font-weight: 500; overflow-wrap: anywhere; }
+.tn-card .away-best { font-size: 12.5px; color: var(--m-lav); overflow-wrap: anywhere; }
+#panel .tn-card .away-x { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 0; font-size: 14px; border-width: 2px; }
+/* run end: this run's builds now stand as opponents for other players */
+.away-line { margin: 6px 0 0; font-size: 13px; color: var(--m-mint); text-align: center; }
 /* the wide screens' card is 310 px: the glossary button is its book alone there (its name is in the tooltip) */
 @media (min-aspect-ratio: 1/1) { .tn-card .fsteps-w { display: none; } }
 .tn-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #ff9ec4; color: var(--ink); font-size: 11px; }

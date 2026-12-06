@@ -16,7 +16,8 @@ const FILE = join(DATA_DIR, 'client-errors.json');
 /** groups kept (the ones seen longest ago go first) */
 export const ERROR_GROUP_CAP = 300;
 /** reports per IP per 10 minutes, and from everyone per hour (a broken build cannot fill the disk) */
-const PER_IP = 20;
+// Allow a class or office on one Wi-Fi.
+const PER_IP = 100;
 const PER_HOUR = 1500;
 const DAYS_KEPT = 14;
 const BROWSERS_KEPT = 50;

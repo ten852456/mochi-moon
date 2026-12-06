@@ -152,7 +152,7 @@ Without a player only `season`, `mult` and `table`.
 
 `{ playerId, title?, badges? }` → `{ rank }`. `title`: a title id the player has earned, or `''` for none;
 `badges`: up to 3 badge ids the player has earned. Anything not earned → 400; an unknown player → 404 (random ids
-make no records). 60 per IP and 30 per player an hour.
+make no records). 100 per IP and 30 per player an hour.
 
 ## POST /api/profile/name
 
@@ -160,7 +160,7 @@ make no records). 60 per IP and 30 per player an hour.
 24 characters at most, empty = the default `Mochi-1234`) and is written to the player, their finished runs and their
 saved builds, so the leaderboard and rivals see it at once (`stored: true`). A player id the server has never seen
 (no profile, run or saved build) only gets the cleaned name back (`stored: false`) and nothing is written; the browser
-keeps the name and sends it with its next fight. 20 renames per IP per hour, checked first, and 5 per known player per hour (429 after).
+keeps the name and sends it with its next fight. 100 renames per IP per hour, checked first, and 5 per known player per hour (429 after).
 
 ## GET /api/stats
 
@@ -193,9 +193,9 @@ Stored apart from the game: `data/site.json` (waitlist, feedback, banner) and `d
 
 | Route | Body / answer | Rules |
 |---|---|---|
-| `POST /api/waitlist` | `{ telegram?, x?, email?, wallet?, consent: true, lang, src, hp }` → `{ ok }` (the same answer for a new and a repeat sign-up, so the form never tells who is on the list) | at least one of Telegram, X, email; each must match its format (Solana address is base58); one entry per handle or email (case-insensitive); 6 well-formed sign-ups per IP per hour; `hp` is a honeypot |
-| `POST /api/feedback` | `{ rating?: 1–5, text?, screen, runId?, hero?, wins?, day?, lang, device, ver }` → `{ ok }` | rating or text required; text cut at 1000 characters; 20 per IP per hour. `screen` is the screen the player was on; `day`, `hero`, `wins` and `runId` come with an open run |
-| `POST /api/errors` | `{ kind: 'error' \| 'promise' \| 'load', msg, stack?, src?, page?, screen, device, ver, v? }` → `{ ok }` | a client error report from one of our pages (`src/web/app/errors.ts`): `page` is `play`, `landing`, `wiki`, `playtest` or `admin` (a report without it counts as `play`); the landing page fetches the reporter only when it has an error to report. Body at most 8 KB; message cut at 300 characters, stack at 8 lines; origins, query strings, e-mail addresses and long ids are removed; 20 per IP per 10 minutes and 1,500 per hour from everyone. Kept in `data/client-errors.json`, one group per message (numbers and build hashes do not split a group), at most 300 groups; no IP, no player id; the visitor id only as a short hash, to count browsers. The page cuts what the player typed (saved name, text fields, the input a JSON error quotes) out of the text before sending |
+| `POST /api/waitlist` | `{ telegram?, x?, email?, wallet?, consent: true, lang, src, hp }` → `{ ok }` (the same answer for a new and a repeat sign-up, so the form never tells who is on the list) | at least one of Telegram, X, email; each must match its format (Solana address is base58); one entry per handle or email (case-insensitive); 40 well-formed sign-ups per IP per hour; `hp` is a honeypot |
+| `POST /api/feedback` | `{ rating?: 1–5, text?, screen, runId?, hero?, wins?, day?, lang, device, ver }` → `{ ok }` | rating or text required; text cut at 1000 characters; 60 per IP per hour. `screen` is the screen the player was on; `day`, `hero`, `wins` and `runId` come with an open run |
+| `POST /api/errors` | `{ kind: 'error' \| 'promise' \| 'load', msg, stack?, src?, page?, screen, device, ver, v? }` → `{ ok }` | a client error report from one of our pages (`src/web/app/errors.ts`): `page` is `play`, `landing`, `wiki`, `playtest` or `admin` (a report without it counts as `play`); the landing page fetches the reporter only when it has an error to report. Body at most 8 KB; message cut at 300 characters, stack at 8 lines; origins, query strings, e-mail addresses and long ids are removed; 100 per IP per 10 minutes and 1,500 per hour from everyone. Kept in `data/client-errors.json`, one group per message (numbers and build hashes do not split a group), at most 300 groups; no IP, no player id; the visitor id only as a short hash, to count browsers. The page cuts what the player typed (saved name, text fields, the input a JSON error quotes) out of the text before sending |
 | `POST /api/events` | `{ v: visitorId, p?: playerId, events: [{ e, screen?, hero?, src?, lang?, device?, day?, wins?, tier?, p50?, p95?, longtasks?, secs?, mem? }] }` → `{ ok: counted }` | browser events allowed: `landing_view`, `play_click`, `game_open`, `tutorial_start`, `tutorial_done`, `run_start`, `feedback_open`, `docs_view`, `perf_summary` (frame times of one scene: `screen` town / combat / tower, `tier`, `device`, `p50` / `p95` ms between frames, `secs` measured, `longtasks`, `mem` JS heap MB; sent when the tab is hidden or closed); numbers are rounded and kept within 0–999 (`secs` up to 86,400, `longtasks` up to 99,999, `mem` up to 9,999), text is cut to 24 safe characters; at most 30 per batch, 240 per IP per minute |
 | `GET /api/announce` | `{ on, th, en, at }` | the banner set in /admin |
 
@@ -228,7 +228,7 @@ Rules and numbers: `src/sim/farm.ts`; design: `docs/design/FARM.md`. The server'
 - `POST /api/farm {playerId, ops}` → one visit, ops applied in order, **all-or-nothing** (409 `{error, at}` names the
   op that failed). Ops: `send {b, hero}`, `recall {hero}`, `collect {b?}`, `craft {n}`, `upgrade {b}`,
   `unlock {hero}`, `pour {res, n}`, `repair`. At most 32 ops. Limits: 120 calls per player per hour; a new town
-  needs the per-IP allowance (30 new towns per IP per hour).
+  needs the per-IP allowance (100 new towns per IP per hour).
 - `POST /api/farm/hatch {playerId}` → hatches the first egg if it has its work-hours: `{got, farm}`.
 - `POST /api/fight`, day 1 of a new run: 409 `{code: 'hero_locked'}` when the hero is not owned or in the free
   rotation, 409 `{code: 'no_runs'}` when there is no free run or ticket left (the tutorial run is free).

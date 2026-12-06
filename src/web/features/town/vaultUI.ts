@@ -13,7 +13,7 @@ import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
 import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealOn, sealRef, towerStatsHTML } from './itemCards';
-import { setGearOn } from './itemFacts';
+import { setGearOn, setMarketOpen } from './itemFacts';
 import { ACTION, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
 
 export let vault: VaultView | null = null;
@@ -21,6 +21,7 @@ export let vault: VaultView | null = null;
 export function setVault(v: VaultView) {
   vault = v;
   setGearOn(!!v.gear);
+  setMarketOpen(!!v.marketOpen);
 }
 let loading: Promise<void> | null = null;
 
@@ -37,7 +38,7 @@ export function loadVault(onDone?: () => void): Promise<void> {
   loading ??= api
     .vault(M.playerId())
     .then((v) => {
-      vault = v;
+      setVault(v);
     })
     .catch(() => {
       /* server down: the hall still shows the heroes */

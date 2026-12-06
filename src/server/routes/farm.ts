@@ -26,7 +26,8 @@ export const RUN_LIMIT = process.env.FARM_GATE !== 'off';
 const FARM_LAUNCH = Number(process.env.FARM_LAUNCH ?? Date.parse('2026-11-27T00:00:00+07:00'));
 const MAX_OPS = 32;
 /** new towns per IP per hour (a shared school or home network still fits) */
-const NEW_TOWNS_PER_IP = 30;
+// Allow a class or office on one Wi-Fi.
+const NEW_TOWNS_PER_IP = 100;
 const newTownAllowed = (ip: string) => allow('farmnew:' + ip, NEW_TOWNS_PER_IP, 3_600_000);
 
 

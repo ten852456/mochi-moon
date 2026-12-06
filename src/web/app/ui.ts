@@ -876,6 +876,8 @@ function renderTown() {
         });
       }
       body += TU.towerHTML();
+    } else if (b.id === 'market' && !VU.vault?.marketOpen) {
+      body = `<p>${L('ตลาดจะเปิดภายหลัง', 'The Market opens later.')}</p>`;
     } else if (b.id === 'market') {
       if (!marketAsked) {
         marketAsked = true;
@@ -927,7 +929,7 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), rank: rankPillHTML() },
+    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), rank: rankPillHTML() },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail,
   );

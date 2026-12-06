@@ -18,6 +18,7 @@ import * as G from '../../shared/gear';
 import * as V from '../../shared/vault';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId } from '../game/validate';
+import { titlesOf } from '../game/rank';
 import { bad, type Res } from '../http/http';
 import { GEAR_ON, SEASON, TOWER_BOARD, db, save, towerBoardRev, type TowerRec, type TowerRow, type TowerScore } from '../store';
 import { allow } from './site';
@@ -237,6 +238,8 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   }
   const rewards: { ore: number; moonstone: number; firstClear: number[]; eggs: EggKind[]; eggsMissed: number; gear?: G.DropOut[]; broke?: string[]; light?: { zone: number; shards: number } } = { ore: 0, moonstone: 0, firstClear: [], eggs: [], eggsMissed: 0 };
   let columns: { pure: number; fair: number; full: number } | undefined;
+  // telemetry: the titles held before this climb (a first clear may earn one)
+  const titles0 = counted ? titlesOf(playerId) : [];
   if (counted) {
     r.bank--;
     const pure = TW.climb(team, floors, seed, { band: 'pure' });
@@ -300,6 +303,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   else r.practice++;
   if (rewards.moonstone) ledgerAdd('moonstone', 'mint', rewards.moonstone);
   ev('tower_climb', playerId, { counted, reached: full.reached, team: (ids as string[]).join(','), setup: `${(ids as string[]).join(',')}|${rule}|${supplies.ration}${supplies.spareHeart}` });
+  if (rewards.firstClear.length) for (const t of titlesOf(playerId)) if (!titles0.includes(t)) ev('title_earned', playerId, { title: t, from: 'tower' });
   r.t = now;
   save();
   return {

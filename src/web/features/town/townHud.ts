@@ -67,7 +67,8 @@ function topHTML(ctx: TownHudCtx): string {
 interface Row { icon: string; t: string; sub: string; btn?: string; done?: boolean }
 const rowHTML = (r: Row) =>
   `<div class="tn-row${r.done ? ' done' : ''}">${r.done ? CHECK : `<span class="tn-ri">${r.icon}</span>`}<span class="tn-rt">${r.t}<small>${r.sub}</small></span>${r.done ? '' : (r.btn ?? '')}</div>`;
-const act = (a: string, label: string, cls = '', i = '') => `<button class="tn-act ${cls}" data-a="${a}"${i ? ` data-i="${esc(i)}"` : ''}>${label}</button>`;
+/** a row's button; `row` names the row for the today_tap event (app/retention.ts) */
+const act = (row: string, a: string, label: string, cls = '', i = '') => `<button class="tn-act ${cls}" data-today="${row}" data-a="${a}"${i ? ` data-i="${esc(i)}"` : ''}>${label}</button>`;
 
 function todayRows(ctx: TownHudCtx): Row[] {
   const f = FU.farm;
@@ -80,7 +81,7 @@ function todayRows(ctx: TownHudCtx): Row[] {
   const soon = FU.nextFullIn();
   rows.push(
     readyKinds.length
-      ? { icon: FU.resIcon(readyKinds[0]), t: L(`เก็บของ ${nReady} อาคาร`, `Collect from ${nReady} landmark${nReady > 1 ? 's' : ''}`), sub: readyKinds.map((k) => `${FU.resIcon(k)}+${ready[k]}`).join(' '), btn: act('farmCollectAll', L('เก็บทั้งหมด', 'Collect all')) }
+      ? { icon: FU.resIcon(readyKinds[0]), t: L(`เก็บของ ${nReady} อาคาร`, `Collect from ${nReady} landmark${nReady > 1 ? 's' : ''}`), sub: readyKinds.map((k) => `${FU.resIcon(k)}+${ready[k]}`).join(' '), btn: act('collect', 'farmCollectAll', L('เก็บทั้งหมด', 'Collect all')) }
       : { icon: '', done: true, t: L('เก็บของหมดแล้ว', 'All collected'), sub: soon !== null && soon > 0 ? L(`คลังเต็มอีกใน ${FU.fmtDur(soon)}`, `storage full in ${FU.fmtDur(soon)}`) : L('รอฮีโร่ทำงาน', 'heroes are working') },
   );
   // idle heroes
@@ -92,14 +93,14 @@ function todayRows(ctx: TownHudCtx): Row[] {
     const bs = [...new Set(plan.map((p) => (p as { b: F.Building }).b))];
     const to = bs.map(bname).join(', ');
     const half = bs.some((b) => F.isRuin(f, b)) ? L(' · ซากผลิตได้ครึ่งเดียว', ' · ruins make half') : '';
-    rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว`, `${idle.length} idle hero${idle.length > 1 ? 'es' : ''}`), sub: esc(L(`ส่งไป${to}`, `send to ${to}`) + half), btn: act('farmFill', L('ส่งไปทำงาน', 'Send to work'), 'lav') });
-  } else rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว · ช่องงานเต็ม`, `${idle.length} idle · every job slot taken`), sub: L('อัปเกรดอาคารเพื่อเพิ่มช่อง', 'upgrade a landmark for more slots'), btn: act('goto', L('อัปเกรด', 'Upgrade'), 'lav', 'lumber') });
+    rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว`, `${idle.length} idle hero${idle.length > 1 ? 'es' : ''}`), sub: esc(L(`ส่งไป${to}`, `send to ${to}`) + half), btn: act('work', 'farmFill', L('ส่งไปทำงาน', 'Send to work'), 'lav') });
+  } else rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว · ช่องงานเต็ม`, `${idle.length} idle · every job slot taken`), sub: L('อัปเกรดอาคารเพื่อเพิ่มช่อง', 'upgrade a landmark for more slots'), btn: act('slots', 'goto', L('อัปเกรด', 'Upgrade'), 'lav', 'lumber') });
   // the arena: a run in progress, or Ranked tickets
-  if (ctx.running) rows.push({ icon: '⚔️', t: L('รอบที่เล่นค้างไว้', 'Run in progress'), sub: L('เล่นต่อจากที่ค้าง', 'pick up where you left off'), btn: act('enterArena', L('เล่นต่อ', 'Continue'), 'pink') });
+  if (ctx.running) rows.push({ icon: '⚔️', t: L('รอบที่เล่นค้างไว้', 'Run in progress'), sub: L('เล่นต่อจากที่ค้าง', 'pick up where you left off'), btn: act('run', 'enterArena', L('เล่นต่อ', 'Continue'), 'pink') });
   else if (f.runLimit)
     rows.push(
       f.runsLeft > 0
-        ? { icon: FU.resIcon('ticket'), t: L(`แรงค์: ตั๋ว ${f.runsLeft} ใบ`, `Ranked: ${f.runsLeft} ticket${f.runsLeft > 1 ? 's' : ''}`), sub: L(`ชนะ ${F.RANKED_REFUND_WINS}+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ`, `${F.RANKED_REFUND_WINS}+ wins refunds it · counts on the leaderboard`), btn: act('enterArena', L('เล่น', 'Play'), 'pink', 'ranked') }
+        ? { icon: FU.resIcon('ticket'), t: L(`แรงค์: ตั๋ว ${f.runsLeft} ใบ`, `Ranked: ${f.runsLeft} ticket${f.runsLeft > 1 ? 's' : ''}`), sub: L(`ชนะ ${F.RANKED_REFUND_WINS}+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ`, `${F.RANKED_REFUND_WINS}+ wins refunds it · counts on the leaderboard`), btn: act('ranked', 'enterArena', L('เล่น', 'Play'), 'pink', 'ranked') }
         : { icon: '', done: true, t: L('ใช้ตั๋วแรงค์หมดแล้ว', 'Ranked tickets used'), sub: L('ทั่วไปเล่นฟรีได้เสมอ · ได้ตั๋วฟรีใหม่พรุ่งนี้', 'Casual is always free · a free ticket tomorrow') },
     );
   // the Tower (once it is open to this player). A first Seal opens it before the player has a team: a climb needs 3
@@ -111,12 +112,12 @@ function todayRows(ctx: TownHudCtx): Row[] {
       icon: '🗼',
       t: L(`หอเวท: ต้องมี build ฮีโร่ 3 ตัว (${team}/3)`, `Tower: needs 3 hero builds (${team}/3)`),
       sub: tower.left.taster ? L('ลองปีน 1 ชั้นฟรีได้ก่อน', 'try 1 floor free meanwhile') : L('เล่นรอบให้จบ แล้วเก็บ build', 'finish Arena runs and keep the builds'),
-      btn: tower.left.taster ? act('goto', L('ลองปีน', 'Try it'), 'lav', 'tower') : act('enterArena', ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น', 'Play'), 'pink'),
+      btn: tower.left.taster ? act('tower_taster', 'goto', L('ลองปีน', 'Try it'), 'lav', 'tower') : act('tower_builds', 'enterArena', ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น', 'Play'), 'pink'),
     });
   else if (tower && towerRevealed())
     rows.push(
       tower.left.counted > 0
-        ? { icon: '🗼', t: L(`หอเวท: ปีนได้อีก ${tower.left.counted} ครั้ง`, `Tower: ${tower.left.counted} climb${tower.left.counted > 1 ? 's' : ''} left`), sub: L('ได้แร่และขึ้นกระดานหอ', 'pays ore, counts on the Tower board'), btn: act('goto', L('ปีน', 'Climb'), 'lav', 'tower') }
+        ? { icon: '🗼', t: L(`หอเวท: ปีนได้อีก ${tower.left.counted} ครั้ง`, `Tower: ${tower.left.counted} climb${tower.left.counted > 1 ? 's' : ''} left`), sub: L('ได้แร่และขึ้นกระดานหอ', 'pays ore, counts on the Tower board'), btn: act('tower', 'goto', L('ปีน', 'Climb'), 'lav', 'tower') }
         : { icon: '', done: true, t: L('ปีนหอเวทครบแล้ว', 'Tower climbs done'), sub: L(`ฝึกได้อีก ${tower.left.practice} ครั้ง`, `${tower.left.practice} practice left`) },
     );
   // the day card: any collect or run stamps today

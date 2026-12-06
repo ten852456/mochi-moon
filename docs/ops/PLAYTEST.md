@@ -20,6 +20,7 @@ staging (`mochi-staging`) keep their settings. Railway settings are the owner's 
 | `MOON_MARKET` | `on` | Opens the fake Moon Market (play money, bot traders) and makes weekly Moonstone tradable |
 | `ADMIN_TOKEN` | 32+ random characters | /admin (the v5.1 tab has the playtest numbers) and the admin grants below |
 | `DATA_DIR` | the deployment's own volume | Never share a volume with live or staging |
+| `EVENTS_KEEP_DAYS` | unset (owner's call; 90 suggested) | Unset or 0: no day of the event log is ever deleted (about 0.7 MB per 100 players per day). A number: day files older than that are deleted |
 
 A 3-week season: start it with a new `SEASON` and end it by changing `SEASON` again after 3 real weeks. That is
 6 compressed weeks at `TEST_CLOCK_SCALE=2`.
@@ -101,6 +102,7 @@ or a fresh playtest deployment before testers join, never on live or staging.
 | Tab | Look at | Act when |
 |---|---|---|
 | **Overview** | players per day, the funnel (landing → play click → game open → first fight → run end), day-1 retention, device and language split, the tile **Client errors today (groups)** | a funnel step loses far more people than the one before it (game open → first fight is the story and the guide; first fight → run end is the run itself) |
+| **Retention** | cohorts by first game day (Bangkok) with D1 / D3 / D7 / D14, the First steps funnel of new players, where sessions end (screen and run day), runs per player per game day, what a returning player does first, and the size of the event log | a First steps step loses far more players than the one before it; one screen or run day collects most first-session quits; the event log line turns red (the folder passed 200 MB, or events were dropped: see `EVENTS_*` in `docs/API.md`) |
 | **Errors** | groups by message: count, reports today, browsers, screens, devices, builds, the newest stack | a group with several browsers on one screen is a real bug: fix it first. One browser, many reports: likely one odd device or an extension. After a fix ships, Clear the group; it comes back if the error still happens |
 | **Feedback** | the summary line (open, average rating, by screen) and every row with its screen, hero, run day, wins, language, device and build | read all of it daily; Mark done once it is in the triage list below |
 | **Runs** | recent finished runs and fights (replay links) | a tester reports an unfair fight: open its replay |

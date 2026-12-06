@@ -1234,7 +1234,7 @@ function startHero(id: string) {
     pickDealt = false;
     run = R.newRun(id, seed, uid());
     run.mode = mode; // arena mode (farm): the server records it on day 1
-    track('run_start', { hero: id });
+    track('run_start', { hero: id, mode });
     heroVoice(id, 'pick', true); // the hero greets you in its own voice (sim v21)
     view = 'shop';
     saveRun();
@@ -3498,6 +3498,8 @@ function onClick(ev: Event) {
       btn.disabled = true;
       const done = (how: string) => {
         btn.disabled = false;
+        // shared (the share sheet), saved (a download) or failed; `src` says which button
+        track('share_card', { action: how, src: a === 'saveCard' ? 'save' : 'share' });
         if (how === 'failed') {
           toast = L('ทำรูปการ์ดไม่สำเร็จ', 'Could not make the card image');
           render();
@@ -4193,7 +4195,7 @@ async function chainStart(hero: string) {
     chainPreview = null;
     run = null;
     adoptChain(bytes);
-    track('run_start', { hero });
+    track('run_start', { hero, mode: 'chain' });
     heroVoice(hero, 'pick', true);
     view = 'shop';
   } catch (e) {

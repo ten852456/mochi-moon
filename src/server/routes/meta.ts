@@ -40,10 +40,8 @@ const runRow = (r: FinishedRun) => ({
 const better = (a: Pick<FinishedRun, 'wins' | 'losses' | 'day'>, b: Pick<FinishedRun, 'wins' | 'losses' | 'day'>) =>
   b.wins - a.wins || a.losses - b.losses || a.day - b.day;
 
-// Allow a class or office on one Wi-Fi.
+/** look and name changes per IP per hour: a class or office on one Wi-Fi still fits */
 const LOOKS_PER_IP = 100;
-
-// Allow a class or office on one Wi-Fi.
 const NAMES_PER_IP = 100;
 
 export function rewardFor(wins: number, losses: number) {

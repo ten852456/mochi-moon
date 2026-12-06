@@ -86,13 +86,10 @@ function saveSite() {
 
 // ---------- rate limits (memory only) ----------
 const hits = new Map<string, number[]>();
-/** true when `key` made fewer than `max` calls in the last `ms` (and counts this one) */
-// Allow a class or office on one Wi-Fi.
+/** waitlist sign-ups and feedback per IP per hour: a class or office on one Wi-Fi still fits */
 const WAITLIST_PER_IP = 40;
-
-// Allow a class or office on one Wi-Fi.
 const FEEDBACK_PER_IP = 60;
-
+/** true when `key` made fewer than `max` calls in the last `ms` (and counts this one) */
 export function allow(key: string, max: number, ms: number): boolean {
   const now = Date.now();
   const list = (hits.get(key) ?? []).filter((t) => now - t < ms);

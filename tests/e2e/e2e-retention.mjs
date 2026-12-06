@@ -125,7 +125,7 @@ for (const vp of (process.env.VP ?? 'phone,desktop').split(',').map((k) => VIEWP
     await hide('visible');
     await hide('hidden');
     await s.p.waitForTimeout(800);
-    ok(`${L}: quit: a second hide a moment later sends no second one; coming back is the same session`, of('quit').length === 1 && of('session_start').length === 1, `${of('quit').length} quit, ${of('session_start').length} session_start`);
+    ok(`${L}: quit: a second hide on the same screen sends no second one; coming back is the same session`, of('quit').length === 1 && of('session_start').length === 1, `${of('quit').length} quit, ${of('session_start').length} session_start`);
     await hide('visible');
 
     // nothing dropped, nothing personal

@@ -200,9 +200,12 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'mochi-retention-'));
     return rows().filter((x) => x.e === e).at(-1);
   }
 
+  // a player whose history is older than the window read: seen today, but not new today
+  writeFileSync(join(eventsDir, '2026-10-01.ndjson'), JSON.stringify({ e: 'game_open', t: T('2026-10-01T05:00:00Z'), p: 'old-player-1' }) + String.fromCharCode(10));
+  site.handleEvents({ v: 'visitor-old123', p: 'old-player-1', events: [{ e: 'game_open' }] }, '10.0.0.2');
   // the admin answer
   const a = site.adminRetention(new URLSearchParams({ days: '7' })).json as { cohorts: { n: number }[]; perDay: unknown[]; steps: { base: number; rows: { step: string; n: number }[] }; log: { files: number; today: { client: number; server: number } }; total: { n: number } };
-  check('admin retention: this player is today\'s cohort, reached "repair", and the log reports its size', a.cohorts.length === 7 && a.total.n === 1 && a.steps.base === 1 && a.steps.rows[0].n === 1 && a.log.files >= 1 && a.log.today.client > 0 && a.log.today.server > 0, a);
+  check('admin retention: this player is today\'s cohort, reached "repair", and the log reports its size', a.cohorts.length === 7 && a.total.n === 1 && (a.perDay.at(-1) as { players: number; returning: number }).players === 2 && (a.perDay.at(-1) as { returning: number }).returning === 1 && a.steps.base === 1 && a.steps.rows[0].n === 1 && a.log.files >= 1 && a.log.today.client > 0 && a.log.today.server > 0, a);
   const o = site.adminOverview(new URLSearchParams({ days: '14' })).json as { retentionD1: { cohort: number; back: number } };
   check('admin overview still answers D1', o.retentionD1.cohort === 0 && o.retentionD1.back === 0, o.retentionD1);
 }

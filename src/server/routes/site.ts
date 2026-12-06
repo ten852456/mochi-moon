@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { DATA_DIR, db } from '../store';
 import { bad, type Res } from '../http/http';
 import { HEROES_BY_ID } from '../../sim/heroes';
-import { EVENT_PROPS, EVENT_PROP_MAX, isClientEvent } from '../../shared/events';
+import { EVENT_PROPS, EVENT_PROP_MAX, PASSIVE_EVENTS, bkDayNum, isClientEvent } from '../../shared/events';
 import { EVENT_LOG_DEFAULTS, createEventLog, utcDay, type EventRow, type EventSource } from '../game/eventLog';
 import { RETURN_DAYS, retention, utcDaysFor } from '../game/cohorts';
 export type { EventRow } from '../game/eventLog';
@@ -409,6 +409,7 @@ export function adminOverview(q: URLSearchParams): Res {
   ];
   // day-1 retention by game day (Bangkok): players first seen on a day who played again the day after. The files read
   // are UTC days, so the first Bangkok day they cover is only half there: it is left out
+  scanOlder(days[0]);
   const d1 = retention(evs, Date.now(), { days: Math.max(1, n - 1), born: bornOf }).total.d[1];
   const cohort = d1?.of ?? 0;
   const back = d1?.back ?? 0;
@@ -453,9 +454,34 @@ export function adminOverview(q: URLSearchParams): Res {
   };
 }
 
-/** when the server first knew a player: their town or profile record, or the guided first fight (whichever is oldest) */
+// The first game day each player was seen in the log's OLDER files (before the window an admin call reads), so a
+// player does not become "new" again when the window is shorter than their history. A finished UTC day's file never
+// changes: each is read once per process. Capped, so made-up ids cannot grow it without bound.
+const seenBefore = new Map<string, number>();
+const scannedDays = new Set<string>();
+const SEEN_BEFORE_CAP = 1_000_000;
+function scanOlder(before: string) {
+  for (const day of eventLog.days()) {
+    if (day >= before || scannedDays.has(day)) continue;
+    scannedDays.add(day);
+    for (const e of readEvents([day])) {
+      if (!e.p || typeof e.t !== 'number' || PASSIVE_EVENTS.includes(e.e)) continue;
+      const d = bkDayNum(e.t);
+      const cur = seenBefore.get(e.p);
+      if (cur === undefined ? seenBefore.size < SEEN_BEFORE_CAP : d < cur) seenBefore.set(e.p, d);
+    }
+  }
+}
+
+/**
+ * when the server first knew a player: their town or profile record, the guided first fight, or their first event in
+ * the log's older files (whichever is oldest)
+ */
 function bornOf(p: string): number | undefined {
+  const old = seenBefore.get(p);
   const ts = [
+    // the start of that game day (Bangkok)
+    old !== undefined ? old * 864e5 - 7 * 3_600_000 : undefined,
     Object.hasOwn(db.farms, p) ? db.farms[p].createdAt : undefined,
     Object.hasOwn(db.players, p) ? db.players[p].createdAt : undefined,
     Object.hasOwn(db.tutorials, p) ? db.tutorials[p] : undefined,
@@ -470,7 +496,9 @@ function bornOf(p: string): number | undefined {
 export function adminRetention(q: URLSearchParams): Res {
   const days = Math.max(2, Math.min(60, Math.floor(Number(q.get('days'))) || 30));
   const now = Date.now();
-  const out = retention(readEvents(utcDaysFor(now, days)), now, { days, born: bornOf });
+  const files = utcDaysFor(now, days);
+  scanOlder(files[0]);
+  const out = retention(readEvents(files), now, { days, born: bornOf });
   return { status: 200, json: { ...out, returnDays: RETURN_DAYS, log: eventLog.usage(now) } };
 }
 

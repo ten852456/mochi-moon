@@ -165,5 +165,14 @@ export function createEventLog(dir: string, opts: EventLogOpts = EVENT_LOG_DEFAU
     };
   }
 
-  return { log, read, prune, usage };
+  /** the days that have a file, oldest first */
+  function days(): string[] {
+    try {
+      return readdirSync(dir).map((n) => FILE.exec(n)?.[1]).filter((d): d is string => !!d).sort();
+    } catch {
+      return [];
+    }
+  }
+
+  return { log, read, prune, usage, days };
 }

@@ -1,8 +1,8 @@
 // Retention signals of the game page (anonymous, our own admin page only; names and fields: shared/events.ts):
 // - session_start: this browser's session count and the whole game days (Bangkok) since the session before. A
 //   session ends after 30 minutes away, so a tab left open and picked up the next day is a new session;
-// - quit: the screen and run day the player was on when the tab was hidden. A session may report it again later
-//   (at most every 10 minutes): the admin page keeps the last one of each session as where it ended;
+// - quit: the screen and run day the player was on when the tab was hidden. A session reports it again only when
+//   the player hides the tab somewhere else: the admin page keeps the last one of each session as where it ended;
 // - today_tap: which row of the town's Today card was used.
 import { bkDayNum } from '../../shared/events';
 import { feedbackContext } from './feedback';
@@ -10,7 +10,6 @@ import { flushTracking, track } from './track';
 
 const KEY = 'mochi.sess';
 const AWAY_MS = 30 * 60_000;
-const QUIT_EVERY_MS = 10 * 60_000;
 const TOUCH_EVERY_MS = 60_000;
 
 interface Sess {
@@ -36,7 +35,8 @@ function write(s: Sess) {
 }
 
 let sess: Sess | null = null;
-let quitAt = 0;
+/** the quit point this session reported last ("screen|run day") */
+let quitWhere = '';
 
 /** a new session when the player was away long enough (or never here); else the open one goes on */
 function arrive() {
@@ -46,7 +46,7 @@ function arrive() {
     sess = { n: last.n, at: now };
   } else {
     sess = { n: (last?.n ?? 0) + 1, at: now };
-    quitAt = 0;
+    quitWhere = '';
     track('session_start', { session_n: sess.n, ...(last ? { days_since_last: Math.max(0, bkDayNum(now) - bkDayNum(last.at)) } : {}) });
   }
   write(sess);
@@ -64,9 +64,10 @@ function leave() {
   const now = Date.now();
   sess.at = now;
   write(sess);
-  if (quitAt && now - quitAt < QUIT_EVERY_MS) return;
-  quitAt = now;
   const ctx = feedbackContext();
+  const where = `${ctx.screen}|${ctx.day ?? 0}`;
+  if (where === quitWhere) return; // the same place again says nothing new
+  quitWhere = where;
   track('quit', { screen: ctx.screen, run_day: ctx.day ?? 0, session_n: sess.n });
   flushTracking(true); // track.ts flushed before this listener ran: this row must leave with the page too
 }

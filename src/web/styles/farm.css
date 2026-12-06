@@ -382,7 +382,9 @@ body.map-dragged .tn-drag { opacity: 0; }
 #stage-clip.pan, #stage-clip.pan canvas { touch-action: none; cursor: grab; }
 
 /* zoom (layout.ts + townWorld.ts): the +/− buttons */
-.tn-zoom { position: absolute; z-index: 2; right: 10px; top: 100px; display: flex; flex-direction: column; gap: 6px; }
+/* side by side: at 44 px a column took more of the map's free area (the farthest zoom got smaller, its labels under
+   11 px on a phone) and on wide screens stood taller than the nav beside it */
+.tn-zoom { position: absolute; z-index: 2; right: 10px; top: 100px; display: flex; flex-direction: row; gap: 6px; }
 #panel .tn-zoom button {
   --fill: rgba(21, 14, 39, 0.85); --sh: 0 2px 0 var(--ink-deep); position: relative; width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 13px;
   border: 2px solid #43387a; color: var(--m-cream); font: 600 22px/1 Kanit, system-ui, sans-serif; display: grid; place-items: center;
@@ -391,13 +393,11 @@ body.map-dragged .tn-drag { opacity: 0; }
 /* the + and − on the buttons are the keys themselves: a second cap under each ran over the next button and the map's
    labels (playtest audit 2026-12-06); the tooltip still names the key */
 #panel .tn-zoom .kb-hint { display: none; }
-/* wide screens: side by side in the bottom-left corner (at 44 px a column stood taller than the nav beside it, and
-   the map's bottom corner could no longer be dragged out from under it) */
 @media (min-aspect-ratio: 1/1) {
-  .tn-zoom { top: auto; right: auto; left: 20px; bottom: 24px; flex-direction: row; }
+  .tn-zoom { top: auto; right: auto; left: 20px; bottom: 24px; }
 }
 @media (min-aspect-ratio: 1/1) and (max-height: 500px) {
-  .tn-zoom { left: 10px; bottom: 10px; flex-direction: row; }
+  .tn-zoom { left: 10px; bottom: 10px; }
 }
 /* the moon round the town: one painted canvas under the town's own, moved by transforms only */
 #stage-clip.pan #stage { overflow: visible; will-change: transform; }

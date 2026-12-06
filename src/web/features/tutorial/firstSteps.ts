@@ -99,8 +99,9 @@ function progress() {
       done.add(s.id);
       changed = true;
       // once per step and browser (the done set is kept; `told` covers a browser that blocks storage)
-      if (!told.has(s.id)) track('first_step', { step: s.id });
-      told.add(s.id);
+      const key = `${M.playerId()}:${s.id}`; // per player, like the done set
+      if (!told.has(key)) track('first_step', { step: s.id });
+      told.add(key);
     }
   if (changed) saveDone(done);
   return { done, next: STEPS.find((s) => !done.has(s.id)) ?? null };

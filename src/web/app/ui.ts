@@ -1081,7 +1081,7 @@ function renderTitle() {
   const resume = runActive()
     ? `<button class="primary" data-a="resume" data-key="Enter">${L(
         `เล่นต่อ: ${HEROES_BY_ID[run!.hero].name} วันที่ ${run!.day} (ชนะ ${run!.wins})`,
-        `Continue: ${HEROES_BY_ID[run!.hero].name}, day ${run!.day} (${run!.wins} wins)`,
+        `Continue: ${HEROES_BY_ID[run!.hero].name}, day ${run!.day} (${RC.nWins(run!.wins)})`,
       )}</button>`
     : '';
   const cards = offered.map(
@@ -2262,7 +2262,7 @@ function renderResult() {
     <h2 class="${f.won ? 'win' : 'lose'}">${f.won ? L('ชนะ', 'Victory') : draw ? L('เสมอ (นับเป็นแพ้)', 'Draw (counts as a loss)') : L('แพ้', 'Defeat')} · ${L('วันที่', 'day')} ${lastDay}${x?.close ? ` <span class="mm-tag close">${L('สูสี!', 'Close!')}</span>` : ''}</h2>
     <p>${L('คู่ต่อสู้', 'Opponent')}: <b class="who s1">${esc(oname)}</b> · ${HEROES_BY_ID[f.opponent.build.hero].name}
 </p>
-    ${f.offline ? `<p class="rv-offline" role="status">📡 ${L('ไฟต์นี้สู้กับ AI ในเครื่อง เพราะติดต่อเซิร์ฟเวอร์ไม่ได้ (ผลยังนับในรอบนี้)', 'This fight was against a local AI, because the server could not be reached (it still counts for this run)')}</p>` : ''}
+    ${f.offline ? `<p class="rv-offline" role="status">📡 ${L('ไฟต์นี้สู้กับ AI ในเครื่อง เพราะติดต่อเซิร์ฟเวอร์ไม่ได้ (รอบนี้เล่นต่อได้ แต่จะไม่ได้รางวัล)', 'This fight was against a local AI, because the server could not be reached (you can play on, but this run will earn no rewards)')}</p>` : ''}
     <p class="info-det">${f.won ? L(`ชนะแล้ว ${r.wins}/${R.WIN_TARGET}`, `Wins: ${r.wins}/${R.WIN_TARGET}`) : L(`เสียเลือด ${lastDamage} · เหลือ ${Math.max(0, r.hp)}`, `Lost ${lastDamage} HP · ${Math.max(0, r.hp)} left`)} · ${L('คะแนน build ใหม่', 'new build rating')} ${f.rating}</p>
     ${card}
     ${f.won || card ? '' : `<p class="rv-hearts info-simp" aria-label="${L(`หัวใจของรอบ เหลือ ${Math.max(0, r.hp)} จาก ${R.START_HP}`, `Run hearts: ${Math.max(0, r.hp)} of ${R.START_HP} left`)}"><span class="rvh-h">❤</span> <s>${Math.max(0, r.hp) + lastDamage}</s> → <b>${Math.max(0, r.hp)}</b><small>${L(`หัวใจของทั้งรอบ (คนละอันกับเลือดในไฟต์) · หมดเมื่อไรจบรอบ`, `hearts for the whole run (not the fight's HP bar) · the run ends at 0`)}</small></p>`}
@@ -2487,7 +2487,7 @@ function cardData(r: R.RunState): CardData {
     relics: (r.relics ?? []).map((id) => `${RELICS_BY_ID[id]?.icon ?? ''} ${L(RELICS_BY_ID[id]?.name[0] ?? id, RELICS_BY_ID[id]?.name[1] ?? id)}`),
     title: flawless ? L('มงกุฎไร้พ่าย!', 'Flawless crown!') : L('มงกุฎดวงจันทร์!', 'Moon crown!'),
     sub: L(`ชนะครบ ${R.WIN_TARGET} ในสนามดวงจันทร์`, `All ${R.WIN_TARGET} wins in the moon arena`),
-    recordLine: L(`ชนะ ${r.wins} · แพ้ ${r.losses} · ชนะติด ${RC.bestStreakOf(r.log)}`, `${r.wins} wins · ${r.losses} losses · best streak ${RC.bestStreakOf(r.log)}`),
+    recordLine: L(`ชนะ ${r.wins} · แพ้ ${r.losses} · ชนะติด ${RC.bestStreakOf(r.log)}`, `${RC.nWins(r.wins)} · ${r.losses} ${r.losses === 1 ? 'loss' : 'losses'} · best streak ${RC.bestStreakOf(r.log)}`),
     footer: `${location.host} · ${new Date().toLocaleDateString(getLang() === 'en' ? 'en-GB' : 'th-TH')}`,
   };
 }
@@ -2854,7 +2854,7 @@ async function doFight() {
     };
     // said out loud as the fight starts (and again on the result): it used to be one grey line after the fight
     toast = missedDay
-      ? L('ไฟต์ก่อนหน้าของรอบนี้ไปไม่ถึงเซิร์ฟเวอร์ · รอบนี้สู้ต่อกับ AI ในเครื่อง (ผลยังนับในรอบนี้)', 'An earlier fight of this run never reached the server · the run goes on against a local AI (it still counts for this run)')
+      ? L('ไฟต์ก่อนหน้าของรอบนี้ไปไม่ถึงเซิร์ฟเวอร์ · รอบนี้สู้ต่อกับ AI ในเครื่อง (รอบนี้เล่นต่อได้ แต่จะไม่ได้รางวัล)', 'An earlier fight of this run never reached the server · the run goes on against a local AI (you can play on, but this run will earn no rewards)')
       : OFFLINE_FIGHT();
   }
   last = res;
@@ -2895,7 +2895,7 @@ async function doFight() {
 }
 
 /** the server could not be reached (network error or 5xx), so the fight ran here against a local AI */
-const OFFLINE_FIGHT = () => L('ติดต่อเซิร์ฟเวอร์ไม่ได้ · ไฟต์นี้สู้กับ AI ในเครื่อง (ผลยังนับในรอบนี้)', 'Could not reach the server · this fight is against a local AI (it still counts for this run)');
+const OFFLINE_FIGHT = () => L('ติดต่อเซิร์ฟเวอร์ไม่ได้ · ไฟต์นี้สู้กับ AI ในเครื่อง (รอบนี้เล่นต่อได้ แต่จะไม่ได้รางวัล)', 'Could not reach the server · this fight is against a local AI (you can play on, but this run will earn no rewards)');
 /** hidden marks the last fight's response revealed: shown as a moment on the result screen */
 let lastReveal: { id: string; v: string; mark: Mark }[] = [];
 function revealHTML() {

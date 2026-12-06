@@ -178,6 +178,7 @@ keeps the name and sends it with its next fight. 100 renames per IP per hour, ch
 | `tracks` (per-run opponents met + daily results) | 5000 runs |
 | `runs` (finished runs) | 5000 |
 | `players` | 20000 (least recently updated dropped) |
+| `defense` (what saved builds did, per owner) | 20000 owners (longest untouched dropped), the latest 20 results each |
 
 ## Pages
 
@@ -196,7 +197,7 @@ Stored apart from the game: `data/site.json` (waitlist, feedback, banner) and `d
 | `POST /api/waitlist` | `{ telegram?, x?, email?, wallet?, consent: true, lang, src, hp }` → `{ ok }` (the same answer for a new and a repeat sign-up, so the form never tells who is on the list) | at least one of Telegram, X, email; each must match its format (Solana address is base58); one entry per handle or email (case-insensitive); 40 well-formed sign-ups per IP per hour; `hp` is a honeypot |
 | `POST /api/feedback` | `{ rating?: 1–5, text?, screen, runId?, hero?, wins?, day?, lang, device, ver }` → `{ ok }` | rating or text required; text cut at 1000 characters; 60 per IP per hour. `screen` is the screen the player was on; `day`, `hero`, `wins` and `runId` come with an open run |
 | `POST /api/errors` | `{ kind: 'error' \| 'promise' \| 'load', msg, stack?, src?, page?, screen, device, ver, v? }` → `{ ok }` | a client error report from one of our pages (`src/web/app/errors.ts`): `page` is `play`, `landing`, `wiki`, `playtest` or `admin` (a report without it counts as `play`); the landing page fetches the reporter only when it has an error to report. Body at most 8 KB; message cut at 300 characters, stack at 8 lines; origins, query strings, e-mail addresses and long ids are removed; 100 per IP per 10 minutes and 1,500 per hour from everyone. Kept in `data/client-errors.json`, one group per message (numbers and build hashes do not split a group), at most 300 groups; no IP, no player id; the visitor id only as a short hash, to count browsers. The page cuts what the player typed (saved name, text fields, the input a JSON error quotes) out of the text before sending |
-| `POST /api/events` | `{ v: visitorId, p?: playerId, events: [{ e, screen?, hero?, src?, lang?, device?, day?, wins?, tier?, p50?, p95?, longtasks?, secs?, mem?, mode?, days_since_last?, session_n?, step?, action?, panel?, row?, run_day? }] }` → `{ ok: counted }` | browser events allowed (the one list for the client and the server is `src/shared/events.ts`): `landing_view`, `play_click`, `docs_view`, `game_open`, `session_start` (`session_n`: this browser's session count; `days_since_last`: whole game days since the session before, none on the first; a session ends after 30 minutes away), `quit` (`screen`, `run_day` (0 = no run open) and `session_n` when the tab is hidden; sent again in a session only when the place changed, the admin page keeps the last of each browser session), `story` (`action` watched / skipped, `panel` it ended on, `src` prologue or the zone), `tutorial_start`, `tutorial_done` (`action` done / skipped, `step`), `first_step` (`step`: repair, work, run1, taster, lv2, run2, seal; once per step), `run_start` (`hero`, `mode` ranked / casual), `shop_undo`, `today_tap` (`row` of the town's Today card), `share_card` (`action` shared / saved / failed, `src` share / save), `feedback_open`, `perf_summary` (frame times of one scene: `screen` town / combat / tower, `tier`, `device`, `p50` / `p95` ms between frames, `secs` measured, `longtasks`, `mem` JS heap MB; sent when the tab is hidden or closed); numbers are rounded and kept within 0–999 (`secs` up to 86,400, `longtasks` and `session_n` up to 99,999, `mem` up to 9,999), text is cut to 24 safe characters; at most 30 per batch, 240 per IP per minute. No personal data: a name, the two random ids and these fields |
+| `POST /api/events` | `{ v: visitorId, p?: playerId, events: [{ e, screen?, hero?, src?, lang?, device?, day?, wins?, tier?, p50?, p95?, longtasks?, secs?, mem?, mode?, days_since_last?, session_n?, step?, action?, panel?, row?, run_day?, act?, losses? }] }` → `{ ok: counted }` | browser events allowed (the one list for the client and the server is `src/shared/events.ts`): `landing_view`, `play_click`, `docs_view`, `game_open`, `session_start` (`session_n`: this browser's session count; `days_since_last`: whole game days since the session before, none on the first; a session ends after 30 minutes away), `quit` (`screen`, `run_day` (0 = no run open) and `session_n` when the tab is hidden; sent again in a session only when the place changed, the admin page keeps the last of each browser session), `story` (`action` watched / skipped, `panel` it ended on, `src` prologue or the zone), `tutorial_start`, `tutorial_done` (`action` done / skipped, `step`), `first_step` (`step`: repair, work, run1, taster, lv2, run2, seal; once per step), `run_start` (`hero`, `mode` ranked / casual), `shop_undo`, `today_tap` (`row` of the town's Today card), `share_card` (`action` shared / saved / failed, `src` share / save), `defense_card` (`act` show / close of the town's "While you were away" card, with `wins` and `losses`), `feedback_open`, `perf_summary` (frame times of one scene: `screen` town / combat / tower, `tier`, `device`, `p50` / `p95` ms between frames, `secs` measured, `longtasks`, `mem` JS heap MB; sent when the tab is hidden or closed); numbers are rounded and kept within 0–999 (`secs` up to 86,400, `longtasks` and `session_n` up to 99,999, `mem` up to 9,999), text is cut to 24 safe characters; at most 30 per batch, 240 per IP per minute. No personal data: a name, the two random ids and these fields |
 | `GET /api/announce` | `{ on, th, en, at }` | the banner set in /admin |
 
 The server adds its own events: `fight` (after every fight it ran: player, day, won, AI, tutorial), `run_end` (a
@@ -204,7 +205,8 @@ newly finished run: hero, counted wins, cleared, mode), `waitlist`, `feedback` a
 device); from the town and the meta game: `town_collect` (wood, ore, crystal a collect brought in; an empty collect is
 not logged), `town_upgrade` (building, level), `hero_adopt` (n: heroes owned after it, hero), `egg_hatch` (kind,
 rarity, dupe), `dress_save` (hero, stardust), `ticket_craft` (n), `ticket_spend` (mode ranked, free: the day's free
-ticket or a crafted one), `rank_up` (tier, step, frame) and `title_earned` (title, from ranked / tower), next to the
+ticket or a crafted one), `rank_up` (tier, step, frame), `title_earned` (title, from ranked / tower) and `defense_seen`
+(wins, losses: saved-build results a player was shown and closed), next to the
 v5.1 ones (`seal_*`, `save_keep`, `tower_climb`, `craft`, `crack`, `glow`, `market`, `overtime`, `gear_*`). The browser
 cannot send these names.
 
@@ -228,6 +230,27 @@ admin answers 503). Ten wrong tokens from one IP, or 50 in total, within 10 minu
 | `GET /api/admin/waitlist` · `GET /api/admin/waitlist.csv` | the list, newest first; CSV with formula-safe cells |
 | `GET /api/admin/runs` | newest 100 finished runs and 50 fights (with replay ids) |
 | `POST /api/admin/announce {on, th, en}` | set or clear the banner |
+
+## Defense log ("While you were away")
+
+Code: `src/server/routes/defense.ts`. Every fight the server runs saves that day's build as an opponent for other
+players. When another player's run fights it, the build's **owner** gets one result (a draw is not a result). The
+record is kept per owner (`db.defense`), not on the saved build, which can be replaced or evicted at any time. Display
+only: nothing here enters a fight, pays anything or moves a rating. Identity is the playerId, as for the town and the
+store.
+
+- `GET /api/defense?playerId=…` → `{ wins, losses, total: { wins, losses }, latest: [...] }`. `wins` / `losses` are
+  the results not shown to the owner yet, `total` every result so far, `latest` the newest 20 (newest first):
+  `{ t, won, day, hero, opp, oppHero, fresh }` = when, the owner's build won, the run day, the owner's hero, the
+  other side's display name and hero (what a leaderboard row shows; never its player id, run id or build), and
+  whether it is not shown yet. An unknown player gets zeros; a look never creates a record. 120 per IP per minute.
+- `POST /api/defense/seen { playerId, wins, losses }` → the same view plus `ok: true`. Send back the `total` that was
+  read: results up to those totals are no longer new, so a result that arrived after the read stays new. The seen
+  totals only move forward and never past what exists; the same call again changes nothing. 60 per IP per minute and
+  120 per player per hour (429 after).
+
+Limits: the latest 20 results per owner, 20,000 owners (the longest-untouched records go first). The server logs
+`defense_seen` (wins, losses newly marked); the browser sends `defense_card` (`act` show / close, `wins`, `losses`).
 
 ## Farm (idle town)
 

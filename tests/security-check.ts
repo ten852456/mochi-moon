@@ -503,3 +503,45 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
     check('old-version Casual run: closed with no ticket', f3 === 200 && c5 === 200 && !r5.reward?.refund && (await farm(Q)).tickets === a.tickets, `${f3} ${c5}`);
   }
 }
+
+// ---- "While you were away" (routes/defense.ts): what saved builds did, per owner; display only ----
+{
+  const get = async (u: string) => { const r = await fetch(BASE + u); return [r.status, await r.json()] as const; };
+  const P = 'sec-def-' + Date.now();
+  const [g0, v0] = await get('/api/defense?playerId=' + P);
+  check('defense: an unknown player gets zeros', g0 === 200 && v0.wins === 0 && v0.losses === 0 && v0.total?.wins === 0 && Array.isArray(v0.latest) && v0.latest.length === 0, JSON.stringify(v0));
+  check('defense: a bad or missing player id → 400', (await get('/api/defense'))[0] === 400 && (await get('/api/defense?playerId=' + encodeURIComponent('a b<script>')))[0] === 400 && (await get('/api/defense?playerId=' + 'x'.repeat(200)))[0] === 400);
+  check('defense seen: bad input → 400', (await post('/api/defense/seen', { playerId: P }))[0] === 400 && (await post('/api/defense/seen', { playerId: P, wins: -1, losses: 0 }))[0] === 400 && (await post('/api/defense/seen', { playerId: P, wins: '3', losses: 0 }))[0] === 400 && (await post('/api/defense/seen', { wins: 1, losses: 1 }))[0] === 400);
+  // claiming to have seen results that do not exist creates no record and no results
+  const [s1, j1] = await post('/api/defense/seen', { playerId: P, wins: 1e9, losses: 1e9 });
+  const [, v1] = await get('/api/defense?playerId=' + P);
+  check('defense seen: totals that do not exist change nothing', s1 === 200 && j1.total?.wins === 0 && v1.wins === 0 && v1.losses === 0 && v1.total.wins === 0 && v1.total.losses === 0, JSON.stringify(v1));
+  // a real result: this player saves a build on days 1 to 3 (the same build each day is one the run can own), then
+  // one other player starts runs and fights the same days until a fight meets one of them. Day 1 has many saved builds
+  // from this suite and the pick among the closest is random, so it may take a few; days 2 and 3 have few. A player
+  // never meets their own builds, so the attacker's runs do not crowd the pool.
+  let f0 = 0;
+  for (let day = 1; day <= 3; day++) {
+    const [st] = await post('/api/fight', { runId: P + '-r', playerId: P, name: 'DefOwner', day, rating: 1000, build });
+    if (day === 1) f0 = st;
+    if (st !== 200) break;
+  }
+  let met = false;
+  for (let i = 0; i < 8 && !met; i++) {
+    for (let day = 1; day <= 3 && !met; day++) {
+      const [st, f] = await post('/api/fight', { runId: `${P}-a${i}`, playerId: P + '-att', name: 'DefAtt', day, rating: 1000, build });
+      if (st !== 200) break;
+      met = !f.opponent.ai && f.opponent.name === 'DefOwner' && f.result.winner !== -1;
+    }
+  }
+  const [, v2] = await get('/api/defense?playerId=' + P);
+  if (!met) console.log(`· defense: no attacker met the owner's builds in 24 fights (a busy pool): the result checks are skipped (own fight ${f0})`);
+  else {
+    const e = v2.latest[0];
+    check('defense: a fight against the saved build is one result for its owner', v2.wins + v2.losses === 1 && e?.fresh === true && e.day >= 1 && e.day <= 3 && e.hero === 'knight' && e.opp === 'DefAtt', JSON.stringify(v2));
+    check('defense: the answer has no player id, run id or build of the other side', !JSON.stringify(v2).includes(P) && Object.keys(e).sort().join() === 'day,fresh,hero,opp,oppHero,t,won', JSON.stringify(e));
+    const [, j2] = await post('/api/defense/seen', { playerId: P, ...v2.total });
+    const [, j3] = await post('/api/defense/seen', { playerId: P, wins: 0, losses: 0 });
+    check('defense seen: marks what was read, once, and never moves back', j2.wins + j2.losses === 0 && j2.latest[0].fresh === false && j3.wins + j3.losses === 0 && j3.total.wins + j3.total.losses === 1, JSON.stringify(j3));
+  }
+}

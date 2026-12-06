@@ -36,6 +36,17 @@ export interface FightResponse {
   cards?: { me?: unknown; opp?: unknown | null };
 }
 
+/** GET /api/defense: fights this player's saved builds fought while the player was away */
+export interface DefenseView {
+  /** results not shown to the player yet */
+  wins: number;
+  losses: number;
+  /** every result so far (sent back to mark them shown) */
+  total: { wins: number; losses: number };
+  /** newest first: the owner's build won or lost, on which run day, with which hero, against whom (name and hero) */
+  latest: { t: number; won: boolean; day: number; hero: string; opp: string; oppHero: string; fresh: boolean }[];
+}
+
 export interface ReplayRecord {
   /** a Tower part: the start states the fight began from (src/sim/tower.ts Part) */
   tower?: { start: [import('../../sim/combat').SideStart, import('../../sim/combat').SideStart]; stopAt?: [number, number]; fatigueAt?: number; floor: number; end: 'clear' | 'ko' | 'swap' | 'time' };
@@ -365,6 +376,10 @@ export const api = {
     req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(
       '/api/market', { method: 'POST', body: JSON.stringify({ playerId, ...body }) }),
   hatch: (playerId: string, slot: number) => req<{ got: string; rarity: Rarity; dupe: number; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId, slot }) }),
+  /** what this player's saved builds did against other players' runs (not shown yet, and the latest few) */
+  defense: (playerId: string) => req<DefenseView>('/api/defense?' + qs({ playerId })),
+  /** the player read the card: results up to these totals are no longer new */
+  defenseSeen: (playerId: string, total: { wins: number; losses: number }) => req<DefenseView>('/api/defense/seen', { method: 'POST', body: JSON.stringify({ playerId, ...total }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),
 };

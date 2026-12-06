@@ -10,6 +10,7 @@ import { handleFinish, handleLeaderboard, handleLook, handleRank, handleProfile,
 import { ROOT, closeStore, db, requestSave } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
+import { handleDefenseGet, handleDefenseSeen } from './routes/defense';
 import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
 import { handleMarketGet, handleMarketOp } from './routes/market';
 import { adminV51, recordStock } from './routes/telemetry';
@@ -136,6 +137,13 @@ const routes: Record<string, Route> = {
   'POST /api/farm': async (req) => handleFarmOps(await readBody(req), ipOf(req)),
   'POST /api/farm/hatch': async (req) => handleHatch(await readBody(req)),
   'GET /api/feed': () => handleFeed(),
+  'GET /api/defense': (req, q) => handleDefenseGet(q, ipOf(req)),
+  'POST /api/defense/seen': async (req) => {
+    const body = await readBody(req);
+    const { newly, ...r } = handleDefenseSeen(body, ipOf(req));
+    if (newly) logEvent({ e: 'defense_seen', t: Date.now(), p: String((body as { playerId: string }).playerId).slice(0, 64), wins: newly.wins, losses: newly.losses });
+    return r;
+  },
   'GET /api/vault': (_req, q) => handleVaultGet(q),
   'POST /api/vault': async (req) => handleVaultOps(await readBody(req)),
   'POST /api/ranked/offer': async (req) => handleRankedOffer(await readBody(req), ipOf(req)),

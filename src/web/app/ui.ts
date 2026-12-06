@@ -65,6 +65,7 @@ import * as TH from '../features/town/townHud';
 import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
+import * as DC from '../features/town/defenseCard';
 import { esc } from '../ui/html';
 import * as IC from '../features/town/itemCards';
 import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
@@ -925,6 +926,10 @@ function renderTown() {
       <button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
   if (!b) popped = null;
+  // "While you were away": what the saved builds did (asked at most once a minute; the card is inside Today)
+  DC.loadDefense(() => {
+    if (view === 'town') render();
+  });
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   // the Today card counts the Tower's climbs left
   if (!towerAsked) {
@@ -935,7 +940,7 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), rank: rankPillHTML() },
+    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(), rank: rankPillHTML() },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail,
   );
@@ -2437,7 +2442,7 @@ function renderOver() {
     winTarget: R.WIN_TARGET, days: r.log.length, rating: r.rating, streak: stats.streak, buildHTML: buildCardBlock(r),
     historyHTML: P.historyList(r.log, notes), best: M.bestNote(r.id), reward, total, recap,
     fresh: RC.freshRecords(stats, recap, reward?.bestWins), goal: RC.nextGoal(stats, recap, R.WIN_TARGET), ended, quick,
-    receiptHTML: VU.receiptHTML(r.hero, r.id, reward) + RU.moonReceiptHTML(reward?.moon),
+    receiptHTML: VU.receiptHTML(r.hero, r.id, reward) + RU.moonReceiptHTML(reward?.moon) + DC.defenseLineHTML(r.log),
     plan, el: clock.el, on: clock.on, rewardAt,
   });
 }
@@ -3058,6 +3063,11 @@ function onClick(ev: Event) {
   }
   if (a === 'stepsHide') {
     FS.hideSteps();
+    render();
+    return;
+  }
+  if (a === 'defenseClose') {
+    DC.closeDefenseCard();
     render();
     return;
   }

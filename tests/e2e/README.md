@@ -95,6 +95,14 @@ console errors" and "no failed requests" for what it did.
   back, the run in the records, no more fights, nothing paid twice) and the browser's storage. Also a run that had
   not fought yet (nothing spent), the server out of reach (told once, closed on a later visit), a day-1 fight
   whose answer never came back (closed from the server's record), two old runs waiting, a full browser storage, and a run of the current version (untouched).
+- `e2e-defense.mjs` (fresh server; `VP=phone,desk`, 390x844 and 1280x800): "While you were away". Player A fights
+  once in the browser and gives up: the run end has the one line "This build now defends the moon for you". Another
+  player then fights day 1 through the API until it has met A's saved build. Back in the town A gets the card inside
+  Today with the server's totals and the best moment (English and Thai); the card is inside Today and the screen,
+  covers nothing, its close button is 44 px with nothing over it; it stays until closed, one tap closes it, the
+  server then has nothing new, the browser sent `defense_card` shown / closed, and the next load has no card. A later
+  result brings a card with the new results only. A brand-new player (a fight, no finished run) with results sees the
+  first-steps card and no "While you were away".
 - `e2e-keys.mjs`: keyboard-only play (`docs/design/KEYBOARD.md`): a whole run at 1280x720 by keys (Enter = Play,
   1-3 and Enter at the hero pick, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
   fight and skip, Enter to go on and a held Enter that must not act twice, relics, the run end and play again), then

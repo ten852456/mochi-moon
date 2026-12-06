@@ -52,7 +52,7 @@ export interface Retention {
   returnFirst: { collect: number; play: number; other: number };
   /** where sessions ended (the last quit point of each session): all sessions, and each browser's first */
   quits: { where: string; all: number; first: number }[];
-  /** the prologue, by each player's first answer */
+  /** the prologue, by each browser's first answer */
   story: { watched: number; skipped: number };
 }
 
@@ -167,7 +167,8 @@ export function retention(evs: EventRow[], now: number, opts: RetentionOpts): Re
   const lastQuit = new Map<string, EventRow>();
   for (const e of evs) {
     if (e.e !== 'quit' || typeof e.t !== 'number' || !inWindow(bkDayNum(e.t))) continue;
-    const who = e.p ?? e.v;
+    // the session count is the browser's (its visitor id): one player on two devices has two "session 1"
+    const who = e.v ?? e.p;
     if (!who) continue;
     const key = `${who}|${Number(e.session_n) || 0}`;
     const cur = lastQuit.get(key);
@@ -189,7 +190,7 @@ export function retention(evs: EventRow[], now: number, opts: RetentionOpts): Re
   const answered = new Set<string>();
   for (const e of [...evs].sort((a, b) => a.t - b.t)) {
     if (e.e !== 'story' || e.src !== 'prologue') continue;
-    const who = e.p ?? e.v;
+    const who = e.v ?? e.p; // the start card is shown once per browser
     if (!who || answered.has(who) || !inWindow(bkDayNum(e.t))) continue;
     answered.add(who);
     story[e.action === 'watched' ? 'watched' : 'skipped']++;

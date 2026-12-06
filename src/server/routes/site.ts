@@ -177,9 +177,9 @@ const eventLog = createEventLog(
   isClientEvent,
 );
 
-/** one row into today's file; `source` picks the day's budget it counts against (the browser's rows have their own) */
-export function logEvent(row: EventRow, source: EventSource = 'server') {
-  eventLog.log(row, source);
+/** one row into today's file (false: dropped); `source` picks the day's budget it counts against (the browser's rows have their own) */
+export function logEvent(row: EventRow, source: EventSource = 'server'): boolean {
+  return eventLog.log(row, source);
 }
 
 const ID = /^[\w-]{6,64}$/;
@@ -198,8 +198,7 @@ export function handleEvents(body: any, ip: string): Res {
       if (typeof x === 'number' && Number.isFinite(x)) row[k] = Math.max(0, Math.min(EVENT_PROP_MAX[k] ?? 999, Math.round(x)));
       else if (typeof x === 'string') row[k] = x.slice(0, 24).replace(/[^\w.-]/g, '');
     }
-    logEvent(row, 'client');
-    n++;
+    if (logEvent(row, 'client')) n++; // not counted once today's browser budget is used up
   }
   return { status: 200, json: { ok: n } };
 }

@@ -94,6 +94,8 @@ check('the game day is the Bangkok day (same as the farm)', dayName(bkDayNum(T('
     ev('quit', 'D', '2026-12-02T03:40:00Z', { screen: 'town', run_day: 0, session_n: 1 }), // the same session, later: this one counts
     ev('session_start', 'D', '2026-12-16T03:00:00Z', { session_n: 2, days_since_last: 14 }),
     ev('quit', 'D', '2026-12-16T03:20:00Z', { screen: 'shop', run_day: 3, session_n: 2 }),
+    // D on a second device (another visitor id) the same morning: its own session 1, ending on the fight screen
+    { ...ev('quit', 'D', '2026-12-02T03:15:00Z', { screen: 'fight', run_day: 1, session_n: 1 }), v: 'visitor-phone-2' },
     // E: the server knew this player long before the window: seen, never new
     ev('fight', 'E', '2026-12-02T04:00:00Z', { day: 1 }),
     ev('fight', 'E', '2026-12-03T04:00:00Z', { day: 1 }),
@@ -123,7 +125,7 @@ check('the game day is the Bangkok day (same as the farm)', dayName(bkDayNum(T('
   // days back: A (Dec 2: a fight first), C (Dec 4: collect first; Dec 8: fight), D (Dec 16: neither), E (Dec 2 and 3: E is never new, so both are days back: fights)
   assert.deepEqual(r.returnFirst, { collect: 1, play: 4, other: 1 });
   // quit points: the last of each session
-  assert.deepEqual(r.quits, [{ where: 'town', all: 2, first: 2 }, { where: 'shop · run day 3', all: 1, first: 0 }]);
+  assert.deepEqual(r.quits, [{ where: 'town', all: 2, first: 2 }, { where: 'fight · run day 1', all: 1, first: 1 }, { where: 'shop · run day 3', all: 1, first: 0 }], 'quit points: the last of each browser session');
   assert.deepEqual(r.story, { watched: 0, skipped: 1 });
   check('passive events are named', PASSIVE_EVENTS.includes('quit') && PASSIVE_EVENTS.includes('perf_summary'));
   check('return days', RETURN_DAYS.join() === '1,3,7,14');

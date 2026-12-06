@@ -5,7 +5,7 @@
 import { L } from '../../../shared/i18n';
 import { IMAGES } from '../../art/assets';
 import { icon } from '../../ui/icons';
-import { titleFor, type Fresh, type Recap, type RevealPlan } from './records';
+import { nWins, titleFor, type Fresh, type Recap, type RevealPlan } from './records';
 import { displayName } from '../../i18n/lang';
 import type { Explanation, Lock } from '../../../sim/explain';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -102,7 +102,7 @@ const at = (n: number) => `style="--at:${ms(n)}"`;
 
 function overTitle(d: OverData) {
   if (d.won) return d.losses === 0 ? L('มงกุฎไร้พ่าย!', 'Flawless crown!') : L('มงกุฎดวงจันทร์!', 'Moon crown!');
-  return d.conceded ? L('พักรอบนี้ไว้ก่อน', 'Run set aside') : L('จบรอบแล้ว', 'Run over');
+  return d.conceded ? L('ยอมแพ้รอบนี้', 'Run ended (gave up)') : L('จบรอบแล้ว', 'Run over');
 }
 
 /** Win: pride. Loss: how close it was, said kindly (never more than the truth). */
@@ -112,7 +112,7 @@ function overSub(d: OverData) {
   if (d.wins === 0)
     return d.conceded ? L('รอบใหม่เริ่มสดใสได้ทุกเมื่อ', 'A fresh run is always one tap away') : L('ทุกรอบสอนอะไรใหม่ ลองอีกครั้งนะ', 'Every run teaches something: have another go');
   if (toGo <= 3) return L(`อีกแค่ ${toGo} ชนะก็ได้มงกุฎแล้ว!`, `Only ${toGo} ${toGo === 1 ? 'win' : 'wins'} from the moon crown!`);
-  return L(`ชนะ ${d.wins} ครั้ง · อีก ${toGo} ชนะถึงมงกุฎ`, `${d.wins} wins · ${toGo} more for the crown`);
+  return L(`ชนะ ${d.wins} ครั้ง · อีก ${toGo} ชนะถึงมงกุฎ`, `${nWins(d.wins)} · ${toGo} more for the crown`);
 }
 
 function statCell(v: number, label: string, t: number, from = 0, dur = 450) {
@@ -149,7 +149,7 @@ function recordChips(d: OverData) {
   const chips = d.fresh.map((f) => `<span class="re-chip re-fresh k-${f.kind}">${icon(f.icon)} ${esc(f.text)}</span>`);
   const p = d.recap.prev;
   if (!d.won && !d.fresh.some((f) => f.kind === 'wins') && p.runs > 0)
-    chips.push(`<span class="re-chip">${icon('trophy')} ${L(`สถิติของคุณ: ชนะ ${Math.max(p.bestWins, d.wins)}`, `Your best: ${Math.max(p.bestWins, d.wins)} wins`)}</span>`);
+    chips.push(`<span class="re-chip">${icon('trophy')} ${L(`สถิติของคุณ: ชนะ ${Math.max(p.bestWins, d.wins)}`, `Your best: ${nWins(Math.max(p.bestWins, d.wins))}`)}</span>`);
   if (d.won && d.recap.cur.crowns > 1) chips.push(`<span class="re-chip">${icon('crown')} ${L(`มงกุฎใบที่ ${d.recap.cur.crowns}`, `Crown #${d.recap.cur.crowns}`)}</span>`);
   if (d.streak >= 3 && !d.fresh.some((f) => f.kind === 'streak'))
     chips.push(`<span class="re-chip">${icon('fire')} ${L(`ชนะติด ${d.streak}`, `${d.streak} wins in a row`)}</span>`);
@@ -160,8 +160,8 @@ function endedBlock(d: OverData) {
   if (d.won) return '';
   if (d.conceded)
     return `<div class="re-ended re-in" ${at(d.plan.records)}><p>${L(
-      `คุณพักรอบนี้ไว้ในวันที่ ${d.days + 1} ไม่เป็นไรเลย รอบหน้าเริ่มใหม่สดใส`,
-      `You set this run aside on day ${d.days + 1}. No worries: the next one starts fresh`,
+      `คุณยอมแพ้รอบนี้ในวันที่ ${d.days + 1} ไม่เป็นไรเลย รอบหน้าเริ่มใหม่สดใส`,
+      `You gave up this run on day ${d.days + 1}. No worries: the next one starts fresh`,
     )}</p></div>`;
   const e = d.ended;
   if (!e || (!e.why && !e.close)) return '';
@@ -184,6 +184,10 @@ function defendBlock(d: OverData) {
     </div>
   </div>`;
 }
+
+/** the run-end screen is one column (layout.css stacks .over-box under this same query); ui.ts redraws when it flips */
+export const UPRIGHT_Q = '(max-aspect-ratio: 1/1)';
+const uprightOver = () => typeof matchMedia === 'function' && matchMedia(UPRIGHT_Q).matches;
 
 export function runOverPage(d: OverData) {
   const title = overTitle(d);
@@ -210,13 +214,25 @@ export function runOverPage(d: OverData) {
       }</div>`
     : '';
   const banner = d.won ? IMAGES.bannerVictory : IMAGES.bannerDefeat;
+  // what the run earned (stardust, the Seal and the Hero Book choice, records, the next goal). Wide screens show it at
+  // the top of the right panel; an upright screen is one column, where it sat under every button and below the fold
+  // (playtest audit 2026-12-06), so there it comes before the buttons
+  // (there "Play again" stays in reach at the bottom edge while the card scrolls, runend.css .re-stick)
+  const top = uprightOver();
+  const again = `<button class="primary re-again" data-a="home">${L('เล่นอีกรอบ', 'Play again')}<kbd class="re-kbd" aria-hidden="true">Enter</kbd></button>`;
+  const recap = `<div class="re-recap${top ? ' re-recap-top' : ''}">
+    ${rewardBlock(d)}
+    ${d.receiptHTML ? `<div class="re-in" ${at(d.plan.records)}>${d.receiptHTML}</div>` : ''}
+    ${recordChips(d)}
+    <p class="re-goal re-in" ${at(p.records + 100)}>${icon('target')} <span>${esc(d.goal)}</span></p>
+  </div>`;
   // profile / town: under "play again"; phones held sideways have them at the end of the right panel instead
   const sec = `<button class="ghost" data-a="profile">${L('โปรไฟล์ของฉัน', 'My profile')}</button><button class="ghost" data-a="town">${L('กลับเมือง', 'Back to town')}</button>${feedbackBtnHTML('ghost', true)}`;
   return `<div class="over-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="over-box re-wrap${d.on ? ' re-on' : ''}" style="--el:${ms(d.el)}">
   <section class="mm-over ${d.won ? 'won' : 'lost'}">
     ${sky()}
     ${d.won ? `<div class="re-confetti" aria-hidden="true">${CONFETTI}</div>` : ''}
-    <div class="mm-banner re-in" style="--at:0ms;background-image:url('${banner}')"><h2 class="mm-over-title">${title}</h2></div>
+    <div class="mm-banner re-in" style="--at:0ms;background-image:url('${banner}')"><h2 class="mm-over-title${title.length > 14 ? ' long' : ''}">${title}</h2></div>
     <div class="mm-over-hero re-in" ${at(p.hero)}>${d.won ? `<span class="re-spot" aria-hidden="true"></span><span class="re-crown" aria-hidden="true">${icon('crown')}</span>` : ''}${d.heroArt}</div>
     <p class="mm-over-sub re-in" ${at(p.hero + 120)}>${overSub(d)}</p>
     <div class="mm-pips re-stars" role="img" aria-label="${L(`ชนะ ${d.wins} จาก ${d.winTarget}`, `${d.wins} of ${d.winTarget} wins`)}">${stars}</div>
@@ -226,19 +242,15 @@ export function runOverPage(d: OverData) {
       ${statCell(d.streak, L('ชนะติดสูงสุด', 'Best streak'), p.stats)}
       ${statCell(d.rating, L('คะแนน build', 'Build rating'), p.stats, 1000, 600)}
     </div>
+    ${top ? `${recap}<div class="re-stick re-in" ${at(p.actions)}>${again}</div>` : ''}
     <div class="mm-actions re-actions re-in" ${at(p.actions)}>
-      <button class="primary re-again" data-a="home">${L('เล่นอีกรอบ', 'Play again')}<kbd class="re-kbd" aria-hidden="true">Enter</kbd></button>
+      ${top ? '' : again}
       ${quick}
       <div class="re-sec">${sec}</div>
     </div>
   </section>
   <div class="over-detail">
-  <div class="re-recap">
-    ${rewardBlock(d)}
-    ${d.receiptHTML ? `<div class="re-in" ${at(d.plan.records)}>${d.receiptHTML}</div>` : ''}
-    ${recordChips(d)}
-    <p class="re-goal re-in" ${at(p.records + 100)}>${icon('target')} <span>${esc(d.goal)}</span></p>
-  </div>
+  ${top ? '' : recap}
   ${endedBlock(d)}
   ${defendBlock(d)}
   <div class="re-more re-in" ${at(p.actions)}>

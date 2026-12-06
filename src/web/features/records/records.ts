@@ -57,6 +57,8 @@ function write(key: string, v: unknown) {
   }
 }
 
+/** English count of wins: "1 win", "2 wins" (Thai has no plural) */
+export const nWins = (n: number) => `${n} ${n === 1 ? 'win' : 'wins'}`;
 const n0 = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
 const ids = (x: unknown) => (Array.isArray(x) ? x.filter((h): h is string => typeof h === 'string' && !!HEROES_BY_ID[h]) : []);
 function clean(r: Partial<Records> | null): Records {
@@ -131,7 +133,7 @@ export function freshRecords(s: RunStats, r: Recap, serverBest?: number): Fresh[
   if (s.won && s.losses === 0 && r.prev.flawless === 0) out.push({ kind: 'flawless', icon: 'sparkle', text: L('ไร้พ่ายครั้งแรก 10–0!', 'First flawless 10–0!') });
   const otherDevice = serverBest !== undefined && serverBest > s.wins;
   if (!s.won && !firstRun && s.wins > r.prev.bestWins && !otherDevice)
-    out.push({ kind: 'wins', icon: 'trophy', text: L(`สถิติใหม่: ชนะ ${s.wins}!`, `New best: ${s.wins} wins!`) });
+    out.push({ kind: 'wins', icon: 'trophy', text: L(`สถิติใหม่: ชนะ ${s.wins}!`, `New best: ${nWins(s.wins)}!`) });
   if (!firstRun && s.streak >= 2 && s.streak > r.prev.bestStreak)
     out.push({ kind: 'streak', icon: 'fire', text: L(`ชนะติดยาวสุด: ${s.streak}`, `Longest win streak: ${s.streak}`) });
   if (!firstRun && s.hit > 0 && s.hit > r.prev.bigHit)
@@ -171,12 +173,12 @@ export function nextGoal(s: RunStats, r: Recap, winTarget: number): string {
     return L('เป้าต่อไป: ทำสถิติใหม่บนกระดานผู้นำ', 'Next goal: climb the leaderboard');
   }
   const best = r.cur.bestWins;
-  if (s.wins < best) return L(`เป้าต่อไป: ชนะให้เกินสถิติ ${best} ครั้งของคุณ`, `Next goal: beat your best of ${best} wins`);
+  if (s.wins < best) return L(`เป้าต่อไป: ชนะให้เกินสถิติ ${best} ครั้งของคุณ`, `Next goal: beat your best of ${nWins(best)}`);
   if (r.cur.crowns === 0) {
     const t = Math.min(winTarget, s.wins + 1);
     return t >= winTarget
       ? L(`เป้าต่อไป: มงกุฎดวงจันทร์ (ชนะ ${winTarget})`, `Next goal: the moon crown (${winTarget} wins)`)
-      : L(`เป้าต่อไป: ชนะ ${t} ครั้ง แล้วไปให้ถึงมงกุฎ`, `Next goal: ${t} wins, then on to the crown`);
+      : L(`เป้าต่อไป: ชนะ ${t} ครั้ง แล้วไปให้ถึงมงกุฎ`, `Next goal: ${nWins(t)}, then on to the crown`);
   }
   if (untried > 0) return L(`เป้าต่อไป: ลองฮีโร่ที่ยังไม่เคยเล่น (เหลือ ${untried} ตัว)`, `Next goal: try a hero you have not played (${untried} left)`);
   return L('เป้าต่อไป: มงกุฎอีกใบ', 'Next goal: another crown');

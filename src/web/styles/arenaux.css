@@ -17,6 +17,13 @@ body:not(.info-detail) .shopv .card.offer:not(.star-card) .offer-name { margin-t
 /* ---- fight button (simple): one word + a risk badge ---- */
 .sv-fight .fightbtn .fb-word { font-weight: 800; letter-spacing: 0.04em; }
 .sv-fight .fightbtn .fb-risk { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 13px; font-weight: 700; background: rgba(10, 6, 30, 0.3); }
+/* the fight request is on its way (ui.ts doFight): the button says so, on one line at every size */
+#panel .sv-fight .fightbtn.finding { --fill: #b9b0d6; flex-direction: row; cursor: progress; }
+.sv-fight .fightbtn .fb-find { font-size: 15px; font-weight: 600; white-space: nowrap; animation: fb-find 0.9s ease-in-out infinite alternate; }
+@keyframes fb-find { from { opacity: 0.55; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sv-fight .fightbtn .fb-find { animation: none; } }
+/* the result of a fight that ran here because the server could not be reached */
+.rv-offline { margin: 4px 0; padding: 6px 10px; border-radius: 10px; font-size: 13px; line-height: 1.35; color: var(--ink, #3a2b48); background: var(--m-moon, #ffe3a3); border: 2px solid var(--ink-deep, #150e27); }
 
 /* ---- one-time coach bubble: a single line, a bobbing icon, a ✕ ---- */
 .coach {

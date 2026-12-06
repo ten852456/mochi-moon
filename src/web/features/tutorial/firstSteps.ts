@@ -109,8 +109,8 @@ export function firstStepsHTML(): string {
   return `<div class="fsteps glass" role="status"><small>${L('ก้าวแรก', 'First steps')} ${n}/${STEPS.length}</small>
     <b>${esc(L(next.th, next.en))}</b>
     <span class="fsteps-b"><button class="small primary" data-a="${g.a}" data-i="${esc(g.i)}">${esc(L(g.th, g.en))}</button>
-    <button class="small ghost" data-a="glossary">${L('📖 คำศัพท์', '📖 Words')}</button>
-    <button class="small ghost" data-a="stepsHide" title="${esc(L('ซ่อน', 'Hide'))}">✕</button></span>
+    <button class="small ghost" data-a="glossary" aria-label="${esc(L('คำศัพท์', 'Words'))}" title="${esc(L('คำศัพท์', 'Words'))}">📖<span class="fsteps-w"> ${L('คำศัพท์', 'Words')}</span></button>
+    <button class="small ghost" data-a="stepsHide" title="${esc(L('ซ่อน', 'Hide'))}" aria-label="${esc(L('ซ่อนการ์ดก้าวแรก', 'Hide the first-steps card'))}">✕</button></span>
     <span class="fsteps-dots">${STEPS.map((s) => `<i class="${done.has(s.id) ? 'on' : s === next ? 'now' : ''}"></i>`).join('')}</span></div>`;
 }
 

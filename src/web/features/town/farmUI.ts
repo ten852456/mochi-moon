@@ -44,20 +44,40 @@ const name = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 /** Fetch the farm (the town calls this on entry and the timer refreshes it). */
 export function loadFarm(onDone?: () => void): Promise<void> {
   const gen = actionGen;
-  loading ??= Promise.all([api.farm(M.playerId()), api.feed().catch(() => ({ rows: [] as FeedRow[] }))])
+  if (!loading) loadFailed = null; // a new try: the cards say "Loading…" again
+  const p = (loading ??= Promise.all([api.farm(M.playerId()), api.feed().catch(() => ({ rows: [] as FeedRow[] }))])
     .then(([f, fd]) => {
       feed = fd.rows;
+      loadFailed = null;
       if (gen !== actionGen) return; // an action answered meanwhile: its farm is newer than this one
       setFarm(f);
     })
-    .catch(() => {
-      /* server down: the town still works, without the farm */
+    .catch((e: unknown) => {
+      // server down: the game still works without the farm, and the town says so with a Retry (loadStateHTML). A town
+      // that is already on screen stays as it is (the next refresh tries again)
+      if (!farm) loadFailed = e ?? 'failed';
     })
     .finally(() => {
       loading = null;
-      onDone?.();
-    });
-  return loading;
+    }));
+  // every caller hears the end, also one that joined a fetch already on its way
+  if (onDone) void p.then(onDone);
+  return p;
+}
+
+/** why the last town fetch failed while there is no town to show (null: loaded, or still loading) */
+let loadFailed: unknown = null;
+export const farmLoadFailed = () => !farm && loadFailed !== null;
+/**
+ * What the town shows in place of its numbers while there is no farm: "Loading your town…", or, once the fetch
+ * failed, "Could not reach the town" with a Retry button (it used to say Loading forever; playtest audit 2026-12-06).
+ * A refusal the server explained (too many new towns from one address) is shown in its own words.
+ */
+export function loadStateHTML(tag: 'p' | 'span' = 'p'): string {
+  if (!farmLoadFailed()) return `<${tag} class="${tag === 'span' ? 'tres-load ' : ''}muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</${tag}>`;
+  const told = /^4\d\d /.test(loadFailed instanceof Error ? loadFailed.message : '');
+  const why = told ? errText(loadFailed) : L('ติดต่อเมืองไม่ได้', 'Could not reach the town');
+  return `<${tag} class="tn-fail" role="alert"><span>${esc(why)}</span> <button class="tn-retry" data-a="farmRetry">${L('ลองใหม่', 'Retry')}</button></${tag}>`;
 }
 
 /** Load the farm again after something changed on the server: a request already on its way is from before the change, so it is waited out first. */
@@ -115,7 +135,7 @@ function overtimeTag(b: FarmBuilding, hero: string): string {
 }
 export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): string {
   const f = farm;
-  if (!f) return `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`;
+  if (!f) return loadStateHTML();
   const res = F.RES_OF[b];
   const lv = f.lv[b];
   const jobs = f.jobs[b];
@@ -402,11 +422,24 @@ const ERR_TH: Record<string, string> = {
   'not enough resources': 'ทรัพยากรไม่พอ', 'no free slot': 'ไม่มีช่องว่าง', 'hero already working': 'ฮีโร่ทำงานอยู่แล้ว',
 'craft limit reached today': 'วันนี้ทำตั๋วครบแล้ว', 'ticket bag full': 'ถุงตั๋วเต็ม',
   'max level': 'เลเวลสูงสุดแล้ว', 'already owned': 'มีแล้ว', 'egg not ready': 'ไข่ยังไม่พร้อม', 'no egg': 'ไม่มีไข่', 'machine busy': 'เครื่องนี้มีไข่อยู่แล้ว',
+  // the server's rate limits (routes/farm.ts) and the rest of the farm's refusals (sim/farm.ts applyOp): Thai mode never shows the raw English
+  'too many farm actions, try again later': 'กดในเมืองถี่เกินไป รอสักครู่แล้วลองใหม่',
+  'too many new towns from here, try again later': 'มีเมืองใหม่จากเครือข่ายนี้มากเกินไป รอสักครู่แล้วลองใหม่',
+  'too many new players from here, try again later': 'มีผู้เล่นใหม่จากเครือข่ายนี้มากเกินไป รอสักครู่แล้วลองใหม่',
+  'too many requests': 'กดถี่เกินไป รอสักครู่แล้วลองใหม่', 'too many requests, slow down': 'กดถี่เกินไป รอสักครู่แล้วลองใหม่',
+  'too many changes, try again later': 'เปลี่ยนถี่เกินไป รอสักครู่แล้วลองใหม่',
+  'bad request': 'คำขอไม่ถูกต้อง ลองรีโหลดหน้านี้', 'bad op': 'คำสั่งไม่ถูกต้อง ลองรีโหลดหน้านี้', 'bad hero': 'ไม่รู้จักฮีโร่ตัวนี้',
+  'hero not owned': 'ยังไม่มีฮีโร่ตัวนี้', 'hero not working': 'ฮีโร่ตัวนี้ไม่ได้ทำงานอยู่', 'does not fit': 'ชิ้นนี้ใส่กับฮีโร่ตัวนี้ไม่ได้', 'not owned': 'ยังไม่มีของชิ้นนี้',
+  'nothing changed': 'ไม่มีอะไรเปลี่ยน', 'nothing to repair': 'ไม่มีอะไรต้องซ่อม',
 };
+/** what a failed request says to the player (never the raw exception: "TypeError: Failed to fetch") */
 export const errText = (e: unknown) => {
-  const m = /^\d+ (.*)$/s.exec(e instanceof Error ? e.message : String(e));
-  let why = m ? m[1] : String(e);
+  const m = /^(\d+) (.*)$/s.exec(e instanceof Error ? e.message : String(e));
+  // no answer at all, or the server broke (5xx: its body is not for players)
+  if (!m || m[1][0] === '5') return L('ติดต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง', 'Could not reach the server, try again');
+  let why = m[2];
   try { why = (JSON.parse(why) as { error?: string }).error ?? why; } catch { /* plain text */ }
+  if (m[1] === '429' && !ERR_TH[why]) return L('กดถี่เกินไป รอสักครู่แล้วลองใหม่', 'Too many requests, wait a moment and try again');
   return L(ERR_TH[why] ?? why, why);
 };
 
@@ -559,7 +592,7 @@ export const idleHeroes = (f: FarmView) => f.owned.filter((h) => !workplace(f, h
 const itemAttr = (ref: string) => ` data-item="${esc(ref)}" role="button" tabindex="0"`;
 export function townResHTML(): string {
   const f = farm;
-  if (!f) return `<span class="tres-load muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</span>`;
+  if (!f) return loadStateHTML('span');
   // owner 2026-12-03: every number says what it is, and a tap opens its card (what it is for, where it comes from)
   const lab = (k: string) => `<small class="tres-n">${esc(resName(k))}</small>`;
   const pill = (k: 'wood' | 'ore' | 'crystal') =>

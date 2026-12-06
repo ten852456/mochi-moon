@@ -148,6 +148,12 @@ body[data-view='town'] #panel > .tn { pointer-events: none; }
 .tres .ficon { width: 22px; height: 22px; vertical-align: middle; }
 .tres.full b { color: var(--m-pink); }
 .tres-load { font-size: 13px; }
+/* the town could not be fetched (farmUI.ts loadStateHTML): what happened + Retry, in the bar, the cards and a landmark's window */
+.tn-fail { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; font-size: 13.5px; color: var(--m-pink); }
+.tn-res .tn-fail { margin: 0; gap: 8px; font-size: 13px; white-space: nowrap; }
+.tn-res .tn-fail span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#panel .tn-retry { --fill: var(--m-moon); --sh: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 3px 0 var(--ink-deep); flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; color: var(--ink); font-weight: 600; font-size: 14px; white-space: nowrap; }
+#panel .tn-res .tn-retry { min-height: 34px; padding: 0 12px; font-size: 13px; }
 #panel .tn-gear { --fill: #352b63; --sh: none; margin-left: auto; flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 10px; border: 0; display: grid; place-items: center; }
 .tn-gear svg { width: 18px; height: 18px; fill: none; stroke: var(--m-lav); stroke-width: 2.2; stroke-linecap: round; }
 body.hdr-open #panel .tn-gear { --fill: var(--m-lav); }
@@ -159,7 +165,7 @@ body.hdr-open .tn-gear svg { stroke: var(--ink); }
 .tn-strip-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .tn-strip-t { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; white-space: nowrap; }
 .tn-strip-t b { color: var(--m-moon); font-weight: 600; }
-.tn-strip-t small { min-width: 0; color: var(--m-lav); overflow: hidden; text-overflow: ellipsis; } /* min-width: it shrinks to its ellipsis instead of running under the boost */
+.tn-strip-t small { min-width: 0; font-size: 11.5px; color: var(--m-lav); overflow: hidden; text-overflow: ellipsis; } /* min-width: it shrinks to its ellipsis instead of running under the boost */
 .tn-rank { flex: none; display: inline-flex; align-items: center; min-width: 0; }
 #panel .tn-rank .rk-hudbtn { white-space: nowrap; }
 .tn-boost { flex: none; font-size: 12px; color: var(--m-mint); }
@@ -192,8 +198,15 @@ body.map-dragged .tn-drag { opacity: 0; }
 .tn-card .fwarn { font-size: 12.5px; margin: 4px 0; }
 .tn-card .fsteps { margin: 4px 0 2px; padding: 6px 8px; gap: 2px 8px; background: rgba(255, 227, 163, 0.08); border: 1px solid rgba(255, 227, 163, 0.35); box-shadow: none; font-size: 13px; }
 .tn-card .fsteps::before, .tn-card .fsteps::after { display: none; }
-#panel .tn-card .fsteps button { min-height: 28px; padding: 0 10px; font-size: 12px; border-width: 2px; }
-.tn-card .fsteps-b { margin-left: auto; }
+/* the card's buttons are finger sized (44 px, 14 px text; playtest audit 2026-12-06: they were 28 px / 12 px); they take
+   their own row, the step's action first and widest */
+.tn-card .fsteps > small { font-size: 11.5px; }
+#panel .tn-card .fsteps button { min-height: 44px; min-width: 44px; padding: 0 12px; font-size: 14px; border-width: 2px; }
+.tn-card .fsteps-b { display: flex; width: 100%; gap: 6px; margin: 4px 0 2px; }
+#panel .tn-card .fsteps-b .primary { flex: 1 1 auto; }
+#panel .tn-card .fsteps-b button { white-space: nowrap; }
+/* the wide screens' card is 310 px: the glossary button is its book alone there (its name is in the tooltip) */
+@media (min-aspect-ratio: 1/1) { .tn-card .fsteps-w { display: none; } }
 .tn-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #ff9ec4; color: var(--ink); font-size: 11px; }
 .tn-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #3a2f63; }
 .tn-row:last-child { border-bottom: 0; }
@@ -371,12 +384,17 @@ body.map-dragged .tn-drag { opacity: 0; }
 /* zoom (layout.ts + townWorld.ts): the +/− buttons */
 .tn-zoom { position: absolute; z-index: 2; right: 10px; top: 100px; display: flex; flex-direction: column; gap: 6px; }
 #panel .tn-zoom button {
-  --fill: rgba(21, 14, 39, 0.85); --sh: 0 2px 0 var(--ink-deep); width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 12px;
+  --fill: rgba(21, 14, 39, 0.85); --sh: 0 2px 0 var(--ink-deep); position: relative; width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 13px;
   border: 2px solid #43387a; color: var(--m-cream); font: 600 22px/1 Kanit, system-ui, sans-serif; display: grid; place-items: center;
 }
 #panel .tn-zoom button:hover:not(:disabled) { border-color: var(--m-moon); color: var(--m-moon); }
+/* the + and − on the buttons are the keys themselves: a second cap under each ran over the next button and the map's
+   labels (playtest audit 2026-12-06); the tooltip still names the key */
+#panel .tn-zoom .kb-hint { display: none; }
+/* wide screens: side by side in the bottom-left corner (at 44 px a column stood taller than the nav beside it, and
+   the map's bottom corner could no longer be dragged out from under it) */
 @media (min-aspect-ratio: 1/1) {
-  .tn-zoom { top: auto; right: auto; left: 20px; bottom: 24px; }
+  .tn-zoom { top: auto; right: auto; left: 20px; bottom: 24px; flex-direction: row; }
 }
 @media (min-aspect-ratio: 1/1) and (max-height: 500px) {
   .tn-zoom { left: 10px; bottom: 10px; flex-direction: row; }

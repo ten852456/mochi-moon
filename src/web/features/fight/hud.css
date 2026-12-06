@@ -179,7 +179,7 @@ body[data-view='fighting'] header, body[data-view='replay'] header { display: no
 body[data-view='fighting'] #panel, body[data-view='replay'] #panel { padding: 10px 12px; }
 #panel .fightv.fv2 {
   height: 100%; display: grid; gap: 4px 8px; position: relative;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(190px, 0.62fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(264px, 0.62fr) minmax(0, 1fr); /* 264: the run strip (day, stars, hearts) on one line */
   grid-template-rows: minmax(0, 1fr) 28px 62px;
   grid-template-areas: 'arena arena arena arena' 'q0 feed top q1' 'q0 feed ctl q1';
 }
@@ -242,7 +242,10 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
   #panel .fv2 .fh-feedw { padding: 5px 10px; }
   #panel .fv2 .fh-fh { display: none; }
   #panel .fv2 .fh-feed { -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
-  #panel .fv2 .fv-top { height: auto; gap: 8px; padding: 0 8px; font-size: 13px; }
+  /* one line, whole: the strip was narrower than its text, so the day wrapped and poked out above it */
+  #panel .fv2 .fv-top { height: auto; gap: 8px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
+  #panel .fv2 .fv-stars i { width: 7px; height: 7px; }
+  #panel .fv2 .fv-stars small { display: none; }
   #panel .fv2 .fv-ctl > button { min-height: 0; font-size: 15px; padding: 0 4px; }
   #panel .fv2 .fv-ctl { grid-template-columns: 38px minmax(0, 1fr) minmax(0, 1fr); gap: 5px; }
   #panel .fv2 .fv-ctl:not(:has(.fv-cc)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

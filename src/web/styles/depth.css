@@ -454,7 +454,7 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
   header > b.logo .logo-moon { font-size: 20px; }
   header .ver-chip { font-size: 11px; padding: 1px 6px; }
   /* the Simple / Detailed switch shows only its ⓘ (its name is in the tooltip and aria-label) */
-  header .info-btn .ib-l, header .tut-open .hb-l { display: none; }
+  header .info-btn .ib-l, header .tut-open .hb-l, header .cx-open .hb-l { display: none; } /* the codex label too: it showed faintly beside its 40 px button */
   header .info-btn { min-width: 36px; padding: 0 8px; }
   /* one icon each: the buttons' own icons (the older ::before stand-ins drew a second "?" and book beside them) */
   header .tut-open::before, header .cx-open::before { content: none; }

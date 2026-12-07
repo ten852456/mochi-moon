@@ -153,8 +153,10 @@ function botRuns(rules: RulesId, perHero: number) {
   }
   return { days: t.days / t.runs, dust: t.dust / t.days, rank: t.rank / t.days, seals: t.seals / t.days };
 }
-const cl = botRuns('classic', 12);
-const sp = botRuns('sprint', 12);
+// 80 runs a hero (800 a rules), so that no check here is decided by the sample: at 12 a hero the stardust of the
+// halved table with a flawless bonus was within 1% of Classic's, at 40 the Seals were (1.003; 0.92-0.94 at 12, 80, 120)
+const cl = botRuns('classic', 80);
+const sp = botRuns('sprint', 80);
 const f3 = (x: number) => x.toFixed(3);
 console.log(`  bots, per day played (a day ≈ ${DAY_MINUTES} min): Classic ${cl.days.toFixed(1)} days a run · stardust ${f3(cl.dust)} · line rank ${f3(cl.rank)} · Seals ${f3(cl.seals)}`);
 console.log(`                                           Sprint  ${sp.days.toFixed(1)} days a run · stardust ${f3(sp.dust)} · line rank ${f3(sp.rank)} · Seals ${f3(sp.seals)}`);
@@ -165,6 +167,7 @@ check('Seals per minute: Sprint is not above Classic', sp.seals <= cl.seals, { s
 check('the best possible run: 5 wins in 5 days pay less a day than 10 wins in 10', (SPRINT_STARDUST_BY_WINS[5] + SPRINT_FLAWLESS_BONUS) / 5 <= (STARDUST_BY_WINS[10] + FLAWLESS_BONUS) / 10);
 check('the worst run: 0 wins (6 days in a Sprint, 9 in Classic) pay less a day too', SPRINT_STARDUST_BY_WINS[0] / 6 <= STARDUST_BY_WINS[0] / 9);
 check('win for win a Sprint never pays more than Classic pays for twice the wins', SPRINT_STARDUST_BY_WINS.every((x, w) => x <= STARDUST_BY_WINS[2 * w]));
+check('the Sprint table is half of Classic at the same progress, rounded up: 3 / 8 / 18 / 33 / 50 / 80; no flawless bonus', SPRINT_STARDUST_BY_WINS.join() === '3,8,18,33,50,80' && SPRINT_STARDUST_BY_WINS.every((x, w) => x === Math.ceil(STARDUST_BY_WINS[2 * w] / 2)) && SPRINT_FLAWLESS_BONUS === 0 && runStardust('sprint', 5, 0).stardust === 80);
 check('the tables: Sprint 6 entries (0–5 wins), rising; flawless only for a clear with no loss',
   SPRINT_STARDUST_BY_WINS.length === 6 && SPRINT_STARDUST_BY_WINS.every((x, i, a) => i === 0 || x > a[i - 1]) && runStardust('sprint', 5, 0).stardust === SPRINT_STARDUST_BY_WINS[5] + SPRINT_FLAWLESS_BONUS && runStardust('sprint', 5, 1).flawless === 0 && runStardust('sprint', 4, 0).flawless === 0 && runStardust('sprint', 9, 0).base === SPRINT_STARDUST_BY_WINS[5]);
 check('Classic rewards are what they were', runStardust('classic', 10, 0).stardust === 230 && runStardust('classic', 3, 5).stardust === 25 && lineRankFor('classic', 10) === 3 && lineRankFor('classic', 5) === 2 && lineRankFor('classic', 4) === 1 && sealWinsFor('classic', 4, 9) === 4);
@@ -322,7 +325,10 @@ check('no egg, no ticket, no 10-win count from a Sprint', !jf.reward.eggs && !jf
 const fc = finish('sp-classic-1', pc.s);
 const jc = fc.json as J;
 check('a Classic run end is as before: the Classic table, the Save kept', fc.status === 200 && jc.reward.stardust === Math.round(runStardust('classic', pc.s.wins, pc.s.losses).stardust * stardustMult('casual', 1)) && jc.reward.rules === 'classic' && jc.reward.target === 10 && jc.run.rules === undefined && !!db.vaults['sp-classic-1'].saves.knight && jc.reward.saved === true, jc.reward);
-check('a claim of more wins than a Sprint has is refused', handleFinish({ runId: 'sp-run-s3', playerId: 'sp-sprint-3', name: 'Bot', hero: 'knight', wins: 6, losses: 0, day: 6, build: R.toBuild(more[2].s) }).status !== 200);
+// refused when the claim's days do not match the record; a run that did last 6 days is paid for the wins the server saw
+// (never 6), marked `capped`. The plain "refused" this check had on main failed whenever that knight's run lasted 6 days.
+const over = handleFinish({ runId: 'sp-run-s3', playerId: 'sp-sprint-3', name: 'Bot', hero: 'knight', wins: 6, losses: 0, day: 6, build: R.toBuild(more[2].s) });
+check('a claim of more wins than a Sprint has is refused, or paid by the fights on record', over.status !== 200 || ((over.json as J).reward.capped === true && (over.json as J).reward.wins === more[2].s.wins && more[2].s.wins <= 5), { status: over.status, reward: (over.json as J).reward });
 
 // Moon Duel: a saved Sprint build duels by its own rules, against Sprint builds or a Sprint AI
 {

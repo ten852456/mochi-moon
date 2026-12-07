@@ -105,12 +105,16 @@ console errors" and "no failed requests" for what it did.
   row, the Play button on wide screens) carries this player's own measured minutes and a tap opens the day-2 shop of
   the same run, whose fight the server takes; a Ranked shop and the guided tutorial's shop have no "Pick for me".
 - `e2e-sprint.mjs` (`VP=desktop,phone`): Moon Sprint, the 5-win Casual run, at 1280x800 (English) and 390x844
-  (Thai): the hero pick offers "Sprint · 5 wins · ~14 min" and "Classic · 10 wins · ~25 min" (Classic until the
-  player chooses; nothing overlaps with a card closed or open; Ranked has no choice); a Sprint starts on the
-  day-1 relic the server dealt, with 8 HP and 9 gold, counts wins of 5 and asks 1 Lv3 for the ult's Lv2; the whole
-  run is played through the UI (Pick for me, Fight, Skip) and the server takes every fight and pays it as a Sprint;
-  "Play again" starts another Sprint with the same hero; a second player starts Classic as before (no day-1
-  relic, 16 HP, wins of 10, the first relic on day 2).
+  (Thai): the hero pick offers "Sprint · 5 wins · ~14 min" and "Classic · 10 wins · ~25 min" (Sprint until the
+  player chooses; one line under them says "Hero Book, crowns and Tower: Classic only"; nothing overlaps with a
+  card closed or open; Ranked has no choice); a Sprint starts on the day-1 relic the server dealt, with 8 HP and
+  9 gold, counts wins of 5 and asks 1 Lv3 for the ult's Lv2, and its run path ends in a bolt, not a crown; the
+  whole run is played through the UI (Pick for me, Fight, Skip) and the server takes every fight and pays it as a
+  Sprint (3 / 8 / 18 / 33 / 50 / 80 by wins, no flawless bonus); the end screen has no crown (a clear wears the
+  bolt); "Play again" starts another Sprint with the same hero; a second player chooses Classic and starts as
+  before (no day-1 relic, 16 HP, wins of 10, the first relic on day 2).
+  Every other script's player has Classic chosen (`lib.mjs` writes `mochi.rules`), so their Casual runs are the
+  10-win ones they were written for.
   The `pick_for_me`, `run_leave` and `day_card_tap` events are read from what the page posts. `VP=` picks viewports.
 - `e2e-net.mjs`: what the game says when the network lets it down, with stubbed replies at 390x844 and 1280x720 in
   Thai and English: a town that cannot be fetched (the message and Retry instead of an endless "Loading…", Retry

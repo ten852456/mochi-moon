@@ -1,6 +1,6 @@
 /**
  * The top of the shop on a phone (design board "Shop"): the run as a path of days (won / lost dots, today big,
- * relic days marked, the crown at 10 wins) and one "ทำต่อ: …" next-step line instead of the long hint boxes.
+ * relic days marked, the crown at 10 wins, a bolt at a Moon Sprint's 5) and one "ทำต่อ: …" next-step line instead of the long hint boxes.
  * Pure HTML strings from the run state; nothing here changes the run.
  */
 import { L } from '../../../shared/i18n';
@@ -13,6 +13,8 @@ const GIFT =
 /** won / lost marks in the Thai UI: a lone "พ" in Kanit reads as a "W" (owner play-through 2026-12-02) */
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CROSS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/></svg>';
+/** the end of a Moon Sprint's path: a bolt, not a crown (a Sprint clear is not a crown) */
+const BOLT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.6 2 5 13.4h5.6L9 22l9.6-12.2h-5.8z" fill="currentColor"/></svg>';
 const CROWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="currentColor"/></svg>';
 /** most day dots on the path (older days fold into "…") */
 const MAX_DOTS = 9;
@@ -74,9 +76,10 @@ export function runPathHTML(r: RunState, mins = 0) {
     if (n) news = L(`วันที่ ${d}: ${n}`, `Day ${d}: ${n}`);
   }
   const WIN_TARGET = rulesOf(r).winTarget;
-  const goal = rulesOf(r).id === 'sprint' ? L('จบสปรินต์', 'Sprint clear') : L('มงกุฎ', 'the crown');
+  const sprint = rulesOf(r).id === 'sprint';
+  const goal = sprint ? L('จบสปรินต์', 'Sprint clear') : L('มงกุฎ', 'the crown');
   return `<div class="run-path" role="group" aria-label="${L('เส้นทางรอบนี้', 'This run’s path')}">
-    <div class="rp-line">${dots.join('<b class="rp-link" aria-hidden="true"></b>')}<b class="rp-link rp-fill" aria-hidden="true"></b><i class="rp-crown" title="${L(`ชนะ ${WIN_TARGET} = ${goal}`, `${WIN_TARGET} wins = ${goal}`)}">${CROWN}</i></div>
+    <div class="rp-line">${dots.join('<b class="rp-link" aria-hidden="true"></b>')}<b class="rp-link rp-fill" aria-hidden="true"></b><i class="${sprint ? 'rp-goal rp-sprint' : 'rp-goal rp-crown'}" title="${L(`ชนะ ${WIN_TARGET} = ${goal}`, `${WIN_TARGET} wins = ${goal}`)}">${sprint ? BOLT : CROWN}</i></div>
     <div class="rp-cap">${mins ? `<span class="rp-size">${L('วันนี้', 'Today')}: ${sizeText(mins)}</span>` : ''}<span class="rp-news">${news}</span><span>${L(`ชนะ ${r.wins}/${WIN_TARGET} = ${goal}`, `${r.wins}/${WIN_TARGET} wins = ${goal}`)}</span></div>
   </div>`;
 }

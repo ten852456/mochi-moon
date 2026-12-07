@@ -18,7 +18,7 @@ const VPS = {
 const pick = (process.env.VP ?? 'desktop,phone').split(',');
 const savedRun = (s) => s.p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || 'null'));
 /** boxes on the screen that a tap in their middle reaches, and whether any two of them overlap */
-const boxes = (s, sels, passive = ['.pk-title', '.pk-rules']) =>
+const boxes = (s, sels, passive = ['.pk-title', '.pk-rules', '.rules-note']) =>
   s.p.evaluate(({ sels, passive }) => {
     const out = [];
     for (const sel of sels) {
@@ -75,7 +75,7 @@ async function toPick(s) {
 async function sprint(vp) {
   const L = vp.label;
   const en = vp.lang === 'en';
-  const s = await session(vp, { keys: { 'mochi.lang': vp.lang } });
+  const s = await session(vp, { keys: { 'mochi.lang': vp.lang, 'mochi.rules': null } });
   const events = [];
   const fights = [];
   s.p.on('request', (r) => {
@@ -97,13 +97,18 @@ async function sprint(vp) {
     // ---- 1. the choice ----
     await toPick(s);
     const labels = await s.p.$$eval('.rules-tab', (bs) => bs.map((b) => `${b.getAttribute('aria-label')}|${b.getAttribute('aria-selected')}`));
-    ok(`${L}: the Casual hero pick offers Sprint and Classic with their sizes`, labels.length === 2 && (en
-      ? labels[0] === 'Sprint · 5 wins · ~14 min|false' && labels[1] === 'Classic · 10 wins · ~25 min|true'
-      : labels[0] === 'สปรินต์ · ชนะ 5 · ~14 นาที|false' && labels[1] === 'คลาสสิก · ชนะ 10 · ~25 นาที|true'), labels.join(' / '));
-    const WATCH = ['.rules-tab', '.mode-tabs .mode', '.pk-card', '.pk-title', '.pk-rules', '.pk-top .back', '.pk-top .name'];
+    ok(`${L}: the Casual hero pick offers Sprint and Classic with their sizes; with no choice made yet the Sprint is chosen`, labels.length === 2 && (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === null && (en
+      ? labels[0] === 'Sprint · 5 wins · ~14 min|true' && labels[1] === 'Classic · 10 wins · ~25 min|false'
+      : labels[0] === 'สปรินต์ · ชนะ 5 · ~14 นาที|true' && labels[1] === 'คลาสสิก · ชนะ 10 · ~25 นาที|false'), labels.join(' / '));
+    const note = (await s.text('.rules-note')).trim();
+    ok(`${L}: one line under the choice says what only Classic gives`, note === (en ? 'Hero Book, crowns and Tower: Classic only' : 'สมุดฮีโร่ มงกุฎ หอคอย: คลาสสิกเท่านั้น') && (await s.p.$eval('.rules-note', (e) => e.getClientRects().length === 1 && e.scrollWidth <= e.clientWidth + 1)), note);
+    const WATCH = ['.rules-tab', '.rules-note', '.mode-tabs .mode', '.pk-card', '.pk-title', '.pk-rules', '.pk-top .back', '.pk-top .name'];
     let b = await boxes(s, WATCH);
     ok(`${L}: pick (no card open): the choice, the mode tabs, the cards and the title are on the screen, reachable, none over another`, b.n >= 9 && !b.off.length && !b.covered.length && !b.over.length, JSON.stringify(b));
     await s.fits('hero pick with the run-length choice');
+    await s.shot('pick-choice-default');
+    await s.tap('.rules-tab[data-i="classic"]', 500);
+    ok(`${L}: Classic chosen: the pick says 10 wins and 16 HP, and the choice is remembered`, /10/.test(await s.text('.pk-rules')) && /16 HP/.test(await s.text('.pk-rules')) && (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === 'classic' && (await s.p.getAttribute('.rules-tab[data-i="classic"]', 'aria-selected')) === 'true', await s.text('.pk-rules'));
     await s.shot('pick-choice-classic');
     await s.tap('.rules-tab[data-i="sprint"]', 500);
     const head = await s.text('.pk-rules');
@@ -137,6 +142,7 @@ async function sprint(vp) {
     ok(`${L}: the ult's Lv2 step asks for 1 Lv3 ("Lv3 0/1")`, need.includes('Lv3 0/1'), `${need} | ${ult ?? ''}`);
     const path = await s.text('.run-path');
     ok(`${L}: the run path says wins of 5`, /0\/5/.test(path), path);
+    ok(`${L}: the run path ends in the Sprint's bolt, not a crown`, (await s.count('.run-path .rp-sprint')) === 1 && (await s.count('.run-path .rp-crown')) === 0);
     await s.fits('Sprint shop');
     await s.shot('sprint-day1-shop');
     s.clean('sprint start');
@@ -150,6 +156,9 @@ async function sprint(vp) {
     await s.p.waitForTimeout(4200); // the reveal
     ok(`${L}: the end screen has 5 stars, ${end.wins} of them on`, (await s.count('.re-star')) === 5 && (await s.count('.re-star.on')) === end.wins);
     ok(`${L}: the server paid the run as a Sprint (rules: sprint, target 5, no Moon Points)`, finish?.reward?.rules === 'sprint' && finish.reward.target === 5 && finish.reward.stardust > 0 && !finish.reward.moon, JSON.stringify(finish?.reward));
+    const marks = await s.p.evaluate(() => ({ crown: document.querySelectorAll('.mm-over-hero .re-crown:not(.re-sprint)').length, bolt: document.querySelectorAll('.mm-over-hero .re-sprint').length, card: !!document.querySelector('[data-card] img[alt*="rown"], [data-card] img[alt*="มงกุฎ"]') }));
+    ok(`${L}: no crown on the hero after a Sprint (${end.phase === 'won' ? 'a clear wears the bolt' : 'not cleared: no mark'})`, marks.crown === 0 && marks.bolt === (end.phase === 'won' ? 1 : 0) && !marks.card, JSON.stringify(marks));
+    ok(`${L}: the Sprint pays half of Classic at the same progress, no flawless bonus (${finish?.reward?.base} for ${end.wins} wins)`, finish?.reward?.base === [3, 8, 18, 33, 50, 80][end.wins] && !finish.reward.flawless, JSON.stringify(finish?.reward));
     const again = (await s.text('.re-again')).trim();
     ok(`${L}: "Play again" says it is a Sprint`, en ? /Play again · .+Sprint · 5 wins · free/.test(again) : /เล่นอีกรอบ · .+สปรินต์ · ชนะ 5 · ฟรี/.test(again), again);
     await s.fits('Sprint end screen');
@@ -174,16 +183,18 @@ async function sprint(vp) {
 
 async function classic(vp) {
   const L = `${vp.label} classic`;
-  const s = await session(vp, { keys: { 'mochi.lang': vp.lang } });
+  const s = await session(vp, { keys: { 'mochi.lang': vp.lang, 'mochi.rules': null } });
   const fights = [];
   s.p.on('request', (r) => {
     if (r.method() === 'POST' && r.url().endsWith('/api/fight') && r.postData()) fights.push(JSON.parse(r.postData()));
   });
   try {
     await toPick(s);
+    await s.tap('.rules-tab[data-i="classic"]', 500);
     await s.tap('.pk-card', 1000);
+    ok(`${L}: with Classic chosen, Start is the plain Start`, !/Sprint|สปรินต์/.test(await s.text('.pk-start')), await s.text('.pk-start'));
     await s.tap('.pk-start', 1800);
-    ok(`${L}: with no choice made, a Casual run is Classic: the day-1 shop, no relic`, await s.waitView('shop', 8000), await s.view());
+    ok(`${L}: Classic chosen: a Casual run is Classic: the day-1 shop, no relic`, await s.waitView('shop', 8000), await s.view());
     const r0 = await savedRun(s);
     ok(`${L}: 16 HP, 7 gold (+1 for the lucky cat), no rules mark`, r0 && r0.rules === undefined && r0.hp === 16 && (r0.gold === 7 || r0.gold === 8) && !r0.relicOffer?.length, JSON.stringify({ rules: r0?.rules, hp: r0?.hp, gold: r0?.gold }));
     await closeSplash(s);

@@ -40,11 +40,15 @@ export const QUIET = {
 /**
  * A fresh browser + page with error and request capture. `keys` are written to localStorage before the page loads
  * (`QUIET` unless `first`). Each session is one player: a new random `mochi.pid` unless `keys` sets one.
+ * A session's player has chosen the Classic Casual run (`mochi.rules`), so every script's Casual run is the 10-win
+ * one it was written for; a player who has not chosen starts a Moon Sprint (pass `'mochi.rules': null` for that
+ * player: e2e-sprint.mjs).
  */
 export async function session(vp, { first = false, keys = {}, locale = 'th-TH', reducedMotion } = {}) {
   const browser = await chromium.launch({ executablePath: exe, headless: true });
   const ctx = await browser.newContext({ ...vp.opts, locale, ...(reducedMotion ? { reducedMotion } : {}) });
-  const set = { ...(first ? { 'mochi.rotateHint': '1', 'mochi.fb.asked': String(Date.now()) } : Object.fromEntries(Object.entries(QUIET).map(([k, v]) => [k, typeof v === 'function' ? v() : v]))), ...keys };
+  const set = { ...(first ? { 'mochi.rotateHint': '1', 'mochi.fb.asked': String(Date.now()) } : Object.fromEntries(Object.entries(QUIET).map(([k, v]) => [k, typeof v === 'function' ? v() : v]))), 'mochi.rules': 'classic', ...keys };
+  for (const k of Object.keys(set)) if (set[k] == null) delete set[k];
   await ctx.addInitScript((kv) => {
     // only on the first load of the origin: a reload keeps what the game wrote since
     if (sessionStorage.getItem('e2e.seeded')) return;

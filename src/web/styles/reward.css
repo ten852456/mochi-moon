@@ -25,6 +25,7 @@
 .wr-gold small { color: #d8d0f4; }
 .wr-streak { color: #ffb88a; }
 .wr-crown { color: #ffe2a0; }
+.wr-sprint { color: #b9f3dd; }
 .wr-burst { position: absolute; left: 50%; top: 20px; width: 0; height: 0; pointer-events: none; }
 .wr-bit {
   position: absolute; width: 7px; height: 11px; border-radius: 2px; opacity: 0;

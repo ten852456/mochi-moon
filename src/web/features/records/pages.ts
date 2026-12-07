@@ -245,7 +245,7 @@ export function runOverPage(d: OverData) {
     ${sky()}
     ${d.won ? `<div class="re-confetti" aria-hidden="true">${CONFETTI}</div>` : ''}
     <div class="mm-banner re-in" style="--at:0ms;background-image:url('${banner}')"><h2 class="mm-over-title${title.length > 14 ? ' long' : ''}">${title}</h2></div>
-    <div class="mm-over-hero re-in" ${at(p.hero)}>${d.won ? `<span class="re-spot" aria-hidden="true"></span><span class="re-crown" aria-hidden="true">${icon('crown')}</span>` : ''}${d.heroArt}</div>
+    <div class="mm-over-hero re-in" ${at(p.hero)}>${d.won ? `<span class="re-spot" aria-hidden="true"></span>${d.sprint ? `<span class="re-crown re-sprint" aria-hidden="true">${icon('bolt')}</span>` : `<span class="re-crown" aria-hidden="true">${icon('crown')}</span>`}` : ''}${d.heroArt}</div>
     <p class="mm-over-sub re-in" ${at(p.hero + 120)}>${overSub(d)}</p>
     <div class="mm-pips re-stars" role="img" aria-label="${L(`ชนะ ${d.wins} จาก ${d.winTarget}`, `${d.wins} of ${d.winTarget} wins`)}">${stars}</div>
     ${top ? recap : ''}

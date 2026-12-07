@@ -16,6 +16,8 @@ export const CLIENT_EVENTS = [
   'replay_tap', 'next_goal_shown',
   // the town's "While you were away" card (your saved builds' fights): shown / closed
   'defense_card',
+  // the town's Moon Duel row (the daily duel) and the rematch on the "While you were away" card
+  'duel_card',
   // feedback and frame times
   'feedback_open', 'perf_summary',
 ] as const;
@@ -40,7 +42,8 @@ export const EVENT_PROPS = [
   // replay_tap: 1 = the same hero and mode started at once, 0 = something else (the button said what); with `src`
   // (end / town) and `mode`. next_goal_shown: which goal (moon, crown, seal, flawless, best, team, line, tower)
   'same', 'kind',
-  // defense_card: show / close (wins and losses ride in `wins` and `losses`)
+  // defense_card: show / close (wins and losses ride in `wins` and `losses`); duel_card: show / open (the build
+  // list) / go (the day's duel) / practice / rematch / play (no build yet: to the Arena)
   'act', 'losses',
 ] as const;
 export type EventProp = (typeof EVENT_PROPS)[number];

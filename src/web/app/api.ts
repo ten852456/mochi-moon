@@ -44,7 +44,36 @@ export interface DefenseView {
   /** every result so far (sent back to mark them shown) */
   total: { wins: number; losses: number };
   /** newest first: the owner's build won or lost, on which run day, with which hero, against whom (name and hero) */
-  latest: { t: number; won: boolean; day: number; hero: string; opp: string; oppHero: string; fresh: boolean }[];
+  /** `n`: the entry's number (what a rematch names); `rematch`: the build that won can be fought again (POST /api/duel) */
+  latest: { n: number; t: number; won: boolean; day: number; hero: string; opp: string; oppHero: string; fresh: boolean; rematch: boolean }[];
+}
+
+/** GET /api/duel: the Moon Duel (one counted fight a Bangkok day with one of my saved builds; routes/duel.ts) */
+export interface DuelView {
+  /** the game day (Bangkok, YYYY-MM-DD) */
+  day: string;
+  /** today's counted duel was fought (then `won` says how it went) */
+  done: boolean;
+  won?: boolean;
+  /** counted duels on days in a row (0 = none yesterday or today); the card shows `streakDays` pips */
+  streak: number;
+  streakDays: number;
+  /** what the counted duel pays into the town */
+  reward: { win: { wood: number }; loss: { wood: number } };
+  practiceLeft: number;
+  /** my saved builds to pick from: the last day of each of my newest runs */
+  builds: { id: string; day: number; hero: string; line: Line; skills: number; shiny?: boolean }[];
+}
+/** POST /api/duel: one duel, and the view after it */
+export interface DuelResult extends DuelView {
+  counted: boolean;
+  rematch: boolean;
+  won: boolean;
+  draw: boolean;
+  paid: { wood: number };
+  /** the fight (the browser replays it from the seed); `id` is '' for practice and rematches (not kept) */
+  fight: ReplayRecord;
+  opponent: { name: string; ai: boolean; tier?: AiTier; line: Line; shiny?: boolean };
 }
 
 export interface ReplayRecord {
@@ -380,6 +409,9 @@ export const api = {
   defense: (playerId: string) => req<DefenseView>('/api/defense?' + qs({ playerId })),
   /** the player read the card: results up to these totals are no longer new */
   defenseSeen: (playerId: string, total: { wins: number; losses: number }) => req<DefenseView>('/api/defense/seen', { method: 'POST', body: JSON.stringify({ playerId, ...total }) }),
+  duel: (playerId: string) => req<DuelView>('/api/duel?' + qs({ playerId })),
+  /** `build`: one of my saved builds (a duel); `rematch`: a lost defense entry's number (the server picks my side) */
+  duelGo: (playerId: string, pick: { build: string } | { rematch: number }) => req<DuelResult>('/api/duel', { method: 'POST', body: JSON.stringify({ playerId, ...pick }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),
 };

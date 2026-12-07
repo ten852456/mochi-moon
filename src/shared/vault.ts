@@ -5,6 +5,7 @@
 // Pure functions: the caller passes the time and the clock scale; no Date.now(), no Math.random().
 import type { Build, Line } from '../sim/types';
 import { LINES } from '../sim/types';
+import { lineRankFor } from './rewards';
 import { gearView, loadGear, type GearStore } from './gear';
 
 export const VAULT_V = 3;
@@ -508,6 +509,8 @@ export interface RunEnd {
   wins: number;
   losses: number;
   mode: 'casual' | 'ranked';
+  /** the run's rules (none = Classic): a Moon Sprint adds less line rank and its build is not kept as a Save */
+  rules?: 'classic' | 'sprint';
 }
 /**
  * A finished hand-played run (any mode). Line rank: the first LINE_RANK_RUNS_PER_DAY runs of a day count.
@@ -524,14 +527,18 @@ export function onRunEnd(
   let rank = 0;
   if (LINES.includes(r.line) && v.rankDay.runs < LINE_RANK_RUNS_PER_DAY) {
     v.rankDay.runs++;
-    rank = 1 + (r.wins >= 5 ? 1 : 0) + (r.wins >= 10 ? 1 : 0);
+    rank = lineRankFor(r.rules ?? 'classic', r.wins);
     v.lineRank[r.line] += rank;
   }
   // read before this run's Save lands (a store from before the count must not turn "old" because of it)
   v.casualRuns = casualRunsOf(v) + (r.mode === 'casual' ? 1 : 0);
   const save: Save = { hero: r.hero, runId: r.runId, build: r.build, wins: r.wins, losses: r.losses, mode: r.mode, at: now };
   let saved = false;
-  if (owned && !v.saves[r.hero]) {
+  // a Moon Sprint build is made with other run rules (an easier ult Lv2): it is never a Hero Book Save, so it never
+  // climbs the Tower, where every build must be one a Classic run made
+  if (r.rules === 'sprint') {
+    /* no Save, and a Save or a pending run already there stays as it is */
+  } else if (owned && !v.saves[r.hero]) {
     v.saves[r.hero] = save;
     delete v.pending[r.hero];
     saved = true;

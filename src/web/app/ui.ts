@@ -1,6 +1,6 @@
 import { randomAiBuild } from '../../sim/bot';
 import * as EG from '../features/town/eggs';
-import { SIM_VERSION, cdTicks, simulate } from '../../sim/combat';
+import { SIM_VERSION, cdTicks, simCarries, simulate } from '../../sim/combat';
 import { HEROES, HEROES_BY_ID, inLine, lineAffinity, ultGain, ultLevel, ultRuleText } from '../../sim/heroes';
 import { explain, reflectEvents, skillDamage, type Explanation } from '../../sim/explain';
 import { explainView, resultCardHTML } from '../features/fight/explainView';
@@ -3252,7 +3252,7 @@ function renderTowerClimb() {
 function playReplay() {
   if (!arenaUp(playReplay)) return;
   const f = replay!;
-  if (f.v !== SIM_VERSION) {
+  if (!simCarries(f.v)) {
     toast = L('replay นี้มาจากเกมเวอร์ชันเก่า ดูซ้ำไม่ได้แล้ว', 'This replay is from an older version of the game and can no longer be played');
     replay = null;
     view = 'town';

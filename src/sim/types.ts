@@ -48,6 +48,11 @@ export interface Build {
   look?: number;
   /** run relics (sim v17, relics.ts): run-long rule tweaks picked on days 4, 7 and 10, at most 3 */
   relics?: string[];
+  /**
+   * the run rules the build was made under (sim v23, rules.ts): only a Moon Sprint build has the mark. Combat reads it
+   * for the ultimate's level (a Sprint build needs fewer Lv3 line skills for Lv2).
+   */
+  rules?: 'sprint';
 }
 
 export type Side = 0 | 1;

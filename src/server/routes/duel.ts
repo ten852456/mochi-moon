@@ -5,7 +5,8 @@
 // A saved build is the snapshot the fight route keeps of every run day it ran (routes/fight.ts): the server validated
 // it then (validateBuild + spendCheck), so a duel never takes a build from the client. The opponent is another
 // player's saved build of the same run day, closest in rating (the Arena's own matchmaking), else an AI of that day.
-// The fight is the same `simulate` an Arena fight uses.
+// The fight is the same `simulate` an Arena fight uses. A saved Moon Sprint build (src/sim/rules.ts) duels by its own
+// rules: it meets saved Sprint builds or a Sprint AI, never a Classic build (the pools are apart, as in the Arena).
 // The first duel of a Bangkok day is the counted one: it pays a little wood into the town (more on a win) and moves
 // the streak of days in a row. Every later duel that day is practice: it pays nothing.
 // A rematch (`rematch`: the number `n` of a lost entry of GET /api/defense) fights the build that beat one of my
@@ -15,7 +16,8 @@
 // and the replay. It moves no rating, no defense counter, no run, no ticket, no stardust, and tells no other player.
 // Identity is the game's own: the playerId is the secret (docs/API.md "Ids and names").
 import { randomInt, randomUUID } from 'node:crypto';
-import { SIM_VERSION, simulate } from '../../sim/combat';
+import { SIM_VERSION, simCarries, simulate } from '../../sim/combat';
+import { rulesOf } from '../../sim/rules';
 import { bkDay } from '../../sim/farm';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import type { Build } from '../../sim/types';
@@ -46,7 +48,7 @@ const streakNow = (rec: DuelRec | null, now: number) => (rec && (rec.day === bkD
 const practiceUsed = (rec: DuelRec | null, now: number) => (rec && rec.pDay === bkDay(now) ? rec.practice : 0);
 
 /** my saved builds, newest first */
-const buildsOf = (playerId: string) => db.snapshots.filter((s) => s.playerId === playerId && s.v === SIM_VERSION && !!HEROES_BY_ID[s.build.hero]).sort((a, b) => b.createdAt - a.createdAt);
+const buildsOf = (playerId: string) => db.snapshots.filter((s) => s.playerId === playerId && simCarries(s.v) && !!HEROES_BY_ID[s.build.hero]).sort((a, b) => b.createdAt - a.createdAt);
 /** the pick list: each run's last saved day (its finished build), newest run first */
 function pickList(playerId: string): Snapshot[] {
   const last = new Map<string, Snapshot>();
@@ -54,9 +56,10 @@ function pickList(playerId: string): Snapshot[] {
   return [...last.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, DUEL_BUILDS);
 }
 /** my side of a rematch: my saved build of that run day (the hero that lost first), else of the nearest day; newest first */
-function rematchBuild(playerId: string, day: number, hero: string): Snapshot | undefined {
+function rematchBuild(playerId: string, day: number, hero: string, rules: string): Snapshot | undefined {
   const rank = (s: Snapshot) => Math.abs(s.day - day) * 2 + (s.build.hero === hero ? 0 : 1);
-  return buildsOf(playerId).reduce<Snapshot | undefined>((best, s) => (!best || rank(s) < rank(best) ? s : best), undefined);
+  // only my builds of the rules the lost fight was fought by (a Sprint build never meets a Classic one)
+  return buildsOf(playerId).filter((s) => rulesOf(s.build).id === rules).reduce<Snapshot | undefined>((best, s) => (!best || rank(s) < rank(best) ? s : best), undefined);
 }
 
 /** What GET /api/duel answers (a look creates nothing). */
@@ -72,7 +75,7 @@ export function duelView(playerId: string, now = Date.now()) {
     streakDays: DUEL_STREAK_DAYS,
     reward: { win: { wood: DUEL_WIN_WOOD }, loss: { wood: DUEL_LOSS_WOOD } },
     practiceLeft: Math.max(0, DUEL_PRACTICE_PER_DAY - practiceUsed(rec, now)),
-    builds: pickList(playerId).map((s) => ({ id: s.id, day: s.day, hero: s.build.hero, line: lineOf(s.build), skills: s.build.skills.length, ...(s.shiny ? { shiny: true } : {}) })),
+    builds: pickList(playerId).map((s) => ({ id: s.id, day: s.day, hero: s.build.hero, line: lineOf(s.build), skills: s.build.skills.length, ...(s.shiny ? { shiny: true } : {}), ...(s.build.rules ? { rules: s.build.rules } : {}) })),
   };
 }
 
@@ -97,7 +100,7 @@ export function handleDuel(raw: unknown, ip: string, now = Date.now()): Res & { 
   const oppSnap = entry ? rematchSnap(entry, playerId) : undefined;
   if (rematch && (!entry || !oppSnap)) return { status: 409, json: { error: 'this rematch is no longer there', code: 'no_rematch' } };
   // only a build the server saved for THIS player (one answer for "not yours" and "gone": ids of others stay unknown)
-  const mine = rematch ? rematchBuild(playerId, oppSnap!.day, entry!.hero) : buildsOf(playerId).find((s) => s.id === buildId);
+  const mine = rematch ? rematchBuild(playerId, oppSnap!.day, entry!.hero, rulesOf(oppSnap!.build).id) : buildsOf(playerId).find((s) => s.id === buildId);
   if (!mine) return { status: 404, json: { error: 'no such saved build of yours', code: 'no_build' } };
 
   const today = bkDay(now);
@@ -114,7 +117,8 @@ export function handleDuel(raw: unknown, ip: string, now = Date.now()): Res & { 
     opp = { name: oppSnap.name, build: oppSnap.build, ai: false, ...(oppSnap.shiny ? { shiny: true } : {}) };
   } else {
     // the Arena's matchmaking for that build's day and rating: never my own builds; no run, so no "already met" list
-    const { pool } = candidates({ day, rating: mine.rating, runId: mine.runId, playerId });
+    const rules = rulesOf(mine.build).id;
+    const { pool } = candidates({ day, rating: mine.rating, runId: mine.runId, playerId, rules });
     if (pool.length) {
       const all = closest(pool);
       const other = all.filter((s) => s.build.hero !== mine.build.hero);
@@ -123,7 +127,7 @@ export function handleDuel(raw: unknown, ip: string, now = Date.now()): Res & { 
       opp = { name: snap.name, build: snap.build, ai: false, ...(snap.shiny ? { shiny: true } : {}) };
     } else {
       const tier = tierFor(day, mine.rating, 0);
-      const build = aiBuildFor(day, randomInt(0, 2 ** 32 - 1), tier, avoidMirror(day, mine.build.hero, randomInt(0, 2) / 2));
+      const build = aiBuildFor(day, randomInt(0, 2 ** 32 - 1), tier, avoidMirror(day, mine.build.hero, randomInt(0, 2) / 2), rules);
       opp = { name: `AI · ${HEROES_BY_ID[build.hero].name}`, build, ai: true, tier };
     }
   }

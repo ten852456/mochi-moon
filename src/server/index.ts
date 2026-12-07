@@ -10,6 +10,7 @@ import { handleFinish, handleLeaderboard, handleLook, handleRank, handleProfile,
 import { ROOT, closeStore, db, requestSave } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
+import { handleSprintStart } from './routes/sprint';
 import { handleDefenseGet, handleDefenseSeen } from './routes/defense';
 import { handleDuel, handleDuelGet } from './routes/duel';
 import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
@@ -112,14 +113,14 @@ const routes: Record<string, Route> = {
     const body: any = await readBody(req);
     const r = handleFight(body, ipOf(req));
     const j: any = r.status === 200 ? r.json : null;
-    if (j) logEvent({ e: 'fight', t: Date.now(), p: typeof body?.playerId === 'string' ? body.playerId.slice(0, 64) : undefined, day: j.day, won: !!j.won, ai: !!j.opponent?.ai, tut: !!j.tutorial });
+    if (j) logEvent({ e: 'fight', t: Date.now(), p: typeof body?.playerId === 'string' ? body.playerId.slice(0, 64) : undefined, day: j.day, won: !!j.won, ai: !!j.opponent?.ai, tut: !!j.tutorial, rules: j.rules === 'sprint' ? 'sprint' : 'classic' });
     return r;
   },
   'POST /api/run/finish': async (req) => {
     const body: any = await readBody(req);
     const r = handleFinish(body);
     const j: any = r.status === 200 ? r.json : null;
-    if (j && !j.already) logEvent({ e: 'run_end', t: Date.now(), p: String(body.playerId).slice(0, 64), hero: j.run?.hero, wins: j.run?.wins, won: (Number(j.run?.wins) || 0) >= WIN_TARGET, mode: j.run?.mode === 'ranked' ? 'ranked' : 'casual' });
+    if (j && !j.already) logEvent({ e: 'run_end', t: Date.now(), p: String(body.playerId).slice(0, 64), hero: j.run?.hero, wins: j.run?.wins, won: (Number(j.run?.wins) || 0) >= (Number(j.reward?.target) || WIN_TARGET), mode: j.run?.mode === 'ranked' ? 'ranked' : 'casual', rules: j.reward?.rules === 'sprint' ? 'sprint' : 'classic', days: j.run?.day, ...(Number.isFinite(j.reward?.secs) ? { secs: j.reward.secs } : {}) });
     return r;
   },
   'POST /api/waitlist': async (req) => handleWaitlist(await readBody(req), ipOf(req)),
@@ -155,6 +156,7 @@ const routes: Record<string, Route> = {
   'GET /api/vault': (_req, q) => handleVaultGet(q),
   'POST /api/vault': async (req) => handleVaultOps(await readBody(req)),
   'POST /api/ranked/offer': async (req) => handleRankedOffer(await readBody(req), ipOf(req)),
+  'POST /api/sprint/start': async (req) => handleSprintStart(await readBody(req), ipOf(req)),
   'GET /api/tower': (req, q) => handleTowerGet(q, ipOf(req)),
   'POST /api/tower/climb': async (req) => handleTowerClimb(await readBody(req), ipOf(req)),
   'POST /api/tower/craft': async (req) => handleTowerCraft(await readBody(req), ipOf(req)),

@@ -8,7 +8,9 @@ import { RUN_VERSION } from '../sim/run';
  * when that is true; leave it out when the rules changed. A run of any other version is closed: the server settles
  * it like a run the player gave up, a Ranked run that was not over gets its ticket back, and the player is told.
  */
-export const RUN_CARRY: readonly number[] = [];
+// 14 → 15 (sim v23, run rules): the saved shape is the same plus the optional Moon Sprint mark, which no v14 run
+// has, so a v14 run goes on as the Classic run it is; nothing it rolled or paid for changed.
+export const RUN_CARRY: readonly number[] = [14];
 
 /** the run version of server records made before the server wrote one down (RunTrack.rv, added at RUN_VERSION 14) */
 export const RUN_VERSION_UNSTAMPED = 14;

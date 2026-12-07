@@ -1,8 +1,9 @@
-import { HEROES, HEROES_BY_ID, ULT_LV2_LV3, ULT_PIECES, ultLv3, ultPieces } from './heroes';
+import { HEROES, HEROES_BY_ID, ULT_PIECES, ultLv2Need, ultLv3, ultPieces } from './heroes';
 import { activeBonuses } from './links';
 import { Rng, hashSeed } from './rng';
 import { LV3_DAY, MAX_SLOTS, PRICES, buy, buySlot, incomeFor, newRun, offerChoices, pickRelic, priceOf, relicRerollsLeft, reroll, rerollPrice, rerollRelic, sell, slotPrice, slotsOf, toBuild, upgradeOf, type Offer, type RunState } from './run';
-import { RELICS_BY_ID, RELIC_DAYS, relicFits, relicFitsBuild, rollRelicOffer } from './relics';
+import { RELICS_BY_ID, relicFits, relicFitsBuild, rollRelicOffer } from './relics';
+import { rulesOf, type RulesId } from './rules';
 import { T } from './tuning';
 import { SKILLS, SKILL_LIST, SKILL_ROLE, lvOf, nodeOf, rarityOf, epicAfter, type Effect, type SkillNode, type Variant } from './skills';
 import { LINES, type Build, type Line, type SkillInstance } from './types';
@@ -250,8 +251,9 @@ export function botRelicReroll(s: RunState, tier: BotTier): boolean {
 
 /** Bots ramp up gently: no Lv3 before day 5 (any tier), easy bots no Lv2 before day 3. */
 export const BOT_LV3_DAY = LV3_DAY;
-const upgradeAllowed = (v: string, day: number, tier: BotTier) =>
-  v.length >= 2 ? day >= (tier === 'easy' ? EASY_LV3_DAY : BOT_LV3_DAY) : tier !== 'easy' || day >= 3;
+/** `lv3Day`: the run's own Lv3 day (Classic's by default; a Moon Sprint opens Lv3 a day sooner) */
+const upgradeAllowed = (v: string, day: number, tier: BotTier, lv3Day: number = BOT_LV3_DAY) =>
+  v.length >= 2 ? day >= (tier === 'easy' ? EASY_LV3_DAY : lv3Day) : tier !== 'easy' || day >= 3;
 /** easy bots stay gentle: Lv3 only from this day */
 export const EASY_LV3_DAY = 8;
 
@@ -336,10 +338,10 @@ export function botShopTurn(s: RunState, rules: BotRules) {
       let score: number;
       if (offer.v !== '') {
         if (!upgradeOf(s, offer) || lazy) return; // lazy easy bots do not upgrade early either
-        if (!upgradeAllowed(offer.v, s.day, tier)) return;
+        if (!upgradeAllowed(offer.v, s.day, tier, rulesOf(s).lv3Day)) return;
         score = easy ? 1.5 : offer.star ? 2 : 3; // an upgrade of something we own (easy undervalues upgrades; a star is a late gold sink)
-        // a Lv3 on a line skill is one more ult piece (ult Lv2 needs ULT_LV2_LV3 of them)
-        if (!easy && SKILLS[id].line === line && offer.v.length === 2 && ultLv3(s) < ULT_LV2_LV3) score += 1;
+        // a Lv3 on a line skill is one more ult piece (ult Lv2 needs a few of them, by the run's rules)
+        if (!easy && SKILLS[id].line === line && offer.v.length === 2 && ultLv3(s) < ultLv2Need(s)) score += 1;
       } else {
         if (s.skills.some((k) => k.id === id)) return;
         score = full ? 1 : 2; // a free slot is worth filling with anything
@@ -423,12 +425,12 @@ function hardShopTurn(s: RunState, rules: BotRules) {
     const has = hasNow();
     if (o.v !== '') {
       const owned = upgradeOf(s, o);
-      if (!owned || !upgradeAllowed(o.v, s.day, 'hard')) return 0;
+      if (!owned || !upgradeAllowed(o.v, s.day, 'hard', rulesOf(s).lv3Day)) return 0;
       if (o.star) return (nodeValue(nodeOf(owned), has) * T['star.pow'] * (o.star >= 3 ? 1.8 : 1) + 0.5 + pref(o.id) * 0.3) / priceOf(o);
       const pick = (botBranch(s, o, 'hard') ?? o.v) as Variant;
       const gain = nodeValue(nodeOf({ id: o.id, v: pick }), has) - nodeValue(nodeOf(owned), has);
       // finishing a branch (Lv2 → Lv3) on a skill that fits the build is worth more than spreading gold thin
-      const branch = lvOf(owned.v) === 2 ? (SKILLS[o.id].line === line && ultLv3(s) < ULT_LV2_LV3 ? 2.5 : 1.5) : 0.5;
+      const branch = lvOf(owned.v) === 2 ? (SKILLS[o.id].line === line && ultLv3(s) < ultLv2Need(s) ? 2.5 : 1.5) : 0.5;
       // a Lv2 variant whose Lv3 children suit the build (best child value) is a coherent branch to start
       const kids = lvOf(pick) === 2 ? Math.max(...(['1', '2'] as const).map((c) => nodeValue(nodeOf({ id: o.id, v: (pick + c) as Variant }), has))) * 0.2 : 0;
       if (gain + kids <= 0) return 0;
@@ -510,28 +512,29 @@ export function botDay(s: RunState, rules: BotRules) {
   if ((rules.tier ?? 'normal') !== 'easy') arrangeList(s.skills);
 }
 
-/** Build a bot's build as of `day`, by running its shop turns day by day. */
-export function aiBuild(hero: string, day: number, prefer: Line[], seed: number, tier: BotTier = 'normal', avoid?: Line): Build {
-  return toBuild(aiRun(hero, day, prefer, seed, tier, avoid));
+/** Build a bot's build as of `day`, by running its shop turns day by day. `runRules`: 'sprint' = a Moon Sprint bot. */
+export function aiBuild(hero: string, day: number, prefer: Line[], seed: number, tier: BotTier = 'normal', avoid?: Line, runRules?: RulesId): Build {
+  return toBuild(aiRun(hero, day, prefer, seed, tier, avoid, runRules));
 }
 
 /** The bot's run state after its shop on `day` (aiBuild without the toBuild; the simulator reads its unspent gold). */
-export function aiRun(hero: string, day: number, prefer: Line[], seed: number, tier: BotTier = 'normal', avoid?: Line): RunState {
-  const s = newRun(hero, seed, 'ai');
+export function aiRun(hero: string, day: number, prefer: Line[], seed: number, tier: BotTier = 'normal', avoid?: Line, runRules?: RulesId): RunState {
+  const s = newRun(hero, seed, 'ai', undefined, runRules);
+  const rr = rulesOf(s);
   const rules: BotRules = { ...botRules(prefer, tier), ...(avoid ? { avoid } : {}) };
   for (let d = 1; d <= day; d++) {
     if (d > 1) {
       s.day = d;
-      s.gold += incomeFor(d, 0, hero).base;
+      s.gold += incomeFor(d, 0, hero, rr).base;
       s.rolls = 0;
       const paid = rerollPrice(s);
       reroll(s); // a fresh shop for the day: refund exactly what it cost (v0.0.1: the first reroll of a day is free)
       s.gold += paid;
       s.rolls = 0; // the bot keeps the day's free reroll, like a player
       // relic days: the same 3-card offer a player gets (sim v17)
-      if (RELIC_DAYS.includes(d)) {
+      if (rr.relicDays.includes(d)) {
         s.relicDays = [...(s.relicDays ?? []), d];
-        s.relicOffer = rollRelicOffer(s.seed, s.hero, d, s.relics ?? [], toBuild(s).skills);
+        s.relicOffer = rollRelicOffer(s.seed, s.hero, d, s.relics ?? [], toBuild(s).skills, 0, undefined, rr);
         s.relicRolls = 0;
         if (s.relicOffer.length) s.phase = 'relic';
       }
@@ -542,12 +545,12 @@ export function aiRun(hero: string, day: number, prefer: Line[], seed: number, t
 }
 
 /** A random hero's bot build. avoidHero: never that hero (no mirror match). */
-export function randomAiBuild(day: number, seed: number, tier: BotTier = 'normal', avoidHero?: string): Build {
+export function randomAiBuild(day: number, seed: number, tier: BotTier = 'normal', avoidHero?: string, runRules?: RulesId): Build {
   const rng = new Rng(seed);
   let hero = rng.pick(HEROES);
   if (avoidHero && hero.id === avoidHero) hero = rng.pick(HEROES.filter((h) => h.id !== avoidHero));
   const second = rng.pick(LINES.filter((a) => a !== hero.line));
-  return aiBuild(hero.id, day, [hero.line, second], hashSeed(seed, 'ai'), tier);
+  return aiBuild(hero.id, day, [hero.line, second], hashSeed(seed, 'ai'), tier, undefined, runRules);
 }
 
 /** Does this loss streak drop the AI to easy? (sim v16: at −3, or at −2 from day 5; server tierFor and play-cli share it) */

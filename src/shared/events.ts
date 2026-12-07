@@ -30,8 +30,8 @@ export const isClientEvent = (e: unknown): e is ClientEvent => typeof e === 'str
 /** Fields an event may carry: a number (rounded, 0 to its limit) or a short word (24 safe characters). */
 export const EVENT_PROPS = [
   'screen', 'hero', 'src', 'lang', 'device', 'day', 'wins', 'tier', 'p50', 'p95', 'longtasks', 'secs', 'mem',
-  // run_start: ranked / casual
-  'mode',
+  // run_start: ranked / casual, and the run rules (classic / sprint: src/sim/rules.ts)
+  'mode', 'rules',
   // session_start: whole Bangkok days since the session before (none on the first), and this browser's session count
   'days_since_last', 'session_n',
   // first_step: the step's id; tutorial_done: the guide step it ended on

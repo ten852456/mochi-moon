@@ -38,7 +38,16 @@ import type {
  */
 
 /** Bump when combat rules or numbers change: old replays can no longer be re-simulated. */
-export const SIM_VERSION = 22;
+export const SIM_VERSION = 23;
+/**
+ * Older sim versions whose saved builds and replays fight exactly the same in this one, so the server keeps them and
+ * the browser still replays them. Sim v23 only added run rules (rules.ts): a build without the Sprint mark, which is
+ * every v22 build, takes the same path as before (tests/sprint-check.ts compares whole Classic runs and fights with
+ * hashes taken from v22). Leave a version out when the fight itself changed for it.
+ */
+export const SIM_CARRY: readonly number[] = [22];
+/** true when a record of sim version `v` still fights and replays the same here */
+export const simCarries = (v: unknown): boolean => v === SIM_VERSION || (typeof v === 'number' && SIM_CARRY.includes(v));
 export const TPS = 10; // ticks per second
 export const MAX_TICKS = 90 * TPS;
 /**

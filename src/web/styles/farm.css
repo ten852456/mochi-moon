@@ -213,6 +213,25 @@ body.map-dragged .tn-drag { opacity: 0; }
 .tn-card .away-best { font-size: 12.5px; color: var(--m-lav); overflow-wrap: anywhere; }
 #panel .tn-card .away-x { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 0; font-size: 14px; border-width: 2px; }
 /* run end: this run's builds now stand as opponents for other players */
+/* a lost result whose winner can be fought again (routes/duel.ts): one line and its Rematch button */
+.tn-card .away-re { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12.5px; }
+.tn-card .away-re > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#panel .tn-card .away-re .tn-act { flex: 0 0 auto; min-height: 44px; }
+/* Moon Duel (duelCard.ts): the Today row, its streak pips and the build list under it */
+.dl-streak { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: #ffd9a0; }
+.dl-pips { display: inline-flex; gap: 2px; }
+.dl-pips i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid #ffd9a0; opacity: 0.6; }
+.dl-pips i.on { background: #ffd9a0; opacity: 1; }
+.tn-row.dl-done .tn-rt, .tn-row.dl-done .tn-check { opacity: 0.7; }
+#panel .tn-row.dl-done .tn-act { min-height: 44px; }
+.dl-pick { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 8px; border-bottom: 1px solid #3a2f63; }
+.dl-pick > small { color: var(--m-lav); font-size: 12px; }
+#panel .dl-b { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 4px 10px; text-align: left; border-radius: 12px; }
+.dl-b .hero-art.tiny { flex: 0 0 auto; --s: 1.1; }
+.dl-bt { display: flex; flex-direction: column; min-width: 0; }
+.dl-bt small { font-size: 12px; opacity: 0.8; overflow-wrap: anywhere; }
+.dl-paid { margin: 4px 0; }
+.dl-paid .ficon { vertical-align: -3px; }
 .away-line { margin: 6px 0 0; font-size: 13px; color: var(--m-mint); text-align: center; }
 /* the wide screens' card is 310 px: the glossary button is its book alone there (its name is in the tooltip) */
 @media (min-aspect-ratio: 1/1) { .tn-card .fsteps-w { display: none; } }

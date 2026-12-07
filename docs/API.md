@@ -179,6 +179,7 @@ keeps the name and sends it with its next fight. 100 renames per IP per hour, ch
 | `runs` (finished runs) | 5000 |
 | `players` | 20000 (least recently updated dropped) |
 | `defense` (what saved builds did, per owner) | 20000 owners (longest untouched dropped), the latest 20 results each |
+| `duels` (Moon Duel: the day's duel and the streak, per player) | 20000 players (longest untouched dropped, never a record of today or yesterday) |
 
 ## Pages
 
@@ -197,7 +198,7 @@ Stored apart from the game: `data/site.json` (waitlist, feedback, banner) and `d
 | `POST /api/waitlist` | `{ telegram?, x?, email?, wallet?, consent: true, lang, src, hp }` → `{ ok }` (the same answer for a new and a repeat sign-up, so the form never tells who is on the list) | at least one of Telegram, X, email; each must match its format (Solana address is base58); one entry per handle or email (case-insensitive); 40 well-formed sign-ups per IP per hour; `hp` is a honeypot |
 | `POST /api/feedback` | `{ rating?: 1–5, text?, screen, runId?, hero?, wins?, day?, lang, device, ver }` → `{ ok }` | rating or text required; text cut at 1000 characters; 60 per IP per hour. `screen` is the screen the player was on; `day`, `hero`, `wins` and `runId` come with an open run |
 | `POST /api/errors` | `{ kind: 'error' \| 'promise' \| 'load', msg, stack?, src?, page?, screen, device, ver, v? }` → `{ ok }` | a client error report from one of our pages (`src/web/app/errors.ts`): `page` is `play`, `landing`, `wiki`, `playtest` or `admin` (a report without it counts as `play`); the landing page fetches the reporter only when it has an error to report. Body at most 8 KB; message cut at 300 characters, stack at 8 lines; origins, query strings, e-mail addresses and long ids are removed; 100 per IP per 10 minutes and 1,500 per hour from everyone. Kept in `data/client-errors.json`, one group per message (numbers and build hashes do not split a group), at most 300 groups; no IP, no player id; the visitor id only as a short hash, to count browsers. The page cuts what the player typed (saved name, text fields, the input a JSON error quotes) out of the text before sending |
-| `POST /api/events` | `{ v: visitorId, p?: playerId, events: [{ e, screen?, hero?, src?, lang?, device?, day?, wins?, tier?, p50?, p95?, longtasks?, secs?, mem?, mode?, days_since_last?, session_n?, step?, action?, panel?, row?, run_day?, act?, losses? }] }` → `{ ok: counted }` | browser events allowed (the one list for the client and the server is `src/shared/events.ts`): `landing_view`, `play_click`, `docs_view`, `game_open`, `session_start` (`session_n`: this browser's session count; `days_since_last`: whole game days since the session before, none on the first; a session ends after 30 minutes away), `quit` (`screen`, `run_day` (0 = no run open) and `session_n` when the tab is hidden; sent again in a session only when the place changed, the admin page keeps the last of each browser session), `story` (`action` watched / skipped, `panel` it ended on, `src` prologue or the zone), `tutorial_start`, `tutorial_done` (`action` done / skipped, `step`), `first_step` (`step`: repair, work, run1, taster, lv2, run2, seal; once per step), `run_start` (`hero`, `mode` ranked / casual), `shop_undo`, `today_tap` (`row` of the town's Today card), `share_card` (`action` shared / saved / failed, `src` share / save), `defense_card` (`act` show / close of the town's "While you were away" card, with `wins` and `losses`), `feedback_open`, `perf_summary` (frame times of one scene: `screen` town / combat / tower, `tier`, `device`, `p50` / `p95` ms between frames, `secs` measured, `longtasks`, `mem` JS heap MB; sent when the tab is hidden or closed); numbers are rounded and kept within 0–999 (`secs` up to 86,400, `longtasks` and `session_n` up to 99,999, `mem` up to 9,999), text is cut to 24 safe characters; at most 30 per batch, 240 per IP per minute. No personal data: a name, the two random ids and these fields |
+| `POST /api/events` | `{ v: visitorId, p?: playerId, events: [{ e, screen?, hero?, src?, lang?, device?, day?, wins?, tier?, p50?, p95?, longtasks?, secs?, mem?, mode?, days_since_last?, session_n?, step?, action?, panel?, row?, run_day?, act?, losses? }] }` → `{ ok: counted }` | browser events allowed (the one list for the client and the server is `src/shared/events.ts`): `landing_view`, `play_click`, `docs_view`, `game_open`, `session_start` (`session_n`: this browser's session count; `days_since_last`: whole game days since the session before, none on the first; a session ends after 30 minutes away), `quit` (`screen`, `run_day` (0 = no run open) and `session_n` when the tab is hidden; sent again in a session only when the place changed, the admin page keeps the last of each browser session), `story` (`action` watched / skipped, `panel` it ended on, `src` prologue or the zone), `tutorial_start`, `tutorial_done` (`action` done / skipped, `step`), `first_step` (`step`: repair, work, run1, taster, lv2, run2, seal; once per step), `run_start` (`hero`, `mode` ranked / casual), `shop_undo`, `today_tap` (`row` of the town's Today card), `share_card` (`action` shared / saved / failed, `src` share / save), `defense_card` (`act` show / close of the town's "While you were away" card, with `wins` and `losses`), `duel_card` (`act` show / open / go / practice / rematch / play: the town's Moon Duel row and the rematch button), `feedback_open`, `perf_summary` (frame times of one scene: `screen` town / combat / tower, `tier`, `device`, `p50` / `p95` ms between frames, `secs` measured, `longtasks`, `mem` JS heap MB; sent when the tab is hidden or closed); numbers are rounded and kept within 0–999 (`secs` up to 86,400, `longtasks` and `session_n` up to 99,999, `mem` up to 9,999), text is cut to 24 safe characters; at most 30 per batch, 240 per IP per minute. No personal data: a name, the two random ids and these fields |
 | `GET /api/announce` | `{ on, th, en, at }` | the banner set in /admin |
 
 The server adds its own events: `fight` (after every fight it ran: player, day, won, AI, tutorial), `run_end` (a
@@ -205,8 +206,9 @@ newly finished run: hero, counted wins, cleared, mode), `waitlist`, `feedback` a
 device); from the town and the meta game: `town_collect` (wood, ore, crystal a collect brought in; an empty collect is
 not logged), `town_upgrade` (building, level), `hero_adopt` (n: heroes owned after it, hero), `egg_hatch` (kind,
 rarity, dupe), `dress_save` (hero, stardust), `ticket_craft` (n), `ticket_spend` (mode ranked, free: the day's free
-ticket or a crafted one), `rank_up` (tier, step, frame), `title_earned` (title, from ranked / tower) and `defense_seen`
-(wins, losses: saved-build results a player was shown and closed), next to the
+ticket or a crafted one), `rank_up` (tier, step, frame), `title_earned` (title, from ranked / tower), `defense_seen`
+(wins, losses: saved-build results a player was shown and closed) and `duel_done` (won, counted, rematch: one Moon
+Duel or rematch the server ran), next to the
 v5.1 ones (`seal_*`, `save_keep`, `tower_climb`, `craft`, `crack`, `glow`, `market`, `overtime`, `gear_*`). The browser
 cannot send these names.
 
@@ -241,9 +243,10 @@ store.
 
 - `GET /api/defense?playerId=…` → `{ wins, losses, total: { wins, losses }, latest: [...] }`. `wins` / `losses` are
   the results not shown to the owner yet, `total` every result so far, `latest` the newest 20 (newest first):
-  `{ t, won, day, hero, opp, oppHero, fresh }` = when, the owner's build won, the run day, the owner's hero, the
-  other side's display name and hero (what a leaderboard row shows; never its player id, run id or build), and
-  whether it is not shown yet. An unknown player gets zeros; a look never creates a record. 120 per IP per minute.
+  `{ n, t, won, day, hero, opp, oppHero, fresh, rematch }` = the entry's number (the owner's own count of results),
+  when, the owner's build won, the run day, the owner's hero, the other side's display name and hero (what a
+  leaderboard row shows; never its player id, run id or build), whether it is not shown yet, and whether the build
+  that won can be fought again (`POST /api/duel { rematch: n }`, below). An unknown player gets zeros; a look never creates a record. 120 per IP per minute.
 - `POST /api/defense/seen { playerId, wins, losses }` → the same view plus `ok: true`. Send back the `total` that was
   read: results up to those totals are no longer new, so a result that arrived after the read stays new. The seen
   totals only move forward and never past what exists; the same call again changes nothing. 60 per IP per minute and
@@ -251,6 +254,39 @@ store.
 
 Limits: the latest 20 results per owner, 20,000 owners (the longest-untouched records go first). The server logs
 `defense_seen` (wins, losses newly marked); the browser sends `defense_card` (`act` show / close, `wins`, `losses`).
+
+## Moon Duel and the defense rematch
+
+Code: `src/server/routes/duel.ts`. A two-minute daily fight outside the Arena. A **saved build** is the snapshot the
+fight route keeps of every run day it ran (validated then); a duel never takes a build from the client. Identity is
+the playerId, as for the town and the store.
+
+- `GET /api/duel?playerId=…` → `{ day, done, won?, streak, streakDays: 7, reward: { win: { wood: 12 }, loss: { wood: 5 } }, practiceLeft, builds: [{ id, day, hero, line, skills, shiny? }] }`.
+  `day` is the game day (Bangkok); `done` says the day's counted duel was fought (`won`: how it went); `streak` is
+  counted duels on days in a row (it stands until a day is missed); `builds` are this player's own saved builds to
+  pick from: the last saved day of each of their 6 newest runs. A look creates nothing. 120 per IP per minute.
+- `POST /api/duel { playerId, build }` → one duel with that saved build (`build`: an `id` from the GET; a build that
+  is not this player's, or is gone, is `404 no_build`). The opponent is another player's saved build of the same run
+  day, closest in rating (the Arena's matchmaking, never the player's own builds), else an AI of that day. The fight
+  is the Arena's own `simulate`. Answer: the view above plus
+  `{ counted, rematch, won, draw, paid: { wood }, fight: { id, day, seed, a, b, winner, v }, opponent: { name, ai, tier?, line, shiny? } }`;
+  `fight` has the shape of `GET /api/replay/:id` (the browser replays it from the seed).
+  - The first duel of a Bangkok day is **counted**: it pays wood into the town (**12** for a win, **5** for a loss or
+    a draw; a player with no town gets none), moves the streak, and keeps one replay (`fight.id`).
+  - Every later duel that day is **practice**: it pays nothing, moves nothing and keeps no replay (`fight.id` is `''`).
+    At most 30 practice duels and rematches per player per day (`429 practice_limit`).
+- `POST /api/duel { playerId, rematch: n }` → the **rematch** of a lost defense entry (`n` from `GET /api/defense`,
+  an entry with `rematch: true`): it fights the attacker's saved build of that day if it still exists, on that run
+  day, against this player's saved build of that day (the hero that lost first, else the build of the nearest day).
+  Once per entry; pays nothing; never uses the day's counted duel. `409 no_rematch` when the entry is not there, was
+  won, was already used, or the build is gone; `404 no_build` when the player has no saved build left. Sending
+  `build` with `rematch` is `400`. The attacker's build id is kept on the server (in the defense entry) and never sent.
+- 30 `POST`s per IP per minute.
+
+Outside the Arena: a duel writes only the duel record (`db.duels`), the town's wood, the counted duel's replay and the
+used-rematch mark. It moves no rating, no defense counter, no run, no ticket, no stardust and no Moon Points, and the
+other player is not told (`tests/duel-check.ts`). The server logs `duel_done` (won, counted, rematch); the browser
+sends `duel_card` (`act`).
 
 ## Farm (idle town)
 

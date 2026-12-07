@@ -4,7 +4,8 @@
 // A fight against a saved build (routes/fight.ts) adds one result to the build OWNER's record (store.ts DefenseRec):
 // the record is keyed by owner and lives on its own, because the saved build can be replaced or evicted any time.
 // Display only: nothing here enters a fight, pays anything or moves a rating. An entry carries what a leaderboard
-// row already shows of the other side (display name, hero), never its player id or build.
+// row already shows of the other side (display name, hero), never its player id or build. A lost entry also says
+// whether a rematch is there (routes/duel.ts): the attacker's saved build is named by an id that stays on the server.
 // Identity is the game's own: the playerId is the secret (docs/API.md "Ids and names"), like the town and the store.
 import { cleanId } from '../game/validate';
 import { bad, type Res } from '../http/http';
@@ -19,17 +20,24 @@ const SEEN_PER_PLAYER_HOUR = 120;
  * One result for the owner of a saved build: `won` is the OWNER's side (the attacker lost). A draw is not a result
  * (nobody is told "you won" or "you lost" for a double KO). Called by the fight route only, for a real opponent.
  */
-export function recordDefense(owner: string | undefined, r: { won: boolean; day: number; hero: string; opp: string; oppHero: string }, now = Date.now()) {
+export function recordDefense(owner: string | undefined, r: { won: boolean; day: number; hero: string; opp: string; oppHero: string; snap?: string }, now = Date.now()) {
   if (!owner) return; // a build saved without a player id has nobody to tell
   const rec: DefenseRec = Object.hasOwn(db.defense, owner) ? db.defense[owner] : (db.defense[owner] = { wins: 0, losses: 0, seenWins: 0, seenLosses: 0, log: [], t: now });
   if (r.won) rec.wins++;
   else rec.losses++;
-  rec.log.push({ n: rec.wins + rec.losses, t: now, won: r.won, day: r.day, hero: r.hero, opp: r.opp, oppHero: r.oppHero });
+  rec.log.push({ n: rec.wins + rec.losses, t: now, won: r.won, day: r.day, hero: r.hero, opp: r.opp, oppHero: r.oppHero, ...(r.snap ? { snap: r.snap } : {}) });
   if (rec.log.length > DEFENSE_LOG_CAP) rec.log.splice(0, rec.log.length - DEFENSE_LOG_CAP);
   rec.t = now;
 }
 
-const entryView = (e: DefenseEntry, seen: number) => ({ t: e.t, won: e.won, day: e.day, hero: e.hero, opp: e.opp, oppHero: e.oppHero, fresh: e.n > seen });
+/**
+ * A lost entry can be fought again once (routes/duel.ts) while the attacker's saved build of that day still exists.
+ * The owner only learns "there is a rematch": the build's id stays on the server.
+ */
+export const rematchSnap = (e: DefenseEntry, owner: string) => (e.won || e.re || !e.snap ? undefined : db.snapshots.find((s) => s.id === e.snap && s.playerId !== owner));
+
+/** `n` is the owner's own count of results (the entry's number: what a rematch names) */
+const entryView = (e: DefenseEntry, seen: number, owner: string) => ({ n: e.n, t: e.t, won: e.won, day: e.day, hero: e.hero, opp: e.opp, oppHero: e.oppHero, fresh: e.n > seen, rematch: !!rematchSnap(e, owner) });
 
 /** What GET /api/defense answers; an owner with no record gets zeros (nothing is created by a look). */
 export function defenseView(playerId: string) {
@@ -43,7 +51,7 @@ export function defenseView(playerId: string) {
     // every result so far: send these back to POST /api/defense/seen once the owner has read the card
     total: { wins: rec.wins, losses: rec.losses },
     // newest first; `fresh` marks the ones not shown yet
-    latest: rec.log.map((e) => entryView(e, seen)).reverse(),
+    latest: rec.log.map((e) => entryView(e, seen, playerId)).reverse(),
   };
 }
 

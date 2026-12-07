@@ -27,6 +27,8 @@ export interface TownHudCtx {
   steps: string;
   /** the "While you were away" card (defenseCard.ts), shown inside Today above the first steps ('' = none) */
   away: string;
+  /** the Moon Duel row (duelCard.ts): after the first steps while open, under the open rows once done (null = none) */
+  duel: { html: string; done: boolean } | null;
   /** the rank pill (tier, Moon Points; a button to the leaderboard), in the top bar */
   rank: string;
   /** "play again" beside Play: the last hero and mode in one tap (null = no finished run, or one tap cannot start it) */
@@ -155,10 +157,11 @@ function todayHTML(ctx: TownHudCtx): string {
       )}</p>`
     : '';
   // done rows sink to the bottom, the rest keep their order
-  const sorted = [...rows.filter((r) => !r.done), ...rows.filter((r) => r.done)];
+  const open = rows.filter((r) => !r.done);
+  const duel = ctx.duel?.html ? ctx.duel : null;
   return `<section class="tn-card tn-today" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
     <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span></div>
-    ${note}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? sorted.map(rowHTML).join('') : FU.loadStateHTML()}
+    ${note}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? `${duel && !duel.done ? duel.html : ''}${open.map(rowHTML).join('')}${duel?.done ? duel.html : ''}${rows.filter((r) => r.done).map(rowHTML).join('')}` : FU.loadStateHTML()}
   </section>`;
 }
 

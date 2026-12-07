@@ -27,7 +27,7 @@ import { HASTE_BONUS, POWER_BONUS, activeBonuses, bonusTotals, bonusValue, match
 import { KEYWORDS, LINE_ICON, LINE_NAME, ROLE_NAME, SKILLS, SKILL_ROLE, TIME_CAP_S, worthOf, chipsOf, lineLabel, lvOf, nextVariants, nodeOf, epicAfter, rarityOf, upgradeDiff, type Keyword, type Variant } from '../../sim/skills';
 import type { BlockStat, Bonus, Build, CombatEvent, CombatResult, Mark, SkillInstance } from '../../sim/types';
 import { lookKey, myLook, renderChibi, rollLook } from '../art/chibi';
-import { api, type FightResponse, type ReplayRecord } from './api';
+import { api, type DuelResult, type FightResponse, type ReplayRecord } from './api';
 import { SPEED_KEY, type CombatScene } from '../features/fight/combatScene';
 import { BUILDING_BY_ID } from '../features/town/townData';
 import type { TownScene } from '../features/town/townScene';
@@ -68,6 +68,7 @@ import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
 import * as DC from '../features/town/defenseCard';
+import * as DU from '../features/town/duelCard';
 import { esc } from '../ui/html';
 import * as IC from '../features/town/itemCards';
 import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
@@ -161,6 +162,8 @@ let goldNudgeDay = 0;
 let lastBuild: Build | null = null;
 let replayResult: CombatResult | null = null;
 let replay: ReplayRecord | null = null;
+/** the Moon Duel (or rematch) whose fight is the open replay: its result screen says what it paid; `build` = my pick */
+let duelOut: (DuelResult & { build?: string }) | null = null;
 let busy = false;
 /** a fight request is on its way to the server: the shop's FIGHT button says "Finding an opponent…" */
 let fightWait = false;
@@ -795,6 +798,7 @@ function backScreen() {
   hideTip();
   farmAsked = false; // fresh farm numbers on every visit
   selected = null;
+  if (duelOut) [duelOut, replay] = [null, null]; // Back from a duel's result: the town
   view = 'town';
   render();
 }
@@ -934,6 +938,10 @@ function renderTown() {
   DC.loadDefense(() => {
     if (view === 'town') render();
   });
+  // the Moon Duel row (asked at most once a minute; hidden before the first run)
+  DU.loadDuel(() => {
+    if (view === 'town') render();
+  });
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   // the Today card counts the Tower's climbs left
   if (!towerAsked) {
@@ -944,7 +952,7 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(), rank: rankPillHTML(), again: townAgain() },
+    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!chainOn() && !!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail,
   );
@@ -2682,19 +2690,34 @@ function overKey(e: KeyboardEvent) {
 
 /** Display names of a replay: "คุณ" (you) for your own fights, and never two identical names. */
 function replayNames(f: ReplayRecord): [string, string] {
-  const mine = !!run?.log.some((l) => l.fightId === f.id) || M.localHistory().some((h) => h.bestFightId === f.id);
+  const mine = !!duelOut || !!run?.log.some((l) => l.fightId === f.id) || M.localHistory().some((h) => h.bestFightId === f.id);
   const a = mine ? youName() : displayName(f.a.name || 'ผู้เล่น');
   const b = oppLabel({ name: f.b.name, ai: f.b.ai, tier: (f.b as { tier?: unknown }).tier });
   return b === a ? [`${a} ${L('(ซ้าย)', '(left)')}`, `${b} ${L('(ขวา)', '(right)')}`] : [a, b];
 }
 
+/** a duel's result screen: what kind of duel it was and how it went */
+function duelTitle(d: DuelResult): string {
+  const kind = d.rematch ? L('แก้มือ', 'Rematch') : d.counted ? 'Moon Duel' : L('Duel ฝึกซ้อม', 'Practice duel');
+  return `🌙 ${kind}: ${d.draw ? L('เสมอ', 'a draw') : d.won ? L('คุณชนะ!', 'you won!') : L('คุณแพ้', 'you lost')}`;
+}
+/** what the duel paid (the day's counted one: wood for the town and the streak), or that it pays nothing */
+function duelPaidHTML(d: DuelResult): string {
+  if (d.rematch) return `<p class="small dl-paid">${L('แก้มือไม่มีรางวัล: สู้เพื่อความสะใจ', 'A rematch pays nothing: it is for the feeling')}</p>`;
+  if (!d.counted) return `<p class="small dl-paid">${L(`ฝึกซ้อมไม่มีรางวัล · วันนี้ฝึกได้อีก ${d.practiceLeft} ไฟต์`, `Practice pays nothing · ${d.practiceLeft} more today`)}</p>`;
+  const streak = DU.streakHTML(d);
+  return `<p class="dl-paid">${d.paid.wood ? `<b>${FU.resIcon('wood')} +${d.paid.wood}</b> ${L('เข้าเมืองของคุณ', 'for your town')}` : ''}${d.paid.wood && streak ? ' · ' : ''}${streak}</p>
+  <p class="small muted">${L('Duel นี้อยู่นอกสนามประลอง: ไม่กระทบแรงค์หรือรอบที่เล่นอยู่ · ไฟต์ใหม่พรุ่งนี้', 'A duel is outside the Arena: it changes no rank and no run · a new one tomorrow')}</p>`;
+}
+
 function renderReplayDone() {
   const f = replay!;
+  const d = duelOut;
   const x = replayResult ? explain(replayResult, [f.a.build, f.b.build], 0, names) : null;
-  return `<div class="resv">
+  return `<div class="resv${d ? ' duelv' : ''}">
   <div class="rv-side">
   ${stageSlot(false, 'rv-slot')}
-  <div class="mm-result"><h2>${f.tower ? L(`หอเวท F${f.tower.floor}`, `Tower F${f.tower.floor}`) : `${L('Replay วันที่', 'Replay: day')} ${f.day}`}${x?.close ? ` <span class="mm-tag close">${L('สูสี!', 'Close!')}</span>` : ''}</h2>
+  <div class="mm-result"><h2>${d ? duelTitle(d) : f.tower ? L(`หอเวท F${f.tower.floor}`, `Tower F${f.tower.floor}`) : `${L('Replay วันที่', 'Replay: day')} ${f.day}`}${x?.close ? ` <span class="mm-tag close">${L('สูสี!', 'Close!')}</span>` : ''}</h2>${d ? duelPaidHTML(d) : ''}
   <p><span class="who s0">${esc(names[0])}</span> <span class="muted">vs</span> <span class="who s1">${esc(names[1])}</span></p>${
     f.tower?.end === 'swap'
       ? `<p class="small">${L('ศัตรูเลือดเหลือถึงเกณฑ์ Finisher: ตัวนี้สลับออก ให้ Finisher เข้าต่อ (ไม่ใช่เสมอ)', 'The enemy reached the Finisher share: this hero tagged out and the Finisher went in (not a draw)')}</p>`
@@ -2702,7 +2725,7 @@ function renderReplayDone() {
         ? `<p class="small">${L('หมดเวลา: ตัวนี้ถอยให้ตัวถัดไปเข้า', 'Time ran out: this hero stepped back for the next one')}</p>`
         : ''
   }</div>
-  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="leaveReplay" data-key="Enter">${f.tower ? L('กลับหอเวท', 'Back to the Tower') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
+  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button>${d?.build && d.practiceLeft > 0 && d.builds.some((b) => b.id === d.build) ? `<button data-a="duelGo" data-i="${esc(d.build)}">${L('ฝึกซ้อมอีกไฟต์', 'Practice again')}</button>` : ''}<button class="primary" data-a="leaveReplay" data-key="Enter">${d ? L('กลับเมือง', 'Back to town') : f.tower ? L('กลับหอเวท', 'Back to the Tower') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
   </div>
   <div class="rv-main glass">
   ${x ? P.fightHighlights(x) : ''}
@@ -3059,6 +3082,41 @@ function phaseView(r: R.RunState): View {
   return r.phase === 'shop' ? 'shop' : r.phase === 'relic' ? 'relic' : r.phase === 'lastchance' ? 'lastchance' : r.phase === 'mark' ? 'mark' : 'over';
 }
 
+/**
+ * One Moon Duel or rematch (features/town/duelCard.ts): the server runs the fight between saved builds and answers
+ * with it; it plays here as a replay, and its result screen says what the duel paid.
+ */
+async function duelGo(pick: { build: string } | { rematch: number }) {
+  if (busy || view !== 'town' && view !== 'replayDone') return;
+  busy = true;
+  const before = DU.duel();
+  track('duel_card', { act: 'rematch' in pick ? 'rematch' : before?.done ? 'practice' : 'go' });
+  try {
+    const r = await api.duelGo(M.playerId(), pick);
+    DU.setDuel(r);
+    if ('rematch' in pick) DC.rematchUsed(pick.rematch);
+    farmAsked = false; // the town's wood moved
+    duelOut = { ...r, ...('build' in pick ? { build: pick.build } : {}) };
+    replay = r.fight;
+    busy = false;
+    playReplay();
+  } catch (e) {
+    busy = false;
+    const code = /"code":"(\w+)"/.exec(String((e as Error).message))?.[1];
+    toast =
+      code === 'no_rematch' ? L('แก้มือไม่ได้แล้ว: build นั้นไม่อยู่แล้ว', 'That rematch is gone: the build is no longer saved')
+      : code === 'no_build' ? L('build นั้นไม่อยู่แล้ว เลือกใหม่อีกครั้ง', 'That build is no longer saved: pick again')
+      : code === 'practice_limit' ? L('วันนี้ฝึกซ้อมครบแล้ว', 'No more practice duels today')
+      : L('เริ่ม duel ไม่ได้ ลองใหม่อีกครั้ง', 'Could not start the duel: try again');
+    if ('rematch' in pick && code === 'no_rematch') DC.rematchUsed(pick.rematch);
+    DU.staleDuel();
+    duelOut = null;
+    replay = null;
+    view = 'town';
+    render();
+  }
+}
+
 async function openReplay(id: string) {
   try {
     replay = await api.replay(id);
@@ -3190,6 +3248,21 @@ function onClick(ev: Event) {
   }
   if (a === 'defenseClose') {
     DC.closeDefenseCard();
+    render();
+    return;
+  }
+  // Moon Duel (features/town/duelCard.ts): the row's button, a build of the list, a rematch, "again" on the result
+  if (a === 'duelOpen') {
+    const one = DU.tapDuel();
+    if (one) void duelGo({ build: one });
+    else render();
+    return;
+  }
+  if (a === 'duelGo') return void duelGo({ build: el.dataset.i ?? '' });
+  if (a === 'duelRematch') return void duelGo({ rematch: Number(el.dataset.i) });
+  if (a === 'duelPlay') {
+    track('duel_card', { act: 'play' });
+    view = arenaView();
     render();
     return;
   }
@@ -3665,6 +3738,7 @@ function onClick(ev: Event) {
     case 'leaveReplay':
       history.replaceState(history.state, '', location.pathname);
       replay = null;
+      duelOut = null;
       view = 'town';
       break;
     default:
@@ -4170,7 +4244,7 @@ export function startUI(st: Stage) {
   // Back: the town (and a replay opened from a link) is where Back leaves the page; any other screen is one step in.
   // `replay` is only ever set by the `?replay=` address below: the game's own replay buttons are links to that
   // address (a page load with its own history entry, so Back from it returns to the game); a re-watch has no `replay`
-  initLayers({ screenDepth: () => (shownView === null || view === 'town' || view === 'replayDone' || (view === 'replay' && !!replay) ? 0 : 1), onBack: backScreen });
+  initLayers({ screenDepth: () => (shownView === null || view === 'town' || (!duelOut && (view === 'replayDone' || (view === 'replay' && !!replay))) ? 0 : 1), onBack: backScreen });
   const rid = new URLSearchParams(location.search).get('replay');
   if (rid) {
     stage.show('combat');

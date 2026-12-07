@@ -1,0 +1,47 @@
+/* Day-sized runs (daySize.ts, pickForMe.ts): the "one fight, about N min" lines, Pick for me, Leave for now. */
+
+/* the shop's hero panel (wide screens; an upright phone has the line under the run path) */
+.shopv .sv-size { color: #ffe3a3; }
+
+/* Pick for me: beside Reroll in the stall's header; an upright phone has it in the bottom bar */
+#panel .pickme { --fill: #d9c8ff; display: inline-flex; align-items: center; gap: 5px; padding: 4px 12px; white-space: nowrap; }
+#panel .pickme:disabled { opacity: 0.55; }
+#panel .shopv .pickme.fb-pick { display: none; }
+
+/* the run path's caption wraps to a second line when today's size and the news do not fit one */
+.rp-cap { flex-wrap: wrap; row-gap: 1px; }
+.rp-cap .rp-size { color: #ffe3a3; }
+.rp-cap .rp-news:empty { display: none; }
+
+@media (max-aspect-ratio: 1/1) and (max-width: 640px) {
+  /* the bottom bar: Reroll, Pick for me, the big Fight button, home (Fight keeps the most room) */
+  #panel .shopv.shop2 .sv-fight .pickme.fb-pick {
+    display: flex; order: -1; flex: 0 0 58px; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+    min-height: 60px; padding: 0 2px; font-size: 11.5px; line-height: 1.15; white-space: normal; text-align: center;
+  }
+  .shopv.shop2 .sv-fight .fb-pick .pm-i { font-size: 16px; }
+  .shopv.shop2 .sv-fight .fb-reroll { flex-basis: 80px; }
+}
+
+/* a phone held sideways: the hero panel shows no text lines, so the size sits in the top band */
+.shopv .hud .hud-size { display: none; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .shopv .hud .hud-size { display: inline-flex; color: #ffe3a3; font-size: 12px; white-space: nowrap; }
+}
+
+/* the day card's "you can stop after any fight" line (once per player) */
+.ds-list .ds-stop span { color: #ffe3a3; }
+
+/* a fight's result: "Leave for now" beside the next-day button */
+#panel .rv-actions .rv-leave { white-space: nowrap; }
+
+/* "Run saved · Day 5 waits for you": the look of the panel's toast, but on the page itself, so the town's own redraws
+   (its farm arriving a moment later) do not wipe it */
+.day-toast {
+  position: fixed; z-index: 45; top: calc(var(--hh, 56px) + 10px); left: 50%; transform: translateX(-50%); margin: 0; width: max-content; max-width: min(560px, 92vw);
+  padding: 8px 18px; text-align: center; pointer-events: none; font: 500 14px/1.35 Kanit, sans-serif;
+  background: var(--m-cream, #fff3e2); color: var(--ink, #3a2b48); border: 2.5px solid var(--ink, #3a2b48); border-radius: var(--mochi-r, 18px);
+  box-shadow: inset 0 3px 0 #fff, 0 4px 0 var(--ink-deep, #150e27), 0 12px 26px rgba(8, 4, 24, 0.35);
+  animation: toast-in 0.25s ease both, toast-out 0.5s ease 3.4s forwards;
+}
+@media (prefers-reduced-motion: reduce) { .day-toast { animation: none; } }

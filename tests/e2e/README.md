@@ -89,6 +89,14 @@ console errors" and "no failed requests" for what it did.
   is no longer usable makes the button say so and open the hero pick; a Ranked run names the ticket on the button,
   and with no ticket left (the farm answer is patched) it says "Play again (Casual)" and starts a Casual run. The
   `replay_tap` and `next_goal_shown` events are read from what the page posts. `VP=desktop,land,phone` picks viewports.
+- `e2e-day.mjs`: day-sized runs, at 1280x800 (English), 844x390 and 390x844 (Thai): a new Casual run's day card
+  says once that the run can stop after any fight; the shop says "one fight, about N min"; "Pick for me" buys with
+  today's gold, the undo toast takes all of it back, the first use explains itself; the day-1 fight (the desktop
+  watches it at 1x and prints how long it took), "Leave for now" on the result goes to the town with the toast "Run
+  saved · Day 2 waits for you" and the run untouched; after a reload the town's Day 2 card (the Today card's first
+  row, the Play button on wide screens) carries this player's own measured minutes and a tap opens the day-2 shop of
+  the same run, whose fight the server takes; a Ranked shop and the guided tutorial's shop have no "Pick for me".
+  The `pick_for_me`, `run_leave` and `day_card_tap` events are read from what the page posts. `VP=` picks viewports.
 - `e2e-net.mjs`: what the game says when the network lets it down, with stubbed replies at 390x844 and 1280x720 in
   Thai and English: a town that cannot be fetched (the message and Retry instead of an endless "Loading…", Retry
   loads it, a 429's reason in the player's language), `/api/fight` answering 429 (wait, not "refused this build") and

@@ -1,5 +1,6 @@
 // What the landing page quotes from the game, read from the code when the page is BUILT (vite.config.ts puts it in
 // __SITE__). So the numbers are never stale and the visitor's browser loads none of the sim.
+import { SPRINT_SEAL_MAX_LOSSES } from '../../shared/rewards';
 import { SEAL_D_WINS } from '../../shared/vault';
 import { HEROES } from '../../sim/heroes';
 import { MONSTERS } from '../../sim/monsters';
@@ -19,6 +20,8 @@ export const siteFacts = () => ({
   slots: MAX_SLOTS,
   choices: HERO_CHOICES,
   sealWins: SEAL_D_WINS,
+  /** a Sprint earns its Seal only when cleared with this many losses or fewer (rewards.ts) */
+  sprintSealLosses: SPRINT_SEAL_MAX_LOSSES,
   floors: TOWER_FLOORS,
   // the time a visitor is promised, as the game itself says it at the hero pick (daySize.ts: the bots' average days
   // times the minutes a day takes before this browser has measured its own)

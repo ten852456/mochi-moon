@@ -45,7 +45,8 @@ What strangers are told on the pages that get them to play:
 - **How a run goes in three numbered steps**: pick a hero (a new picture of the real hero pick, Sprint chosen), shop
   skills, watch the fight. Then **three sizes of play**: Moon Sprint (start here), Classic, Moon Duel, and "stop after
   any fight, your run waits in the town".
-- **The town as the hook between runs**, with the Tower and the Seal beside it (the Seal's own picture is gone).
+- **The town as the hook between runs**, with the Tower and the Seal beside it (the Seal's own picture is gone; the
+  Seal line says both rules: Classic 3 wins or more, a Sprint cleared with 2 losses or fewer).
 - **Heroes you can tap**: each shows the one line the hero pick shows for it.
 - **Proof, honestly**: "about 20 invited playtesters so far" (docs/FACTS.md, Status) next to a way to send feedback.
   No live count: there is none to quote yet.
@@ -70,10 +71,10 @@ What strangers are told on the pages that get them to play:
 | long tasks starting after load | none | none |
 | blocking time after first paint | 57 ms (13-61) | 0 ms |
 | layout shift (CLS) | 0.0002 (0-0.0002) | 0 |
-| first view, own transfer | 260 KB | 204 KB |
+| first view, own transfer | 260 KB | 205 KB |
 | first view, fonts and other outside | 61 KB | 61 KB |
 | whole page scrolled, own transfer | 454 KB | 454 KB |
-| page height, phone | 8,023 px | 7,819 px |
+| page height, phone | 8,023 px | 7,867 px |
 | phone scroll: long tasks | none | none |
 | desktop first paint | 316 ms (268-396) | 284 ms (244-332) |
 | desktop scroll, first pass | 149-152 fps, none over 33 ms | 149-151 fps, none over 33 ms |
@@ -83,9 +84,9 @@ What strangers are told on the pages that get them to play:
 | desktop first view / whole page, own transfer | 327 KB / 487 KB | 327 KB / 487 KB |
 | desktop page height | 6,476 px | 6,251 px |
 
-No row is worse. Three are equal to the kilobyte: the new hero-pick picture (30 KB) and the larger script (+2.5 KB:
+No row is worse. (The timing rows are the 5 alternating runs; the Seal line was reworded after them, which made the phone page 48 px taller and the script 1 KB bigger: the transfer and height rows are from the final build, and one more run of it gave the same timings.) Three are equal to the kilobyte: the new hero-pick picture (30 KB) and the larger script (+2.5 KB:
 the heroes' lines in two languages) take the room the Seal picture (33 KB) gave up. Page heights at the other sizes
-looked at (EN / TH): 844x390 5,511 / 5,367 px (main 5,583 / 5,386), 360x640 7,625 / 7,345 px (main 7,802 / 7,558).
+looked at (EN / TH): 844x390 5,511 / 5,367 px (main 5,583 / 5,386), 360x640 7,717 / 7,415 px (main 7,802 / 7,558).
 
 Two things tried and dropped: `content-visibility: auto` on the sections cut the load work further but made one long
 task while the page was flung through at 4x CPU (main has none); building the sections one per frame left 50 to 65 ms

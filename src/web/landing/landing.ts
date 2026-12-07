@@ -147,7 +147,7 @@ function castHTML() {
     </ul>
     <p class="hero-line" aria-live="polite">${heroLine(heroSel)}</p>
     <dl class="stats" aria-label="${t('In the game today', 'ในเกมตอนนี้')}">
-      ${([[nHeroes, t('heroes', 'ฮีโร่')], [nSkills, t('skills', 'สกิล')], [nRelics, t('relics', 'เรลิก')], [WIN_TARGET, t('wins to clear a run', 'ชนะเพื่อจบรอบ')]] as const).map(([n, l]) => `<div><dt>${l}</dt><dd><b>${n}</b></dd></div>`).join('')}
+      ${([[nHeroes, t('heroes', 'ฮีโร่')], [nSkills, t('skills', 'สกิล')], [nRelics, t('relics', 'เรลิก')], [WIN_TARGET, t('wins clear a Classic run', 'ชนะเพื่อจบรอบคลาสสิก')]] as const).map(([n, l]) => `<div><dt>${l}</dt><dd><b>${n}</b></dd></div>`).join('')}
     </dl>
   </section>
   ${CUT}
@@ -197,7 +197,7 @@ function parts(): string[] {
     <h3 class="sizes-h">${t('Pick your size', 'เลือกขนาดที่พอดี')}</h3>
     <ul class="sizes">
       ${size('Moon Sprint', t(`${SPRINT_WINS} wins · ~${SPRINT_MIN} min`, `ชนะ ${SPRINT_WINS} · ~${SPRINT_MIN} นาที`), t('The short run, for a break.', 'รอบสั้น เล่นช่วงพัก'), t('start here', 'เริ่มที่นี่'))}
-      ${size(t('Classic', 'คลาสสิก'), t(`${WIN_TARGET} wins · ~${CLASSIC_MIN} min`, `ชนะ ${WIN_TARGET} · ~${CLASSIC_MIN} นาที`), t('The full run. Ranked plays this one.', 'รอบเต็ม โหมดแรงค์เล่นแบบนี้'))}
+      ${size(t('Classic', 'คลาสสิก'), t(`${WIN_TARGET} wins · ~${CLASSIC_MIN} min`, `ชนะ ${WIN_TARGET} · ~${CLASSIC_MIN} นาที`), t('The full run. Its builds climb the Tower; Ranked plays it.', 'รอบเต็ม บิลด์จากรอบนี้ใช้ขึ้นหอเวท แรงค์เล่นแบบนี้'))}
       ${size('Moon Duel', t(`daily · ~${DAY_MIN} min`, `ทุกวัน · ~${DAY_MIN} นาที`), t('One fight a day: a build you saved meets another player’s.', 'วันละ 1 ไฟต์: บิลด์ที่คุณบันทึกไว้ เจอกับบิลด์ของผู้เล่นอื่น'))}
       <li class="again"><p>${t('Stop after any fight. Your run waits in the town.', 'หยุดหลังไฟต์ไหนก็ได้ รอบของคุณรออยู่ในเมือง')}</p><a class="btn btn-gold" href="/play" data-play="how">${playLabel()}</a></li>
     </ul>
@@ -209,7 +209,7 @@ function parts(): string[] {
       ${pic('town', t('It works while you sleep', 'เมืองทำงานตอนคุณนอน'), t('Heroes bring wood, ore and crystal, even with the game closed. Collect and build.', 'ฮีโร่หาไม้ แร่ และคริสตัลให้ แม้ตอนปิดเกม กลับมาเก็บแล้วสร้างต่อ'))}
       <div class="home-side">
         ${pic('tower', t('Take three up the Tower', 'พาสามตัวขึ้นหอเวท'), t(`${TOWER_FLOORS} floors, a monster on each. Break its stagger bar to stop its ultimate.`, `${TOWER_FLOORS} ชั้น ชั้นละตัว เติมแถบสะดุดให้เต็มเพื่อหยุดท่าไม้ตายของมัน`))}
-        <div class="note"><h3>${t('Come home with a Seal', 'กลับบ้านพร้อมตรา')}</h3><p>${t(`${SEAL_D_WINS} wins or more earn a Seal of your hero’s line, for the Tower.`, `ชนะ ${SEAL_D_WINS} ครั้งขึ้นไป ได้ตราของสายฮีโร่ ไว้ใช้ในหอเวท`)}</p></div>
+        <div class="note"><h3>${t('Come home with a Seal', 'กลับบ้านพร้อมตรา')}</h3><p>${t(`A Classic run with ${SEAL_D_WINS} wins or more, or a Sprint cleared with ${S.sprintSealLosses} losses or fewer, earns a Seal of your hero’s line, for the Tower.`, `รอบคลาสสิกที่ชนะ ${SEAL_D_WINS} ครั้งขึ้นไป หรือสปรินต์ที่จบโดยแพ้ไม่เกิน ${S.sprintSealLosses} ครั้ง ได้ตราของสายฮีโร่ ไว้ใช้ในหอเวท`)}</p></div>
       </div>
     </div>
   </section>

@@ -539,9 +539,51 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   else {
     const e = v2.latest[0];
     check('defense: a fight against the saved build is one result for its owner', v2.wins + v2.losses === 1 && e?.fresh === true && e.day >= 1 && e.day <= 3 && e.hero === 'knight' && e.opp === 'DefAtt', JSON.stringify(v2));
-    check('defense: the answer has no player id, run id or build of the other side', !JSON.stringify(v2).includes(P) && Object.keys(e).sort().join() === 'day,fresh,hero,opp,oppHero,t,won', JSON.stringify(e));
+    check('defense: the answer has no player id, run id or build of the other side', !JSON.stringify(v2).includes(P) && Object.keys(e).sort().join() === 'day,fresh,hero,n,opp,oppHero,rematch,t,won', JSON.stringify(e));
     const [, j2] = await post('/api/defense/seen', { playerId: P, ...v2.total });
     const [, j3] = await post('/api/defense/seen', { playerId: P, wins: 0, losses: 0 });
     check('defense seen: marks what was read, once, and never moves back', j2.wins + j2.losses === 0 && j2.latest[0].fresh === false && j3.wins + j3.losses === 0 && j3.total.wins + j3.total.losses === 1, JSON.stringify(j3));
   }
+}
+
+// ---- Moon Duel and the defense rematch (routes/duel.ts): one counted duel a day, only with my own saved builds ----
+{
+  const get = async (u: string) => { const r = await fetch(BASE + u); return [r.status, await r.json()] as const; };
+  const farm = async (p: string) => (await get('/api/farm?playerId=' + p))[1];
+  const P = 'sec-duel-' + Date.now();
+  const O = P + '-o';
+  check('duel: a bad or missing player id → 400', (await get('/api/duel'))[0] === 400 && (await get('/api/duel?playerId=' + encodeURIComponent('a b<script>')))[0] === 400 && (await post('/api/duel', { build: 'x' }))[0] === 400 && (await post('/api/duel', { playerId: '__proto__', build: 'x' }))[0] === 400);
+  const [g0, v0] = await get('/api/duel?playerId=' + P);
+  check('duel: a player with no saved build has nothing to pick', g0 === 200 && v0.done === false && v0.streak === 0 && Array.isArray(v0.builds) && v0.builds.length === 0, JSON.stringify(v0));
+  check('duel: no build, a made-up build id, a build sent as an object → refused', (await post('/api/duel', { playerId: P }))[0] === 400 && (await post('/api/duel', { playerId: P, build: 'made-up' }))[0] === 404 && (await post('/api/duel', { playerId: P, build }))[0] === 400);
+  // two players save a day-1 build each
+  const [fa] = await post('/api/fight', { runId: P + '-r', playerId: P, name: 'DuelA', day: 1, rating: 1000, build });
+  const [fb] = await post('/api/fight', { runId: O + '-r', playerId: O, name: 'DuelB', day: 1, rating: 1000, build });
+  const [, v1] = await get('/api/duel?playerId=' + P);
+  const [, vo] = await get('/api/duel?playerId=' + O);
+  const mine = v1.builds?.[0]?.id;
+  const theirs = vo.builds?.[0]?.id;
+  check('duel: each player sees only their own saved build', fa === 200 && fb === 200 && v1.builds.length === 1 && vo.builds.length === 1 && mine !== theirs && !JSON.stringify(v1).includes(O), JSON.stringify(v1));
+  check('duel: the saved build of another player cannot be my side → 404', (await post('/api/duel', { playerId: P, build: theirs }))[0] === 404 && (await get('/api/duel?playerId=' + P))[1].done === false);
+  const before = await farm(P);
+  const rank0 = (await get('/api/rank?playerId=' + P))[1];
+  const [d1, j1] = await post('/api/duel', { playerId: P, build: mine });
+  const after1 = await farm(P);
+  const paid = j1.won ? 12 : 5;
+  check('duel: the first duel of the day counts and pays a little wood, nothing else', d1 === 200 && j1.counted === true && j1.paid.wood === paid && after1.res.wood === before.res.wood + paid && after1.res.ore === before.res.ore && after1.res.crystal === before.res.crystal && after1.stardust === before.stardust && after1.tickets === before.tickets && after1.runsLeft === before.runsLeft && after1.free === before.free, JSON.stringify(j1.paid));
+  check('duel: the answer has no player id and no run id', !JSON.stringify(j1).includes(P) && j1.streak === 1 && j1.done === true);
+  const [d2, j2] = await post('/api/duel', { playerId: P, build: mine });
+  const after2 = await farm(P);
+  check('duel: a second duel the same day is practice and pays nothing', d2 === 200 && j2.counted === false && j2.paid.wood === 0 && after2.res.wood === after1.res.wood && j2.streak === 1, JSON.stringify(j2.paid));
+  // many at once: still one counted duel
+  const Q = P + '-q';
+  await post('/api/fight', { runId: Q + '-r', playerId: Q, name: 'DuelQ', day: 1, rating: 1000, build });
+  const qb = (await get('/api/duel?playerId=' + Q))[1].builds[0].id;
+  const q0 = await farm(Q);
+  const burst = await Promise.all(Array.from({ length: 8 }, () => post('/api/duel', { playerId: Q, build: qb })));
+  const counted = burst.filter(([st, j]) => st === 200 && j.counted);
+  const q1 = await farm(Q);
+  check('duel: 8 duels sent at once → exactly one is counted and paid', counted.length === 1 && q1.res.wood - q0.res.wood === counted[0][1].paid.wood, `${counted.length} counted, wood +${q1.res.wood - q0.res.wood}`);
+  check('duel: it moves no rank, and the run of the saved build takes no extra fight', JSON.stringify((await get('/api/rank?playerId=' + P))[1]) === JSON.stringify(rank0) && (await post('/api/fight', { runId: P + '-r', playerId: P, name: 'DuelA', day: 1, rating: 1000, build }))[0] === 409);
+  check('rematch: an entry that is not there → 409; with a build, or a bad number → 400', (await post('/api/duel', { playerId: P, rematch: 424242 }))[0] === 409 && (await post('/api/duel', { playerId: P, rematch: 1, build: mine }))[0] === 400 && (await post('/api/duel', { playerId: P, rematch: -1 }))[0] === 400);
 }

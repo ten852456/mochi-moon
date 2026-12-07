@@ -198,6 +198,8 @@ export function handleFight(body: any, ip = '?'): Res {
 
   result ??= simulate(build, opp.build, seed, day);
   const won = result.winner === 0;
+  /** the id of this day's saved build (made below): the owner of the build it met may ask for a rematch against it */
+  const snapId = randomUUID();
   const score = won ? 1 : result.winner === -1 ? 0.5 : 0;
   // the tutorial fight is a fixed easy win: it never moves rating (fresh player ids would otherwise farm it)
   const newRating = tutorial ? rating : Math.round(rating + 32 * (score - expected(rating, opp.rating)));
@@ -206,7 +208,7 @@ export function handleFight(body: any, ip = '?'): Res {
     if (won) opp.snap.defLosses++;
     else opp.snap.defWins++; // owner loses nothing
     // the owner is told when they come back (routes/defense.ts); a draw is no result for them
-    if (result.winner !== -1) recordDefense(opp.snap.playerId, { won: !won, day, hero: opp.snap.build.hero, opp: name, oppHero: build.hero });
+    if (result.winner !== -1) recordDefense(opp.snap.playerId, { won: !won, day, hero: opp.snap.build.hero, opp: name, oppHero: build.hero, snap: snapId });
   }
 
   // What this run has met and how each day went (no repeats, streak for the AI tier, verified wins at run end).
@@ -251,7 +253,7 @@ export function handleFight(body: any, ip = '?'): Res {
   // Save this player's build for this day so others can fight it.
   const existing = db.snapshots.findIndex((s) => s.runId === runId && s.day === day);
   const snap: Snapshot = {
-    id: randomUUID(), runId, ...(playerId ? { playerId } : {}), name, day, build, rating: newRating, v: SIM_VERSION,
+    id: snapId, runId, ...(playerId ? { playerId } : {}), name, day, build, rating: newRating, v: SIM_VERSION,
     defWins: 0, defLosses: 0, createdAt: Date.now(), ...(track.shiny ? { shiny: true as const } : {}),
   };
   if (existing >= 0) db.snapshots[existing] = snap;

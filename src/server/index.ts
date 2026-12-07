@@ -11,6 +11,7 @@ import { ROOT, closeStore, db, requestSave } from './store';
 import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/farm';
 import { handleRankedOffer } from './routes/ranked';
 import { handleDefenseGet, handleDefenseSeen } from './routes/defense';
+import { handleDuel, handleDuelGet } from './routes/duel';
 import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
 import { handleMarketGet, handleMarketOp } from './routes/market';
 import { adminV51, recordStock } from './routes/telemetry';
@@ -142,6 +143,13 @@ const routes: Record<string, Route> = {
     const body = await readBody(req);
     const { newly, ...r } = handleDefenseSeen(body, ipOf(req));
     if (newly) logEvent({ e: 'defense_seen', t: Date.now(), p: String((body as { playerId: string }).playerId).slice(0, 64), wins: newly.wins, losses: newly.losses });
+    return r;
+  },
+  'GET /api/duel': (req, q) => handleDuelGet(q, ipOf(req)),
+  'POST /api/duel': async (req) => {
+    const body = await readBody(req);
+    const { done, ...r } = handleDuel(body, ipOf(req));
+    if (done) logEvent({ e: 'duel_done', t: Date.now(), p: String((body as { playerId: string }).playerId).slice(0, 64), won: done.won, counted: done.counted, rematch: done.rematch });
     return r;
   },
   'GET /api/vault': (_req, q) => handleVaultGet(q),

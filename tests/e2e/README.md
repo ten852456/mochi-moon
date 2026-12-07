@@ -82,6 +82,14 @@ console errors" and "no failed requests" for what it did.
   reveal, tap to skip, reduced motion, records, share card, the one next-goal card right above "Play again", the
   button's hero and mode, Details folded and opened, Enter / R / a tap start the same hero in the day-1 shop, "Other
   hero" opens the pick, the rating sheet). The reward call is stubbed.
+- `e2e-duel.mjs` (fresh server; `VP=phone,desk` = 390x844 and 1280x800, English): Moon Duel and the defense rematch.
+  A player with a finished run and one saved build sees the Moon Duel row in Today (after the first steps), one tap
+  fights today's duel in the fight scene, the result says what it paid (wood, the streak 1/7) and the server agrees;
+  the row then says done with the streak and offers Practice, which pays nothing. Another player beats the saved
+  build through the API: the "While you were away" card gets a Rematch button, the rematch plays and its button is
+  gone after it. With no saved build (the duel answer is patched) the row says how to get one and leads to the
+  Arena; a brand-new player has no row; a player with two saved builds gets the list to pick from. Every row, the
+  list and the rematch line are checked to be inside the Today card, over nothing, with finger-sized buttons.
 - `e2e-replay.mjs`: the next run in one tap, at 1280x800 (English), 844x390 and 390x844 (Thai): a new player's town
   has no shortcut; a finished Casual run's end screen reads result, earnings, one next goal, Play again, all on the
   first screen, and one tap lands in the day-1 shop with the same hero; the town's shortcut (beside Play on wide

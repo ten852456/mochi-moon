@@ -67,6 +67,31 @@ export interface DefenseEntry {
   /** the attacker: display name and hero */
   opp: string;
   oppHero: string;
+  /**
+   * the attacker's saved build of that day (its snapshot id), kept for a rematch (routes/duel.ts). Server-only: never
+   * sent. The build itself can be evicted any time; then there is no rematch.
+   */
+  snap?: string;
+  /** the owner used this entry's one rematch */
+  re?: true;
+}
+/**
+ * A player's Moon Duel record (routes/duel.ts): one counted duel per Bangkok day, the streak of days in a row, and
+ * the day's practice count. Outside the Arena: nothing here enters a run or a Ranked fight.
+ */
+export interface DuelRec {
+  /** Bangkok day (YYYY-MM-DD) of the last counted duel ('' = none yet: only rematches so far), and whether it was won */
+  day: string;
+  won: boolean;
+  /** counted duels on days in a row, ending on `day` */
+  streak: number;
+  /** counted duels won / not won, all time */
+  wins: number;
+  losses: number;
+  /** practice duels and rematches run on `pDay` (PRACTICE_PER_DAY a day) */
+  pDay: string;
+  practice: number;
+  t: number;
 }
 /** A player's defense record. Kept per owner: the saved build itself can be evicted (PER_DAY_CAP) or replaced. */
 export interface DefenseRec {
@@ -241,6 +266,8 @@ export interface Db {
   seasons: Record<string, { start: number }>;
   /** playerId → what that player's saved builds did against other players' runs (routes/defense.ts) */
   defense: Record<string, DefenseRec>;
+  /** playerId → Moon Duel record: the day's counted duel and the streak (routes/duel.ts) */
+  duels: Record<string, DuelRec>;
 }
 export interface TowerRec {
   season: string;
@@ -331,7 +358,28 @@ function defenseRec(r: unknown): DefenseRec | null {
   const log = (Array.isArray(r.log) ? r.log : []).filter(
     (e: unknown): e is DefenseEntry => isObj(e) && Number.isInteger(e.n) && typeof e.t === 'number' && typeof e.won === 'boolean' && Number.isInteger(e.day) && typeof e.hero === 'string' && typeof e.opp === 'string' && typeof e.oppHero === 'string',
   );
+  for (const e of log as { snap?: unknown; re?: unknown }[]) {
+    if (typeof e.snap !== 'string') delete e.snap;
+    if (e.re !== true) delete e.re;
+  }
   return { wins, losses, seenWins: Math.min(wins, int(r.seenWins)), seenLosses: Math.min(losses, int(r.seenLosses)), log: log.slice(-DEFENSE_LOG_CAP), t: Number(r.t) || 0 };
+}
+
+/**
+ * A Moon Duel record from a store file: day strings, whole counts ≥ 0. A record with no counted duel yet (`day` '':
+ * the player only fought rematches) is kept too: it holds the day's practice count.
+ */
+export function duelRec(r: unknown): DuelRec | null {
+  if (!isObj(r)) return null;
+  const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+  const int = (x: unknown) => (Number.isInteger(x) && (x as number) > 0 ? (x as number) : 0);
+  const day = isDay(r.day) ? r.day : '';
+  const pDay = isDay(r.pDay) ? r.pDay : '';
+  if (!day && !pDay) return null; // nothing it could still say
+  return {
+    day, won: !!day && r.won === true, streak: day ? Math.max(1, int(r.streak)) : 0, wins: int(r.wins), losses: int(r.losses),
+    pDay, practice: pDay ? int(r.practice) : 0, t: Number(r.t) || 0,
+  };
 }
 
 function loadDb(): Db {
@@ -371,6 +419,7 @@ function loadDb(): Db {
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
     seasons: Object.assign(Object.create(null), isObj(d.seasons) ? d.seasons : {}),
     defense: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.defense) ? d.defense : {}).flatMap(([k, r]) => (defenseRec(r) ? [[k, defenseRec(r)!]] : [])))),
+    duels: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.duels) ? d.duels : {}).flatMap(([k, r]) => (duelRec(r) ? [[k, duelRec(r)!]] : [])))),
   };
 }
 
@@ -437,6 +486,22 @@ function capRankedOffers() {
   for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete db.rankedOffers[k];
 }
 
+/**
+ * Moon Duel records over the cap: the longest-untouched go first, but never one whose counted duel was today or
+ * yesterday (Bangkok), or whose practice count is today's: dropping today's would give the day's reward or its
+ * practice duels again, yesterday's would break a live streak.
+ * Those are bounded by who can duel at all (a duel needs a saved build of your own, and saved builds are capped).
+ */
+function capDuels() {
+  const keys = Object.keys(db.duels);
+  if (keys.length <= PLAYER_CAP) return;
+  const day = (t: number) => new Date(t + 7 * 3_600_000).toISOString().slice(0, 10); // src/sim/farm.ts bkDay
+  const now = Date.now();
+  const live = new Set([day(now), day(now - 864e5)]);
+  const old = keys.filter((k) => !live.has(db.duels[k].day) && db.duels[k].pDay !== day(now)).sort((a, b) => db.duels[a].t - db.duels[b].t);
+  for (const k of old.slice(0, keys.length - PLAYER_CAP)) delete db.duels[k];
+}
+
 /** bumped when the caps remove player records: the Moon board's cached order checks it (game/rank.ts) */
 export let playersRev = 0;
 /** bumped when the caps remove board rows: the Tower route's cached top 20 checks it */
@@ -470,6 +535,7 @@ export function enforceCaps() {
   if (db.feed.length > FEED_CAP) db.feed.splice(0, db.feed.length - FEED_CAP);
   // defense records: one per owner, each with a short log (DEFENSE_LOG_CAP); the longest-untouched go first
   capRecord(db.defense, PLAYER_CAP, (x) => x.t);
+  capDuels();
 }
 
 /**

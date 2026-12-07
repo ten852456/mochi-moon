@@ -47,12 +47,14 @@ check('the snapshot counters still move as before', db.snapshots[0].defWins + db
 const e0 = v1.latest[0];
 check('an entry: day, the owner\'s hero, the attacker\'s display name and hero, new', !!e0 && e0.day === 1 && e0.hero === 'knight' && e0.oppHero === 'pyro' && /^Att\d$/.test(e0.opp) && e0.fresh === true && typeof e0.t === 'number', e0);
 check('newest first', v1.latest.map((e) => e.opp).join() === [...v1.latest].sort((a, b) => b.t - a.t || 0).map((e) => e.opp).join() && v1.latest[0].opp === `Att${5}`, v1.latest.map((e) => e.opp));
-check('an entry carries no player id, run id or build', v1.latest.every((e) => Object.keys(e).sort().join() === 'day,fresh,hero,opp,oppHero,t,won') && !JSON.stringify(v1).includes('def-att-') && !JSON.stringify(v1).includes('def-run-'), v1.latest[0]);
+check('an entry carries no player id, run id or build', v1.latest.every((e) => Object.keys(e).sort().join() === 'day,fresh,hero,n,opp,oppHero,rematch,t,won') && !JSON.stringify(v1).includes('def-att-') && !JSON.stringify(v1).includes('def-run-'), v1.latest[0]);
 check('the attackers got no record (nobody fought their builds)', Object.keys(db.defense).join() === OWNER);
 
 // the record does not depend on the saved build: evict it, the results stay
 db.snapshots.length = 0;
-check('the saved build is gone, the owner\'s record is not', JSON.stringify(get(OWNER).json) === JSON.stringify(v1));
+// (only "a rematch is there" goes with the builds: routes/duel.ts, tests/duel-check.ts)
+const noRematch = (v: View) => JSON.stringify({ ...v, latest: v.latest.map((e) => ({ ...e, rematch: false })) });
+check('the saved builds are gone, the owner\'s record is not', noRematch(get(OWNER).json as View) === noRematch(v1) && (get(OWNER).json as View).latest.every((e) => !e.rematch));
 
 // a player never meets their own builds (matchmaking), so never their own record
 db.snapshots.length = 0;

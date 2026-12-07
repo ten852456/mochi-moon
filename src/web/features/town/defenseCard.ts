@@ -56,8 +56,26 @@ function bestMoment(d: DefenseView): string {
     : L(`${hname(e.oppHero)} ของ ${opp} ชนะ build ${hname(e.hero)} ของคุณ`, `${opp}'s ${hname(e.oppHero)} got past your ${hname(e.hero)} build`);
 }
 
-/** The card (empty when there is nothing new). */
-export function defenseCardHTML(): string {
+/** lost results whose winner can be fought again (routes/duel.ts): the newest ones, at most this many on the card */
+const REMATCH_ROWS = 2;
+function rematchHTML(d: DefenseView): string {
+  return d.latest
+    .filter((e) => e.rematch && !e.won)
+    .slice(0, REMATCH_ROWS)
+    .map((e) => {
+      const who = L(`${hname(e.oppHero)} ของ ${displayName(e.opp)} (วันที่ ${e.day})`, `${displayName(e.opp)}'s ${hname(e.oppHero)} (day ${e.day})`);
+      return `<span class="away-re"><span>${esc(L(`แพ้ ${who}`, `Lost to ${who}`))}</span><button class="tn-act small lav" data-a="duelRematch" data-i="${e.n}" aria-label="${esc(L(`สู้แก้มือกับ ${who}`, `Rematch ${who}`))}">↺ ${L('แก้มือ', 'Rematch')}</button></span>`;
+    })
+    .join('');
+}
+
+/** a rematch was fought (or is no longer there): its button goes */
+export function rematchUsed(n: number) {
+  if (data) data = { ...data, latest: data.latest.map((e) => (e.n === n ? { ...e, rematch: false } : e)) };
+}
+
+/** The card (empty when there is nothing new). `rematch`: the player has a saved build to fight a rematch with. */
+export function defenseCardHTML(rematch = false): string {
   const d = data;
   if (!d || d.wins + d.losses <= 0) return '';
   const key = `${d.total.wins}:${d.total.losses}`;
@@ -68,7 +86,7 @@ export function defenseCardHTML(): string {
   const best = bestMoment(d);
   return `<div class="away" role="status"><span class="away-t"><small>🛡 ${L('ระหว่างที่คุณไม่อยู่', 'While you were away')}</small>
     <b>${L('build ของคุณป้องกันดวงจันทร์: ', 'Your builds defended the moon: ')}${tally(d.wins, d.losses)}</b>
-    ${best ? `<span class="away-best">${esc(best)}</span>` : ''}</span>
+    ${best ? `<span class="away-best">${esc(best)}</span>` : ''}${rematch ? rematchHTML(d) : ''}</span>
     <button class="small ghost away-x" data-a="defenseClose" aria-label="${esc(L('ปิดการ์ดนี้', 'Close this card'))}" title="${esc(L('ปิด', 'Close'))}">✕</button></div>`;
 }
 

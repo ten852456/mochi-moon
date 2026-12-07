@@ -32,9 +32,10 @@ export function moonSvg(day: number) {
 
 /**
  * The top band: HP, Day, Wins (+ rating, streak). `extra` goes on the right (give-up button). `gold` (a coin pill)
- * shows only on a phone held upright, where the band is the one compact HUD row (shop3.css).
+ * shows only on a phone held upright, where the band is the one compact HUD row (shop3.css). `size` ("one fight,
+ * about 2 min") shows only on a phone held sideways, where the hero panel has no room for it (daySize.css).
  */
-export function hudHTML(r: RunState, streak: string, extra: string, gold = '') {
+export function hudHTML(r: RunState, streak: string, extra: string, gold = '', size = '') {
   const pct = Math.max(0, Math.min(100, (r.hp / START_HP) * 100));
   const low = r.hp <= START_HP * 0.3;
   const stars = Array.from({ length: WIN_TARGET }, (_, i) => `<i class="hud-star${i < r.wins ? ' on' : ''}" data-star="${i}">${STAR}</i>`).join('');
@@ -49,6 +50,7 @@ export function hudHTML(r: RunState, streak: string, extra: string, gold = '') {
       <span class="hud-stars">${stars}</span><b class="hud-n">${r.wins}</b><small class="hud-of">/${WIN_TARGET}</small></div>
     <span class="pill hud-rate"><small>${L('คะแนน', 'Rating')}</small> <b>${r.rating}</b></span>
     ${streak ? `<span class="pill streak">${streak}</span>` : ''}
+    ${size ? `<span class="pill hud-size">${size}</span>` : ''}
     ${gold ? `<span class="hud-gold">${gold}</span>` : ''}
     <span class="stats-right">${extra}</span>
   </div>`;

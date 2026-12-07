@@ -5,6 +5,7 @@
  */
 import { L } from '../../../shared/i18n';
 import { RELIC_DAYS } from '../../../sim/relics';
+import { sizeText } from './daySize';
 import { LATE_DAY, LV3_DAY, STAR_DAY, WIN_TARGET, priceOf, slotsFor, slotsOf, upgradeOf, type RunState } from '../../../sim/run';
 
 const GIFT =
@@ -36,8 +37,11 @@ export function dayNewsList(r: RunState, d: number): string[] {
 /** The most important news of day d (the path's caption, one line), '' = nothing. */
 export const dayNews = (r: RunState, d: number) => dayNewsList(r, d)[0] ?? '';
 
-/** The run path: one dot per day (✓ won, ✕ lost, = draw), today big, gift on relic days, crown at the end. */
-export function runPathHTML(r: RunState) {
+/**
+ * The run path: one dot per day (✓ won, ✕ lost, = draw), today big, gift on relic days, crown at the end.
+ * `mins` (0 = leave it out): how long one day takes this player, said under the path ("Today: one fight, about 2 min").
+ */
+export function runPathHTML(r: RunState, mins = 0) {
   const end = Math.max(r.day + 3, 7);
   const start = Math.max(1, end - MAX_DOTS + 1);
   const byDay = new Map(r.log.map((e) => [e.day, e]));
@@ -70,7 +74,7 @@ export function runPathHTML(r: RunState) {
   }
   return `<div class="run-path" role="group" aria-label="${L('เส้นทางรอบนี้', 'This run’s path')}">
     <div class="rp-line">${dots.join('<b class="rp-link" aria-hidden="true"></b>')}<b class="rp-link rp-fill" aria-hidden="true"></b><i class="rp-crown" title="${L(`ชนะ ${WIN_TARGET} = มงกุฎ`, `${WIN_TARGET} wins = the crown`)}">${CROWN}</i></div>
-    <div class="rp-cap"><span>${news}</span><span>${L(`ชนะ ${r.wins}/${WIN_TARGET} = มงกุฎ`, `${r.wins}/${WIN_TARGET} wins = the crown`)}</span></div>
+    <div class="rp-cap">${mins ? `<span class="rp-size">${L('วันนี้', 'Today')}: ${sizeText(mins)}</span>` : ''}<span class="rp-news">${news}</span><span>${L(`ชนะ ${r.wins}/${WIN_TARGET} = มงกุฎ`, `${r.wins}/${WIN_TARGET} wins = the crown`)}</span></div>
   </div>`;
 }
 

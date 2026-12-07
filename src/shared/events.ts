@@ -14,6 +14,9 @@ export const CLIENT_EVENTS = [
   'run_start', 'shop_undo', 'today_tap', 'share_card',
   // the next run: a "Play again" tap (run end or the town's shortcut), and the next-goal card shown at a run's end
   'replay_tap', 'next_goal_shown',
+  // day-sized runs: "Leave for now" on a fight's result (day = the day that waits), the shop's "Pick for me" (n = cards
+  // bought), a tap on the open run's day in the town (src: today / play / arena)
+  'run_leave', 'pick_for_me', 'day_card_tap',
   // the town's "While you were away" card (your saved builds' fights): shown / closed
   'defense_card',
   // the town's Moon Duel row (the daily duel) and the rematch on the "While you were away" card
@@ -45,6 +48,8 @@ export const EVENT_PROPS = [
   // defense_card: show / close (wins and losses ride in `wins` and `losses`); duel_card: show / open (the build
   // list) / go (the day's duel) / practice / rematch / play (no build yet: to the Arena)
   'act', 'losses',
+  // pick_for_me: how many cards it bought
+  'n',
 ] as const;
 export type EventProp = (typeof EVENT_PROPS)[number];
 export type EventProps = Partial<Record<EventProp, string | number>>;

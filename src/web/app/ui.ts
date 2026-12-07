@@ -41,6 +41,8 @@ import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
 import { checkUndo, dropUndo, holdUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNewsList, nextStepHTML, runPathHTML } from '../features/shop/runPath';
+import * as DS from '../features/shop/daySize';
+import { planPicks } from '../features/shop/pickForMe';
 import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
 import { clearPick, goToPick, picked } from '../features/shop/pick';
 import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
@@ -873,10 +875,11 @@ function renderTown() {
           `<p>รอบที่เล่นค้างไว้: <b>${HEROES_BY_ID[r.hero].name}</b> · วันที่ ${r.day} · ชนะ ${r.wins}/${R.WIN_TARGET} · เลือด ${r.hp}/${R.START_HP}</p>`,
           `<p>Run in progress: <b>${HEROES_BY_ID[r.hero].name}</b> · day ${r.day} · wins ${r.wins}/${R.WIN_TARGET} · HP ${r.hp}/${R.START_HP}</p>`,
         );
+        body += `<p class="muted day-size">${DS.sizeText(DS.dayMinutes())} · ${L('หยุดหลังไฟต์ไหนก็ได้', 'stop after any fight')}</p>`;
       }
       // a finished run whose end screen was closed (reload / tab closed) keeps its results one tap away
       const done = run && (run.phase === 'won' || run.phase === 'dead');
-      body += `<div class="actions"><button class="primary" data-a="enterArena" data-key="Enter">${runActive() ? L('เล่นต่อ', 'Continue') : L('เข้าสนามประลอง', 'Enter the Arena')}</button>${
+      body += `<div class="actions"><button class="primary" data-a="enterArena"${runActive() ? ' data-daycard="arena"' : ''} data-key="Enter">${runActive() ? L('เล่นต่อ', 'Continue') : L('เข้าสนามประลอง', 'Enter the Arena')}</button>${
         done ? `<button data-a="lastResults">${L('ผลรอบล่าสุด', 'Last run results')}</button>` : ''
       }<button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
     } else if (b.id === 'board') {
@@ -952,10 +955,19 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!chainOn() && !!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
+    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!chainOn() && !!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail,
   );
+}
+
+/** The day of an open run that waits for the player: a last chance or a mark still to place belongs to the day after the lost fight. */
+const waitingDay = (r: R.RunState) => (r.phase === 'lastchance' || r.phase === 'mark' ? r.day + 1 : r.day);
+/** The open run as the town says it (Today's first row, the Play button): which day waits and how long a day takes. */
+function townRunDay(): TH.TownHudCtx['runDay'] {
+  if (!runActive()) return null;
+  const r = run!;
+  return { day: waitingDay(r), wins: r.wins, mins: DS.dayMinutes(), hero: HEROES_BY_ID[r.hero]?.name ?? '', art: heroArt(r.hero, 'tiny') };
 }
 
 /**
@@ -1650,6 +1662,57 @@ function rerollHTML(r: R.RunState, cls = '') {
   return `<button class="reroll ${cls}" data-a="reroll" ${r.gold < R.rerollPrice(r) ? 'disabled' : ''} title="${L('สุ่มการ์ดใหม่ (การ์ดที่ล็อกไว้อยู่ต่อ) · ครั้งแรกของวันฟรี', 'New cards (locked cards stay) · the first one each day is free')}">${L('🎲 สุ่มใหม่', '🎲 Reroll')} ${R.rerollPrice(r) ? coinHTML(R.REROLL) : `<b class="free-tag">${L('ฟรี', 'FREE')}</b>`}${cls ? '' : kbd('R')}</button>`;
 }
 
+/**
+ * "Pick for me" is offered in a Casual shop only. Ranked stays pure: it would still be the player's own run and legal
+ * buys, but every choice in a Ranked build is the player's own (fairness between players who do and do not use it).
+ * Not in the guided tutorial (it teaches buying by hand) and not on chain (a buy there cannot be undone).
+ */
+const pickForMeOn = (r: R.RunState) => r.mode !== 'ranked' && r.phase === 'shop' && !chainOn() && !document.querySelector('.gd-root');
+const PICK_KEY = 'mochi.pickForMe';
+/** The button (stall header; on a phone the bottom bar). `n` = cards it would buy now (0 = nothing fits the gold). */
+function pickForMeHTML(r: R.RunState, n: number, cls = '') {
+  if (!pickForMeOn(r)) return '';
+  const what = n
+    ? L('ซื้อการ์ดที่เข้ากับสายของ build ให้ด้วยเงินวันนี้ (เลิกทำได้)', 'Buys the cards that fit your build’s lines with today’s gold (you can undo it)')
+    : L('วันนี้ไม่มีการ์ดที่ซื้อได้แล้ว', 'No card left that today’s gold can buy');
+  return `<button class="pickme ${cls}" data-a="pickForMe" ${n ? '' : 'disabled'} title="${esc(what)}" aria-label="${esc(`${L('เลือกให้หน่อย', 'Pick for me')}: ${what}`)}"><span class="pm-i" aria-hidden="true">✨</span> <span class="pm-t">${cls ? L('เลือกให้', 'Pick for me') : L('เลือกให้หน่อย', 'Pick for me')}</span></button>`;
+}
+/** The tap: buy the plan's cards in one go, with one undo for all of it (the same toast as a tap-buy). */
+function pickForMeNow() {
+  const r = run;
+  if (!r || view !== 'shop' || !pickForMeOn(r)) return;
+  const plan = planPicks(r, tipIds);
+  if (!plan.steps.length) return;
+  const before = snapshot(r);
+  run = plan.run;
+  branchOpen = null;
+  treeOpen = null;
+  shelfMovedAt = performance.now();
+  navigator.vibrate?.(12);
+  const names = plan.steps.map((x) => x.name);
+  const list = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
+  offerUndo(before, run, L(`เลือกให้: ${list} −${plan.spent}`, `Picked for you: ${list} −${plan.spent}`), undoShop);
+  track('pick_for_me', { day: r.day, n: plan.steps.length });
+  // the first use says in one line what it did (the button's title says it too)
+  if (fetchStore(PICK_KEY) !== '1') {
+    store(PICK_KEY, '1');
+    toast = L('ซื้อการ์ดที่เข้ากับสายของ build ให้แล้วด้วยเงินวันนี้ · กดเลิกทำเพื่อคืนทั้งหมด', 'Bought what fits your build’s lines with today’s gold · Undo takes it all back');
+  }
+  [keeperLine, keeperMood] = [L('เลือกให้แล้วจ้า! ♪', 'Picked for you! ♪'), 'happy'];
+  const at = plan.steps.map((x) => plan.run.skills.findIndex((k) => k.id === x.id)).filter((i) => i >= 0);
+  afterRender = () => {
+    for (const i of at) {
+      popRow($panel.querySelector<HTMLElement>(`.skillrow[data-i="${i}"]`), false);
+      popRow($panel.querySelector<HTMLElement>(`.peek-tab .pt-ico:nth-of-type(${i + 1})`), false);
+      popRow($panel.querySelector<HTMLElement>(`.slot-row .sr-slot[data-si="${i}"]`), false);
+    }
+  };
+  sfx('buy');
+  saveRun();
+  render();
+  scene.react('buy');
+}
+
 function renderShop() {
   const r = run!;
   scene.idle(r.hero, R.lookOf(r));
@@ -1718,16 +1781,18 @@ function renderShop() {
   const nLocked = r.shop.filter((_, i) => R.isLocked(r, i)).length;
   resetHints();
   const nOwn = r.skills.length;
+  const nPick = pickForMeOn(r) ? planPicks(r, tipIds).steps.length : 0;
   // One screen, no page scroll: hero + fight on the left, the bunny's stall (cards) in the middle, and the skill list
   // in a drawer that slides in from the right after a buy (or from "My skills"). Cards are bought by holding them.
   return `<div class="shopv shop2${drawerOpen ? ' drawer-open' : ''}">
-  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold))}
-  ${runPathHTML(r)}
+  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold), DS.sizeText(DS.dayMinutes()))}
+  ${runPathHTML(r, DS.dayMinutes())}
   <aside class="sv-side">
     ${stageSlot(true, 'sv-slot')}
     <div class="sv-hero glass">
       <div class="svh-name"><b>${hero.name}</b> <span class="tag">${lineLabel(hero.line)}</span></div>
       <p class="sv-sub info-det">${L('วันนี้ได้', 'Today')} +${inc.base}${inc.bonus ? L(` และโบนัส +${inc.bonus}`, ` and bonus +${inc.bonus}`) : ''} · ${hero.passive}</p>
+      <p class="sv-sub sv-size">${DS.dayLine(r.day, r.wins, DS.dayMinutes())}</p>
       <div class="sv-sub sv-ult">${ultProgressHTML(r)}</div>${relicsHTML(r.relics)}${D.markCountHTML(r.skills, r.wishMarks ?? 0)}
     </div>
     <div class="mm-scout-slot sv-scout"></div>
@@ -1735,6 +1800,7 @@ function renderShop() {
       ${fightWait ? `<button class="primary fightbtn finding" data-a="fight" disabled aria-busy="true"><span class="fb-find" role="status">⚔ ${L('กำลังหาคู่ต่อสู้…', 'Finding an opponent…')}</span></button>` : `<button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>`}
       <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>
       ${rerollHTML(r, 'fb-reroll')}
+      ${pickForMeHTML(r, nPick, 'fb-pick')}
     </div>
   </aside>
 
@@ -1744,7 +1810,7 @@ function renderShop() {
       <div class="sv-h stall-head">
         ${keeperHTML(r)}
         <div class="stall-tools">${goldPillHTML(r.gold)}
-          ${rerollHTML(r)}</div>
+          ${pickForMeHTML(r, nPick)}${rerollHTML(r)}</div>
       </div>
       ${nextStepHTML(r, r.shop.some((o) => !!o && tipIds.includes(o.id)))}
       <p class="sv-note info-det">${holdToBuy() ? L('<b>กดค้าง</b>ที่การ์ดเพื่อซื้อ', '<b>Hold</b> a card to buy it') : L('<b>แตะ</b>การ์ดเพื่อซื้อ (เข้าช่องท้าย) · ลากลงรายการเพื่อเลือกช่อง', '<b>Tap</b> a card to buy it (goes last) · drag it into your list to pick the spot')} · ${L('การ์ด <b>▲</b> = อัปเกรด', 'a <b>▲</b> card = an upgrade')} · 🔓 ${L('ล็อกไว้ถึงพรุ่งนี้ฟรี', 'lock until tomorrow for free')}${nLocked ? L(` (ล็อกอยู่ ${nLocked})`, ` (${nLocked} locked)`) : ''}${finePointer() ? ` · ${L('คีย์ลัด: <kbd>1</kbd>–<kbd>5</kbd> ซื้อ <kbd>R</kbd> สุ่ม <kbd>Space</kbd> สู้', 'keys: <kbd>1</kbd>–<kbd>5</kbd> buy, <kbd>R</kbd> reroll, <kbd>Space</kbd> fight')}` : ''}</p>
@@ -1943,6 +2009,8 @@ function markSplash(r: R.RunState) {
 let splashTimer = 0;
 /** how long the day card stays before it fades out by itself */
 const SPLASH_MS = 2200;
+/** the one time it carries the "you can stop after any fight" line */
+const SPLASH_HINT_MS = 5000;
 /**
  * The day card (or ''): once per run day, on the first screen of the day (shop or relic), never during the tutorial.
  * A small card at the top that fades out by itself and never blocks the shop (design board "Day"): yesterday's
@@ -1971,16 +2039,20 @@ function daySplashHTML(r: R.RunState) {
     r.day === R.LATE_DAY ? L('วันนี้ ร้านเน้นอัปเกรดของที่มี', 'Today: the shop leans to upgrades') : '',
   ].filter(Boolean);
   const tmr = dayNewsList(r, r.day + 1).join(' · ');
+  // a new run's first shop, once per player: a run is day-sized (the card stays longer that one time, to be read)
+  const stopHint = r.day === 1 && !r.log.length && !DS.stopHintSeen();
+  if (stopHint) DS.stopHintDone();
+  const ms = stopHint ? SPLASH_HINT_MS : SPLASH_MS;
   const rows = [
     yLine ? `<li class="${y?.won ? 'won' : y?.draw ? '' : 'lost'}"><i aria-hidden="true">${y?.won ? '★' : '♥'}</i><span>${yLine}</span></li>` : '',
     ...today.map((t) => `<li><i aria-hidden="true">✦</i><span>${esc(t)}</span></li>`),
     tmr ? `<li class="tmr"><i aria-hidden="true">🌙</i><span>${esc(L(`พรุ่งนี้ (วันที่ ${r.day + 1}): ${tmr}`, `Tomorrow (day ${r.day + 1}): ${tmr}`))}</span></li>` : '',
-    r.day === 1 ? `<li><i aria-hidden="true">✦</i><span>${L('ขอให้โชคดี!', 'Good luck!')}</span></li>` : '',
+    stopHint ? `<li class="ds-stop"><i aria-hidden="true">🏠</i><span>${esc(DS.stopHintText())}</span></li>` : r.day === 1 ? `<li><i aria-hidden="true">✦</i><span>${L('ขอให้โชคดี!', 'Good luck!')}</span></li>` : '',
   ].filter(Boolean);
   clearTimeout(splashTimer);
-  splashTimer = window.setTimeout(() => closeSplash(), SPLASH_MS);
+  splashTimer = window.setTimeout(() => closeSplash(), ms);
   return `<div class="day-splash" role="status" aria-live="polite">
-    <div class="ds-card" data-a="splashClose" data-key="Enter Space Escape" style="--ds-ms:${SPLASH_MS}ms">
+    <div class="ds-card" data-a="splashClose" data-key="Enter Space Escape" style="--ds-ms:${ms}ms">
       <div class="ds-head">
         <i class="ds-moon" aria-hidden="true"></i>
         <div class="ds-title"><b class="ds-day">${L('วันที่', 'Day')} ${r.day}</b>
@@ -2386,7 +2458,9 @@ function renderResult() {
   ${f.won ? winRewardHTML(r) : ''}
   ${revealHTML()}
   </div>
-  <div class="actions rv-actions"><button class="primary rv-next" data-a="next" data-key="Enter Space">${nextDay && r.phase === 'shop' ? L(`ไปวันที่ ${nextDay} »`, `On to day ${nextDay} »`) : L('ต่อไป ▶', 'Continue ▶')}</button>${x && !x.close ? `<button data-a="rewatch">${L('▶ ดูไฟต์นี้อีกครั้ง', '▶ Watch this fight again')}</button>` : ''}</div>
+  <div class="actions rv-actions"><button class="primary rv-next" data-a="next" data-key="Enter Space">${nextDay && r.phase === 'shop' ? L(`ไปวันที่ ${nextDay} »`, `On to day ${nextDay} »`) : L('ต่อไป ▶', 'Continue ▶')}</button>${
+    goesOn && !document.querySelector('.gd-root') ? `<button class="rv-leave" data-a="leave" title="${esc(L('กลับเมือง · รอบนี้รออยู่ เล่นต่อได้ทุกเมื่อ', 'Back to the town · the run waits, go on any time'))}">🏠 ${L('พักไว้ก่อน', 'Leave for now')}</button>` : ''
+  }${x && !x.close ? `<button data-a="rewatch">${L('▶ ดูไฟต์นี้อีกครั้ง', '▶ Watch this fight again')}</button>` : ''}</div>
   </div>
   <div class="rv-main glass">
   <div class="rv-more">${x ? P.fightHighlights(x, { replayAction: 'rewatch' }) : ''}</div>
@@ -3072,6 +3146,8 @@ function playLast() {
     addLog,
     () => {
       busy = false;
+      // the day's clock stops here (daySize.ts): not for the guided first day, which is slow by design
+      if (run && view === 'fighting' && !document.querySelector('.gd-root')) DS.closeDay(run.id, lastDay);
       view = 'result';
       render();
     },
@@ -3461,7 +3537,24 @@ function onClick(ev: Event) {
         if (w) panToWorld(w[0], w[1]);
       }
       break;
+    case 'pickForMe':
+      pickForMeNow();
+      return;
+    case 'leave': {
+      // "Leave for now" on a fight's result: to the town, the run stays exactly as it is (saved after every action)
+      // and Play / the Today card's first row resume it. Nothing here ends, concedes or drops a run.
+      const r = run;
+      if (!r || !runActive()) return;
+      track('run_leave', { day: waitingDay(r) });
+      DS.pageToast(DS.leftText(waitingDay(r)));
+      DS.saveDayClock();
+      farmAsked = false; // fresh farm numbers on every visit
+      selected = null;
+      view = 'town';
+      break;
+    }
     case 'enterArena':
+      if (runActive() && el.dataset.daycard) track('day_card_tap', { day: waitingDay(run!), src: el.dataset.daycard });
       // the Today card's Ranked row opens the hero pick on Ranked
       if (arg === 'ranked' && !runActive()) {
         pickMode = 'ranked';
@@ -4128,6 +4221,21 @@ export function startUI(st: Stage) {
     const g = (e.target as Element).closest('[data-a="townSettings"]');
     document.body.classList.toggle('hdr-open', !!g && !document.body.classList.contains('hdr-open'));
     g?.setAttribute('aria-expanded', String(document.body.classList.contains('hdr-open')));
+  });
+  // how long this player's run days take (daySize.ts): the clock runs on a run day's screens while the tab is visible
+  // and the player is there (an input lately, or a fight playing)
+  let lastInput = performance.now();
+  for (const ev of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(ev, () => (lastInput = performance.now()), { passive: true, capture: true });
+  setInterval(() => {
+    const r = run;
+    const fighting = !!r && view === 'fighting';
+    const shopping = !!r && runActive() && (view === 'shop' || view === 'relic' || view === 'lastchance' || view === 'mark');
+    const here = document.visibilityState === 'visible' && (fighting || performance.now() - lastInput < DS.IDLE_S * 1000);
+    // a last chance or a mark to place comes before the next day's shop: its time belongs to that day (waitingDay)
+    DS.tickDay(r && here && (fighting || shopping) ? { id: r.id, day: fighting ? lastDay : waitingDay(r) } : null);
+  }, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') DS.saveDayClock();
   });
   // farm countdowns ("full in 3h 20m") tick between visits
   setInterval(() => {

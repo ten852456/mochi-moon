@@ -31,6 +31,7 @@ export function ok(name, pass, info = '') {
 export const QUIET = {
   'mochi.fb.asked': () => String(Date.now()), // the post-run rating sheet (e2e-run-end.mjs checks it)
   'mochi.rotateHint': '1',
+  'mochi.stopHint': '1', // a first run's day card stays longer for its once-only line (e2e-day.mjs checks it)
   'mm.story.prologue.v1': '1',
   'mm.guide.v1': 'done',
   'mochi.lang': 'th',

@@ -180,9 +180,19 @@ check('the day\'s counted duel is still there after a rematch', (duel({ playerId
   const n0 = Object.keys(db.duels).length;
   for (let i = 0; i < store.PLAYER_CAP; i++) db.duels[`duel-flood-${i}`] = { day: '2026-01-01', won: false, streak: 1, wins: 0, losses: 1, pDay: '', practice: 0, t: 1000 + i };
   db.duels['duel-today-old-t'] = { day: today, won: true, streak: 3, wins: 3, losses: 0, pDay: '', practice: 0, t: 1 };
+  // only rematches so far today (no counted duel ever): the record holds the day's practice count
+  db.duels['duel-rematch-only'] = { day: '', won: false, streak: 0, wins: 0, losses: 0, pDay: today, practice: 7, t: 2 };
   store.enforceCaps();
   const keys = Object.keys(db.duels);
-  check('duel records are capped: the longest-untouched go, but never one of today or yesterday (no second reward, no broken streak)', keys.length === store.PLAYER_CAP && Object.hasOwn(db.duels, 'duel-today-old-t') && !Object.hasOwn(db.duels, 'duel-flood-0') && Object.hasOwn(db.duels, `duel-flood-${store.PLAYER_CAP - 1}`) && n0 < 20, keys.length);
+  check('a record with only the practice count of today (rematches, no counted duel) is kept too: the practice cap cannot be reset', Object.hasOwn(db.duels, 'duel-rematch-only') && db.duels['duel-rematch-only'].practice === 7);
+  {
+    // the same records through the store file's loader (a restart)
+    const a = store.duelRec(JSON.parse(JSON.stringify(db.duels['duel-rematch-only'])));
+    const b = store.duelRec(JSON.parse(JSON.stringify(db.duels['duel-today-old-t'])));
+    check('a restart keeps a rematch-only record (no counted day) and a counted one as they were', JSON.stringify(a) === JSON.stringify(db.duels['duel-rematch-only']) && JSON.stringify(b) === JSON.stringify(db.duels['duel-today-old-t']), [a, b]);
+    check('the loader drops what is not a record and cleans bad fields', store.duelRec(null) === null && store.duelRec({ day: 'x', pDay: 5 }) === null && JSON.stringify(store.duelRec({ day: today, won: 'yes', streak: -3, wins: 1.5, losses: 2, pDay: 'nope', practice: 9, t: 'x' })) === JSON.stringify({ day: today, won: false, streak: 1, wins: 0, losses: 2, pDay: '', practice: 0, t: 0 }));
+  }
+  check('duel records are capped: the longest-untouched go, but never one of today or yesterday (no second reward, no broken streak)', keys.length === store.PLAYER_CAP && Object.hasOwn(db.duels, 'duel-today-old-t') && !Object.hasOwn(db.duels, 'duel-flood-0') && Object.hasOwn(db.duels, `duel-flood-${store.PLAYER_CAP - 1}`) && !Object.hasOwn(db.duels, 'duel-flood-1') && n0 < 20, keys.length);
   check('a player id like "__proto__" is refused', duel({ playerId: '__proto__', build: 'x' }).status === 400 && ({} as { day?: string }).day === undefined);
   let last = 200;
   for (let i = 0; i < 40 && last !== 429; i++) last = U.handleDuel({ playerId: P, build: 'nope' }, '10.9.9.9').status;

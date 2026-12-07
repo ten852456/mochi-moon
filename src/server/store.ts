@@ -80,7 +80,7 @@ export interface DefenseEntry {
  * the day's practice count. Outside the Arena: nothing here enters a run or a Ranked fight.
  */
 export interface DuelRec {
-  /** Bangkok day (YYYY-MM-DD) of the last counted duel, and whether it was won */
+  /** Bangkok day (YYYY-MM-DD) of the last counted duel ('' = none yet: only rematches so far), and whether it was won */
   day: string;
   won: boolean;
   /** counted duels on days in a row, ending on `day` */
@@ -365,13 +365,20 @@ function defenseRec(r: unknown): DefenseRec | null {
   return { wins, losses, seenWins: Math.min(wins, int(r.seenWins)), seenLosses: Math.min(losses, int(r.seenLosses)), log: log.slice(-DEFENSE_LOG_CAP), t: Number(r.t) || 0 };
 }
 
-/** a Moon Duel record from a store file: a day string, whole counts ≥ 0 */
-function duelRec(r: unknown): DuelRec | null {
-  if (!isObj(r) || typeof r.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) return null;
+/**
+ * A Moon Duel record from a store file: day strings, whole counts ≥ 0. A record with no counted duel yet (`day` '':
+ * the player only fought rematches) is kept too: it holds the day's practice count.
+ */
+export function duelRec(r: unknown): DuelRec | null {
+  if (!isObj(r)) return null;
+  const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
   const int = (x: unknown) => (Number.isInteger(x) && (x as number) > 0 ? (x as number) : 0);
+  const day = isDay(r.day) ? r.day : '';
+  const pDay = isDay(r.pDay) ? r.pDay : '';
+  if (!day && !pDay) return null; // nothing it could still say
   return {
-    day: r.day, won: r.won === true, streak: Math.max(1, int(r.streak)), wins: int(r.wins), losses: int(r.losses),
-    pDay: typeof r.pDay === 'string' ? r.pDay.slice(0, 10) : '', practice: int(r.practice), t: Number(r.t) || 0,
+    day, won: !!day && r.won === true, streak: day ? Math.max(1, int(r.streak)) : 0, wins: int(r.wins), losses: int(r.losses),
+    pDay, practice: pDay ? int(r.practice) : 0, t: Number(r.t) || 0,
   };
 }
 
@@ -481,7 +488,8 @@ function capRankedOffers() {
 
 /**
  * Moon Duel records over the cap: the longest-untouched go first, but never one whose counted duel was today or
- * yesterday (Bangkok): dropping today's would give the day's reward again, yesterday's would break a live streak.
+ * yesterday (Bangkok), or whose practice count is today's: dropping today's would give the day's reward or its
+ * practice duels again, yesterday's would break a live streak.
  * Those are bounded by who can duel at all (a duel needs a saved build of your own, and saved builds are capped).
  */
 function capDuels() {
@@ -490,7 +498,7 @@ function capDuels() {
   const day = (t: number) => new Date(t + 7 * 3_600_000).toISOString().slice(0, 10); // src/sim/farm.ts bkDay
   const now = Date.now();
   const live = new Set([day(now), day(now - 864e5)]);
-  const old = keys.filter((k) => !live.has(db.duels[k].day)).sort((a, b) => db.duels[a].t - db.duels[b].t);
+  const old = keys.filter((k) => !live.has(db.duels[k].day) && db.duels[k].pDay !== day(now)).sort((a, b) => db.duels[a].t - db.duels[b].t);
   for (const k of old.slice(0, keys.length - PLAYER_CAP)) delete db.duels[k];
 }
 

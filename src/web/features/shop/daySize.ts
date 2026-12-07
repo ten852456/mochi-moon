@@ -9,6 +9,7 @@
  * Display only: the sim never reads it (no clock in src/sim).
  */
 import { L } from '../../../shared/i18n';
+import { RULES, type RulesId } from '../../../sim/rules';
 import { WIN_TARGET } from '../../../sim/run';
 
 /** minutes said before this browser has measured a day (e2e-day.mjs, 2026-12-07: a scripted day 1 with no thinking time took 42 to 51 s on this clock, its fight 11 s at 1x; a person choosing cards takes longer) */
@@ -53,9 +54,17 @@ export function addDay(secs: readonly number[], day: number): number[] {
 /** "one fight, about 2 min" */
 export const sizeText = (mins: number) => L(`สู้ 1 ไฟต์ ราว ${mins} นาที`, `one fight, about ${mins} min`);
 /** "Day 4 · 3/10 wins": a run has no fixed number of days (it ends at WIN_TARGET wins or when the hearts run out), so the goal is said in wins */
-export const dayText = (day: number, wins: number) => L(`วันที่ ${day} · ชนะ ${wins}/${WIN_TARGET}`, `Day ${day} · ${wins}/${WIN_TARGET} wins`);
+export const dayText = (day: number, wins: number, target = WIN_TARGET) => L(`วันที่ ${day} · ชนะ ${wins}/${target}`, `Day ${day} · ${wins}/${target} wins`);
 /** the whole line: "Day 4 · 3/10 wins · one fight, about 2 min" */
-export const dayLine = (day: number, wins: number, mins: number) => `${dayText(day, wins)} · ${sizeText(mins)}`;
+export const dayLine = (day: number, wins: number, mins: number, target = WIN_TARGET) => `${dayText(day, wins, target)} · ${sizeText(mins)}`;
+/** days a whole run takes on average, by its rules (bot runs, n 400 per hero, tier mix: `npm run sim -- runs --tier mix --n 400 [--rules sprint]`; docs/FACTS.md) */
+export const RUN_DAYS: Record<RulesId, number> = { classic: 12.7, sprint: 7.2 };
+/** "~14 min" for a whole run: its average days x this player's minutes per day */
+export const runMinutes = (rules: RulesId, dayMin: number) => Math.max(1, Math.round(RUN_DAYS[rules] * dayMin));
+/** the choice at the start of a Casual run: "Sprint · 5 wins · ~14 min" / "Classic · 10 wins · ~25 min" */
+export const rulesName = (rules: RulesId) => (rules === 'sprint' ? L('สปรินต์', 'Sprint') : L('คลาสสิก', 'Classic'));
+export const rulesChoiceText = (rules: RulesId, dayMin: number) =>
+  `${rulesName(rules)} · ${L(`ชนะ ${RULES[rules].winTarget}`, `${RULES[rules].winTarget} wins`)} · ${L(`~${runMinutes(rules, dayMin)} นาที`, `~${runMinutes(rules, dayMin)} min`)}`;
 /** once, on a new run's first shop */
 export const stopHintText = () => L('หยุดหลังไฟต์ไหนก็ได้ รอบนี้จะรออยู่ในเมือง', 'You can stop after any fight; your run waits in the town.');
 /** the toast after "Leave for now" */

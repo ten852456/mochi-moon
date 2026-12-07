@@ -2,8 +2,9 @@
 import { createHash } from 'node:crypto';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { BONUS_KINDS, MAX_BONUS, validTarget } from '../../sim/links';
-import { LV3_DAY, MAX_SLOTS, offerFor, PRICES, STAR_DAY, STAR_MAX, STAR_PRICES, START_HP, SUPPLY_GOLD_FULL, WISH_MARKS_MAX, damageFor, incomeFor, markKindFor, markWishCost, slotsFor } from '../../sim/run';
-import { RELIC_DAYS, isRelic, relicOffersAll, relicsAllowed } from '../../sim/relics';
+import { MAX_SLOTS, offerFor, PRICES, STAR_MAX, STAR_PRICES, SUPPLY_GOLD_FULL, WISH_MARKS_MAX, damageFor, incomeFor, markKindFor, markWishCost, slotsFor } from '../../sim/run';
+import { isRelic, relicOffersAll, relicsAllowed } from '../../sim/relics';
+import { RULES, rulesMark, rulesOf, type RunRules } from '../../sim/rules';
 import { SKILLS, isVariant, lvOf } from '../../sim/skills';
 import type { Build, Mark } from '../../sim/types';
 
@@ -25,13 +26,13 @@ export type LastChoice = 'none' | 'supply' | 'awaken' | 'mark';
  * each later day's income with the streak bonus it really had (a win extends a win streak, a loss a loss streak, a draw
  * resets it and costs no HP), and the day of the first death (HP ≤ 0 → the last chance), if any.
  */
-export function runMax(day: number, rec: RunRecord = allWins(day), hero?: string) {
+export function runMax(day: number, rec: RunRecord = allWins(day), hero?: string, rules: RunRules = RULES.classic) {
   let gold = 0;
   let streak = 0;
-  let hp = START_HP;
+  let hp = rules.startHp;
   let deathDay = 0;
   for (let d = 1; d <= day; d++) {
-    const inc = incomeFor(d, streak, hero);
+    const inc = incomeFor(d, streak, hero, rules);
     gold += inc.base + inc.bonus;
     if (d === day) break;
     const r = rec[d - 1] ?? 0;
@@ -49,7 +50,7 @@ export function runMax(day: number, rec: RunRecord = allWins(day), hero?: string
   return { gold, lastChance: deathDay > 0, deathDay };
 }
 /** Most gold a run can have earned by `day`'s shop (all days won unless a record is given). */
-export const goldCap = (day: number, rec?: RunRecord, hero?: string) => runMax(day, rec, hero).gold;
+export const goldCap = (day: number, rec?: RunRecord, hero?: string, rules?: RunRules) => runMax(day, rec, hero, rules).gold;
 /** Least gold a build can have cost: each skill's Lv1 + upgrades at shop prices, plus every slot above the day's own. */
 export function buildCost(b: Build, day: number, freeSlots = 0) {
   let g = 0;
@@ -83,14 +84,14 @@ export interface Allowance {
  * (+8 gold, +1 slot), Awaken (every Lv1 skill → Lv2: worth one Lv2 price per skill it could have had, at most the slots of
  * the death day + 1) or Mark (one mark): ONE of them, never two. `choice` = what the server already pinned down.
  */
-export function allowances(day: number, rec?: RunRecord, choice?: LastChoice, hero?: string): Allowance[] {
-  const { gold, lastChance, deathDay } = runMax(day, rec, hero);
+export function allowances(day: number, rec?: RunRecord, choice?: LastChoice, hero?: string, rules?: RunRules): Allowance[] {
+  const { gold, lastChance, deathDay } = runMax(day, rec, hero, rules);
   if (!lastChance) return [{ opt: 'none', cap: () => gold, freeSlots: 0, marks: 0 }];
   const all: Allowance[] = [
     // Supply is +8 gold and +1 slot, OR (only when the slots were already full) SUPPLY_GOLD_FULL gold and no slot:
     // two separate ways, never combined (security review)
     { opt: 'supply', cap: () => gold + 8, freeSlots: 1, marks: 0 },
-    ...(couldBeFull(deathDay, runMax(deathDay, rec, hero).gold) ? [{ opt: 'supply' as const, cap: () => gold + SUPPLY_GOLD_FULL, freeSlots: 0, marks: 0 }] : []),
+    ...(couldBeFull(deathDay, runMax(deathDay, rec, hero, rules).gold) ? [{ opt: 'supply' as const, cap: () => gold + SUPPLY_GOLD_FULL, freeSlots: 0, marks: 0 }] : []),
     { opt: 'awaken', cap: (n) => gold + PRICES[1] * Math.min(n, slotsFor(deathDay) + 1), freeSlots: 0, marks: 0 },
     { opt: 'mark', cap: () => gold, freeSlots: 0, marks: 1 },
   ];
@@ -162,10 +163,12 @@ export function spendCheck(
   const lvs = build.skills.map((k) => lvOf(k.v));
   const marks = build.skills.filter((k) => k.mark).length;
   const allLv3 = lvs.length > 0 && lvs.every((l) => l >= 3);
+  // the run's rules ride on the build (validateBuild stamps them from the server's record, never from the client)
+  const rules = rulesOf(build);
   // relics stay for the whole run and come one per relic day (sim v17): none may vanish, and today adds at most one
-  if (!relicsFollow(prev?.build?.relics ?? [], build.relics ?? [], day, !!prev?.build)) return [];
+  if (!relicsFollow(prev?.build?.relics ?? [], build.relics ?? [], day, !!prev?.build, rules)) return [];
   void allLv3;
-  return allowances(day, rec, choice, build.hero)
+  return allowances(day, rec, choice, build.hero, rules)
     // a wish mark only goes on a Lv3 skill (and a skill never drops below Lv3 without being sold, losing its mark):
     // marks on lower skills can only be the last chance's one
     .filter((a) => marks <= a.marks + WISH_MARKS_MAX && lowMarks(build) <= a.marks)
@@ -209,11 +212,11 @@ export function marksMatch(kinds: string[], free: number, wishDone: number, seed
   return JSON.stringify([...left].sort()) === JSON.stringify(want);
 }
 /** relics `cur` can have after `prev` (the run's last fought build): every old relic kept, at most one new and only on a relic day */
-export function relicsFollow(prev: string[], cur: string[], day: number, hasPrev: boolean) {
+export function relicsFollow(prev: string[], cur: string[], day: number, hasPrev: boolean, rules: RunRules = RULES.classic) {
   if (prev.some((r) => !cur.includes(r))) return false;
   const added = cur.filter((r) => !prev.includes(r)).length;
-  if (!hasPrev) return added <= relicsAllowed(day);
-  return added === 0 || (added === 1 && RELIC_DAYS.includes(day));
+  if (!hasPrev) return added <= relicsAllowed(day, rules);
+  return added === 0 || (added === 1 && rules.relicDays.includes(day));
 }
 
 /**
@@ -224,22 +227,23 @@ export function relicsFollow(prev: string[], cur: string[], day: number, hasPrev
 export function relicOfferCheck(track: { build?: Build; relicSeed?: number; hero?: string } | undefined, build: Build, day: number): string | null {
   const prev = track?.build?.relics ?? [];
   const cur = build.relics ?? [];
+  const rules = rulesOf(build);
   // one generic error for every relic problem (security review: distinct errors were an offer oracle)
-  if (!relicsFollow(prev, cur, day, !!track?.build)) return BAD_RELIC;
+  if (!relicsFollow(prev, cur, day, !!track?.build, rules)) return BAD_RELIC;
   const added = cur.filter((r) => !prev.includes(r));
   if (!added.length) return null;
   if (track?.relicSeed === undefined) return BAD_RELIC;
   // the offer or one of its rerolls (a reroll is free, so taking from any of them is fair)
-  const offer = relicOffersAll(track.relicSeed, track.hero ?? build.hero, day, prev, track.build?.skills ?? []).flat();
+  const offer = relicOffersAll(track.relicSeed, track.hero ?? build.hero, day, prev, track.build?.skills ?? [], rules).flat();
   return added.every((r) => offer.includes(r)) ? null : BAD_RELIC;
 }
 /** marks on skills below Lv3 (only the last chance's mark can be there) */
 const lowMarks = (b: Build) => b.skills.filter((k) => k.mark && lvOf(k.v) < 3).length;
 /** the only error any relic problem gets */
 export const BAD_RELIC = 'bad relic';
-/** the relics the server offers this run on `day` (empty when it is no relic day) */
-export const serverRelicOffer = (track: { relicSeed?: number }, hero: string, day: number, owned: string[] = [], skills: { id: string; v: string; mark?: string }[] = []): string[][] =>
-  RELIC_DAYS.includes(day) && track.relicSeed !== undefined ? relicOffersAll(track.relicSeed, hero, day, owned, skills) : [];
+/** the relics the server offers this run on `day` (empty when it is no relic day of the run's rules) */
+export const serverRelicOffer = (track: { relicSeed?: number; rules?: unknown }, hero: string, day: number, owned: string[] = [], skills: { id: string; v: string; mark?: string }[] = []): string[][] =>
+  rulesOf(track).relicDays.includes(day) && track.relicSeed !== undefined ? relicOffersAll(track.relicSeed, hero, day, owned, skills, rulesOf(track)) : [];
 
 /**
  * v5.1: a Ranked run must start with a hero its seed offers from all heroes (`offerFor('ranked', seed)`); owning the
@@ -251,9 +255,17 @@ export function rankedOfferCheck(hero: string, seed: unknown): string | null {
   return offerFor('ranked', seed).includes(hero) ? null : 'hero not offered';
 }
 
-export function validateBuild(x: unknown, day: number, rec?: RunRecord, choice?: LastChoice): Build | string {
+/**
+ * `rules`: the run's rules as the SERVER knows them (its record of the run; Classic when none is given). The build must
+ * say the same (a Moon Sprint build carries `rules: 'sprint'`, a Classic one nothing), and the checked build that
+ * comes back is stamped from `rules`, never from what the client sent: a Classic or Ranked run can't claim Sprint's
+ * easier ult Lv2, earlier Lv3 or day-1 relic.
+ */
+export function validateBuild(x: unknown, day: number, rec?: RunRecord, choice?: LastChoice, rules: RunRules = RULES.classic): Build | string {
   const b = x as Build;
   if (!b || typeof b !== 'object' || !HEROES_BY_ID[b.hero]) return 'bad hero';
+  const mark = (b as { rules?: unknown }).rules;
+  if ((mark !== undefined && mark !== 'sprint') || (mark === 'sprint') !== (rules.id === 'sprint')) return 'build rules do not match this run';
   // bought slots can add more than the day gives, but never past MAX_SLOTS
   if (!Array.isArray(b.skills) || b.skills.length > MAX_SLOTS || b.skills.length > slotsFor(day, MAX_SLOTS)) return 'bad skills';
   const skills: Build['skills'] = [];
@@ -264,9 +276,9 @@ export function validateBuild(x: unknown, day: number, rec?: RunRecord, choice?:
     if (s.mark !== undefined && !MARKS.includes(s.mark)) return 'bad mark';
     // hidden marks are revealed (replaced by the server's roll) before validation; one still here is forged
     if ((s as { markHidden?: unknown }).markHidden !== undefined) return 'bad mark';
-    // ★ only on a Lv3 skill, 1–3, from STAR_DAY (sim v17)
+    // ★ only on a Lv3 skill, 1–3, from the run's star day (sim v17)
     if (s.star !== undefined && (!Number.isInteger(s.star) || s.star < 1 || s.star > STAR_MAX || lvOf(s.v) < 3)) return 'bad star';
-    if (s.star && day < STAR_DAY) return 'implausible: star before day ' + STAR_DAY;
+    if (s.star && day < rules.starDay) return 'implausible: star before day ' + rules.starDay;
     const bonus = s.bonus ?? [];
     if (!Array.isArray(bonus) || bonus.length > MAX_BONUS) return 'bad bonus';
     for (const x of bonus) if (!BONUS_KINDS.includes(x?.e) || !validTarget(String(x?.t), b.hero)) return 'bad bonus';
@@ -278,27 +290,27 @@ export function validateBuild(x: unknown, day: number, rec?: RunRecord, choice?:
   if (new Set(skills.map((s) => s.id)).size !== skills.length) return 'duplicate skill';
   // relics: known ids, no duplicates, at most one per relic day reached (sim v17)
   const relics = b.relics ?? [];
-  if (!Array.isArray(relics) || relics.some((r) => !isRelic(r)) || new Set(relics).size !== relics.length || relics.length > relicsAllowed(day)) return BAD_RELIC;
+  if (!Array.isArray(relics) || relics.some((r) => !isRelic(r)) || new Set(relics).size !== relics.length || relics.length > relicsAllowed(day, rules)) return BAD_RELIC;
   // plausibility for this day, from the run's record (sim v15: exact caps, see runMax / allowances)
   const lvs = skills.map((s) => lvOf(s.v));
   if (day <= 1) {
     // day 1 (sim v22: a random shop, no longer the hero's fixed one): Lv1 only
     if (lvs.some((l) => l > 1)) return 'implausible: upgrades on day 1';
   }
-  if (day < LV3_DAY && lvs.some((l) => l >= 3)) return 'implausible: Lv3 before day ' + LV3_DAY;
+  if (day < rules.lv3Day && lvs.some((l) => l >= 3)) return 'implausible: Lv3 before day ' + rules.lv3Day;
   if (skills.some((s) => (s.bonus?.length ?? 0) > 2)) return 'implausible: too many bonuses';
   // marks come from the last chance (one, if that was its choice) or from moon wishes once every skill is Lv3
   const marks = skills.filter((s) => s.mark).length;
   const allLv3 = lvs.every((l) => l >= 3);
   // marks: the last chance's one, plus at most WISH_MARKS_MAX paid wish marks (the ledger in spendCheck charges them)
   void allLv3;
-  const ways = allowances(day, rec, choice, b.hero).filter(
+  const ways = allowances(day, rec, choice, b.hero, rules).filter(
     (a) => marks <= a.marks + WISH_MARKS_MAX && lowMarks({ hero: b.hero, skills }) <= a.marks && buildCost({ hero: b.hero, skills }, day, a.freeSlots) <= a.cap(skills.length),
   );
   if (!ways.length) return marks > WISH_MARKS_MAX + 1 ? 'implausible: too many marks' : 'implausible: costs more gold than this run can have';
-  if (marks && day < LV3_DAY) return 'implausible: too many marks';
+  if (marks && day < rules.lv3Day) return 'implausible: too many marks';
   const look = Number.isInteger(b.look) && b.look! > 0 && b.look! < 2 ** 32 ? b.look : undefined;
-  return { hero: b.hero, skills, ...(look ? { look } : {}), ...(relics.length ? { relics: [...relics] } : {}) };
+  return { hero: b.hero, skills, ...(look ? { look } : {}), ...(relics.length ? { relics: [...relics] } : {}), ...rulesMark(rules) };
 }
 
 /** Run ids and player ids: 1–64 chars of letters, digits, `-` and `_`. */

@@ -4,7 +4,8 @@ import { aiBuild, arrangeList, randomAiBuild } from '../../src/sim/bot';
 import { simulate } from '../../src/sim/combat';
 import { HEROES_BY_ID, ultLevel } from '../../src/sim/heroes';
 import { hashSeed } from '../../src/sim/rng';
-import { DAY1_GOLD, buy, newRun, priceOf, toBuild } from '../../src/sim/run';
+import { buy, newRun, priceOf, toBuild } from '../../src/sim/run';
+import { RULES } from '../../src/sim/rules';
 import type { Build } from '../../src/sim/types';
 import type { Ctx } from './jobs';
 
@@ -39,9 +40,9 @@ export function runLinesJob(j: LinesJob): unknown {
     const h = HEROES_BY_ID[j.hero];
     const r: LinesRes = { h2h: 0, n: 0, inPool: 0, offPool: 0, ult: {}, inSkills: {}, offSkills: {} };
     for (let i = j.from; i < j.to; i++) {
-      const inB = aiBuild(h.id, j.day, [h.line], hashSeed(c.seed, 'ln-in', h.id, j.day, i), j.tier);
-      const offB = aiBuild(h.id, j.day, [], hashSeed(c.seed, 'ln-off', h.id, j.day, i), j.tier, h.line);
-      const opp = randomAiBuild(j.day, hashSeed(c.seed, 'ln-opp', h.id, j.day, i), 'normal');
+      const inB = aiBuild(h.id, j.day, [h.line], hashSeed(c.seed, 'ln-in', h.id, j.day, i), j.tier, undefined, c.rules);
+      const offB = aiBuild(h.id, j.day, [], hashSeed(c.seed, 'ln-off', h.id, j.day, i), j.tier, h.line, c.rules);
+      const opp = randomAiBuild(j.day, hashSeed(c.seed, 'ln-opp', h.id, j.day, i), 'normal', undefined, c.rules);
       const seed = hashSeed(c.seed, 'ln-f', h.id, j.day, i);
       r.h2h += duel(inB, offB, seed, j.day);
       r.inPool += duel(inB, opp, seed + 1, j.day);
@@ -62,25 +63,25 @@ export function runLinesJob(j: LinesJob): unknown {
   // day 1: every affordable opening from the hero's fixed shop vs random day-1 bots (easy, as the server uses on days 1–2,
   // and normal)
   const h = HEROES_BY_ID[j.hero];
-  const shop = newRun(h.id, 1, 'd1').shop;
+  const shop = newRun(h.id, 1, 'd1', undefined, c.rules).shop;
   const combos: number[][] = [];
   for (let a = 0; a < shop.length; a++)
     for (let b = a + 1; b < shop.length; b++) {
       const cost = priceOf(shop[a]!) + priceOf(shop[b]!);
-      if (cost <= DAY1_GOLD) combos.push([a, b]);
+      if (cost <= RULES[c.rules ?? 'classic'].day1Gold) combos.push([a, b]);
     }
   const out: Record<string, { easy: number; normal: number; n: number }> = {};
   for (const cb of combos) {
     const key = cb.map((i) => shop[i]!.id).join('+');
     const acc = (out[key] = { easy: 0, normal: 0, n: 0 });
     for (let i = 0; i < j.n; i++) {
-      const s = newRun(h.id, hashSeed(c.seed, 'd1', h.id, i), 'd1');
+      const s = newRun(h.id, hashSeed(c.seed, 'd1', h.id, i), 'd1', undefined, c.rules);
       for (const x of cb) buy(s, x);
       arrangeList(s.skills);
       const me = toBuild(s);
       const seed = hashSeed(c.seed, 'd1f', h.id, key, i);
-      acc.easy += duel(me, randomAiBuild(1, hashSeed(c.seed, 'd1e', i), 'easy'), seed, 1);
-      acc.normal += duel(me, randomAiBuild(1, hashSeed(c.seed, 'd1n', i), 'normal'), seed, 1);
+      acc.easy += duel(me, randomAiBuild(1, hashSeed(c.seed, 'd1e', i), 'easy', undefined, c.rules), seed, 1);
+      acc.normal += duel(me, randomAiBuild(1, hashSeed(c.seed, 'd1n', i), 'normal', undefined, c.rules), seed, 1);
       acc.n += 2;
     }
   }

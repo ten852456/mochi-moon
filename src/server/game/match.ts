@@ -5,6 +5,7 @@ import { simulate } from '../../sim/combat';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { SKILLS } from '../../sim/skills';
 import { LINES, type Build, type Line } from '../../sim/types';
+import { rulesOf, type RulesId } from '../../sim/rules';
 import { db, type BotTier, type RunTrack, type Snapshot } from '../store';
 
 /** Rating windows tried in order: low-rated builds never get matched against far stronger ones. */
@@ -47,7 +48,8 @@ export function tierFor(day: number, rating: number, streak: number): BotTier {
 }
 
 /** AI opponent build of the chosen difficulty (bot tiers live in src/sim/bot.ts). */
-export const aiBuildFor = (day: number, seed: number, tier: BotTier, avoidHero?: string): Build => randomAiBuild(day, seed, tier, avoidHero);
+/** `rules`: the run rules the AI plays by (a Moon Sprint run meets a Sprint bot) */
+export const aiBuildFor = (day: number, seed: number, tier: BotTier, avoidHero?: string, rules?: RulesId): Build => randomAiBuild(day, seed, tier, avoidHero, rules);
 /** Mirror matches (same hero) are never offered on days 1–2 and only half as often later. */
 export const avoidMirror = (day: number, hero: string, coin: number) => (day <= 2 || coin < 0.5 ? hero : undefined);
 
@@ -57,15 +59,23 @@ export interface MatchQuery {
   runId: string;
   playerId?: string;
   track?: RunTrack;
+  /** the run rules of the asking build: it only meets saved builds of the same rules (none = Classic) */
+  rules?: RulesId;
 }
 
-/** Snapshots this run may meet: same day, not itself / its own player, not already met in this run. */
+/**
+ * Snapshots this run may meet: same day, same run rules (a Moon Sprint build is made with other rules, so Sprint and
+ * Classic each have their own pool: a Ranked or Classic run never meets a Sprint build), not itself / its own player,
+ * not already met in this run.
+ */
 function eligible(q: MatchQuery): Snapshot[] {
   const seenSnaps = new Set(q.track?.snaps ?? []);
   const seenRuns = new Set(q.track?.opps ?? []);
+  const rules = q.rules ?? 'classic';
   return db.snapshots.filter(
     (s) =>
       s.day === q.day &&
+      rulesOf(s.build).id === rules &&
       s.runId !== q.runId &&
       !(q.playerId && s.playerId === q.playerId) &&
       !seenSnaps.has(s.id) &&

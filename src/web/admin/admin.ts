@@ -138,6 +138,7 @@ interface Retention {
   quits: { where: string; all: number; first: number }[];
   story: { watched: number; skipped: number };
   replay?: { runEnds: number; end: number; town: number; same: number; goals: { kind: string; n: number }[] };
+  runRules?: { rules: string; started: number; ended: number; cleared: number; medDays: number | null; medMin: number | null; back: { back: number; of: number } | null }[];
   log: { files: number; bytes: number; oldest: string | null; keepDays: number; warnBytes: number; big: boolean; today: { day: string; client: number; server: number; clientMax: number; serverMax: number; dropped: { client: number; server: number } } };
 }
 const STEP_NAMES: Record<string, string> = { repair: 'Repair a ruin', work: 'Send heroes to work', run1: 'Finish run 1', taster: 'Tower taster', lv2: 'A building at Lv2', run2: 'Finish run 2', seal: 'First Seal on a hero' };
@@ -188,6 +189,12 @@ async function retention() {
           ? `<p class="note"><b>Play again</b> (finished runs: ${o.replay.runEnds}): ${o.replay.end} taps at the run end (${pct(o.replay.end, o.replay.runEnds)} of finished runs) · ${o.replay.town} on the town shortcut · ${pct(o.replay.same, o.replay.end + o.replay.town)} of the taps started the same hero and mode at once. Next-goal card shown: ${
               o.replay.goals.length ? o.replay.goals.map((g) => `${esc(g.kind)} ${g.n}`).join(' · ') : 'none yet'
             }.</p>`
+          : ''
+      }${
+        o.runRules
+          ? `<p class="note"><b>Casual runs by rules</b>: ${o.runRules
+              .map((r) => `${r.rules === 'sprint' ? 'Sprint (5 wins)' : 'Classic (10 wins)'}: ${r.started} started · ${r.ended} ended, ${r.cleared} cleared (${pct(r.cleared, r.ended)}) · middle run ${r.medDays ?? '–'} days, ${r.medMin ?? '–'} min · back the next day ${r.back ? `${r.back.back}/${r.back.of} (${pct(r.back.back, r.back.of)})` : '–'}`)
+              .join(' | ')}. Minutes run from the first fight to the end, waits included.</p>`
           : ''
       }</div>
     </section>

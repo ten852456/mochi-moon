@@ -1,8 +1,10 @@
 // Fast balance simulator: matchups, whole bot runs, per-skill stats, bot tier check. Uses every CPU core.
 // Usage: npm run sim -- [matchups|runs|skills|tiers|lines|all] [--n 200] [--days 3,5,10,13] [--tier easy|normal|hard|mix]
 //          [--seed 1] [--pool 24] [--workers N] [--json out.json] [--compare old.json] [--strict] [--full]
+//          [--rules classic|sprint]   the run rules every bot plays by (src/sim/rules.ts); default classic
 // See docs/design/SIMULATOR.md.
-import { WIN_TARGET } from '../src/sim/run';
+import { RULES, type RulesId } from '../src/sim/rules';
+import { DAY_MINUTES, lineRankFor, runStardust, sealWinsFor } from '../src/shared/rewards';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { BOT_TIERS, type BotTier } from '../src/sim/bot';
@@ -25,13 +27,14 @@ const opt = (name: string, def: string) => {
   const eq = argv.find((a) => a.startsWith(`--${name}=`));
   return eq ? eq.slice(name.length + 3) : def;
 };
-const VALUED = new Set(['n', 'days', 'tier', 'seed', 'pool', 'workers', 'json', 'compare']);
+const VALUED = new Set(['n', 'days', 'tier', 'seed', 'pool', 'workers', 'json', 'compare', 'rules']);
 const positional = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && VALUED.has(argv[i - 1].replace(/^--/, ''))));
 const MODE = positional[0] ?? 'all';
 const MODES = ['matchups', 'runs', 'skills', 'tiers', 'lines', 'all'];
 if (!MODES.includes(MODE) || flag('help')) {
   console.log('usage: npm run sim -- [matchups|runs|skills|tiers|lines|all] [--n 200] [--days 3,5,10,13] [--tier normal|easy|hard|mix]\n' +
-    '                        [--seed 1] [--pool 24] [--workers N] [--json out.json] [--compare old.json] [--strict] [--full]');
+    '                        [--seed 1] [--pool 24] [--workers N] [--json out.json] [--compare old.json] [--strict] [--full]\n' +
+    '                        [--rules classic|sprint]');
   process.exit(flag('help') ? 0 : 2);
 }
 const N = Math.max(4, Number(opt('n', '200')));
@@ -45,7 +48,11 @@ const JSON_OUT = opt('json', '');
 const COMPARE = opt('compare', '');
 const STRICT = flag('strict');
 const FULL = flag('full');
-const ctx: Ctx = { seed: SEED, tier: TIER };
+const RULES_ID = opt('rules', 'classic') as RulesId;
+if (!(RULES_ID in RULES)) throw new Error('--rules must be classic|sprint');
+const WIN_TARGET = RULES[RULES_ID].winTarget;
+// Classic keeps the context it always had (no `rules` key), so its jobs and numbers are exactly what they were
+const ctx: Ctx = { seed: SEED, tier: TIER, ...(RULES_ID === 'sprint' ? { rules: RULES_ID } : {}) };
 const CHUNK = 25;
 
 // ---------------- formatting ----------------
@@ -73,7 +80,7 @@ const target = (name: string, value: number, pass: boolean, limit: string) => ta
 
 const chunks = (n: number, size = CHUNK) => Array.from({ length: Math.ceil(n / size) }, (_, i) => [i * size, Math.min(n, (i + 1) * size)] as const);
 const report: Record<string, unknown> = {
-  meta: { mode: MODE, n: N, days: DAYS, tier: TIER, seed: SEED, pool: POOL, simVersion: SIM_VERSION },
+  meta: { mode: MODE, n: N, days: DAYS, tier: TIER, seed: SEED, pool: POOL, simVersion: SIM_VERSION, rules: RULES_ID },
 };
 
 // ---------------- matchups + fight length / health ----------------
@@ -318,6 +325,7 @@ async function runRuns(): Promise<RunsRes[]> {
     }
     a.health = mergeHealth(a.health, p.health);
     for (const k of ['ult1Day', 'ult2Day'] as const) for (const [d, v] of Object.entries(p[k])) a[k][+d] = (a[k][+d] ?? 0) + v;
+    for (const [e, v] of Object.entries(p.ends)) a.ends[e] = (a.ends[e] ?? 0) + v;
   }
   runsCache = HEROES.map((h) => by[h.id]);
   return runsCache;
@@ -349,7 +357,7 @@ async function runs() {
     a.won += v.won;
   }
   if (Object.keys(byTier).length > 1)
-    console.log('reach 8 by runner tier: ' + BOT_TIERS.filter((t) => byTier[t]).map((t) => `${t} ${pct(byTier[t].won / byTier[t].runs, 0)}`).join(' · '));
+    console.log(`reach ${WIN_TARGET} by runner tier: ` + BOT_TIERS.filter((t) => byTier[t]).map((t) => `${t} ${pct(byTier[t].won / byTier[t].runs, 0)}`).join(' · '));
 
   const sum = (k: 'runs' | 'repeat3' | 'dead' | 'deadRepeat' | 'deadMajority') => res.reduce((n, x) => n + x[k], 0);
   const repeats = {
@@ -366,6 +374,34 @@ async function runs() {
     `run fights: ${h.fights} · avg ${h.avgLen.toFixed(1)}s · 0-skill ${pct(h.zeroSkill, 0)} · locked ${pct(h.locked, 0)} · ctl/side ${h.ctlAvg.toFixed(1)}s (max ${h.ctlMax.toFixed(1)}s)` +
       ` · fatigue ${pct(h.fatigue, 0)} · close ${pct(h.close, 0)} · trig/fight ${h.trigPerFight.toFixed(1)}`,
   );
+  // what the runs pay per day played (the rewards a run's result decides: src/shared/rewards.ts), so the two run
+  // rules can be compared per minute: a day is one shop and one fight, about DAY_MINUTES minutes
+  {
+    const tot = { runs: 0, days: 0, wins: 0, dust: 0, rank: 0, seal: 0, clear: 0 };
+    for (const x of res) for (const [e, n] of Object.entries(x.ends)) {
+      const [wins, losses, days] = e.split('|').map(Number);
+      tot.runs += n;
+      tot.days += n * days;
+      tot.wins += n * wins;
+      tot.dust += n * runStardust(RULES_ID, wins, losses).stardust;
+      tot.rank += n * lineRankFor(RULES_ID, wins);
+      tot.seal += n * (sealWinsFor(RULES_ID, wins, losses) >= 3 ? 1 : 0);
+      tot.clear += n * (wins >= WIN_TARGET ? 1 : 0);
+    }
+    const perDay = (x: number) => x / Math.max(1, tot.days);
+    const rewards = {
+      avgDays: tot.days / tot.runs, avgWins: tot.wins / tot.runs, clear: tot.clear / tot.runs,
+      stardustPerRun: tot.dust / tot.runs, stardustPerDay: perDay(tot.dust), stardustPerMin: perDay(tot.dust) / DAY_MINUTES,
+      lineRankPerDay: perDay(tot.rank), sealsPerDay: perDay(tot.seal), minutesPerRun: (tot.days / tot.runs) * DAY_MINUTES,
+    };
+    report.rewards = rewards;
+    console.log(
+      `\nRewards by the run's result (${RULES_ID} rules, before the mode's multiplier) · a day ≈ ${DAY_MINUTES} min\n` +
+        `avg run ${rewards.avgDays.toFixed(2)} days ≈ ${rewards.minutesPerRun.toFixed(1)} min · avg wins ${rewards.avgWins.toFixed(2)} · clears ${pct(rewards.clear, 0)}\n` +
+        `stardust ${rewards.stardustPerRun.toFixed(1)} a run = ${rewards.stardustPerDay.toFixed(2)} a day = ${rewards.stardustPerMin.toFixed(2)} a minute\n` +
+        `line rank ${rewards.lineRankPerDay.toFixed(3)} a day · Seals ${rewards.sealsPerDay.toFixed(3)} a day`,
+    );
+  }
   // first day the ultimate reached Lv1 / Lv2 in each run (median over runs that got there; share that never did)
   console.log(`\nUlt unlock day (runs, tier ${TIER}) · median first day of Lv1 / Lv2 · p25–p75 · never = run ended first`);
   const ultDays: Record<string, unknown> = {};
@@ -619,7 +655,7 @@ function compare(file: string) {
 }
 
 // ---------------- main ----------------
-console.log(`Mochi Moon balance sim · mode ${MODE} · n ${N} · days ${DAYS.join(',')} · tier ${TIER} · seed ${SEED} · ${WORKERS} workers · sim v${SIM_VERSION}`);
+console.log(`Mochi Moon balance sim · mode ${MODE} · n ${N} · days ${DAYS.join(',')} · tier ${TIER} · seed ${SEED} · ${WORKERS} workers · sim v${SIM_VERSION}${RULES_ID === 'sprint' ? ' · rules sprint (Moon Sprint)' : ''}`);
 if (MODE === 'matchups' || MODE === 'all') await matchups();
 if (MODE === 'runs' || MODE === 'all') await runs();
 if (MODE === 'skills' || MODE === 'all') await skills();

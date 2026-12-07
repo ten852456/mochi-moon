@@ -194,6 +194,8 @@ export interface RunSummary {
   days: number;
   stardust?: number;
   conceded?: boolean;
+  /** a Moon Sprint (5 wins); absent = Classic */
+  rules?: 'sprint';
   /** closed by a game update before it ended (features/run-carry) */
   updated?: boolean;
   at?: number;
@@ -346,12 +348,12 @@ export interface Scout {
   ai?: number;
 }
 const scoutCache = new Map<string, Promise<Scout | null>>();
-export function scout(day: number, rating: number, runId: string): Promise<Scout | null> {
+export function scout(day: number, rating: number, runId: string, rules?: 'sprint'): Promise<Scout | null> {
   const key = `${runId}:${day}`;
   let p = scoutCache.get(key);
   if (!p) {
     p = (async () => {
-      const j = await call(`/api/scout?day=${day}&rating=${Math.round(rating)}&runId=${encodeURIComponent(runId)}`);
+      const j = await call(`/api/scout?day=${day}&rating=${Math.round(rating)}&runId=${encodeURIComponent(runId)}${rules ? `&rules=${rules}` : ''}`);
       if (!j) return null;
       const raw = (j.pct ?? j.counts ?? j.mix ?? j.archetypes ?? j.arch ?? j) as J; // server: pct = whole percents
       const mix: Record<string, number> = {};

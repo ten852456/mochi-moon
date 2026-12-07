@@ -4,6 +4,13 @@ The arena's rules as a Solana program, run inside a MagicBlock private ephemeral
 **Devnet prototype:** not audited; mainnet needs an audit, legal review, a multisig upgrade authority and
 MagicBlock's production terms first.
 
+> **Sim v23 (2026-12-08, Moon Sprint):** the TS sim has per-run rules (`src/sim/rules.ts`); a build of a Moon Sprint
+> run carries a mark and its ultimate reaches Lv2 with 1 line skill at Lv3 (Classic: 3). The Rust fight engine takes
+> this as a parameter, `simulate_rules(a, b, [sprint_a, sprint_b], …)`; `simulate` is the Classic call and the stored
+> `Build` layout is unchanged, so the program and its accounts are as before (chain mode plays Classic only). Fights
+> are bit-exact for both rules: 2,000 / 2,000 cases, 1,256 of them with a Sprint build (`RUNS=0 npm run ts-to-rust`).
+> `run.rs` was not touched: it was already out of step (next note) and does not know the Sprint run rules either.
+>
 > **Parity (2026-11-27):** fights are bit-exact again (2,000 / 2,000 cases; the double-KO rule was ported:
 > side 0, the challenger, loses). **Whole runs are not** (0 / 2,000): `run.rs` still has the onchain branch's run
 > rules. Port from `src/sim/run.ts` + `relics.ts`: relic offers with `RELIC_LUCK` on and the line weight off, relic days

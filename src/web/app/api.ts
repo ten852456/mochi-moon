@@ -378,7 +378,7 @@ const qs = (o: Record<string, string | number | undefined>) =>
   new URLSearchParams(Object.entries(o).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== '').map(([k, v]) => [k, String(v)])).toString();
 
 export const api = {
-  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number }) =>
+  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number; rules?: 'sprint' }) =>
     req<FightResponse>('/api/fight', { method: 'POST', body: JSON.stringify(body) }),
   replay: (id: string) => req<ReplayRecord>('/api/replay/' + encodeURIComponent(id)),
   /** line mix of the player builds the next fight could meet */
@@ -393,6 +393,8 @@ export const api = {
   vault: (playerId: string) => req<VaultView>('/api/vault?' + qs({ playerId })),
   /** v5.1 account store ops, all-or-nothing (a claim pays stardust and crystal) */
   vaultOps: (playerId: string, ops: VaultOpReq[]) => req<VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[]; gearRes?: import('../../shared/gear').GearOpOut['res'] }>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
+  /** sim v23: the day-1 relic offer of this player's next Moon Sprint (the same one until a Sprint starts with it) */
+  sprintStart: (playerId: string, hero: string) => req<{ relics: string[]; re: string[][] }>('/api/sprint/start', { method: 'POST', body: JSON.stringify({ playerId, hero }) }),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
   tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),

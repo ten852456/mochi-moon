@@ -5,8 +5,9 @@
  * `data-codex` on a piece opens its codex entry (codex.ts); `data-ttxt` gives the hover / tap tooltip (ui.ts).
  */
 import { L, getLang } from '../../shared/i18n';
-import { HEROES_BY_ID, inLine, ultLevel, ultLv3, ultPieces, ULT_LV2_LV3, ULT_PIECES, ultProgressText } from '../../sim/heroes';
-import { GROUP_ICON, MAX_RELICS, RELIC_DAYS, RELICS_BY_ID, relicFitsBuild, relicHint, type RelicGroup } from '../../sim/relics';
+import { HEROES_BY_ID, inLine, ultLevel, ultLv3, ultLv2Need, ultPieces, ULT_PIECES, ultProgressText } from '../../sim/heroes';
+import { RULES, type RulesMark } from '../../sim/rules';
+import { GROUP_ICON, MAX_RELICS, RELICS_BY_ID, relicFitsBuild, relicHint, type RelicGroup } from '../../sim/relics';
 import * as R from '../../sim/run';
 import { LINE_ICON, LINE_NAME, SKILLS, lvOf, nodeOf, rarityOf } from '../../sim/skills';
 import { T } from '../../sim/tuning';
@@ -113,7 +114,7 @@ export function relicCardHTML(id: string, i: number, skills: SkillInstance[]) {
  * The run's relic slots: owned relics as medallions (hover / tap = details, tap = codex), then the empty slots with the
  * day each one comes. `relic-chip` stays the class of an owned relic.
  */
-export function relicTrayHTML(ids: string[] = [], day: number, compact = false) {
+export function relicTrayHTML(ids: string[] = [], day: number, compact = false, RELIC_DAYS: readonly number[] = RULES.classic.relicDays) {
   const owned = ids.map(
     (id) => `<button class="relic-chip rl-slot" data-codex="relic:${id}" data-ttxt="${esc(relicTip(id))}" aria-label="${esc(relicName(id))}">${relicMedal(id, 'sm')}${compact ? '' : `<span class="rl-sn">${esc(relicName(id))}</span>`}</button>`,
   );
@@ -180,10 +181,11 @@ export function markCountHTML(skills: Pick<SkillInstance, 'mark' | 'markHidden'>
 
 // ---------- ultimate ----------
 /** the ult rule as two rows of pips: Lv1 = line pieces, Lv2 = all pieces + Lv3 pieces */
-export function ultChecklistHTML(hero: string, skills: SkillInstance[]) {
+export function ultChecklistHTML(hero: string, skills: SkillInstance[], rules?: RulesMark) {
   const h = HEROES_BY_ID[hero];
   if (!h) return '';
-  const b = { hero, skills };
+  const b = { hero, skills, ...(rules ? { rules } : {}) };
+  const ULT_LV2_LV3 = ultLv2Need(b);
   const p = ultPieces(b);
   const l3 = ultLv3(b);
   const lv = ultLevel(b);
@@ -215,9 +217,10 @@ export function ultChecklistHTML(hero: string, skills: SkillInstance[]) {
  * Does this shop offer move ult Lv2 forward? A missing line piece (while under 4), or a line upgrade to Lv3 while
  * under the Lv3 count. Returns the short tag text, or ''.
  */
-export function ultLv2Step(hero: string, skills: SkillInstance[], o: { id: string; v: string; star?: number }) {
+export function ultLv2Step(hero: string, skills: SkillInstance[], o: { id: string; v: string; star?: number }, rules?: RulesMark) {
   if (o.star || !inLine(hero, o.id)) return '';
-  const b = { hero, skills };
+  const b = { hero, skills, ...(rules ? { rules } : {}) };
+  const ULT_LV2_LV3 = ultLv2Need(b);
   if (ultLevel(b) >= 2) return '';
   if (o.v === '' && ultPieces(b) < ULT_PIECES[1] && ultPieces(b) >= ULT_PIECES[0] - 1) return L(`ชิ้นที่ ${ultPieces(b) + 1}/${ULT_PIECES[1]} → ท่าไม้ตาย Lv2`, `piece ${ultPieces(b) + 1}/${ULT_PIECES[1]} → ult Lv2`);
   if (o.v !== '' && lvOf(o.v) >= 3 && ultLv3(b) < ULT_LV2_LV3) return L(`Lv3 ตัวที่ ${ultLv3(b) + 1}/${ULT_LV2_LV3} → ท่าไม้ตาย Lv2`, `Lv3 #${ultLv3(b) + 1}/${ULT_LV2_LV3} → ult Lv2`);

@@ -1,45 +1,55 @@
 import { Rng, hashSeed } from './rng';
 import { HEROES, HEROES_BY_ID, ULT_PIECES, inLine, ultPieces } from './heroes';
 import { rollBonuses } from './links';
-import { MAX_RELICS, RELIC_DAYS, isRelic, relicRerolls, rollRelicOffer } from './relics';
+import { MAX_RELICS, isRelic, relicRerolls, rollRelicOffer } from './relics';
 import { T } from './tuning';
+import { RULES, rulesMark, rulesOf, type RulesId, type RulesMark, type RunRules } from './rules';
 import { SKILLS, SKILL_LIST, lvOf, nextVariants, type Variant } from './skills';
 import type { Bonus, Build, Mark, SkillInstance } from './types';
 
-/** One run (รอบ) of the game: pick skills day by day until 10 wins or HP runs out. */
+/**
+ * One run (รอบ) of the game: pick skills day by day until the win target or HP runs out.
+ *
+ * Run rules (sim v23, rules.ts): a run is Classic (10 wins) or a Moon Sprint (5 wins, Casual only). The constants
+ * START_HP, WIN_TARGET, DAY1_GOLD, LV3_DAY, STAR_DAY and LATE_DAY below are CLASSIC's values (pages and tools that
+ * describe the classic run read them); every rule in this file reads the run's own rules through `rulesOf(s)`.
+ */
 
-/** HP at the start of a run (tuning.ts `run.startHp`) */
-export const START_HP = T['run.startHp'];
-export const WIN_TARGET = 10;
+/** HP at the start of a Classic run (tuning.ts `run.startHp`) */
+export const START_HP = RULES.classic.startHp;
+export const WIN_TARGET = RULES.classic.winTarget;
+/** wins that clear this run, and the HP it started with (by its rules) */
+export const winTargetOf = (s: { rules?: unknown } | null | undefined) => rulesOf(s).winTarget;
+export const startHpOf = (s: { rules?: unknown } | null | undefined) => rulesOf(s).startHp;
 export const SHOP_SIZE = 5;
 /** price by the level you buy: Lv1 skill, Lv2 upgrade, Lv3 upgrade (hero-unique skills +1) */
 export const PRICES = [3, 4, 5];
 export const REROLL = 1;
 export const MAX_LV = 3;
 /** gold on day 1: enough for two Lv1 skills, or the hero's unique + one Lv1 */
-export const DAY1_GOLD = 7;
+export const DAY1_GOLD = RULES.classic.day1Gold;
 /** Skill slots: 3 on day 1, +1 every 3 days up to 6; buying slots can go up to MAX_SLOTS. */
 export const MAX_SLOTS = 8;
 /** Lv3 upgrades are offered from this day on (shop, moon wish, bots): before it a Lv2 skill gets no upgrade card */
-export const LV3_DAY = 4;
+export const LV3_DAY = RULES.classic.lv3Day;
 /** เสบียงสุดท้าย when the slots are already at MAX_SLOTS: this much gold instead of 8 + a slot */
 export const SUPPLY_GOLD_FULL = 12;
 /** shop rolls: a new skill of the hero's own line is this many times as likely as any other skill */
 export const LINE_WEIGHT = 2;
 /** from this day the hero's unique, when not owned, is always in the shop (one place) */
 export const UNIQUE_BACK_DAY = 3;
-/** can a skill at variant v be upgraded on this day? */
-export const canUpgrade = (v: string, day: number) => lvOf(v) < MAX_LV && (lvOf(v) < 2 || day >= LV3_DAY);
+/** can a skill at variant v be upgraded on this day (by the run's rules)? */
+export const canUpgrade = (v: string, day: number, rules: RunRules = RULES.classic) => lvOf(v) < MAX_LV && (lvOf(v) < 2 || day >= rules.lv3Day);
 /** ★ after Lv3 (sim v17): a Lv3 skill's duplicate card adds a star, up to STAR_MAX, offered from STAR_DAY */
 export const STAR_MAX = 3;
-export const STAR_DAY = 7;
+export const STAR_DAY = RULES.classic.starDay;
 /** price of the 1st / 2nd / 3rd star */
 export const STAR_PRICES = [3, 4, 5];
 /** at most this many star cards in one shop roll (so they never crowd out line and ult cards) */
 export const STAR_PER_ROLL = 1;
 /** from this day the shop leans to upgrades and stars of owned skills */
-export const LATE_DAY = 9;
-export const canStar = (k: SkillInstance, day: number) => lvOf(k.v) >= MAX_LV && (k.star ?? 0) < STAR_MAX && day >= STAR_DAY;
+export const LATE_DAY = RULES.classic.lateDay;
+export const canStar = (k: SkillInstance, day: number, rules: RunRules = RULES.classic) => lvOf(k.v) >= MAX_LV && (k.star ?? 0) < STAR_MAX && day >= rules.starDay;
 
 /**
  * Shop offer: a skill at a tree variant. v = '' is a new Lv1 skill (with its rolled connect bonuses); any other v is
@@ -112,11 +122,13 @@ export interface LogEntry {
 }
 
 /** Saved-run format version: runs saved with another version are dropped by the client (v9 = sim v13 lines r2). */
-export const RUN_VERSION = 14;
+export const RUN_VERSION = 15;
 
 export interface RunState {
   v: typeof RUN_VERSION;
   id: string;
+  /** run rules (sim v23, rules.ts): only a Moon Sprint run has the mark; none = Classic (a v14 save is a Classic run) */
+  rules?: RulesMark;
   /** arena mode (farm): casual is free, ranked costs a ticket; the server records it on day 1 */
   mode?: 'casual' | 'ranked';
   /** the server rolled a moonlit (shiny) hero for this run */
@@ -176,6 +188,8 @@ export interface RunState {
   secret?: number;
 }
 // RUN_VERSION 14 (sim v22): integer relic weights + the on-chain secret seed; v13 saves are dropped by the client
+// RUN_VERSION 15 (sim v23): run rules (`rules`: Moon Sprint). A v14 save has the same shape and no mark, so it goes on
+// as the Classic run it was (src/shared/runVersion.ts RUN_CARRY)
 
 /**
  * The seed every run roll comes from (sim v22): the on-chain secret when the run has one (shop, rerolls, card bonuses,
@@ -217,18 +231,21 @@ export const EARLY_LOSS_DAYS = 2;
 export const damageFor = (day: number) => (day <= EARLY_LOSS_DAYS ? 1 : Math.min(LOSS_CAP, 1 + Math.ceil(Math.max(1, day) / T['run.lossEvery'])));
 
 /** Win streak bonus is clearly bigger than the loss-streak comeback money. */
-export function incomeFor(day: number, streak: number, hero?: string) {
+export function incomeFor(day: number, streak: number, hero?: string, rules: RunRules = RULES.classic) {
   // แมวกวัก (sim v21): + gold every day from day 2
-  const base = (day <= 1 ? DAY1_GOLD : 5 + Math.min(Math.floor(day / 2), 3)) + (hero === 'luckycat' && day >= 2 ? T['luckycat.income'] : 0);
+  const base = (day <= 1 ? rules.day1Gold : 5 + Math.min(Math.floor(day / 2), 3)) + (hero === 'luckycat' && day >= 2 ? T['luckycat.income'] : 0);
   // v0.0.1 (design meeting): win-streak gold capped at +2 (was +3 from 5 wins), so early luck snowballs less
   const bonus = streak >= 3 ? 2 : streak >= 2 ? 1 : streak <= -2 ? 1 : 0;
   return { base, bonus };
 }
 
-/** secret: an on-chain run's secret seed (it rolls the day-1 card bonuses too, so it is set before the first shop) */
-export function newRun(hero: string, seed: number, id: string, secret?: number): RunState {
+/**
+ * secret: an on-chain run's secret seed (it rolls the day-1 card bonuses too, so it is set before the first shop).
+ * rules: 'sprint' starts a Moon Sprint (the run carries the mark); none or 'classic' is the Classic run, unmarked.
+ */
+export function newRun(hero: string, seed: number, id: string, secret?: number, rules?: RulesId): RunState {
   const s: RunState = {
-    v: RUN_VERSION, id, seed, hero, day: 1, hp: T['run.startHp'], wins: 0, losses: 0, gold: 0, streak: 0,
+    v: RUN_VERSION, id, ...rulesMark(rules), seed, hero, day: 1, hp: RULES[rules === 'sprint' ? 'sprint' : 'classic'].startHp, wins: 0, losses: 0, gold: 0, streak: 0,
     lastIncome: { base: 0, bonus: 0 }, bonusSlots: 0, slotBuys: 0, skills: [], shop: [], rolls: 0,
     ghost: false, pendingMark: null, phase: 'shop', rating: 1000, log: [],
     ...(secret !== undefined ? { secret } : {}),
@@ -238,7 +255,8 @@ export function newRun(hero: string, seed: number, id: string, secret?: number):
 }
 
 export function beginDay(s: RunState) {
-  const inc = incomeFor(s.day, s.streak, s.hero);
+  const rules = rulesOf(s);
+  const inc = incomeFor(s.day, s.streak, s.hero, rules);
   s.lastIncome = inc;
   s.gold += inc.base + inc.bonus;
   s.rolls = 0;
@@ -246,17 +264,31 @@ export function beginDay(s: RunState) {
   rollShop(s);
   s.phase = 'shop';
   // relic days (sim v17): pick 1 of 3 relics (or skip) before the shop opens
-  if (RELIC_DAYS.includes(s.day) && !(s.relicDays ?? []).includes(s.day) && (s.relics ?? []).length < MAX_RELICS) {
+  if (rules.relicDays.includes(s.day) && !(s.relicDays ?? []).includes(s.day) && (s.relics ?? []).length < MAX_RELICS) {
     s.relicDays = [...(s.relicDays ?? []), s.day];
     // a ranked run uses the offer the server sent (its seed is server-only); an offline run rolls its own
     const srv = s.secret === undefined && s.relicNext?.day === s.day ? s.relicNext.ids.filter((id) => isRelic(id) && !(s.relics ?? []).includes(id)) : null;
-    s.relicOffer = srv?.length ? srv : rollRelicOffer(rollSeed(s), s.hero, s.day, s.relics ?? [], s.skills.slice(0, slotsOf(s)));
+    s.relicOffer = srv?.length ? srv : rollRelicOffer(rollSeed(s), s.hero, s.day, s.relics ?? [], s.skills.slice(0, slotsOf(s)), 0, undefined, rules);
     s.relicRolls = 0;
     if (srv?.length) s.relicRe = (s.relicNext?.re ?? []).map((o) => o.filter((id) => isRelic(id) && !(s.relics ?? []).includes(id)));
     else delete s.relicRe;
     delete s.relicNext;
     if (s.relicOffer.length) s.phase = 'relic';
   }
+}
+
+/**
+ * Use the server's offer for today's relic day in place of the local roll (a Moon Sprint's day-1 offer: the server
+ * deals it before the run's first fight, see src/server/routes/sprint.ts). `re` = its rerolls, in order. No offer
+ * (the server could not be asked) = no relic today: the shop opens.
+ */
+export function setRelicOffer(s: RunState, ids: string[], re: string[][] = []) {
+  if (s.phase !== 'relic') return;
+  const ok = (o: string[]) => o.filter((id) => isRelic(id) && !(s.relics ?? []).includes(id));
+  s.relicOffer = ok(ids);
+  s.relicRe = re.map(ok);
+  s.relicRolls = 0;
+  if (!s.relicOffer.length) s.phase = 'shop';
 }
 
 /** rerolls of today's relic offer still free */
@@ -267,7 +299,7 @@ export function rerollRelic(s: RunState): string | null {
   if (!relicRerollsLeft(s)) return 'สุ่มใหม่ครบแล้ว';
   const n = (s.relicRolls ?? 0) + 1;
   // a ranked run uses the server's reroll (sent with the offer); an offline run rolls its own
-  const next = s.relicRe ? s.relicRe[n - 1] ?? [] : rollRelicOffer(rollSeed(s), s.hero, s.day, s.relics ?? [], s.skills.slice(0, slotsOf(s)), n, s.secret !== undefined ? s.relicOffer ?? [] : undefined);
+  const next = s.relicRe ? s.relicRe[n - 1] ?? [] : rollRelicOffer(rollSeed(s), s.hero, s.day, s.relics ?? [], s.skills.slice(0, slotsOf(s)), n, s.secret !== undefined ? s.relicOffer ?? [] : undefined, rulesOf(s));
   if (!next.length) return 'ไม่มีของวิเศษให้สุ่มเพิ่ม';
   s.relicRolls = n;
   s.relicOffer = next;
@@ -317,13 +349,14 @@ function rollShop(s: RunState) {
   });
   const keptIds = new Set(kept.filter((o): o is Offer => !!o).map((o) => o.id));
   const rng = new Rng(hashSeed(rollSeed(s), s.day, s.rolls));
+  const rules = rulesOf(s);
   const owned = new Set(s.skills.map((k) => k.id));
   const fresh = SKILL_LIST.filter((d) => (!d.hero || d.hero === s.hero) && !owned.has(d.id) && !keptIds.has(d.id)).map((d) => d.id);
-  const ups = s.skills.filter((k) => canUpgrade(k.v, s.day) && !keptIds.has(k.id)).map((k) => k.id);
+  const ups = s.skills.filter((k) => canUpgrade(k.v, s.day, rules) && !keptIds.has(k.id)).map((k) => k.id);
   // star cards (sim v17): Lv3 skills below ★★★, at most STAR_PER_ROLL per roll, and only in a share of rolls
-  const starIds = s.skills.filter((k) => canStar(k, s.day) && !keptIds.has(k.id)).map((k) => k.id);
-  // late shops (sim v20): from day LATE_DAY more upgrade and star cards of what you own, fewer Lv1 fillers
-  const late = s.day >= LATE_DAY;
+  const starIds = s.skills.filter((k) => canStar(k, s.day, rules) && !keptIds.has(k.id)).map((k) => k.id);
+  // late shops (sim v20): from the run's late day more upgrade and star cards of what you own, fewer Lv1 fillers
+  const late = s.day >= rules.lateDay;
   let stars = starIds.length && rng.next() < (late ? 0.9 : ups.length ? 0.5 : 0.8) ? STAR_PER_ROLL + (late ? 1 : 0) : 0;
   const picks: Offer[] = [];
   const need = SHOP_SIZE - keptIds.size;
@@ -443,7 +476,7 @@ export type WishKind = 'upgrade' | 'mark' | null;
  * today"), carve a random mark into an unmarked skill, at most WISH_MARKS_MAX times a run.
  */
 export function wishKind(s: RunState): WishKind {
-  if (s.skills.some((k) => canUpgrade(k.v, s.day))) return 'upgrade';
+  if (s.skills.some((k) => canUpgrade(k.v, s.day, rulesOf(s)))) return 'upgrade';
   if (s.skills.length && s.skills.every((k) => lvOf(k.v) >= MAX_LV) && s.skills.some((k) => !k.mark) && (s.wishMarks ?? 0) < WISH_MARKS_MAX) return 'mark';
   return null;
 }
@@ -454,7 +487,7 @@ export function wish(s: RunState): WishResult {
   const price = wishPrice(s);
   if (s.gold < price) return { err: 'เงินไม่พอ' };
   const rng = new Rng(hashSeed(rollSeed(s), 'wish', s.day, s.wishes ?? 0));
-  const pool = s.skills.map((k, i) => ({ k, i })).filter(({ k }) => (kind === 'upgrade' ? canUpgrade(k.v, s.day) : !k.mark));
+  const pool = s.skills.map((k, i) => ({ k, i })).filter(({ k }) => (kind === 'upgrade' ? canUpgrade(k.v, s.day, rulesOf(s)) : !k.mark));
   const { k, i } = rng.pick(pool);
   const from = k.v;
   s.gold -= price;
@@ -464,7 +497,7 @@ export function wish(s: RunState): WishResult {
     // an upgrade card in the shop (locked or not) for this skill no longer fits: turn it into its next level (or drop it)
     s.shop.forEach((o, j) => {
       if (!o || o.id !== k.id || o.v === '') return;
-      s.shop[j] = canUpgrade(k.v, s.day) ? upOffer(k) : null;
+      s.shop[j] = canUpgrade(k.v, s.day, rulesOf(s)) ? upOffer(k) : null;
       if (!s.shop[j] && s.locks?.[j]) s.locks[j] = false;
     });
     return { idx: i, from, v: k.v };
@@ -543,6 +576,8 @@ export const toBuild = (s: RunState): Build => ({
   skills: s.skills.slice(0, slotsOf(s)).map((k) => ({ ...k })),
   look: lookOf(s),
   ...(s.relics?.length ? { relics: [...s.relics] } : {}),
+  // a Moon Sprint build carries its rules (the ultimate's level reads them in combat)
+  ...rulesMark(rulesOf(s)),
 });
 
 /** draw = the fight ended in a draw (a near-even double KO): it is not a win, but costs no HP and resets the streak (sim v15) */
@@ -559,7 +594,7 @@ export function recordResult(s: RunState, won: boolean, info: Omit<LogEntry, 'da
       s.streak = s.streak < 0 ? s.streak - 1 : -1;
     }
   }
-  if (s.wins >= WIN_TARGET) {
+  if (s.wins >= rulesOf(s).winTarget) {
     s.phase = 'won';
     return;
   }

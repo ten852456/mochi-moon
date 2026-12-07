@@ -4,7 +4,7 @@ import type { EggKind } from '../sim/cosmetics';
 import { readFileSync } from 'node:fs';
 import { type FileHandle, mkdir, open, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { SIM_VERSION } from '../sim/combat';
+import { simCarries } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
@@ -17,6 +17,8 @@ const DB_FILE = join(DATA_DIR, 'db.json');
 
 /** Caps (oldest entries go first). */
 export const PER_DAY_CAP = 300;
+/** Moon Sprint builds have their own opponent pool, so their own cap per day (never evicting a Classic build) */
+export const SPRINT_PER_DAY_CAP = 150;
 export const FIGHT_CAP = 2000;
 export const TRACK_CAP = 5000;
 export const RUN_CAP = 5000;
@@ -142,6 +144,13 @@ export interface RunTrack {
   days: Record<string, 0 | 1 | 2>;
   /** 'casual' (free) or 'ranked' (a ticket); runs from before the modes have none and count as ranked */
   mode?: 'casual' | 'ranked';
+  /**
+   * the run rules (src/sim/rules.ts), written on the run's first fight and never read from the client again: only a
+   * Moon Sprint run has the mark (Casual only); none = Classic
+   */
+  rules?: 'sprint';
+  /** when the run's first fight was (ms): the run_end event carries the run's length from it */
+  t0?: number;
   /** this run's hero is moonlit (shiny): rolled by the server when the run started */
   shiny?: true;
   /** which casual run of the day this was (stardust tapers) */
@@ -186,6 +195,8 @@ export interface FinishedRun {
   capped?: boolean;
   /** casual runs stay off the leaderboard; none = ranked (runs from before the modes) */
   mode?: 'casual' | 'ranked';
+  /** a Moon Sprint run (none = Classic) */
+  rules?: 'sprint';
   season: string;
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
@@ -242,6 +253,11 @@ export interface Db {
   vaults: Record<string, Vault>;
   /** playerId → the Ranked offer seed the server issued, kept until a Ranked run starts with it (routes/ranked.ts) */
   rankedOffers: Record<string, { seed: number; t: number }>;
+  /**
+   * playerId → the secret relic seed of this player's next Moon Sprint (routes/sprint.ts): a Sprint offers a relic on
+   * day 1, before the run's first fight, so the server deals that offer first and keeps the seed until the run starts
+   */
+  sprintStarts: Record<string, { seed: number; t: number }>;
   /** playerId → Tower climbs left and first clears (routes/tower.ts) */
   tower: Record<string, TowerRec>;
   /** season → playerId → Tower board row (Pure / Fair / Full columns) */
@@ -390,9 +406,10 @@ function loadDb(): Db {
     /* no file yet, or unreadable: start empty */
   }
   return {
-    // builds from an older combat version have another format: they can't fight or replay any more
-    snapshots: (Array.isArray(d.snapshots) ? d.snapshots : []).filter((x) => x?.v === SIM_VERSION),
-    fights: (Array.isArray(d.fights) ? d.fights : []).filter((x) => x?.v === SIM_VERSION),
+    // builds from an older combat version have another format: they can't fight or replay any more (a version the
+    // sim says it carries, combat.ts SIM_CARRY, fights the same and stays)
+    snapshots: (Array.isArray(d.snapshots) ? d.snapshots : []).filter((x) => simCarries(x?.v)),
+    fights: (Array.isArray(d.fights) ? d.fights : []).filter((x) => simCarries(x?.v)),
     // prototype-less maps: a key like "__proto__" can never reach Object.prototype
     tracks: Object.assign(Object.create(null), isObj(d.tracks) ? d.tracks : {}),
     runs: Array.isArray(d.runs) ? d.runs : [],
@@ -401,6 +418,7 @@ function loadDb(): Db {
     farms: Object.assign(Object.create(null), isObj(d.farms) ? d.farms : {}),
     vaults: Object.assign(Object.create(null), isObj(d.vaults) ? d.vaults : {}),
     rankedOffers: Object.assign(Object.create(null), isObj(d.rankedOffers) ? d.rankedOffers : {}),
+    sprintStarts: Object.assign(Object.create(null), isObj(d.sprintStarts) ? d.sprintStarts : {}),
     tower: Object.assign(Object.create(null), isObj(d.tower) ? d.tower : {}),
     // every season's board is a prototype-less map too (a player id like "__proto__" stays a plain key)
     towerBoard: Object.assign(
@@ -479,12 +497,15 @@ function capVaults() {
  * being a new id. A town's offer goes only with its town.
  */
 const OFFER_CAP = PLAYER_CAP * 2;
-function capRankedOffers() {
-  const keys = Object.keys(db.rankedOffers);
+function capOffers(rec: Record<string, { seed: number; t: number }>) {
+  const keys = Object.keys(rec);
   if (keys.length <= OFFER_CAP) return;
-  const loose = keys.filter((k) => !Object.hasOwn(db.farms, k)).sort((a, b) => db.rankedOffers[a].t - db.rankedOffers[b].t);
-  for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete db.rankedOffers[k];
+  const loose = keys.filter((k) => !Object.hasOwn(db.farms, k)).sort((a, b) => rec[a].t - rec[b].t);
+  for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete rec[k];
 }
+const capRankedOffers = () => capOffers(db.rankedOffers);
+/** Moon Sprint starts (the day-1 relic seed) follow the same rule: a flood of new ids can't push one out to re-roll it */
+const capSprintStarts = () => capOffers(db.sprintStarts);
 
 /**
  * Moon Duel records over the cap: the longest-untouched go first, but never one whose counted duel was today or
@@ -519,6 +540,7 @@ export function enforceCaps() {
   capFarms();
   capVaults();
   capRankedOffers(); // after capFarms: an evicted town's offer is loose
+  capSprintStarts();
   // a Tower record (climbs left, first clears) goes only with its account's store, never by age: a fresh record
   // would give the day's climb and the first-clear Moonstone again (Codex review)
   for (const k of Object.keys(db.tower)) if (!Object.hasOwn(db.vaults, k)) delete db.tower[k];

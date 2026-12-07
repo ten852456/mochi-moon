@@ -59,6 +59,13 @@ export interface Retention {
    * of those taps started the same hero and mode at once, and the next-goal cards shown at a run's end, by kind.
    */
   replay: { runEnds: number; end: number; town: number; same: number; goals: { kind: string; n: number }[] };
+  /**
+   * Casual runs by their rules (sim v23: the 10-win Classic and the 5-win Moon Sprint), in the window: runs started
+   * (the browser's run_start), runs ended and how many of those were cleared, the middle run's length in days and in
+   * minutes (first fight to the end; a run left overnight counts its whole wait, so read the median), and of the
+   * players who ended such a run on a day that is over with its next day, how many were seen on the next day.
+   */
+  runRules: { rules: 'classic' | 'sprint'; started: number; ended: number; cleared: number; medDays: number | null; medMin: number | null; back: Back }[];
 }
 
 export interface RetentionOpts {
@@ -214,8 +221,29 @@ export function retention(evs: EventRow[], now: number, opts: RetentionOpts): Re
   }
   replay.goals = [...goalN].map(([kind, n]) => ({ kind, n })).sort((a, b) => b.n - a.n || (a.kind < b.kind ? -1 : 1));
 
+  // Casual runs by their rules
+  const median = (xs: number[]) => {
+    if (!xs.length) return null;
+    const s = [...xs].sort((a, b) => a - b);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  const runRules = (['classic', 'sprint'] as const).map((rules) => {
+    const mine = (e: EventRow) => typeof e.t === 'number' && inWindow(bkDayNum(e.t)) && e.mode !== 'ranked' && (e.rules === 'sprint' ? 'sprint' : 'classic') === rules;
+    const ends = evs.filter((e) => e.e === 'run_end' && mine(e));
+    const num = (k: 'days' | 'secs') => ends.map((e) => Number(e[k])).filter((x) => Number.isFinite(x) && x > 0);
+    const medSecs = median(num('secs'));
+    // one count per player and day: back the day after a day they ended such a run on
+    const pd = new Set(ends.filter((e) => e.p && bkDayNum(e.t as number) + 1 < today).map((e) => `${e.p}|${bkDayNum(e.t as number)}`));
+    const back = [...pd].filter((k) => { const [p, d] = k.split('|'); return seen.get(p)?.has(Number(d) + 1); }).length;
+    return {
+      rules, started: evs.filter((e) => e.e === 'run_start' && mine(e)).length, ended: ends.length, cleared: ends.filter((e) => e.won === true).length,
+      medDays: median(num('days')), medMin: medSecs === null ? null : round2(medSecs / 60), back: pd.size ? { back, of: pd.size } : null,
+    };
+  });
+
   const totalOut = { n: total.n, d: Object.fromEntries(RETURN_DAYS.map((k) => [k, total.d[k].of ? total.d[k] : null])) as Record<ReturnDay, Back> };
-  return { today: dayName(today), days, cohorts, total: totalOut, perDay, steps, returnFirst, quits, story, replay };
+  return { today: dayName(today), days, cohorts, total: totalOut, perDay, steps, returnFirst, quits, story, replay, runRules };
 }
 
 /** the UTC days whose files cover the Bangkok days of the window (one more at the front: Bangkok is ahead of UTC) */

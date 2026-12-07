@@ -63,7 +63,12 @@ const VERSION = __APP_VERSION__;
 const nHeroes = S.heroes.length;
 const nSkills = S.skills;
 const nRelics = S.relics;
-const { wins: WIN_TARGET, hp: START_HP, slots: MAX_SLOTS, choices: HERO_CHOICES, sealWins: SEAL_D_WINS, floors: TOWER_FLOORS } = S;
+const { wins: WIN_TARGET, slots: MAX_SLOTS, choices: HERO_CHOICES, sealWins: SEAL_D_WINS, floors: TOWER_FLOORS } = S;
+/** the time promise, as the game's own hero pick says it (siteFacts.ts) */
+const { sprintWins: SPRINT_WINS, sprintMin: SPRINT_MIN, classicMin: CLASSIC_MIN, dayMin: DAY_MIN } = S;
+/** people who played before the public test: docs/FACTS.md, Status → Playtesters (2026-11-23). Update it there first. */
+const PLAYTESTERS = 20;
+const playLabel = () => t('Play now', 'เล่นเลย');
 /** the sheet's order: bosses first, then the commons (tools/assets/landing_stills.py) */
 const bosses = ['bigslime', 'golem', 'wraith', 'hydra'].map((id) => S.monsters.find((m) => m.id === id)!);
 const mobs = ['slime', 'bat', 'spore', 'imp', 'boneknight', 'wisp', 'thornbeast'].map((id) => S.monsters.find((m) => m.id === id)!);
@@ -99,33 +104,53 @@ function heroHTML() {
       <img class="hero-logo" src="${IMG}logo.webp" alt="Mochi Moon" width="560" height="153">
       <h1>${t('<span>Draft the build.</span> <span>It fights for you.</span>', '<span>จัดบิลด์ให้เทพ</span> <span>แล้วปล่อยให้มันสู้แทน</span>')}</h1>
       <p class="lead">${t('A cozy auto-battler with an idle town on the moon.', 'auto-battler สุดน่ารัก กับเมือง idle บนดวงจันทร์')}</p>
-      <a class="btn btn-gold btn-xl" href="/play" data-play="hero">${t('Play free', 'เล่นฟรี')}</a>
-      <p class="fine">${t('In your browser. No login, no wallet.', 'เล่นในเบราว์เซอร์ ไม่ต้องล็อกอิน ไม่ต้องมี wallet')}</p>
+      <a class="btn btn-gold btn-xl" href="/play" data-play="hero"><b>${playLabel()}</b><small>${t('free · no sign-up · no wallet', 'ฟรี · ไม่ต้องสมัคร · ไม่ต้องมี wallet')}</small></a>
+      <ul class="facts">
+        <li><b>${t(`~${SPRINT_MIN} min`, `~${SPRINT_MIN} นาที`)}</b> <span>${t(`a ${SPRINT_WINS}-win Moon Sprint`, `สปรินต์ ชนะ ${SPRINT_WINS} ครั้ง`)}</span></li>
+        <li><b>${t(`~${DAY_MIN} min`, `~${DAY_MIN} นาที`)}</b> <span>${t('a day: one shop, one fight', 'ต่อวัน: ร้านค้า แล้วสู้ 1 ไฟต์')}</span></li>
+        <li><b>${nHeroes}</b> <span>${t('heroes to try', 'ฮีโร่ให้ลอง')}</span></li>
+      </ul>
     </div>
   </header>`;
 }
 
 /** a real picture of the game (recorded on a local server) */
+const shot = (id: string) => `<div class="screen"><img src="${IMG}game-${id}-${lang}.webp" alt="" width="768" height="432" loading="lazy" decoding="async"></div>`;
 function pic(id: string, h: string, p: string) {
-  return `<figure class="clip c-${id}">
-    <div class="screen"><img src="${IMG}game-${id}-${lang}.webp" alt="" width="768" height="432" loading="lazy" decoding="async"></div>
-    <figcaption><h3>${h}</h3><p>${p}</p></figcaption>
-  </figure>`;
+  return `<figure class="clip c-${id}">${shot(id)}<figcaption><h3>${h}</h3><p>${p}</p></figcaption></figure>`;
 }
+/** one step of a run: its number, a real picture, one line */
+function step(n: number, id: string, h: string, p: string) {
+  return `<li class="step"><span class="num" aria-hidden="true">${n}</span>${shot(id)}<h3>${h}</h3><p>${p}</p></li>`;
+}
+/** one size of play: its name, what it takes, one line */
+function size(name: string, takes: string, p: string, tag = '') {
+  return `<li class="size"><h3>${name}${tag ? ` <em>${tag}</em>` : ''}</h3><b>${takes}</b><p>${p}</p></li>`;
+}
+/** where parts() cuts the page into pieces */
+const CUT = '<!--cut-->';
+/** the hero the visitor tapped (kept when the language changes) */
+let heroSel = 0;
+const heroLine = (i: number) => {
+  const h = S.heroes[i];
+  return `<b>${tr(h.name)} · ${tr(h.lineName)}</b><span>${tr(h.style)}</span>`;
+};
 
 const sheet = () => `<img src="${IMG}monsters.webp" alt="" width="2240" height="224" loading="lazy" decoding="async">`;
 
 function castHTML() {
   return `<section id="cast" class="sec cast">
     <h2>${t('Meet the heroes', 'รู้จักฮีโร่')}</h2>
-    <p class="sub">${t('Each has a line of skills and an ultimate of its own.', 'แต่ละตัวมีสายสกิลและท่าไม้ตายของตัวเอง')}</p>
+    <p class="sub">${t('Each has a line of skills and an ultimate of its own. Tap one to see how it plays.', 'แต่ละตัวมีสายสกิลและท่าไม้ตายของตัวเอง แตะดูว่าแต่ละตัวเล่นยังไง')}</p>
     <ul class="roster">
-      ${S.heroes.map((h, i) => `<li><span class="face" style="--i:${i}"><img src="${IMG}heroes.webp" alt="" width="1680" height="195" loading="lazy" decoding="async"></span><b>${tr(h.name)}</b><small>${tr(h.lineName)}</small></li>`).join('')}
+      ${S.heroes.map((h, i) => `<li><button type="button" data-h="${i}" aria-pressed="${i === heroSel}"><span class="face" style="--i:${i}"><img src="${IMG}heroes.webp" alt="" width="1680" height="195" loading="lazy" decoding="async"></span><b>${tr(h.name)}</b><small>${tr(h.lineName)}</small></button></li>`).join('')}
     </ul>
+    <p class="hero-line" aria-live="polite">${heroLine(heroSel)}</p>
     <dl class="stats" aria-label="${t('In the game today', 'ในเกมตอนนี้')}">
       ${([[nHeroes, t('heroes', 'ฮีโร่')], [nSkills, t('skills', 'สกิล')], [nRelics, t('relics', 'เรลิก')], [WIN_TARGET, t('wins to clear a run', 'ชนะเพื่อจบรอบ')]] as const).map(([n, l]) => `<div><dt>${l}</dt><dd><b>${n}</b></dd></div>`).join('')}
     </dl>
   </section>
+  ${CUT}
   <section id="tower" class="tower">
     <div class="sec">
       <h2>${t('And who waits in the Tower', 'แล้วใครรออยู่ในหอเวท')}</h2>
@@ -135,10 +160,9 @@ function castHTML() {
   </section>`;
 }
 
-function render() {
-  document.documentElement.lang = lang;
-  const root = document.getElementById('site')!;
-  root.innerHTML = `
+/** the page in pieces, top to bottom: the first is the first screen */
+function parts(): string[] {
+  return `
   <nav class="nav">
     <a class="brand" href="/"><img src="${IMG}logo.webp" alt="Mochi Moon" width="560" height="153"></a>
     <div class="nav-links">
@@ -154,24 +178,44 @@ function render() {
         <button type="button" data-lang="en" aria-pressed="${lang === 'en'}">EN</button>
         <button type="button" data-lang="th" aria-pressed="${lang === 'th'}">TH</button>
       </div>
-      <a class="btn btn-gold btn-sm" href="/play" data-play="nav">${t('Play free', 'เล่นฟรี')}</a>
+      <a class="btn btn-gold btn-sm" href="/play" data-play="nav">${playLabel()}</a>
     </div>
   </nav>
   ${heroHTML()}
-
+  ${CUT}
   <section id="how" class="sec how">
-    <h2>${t('One round of Mochi Moon', 'หนึ่งรอบของ Mochi Moon')}</h2>
-    <p class="sub">${t('Pictures from the game, as it plays today.', 'ภาพจากเกมจริง ตามที่เล่นได้วันนี้')}</p>
-    <div class="clips">
-      ${pic('town', t('Your town works while you sleep', 'เมืองทำงานตอนคุณนอน'), t('Heroes bring wood, ore and crystal, even with the game closed. Collect and build.', 'ฮีโร่หาไม้ แร่ และคริสตัลให้ แม้ตอนปิดเกม กลับมาเก็บแล้วสร้างต่อ'))}
-      ${pic('shop', t('Draft skills that combo', 'จัดสกิลที่คอมโบกัน'), t(`${nSkills} skills, up to ${MAX_SLOTS} slots. Neighbours chain, so order is power.`, `สกิล ${nSkills} แบบ สูงสุด ${MAX_SLOTS} ช่อง วางติดกันแล้วต่อคอมโบ ลำดับคือพลัง`))}
-      ${pic('fight', t('It fights for you', 'มันสู้แทนคุณ'), t(`Meet another player’s saved build, or a bot’s. Win ${WIN_TARGET} before your ${START_HP} HP run out.`, `เจอบิลด์ที่ผู้เล่นคนอื่นบันทึกไว้ หรือบิลด์ของบอต ชนะให้ครบ ${WIN_TARGET} ก่อนเลือด ${START_HP} หมด`))}
-      ${pic('tower', t('Take three up the Tower', 'พาสามตัวขึ้นหอเวท'), t(`${TOWER_FLOORS} floors, a monster on each. Break its stagger bar to stop its ultimate.`, `${TOWER_FLOORS} ชั้น ชั้นละตัว เติมแถบสะดุดให้เต็มเพื่อหยุดท่าไม้ตายของมัน`))}
-      ${pic('reward', t('Come home with a Seal', 'กลับบ้านพร้อมตรา'), t(`${SEAL_D_WINS} wins or more earn a Seal of your hero’s line, for the Tower.`, `ชนะ ${SEAL_D_WINS} ครั้งขึ้นไป ได้ตราของสายฮีโร่ ไว้ใช้ในหอเวท`))}
-      <div class="again"><p>${t('Then the next hero steps in.', 'แล้วฮีโร่ตัวต่อไปก็ก้าวเข้าสนาม')}</p><a class="btn btn-gold" href="/play" data-play="how">${t('Play free', 'เล่นฟรี')}</a></div>
+    <h2>${t('How a run goes', 'หนึ่งรอบเล่นยังไง')}</h2>
+    <p class="sub">${t(`Three steps a day, about ${DAY_MIN} minutes. Pictures from the game today.`, `วันละสามขั้นตอน ราว ${DAY_MIN} นาที ภาพจากเกมจริงวันนี้`)}</p>
+    <ol class="steps">
+      ${step(1, 'pick', t('Pick a hero', 'เลือกฮีโร่'), t(`Each of the ${nHeroes} has its own line of skills and an ultimate.`, `ทั้ง ${nHeroes} ตัวมีสายสกิลและท่าไม้ตายของตัวเอง`))}
+      ${step(2, 'shop', t('Shop skills that combo', 'ซื้อสกิลที่คอมโบกัน'), t(`${nSkills} skills, up to ${MAX_SLOTS} slots. Neighbours chain, so order is power.`, `สกิล ${nSkills} แบบ สูงสุด ${MAX_SLOTS} ช่อง วางติดกันแล้วต่อคอมโบ ลำดับคือพลัง`))}
+      ${step(3, 'fight', t('Watch it fight', 'ดูมันสู้'), t('Your build meets another player’s saved build, or a bot’s. Nothing to tap.', 'บิลด์ของคุณเจอบิลด์ที่ผู้เล่นคนอื่นบันทึกไว้ หรือบิลด์ของบอต ไม่ต้องกดอะไร'))}
+    </ol>
+  </section>
+  ${CUT}
+  <section class="sec sizes-sec">
+    <h3 class="sizes-h">${t('Pick your size', 'เลือกขนาดที่พอดี')}</h3>
+    <ul class="sizes">
+      ${size('Moon Sprint', t(`${SPRINT_WINS} wins · ~${SPRINT_MIN} min`, `ชนะ ${SPRINT_WINS} · ~${SPRINT_MIN} นาที`), t('The short run, for a break.', 'รอบสั้น เล่นช่วงพัก'), t('start here', 'เริ่มที่นี่'))}
+      ${size(t('Classic', 'คลาสสิก'), t(`${WIN_TARGET} wins · ~${CLASSIC_MIN} min`, `ชนะ ${WIN_TARGET} · ~${CLASSIC_MIN} นาที`), t('The full run. Ranked plays this one.', 'รอบเต็ม โหมดแรงค์เล่นแบบนี้'))}
+      ${size('Moon Duel', t(`daily · ~${DAY_MIN} min`, `ทุกวัน · ~${DAY_MIN} นาที`), t('One fight a day: a build you saved meets another player’s.', 'วันละ 1 ไฟต์: บิลด์ที่คุณบันทึกไว้ เจอกับบิลด์ของผู้เล่นอื่น'))}
+      <li class="again"><p>${t('Stop after any fight. Your run waits in the town.', 'หยุดหลังไฟต์ไหนก็ได้ รอบของคุณรออยู่ในเมือง')}</p><a class="btn btn-gold" href="/play" data-play="how">${playLabel()}</a></li>
+    </ul>
+  </section>
+  ${CUT}
+  <section id="town" class="sec">
+    <h2>${t('Between runs, your town keeps working', 'ระหว่างรอบ เมืองของคุณทำงานต่อ')}</h2>
+    <div class="home">
+      ${pic('town', t('It works while you sleep', 'เมืองทำงานตอนคุณนอน'), t('Heroes bring wood, ore and crystal, even with the game closed. Collect and build.', 'ฮีโร่หาไม้ แร่ และคริสตัลให้ แม้ตอนปิดเกม กลับมาเก็บแล้วสร้างต่อ'))}
+      <div class="home-side">
+        ${pic('tower', t('Take three up the Tower', 'พาสามตัวขึ้นหอเวท'), t(`${TOWER_FLOORS} floors, a monster on each. Break its stagger bar to stop its ultimate.`, `${TOWER_FLOORS} ชั้น ชั้นละตัว เติมแถบสะดุดให้เต็มเพื่อหยุดท่าไม้ตายของมัน`))}
+        <div class="note"><h3>${t('Come home with a Seal', 'กลับบ้านพร้อมตรา')}</h3><p>${t(`${SEAL_D_WINS} wins or more earn a Seal of your hero’s line, for the Tower.`, `ชนะ ${SEAL_D_WINS} ครั้งขึ้นไป ได้ตราของสายฮีโร่ ไว้ใช้ในหอเวท`)}</p></div>
+      </div>
     </div>
   </section>
+  ${CUT}
   ${castHTML()}
+  ${CUT}
 
   <section id="fair" class="sec fair">
     <h2>${t('Fair by design', 'แฟร์ตั้งแต่ออกแบบ')}</h2>
@@ -188,9 +232,9 @@ function render() {
       </div>
     </div>
   </section>
-
+  ${CUT}
   <section class="sec watch">
-    <button type="button" class="short" data-video="${SHORT[lang]}" aria-label="${t('Play the 14-second video (loads from YouTube)', 'เล่นวิดีโอ 14 วินาที (โหลดจาก YouTube)')}"><img src="${IMG}game-tower-${lang}.webp" alt="" width="768" height="432" loading="lazy" decoding="async"><span aria-hidden="true">▶</span></button>
+    <button type="button" class="short" data-video="${SHORT[lang]}" aria-label="${t('Play the 14-second video (loads from YouTube)', 'เล่นวิดีโอ 14 วินาที (โหลดจาก YouTube)')}"><img src="${IMG}game-tower-${lang}.webp" alt="" width="768" height="432" loading="lazy" decoding="async"><span aria-hidden="true"></span></button>
     <div>
       <h2>${t('See it in 14 seconds', 'ดูเกมใน 14 วินาที')}</h2>
       <p class="sub">${t('We post build updates on the channel.', 'เราลงอัปเดตการพัฒนาในช่อง')}</p>
@@ -198,7 +242,7 @@ function render() {
       <a class="btn btn-ghost" href="${LINKS.youtube}" target="_blank" rel="noopener">YouTube @mochimoongame</a>
     </div>
   </section>
-
+  ${CUT}
   <section id="roadmap" class="sec">
     <h2>${t('Roadmap', 'แผนงาน')}</h2>
     <div class="road">
@@ -207,7 +251,7 @@ function render() {
       <article class="next"><h3>${t('Planned, not live yet', 'แผน ยังไม่เปิด')}</h3>${list(NEXT)}</article>
     </div>
   </section>
-
+  ${CUT}
   <section id="join" class="sec join">
     <div>
       <h2>${t('Join the waitlist', 'ลงชื่อรอข่าว')}</h2>
@@ -225,7 +269,7 @@ function render() {
       <p class="msg" role="status"></p>
     </form>
   </section>
-
+  ${CUT}
   <section id="faq" class="sec faq">
     <h2>FAQ</h2>
     ${[
@@ -236,13 +280,14 @@ function render() {
       [t('Do I need a crypto wallet? Is there a token?', 'ต้องมี wallet ไหม? มีเหรียญไหม?'), t('No wallet to play, and there is no token.', 'เล่นได้โดยไม่ต้องมี wallet และไม่มีเหรียญ')],
     ].map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}
   </section>
-
+  ${CUT}
   <section class="sec final">
     <h2>${t('The moon is up. Who do you pick?', 'พระจันทร์ขึ้นแล้ว จะเลือกใคร?')}</h2>
-    <a class="btn btn-gold btn-xl" href="/play" data-play="final">${t('Play free', 'เล่นฟรี')}</a>
+    <a class="btn btn-gold btn-xl" href="/play" data-play="final">${playLabel()}</a>
+    <p class="early">${t(`You are early: this is a prototype, and about ${PLAYTESTERS} invited playtesters have played it so far. Play a run, then`, `คุณมาเร็วมาก: นี่คือเกมต้นแบบ มีผู้ทดสอบรับเชิญเล่นมาแล้วราว ${PLAYTESTERS} คน ลองเล่นสักรอบ แล้ว`)} <button type="button" class="linkish" data-feedback>${t('tell us what to fix', 'บอกเราว่าควรแก้อะไร')}</button>.</p>
   </section>
 
-  <div class="mbar"><a class="btn btn-gold" href="/play" data-play="mbar">${t('Play free', 'เล่นฟรี')}</a></div>
+  <div class="mbar"><a class="btn btn-gold" href="/play" data-play="mbar">${t('Play now · free', 'เล่นเลย · ฟรี')}</a></div>
 
   <footer class="foot">
     <div class="foot-links">
@@ -254,14 +299,63 @@ function render() {
       <button type="button" class="linkish" data-feedback>${t('Feedback', 'ส่งความเห็น')}</button>
     </div>
     <p class="fine">${t(`Prototype v${VERSION}. Numbers come straight from the game code.`, `ต้นแบบ v${VERSION} ตัวเลขทุกตัวมาจากโค้ดเกมโดยตรง`)}</p>
-  </footer>`;
-  bind(root);
+  </footer>`.split(CUT);
 }
 
+const root = document.getElementById('site')!;
 let ends: (() => void)[] = [];
+/** the build in progress (a newer one stops it) */
+let build = 0;
+
+/**
+ * Puts the page on the screen. The first time, the first screen goes in alone and is painted; the sections below
+ * follow one at a time, each in its own short step, so no single step is long work (docs/design/LANDING.md, the
+ * measure). A language switch replaces everything at once.
+ */
+function render(first = false) {
+  document.documentElement.lang = lang;
+  for (const fn of ends) fn();
+  ends = [];
+  const mine = ++build;
+  const ps = parts();
+  const done = () => {
+    // the phone's Play bar only shows once the big button has left the screen
+    const bar = new IntersectionObserver((es) => root.querySelector('.mbar')!.classList.toggle('on', !es[es.length - 1].isIntersecting));
+    bar.observe(root.querySelector('.hero [data-play]')!);
+    ends.push(() => bar.disconnect());
+    // a link to a section (/#faq) lands on it once it is there
+    if (first && location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  };
+  if (!first) {
+    root.innerHTML = ps.join('');
+    drift();
+    done();
+    return;
+  }
+  root.innerHTML = ps[0];
+  drift();
+  let i = 1;
+  const next = () => {
+    if (mine !== build) return;
+    const piece = ps[i++];
+    root.insertAdjacentHTML('beforeend', piece);
+    // lay this piece out now, in its own short step (nothing of it is on the screen yet, so there is nothing to paint)
+    void root.offsetHeight;
+    if (i >= ps.length) done();
+    // after a piece with pictures a frame goes by first: the pictures' own layout work is not added to the next piece's
+    else if (piece.includes('<img')) later(next);
+    else setTimeout(next, 0);
+  };
+  // the sections wait for Kanit and Mitr (at most FONT_WAIT_MS), so each is laid out once, in its real font
+  later(() => void Promise.race([document.fonts.ready, new Promise((f) => setTimeout(f, FONT_WAIT_MS))]).then(next));
+}
+/** how long the sections below the first screen wait for the web fonts */
+const FONT_WAIT_MS = 800;
+/** after the next frame is on the screen */
+const later = (fn: () => void) => requestAnimationFrame(() => setTimeout(fn, 0));
 
 /** the night pattern only drifts while it is on screen and the tab is in front, and never for reduced motion or save-data */
-function drift(root: HTMLElement) {
+function drift() {
   const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
   if (saveData || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const el = root.querySelector('[data-drift]')!;
@@ -279,17 +373,34 @@ function drift(root: HTMLElement) {
   });
 }
 
-function bind(root: HTMLElement) {
-  for (const fn of ends) fn();
-  ends = [];
-  drift(root);
-  // the phone's Play bar only shows once the big button has left the screen
-  const bar = new IntersectionObserver((es) => root.querySelector('.mbar')!.classList.toggle('on', !es[es.length - 1].isIntersecting));
-  bar.observe(root.querySelector('.hero [data-play]')!);
-  ends.push(() => bar.disconnect());
+// one listener for every tap, so a button works whenever its section arrives
+root.addEventListener('click', (e) => {
+  const at = e.target as Element;
+  const play = at.closest<HTMLElement>('[data-play]');
+  if (play) return track('play_click', { src: play.dataset.play, lang });
+  const lng = at.closest<HTMLElement>('[data-lang]');
+  if (lng) {
+    lang = lng.dataset.lang === 'th' ? 'th' : 'en';
+    setLangValue(lang);
+    try {
+      localStorage.setItem(LANG_KEY, lang); // the game follows the same choice
+    } catch {
+      /* fine */
+    }
+    return render();
+  }
+  if (at.closest('[data-feedback]')) return void import('../app/feedback').then((m) => m.openFeedback({ screen: 'landing' }));
+  // a tap on a hero says how it plays, in the one line under the row
+  const face = at.closest<HTMLElement>('.roster [data-h]');
+  if (face) {
+    heroSel = Number(face.dataset.h);
+    for (const o of root.querySelectorAll('.roster [data-h]')) o.setAttribute('aria-pressed', String(o === face));
+    root.querySelector('.hero-line')!.innerHTML = heroLine(heroSel);
+    return;
+  }
   // nothing comes from YouTube before this tap
-  const video = root.querySelector<HTMLButtonElement>('[data-video]')!;
-  video.addEventListener('click', () => {
+  const video = at.closest<HTMLElement>('button[data-video]');
+  if (video) {
     const f = document.createElement('iframe');
     f.src = `https://www.youtube-nocookie.com/embed/${video.dataset.video}?autoplay=1`;
     f.title = 'Mochi Moon in 14 seconds';
@@ -300,62 +411,45 @@ function bind(root: HTMLElement) {
     box.append(f);
     video.replaceWith(box);
     f.focus();
-  });
-  for (const b of root.querySelectorAll<HTMLButtonElement>('[data-lang]')) {
-    b.addEventListener('click', () => {
-      lang = b.dataset.lang === 'th' ? 'th' : 'en';
-      setLangValue(lang);
-      try {
-        localStorage.setItem(LANG_KEY, lang); // the game follows the same choice
-      } catch {
-        /* fine */
-      }
-      render();
+  }
+});
+root.addEventListener('submit', async (e) => {
+  const form = e.target as HTMLFormElement;
+  if (!form.matches('form.wait')) return;
+  e.preventDefault();
+  const f = new FormData(form);
+  const msg = form.querySelector<HTMLElement>('.msg')!;
+  const val = (k: string) => String(f.get(k) ?? '').trim();
+  if (!val('telegram') && !val('x') && !val('email')) {
+    msg.textContent = t('Add your Telegram, X or email.', 'ใส่ Telegram, X หรืออีเมลอย่างน้อยหนึ่งช่อง');
+    return;
+  }
+  if (!f.get('consent')) {
+    msg.textContent = t('Tick the box so we can contact you.', 'ติ๊กช่องยินยอมก่อนนะ');
+    return;
+  }
+  const btn = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+  btn.disabled = true;
+  msg.textContent = '';
+  try {
+    const r = await fetch('/api/waitlist', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        telegram: val('telegram'), x: val('x'), email: val('email'), wallet: val('wallet'), hp: val('website'),
+        consent: true, lang, src: 'landing', v: visitorId(),
+      }),
     });
+    if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || 'error');
+    form.innerHTML = `<div class="joined"><b>${t('You are on the list! 🌙', 'ลงชื่อเรียบร้อย! 🌙')}</b><span>${t('We will message you at each milestone.', 'เราจะแจ้งเมื่อมีความคืบหน้าสำคัญ')}</span><a class="btn btn-gold btn-sm" href="/play" data-play="joined">${t('Play while you wait', 'เล่นระหว่างรอ')}</a></div>`;
+  } catch (err) {
+    btn.disabled = false;
+    msg.textContent = t('Could not sign you up: ', 'ลงชื่อไม่สำเร็จ: ') + (err as Error).message;
   }
-  for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-play]')) {
-    a.addEventListener('click', () => track('play_click', { src: a.dataset.play, lang }));
-  }
-  for (const b of root.querySelectorAll<HTMLButtonElement>('[data-feedback]')) {
-    b.addEventListener('click', () => void import('../app/feedback').then((m) => m.openFeedback({ screen: 'landing' })));
-  }
-  const form = root.querySelector<HTMLFormElement>('form.wait')!;
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = new FormData(form);
-    const msg = form.querySelector<HTMLElement>('.msg')!;
-    const val = (k: string) => String(f.get(k) ?? '').trim();
-    if (!val('telegram') && !val('x') && !val('email')) {
-      msg.textContent = t('Add your Telegram, X or email.', 'ใส่ Telegram, X หรืออีเมลอย่างน้อยหนึ่งช่อง');
-      return;
-    }
-    if (!f.get('consent')) {
-      msg.textContent = t('Tick the box so we can contact you.', 'ติ๊กช่องยินยอมก่อนนะ');
-      return;
-    }
-    const btn = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
-    btn.disabled = true;
-    msg.textContent = '';
-    try {
-      const r = await fetch('/api/waitlist', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          telegram: val('telegram'), x: val('x'), email: val('email'), wallet: val('wallet'), hp: val('website'),
-          consent: true, lang, src: 'landing', v: visitorId(),
-        }),
-      });
-      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || 'error');
-      form.innerHTML = `<div class="joined"><b>${t('You are on the list! 🌙', 'ลงชื่อเรียบร้อย! 🌙')}</b><span>${t('We will message you at each milestone.', 'เราจะแจ้งเมื่อมีความคืบหน้าสำคัญ')}</span><a class="btn btn-gold btn-sm" href="/play" data-play="joined">${t('Play while you wait', 'เล่นระหว่างรอ')}</a></div>`;
-    } catch (err) {
-      btn.disabled = false;
-      msg.textContent = t('Could not sign you up: ', 'ลงชื่อไม่สำเร็จ: ') + (err as Error).message;
-    }
-  });
-}
+});
 
 if (!location.search) {
   setLangValue(lang);
-  render();
+  render(true);
   track('landing_view', { lang });
 }

@@ -155,6 +155,9 @@ console errors" and "no failed requests" for what it did.
   (`__perf()`) and the JS heap after a forced GC (`soak.json`); the hero-look textures must stay bounded (chibi.ts
   keeps what is on screen plus 6 looks). Then the page is hidden like a phone going to its home screen: one
   frame-time summary per scene must be sent, reach the admin overview and show on `/admin` (screenshot).
+- `landing-measure.mjs` (`node landing-measure.mjs <baseUrl> <label>`): one run of the landing page's measure
+  (docs/design/LANDING.md: paints, long tasks, layout shift, transfer, page height, scroll frames) as one JSON line;
+  compare two builds by alternating runs and taking medians.
 - `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page (Play on the first
   screen at four sizes, the night pattern, no game code or YouTube before a tap, reduced motion), old `/?replay=` links,
   TH / EN, waitlist, feedback, Play → `/play`, a script error thrown in the game (reported once per message, compact,

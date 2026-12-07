@@ -1686,12 +1686,11 @@ function pickForMeNow() {
   offerUndo(before, run, L(`เลือกให้: ${list} −${plan.spent}`, `Picked for you: ${list} −${plan.spent}`), undoShop);
   track('pick_for_me', { day: r.day, n: plan.steps.length });
   // the first use says in one line what it did (the button's title says it too)
-  const why = L('ซื้อการ์ดที่เข้ากับสายของ build ให้แล้วด้วยเงินวันนี้ · กดเลิกทำเพื่อคืนทั้งหมด', 'Bought what fits your build’s lines with today’s gold · Undo takes it all back');
   if (fetchStore(PICK_KEY) !== '1') {
     store(PICK_KEY, '1');
-    toast = why;
+    toast = L('ซื้อการ์ดที่เข้ากับสายของ build ให้แล้วด้วยเงินวันนี้ · กดเลิกทำเพื่อคืนทั้งหมด', 'Bought what fits your build’s lines with today’s gold · Undo takes it all back');
   }
-  [keeperLine, keeperMood] = [why, 'happy'];
+  [keeperLine, keeperMood] = [L('เลือกให้แล้วจ้า! ♪', 'Picked for you! ♪'), 'happy'];
   const at = plan.steps.map((x) => plan.run.skills.findIndex((k) => k.id === x.id)).filter((i) => i >= 0);
   afterRender = () => {
     for (const i of at) {
@@ -2003,7 +2002,7 @@ let splashTimer = 0;
 /** how long the day card stays before it fades out by itself */
 const SPLASH_MS = 2200;
 /** the one time it carries the "you can stop after any fight" line */
-const SPLASH_HINT_MS = 6000;
+const SPLASH_HINT_MS = 5000;
 /**
  * The day card (or ''): once per run day, on the first screen of the day (shop or relic), never during the tutorial.
  * A small card at the top that fades out by itself and never blocks the shop (design board "Day"): yesterday's
@@ -4158,7 +4157,8 @@ export function startUI(st: Stage) {
     const fighting = !!r && view === 'fighting';
     const shopping = !!r && runActive() && (view === 'shop' || view === 'relic' || view === 'lastchance' || view === 'mark');
     const here = document.visibilityState === 'visible' && (fighting || performance.now() - lastInput < DS.IDLE_S * 1000);
-    DS.tickDay(r && here && (fighting || shopping) ? { id: r.id, day: fighting ? lastDay : r.day } : null);
+    // a last chance or a mark to place comes before the next day's shop: its time belongs to that day (waitingDay)
+    DS.tickDay(r && here && (fighting || shopping) ? { id: r.id, day: fighting ? lastDay : waitingDay(r) } : null);
   }, 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') DS.saveDayClock();

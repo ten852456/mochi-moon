@@ -47,7 +47,8 @@ async function flow(vp) {
   const en = vp.lang === 'en';
   const upright = vp.opts.viewport.height > vp.opts.viewport.width;
   const wide = !upright;
-  const s = await session(vp, { keys: { 'mochi.lang': vp.lang } });
+  // 'mochi.stopHint': the once-only line was not shown yet (lib.mjs keeps it away for the other scripts)
+  const s = await session(vp, { keys: { 'mochi.lang': vp.lang, 'mochi.stopHint': '0' } });
   const events = [];
   s.p.on('request', (r) => {
     if (!r.url().endsWith('/api/events') || r.method() !== 'POST' || !r.postData()) return;

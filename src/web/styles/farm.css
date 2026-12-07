@@ -83,6 +83,13 @@ button.small { padding: 3px 10px; font-size: 0.88em; }
    spot, so the tabs move up where the title was (the title fades out then) */
 .pickv .pk-modes { position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); z-index: 5; width: min(560px, 92%); transition: bottom 0.4s, top 0.4s; }
 .pickv .pk-modes .mode-tabs { margin: 0; }
+/* the size of a Casual run (Moon Sprint or Classic): under the hero pick's title (the head lets taps through, these take them; with a card open the head is faded out and Start names the run) */
+.rules-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 6px auto 4px; width: min(430px, 92vw); pointer-events: auto; }
+.pickv.has-focus .rules-tabs { pointer-events: none; }
+.rules-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 44px; padding: 4px 8px; border-radius: 14px; background: rgba(20, 14, 50, 0.78); border: 2px solid rgba(255, 232, 196, 0.25); line-height: 1.2; }
+.rules-tab b { font-size: 1.02em; }
+.rules-tab small { opacity: 0.9; white-space: nowrap; }
+.rules-tab.on { border-color: var(--m-mint); background: rgba(46, 92, 84, 0.9); }
 .pickv .pk-modes .mode { background: rgba(20, 14, 50, 0.78); }
 .pickv .pk-modes .toast { position: static; transform: none; margin: 6px auto 0; animation: none; pointer-events: auto; text-align: center; }
 .pickv.has-focus .pk-modes { bottom: auto; top: 70px; }

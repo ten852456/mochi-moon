@@ -63,6 +63,8 @@ export interface OverData {
   wins: number;
   losses: number;
   winTarget: number;
+  /** a Moon Sprint (5 wins): cleared, not crowned */
+  sprint?: boolean;
   days: number;
   rating: number;
   /** longest win streak of the run */
@@ -98,6 +100,7 @@ const ms = (n: number) => `${Math.max(0, Math.round(n))}ms`;
 const at = (n: number) => `style="--at:${ms(n)}"`;
 
 function overTitle(d: OverData) {
+  if (d.won && d.sprint) return d.losses === 0 ? L('สปรินต์ไร้พ่าย!', 'Flawless Sprint!') : L('จบสปรินต์ดวงจันทร์!', 'Moon Sprint cleared!');
   if (d.won) return d.losses === 0 ? L('มงกุฎไร้พ่าย!', 'Flawless crown!') : L('มงกุฎดวงจันทร์!', 'Moon crown!');
   return d.conceded ? L('ยอมแพ้รอบนี้', 'Run ended (gave up)') : L('จบรอบแล้ว', 'Run over');
 }
@@ -105,6 +108,8 @@ function overTitle(d: OverData) {
 /** Win: pride. Loss: how close it was, said kindly (never more than the truth). */
 function overSub(d: OverData) {
   const toGo = d.winTarget - d.wins;
+  if (d.sprint && d.won) return L(`ชนะครบ ${d.winTarget} · จบทั้งรอบได้ในช่วงพักสั้นๆ`, `${d.winTarget} wins · a whole run in one short break`);
+  if (d.sprint && d.wins > 0) return L(`ชนะ ${d.wins} ครั้ง · อีก ${toGo} ชนะจบสปรินต์`, `${nWins(d.wins)} · ${toGo} more to clear the Sprint`);
   if (d.won) return L(`ชนะครบ ${d.winTarget} · โมจิของคุณสวมมงกุฎดวงจันทร์คืนนี้`, `${d.winTarget} wins · your mochi wears the moon crown tonight`);
   if (d.wins === 0)
     return d.conceded ? L('รอบใหม่เริ่มสดใสได้ทุกเมื่อ', 'A fresh run is always one tap away') : L('ทุกรอบสอนอะไรใหม่ ลองอีกครั้งนะ', 'Every run teaches something: have another go');
@@ -177,7 +182,7 @@ function defendBlock(d: OverData) {
       <span>${L(`ผู้เล่นคนอื่นในวันที่ 1–${d.days} อาจเจอ build ของคุณในสนาม`, `Other players on days 1–${d.days} may meet your builds in the arena`)}</span></div></div>
     <div class="re-share">
       <div class="re-card" data-card><span class="muted small">${L('กำลังวาดการ์ด…', 'Drawing your card…')}</span></div>
-      <div class="actions re-share-a"><button class="primary" data-a="shareCard">${L('แชร์การ์ดมงกุฎ', 'Share your crown card')}</button><button class="ghost" data-a="saveCard">${L('บันทึกรูป', 'Save image')}</button></div>
+      <div class="actions re-share-a"><button class="primary" data-a="shareCard">${d.sprint ? L('แชร์การ์ดรอบนี้', 'Share your card') : L('แชร์การ์ดมงกุฎ', 'Share your crown card')}</button><button class="ghost" data-a="saveCard">${L('บันทึกรูป', 'Save image')}</button></div>
     </div>
   </div>`;
 }

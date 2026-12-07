@@ -357,7 +357,7 @@ async function runs() {
     a.won += v.won;
   }
   if (Object.keys(byTier).length > 1)
-    console.log('reach 8 by runner tier: ' + BOT_TIERS.filter((t) => byTier[t]).map((t) => `${t} ${pct(byTier[t].won / byTier[t].runs, 0)}`).join(' · '));
+    console.log(`reach ${WIN_TARGET} by runner tier: ` + BOT_TIERS.filter((t) => byTier[t]).map((t) => `${t} ${pct(byTier[t].won / byTier[t].runs, 0)}`).join(' · '));
 
   const sum = (k: 'runs' | 'repeat3' | 'dead' | 'deadRepeat' | 'deadMajority') => res.reduce((n, x) => n + x[k], 0);
   const repeats = {

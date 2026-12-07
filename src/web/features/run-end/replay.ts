@@ -18,6 +18,8 @@ export interface ReplayInput {
   hero: string;
   heroName: string;
   mode: ArenaMode;
+  /** the last run's rules (a Casual run only: Ranked is always Classic) */
+  rules?: 'classic' | 'sprint';
   /** on chain the program deals the heroes: always the hero pick */
   chain: boolean;
   /** this hero can start a Casual run now (owned or on today's free rotation) */
@@ -31,6 +33,8 @@ export interface ReplayPlan {
   /** start = the run starts at once in the day-1 shop; pick = the hero pick opens */
   go: 'start' | 'pick';
   mode: ArenaMode;
+  /** the rules the next run starts with: the last Casual run's, Classic for anything else */
+  rules: 'classic' | 'sprint';
   /** the same hero and the same mode as the last run */
   same: boolean;
   label: string;
@@ -39,6 +43,12 @@ export interface ReplayPlan {
 }
 
 export function replayPlan(i: ReplayInput): ReplayPlan {
+  const p = plan(i);
+  // a Sprint is repeated as a Sprint and says so on the button; on chain and after Ranked the next run is Classic
+  const sprint = !i.chain && i.mode === 'casual' && i.rules === 'sprint';
+  return { ...p, rules: sprint ? 'sprint' : 'classic', note: sprint && p.go === 'start' ? L('สปรินต์ · ชนะ 5 · ฟรี', 'Sprint · 5 wins · free') : p.note };
+}
+function plan(i: ReplayInput): Omit<ReplayPlan, 'rules'> {
   const again = L('เล่นอีกรอบ', 'Play again');
   if (i.chain) return { go: 'pick', mode: i.mode, same: false, label: again, note: L('เลือกฮีโร่', 'choose a hero') };
   const away = L(`วันนี้เล่น ${i.heroName} ไม่ได้`, `${i.heroName} is not playable today`);
@@ -76,6 +86,8 @@ export interface GoalInput {
   wins: number;
   losses: number;
   winTarget: number;
+  /** a Moon Sprint: the goals of one Classic run (crown, flawless crown, first Seal, best wins) are not said after it */
+  sprint?: boolean;
   /** this hero has worn the crown / a flawless crown was ever won / best wins in one run (after this run) */
   crowned: boolean;
   flawless: boolean;
@@ -115,15 +127,15 @@ function goals(i: GoalInput): (Goal & { left: number })[] {
   }
   // goals of one run: a run's wins do not carry over, so each says the whole target and how short this run fell
   const toGo = i.winTarget - i.wins;
-  if (!i.won && !i.crowned)
+  if (!i.sprint && !i.won && !i.crowned)
     add('crown', toGo / i.winTarget, L(`มงกุฎดวงจันทร์ของ ${i.heroName}: ชนะ ${i.winTarget} ในรอบเดียว (รอบนี้ ${i.wins} ขาดอีก ${toGo})`, `The moon crown for ${i.heroName}: ${i.winTarget} wins in one run (this run: ${i.wins}, ${toGo} short)`));
-  if (i.seals === 0 && i.wins < i.sealWins) {
+  if (!i.sprint && i.seals === 0 && i.wins < i.sealWins) {
     const n = i.sealWins - i.wins;
     add('seal', n / i.sealWins, L(`ตราใบแรก: ชนะ ${i.sealWins} ครั้งในรอบเดียว (รอบนี้ ${i.wins} ขาดอีก ${n})`, `Your first Seal: win ${i.sealWins} fights in one run (this run: ${i.wins}, ${n} short)`));
   }
-  if (i.won && i.losses > 0 && !i.flawless)
+  if (!i.sprint && i.won && i.losses > 0 && !i.flawless)
     add('flawless', i.losses / i.winTarget, L(`มงกุฎไร้พ่าย: ชนะ ${i.winTarget} แพ้ 0 (รอบนี้แพ้ ${i.losses})`, `A flawless crown: ${i.winTarget} wins, 0 losses (this run: ${i.losses})`));
-  if (!i.won && i.wins < i.bestWins) {
+  if (!i.sprint && !i.won && i.wins < i.bestWins) {
     const n = i.bestWins + 1 - i.wins;
     add('best', n / i.winTarget, L(`ชนะให้เกินสถิติ ${i.bestWins} ครั้งในรอบเดียวของคุณ (รอบนี้ ${i.wins})`, `Beat your best of ${i.bestWins} ${wins(i.bestWins)} in one run (this run: ${i.wins})`));
   }

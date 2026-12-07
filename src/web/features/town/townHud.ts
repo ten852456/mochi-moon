@@ -21,7 +21,7 @@ export interface TownHudCtx {
   /** a run is in progress (Play says Continue) */
   running: boolean;
   /** the open run's day (null = no run open): the day that waits, the wins so far, the minutes one day takes this player */
-  runDay: { day: number; wins: number; mins: number; hero: string; art: string } | null;
+  runDay: { day: number; wins: number; target: number; mins: number; hero: string; art: string } | null;
   marketOpen: boolean;
   /** phones: which card shows under the map; short landscape screens: which card is open (null = both folded) */
   tab: TownTab | null;
@@ -88,7 +88,7 @@ function todayRows(ctx: TownHudCtx): Row[] {
   if (rd)
     rows.push({
       icon: rd.art || '⚔️',
-      t: `${esc(rd.hero)} · ${dayText(rd.day, rd.wins)}`,
+      t: `${esc(rd.hero)} · ${dayText(rd.day, rd.wins, rd.target)}`,
       sub: `${sizeText(rd.mins)} · ${L('หยุดหลังไฟต์ไหนก็ได้', 'stop after any fight')}`,
       btn: `<button class="tn-act pink" data-today="run" data-daycard="today" data-a="enterArena">${L('เล่นต่อ', 'Continue')}</button>`,
     });
@@ -222,7 +222,7 @@ function navHTML(ctx: TownHudCtx): string {
   return `<nav class="tn-nav" aria-label="${esc(L('เมนูเมือง', 'Town menu'))}">
     <button class="tn-nav-i tn-n-town${idleOn ? ' cur' : ''}" data-a="townTab" data-i="${idleOn ? 'today' : 'idle'}" aria-pressed="${idleOn}">${ICON.home}<span>${L('เมือง · idle', 'Town · idle')}</span></button>
     <button class="tn-nav-i tn-n-hero" data-a="goto" data-i="hall" data-key="h">${ICON.hero}<span>${L('ฮีโร่', 'Heroes')}</span></button>
-    <button class="tn-play" data-a="enterArena"${rd ? ' data-daycard="play"' : ''} data-key="Enter" aria-label="${esc(rd ? `${L('เล่นต่อ', 'Continue')}: ${dayLine(rd.day, rd.wins, rd.mins)}` : ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
+    <button class="tn-play" data-a="enterArena"${rd ? ' data-daycard="play"' : ''} data-key="Enter" aria-label="${esc(rd ? `${L('เล่นต่อ', 'Continue')}: ${dayLine(rd.day, rd.wins, rd.mins, rd.target)}` : ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
       <span class="tn-play-s">${ctx.running ? L('ต่อ', 'Go') : L('เล่น', 'Play')}</span>
       <span class="tn-play-l"><b>${rd ? `${L('เล่นต่อ', 'Continue')} · ${L('วันที่', 'Day')} ${rd.day}` : ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น · สนามประลอง', 'Play · Arena')}</b><small>${rd ? sizeText(rd.mins) : f?.runLimit ? L(`ทั่วไปฟรี · แรงค์ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`) : L('ทั่วไปฟรี', 'Casual is free')}</small></span></button>
     ${ctx.again && !ctx.running ? `<button class="tn-again" data-a="replay" data-i="town" aria-label="${esc(`${ctx.again.label} · ${ctx.again.note}`)}" title="${esc(`${ctx.again.label} · ${ctx.again.note}`)}">${ctx.again.art}<span class="tn-again-t"><b>↻ ${L('เล่นอีกรอบ', 'Play again')}</b><small>${esc(ctx.again.hero)} · ${esc(ctx.again.note)}</small></span></button>` : ''}

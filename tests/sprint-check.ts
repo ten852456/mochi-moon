@@ -120,8 +120,8 @@ check('the lone wolf relic waits for the second relic day (Sprint day 3, Classic
   const opp = aiBuild('pyro', 6, ['burn'], 5);
   const a = simulate(sprint, opp, 99, 6);
   const b = simulate(classic, opp, 99, 6);
-  check("combat reads the build's rules: the two builds enter the fight with different ult levels", a.sides[0].ultLv === 2 && b.sides[0].ultLv === 1);
-  check('each side fights by its own rules (a Sprint build against a Classic one)', simulate(classic, sprint, 5, 6).sides.map((x) => x.ultLv).join() === '1,2');
+  check("combat reads the build's rules: the two builds enter the fight with different ult levels", a.sides![0].ultLv === 2 && b.sides![0].ultLv === 1);
+  check('each side fights by its own rules (a Sprint build against a Classic one)', simulate(classic, sprint, 5, 6).sides!.map((x) => x.ultLv).join() === '1,2');
   check('the fight is deterministic for a Sprint build too', JSON.stringify(simulate(sprint, opp, 99, 6)) === JSON.stringify(a));
 }
 
@@ -185,6 +185,7 @@ const { db } = await import('../src/server/store');
 const { stardustMult } = await import('../src/sim/farm');
 let ipN = 0;
 const ip = () => `10.9.${(ipN >> 8) & 255}.${ipN++ & 255}`;
+// biome-ignore lint/suspicious/noExplicitAny: the handlers answer loose JSON, read here field by field
 type J = Record<string, any>;
 
 /** a bot plays one whole run through the real handlers, like the browser does (the server's relic offers, in order) */

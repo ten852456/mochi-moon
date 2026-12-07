@@ -11,7 +11,7 @@
  * too). Not in the guided tutorial either (it teaches buying by hand).
  */
 import { botBranch } from '../../../sim/bot';
-import { HEROES_BY_ID, ULT_LV2_LV3, ULT_PIECES, inLine, ultLv3, ultPieces } from '../../../sim/heroes';
+import { HEROES_BY_ID, ULT_PIECES, inLine, ultLv2Need, ultLv3, ultPieces } from '../../../sim/heroes';
 import { activeBonuses } from '../../../sim/links';
 import { buy, moveSkill, offerChoices, priceOf, slotsOf, upgradeOf, type Offer, type RunState } from '../../../sim/run';
 import { SKILLS, nodeOf } from '../../../sim/skills';
@@ -52,7 +52,7 @@ export function pickScore(r: RunState, o: Offer, tips: readonly string[] = []): 
     if (!upgradeOf(r, o)) return 0;
     // an upgrade of something owned; a star is a late gold sink, a Lv3 on a line skill is a piece of the ultimate's Lv2
     score = o.star ? 2.5 : 3.5;
-    if (own && !o.star && o.v.length === 2 && ultLv3(r) < ULT_LV2_LV3) score += 1;
+    if (own && !o.star && o.v.length === 2 && ultLv3(r) < ultLv2Need(r)) score += 1;
     if (own) score += 1;
   } else {
     if (r.skills.some((k) => k.id === o.id) || r.skills.length >= slotsOf(r)) return 0;

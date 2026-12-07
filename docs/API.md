@@ -31,6 +31,15 @@ Runs one fight of the day. Request:
 
 `playerId` is optional (but send it: it stops you meeting your own other runs). `rating` is clamped to 0–3000.
 
+Run rules (sim v23, `src/sim/rules.ts`): day 1 of a new run may carry `"rules": "sprint"` to start a **Moon Sprint**
+(5 wins, 8 HP; Casual only), and every build of that run then carries `"rules": "sprint"` too. No field (or
+`"classic"`) is the 10-win Classic run, whose builds carry no mark. From day 2 on the server's own record of the run
+decides; the field is ignored. The server validates a build with its run's rules, refuses a build whose mark does not
+match the run (`400 build rules do not match this run`), refuses `rules: sprint` with `mode: ranked` or `tutorial`
+(`400 {code: 'sprint_casual_only'}`), and matches a Sprint build only against Sprint builds (its own pool, its own AI).
+The response says `"rules": "sprint"` for a Sprint fight. A Sprint run's day-1 relic must come from
+`POST /api/sprint/start` (below); days 3 and 5 are offered in the fight responses like any relic day.
+
 Matchmaking:
 
 1. Candidates: saved builds of the same day, not this run, not this player, and **not a snapshot or opponent run
@@ -57,6 +66,16 @@ Response:
 
 AI opponent: `"opponent": { "name": "AI · นักรบหนาม", "ai": true, "tier": "easy", "arch": "tank", … }`, `"match": { "window": null, "pool": 0 }`.
 
+## POST /api/sprint/start
+
+`{ "playerId": "p-8d1e…", "hero": "knight" }` → `{ "relics": ["ironhide", "sigil", "sundial"], "re": [["…", "…", "…"]] }`
+
+The day-1 relic offer of this player's next Moon Sprint (`re` = its rerolls, in order). The offer comes from a seed
+only the server knows; the same seed is kept until a Sprint's first fight uses it, so asking again returns the same
+offer (for another hero: that hero's offer of the same seed). The run's first fight is checked against it: a day-1
+relic that is not in this offer (or its rerolls) is refused, and a Sprint that never asked has no day-1 relic.
+429 over 60 calls a minute per IP; players with no town yet share the Ranked offer's budget of new players per IP.
+
 ## GET /api/replay/:fightId
 
 ```json
@@ -67,7 +86,8 @@ AI opponent: `"opponent": { "name": "AI · นักรบหนาม", "ai": t
 ## GET /api/scout?day=&rating=&runId=&playerId=
 
 Today's arena before a fight: the archetype mix of the builds the next fight could meet (same rules as matchmaking,
-including the no-repeat filter when `runId` is given). No builds and no names are returned.
+including the no-repeat filter when `runId` is given). No builds and no names are returned. A run on record is
+scouted by its own rules; before a run's first fight `&rules=sprint` scouts the Moon Sprint pool.
 
 ```json
 { "day": 2, "total": 3, "window": 200,

@@ -4,9 +4,9 @@
  * Pure HTML strings from the run state; nothing here changes the run.
  */
 import { L } from '../../../shared/i18n';
-import { RELIC_DAYS } from '../../../sim/relics';
 import { sizeText } from './daySize';
-import { LATE_DAY, LV3_DAY, STAR_DAY, WIN_TARGET, priceOf, slotsFor, slotsOf, upgradeOf, type RunState } from '../../../sim/run';
+import { rulesOf } from '../../../sim/rules';
+import { priceOf, slotsFor, slotsOf, upgradeOf, type RunState } from '../../../sim/run';
 
 const GIFT =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v10H4zM2 7h20v3H2zM12 7v13M12 7c-2-4-6-4-6-1s6 1 6 1c0 0 6 2 6-1s-4-3-6 1" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
@@ -18,13 +18,14 @@ const CROWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L1
 const MAX_DOTS = 9;
 
 /** A relic day still ahead (picked or skipped ones are gone). */
-const relicAhead = (r: RunState, d: number) => RELIC_DAYS.includes(d) && !(r.relicDays ?? []).includes(d);
+const relicAhead = (r: RunState, d: number) => rulesOf(r).relicDays.includes(d) && !(r.relicDays ?? []).includes(d);
 
 /**
  * Everything special about day d, most important first: relic, slot, then the shop's milestones (Lv3 upgrades,
  * star cards, the late shop), so the middle of a run has things to look forward to too.
  */
 export function dayNewsList(r: RunState, d: number): string[] {
+  const { lv3Day: LV3_DAY, starDay: STAR_DAY, lateDay: LATE_DAY } = rulesOf(r);
   return [
     relicAhead(r, d) ? L('เลือกของวิเศษ', 'pick a relic') : '',
     d > 1 && slotsFor(d) > slotsFor(d - 1) ? L('ช่อง skill +1', '+1 skill slot') : '',
@@ -72,9 +73,11 @@ export function runPathHTML(r: RunState, mins = 0) {
     const n = dayNews(r, d);
     if (n) news = L(`วันที่ ${d}: ${n}`, `Day ${d}: ${n}`);
   }
+  const WIN_TARGET = rulesOf(r).winTarget;
+  const goal = rulesOf(r).id === 'sprint' ? L('จบสปรินต์', 'Sprint clear') : L('มงกุฎ', 'the crown');
   return `<div class="run-path" role="group" aria-label="${L('เส้นทางรอบนี้', 'This run’s path')}">
-    <div class="rp-line">${dots.join('<b class="rp-link" aria-hidden="true"></b>')}<b class="rp-link rp-fill" aria-hidden="true"></b><i class="rp-crown" title="${L(`ชนะ ${WIN_TARGET} = มงกุฎ`, `${WIN_TARGET} wins = the crown`)}">${CROWN}</i></div>
-    <div class="rp-cap">${mins ? `<span class="rp-size">${L('วันนี้', 'Today')}: ${sizeText(mins)}</span>` : ''}<span class="rp-news">${news}</span><span>${L(`ชนะ ${r.wins}/${WIN_TARGET} = มงกุฎ`, `${r.wins}/${WIN_TARGET} wins = the crown`)}</span></div>
+    <div class="rp-line">${dots.join('<b class="rp-link" aria-hidden="true"></b>')}<b class="rp-link rp-fill" aria-hidden="true"></b><i class="rp-crown" title="${L(`ชนะ ${WIN_TARGET} = ${goal}`, `${WIN_TARGET} wins = ${goal}`)}">${CROWN}</i></div>
+    <div class="rp-cap">${mins ? `<span class="rp-size">${L('วันนี้', 'Today')}: ${sizeText(mins)}</span>` : ''}<span class="rp-news">${news}</span><span>${L(`ชนะ ${r.wins}/${WIN_TARGET} = ${goal}`, `${r.wins}/${WIN_TARGET} wins = ${goal}`)}</span></div>
   </div>`;
 }
 

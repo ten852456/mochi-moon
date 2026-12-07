@@ -149,6 +149,31 @@ check('the game day is the Bangkok day (same as the farm)', dayName(bkDayNum(T('
   assert.deepEqual(utcDaysFor(T('2026-12-17T18:00:00Z'), 1), ['2026-12-17']); // Dec 18 01:00 Bangkok: the game day began at 17:00 UTC on Dec 17
 }
 
+// ---------- 2b. Casual runs by their rules (sim v23: Classic and Moon Sprint) ----------
+{
+  const ev = (e: string, p: string, iso: string, more: Record<string, unknown> = {}): EventRow => ({ e, t: T(iso), p, ...more });
+  const evs: EventRow[] = [
+    ev('run_start', 'S1', '2026-12-10T03:00:00Z', { mode: 'casual', rules: 'sprint' }),
+    ev('run_end', 'S1', '2026-12-10T03:14:00Z', { mode: 'casual', rules: 'sprint', won: true, days: 6, secs: 780 }),
+    ev('run_start', 'S1', '2026-12-10T03:20:00Z', { mode: 'casual', rules: 'sprint' }),
+    ev('run_end', 'S1', '2026-12-10T03:36:00Z', { mode: 'casual', rules: 'sprint', won: false, days: 8, secs: 900 }),
+    ev('game_open', 'S1', '2026-12-11T03:00:00Z'), // back the next day
+    ev('run_start', 'S2', '2026-12-10T05:00:00Z', { mode: 'casual', rules: 'sprint' }), // started, never ended, not seen again
+    ev('run_start', 'C1', '2026-12-10T03:00:00Z', { mode: 'casual', rules: 'classic' }),
+    ev('run_end', 'C1', '2026-12-10T03:30:00Z', { mode: 'casual', rules: 'classic', won: false, days: 13, secs: 1560 }),
+    ev('run_end', 'C2', '2026-12-10T04:00:00Z', { mode: 'casual', won: true, days: 12 }), // a row from before the rules were logged: Classic
+    ev('run_start', 'R1', '2026-12-10T03:00:00Z', { mode: 'ranked', rules: 'classic' }),
+    ev('run_end', 'R1', '2026-12-10T03:30:00Z', { mode: 'ranked', rules: 'classic', won: true, days: 11, secs: 1500 }), // Ranked is not in this table
+    ev('run_end', 'S3', '2026-12-12T03:30:00Z', { mode: 'casual', rules: 'sprint', won: true, days: 5, secs: 600 }), // today: its next day is not over
+  ];
+  const r = retention(evs, T('2026-12-12T05:00:00Z'), { days: 7 });
+  const [c, s] = r.runRules;
+  check('runs by rules: one row for Classic and one for Sprint', r.runRules.length === 2 && c.rules === 'classic' && s.rules === 'sprint');
+  check('Sprint: 3 started, 3 ended, 2 cleared, the middle run 6 days and 13 minutes', s.started === 3 && s.ended === 3 && s.cleared === 2 && s.medDays === 6 && s.medMin === 13, s);
+  check('Sprint: of the players who ended one on a day whose next day is over, 1 of 1 came back', s.back?.back === 1 && s.back.of === 1, s.back);
+  check('Classic: Casual only (no Ranked run), a row with no rules is Classic, nobody came back', c.started === 1 && c.ended === 2 && c.cleared === 1 && c.medDays === 12.5 && c.medMin === 26 && c.back?.back === 0 && c.back.of === 2, c);
+}
+
 // ---------- 3. the event log: budgets and rotation ----------
 {
   const dir = mkdtempSync(join(tmpdir(), 'mochi-evlog-'));
@@ -192,12 +217,12 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'mochi-retention-'));
   // every allowed name is kept, anything else is not; fields are cleaned
   const res = site.handleEvents({ v: 'visitor-abc123', p: pid, events: [...CLIENT_EVENTS.map((e) => ({ e })), { e: 'fight' }, { e: 'town_collect' }, { e: 'nope' }] }, '10.0.0.1');
   check('every allowlisted name is kept, server names and unknown ones are dropped', (res.json as { ok: number }).ok === CLIENT_EVENTS.length, res.json);
-  site.handleEvents({ v: 'visitor-abc123', p: pid, events: [{ e: 'session_start', session_n: 123456, days_since_last: 3.4, bogus: 'x' }, { e: 'quit', screen: 'shop<script>', run_day: -5 }, { e: 'run_start', hero: 'knight', mode: 'ranked' }, { e: 'first_step', step: 'repair' }, { e: 'story', action: 'skipped', panel: 2, src: 'prologue' }, { e: 'today_tap', row: 'collect' }, { e: 'replay_tap', src: 'end', same: 1, mode: 'casual' }, { e: 'next_goal_shown', kind: 'crown' }] }, '10.0.0.1');
+  site.handleEvents({ v: 'visitor-abc123', p: pid, events: [{ e: 'session_start', session_n: 123456, days_since_last: 3.4, bogus: 'x' }, { e: 'quit', screen: 'shop<script>', run_day: -5 }, { e: 'run_start', hero: 'knight', mode: 'ranked', rules: 'sprint<b>' }, { e: 'first_step', step: 'repair' }, { e: 'story', action: 'skipped', panel: 2, src: 'prologue' }, { e: 'today_tap', row: 'collect' }, { e: 'replay_tap', src: 'end', same: 1, mode: 'casual' }, { e: 'next_goal_shown', kind: 'crown' }] }, '10.0.0.1');
   const got = rows();
   const one = (e: string) => got.filter((x) => x.e === e).at(-1)!;
   check('session_start: numbers are rounded and capped, unknown fields are dropped', one('session_start').session_n === 99_999 && one('session_start').days_since_last === 3 && !('bogus' in one('session_start')), one('session_start'));
   check('quit: text is cleaned, a negative number is 0', one('quit').screen === 'shopscript' && one('quit').run_day === 0, one('quit'));
-  check('run_start carries the mode', one('run_start').mode === 'ranked' && one('run_start').hero === 'knight', one('run_start'));
+  check('run_start carries the mode and the run rules (cleaned like any word)', one('run_start').mode === 'ranked' && one('run_start').hero === 'knight' && one('run_start').rules === 'sprintb', one('run_start'));
   check('first_step, story and today_tap keep their fields', one('first_step').step === 'repair' && one('story').action === 'skipped' && one('story').panel === 2 && one('today_tap').row === 'collect');
   check('replay_tap and next_goal_shown keep their fields', one('replay_tap').src === 'end' && one('replay_tap').same === 1 && one('replay_tap').mode === 'casual' && one('next_goal_shown').kind === 'crown', [one('replay_tap'), one('next_goal_shown')]);
   site.handleEvents({ v: 'visitor-abc123', p: pid, events: [{ e: 'defense_card', act: 'show', wins: 4, losses: 1 }, { e: 'defense_seen', wins: 9, losses: 9 }] }, '10.0.0.1');

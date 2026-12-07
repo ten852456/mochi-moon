@@ -32,6 +32,8 @@ export interface RunStats {
   streak: number;
   /** your biggest single hit of the run (0 = unknown) */
   hit: number;
+  /** a Moon Sprint (5 wins): its clear is not a crown, so it counts as a run, a hero, a streak and a hit only */
+  sprint?: boolean;
 }
 
 /** Records before and after one run (fixed once per run, so a reload shows the same "new best!" badges). */
@@ -104,10 +106,10 @@ export function recapFor(s: RunStats): Recap {
     bestWins: Math.max(prev.bestWins, s.wins),
     bestStreak: Math.max(prev.bestStreak, s.streak),
     bigHit: Math.max(prev.bigHit, s.hit),
-    crowns: prev.crowns + (s.won ? 1 : 0),
-    flawless: prev.flawless + (s.won && s.losses === 0 ? 1 : 0),
+    crowns: prev.crowns + (s.won && !s.sprint ? 1 : 0),
+    flawless: prev.flawless + (s.won && !s.sprint && s.losses === 0 ? 1 : 0),
     heroes: add(prev.heroes, s.hero),
-    crowned: s.won ? add(prev.crowned, s.hero) : prev.crowned,
+    crowned: s.won && !s.sprint ? add(prev.crowned, s.hero) : prev.crowned,
   };
   write(KEY, cur);
   write(recapKey(s.runId), { prev, cur });
@@ -127,10 +129,12 @@ export interface Fresh {
 export function freshRecords(s: RunStats, r: Recap, serverBest?: number): Fresh[] {
   const out: Fresh[] = [];
   const firstRun = r.prev.runs === 0;
-  if (s.won && r.prev.crowns === 0) out.push({ kind: 'crown', icon: 'crown', text: L('มงกุฎแรกของคุณ!', 'Your first crown!') });
+  if (s.sprint) {
+    // no crown records after a Sprint
+  } else if (s.won && r.prev.crowns === 0) out.push({ kind: 'crown', icon: 'crown', text: L('มงกุฎแรกของคุณ!', 'Your first crown!') });
   else if (s.won && !r.prev.crowned.includes(s.hero))
     out.push({ kind: 'hero', icon: 'crown', text: L(`มงกุฎแรกของ ${HEROES_BY_ID[s.hero]?.name ?? s.hero}`, `First crown for ${HEROES_BY_ID[s.hero]?.name ?? s.hero}`) });
-  if (s.won && s.losses === 0 && r.prev.flawless === 0) out.push({ kind: 'flawless', icon: 'sparkle', text: L('ไร้พ่ายครั้งแรก 10–0!', 'First flawless 10–0!') });
+  if (!s.sprint && s.won && s.losses === 0 && r.prev.flawless === 0) out.push({ kind: 'flawless', icon: 'sparkle', text: L('ไร้พ่ายครั้งแรก 10–0!', 'First flawless 10–0!') });
   const otherDevice = serverBest !== undefined && serverBest > s.wins;
   if (!s.won && !firstRun && s.wins > r.prev.bestWins && !otherDevice)
     out.push({ kind: 'wins', icon: 'trophy', text: L(`สถิติใหม่: ชนะ ${s.wins}!`, `New best: ${nWins(s.wins)}!`) });

@@ -116,6 +116,8 @@ build valid for that day and of that hero. If the server already saw this run wi
 counted losses = max(claimed, losses recorded). `capped: true` when the claim was higher.
 
 Reward (ผงดาว / `stardust`) by counted wins: `0:5 1:10 2:15 3:25 4:35 5:50 6:65 7:80 8:100 9:120 10:160`, +70 for a flawless 10–0.
+A Moon Sprint pays half of that at the same progress (w wins = half of 2w wins, rounded up): `0:3 1:8 2:18 3:33 4:50 5:80`,
+with no flawless bonus. The mode's multiplier (Casual: half) comes after.
 
 ```json
 { "already": false,

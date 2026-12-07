@@ -65,6 +65,8 @@ export const runMinutes = (rules: RulesId, dayMin: number) => Math.max(1, Math.r
 export const rulesName = (rules: RulesId) => (rules === 'sprint' ? L('สปรินต์', 'Sprint') : L('คลาสสิก', 'Classic'));
 export const rulesChoiceText = (rules: RulesId, dayMin: number) =>
   `${rulesName(rules)} · ${L(`ชนะ ${RULES[rules].winTarget}`, `${RULES[rules].winTarget} wins`)} · ${L(`~${runMinutes(rules, dayMin)} นาที`, `~${runMinutes(rules, dayMin)} min`)}`;
+/** under the choice: what only the 10-win Classic run gives (a Sprint build is not a Hero Book Save, so it never climbs the Tower; a Sprint clear is not a crown) */
+export const classicOnlyText = () => L('สมุดฮีโร่ มงกุฎ หอคอย: คลาสสิกเท่านั้น', 'Hero Book, crowns and Tower: Classic only');
 /** once, on a new run's first shop */
 export const stopHintText = () => L('หยุดหลังไฟต์ไหนก็ได้ รอบนี้จะรออยู่ในเมือง', 'You can stop after any fight; your run waits in the town.');
 /** the toast after "Leave for now" */

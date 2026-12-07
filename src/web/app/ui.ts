@@ -835,9 +835,9 @@ const askVault = (when: View[]) => {
 };
 /** arena mode picked on the hero-pick screen (remembered): casual is free, ranked costs a ticket */
 let pickMode: 'casual' | 'ranked' = fetchStore('mochi.mode') === 'ranked' ? 'ranked' : 'casual';
-/** the kind of Casual run chosen at the hero pick (sim v23, src/sim/rules.ts): the 10-win Classic, or the 5-win Moon Sprint. Remembered; Play again keeps it. */
+/** the kind of Casual run chosen at the hero pick (sim v23, src/sim/rules.ts): the 10-win Classic, or the 5-win Moon Sprint. Remembered; Play again keeps it. Until the player chooses, the Sprint is chosen (owner, 2026-12-08: the short run is the easier one to start). */
 const RULES_KEY = 'mochi.rules';
-let pickRules: RulesId = fetchStore(RULES_KEY) === 'sprint' ? 'sprint' : 'classic';
+let pickRules: RulesId = fetchStore(RULES_KEY) === 'classic' ? 'classic' : 'sprint';
 /** a Sprint can start here: Casual only, never on chain (the program plays Classic), never the guided first run (its steps are written for Classic) */
 const sprintOk = () => pickMode === 'casual' && !chainOn() && !seedPick && !tutorialFight && !document.querySelector('.gd-root');
 /** the rules the next run starts with */
@@ -1120,7 +1120,7 @@ function renderTitle() {
     </div>`;
   // the size of a Casual run: Sprint (5 wins) or Classic (10 wins), each with its length at this player's own pace
   const rulesTab = (id: RulesId, key: string) => `<button role="tab" class="rules-tab${pickRules === id ? ' on' : ''}" aria-selected="${pickRules === id}" data-a="pickRules" data-i="${id}" data-key="${key}" aria-label="${esc(DS.rulesChoiceText(id, DS.dayMinutes()))}"><b>${DS.rulesName(id)}</b><small>${L(`ชนะ ${RULES[id].winTarget}`, `${RULES[id].winTarget} wins`)} · ${L(`~${DS.runMinutes(id, DS.dayMinutes())} นาที`, `~${DS.runMinutes(id, DS.dayMinutes())} min`)}</small></button>`;
-  const rulesTabs = !runActive() && sprintOk() ? `<div class="rules-tabs" role="tablist" aria-label="${esc(L('ความยาวของรอบ', 'Run length'))}">${rulesTab('sprint', 's')}${rulesTab('classic', 'l')}</div>` : '';
+  const rulesTabs = !runActive() && sprintOk() ? `<div class="rules-tabs" role="tablist" aria-label="${esc(L('ความยาวของรอบ', 'Run length'))}">${rulesTab('sprint', 's')}${rulesTab('classic', 'l')}</div><p class="rules-note">${DS.classicOnlyText()}</p>` : '';
   const shown = runActive() ? rulesOf(run) : RULES[startRules()];
   const look = (id: string) => (chainOn() || (pickMode === 'ranked' ? rankedSeed : nextSeed) != null ? offerLook(id) : 0);
   // the arena fills the screen; 3 cards are dealt over it. Tap one → it flips to its details and slides aside while
@@ -1173,7 +1173,7 @@ function renderTitle() {
     <button class="ghost back" data-a="town" data-key="Escape" aria-label="${esc(L('กลับเมือง', 'Back to town'))}">←</button>
     <label class="name"><span aria-hidden="true">✏</span> <input id="name" maxlength="24" value="${esc(fetchStore(NAME_KEY) ?? '')}" placeholder="${L('ชื่อของคุณ', 'Your name')}" aria-label="${esc(L('ชื่อของคุณ', 'Your name'))}"></label>
   </div>
-  <div class="pk-head">
+  <div class="pk-head${rulesTabs ? ' has-choice' : ''}">
     <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
     ${rulesTabs}
     <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${shown.winTarget}`, `${shown.winTarget} wins`)} <span class="sep">·</span> ❤ ${shown.startHp} HP</p>
@@ -2518,7 +2518,9 @@ function winRewardHTML(r: R.RunState) {
     <div class="wr-row">
       <span class="wr-chip wr-gold">🪙 ${L('พรุ่งนี้ได้', 'Tomorrow')} <b>+${inc.base + inc.bonus}</b>${inc.bonus ? ` <small>(${L('โบนัสชนะติด', 'streak bonus')} +${inc.bonus})</small>` : ''}</span>
       ${r.streak >= 2 ? `<span class="wr-chip wr-streak">🔥 ${L(`ชนะติด ${r.streak}`, `${r.streak} in a row`)}</span>` : ''}
-      <span class="wr-chip wr-crown">👑 ${left ? L(`อีก ${left} ชนะ ได้มงกุฎ`, `${left} more for the crown`) : L('ได้มงกุฎ!', 'Crown!')}</span>
+      ${rulesOf(r).id === 'sprint'
+        ? `<span class="wr-chip wr-sprint">⚡ ${left ? L(`อีก ${left} ชนะ จบสปรินต์`, `${left} more to clear the Sprint`) : L('จบสปรินต์!', 'Sprint cleared!')}</span>`
+        : `<span class="wr-chip wr-crown">👑 ${left ? L(`อีก ${left} ชนะ ได้มงกุฎ`, `${left} more for the crown`) : L('ได้มงกุฎ!', 'Crown!')}</span>`}
     </div>
   </div>`;
 }
@@ -2715,7 +2717,7 @@ function cardData(r: R.RunState): CardData {
   return {
     runId: r.id, heroSvg: renderChibi(rollLook(r.hero, myLook(r.hero, R.lookOf(r)))), heroName: HEROES_BY_ID[r.hero].name,
     player: displayName(M.serverName() ?? playerName()), wins: r.wins, losses: r.losses, winTarget: R.winTargetOf(r),
-    streak: RC.bestStreakOf(r.log), skills: r.skills.map((k) => k.id), stars: r.skills.map((k) => k.star ?? 0),
+    streak: RC.bestStreakOf(r.log), skills: r.skills.map((k) => k.id), stars: r.skills.map((k) => k.star ?? 0), ...(rulesOf(r).id === 'sprint' ? { sprint: true } : {}),
     relics: (r.relics ?? []).map((id) => `${RELICS_BY_ID[id]?.icon ?? ''} ${L(RELICS_BY_ID[id]?.name[0] ?? id, RELICS_BY_ID[id]?.name[1] ?? id)}`),
     title: r.rules === 'sprint' ? (flawless ? L('สปรินต์ไร้พ่าย!', 'Flawless Sprint!') : L('จบสปรินต์ดวงจันทร์!', 'Moon Sprint cleared!')) : flawless ? L('มงกุฎไร้พ่าย!', 'Flawless crown!') : L('มงกุฎดวงจันทร์!', 'Moon crown!'),
     sub: L(`ชนะครบ ${R.winTargetOf(r)} ในสนามดวงจันทร์`, `All ${R.winTargetOf(r)} wins in the moon arena`),
@@ -2759,7 +2761,7 @@ function overAfterRender() {
       if (!cardURLs.has(key)) cardURLs.set(key, URL.createObjectURL(b));
       const img = document.createElement('img');
       img.src = cardURLs.get(key)!;
-      img.alt = L('การ์ดมงกุฎของคุณ', 'Your crown card');
+      img.alt = d.sprint ? L('การ์ดสปรินต์ของคุณ', 'Your Sprint card') : L('การ์ดมงกุฎของคุณ', 'Your crown card');
       img.width = 1200;
       img.height = 675;
       el.replaceChildren(img);
@@ -3843,7 +3845,9 @@ function onClick(ev: Event) {
         }
       };
       if (a === 'saveCard') void saveCard(d).then(done);
-      else void shareCard(d, L(`โมจิของฉันได้มงกุฎดวงจันทร์ใน Mochi Moon! ${location.origin}`, `My mochi won the moon crown in Mochi Moon! ${location.origin}`)).then(done);
+      else void shareCard(d, d.sprint
+        ? L(`โมจิของฉันจบสปรินต์ดวงจันทร์ใน Mochi Moon! ${location.origin}`, `My mochi cleared a Moon Sprint in Mochi Moon! ${location.origin}`)
+        : L(`โมจิของฉันได้มงกุฎดวงจันทร์ใน Mochi Moon! ${location.origin}`, `My mochi won the moon crown in Mochi Moon! ${location.origin}`)).then(done);
       return;
     }
     case 'saveBuild': {

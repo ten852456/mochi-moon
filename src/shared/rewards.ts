@@ -7,14 +7,20 @@ export const STARDUST_BY_WINS = [5, 10, 15, 25, 35, 50, 65, 80, 100, 120, 160];
 export const FLAWLESS_BONUS = 70;
 
 /**
- * Moon Sprint (the 5-win Casual run, src/sim/rules.ts) has its own table, set so that a minute of Sprint never pays
- * more stardust than a minute of Classic. A run day is one shop and one fight, about DAY_MINUTES minutes either way,
- * so "per minute" is "per day played". With the bots of `npm run sim -- runs --tier mix --n 400` (FACTS.md has the
- * numbers): Classic pays its table over about 12.7 days, Sprint this one over about 7.2 days.
- * tests/sprint-check.ts keeps the rule: it fails when Sprint's stardust per day is above Classic's.
+ * Moon Sprint (the 5-win Casual run, src/sim/rules.ts) pays half of Classic at the same progress (owner, 2026-12-08):
+ * a Sprint with w wins is half as far as a Classic run with 2w wins, so it pays half of that entry, rounded up
+ * (3 / 8 / 18 / 33 / 50 / 80 for 0-5 wins).
+ * A minute of Sprint must still never pay more stardust than a minute of Classic. A run day is one shop and one
+ * fight, about DAY_MINUTES minutes either way, so "per minute" is "per day played". With the bots of
+ * `npm run sim -- runs --tier mix --n 400` (FACTS.md has the numbers): Classic pays its table over about 12.7 days,
+ * Sprint this one over about 7.2 days. tests/sprint-check.ts keeps the rule: it fails when Sprint's stardust per day
+ * is above Classic's.
+ * A flawless Sprint pays no bonus: with half of Classic's (35) the halved table paid as much a minute as Classic or
+ * more (the sim's bots 0.99 of Classic, the test's bots 1.06), without it 0.94 and 0.97. The end screen still says
+ * "Flawless Sprint!".
  */
-export const SPRINT_STARDUST_BY_WINS = [3, 7, 14, 24, 38, 70];
-export const SPRINT_FLAWLESS_BONUS = 25;
+export const SPRINT_STARDUST_BY_WINS = Array.from({ length: RULES.sprint.winTarget + 1 }, (_, w) => Math.ceil(STARDUST_BY_WINS[Math.min(2 * w, STARDUST_BY_WINS.length - 1)] / 2));
+export const SPRINT_FLAWLESS_BONUS = 0;
 /** minutes one run day takes a player (the default of the day-size estimate, features/shop/daySize.ts) */
 export const DAY_MINUTES = 2;
 

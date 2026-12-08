@@ -93,8 +93,13 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   `delegate` (kinds 0, 1, 5), then on the TEE `set_session` + `set_profile_session` + `set_permission` (kinds 0, 1, 5);
   `revoke_session`, `revoke_profile_session`; `init_tower` (once per wallet), `delegate` (kind 7), then on the TEE
   `set_tower_session` + `set_permission` (kind 7); before the first counted climb `init_tower_slices` (the 3 fight
-  slices; idempotent: makes the missing ones), `delegate` (kind 8 × 3), then on the TEE `set_permission` (kind 8 × 3); `set_name(name)` (owner
-  or session key; UTF-8, ≤ 48 bytes, kept in the Player; the client sends it with `finish_run`)
+  slices; idempotent: makes the missing ones), `delegate` (kind 8 × 3), then on the TEE `set_permission` (kind 8 × 3); `claim_name(name, tag, key)`
+  (owner signs, on Solana, once per wallet: makes `PlayerName` `["pname", owner]` = owner, 4-hex tag 0001–FFFF,
+  base name ≤ 43 bytes, and `NameClaim` `["name", sha256(ASCII-lowercased name), tag LE]`, so a name + tag is
+  unique whatever the case; about 0.003 SOL rent on devnet, kept); `set_name()` (owner or session key, no
+  arguments: copies `name#TAG` from `PlayerName` into the Player; the client sends it with `finish_run` only when the
+  wallet has a name). The Player keeps `last_opp_seat` (seat + 1 of the last ghost fought, 0 for a bot) in a former
+  padding byte, so the client shows the ghost's name; the Player stays 6,416 B
 - **town (owner or session key, on the TEE; ops encoded as in engine `farm.rs` `decode_action`):** `farm_act` (ops
   without a roll, all-or-nothing), `farm_request` (collect / recall / upgrade, hatch, the season turn: checked and
   fixed, then the VRF callback `farm_apply` applies it), `retry_farm_request` (after VRF_TIMEOUT_SLOTS). `begin_run`
@@ -161,7 +166,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-04) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,150,416 B, stages 1-4 + player cost | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-08, slot 530712259) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,181,576 B, stages 1-4 + player cost + names | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL.
@@ -173,6 +178,9 @@ cd onchain/scripts && npm install
 node chain-setup-devnet.mjs ../../src/client/public/chain.json   # new devnet season (7 days) for the client
 node chain-setup.mjs <out.json>                                  # same on a local validator
 node devnet-e2e.mjs                                              # end to end on devnet + TEE (town included)
+cd ../.. && npx tsx onchain/scripts/devnet-e2e.mts                # same for the test program (42/42 on 2026-12-08)
+WALLET=<keypair.json> npx tsx onchain/scripts/devnet-cost-report.mts  # wait, CU and fee per player action
+                                                                 #   → onchain/docs/devnet-cost.json
 npx tsx season-monument.mts                                      # the monument of a season made before monuments
 node session-test.mjs <program id>                               # session key rules (local validator)
 ```

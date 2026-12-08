@@ -19,7 +19,7 @@ import { hashSeed } from '../../../sim/rng';
 import * as TW from '../../../sim/tower';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView, TowerView, VaultOpReq, VaultView } from '../../app/api';
-import { buildOf, chainEnsureSlices, chainParts } from './chain';
+import { buildOf, chainBusyNote, chainEnsureSlices, chainParts, chainTrack } from './chain';
 import { chainFarm } from './townChain';
 
 /** Tower offsets (8-byte discriminator + climb.rs Tower, 3,664 B; the store at 2,576, the band scores at 3,624) */
@@ -183,7 +183,7 @@ export async function chainOvertime(): Promise<void> {
 const floorView = (f: TW.Floor) => ({ n: f.n, mods: f.mods, monster: f.monster, kind: f.kind });
 export const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 
-async function readBoard(season: number): Promise<Record<Col, TowerBoardLine[]>> {
+export async function readBoard(season: number): Promise<Record<Col, TowerBoardLine[]>> {
   const c = parts();
   const a = await c.game.getAccountInfo(c.boardPda(season), 'confirmed').catch(() => null);
   const out: Record<Col, TowerBoardLine[]> = { pure: [], fair: [], full: [] };
@@ -306,7 +306,10 @@ export async function chainVaultOps(ops: VaultOpReq[]): Promise<VaultView & { cr
   return chainVault();
 }
 
-async function chainCrack(id: number): Promise<CrackOut> {
+function chainCrack(id: number): Promise<CrackOut> {
+  return chainTrack('random', () => crackWait(id), 'crack');
+}
+async function crackWait(id: number): Promise<CrackOut> {
   const c = parts();
   const keys = async () => [c.W(c.session.publicKey, true), c.W(c.towerPda()), c.W(c.profilePda()), await boardOrNone(c.cfg.season), ...c.vrfTail()];
   let s = storeOf(await readTower());
@@ -421,7 +424,11 @@ function teamOf(t: Uint8Array): TW.TowerTeam {
 const BUDGET_MIN = 16, BUDGET_MAX = 1_600, BUDGET_START = 1_200;
 let playBudget = BUDGET_START;
 
-async function countedClimb(body: ClimbReq, onStatus: (s: string) => void): Promise<TowerClimbView> {
+function countedClimb(body: ClimbReq, onStatus: (s: string) => void): Promise<TowerClimbView> {
+  // the whole climb is one wait on screen (lock, seed, every tower_play); its progress lines show on the busy card
+  return chainTrack('send', () => countedClimbRun(body, (s) => { chainBusyNote(s); onStatus(s); }), 'tower climb');
+}
+async function countedClimbRun(body: ClimbReq, onStatus: (s: string) => void): Promise<TowerClimbView> {
   const c = parts();
   await chainEnsureSlices(onStatus);
   const tw = c.towerPda();

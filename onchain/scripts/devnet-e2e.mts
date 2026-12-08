@@ -193,10 +193,20 @@ await step('fund the burner owner (0.15 devnet SOL: season account + Profile ren
   if (have < 0.12 * LAMPORTS_PER_SOL) await send(base, [admin], [SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: burner.publicKey, lamports: 0.15 * LAMPORTS_PER_SOL - have })], 'fund');
   return burner.publicKey.toBase58();
 });
+/** the leaderboard name: the wallet's claimed "name#TAG", set with finish_run, copied to the board row if the run makes it */
+const nmBase = `devnet ${Math.random().toString(36).slice(2, 6)} ไทย`;
+let nm = nmBase;
 const connected = await step('player: connect = init_player + init_profile + `delegate` kinds 0/1/5 (Solana), `set_permission` kinds 0/1/5 + join_pool (TEE)', async () => {
   const st = await C.chainConnect();
   if (st.status !== 0) throw new Error('status ' + st.status);
   return 'status idle, seat taken';
+});
+await step('name: claim_name gives the wallet "name#TAG" (unique, on Solana); a taken name#tag is refused', async () => {
+  nm = (await C.chainMyName()) ?? (await C.chainClaimName(nmBase));
+  if (!/#[0-9A-F]{4}$/.test(nm)) throw new Error(nm);
+  const again = await fails(() => C.chainClaimName(nmBase));
+  if (!again) throw new Error('a second claim for the same wallet was ACCEPTED');
+  return nm;
 });
 const PL = { claimReward: 8 + 5 * 8 + 5 * 32 + 7 * 4, claimRank: 0, claimProof: 0, bestScore: 8 + 5 * 8 + 5 * 32 + 4 * 4, status: 8 + 253 };
 PL.claimRank = 8 + 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 7;
@@ -240,8 +250,6 @@ if (connected) {
   });
 }
 let midRun: Record<string, unknown> | null = null;
-/** the leaderboard name: sent with finish_run, copied to the board row if the run makes it */
-const nm = `devnet ${Math.random().toString(36).slice(2, 6)} ไทย`;
 const runNoOf = (p: Buffer) => p.readUInt32LE(8 + 208);
 /** In the middle of a run (after its 2nd fight): what a stranger can see of it, and a page reload (reconnect). */
 async function probeMidRun(): Promise<Record<string, unknown>> {
@@ -354,7 +362,7 @@ if (connected) {
     return m.resumed;
   });
   await step('duplicate tx: the same signed set_name sent twice runs once (same signature / refused)', async () => {
-    const nameIx = mk('set_name', [u32(5), Buffer.from('dupe!')], [R(burner.publicKey, true), W(playerPda)]);
+    const nameIx = mk('set_name', [], [R(burner.publicKey, true), W(playerPda), R(pdaOf([Buffer.from('pname'), burner.publicKey.toBuffer()]))]);
     const tx = new Transaction().add(nameIx);
     tx.feePayer = burner.publicKey;
     tx.recentBlockhash = (await tee.owner.getLatestBlockhash('confirmed')).blockhash;
@@ -364,7 +372,6 @@ if (connected) {
     const b = await tee.owner.sendRawTransaction(raw, { skipPreflight: true }).catch((e) => 'refused: ' + String(e).slice(0, 80));
     await waitFor(async () => (await tee.owner.getSignatureStatuses([a])).value[0]?.confirmationStatus, 60_000, 1000);
     if (b !== a && !String(b).startsWith('refused')) throw new Error(`a second signature ${b}`);
-    await C.chainSetName(nm);
     return { first: a.slice(0, 10), second: String(b).slice(0, 40) };
   });
   await step('the name waits in the private Player (a stranger cannot read it there)', async () => {

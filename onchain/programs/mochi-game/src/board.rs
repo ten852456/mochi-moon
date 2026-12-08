@@ -36,6 +36,35 @@ pub fn unpack_build(o: &[u8]) -> Build {
     b
 }
 
+// ---------- player names: "name#1A2B", the name chosen once, the #tag unique with it (claim_name) ----------
+/// the chosen part of a name: what is left of NAME_MAX after "#" and 4 hex digits
+pub const NAME_BASE_MAX: usize = NAME_MAX - 5;
+
+/// A name a player may choose: 1..=NAME_BASE_MAX bytes of UTF-8, no '#', no control character, no space at either end.
+pub fn check_base_name(name: &[u8]) -> bool {
+    let Ok(s) = core::str::from_utf8(name) else { return false };
+    !s.is_empty() && name.len() <= NAME_BASE_MAX && s.trim() == s && !s.chars().any(|c| c == '#' || c.is_control())
+}
+
+/// What a name is unique under: sha256 of it with ASCII letters in lower case ("Mochi" and "mochi" are one name; Thai
+/// has no case). The NameClaim address is ["name", this, tag].
+pub fn name_key(name: &[u8]) -> [u8; 32] {
+    solana_sha256_hasher::hashv(&[&name.to_ascii_lowercase()]).to_bytes()
+}
+
+/// "name#1A2B" (the tag as 4 upper-case hex digits) in a board name buffer; returns it and its length.
+pub fn tagged(name: &[u8], tag: u16) -> ([u8; NAME_MAX], u8) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = [0u8; NAME_MAX];
+    let n = name.len().min(NAME_BASE_MAX);
+    out[..n].copy_from_slice(&name[..n]);
+    out[n] = b'#';
+    for i in 0..4 {
+        out[n + 1 + i] = HEX[((tag >> (12 - 4 * i)) & 0xf) as usize];
+    }
+    (out, (n + 5) as u8)
+}
+
 /// A name the board accepts (UTF-8, at most NAME_MAX bytes), copied into `dst`; returns its length.
 pub fn put_name(dst: &mut [u8; NAME_MAX], name: &[u8]) -> Result<u8> {
     require!(name.len() <= NAME_MAX && core::str::from_utf8(name).is_ok(), crate::GameError::BadArgs);
@@ -67,5 +96,35 @@ mod tests {
         assert_eq!(put_name(&mut n, "มอนจิ".as_bytes()).unwrap() as usize, "มอนจิ".len());
         assert!(put_name(&mut n, &[0xff, 0xfe]).is_err());
         assert!(put_name(&mut n, &[b'a'; NAME_MAX + 1]).is_err());
+    }
+
+    #[test]
+    fn a_name_with_its_tag() {
+        let (b, n) = tagged(b"Mochi", 0x1a2b);
+        assert_eq!(&b[..n as usize], b"Mochi#1A2B");
+        let (b, n) = tagged("มอนจิ".as_bytes(), 1);
+        assert_eq!(core::str::from_utf8(&b[..n as usize]).unwrap(), "มอนจิ#0001");
+        let (b, n) = tagged(&[b'x'; NAME_BASE_MAX], 0xffff);
+        assert_eq!(n as usize, NAME_MAX);
+        assert!(b.ends_with(b"#FFFF"));
+    }
+
+    #[test]
+    fn names_a_player_may_choose() {
+        assert!(check_base_name(b"Mochi"));
+        assert!(check_base_name("มอนจิ 2".as_bytes()));
+        assert!(!check_base_name(b""));
+        assert!(!check_base_name(b"a#b"));
+        assert!(!check_base_name(b" Mochi"));
+        assert!(!check_base_name(b"Mo\nchi"));
+        assert!(!check_base_name(&[0xff, 0xfe]));
+        assert!(!check_base_name(&[b'a'; NAME_BASE_MAX + 1]));
+        assert!(check_base_name(&[b'a'; NAME_BASE_MAX]));
+    }
+
+    #[test]
+    fn one_name_whatever_the_case() {
+        assert_eq!(name_key(b"Mochi"), name_key(b"mOCHI"));
+        assert_ne!(name_key(b"Mochi"), name_key(b"Mochi2"));
     }
 }

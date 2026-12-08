@@ -9,7 +9,7 @@ import * as F from '../../../sim/farm';
 import * as C from '../../../sim/cosmetics';
 import type { FarmOpReq, FarmView } from '../../app/api';
 import * as V from '../../../shared/vault';
-import { chainParts } from './chain';
+import { chainFound, chainParts, chainQuietRoll, chainSyncFail, chainTrack } from './chain';
 import { chainOvertime, chainOvertimeSeals } from './towerChain';
 import { encodeTownOps, farmOfBytes, FARM_SIZE, ROLLING_OPS, variantOf } from './farmBytes';
 
@@ -100,6 +100,7 @@ function viewOf(f: F.FarmState, stardust: number, mon: { points: number; players
 }
 
 export async function chainFarm(): Promise<FarmView> {
+  await townSettled(); // a refresh never shows the town from before an action still on its way
   const season = parts().cfg.season;
   const [p, mon, ot] = await Promise.all([readProfile(), readMonument(season), chainOvertimeSeals()]);
   return viewOf(farmOf(p), stardustOf(p), mon, season, ot);
@@ -108,7 +109,7 @@ export async function chainFarm(): Promise<FarmView> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** send a batch; a roll (or a due season turn) goes through farm_request and waits for the VRF callback */
-async function sendTown(ops: (FarmOpReq | { op: 'hatch'; slot: number })[]): Promise<Uint8Array> {
+async function sendTown(ops: (FarmOpReq | { op: 'hatch'; slot: number })[], quiet = false): Promise<Uint8Array> {
   const c = parts();
   const season = c.cfg.season;
   const before = await readProfile();
@@ -117,7 +118,7 @@ async function sendTown(ops: (FarmOpReq | { op: 'hatch'; slot: number })[]): Pro
   const rolls = ops.some((o) => o.op === 'hatch' || ROLLING_OPS.has(o.op)) || turnNeedsRoll(f, season);
   const profile = profilePda(), mon = monumentPda(season);
   if (!rolls) {
-    await c.sendSession([c.ix('farm_act', [...u32le(data.length), ...data], [c.Rd(c.session.publicKey, true), c.W(profile), c.Rd(c.seasonPda()), c.W(mon)])]);
+    await c.sendSession([c.ix('farm_act', [...u32le(data.length), ...data], [c.Rd(c.session.publicKey, true), c.W(profile), c.Rd(c.seasonPda()), c.W(mon)])], undefined, { quiet });
     return readProfile();
   }
   const from = Number(f.season ?? f.pouredSeason ?? 0);
@@ -125,30 +126,99 @@ async function sendTown(ops: (FarmOpReq | { op: 'hatch'; slot: number })[]): Pro
   const keys = () => [c.W(c.session.publicKey, true), c.W(profile), c.Rd(c.seasonPda()), c.Rd(mon), c.Rd(prev), ...c.vrfTail()];
   const req = dv(before).getUint32(P.pendReq, true) + 1;
   const pending = before[P.pendState] === 1;
-  if (!pending) await c.sendSession([c.ix('farm_request', [...u32le(data.length), ...data], keys())]);
-  // the VRF callback applies it; ask again for the SAME request if it takes long (refused by the program until its timeout)
+  // one wait on screen: the request and its VRF answer (chainUi's busy layer); `quiet`: in the background (the town
+  // already shows the result), only its receipt when the roll lands
+  const wait = async () => {
   const t0 = Date.now();
+  let sig = '';
+  if (!pending) sig = await c.sendSession([c.ix('farm_request', [...u32le(data.length), ...data], keys())], undefined, { quiet });
+  // the VRF callback applies it; ask again for the SAME request if it takes long (refused by the program until its timeout)
   let nextRetry = t0 + 20_000;
   for (;;) {
     const p = await readProfile();
     if (p[P.pendState] === 0 && dv(p).getUint32(P.lastReq, true) >= (pending ? req - 1 : req)) {
       if (!p[P.lastOk]) throw new Error(`town: action ${p[P.lastAt] + 1} no longer applied when the roll came back`);
       if (pending) throw new Error('an earlier town action was still waiting for its roll: it is done now, try again');
+      if (quiet && sig) chainQuietRoll(sig, Date.now() - t0);
       return p;
     }
     if (Date.now() > t0 + 120_000) throw new Error('town: no randomness answer after 120 s');
     if (Date.now() > nextRetry) {
       nextRetry = Date.now() + 20_000;
-      await c.sendSession([c.ix('retry_farm_request', [], keys()) as TransactionInstruction]).catch(() => { /* not timed out yet */ });
+      await c.sendSession([c.ix('retry_farm_request', [], keys()) as TransactionInstruction], undefined, { quiet }).catch(() => { /* not timed out yet */ });
     }
     await sleep(300);
   }
+  };
+  return quiet ? wait() : chainTrack('random', wait, 'town roll');
 }
 const u32le = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
 
+// ---------- plain actions at once: the town shows the result, the chain confirms behind it ----------
+/** background town sends, one after the other (each one's result is already on screen) */
+let townTail: Promise<unknown> = Promise.resolve();
+let townPending = 0;
+const townSettled = () => townTail.catch(() => {});
+
+/**
+ * The game's own rules (sim/farm.ts applyOp, which the program ports) on a copy of the town: the reason a refused
+ * action gets (the program only says "rejected"), and the town after the batch, the stardust it costs.
+ */
+export function predictTown(f: F.FarmState, stardust: number, ops: FarmOpReq[], now: number, season: number): { farm: F.FarmState; stardust: number } | { error: string } {
+  const farm = structuredClone(f);
+  let sd = stardust;
+  for (const o of ops) {
+    const r = F.applyOp(farm, o as F.FarmOp, { now, scale: 1, stardust: sd, season: String(season) });
+    if (typeof r === 'string') return { error: r };
+    sd -= r.stardust;
+  }
+  return { farm, stardust: sd };
+}
+
 export async function chainFarmOps(ops: FarmOpReq[]): Promise<FarmView> {
+  // an earlier action still on its way: this one is built on the state after it
+  if (townPending) await chainTrack('send', townSettled, 'earlier town action');
   const season = parts().cfg.season;
-  let before = farmOf(await readProfile());
+  let p0 = await readProfile();
+  let before = farmOf(p0);
+  const first = predictTown(before, stardustOf(p0), ops, Date.now(), season);
+  if ('error' in first) throw new Error(first.error);
+  // a season turn due: its roll may damage a landmark (the town changes by luck), so that batch waits for its roll
+  const turnDue = turnNeedsRoll(before, season);
+  const rolling = ops.some((o) => ROLLING_OPS.has(o.op));
+  if (!turnDue) {
+    // Overtime first (the day's first collect, heroes wearing a Seal): a plain send, waited for, then the town again
+    let overtimeGot: FarmView['overtimeGot'];
+    if (ops.some((o) => o.op === 'collect')) {
+      const ot = await chainOvertimeSeals();
+      if (ot?.ready && overtimeOf(before, ot).length) {
+        await chainOvertime();
+        p0 = await readProfile();
+        const after = farmOf(p0);
+        for (const k of ['wood', 'ore', 'crystal'] as const) if (after.res[k] > before.res[k]) (overtimeGot ??= {})[k] = after.res[k] - before.res[k];
+        before = after;
+      }
+    }
+    // show it now, send it behind. Collect / recall / upgrade: what they give is not random, only their lucky finds
+    // are (the VRF roll): those land later, with a toast
+    const guess = predictTown(before, stardustOf(p0), ops, Date.now(), season);
+    if ('error' in guess) throw new Error(guess.error);
+    const view = viewOf(guess.farm, guess.stardust, await readMonument(season), season, await chainOvertimeSeals());
+    const findsBefore = { ...(before.finds ?? {}) };
+    townPending++;
+    townTail = townSettled()
+      .then(() => sendTown(ops, true))
+      .then((p) => {
+        if (!rolling) return;
+        const f = farmOf(p);
+        const found: string[] = [];
+        for (const x of F.FINDS) for (let k = findsBefore[x.id] ?? 0; k < (f.finds?.[x.id] ?? 0); k++) found.push(x.id);
+        if (found.length) chainFound(found);
+      })
+      .catch((e) => chainSyncFail((e as Error).message))
+      .finally(() => { townPending--; });
+    return { ...view, ...(overtimeGot ? { overtimeGot } : {}) };
+  }
   // Overtime: on the day's first collect, each working hero who wears a Seal adds its morning hours (sent first: the
   // heroes already working before this request)
   let overtimeGot: FarmView['overtimeGot'];

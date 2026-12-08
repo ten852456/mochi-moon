@@ -752,9 +752,30 @@ pub mod mochi_game {
     /// Create the wallet's Profile on Solana (once, for good; the player pays its rent + the TEE permission's).
     /// The name for the public leaderboard (owner or session key, on the TEE; UTF-8, at most 48 bytes). Kept in the
     /// private Player; `finish_run` copies it to the Ranking row when the run makes the board.
-    pub fn set_name(ctx: Context<SetName>, name: Vec<u8>) -> Result<()> {
+    /// The board name for this season: the wallet's claimed "name#TAG" (claim_name), copied from its PlayerName.
+    /// The player cannot put any other name on the board.
+    pub fn set_name(ctx: Context<SetName>) -> Result<()> {
         let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
-        pl.name_len = board::put_name(&mut pl.name, &name)?;
+        let n = &ctx.accounts.pname;
+        require_keys_eq!(n.owner, pl.owner, GameError::NotOwner);
+        let (name, len) = board::tagged(&n.name[..(n.len as usize).min(board::NAME_BASE_MAX)], n.tag);
+        pl.name = name;
+        pl.name_len = len;
+        Ok(())
+    }
+
+    /// A wallet's name, once (on Solana, public): "name#TAG" with a #tag 0001-FFFF that no other player has with the
+    /// same name. The NameClaim ["name", name_key(name), tag] is the proof: a taken name#tag cannot be made again
+    /// (the client then picks another tag). Paid by the owner (two small accounts' rent).
+    pub fn claim_name(ctx: Context<ClaimName>, name: Vec<u8>, tag: u16, key: [u8; 32]) -> Result<()> {
+        require!(tag != 0 && board::check_base_name(&name) && key == board::name_key(&name), GameError::BadArgs);
+        let owner = ctx.accounts.owner.key();
+        let p = &mut ctx.accounts.pname;
+        p.owner = owner;
+        p.tag = tag;
+        p.len = name.len() as u8;
+        p.name[..name.len()].copy_from_slice(&name);
+        ctx.accounts.claim.owner = owner;
         Ok(())
     }
 
@@ -1300,6 +1321,7 @@ fn pick_opponent(pl: &mut Player, pool: &Pool, day: u8, r: &mut u64) -> (Build, 
     };
     if eligible == 0 {
         let d = (day as usize).clamp(1, BOT_DAYS) - 1;
+        pl.last_opp_seat = 0;
         return (BOT_BUILDS[d][(rnd() % BOT_K as u64) as usize], OPP_BOT);
     }
     let mut unseen = eligible & !pl.seen;
@@ -1317,6 +1339,7 @@ fn pick_opponent(pl: &mut Player, pool: &Pool, day: u8, r: &mut u64) -> (Build, 
         }
     }
     pl.seen |= 1 << bit;
+    pl.last_opp_seat = (bit / MAX_GHOSTS + 1) as u8;
     (ghost_set(pool, bit / MAX_GHOSTS).build(bit % MAX_GHOSTS, day), OPP_GHOST)
 }
 
@@ -1398,6 +1421,7 @@ fn clear_last_fight(pl: &mut Player) {
     pl.last_seed = 0;
     pl.last_day = 0;
     pl.last_kind = 0;
+    pl.last_opp_seat = 0;
     pl.last_result = 0;
 }
 
@@ -1638,7 +1662,7 @@ pub struct Season {
 const PLAYER_HEAD: usize = 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 12 + 4;
 /// the day-1 shop (5 offers × 11 B) of each of the 3 offered heroes: shown openly before the pick (owner decision)
 pub const PREVIEW_BYTES: usize = 3 * 5 * 11;
-const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1;
+const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1 + 1;
 pub const PLAYER_PAD: usize = (8 - PLAYER_BODY % 8) % 8;
 
 /// One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds.
@@ -1714,6 +1738,9 @@ pub struct Player {
     /// the leaderboard name (set_name; UTF-8): copied to the Ranking row when a finished run makes the board
     pub name: [u8; board::NAME_MAX],
     pub name_len: u8,
+    /// the last fight's opponent: its pool seat + 1 (0 = a bot): the client reads that seat's owner and name.
+    /// Taken from the padding: the account's size and every other offset are unchanged.
+    pub last_opp_seat: u8,
     pub _pad: [u8; PLAYER_PAD],
 }
 const _: () = assert!(core::mem::offset_of!(Player, mode) == 6350 && core::mem::offset_of!(Player, usable) == 6352);
@@ -1883,6 +1910,37 @@ pub struct SetName<'info> {
     pub owner: Signer<'info>,
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
+    /// the wallet's claimed name (its owner must be the Player's owner)
+    pub pname: Account<'info, PlayerName>,
+}
+
+#[derive(Accounts)]
+#[instruction(name: Vec<u8>, tag: u16, key: [u8; 32])]
+pub struct ClaimName<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(init, payer = owner, space = 8 + PlayerName::SPACE, seeds = [b"pname".as_ref(), owner.key().as_ref()], bump)]
+    pub pname: Account<'info, PlayerName>,
+    #[account(init, payer = owner, space = 8 + 32, seeds = [b"name".as_ref(), key.as_ref(), &tag.to_le_bytes()], bump)]
+    pub claim: Account<'info, NameClaim>,
+    pub system_program: Program<'info, System>,
+}
+
+/// A wallet's name (["pname", owner], on Solana, public): the chosen part and its #tag; shown "name#TAG".
+#[account]
+pub struct PlayerName {
+    pub owner: Pubkey,
+    pub tag: u16,
+    pub len: u8,
+    pub name: [u8; board::NAME_BASE_MAX],
+}
+impl PlayerName {
+    pub const SPACE: usize = 32 + 2 + 1 + board::NAME_BASE_MAX;
+}
+/// Proof that a name#tag is taken (["name", name_key(name), tag]); holds who took it.
+#[account]
+pub struct NameClaim {
+    pub owner: Pubkey,
 }
 
 #[derive(Accounts)]

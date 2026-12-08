@@ -1,0 +1,499 @@
+{
+ "made": "2026-12-08T05:42:05.850Z",
+ "program": "CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS",
+ "season": 2208955428,
+ "wallet": "3JvpmWXZXhgA6m9d5wymgVSTKYvDkWCXBrbEtpvxKpmR",
+ "note": "devnet + MagicBlock TEE (real VRF). cu = computeUnitsConsumed of the whole transaction; fee in lamports (1 SOL = 1e9). ms = the wait the player saw for the whole action (several transactions and the VRF answer included).",
+ "actions": [
+  {
+   "action": "connect (account setup)",
+   "ms": 942,
+   "ok": true
+  },
+  {
+   "action": "claim name",
+   "ms": 58,
+   "ok": true
+  },
+  {
+   "action": "town: send a hero to work",
+   "ms": 208,
+   "ok": true
+  },
+  {
+   "action": "town: collect (VRF lucky finds)",
+   "ms": 447,
+   "ok": true
+  },
+  {
+   "action": "town: recall (VRF lucky finds)",
+   "ms": 534,
+   "ok": true
+  },
+  {
+   "action": "run: draw 3 heroes (VRF)",
+   "ms": 345,
+   "ok": true
+  },
+  {
+   "action": "run: pick a hero",
+   "ms": 249,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 213,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 314,
+   "ok": true
+  },
+  {
+   "action": "run: pick a relic",
+   "ms": 202,
+   "ok": true
+  },
+  {
+   "action": "run: shop reroll (VRF)",
+   "ms": 369,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 187,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 306,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 198,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 337,
+   "ok": true
+  },
+  {
+   "action": "run: pick a relic",
+   "ms": 194,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 201,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 317,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 174,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 325,
+   "ok": true
+  },
+  {
+   "action": "run: pick a relic",
+   "ms": 215,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 193,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 308,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 190,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 362,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 184,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 241,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 175,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 286,
+   "ok": true
+  },
+  {
+   "action": "run: last chance roll (VRF)",
+   "ms": 332,
+   "ok": true
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "ms": 180,
+   "ok": true
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "ms": 349,
+   "ok": true
+  },
+  {
+   "action": "run: finish (set_name + finish_run)",
+   "ms": 196,
+   "ok": true
+  }
+ ],
+ "transactions": [
+  {
+   "action": "connect (account setup)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "Z1nNnGoQpWULsQfDQRH2F7C2fH3noxbPtrDTc9iKJUBE5dgbprMT4ztRrLup2Q1z9456TFx7UyHKHyq9KvGxLrY"
+  },
+  {
+   "action": "connect (account setup)",
+   "chain": "tee",
+   "ixs": [
+    "join_pool"
+   ],
+   "cu": 1754,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "1PcrJMesR4uRaZW5iSa85zGGjtmipsCJ56TB7mXShw9ERyHsC9S5rsYJs7sDE68dvCoZVpvM3uhKQVShMSijgkM"
+  },
+  {
+   "action": "town: send a hero to work",
+   "chain": "tee",
+   "ixs": [
+    "farm_act"
+   ],
+   "cu": 5459,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "3W48p2bpMcdoFSiTGEePSWFJmCibvYgcnqHDji2KfyNqxUeRqfLmb4ZARn9CbdPvrrFHkjLHsLpzhbbkknXmApWo"
+  },
+  {
+   "action": "town: recall (VRF lucky finds)",
+   "chain": "tee",
+   "ixs": [
+    "farm_request"
+   ],
+   "cu": 27196,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "37S4pNM7CPFRwA95jx91MKWqFc3AqhayWse5XE6aoNBrzh9YZBVVB4LhG5f9WK15Qxauunq1g4dhVxvD6LMBxk9w"
+  },
+  {
+   "action": "run: draw 3 heroes (VRF)",
+   "chain": "tee",
+   "ixs": [
+    "farm_request"
+   ],
+   "cu": 27254,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "3tuk64XmhaAwDRqtt6dFmCibdSNRbqBMkNjcH5hsigaKhFBe121CnAgbymsDEoxvucrJPvEosRJ17EZxXdraCYZ9"
+  },
+  {
+   "action": "run: draw 3 heroes (VRF)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "3GFSGrWVSxZRRRSAWB2dWmgonEBsCqAdLTu9rXxMAjh9XzjH4SiBwj1M6wUL9SQoGbYzSEyjy1Vg2WU29frD6RJX"
+  },
+  {
+   "action": "run: pick a hero",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "qrCzxnfyPjQK3Dn42LoFb4E5wwpafem821sWu7aqUvibFMApTx3q8gZoxPG1FYrY6EmodGNaNYuKtKfhy413Ht5"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "2AVKDdPu25mFPciuMzJqKeSG9ssJpH6T6N1NaQ4TvBXJfF9LZ8LThPfUw7d2B3M2h9Q2d11KKmkEMYTbbEDxaUXT"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "5Y2ocTB5uPCqH7ehY3R7EcF9Arqw5dBTh4BeZ9EZ2zfy5jjer7G3Ym9ALJYSvuSFcbLU2RStXgYBJfAcddue1vMu"
+  },
+  {
+   "action": "run: pick a relic",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "4E4cvTNf4EkQUZZ37qdk9mi1qD1BLfiu3inbxBHw48ypPS4x9HytKoR6tVjYXDe9jM2A42NqHTa24JtaYAgYYHuM"
+  },
+  {
+   "action": "run: shop reroll (VRF)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "5SD1dCn6vKa8xwMA2foXNEkUnhm4pGfd4mDWi42QSi3zjQZ8ZndNvjFJushanpGyPCAFxF31xfUFJP3uvTJBBecP"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "2a9fS4ZmuKhNA9HkdNSFRcCccAtHBWeJWNcgEZeXiDCWbhhXZ2RzZ9BgW7MY1VrjVN5PF67bRHNcWkHRLvJfNVcU"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "2AvjXUV9u1SRWA2rpYSyYhpQuViXP59mWRVahg6hZnf29xdAc8oitoYBqZY7apN5W9FCHaRiBRZVGdy8NEHEUZb7"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "5T44vrQyLJRWsbG7psDiFshtYVghfPGiLh9npUKNVRcbf4YuaDt371BbKaf92Txgu4LAoZdPiVi5nHvQWKzYYqXJ"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "zfoM7c8TngH49U2im3NLLDQj67WG6seDtaJXhi1UDgPpixCDdCAChf73n1BvE4SFooEeNZpCRjBf7qhhDTyCkoJ"
+  },
+  {
+   "action": "run: pick a relic",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "2mGz1tiDEEMFCD552apFtiCuma3sdmux3BVHru6S7T27vVqrgVSRpmQLTZDFnLjmFLVse1ZeVZ6pw5pHiWJkhn2d"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "5YQDWNmfAMqgnsuHNSQD4VP9sFS5u94xViTBrZDER7HGwAxztUP3AvKTpp9fY3vKnQFpXL4EsitHFk5dsFRnovA8"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "29Ns3SyzpkVDhkem447HzhTAj7Fw2YfPkC2RUCuLAQj1d9rdfapiTNgEP78h3dqdVQ2rcGw1AqbQSykP1yTABHno"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "3LPPMmnPqrtksBbWo5ug6cjiRcepYoQ1ZmUi29A67VGURq4GXfhxPmvHSVtfKbyg6JCvay2rzx3ZZFj7xVm5xPcg"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "4kezSUpjAeLoQjyMgs6bXhn8xczUBGvD4ELU2kVoC6hyRcrxwj1W7spHNVpv8j2XDQwrAnCptAewrvcdjQbePHTb"
+  },
+  {
+   "action": "run: pick a relic",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "58L9JB6CmP6FXh5pB4aYpk1PfE1gmkVwixWcDCJGLm8svkFDG3uRDzFx9y6JhaiDzAFcmNaoqGwnSFimp6MFrLVx"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "54PG9PM7YckKLfRTnaa5mjB9JF5SFuku3B6mAtkWPSfGctLjodtLb7XP3EcVmUjU3uSvSBJVE37iFmpTE4J6JvWm"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "5oNxHtrbypweAKCKp6UhdC7d7PAz8eLWX2FU5ND4PJ52JCnDrzXJzXkwzRPixreyt8ChRVUVJGvY6T52KRKLQBtA"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "4N1a3qH6YXMxc6izqgjoBgHgQbxifNJYwKqFrwabR1oWFeBKBCjfLFzTSh5eGVQAc77fSBMiMxkkwmM3TA4V5pDx"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "3g9H9C9RtKAskYDwwTFivXR5FzBPT1UJ9tGo5QETJtUToXGpeZsj4nwNFXLp2pGJzZWzv5bMF1KdAYNZpC9r3xCi"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "3ed7dF1t9AUuepgWNUtqMETYvB5xT7pFjwePCkLmggEkd59d3x1aF1UgXE8kZbjY8K1F87zwACuDZgjrg7vDWQLK"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "47qPDnMLApjXzpnW9JpL14iEu7X5rjhX1TCD6mn9uhuD8adWu3M7tTo7TmM1XXXKNhT3VcW2K3b96TxrJmgVGcd4"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "4i54gmt2yKhmS9yKCKtmLdjHfzin4CyKVYqjJR9TRffGcPCCvjbTBkYRWX8vuR1Gg8PnXMV2C2kswiBoE6JFXDLZ"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "aSrXxbAmpSQREZ5HZXutnZDiVqGzG1UaMrJsDQaBcpghnwcmsPMDGGtBmMvGAPyHJjyWyzo8bmjDD3wBeV2xbpv"
+  },
+  {
+   "action": "run: last chance roll (VRF)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "5SAtgbagUpbAUC5PNQY4UrXVX4saeSoaB1De1i9RpsudDBvfu1AKZabcyToLrYsyygHUTgY2Dsfung6JsSANZSiH"
+  },
+  {
+   "action": "run: shop buys (queued, one tx)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "3nANzie2KbuW5zeLcgsntFygXVHU2KBRTiXph2TBjoUMwEn2C6ZK1JqdXjNHFjWy8embV9YdS5HGbQ3b859qZZ5T"
+  },
+  {
+   "action": "run: fight (VRF seed + on-chain sim)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "53hEzQ2CP3mj7u3tPVyiTekuV4EMBiqsZH7Af7iXaJAFtBQr2x2Q1YFAPX9HW1aCuiPhxFy1YSPawgXnjbXRWkaw"
+  },
+  {
+   "action": "run: finish (set_name + finish_run)",
+   "chain": "tee",
+   "ixs": [],
+   "cu": 0,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "5KLnYncRK41yeWf6CxeQCTnsi5k19GdbSP9LmzUYPysrFBLv77ZiFuoSsoM2C7Khq1PNuXyTfpSGNcgxcHkRm6CW"
+  },
+  {
+   "action": "(oracle / callback)",
+   "chain": "tee",
+   "ixs": [
+    "MagicR…",
+    "MagicR…",
+    "MagicR…",
+    "MagicR…",
+    "MagicR…",
+    "MagicR…",
+    "MagicR…",
+    "MagicR…"
+   ],
+   "cu": 1200,
+   "feeLamports": 0,
+   "err": false,
+   "sig": "2xTHDzqYGJGQmYGhYBS9QeTLkftTh4GJNdmXJjMzCHifCtp9gXTcN2qAHe9Jk2Bpd6manEqaLVwpVaQTXkjrkDxZ"
+  }
+ ]
+}

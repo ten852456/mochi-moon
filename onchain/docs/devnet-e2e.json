@@ -1,143 +1,151 @@
 {
- "at": "2026-12-03T02:52:58.436Z",
+ "at": "2026-12-08T05:10:59.423Z",
  "program": "CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS",
- "season": 1955204033,
+ "season": 2440505562,
  "runs": [
   {
-   "fights": 10,
-   "replayOk": 10,
-   "rolls": 4,
-   "wins": 3,
-   "day": 10,
+   "fights": 9,
+   "replayOk": 9,
+   "rolls": 5,
+   "wins": 1,
+   "day": 9,
    "phase": "dead",
-   "vrfMs": 275
+   "vrfMs": 237,
+   "lamportsSpentSolana": 0,
+   "lamportsSpentTee": 0
   }
  ],
  "latency": {
   "init": {
-   "n": 2,
-   "mean": 858,
-   "p95": 959,
-   "max": 959
+   "n": 3,
+   "mean": 1936,
+   "p95": 4175,
+   "max": 4175
   },
   "delegate": {
    "n": 1,
-   "mean": 13833,
-   "p95": 13833,
-   "max": 13833
+   "mean": 13744,
+   "p95": 13744,
+   "max": 13744
   },
   "permission": {
    "n": 1,
-   "mean": 158,
-   "p95": 158,
-   "max": 158
+   "mean": 190,
+   "p95": 190,
+   "max": 190
   },
   "season_secret": {
    "n": 1,
-   "mean": 107,
-   "p95": 107,
-   "max": 107
+   "mean": 95,
+   "p95": 95,
+   "max": 95
   },
   "fund": {
-   "n": 1,
-   "mean": 1922,
-   "p95": 1922,
-   "max": 1922
+   "n": 2,
+   "mean": 3853,
+   "p95": 3951,
+   "max": 3951
   },
   "act": {
    "n": 1,
-   "mean": 99,
-   "p95": 99,
-   "max": 99
+   "mean": 102,
+   "p95": 102,
+   "max": 102
   },
   "stranger": {
    "n": 2,
-   "mean": 104,
-   "p95": 110,
-   "max": 110
+   "mean": 107,
+   "p95": 119,
+   "max": 119
   },
   "season_end": {
    "n": 1,
-   "mean": 935,
-   "p95": 935,
-   "max": 935
+   "mean": 700,
+   "p95": 700,
+   "max": 700
   },
   "close": {
-   "n": 8,
-   "mean": 102,
-   "p95": 108,
-   "max": 108
+   "n": 11,
+   "mean": 786,
+   "p95": 4016,
+   "max": 4016
   },
   "proof": {
    "n": 1,
-   "mean": 97,
-   "p95": 97,
-   "max": 97
+   "mean": 96,
+   "p95": 96,
+   "max": 96
   },
   "finalize": {
    "n": 1,
-   "mean": 102,
-   "p95": 102,
-   "max": 102
+   "mean": 92,
+   "p95": 92,
+   "max": 92
   },
   "publish": {
    "n": 1,
-   "mean": 104,
-   "p95": 104,
-   "max": 104
+   "mean": 91,
+   "p95": 91,
+   "max": 91
   },
   "clear": {
    "n": 1,
-   "mean": 102,
-   "p95": 102,
-   "max": 102
+   "mean": 95,
+   "p95": 95,
+   "max": 95
   },
   "claim": {
    "n": 3,
-   "mean": 5164,
-   "p95": 13800,
-   "max": 13800
+   "mean": 5124,
+   "p95": 13529,
+   "max": 13529
   }
  },
  "results": [
   {
    "name": "admin: season (+ season secret commitment), season secret, ranking, pool, monument on Solana",
    "ok": true,
-   "ms": 1862,
+   "ms": 1745,
    "detail": "ok"
   },
   {
    "name": "admin: `delegate` kinds 2 (season secret), 3 (pool), 4 (ranking), 6 (monument) → TEE",
    "ok": true,
-   "ms": 13895,
-   "detail": "2CMUivvqrVEQvi4jpeuAd53Qvf7uGXjAK4ErUJhknsnw9qjXpz4vYKf4HPxq5qmwE3ut4EJMaoEVXiYr5gMePPDs"
+   "ms": 13793,
+   "detail": "jQKpqg6yN36AQ49PZo3zGDTyb8x3LXJocvqKHKvrfz5z82fWHvWhiey92AFUFgBFVfy94K9zfSt8UL9Y8xDj72D"
   },
   {
-   "name": "admin: `set_permission` kinds 2/3/4 (no members), 6 (public) on the TEE + set_season_secret",
+   "name": "admin: `set_permission` kind 2 (no members), 3/4/6 (public) on the TEE + set_season_secret",
    "ok": true,
-   "ms": 479,
+   "ms": 476,
    "detail": "ok"
   },
   {
    "name": "fund the burner owner (0.15 devnet SOL: season account + Profile rent)",
    "ok": true,
-   "ms": 2027,
-   "detail": "2UzDd7mf9zUPjje4ApvHRKFUKj5L96fbk9rvKaed3ghK"
+   "ms": 4045,
+   "detail": "2ZgBYR4oPp47bvRvXDQK248XghnZKY6yFvW24zHudf2r"
   },
   {
    "name": "player: connect = init_player + init_profile + `delegate` kinds 0/1/5 (Solana), `set_permission` kinds 0/1/5 + join_pool (TEE)",
    "ok": true,
-   "ms": 2578,
+   "ms": 12973,
    "detail": "status idle, seat taken"
+  },
+  {
+   "name": "name: claim_name gives the wallet \"name#TAG\" (unique, on Solana); a taken name#tag is refused",
+   "ok": true,
+   "ms": 4700,
+   "detail": "devnet eirv ไทย#02C8"
   },
   {
    "name": "town: the new Profile reads as a fresh town (starters, 30 wood, 1 free run)",
    "ok": true,
-   "ms": 71,
+   "ms": 195,
    "detail": {
     "overtime": [],
     "overtimeReady": false,
-    "now": 1796266276713,
+    "now": 1796706536523,
     "scale": 1,
     "runLimit": true,
     "owned": [
@@ -156,8 +164,8 @@
      "chrono"
     ],
     "rotation": [
-     "chrono",
-     "thornguard"
+     "berserker",
+     "chrono"
     ],
     "inRun": [],
     "res": {
@@ -341,7 +349,7 @@
     "headStart": 0,
     "newbie": 1,
     "monument": {
-     "season": "1955204033",
+     "season": "2440505562",
      "mine": 0,
      "points": 5000,
      "goal": 25000,
@@ -359,33 +367,33 @@
   {
    "name": "town: farm_act (no roll): send the knight to the lumber yard (first shift: fast)",
    "ok": true,
-   "ms": 376,
+   "ms": 148,
    "detail": "working, fast shift"
   },
   {
    "name": "town: farm_act refuses a rolling op (collect needs the VRF request)",
    "ok": true,
-   "ms": 208,
+   "ms": 204,
    "detail": "refused"
   },
   {
    "name": "town: farm_request → VRF → farm_apply: collect the lumber yard (lucky finds rolled by the VRF)",
    "ok": true,
-   "ms": 512,
+   "ms": 288,
    "detail": {
-    "wood": 39,
+    "wood": 40,
     "stamps": 3,
-    "findRolls": 1
+    "findRolls": 0
    }
   },
   {
    "name": "town: pour 5 wood into the season monument (public total)",
    "ok": true,
-   "ms": 349,
+   "ms": 407,
    "detail": {
-    "season": "1955204033",
+    "season": "2440505562",
     "mine": 5,
-    "points": 5005,
+    "points": 5000,
     "goal": 25000,
     "players": 0,
     "tiers": [
@@ -399,53 +407,143 @@
   {
    "name": "town: a hatch with an empty machine is refused at request time (dry run)",
    "ok": true,
-   "ms": 284,
+   "ms": 240,
    "detail": "refused"
   },
   {
    "name": "player: run 1 on the TEE (real VRF for the run + every random action and fight; costs the free run)",
    "ok": true,
-   "ms": 6476,
+   "ms": 7956,
    "detail": {
-    "fights": 10,
-    "replayOk": 10,
-    "rolls": 4,
-    "wins": 3,
-    "day": 10,
+    "fights": 9,
+    "replayOk": 9,
+    "rolls": 5,
+    "wins": 1,
+    "day": 9,
     "phase": "dead",
-    "vrfMs": 275
+    "vrfMs": 237,
+    "lamportsSpentSolana": 0,
+    "lamportsSpentTee": 0
    }
   },
   {
    "name": "town: the run paid into the Profile (stardust; eggs at 3 / 10 wins; the free run spent)",
    "ok": true,
-   "ms": 71,
+   "ms": 55,
    "detail": {
-    "wins": 3,
-    "stardust": 30,
-    "eggs": [
-     3
-    ],
+    "wins": 1,
+    "stardust": 12,
+    "eggs": [],
     "tickets": 0
    }
   },
   {
+   "name": "disclosure mid-run: a stranger reads neither the run (Player, RunSecret) nor its txs, and the board does not hold it yet",
+   "ok": true,
+   "ms": 0,
+   "detail": {
+    "runNo": 1,
+    "strangerReadsPlayer": false,
+    "strangerReadsSecret": false,
+    "rankingReadable": true,
+    "runOnBoard": false,
+    "lastFightForOwner": "day 2, replays the same",
+    "txListedToStranger": 2,
+    "txReadableByStranger": 0,
+    "txLeaks": [],
+    "resumed": "day 3, gold 13, hp 15, skills patience,tick"
+   }
+  },
+  {
+   "name": "last-fight replay mid-run: the owner reads it from the Player and it replays to the same result",
+   "ok": true,
+   "ms": 0,
+   "detail": "day 2, replays the same"
+  },
+  {
+   "name": "no lasting replay: the last fight is gone once the run is finished",
+   "ok": true,
+   "ms": 46,
+   "detail": "gone"
+  },
+  {
+   "name": "resume after reload: reconnecting mid-run gives the same run back",
+   "ok": true,
+   "ms": 0,
+   "detail": "day 3, gold 13, hp 15, skills patience,tick"
+  },
+  {
+   "name": "duplicate tx: the same signed set_name sent twice runs once (same signature / refused)",
+   "ok": true,
+   "ms": 189,
+   "detail": {
+    "first": "5cemzZQX3i",
+    "second": "5cemzZQX3ioWA435igaGYFCgt9GJng3Mkf24bRRe"
+   }
+  },
+  {
+   "name": "the name waits in the private Player (a stranger cannot read it there)",
+   "ok": true,
+   "ms": 44,
+   "detail": "private until a finished run makes the board"
+  },
+  {
+   "name": "live public board, read by a STRANGER: name, score, wins, losses and the final build of the finished run",
+   "ok": true,
+   "ms": 46,
+   "detail": {
+    "name": "devnet eirv ไทย#02C8",
+    "score": 100,
+    "wins": 1,
+    "losses": 8,
+    "finalBuild": "patience,tick,ageless,pendulum"
+   }
+  },
+  {
+   "name": "Scout: reads finished runs from the public pool",
+   "ok": true,
+   "ms": 45,
+   "detail": {
+    "mix": {
+     "time": 1
+    },
+    "total": 1,
+    "ai": 0
+   }
+  },
+  {
+   "name": "Seal: a 3+ win run puts its Seal straight into the stash (free); under 3 wins, none",
+   "ok": true,
+   "ms": 54,
+   "detail": {
+    "wins": 1,
+    "stash": 0,
+    "tray": 0
+   }
+  },
+  {
+   "name": "retry: finish_run again on the archived run is refused",
+   "ok": true,
+   "ms": 195,
+   "detail": "สถานะบนเชนเปลี่ยนไปแล้ว ลองใหม่อีกครั้ง"
+  },
+  {
    "name": "town: no free run and no ticket → begin_run refused (NoRuns)",
    "ok": true,
-   "ms": 333,
+   "ms": 287,
    "detail": "refused"
   },
   {
-   "name": "privacy: owner reads its Player + Profile; everyone reads the Monument; RunSecret / SeasonSecret / Pool / Ranking unreadable to owner, stranger, admin",
+   "name": "privacy: owner reads its Player + Profile; everyone reads the Monument, Pool and Ranking; RunSecret / SeasonSecret unreadable to owner, stranger, admin",
    "ok": true,
-   "ms": 1034,
+   "ms": 940,
    "detail": {
     "admin": {
      "player": false,
      "runSecret": false,
      "seasonSecret": false,
-     "pool": false,
-     "ranking": false,
+     "pool": true,
+     "ranking": true,
      "profile": false,
      "monument": true
     },
@@ -453,8 +551,8 @@
      "player": false,
      "runSecret": false,
      "seasonSecret": false,
-     "pool": false,
-     "ranking": false,
+     "pool": true,
+     "ranking": true,
      "profile": false,
      "monument": true
     },
@@ -462,8 +560,8 @@
      "player": true,
      "runSecret": false,
      "seasonSecret": false,
-     "pool": false,
-     "ranking": false,
+     "pool": true,
+     "ranking": true,
      "profile": true,
      "monument": true
     }
@@ -472,31 +570,31 @@
   {
    "name": "privacy: a stranger cannot play on the player (signer check)",
    "ok": true,
-   "ms": 219,
+   "ms": 212,
    "detail": "refused"
   },
   {
    "name": "privacy: a stranger cannot work in the town (farm_act signer check)",
    "ok": true,
-   "ms": 207,
+   "ms": 191,
    "detail": "refused"
   },
   {
    "name": "season end: set_season_end (now + 30 s)",
    "ok": true,
-   "ms": 1095,
-   "detail": "51CoYUUSSNE9WRqs9CnGowuQMzLRSUwrNb4jbQaVMtJL94f1NnLMNnscb9NSKbpov5XHSXhkzHQ5MjmoYuSRw2pg"
+   "ms": 746,
+   "detail": "5mRSu8LDj5RMmLkuU8BFL27mUc1Ce7jveQwCYf2vpsS98nucmVhKsyZX7ZWoN75SmECrWPpdw8CpTC2yD7w9Gp6u"
   },
   {
    "name": "season end: close_season on the TEE after the end (Merkle root)",
    "ok": true,
-   "ms": 30392,
-   "detail": "4yDEhMFrPNX2nwmRoo31QHn9AExaRwZQHkm9WW6qeTcrXWU9K9JkSJTyGUx2ZYxD79xm56tEFzRgpoxZYJdDKYDh"
+   "ms": 34461,
+   "detail": "5YbqxaAyF2137jLweSWYzJqYLxFUiCedbs9PTEebFh5KgKxMLac33gKCqW54b6GWXb2XXB3bANV3yzfwBhER8sQM"
   },
   {
    "name": "season end: issue_proof → the player reads it privately (owner token)",
    "ok": true,
-   "ms": 246,
+   "ms": 229,
    "detail": {
     "rank": 0,
     "reward": 1000
@@ -505,48 +603,48 @@
   {
    "name": "season end: finalize_player (scrub, commit + undelegate Player + RunSecret)",
    "ok": true,
-   "ms": 158,
-   "detail": "4ajYCFAF6XfJHnThqVFehnV3Ekvw7y1YS7jKHekMgRgCX15P4Qpx5WpyJq7WEY14N3dNMaaV1vhmPwP2MCgPqAfb"
+   "ms": 136,
+   "detail": "5n2Jremt8RSwWNb3RvzFwjNKuDJWqewPMe3wzgR9jYnzXCRPWQueYh7Da3cWCt2htaWstFHtkNmHnjQPxr3bg1pj"
   },
   {
    "name": "season end: publish_root (scrub ranking, commit + undelegate)",
    "ok": true,
-   "ms": 157,
-   "detail": "39pN42fRC1Tzgx6uBvB1qDXYQCcMbhWDHug6gvwv1CUFrQXDEz4jU1XWtMuKozASgpvDisPZyVS9umBxrwppsHH3"
+   "ms": 135,
+   "detail": "2dpRxgZDktwSrHy3hQHZheRcFgn5W37q2AGXyH1BWtbuRWDenoNwp4HT8MQ884zsAh95cXEk3N3Z87EGFPuuZBQi"
   },
   {
    "name": "season end: clear_pool (delete ghosts, commit + undelegate)",
    "ok": true,
-   "ms": 156,
-   "detail": "5dv6kEKEtf7nHLmjxy7DfvBMMjYiQeXNCdfKKdaWtx3ErvWxgp4gkpCbMG5Au6rd9Guq3X4E85BfS2yxKioYD6sx"
+   "ms": 140,
+   "detail": "3gDRtxMpCgAUwcDFze8PYZiHE3mPLGwPGXJbgq8U82AfGPvyjYsPcnT8KEEf3b7WnAdKgBUrpZNm5Cri4U9dGhRV"
   },
   {
    "name": "season end: Player, RunSecret, Ranking, Pool back on Solana (owned by the program again)",
    "ok": true,
-   "ms": 3377,
+   "ms": 3344,
    "detail": "yes"
   },
   {
    "name": "season end: the Solana copies hold no secret (run secret, VRF, run state, proof, ranking entries, ghosts)",
    "ok": true,
-   "ms": 212,
+   "ms": 191,
    "detail": {
     "playerStatus": 4,
     "rankingClosed": 1,
     "published": 1,
-    "root": "3b78222de67a6e4c…"
+    "root": "259299e49d57da1d…"
    }
   },
   {
    "name": "claim: forged reward rejected",
    "ok": true,
-   "ms": 861,
+   "ms": 1015,
    "detail": "rejected"
   },
   {
    "name": "claim: own proof accepted on Solana",
    "ok": true,
-   "ms": 1002,
+   "ms": 977,
    "detail": {
     "rank": 0,
     "reward": 1000,
@@ -693,8 +791,28 @@
   {
    "name": "claim: second claim rejected",
    "ok": true,
-   "ms": 13921,
+   "ms": 13627,
    "detail": "rejected"
+  },
+  {
+   "name": "season end: no season account for an ended season (init_player refused)",
+   "ok": true,
+   "ms": 8077,
+   "detail": "refused"
+  },
+  {
+   "name": "player cost: close_player by a stranger returns everything the season accounts hold to the player",
+   "ok": true,
+   "ms": 4356,
+   "detail": {
+    "lamportsBack": 17511056
+   }
+  },
+  {
+   "name": "player cost: a second close_player is refused",
+   "ok": true,
+   "ms": 3863,
+   "detail": "refused"
   }
  ]
 }

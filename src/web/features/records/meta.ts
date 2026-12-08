@@ -248,8 +248,15 @@ export interface Leaderboard {
   mult?: number;
   /** Moon tab: Moon Points counting? (off before MOON_START: the rows are the season's best Ranked runs) */
   moon?: { on: boolean; start: number | null };
+  /** chain mode, Tower tab: read from the chain (features/chain/rankChain.ts); `note` says what the tab shows */
+  chain?: { note: string; private?: boolean };
 }
 export async function getLeaderboard(period: Period): Promise<Leaderboard | null> {
+  // chain mode (?chain=1): the Tower board comes from the chain, not the server (loaded only then: it pulls in web3;
+  // the Ranked board is read by ui.ts from boardChain.ts)
+  if (period === 'tower' && typeof location !== 'undefined' && new URLSearchParams(location.search).get('chain') === '1') {
+    return import('../chain/rankChain').then((m) => m.chainTowerLeaderboard()).catch((e) => { console.warn('[chain] leaderboard', e); return null; });
+  }
   const j = await call('/api/leaderboard?period=' + period + '&playerId=' + encodeURIComponent(playerId()));
   if (!j) return null;
   const rows = (Array.isArray(j) ? j : j.entries ?? j.rows ?? j.top ?? j.leaderboard ?? []) as J[];

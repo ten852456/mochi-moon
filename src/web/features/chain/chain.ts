@@ -35,6 +35,7 @@ import { LINES, type Bonus, type Build, type SkillInstance } from '../../../sim/
 import { BONUS_KINDS } from '../../../sim/links';
 import { RELICS, RELIC_DAYS } from '../../../sim/relics';
 import { costText, SESSION_LOW, SESSION_TOP_UP, setupCost, SIZES, sol, type Acct, type SetupCost } from './setupCost';
+import { friendlyChainError } from './chainErrors';
 
 export interface ChainConfig {
   mode?: 'local' | 'tee';
@@ -287,13 +288,21 @@ async function confirm(c: Connection, sig: string): Promise<string> {
   }
   throw new Error('transaction timeout');
 }
-/** gameplay: signed and paid by the session key */
-async function sendSession(ixs: TransactionInstruction[], units = 1_400_000): Promise<string> {
-  const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units }), ...ixs);
-  tx.feePayer = session.publicKey;
-  tx.recentBlockhash = (await game.getLatestBlockhash('confirmed')).blockhash;
-  tx.sign(session);
-  return confirm(game, await game.sendRawTransaction(tx.serialize(), { skipPreflight: true }));
+/** gameplay: signed and paid by the session key. `quiet`: a background send (the UI already shows its result):
+ * no busy layer, only the receipt once it lands */
+function sendSession(ixs: TransactionInstruction[], units = 1_400_000, opts: { quiet?: boolean } = {}): Promise<string> {
+  const run = async () => {
+    const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units }), ...ixs);
+    tx.feePayer = session.publicKey;
+    tx.recentBlockhash = (await game.getLatestBlockhash('confirmed')).blockhash;
+    tx.sign(session);
+    const sig = await game.sendRawTransaction(tx.serialize(), { skipPreflight: true });
+    if (!opts.quiet) busySig(sig);
+    return confirm(game, sig);
+  };
+  if (!opts.quiet) return chainTrack('send', run);
+  const t0 = Date.now();
+  return run().then((sig) => { noteReceipt({ sig, ms: Date.now() - t0, rolled: false, quiet: true }); return sig; }, (e) => { throw friendlier(e); });
 }
 /**
  * Send options: Solana transactions are simulated first (preflight), so one that would fail is refused before it is
@@ -321,18 +330,95 @@ async function sendOwnerAll(c: Connection, list: TransactionInstruction[][]): Pr
   let signed: Transaction[];
   if (phantom) {
     const ph = phantom;
-    signed = ph.signAllTransactions && txs.length > 1
-      ? await within(ph.signAllTransactions(txs), 180_000, 'Phantom approval')
-      : [await within(ph.signTransaction(txs[0]), 180_000, 'Phantom approval')];
-    // a wallet without signAllTransactions: one popup per transaction
-    for (let i = signed.length; i < txs.length; i++) signed.push(await within(ph.signTransaction(txs[i]), 180_000, 'Phantom approval'));
+    signed = await chainTrack('sign', async () => {
+      const out = ph.signAllTransactions && txs.length > 1
+        ? await within(ph.signAllTransactions(txs), 180_000, 'Phantom approval')
+        : [await within(ph.signTransaction(txs[0]), 180_000, 'Phantom approval')];
+      // a wallet without signAllTransactions: one popup per transaction
+      for (let i = out.length; i < txs.length; i++) out.push(await within(ph.signTransaction(txs[i]), 180_000, 'Phantom approval'));
+      return out;
+    });
   } else {
     for (const tx of txs) tx.sign(session);
     signed = txs;
   }
   const sigs: string[] = [];
-  for (const tx of signed) sigs.push(await confirm(c, await c.sendRawTransaction(tx.serialize(), sendOpts(c))));
+  await chainTrack('send', async () => {
+    for (const tx of signed) { const sig = await c.sendRawTransaction(tx.serialize(), sendOpts(c)); busySig(sig); sigs.push(await confirm(c, sig)); }
+  });
   return sigs;
+}
+
+// ---------------- what is in flight (the UI's busy layer, chainUi.ts) ----------------
+/** step: 'sign' a wallet approval, 'send' a transaction on its way to confirmation, 'random' waiting for the VRF answer */
+export type BusyStep = 'sign' | 'send' | 'random';
+export interface ChainBusy { n: number; since: number; step: BusyStep; what: string; sig: string; /** a player-facing line (localized) */ note: string }
+const busy: ChainBusy = { n: 0, since: 0, step: 'send', what: '', sig: '', note: '' };
+const busyFns: (() => void)[] = [];
+export const onChainBusy = (f: () => void) => busyFns.push(f);
+export const chainBusy = (): Readonly<ChainBusy> => busy;
+const busyEmit = () => { for (const f of busyFns) f(); };
+/** what the last action left on chain (the UI's receipt chip): its last transaction, how long it took, whether it
+ * waited for a VRF roll */
+export interface ChainReceipt { sig: string; ms: number; rolled: boolean; quiet: boolean; at: number }
+let receipt: ChainReceipt | null = null;
+const receiptFns: (() => void)[] = [];
+export const onChainReceipt = (f: () => void) => receiptFns.push(f);
+export const chainReceipt = () => receipt;
+function noteReceipt(r: Omit<ChainReceipt, 'at'>) {
+  if (!r.sig) return;
+  receipt = { ...r, at: Date.now() };
+  for (const f of receiptFns) f();
+}
+/** the player's text for a failure (the raw text stays in the console) */
+function friendlier(e: unknown): Error {
+  const raw = e instanceof Error ? e.message : String(e);
+  const nice = friendlyChainError(raw);
+  if (nice === raw) return e instanceof Error ? e : new Error(raw);
+  console.warn('[chain]', raw);
+  const out = new Error(nice);
+  (out as Error & { raw?: string }).raw = raw;
+  return out;
+}
+/** a background action that waited for a VRF roll has landed: its receipt (🎲) */
+export function chainQuietRoll(sig: string, ms: number) { noteReceipt({ sig, ms, rolled: true, quiet: true }); }
+/** a background town roll turned up lucky finds (ids of sim/farm FINDS): the UI shows them */
+let foundFn: (ids: string[]) => void = () => {};
+export const onChainFound = (f: (ids: string[]) => void) => { foundFn = f; };
+export const chainFound = (ids: string[]) => foundFn(ids);
+/** a background action (already shown to the player) was refused on chain: the UI says so and reloads the state */
+let syncFail: (msg: string) => void = (m) => console.error('[chain] background action failed:', m);
+export const onChainSyncFail = (f: (msg: string) => void) => { syncFail = f; };
+export const chainSyncFail = (msg: string) => syncFail(msg);
+let rolledInAction = false;
+let failedInAction = false;
+function busySig(sig: string) { busy.sig = sig; busyEmit(); }
+/** a line for the busy card while the current action runs (already localized, e.g. a climb's progress) */
+export function chainBusyNote(note: string) { if (busy.n) { busy.note = note; busyEmit(); } }
+/** count `p` as in flight while it runs (nested calls: the innermost step shows, the outer one comes back after).
+ * Other chain modules wrap a whole action in it (a send, then a wait for its VRF answer) so it reads as one wait. */
+export async function chainTrack<T>(step: BusyStep, p: () => Promise<T>, what = ''): Promise<T> {
+  const prev = { step: busy.step, what: busy.what };
+  if (!busy.n++) { busy.since = Date.now(); busy.sig = ''; busy.note = ''; rolledInAction = false; failedInAction = false; }
+  busy.step = step;
+  if (step === 'random') rolledInAction = true;
+  if (what) busy.what = what;
+  busyEmit();
+  try {
+    return await p();
+  } catch (e) {
+    failedInAction = true;
+    throw friendlier(e);
+  } finally {
+    busy.n--;
+    if (busy.n) Object.assign(busy, prev);
+    else {
+      if (!failedInAction) noteReceipt({ sig: busy.sig, ms: Date.now() - busy.since, rolled: rolledInAction, quiet: false });
+      busy.what = '';
+      busy.note = '';
+    }
+    busyEmit();
+  }
 }
 
 /** TEE RPC token for the session key (signs the login challenge itself: no wallet popup) */
@@ -359,6 +445,8 @@ const OFF = {
   preview: 8 + 268 + 184 + 93 + 93 + 1323 + 128,
   /** layout 5: the run's arena mode (0 Ranked, 1 Casual), after the preview and the random log */
   mode: 8 + 6350,
+  /** the last fight's ghost: pool seat + 1 (0 = a bot); in the old padding after the board name */
+  lastOppSeat: 8 + 6403,
 };
 const ST = { IDLE: 0, PICK: 1, RUN: 2, ENDED: 3, FINAL: 4, WAIT_VRF: 5 } as const;
 async function player(c = game): Promise<Uint8Array | null> {
@@ -375,7 +463,10 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
  * Wait for the program's VRF callback: poll the player until `done`. After a while without an answer, ask the
  * program to re-send the SAME request (`retry`, refused by the program until its timeout); give up after `ms`.
  */
-async function waitRandom(done: (p: Uint8Array) => boolean, retry: () => TransactionInstruction, what: string, ms = 120_000): Promise<Uint8Array> {
+function waitRandom(done: (p: Uint8Array) => boolean, retry: () => TransactionInstruction, what: string, ms = 120_000): Promise<Uint8Array> {
+  return chainTrack('random', () => pollRandom(done, retry, what, ms), what);
+}
+async function pollRandom(done: (p: Uint8Array) => boolean, retry: () => TransactionInstruction, what: string, ms: number): Promise<Uint8Array> {
   const t0 = Date.now();
   let nextRetry = t0 + 20_000;
   for (;;) {
@@ -445,6 +536,17 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
       throw silent ? new NotLoggedIn('not logged in') : e;
     }
     ph.on?.('accountChanged', () => location.reload());
+    // the site disconnected in Phantom (or Phantom locked it out): the game stops until a wallet connects again
+    ph.on?.('disconnect', () => { if (phantom === ph && !loggingOut) walletGone(); });
+    // Phantom sends no event (and keeps isConnected true) when the site is removed in its Connected apps: when the
+    // player comes back to this tab, ask Phantom silently whether the site is still trusted (as a page load does)
+    const recheck = () => {
+      if (phantom !== ph) { removeEventListener('focus', recheck); document.removeEventListener('visibilitychange', recheck); return; }
+      if (document.visibilityState !== 'visible' || loggingOut) return;
+      ph.connect({ onlyIfTrusted: true }).catch(() => { if (phantom === ph && !loggingOut) walletGone(); });
+    };
+    addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
     session = loadKey(sessionStore(owner), true)!;
   } else {
     phantom = null;
@@ -784,17 +886,82 @@ export async function chainFight(): Promise<ChainFight> {
 }
 
 /** After a concede: send the queue (with the concede) + finish_run (archives the ghost, updates the ranking). */
-export async function chainFinish(name?: string): Promise<void> {
-  // the name goes with the run's end: finish_run copies it to the public board if this run makes it (board.rs)
-  await sendSession([...queueIxs(), ...(name ? [setNameIx(name)] : []), ix('finish_run', [], keysFinish())]);
+/** After the last fight: send the queue + finish_run (with set_name first when the wallet has a name: finish_run
+ * copies it to the public board if this run makes it). The argument is ignored: the board name is the wallet's
+ * claimed name#TAG (kept for the scripts that pass one). */
+export async function chainFinish(_name?: string): Promise<void> {
+  const named = (await chainMyName()) !== null;
+  await sendSession([...queueIxs(), ...(named ? [setNameIx()] : []), ix('finish_run', [], keysFinish())]);
 }
-/** the name on the public leaderboard (UTF-8, cut to 48 bytes on a character boundary); kept in the private Player */
-function setNameIx(name: string): TransactionInstruction {
-  let b = new TextEncoder().encode(name.trim());
-  while (b.length > 48) b = new TextEncoder().encode(Array.from(new TextDecoder().decode(b)).slice(0, -1).join(''));
-  return ix('set_name', [...u32(b.length), ...b], [Rd(session.publicKey, true), W(playerPda())]);
+/** set_name: the program copies the wallet's claimed name#TAG into this season's Player */
+const setNameIx = () => ix('set_name', [], [Rd(session.publicKey, true), W(playerPda()), Rd(pnamePda(owner))]);
+
+// ---------------- player names: "name#1A2B", chosen once per wallet (claim_name), unique with its tag ----------------
+/** the chosen part of a name: at most 43 bytes of UTF-8 (48 with "#1A2B"), shown as at most this many characters */
+export const NAME_BASE_BYTES = 43;
+export const NAME_CHARS = 16;
+const pnamePda = (o: PublicKey) => pda([enc('pname'), o.toBytes()]);
+/** what a name is unique under (program board::name_key): sha256 with ASCII letters in lower case */
+export const nameKey = (name: string) => sha256(enc(name).map((b) => (b >= 65 && b <= 90 ? b + 32 : b)));
+const claimPda = (name: string, tag: number) => pda([enc('name'), nameKey(name), Uint8Array.of(tag & 0xff, tag >> 8)]);
+/** "name#1A2B" */
+export const tagged = (name: string, tag: number) => `${name}#${tag.toString(16).toUpperCase().padStart(4, '0')}`;
+/** a name the program accepts (board::check_base_name), with this game's length limit; null = fine, else why not */
+export function nameProblem(name: string): string | null {
+  if (!name) return 'empty';
+  if (name.trim() !== name) return 'space at an end';
+  // Rust char::is_control: U+0000-001F and U+007F-009F
+  if ([...name].some((ch) => { const c = ch.codePointAt(0)!; return ch === '#' || c < 0x20 || (c >= 0x7f && c <= 0x9f); })) return 'no # or control characters';
+  if ([...name].length > NAME_CHARS || enc(name).length > NAME_BASE_BYTES) return 'too long';
+  return null;
 }
-export const chainSetName = (name: string) => sendSession([setNameIx(name)]);
+/** PlayerName: 8 disc + owner 32, tag u16, len u8, name */
+function readName(data: Uint8Array): string | null {
+  if (data.length < 8 + 35) return null;
+  const tag = data[8 + 32] | (data[8 + 33] << 8);
+  const len = Math.min(data[8 + 34], NAME_BASE_BYTES);
+  return tagged(new TextDecoder().decode(data.subarray(8 + 35, 8 + 35 + len)), tag);
+}
+const names = new Map<string, string | null>();
+/** a wallet's name#TAG (null: it has none), read once per page */
+export async function chainNameOf(o: PublicKey): Promise<string | null> {
+  const k = o.toBase58();
+  if (names.has(k) && names.get(k) !== null) return names.get(k)!;
+  const a = await base.getAccountInfo(pnamePda(o), 'confirmed').catch(() => null);
+  const n = a ? readName(new Uint8Array(a.data)) : null;
+  names.set(k, n);
+  return n;
+}
+/** this wallet's name#TAG, null until it chose one */
+export const chainMyName = () => (owner ? chainNameOf(owner) : Promise.resolve(null));
+/**
+ * Choose this wallet's name, once: a random #tag 0001-FFFF that nobody has with this name (a taken one is skipped,
+ * and the program refuses a taken one anyway). On Solana, paid by the owner (one approval). Returns "name#TAG".
+ */
+export async function chainClaimName(name: string): Promise<string> {
+  const why = nameProblem(name);
+  if (why) throw new Error(`bad name: ${why}`);
+  for (let i = 0; i < 12; i++) {
+    const tag = 1 + Math.floor(Math.random() * 0xffff);
+    if (await base.getAccountInfo(claimPda(name, tag), 'confirmed')) continue;
+    const data = [...u32(enc(name).length), ...enc(name), tag & 0xff, tag >> 8, ...nameKey(name)];
+    await sendOwner(base, [ix('claim_name', data, [W(owner, true), W(pnamePda(owner)), W(claimPda(name, tag)), Rd(SystemProgram.programId)])]);
+    names.delete(owner.toBase58());
+    const got = await chainMyName();
+    if (got) return got;
+  }
+  throw new Error('no free tag found for that name: try another name');
+}
+/** the last fight's ghost: its owner's name#TAG (null for a bot, a nameless player, or an old account) */
+export async function chainGhostName(p?: Uint8Array): Promise<string | null> {
+  const pl = p ?? (await player());
+  const seat = pl ? pl[OFF.lastOppSeat] : 0;
+  if (!pl || !seat || pl[OFF.lastKind] !== 1) return null;
+  const pool = await game.getAccountInfo(poolPda(), 'confirmed').catch(() => null);
+  if (!pool) return null;
+  const o = 8 + 24 + (seat - 1) * 32;
+  return chainNameOf(new PublicKey(new Uint8Array(pool.data).subarray(o, o + 32)));
+}
 
 /**
  * The last fight of the run in progress (owner decision 2026-12-04: replay = last fight only, while the run lasts):
@@ -816,6 +983,10 @@ export async function chainState(): Promise<ChainStart | null> {
   const p = await player();
   return p ? startOf(p) : null;
 }
+
+/** set by the UI: the wallet went away (Phantom disconnected this site) */
+let walletGone: () => void = () => {};
+export const onWalletGone = (f: () => void) => { walletGone = f; };
 
 // ---------------- what the chain UI shows (chainUi.ts) ----------------
 export type ChainStatus = 'off' | 'loggedout' | 'othertab' | 'connecting' | 'approve' | 'ready' | 'sending' | 'error';
@@ -889,7 +1060,13 @@ export const explorerUrl = (addr: string, kind: 'address' | 'tx' = 'address') =>
  * token in this browser, disconnect Phantom. The season account stays on chain, owned by the wallet: logging in
  * again (on any browser) continues it after approving a new session key.
  */
+let loggingOut = false;
 export async function chainLogout(): Promise<void> {
+  if (loggingOut) return;
+  loggingOut = true;
+  try { await logoutNow(); } finally { loggingOut = false; }
+}
+async function logoutNow(): Promise<void> {
   if (cfg && session && owner && !owner.equals(session.publicKey)) {
     try {
       const bal = await base.getBalance(session.publicKey);

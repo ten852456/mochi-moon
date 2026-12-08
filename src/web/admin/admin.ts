@@ -1,5 +1,8 @@
 // /admin: the team's back office. Every call carries the ADMIN_TOKEN (kept in this tab's sessionStorage only).
-// Overview (players, funnel, retention, heroes from real runs), feedback inbox, waitlist (+ CSV), recent runs, banner.
+// Overview (players, funnel, D1, heroes from real runs), Retention (cohorts by game day, runs per player, First steps,
+// quit points), feedback inbox (with the screen, run day and hero it
+// was sent from), client errors grouped by message, waitlist (+ CSV), recent runs, banner.
+import '../app/errors'; // first: script errors are reported from here on (the Errors tab)
 import { HEROES_EN } from '../i18n/i18n_en';
 import './admin.css';
 import { esc } from '../ui/html';
@@ -7,7 +10,7 @@ import { esc } from '../ui/html';
 const KEY = 'mochi.admin';
 const root = document.getElementById('admin')!;
 let token = sessionStorage.getItem(KEY) ?? '';
-let tab: 'overview' | 'economy' | 'v51' | 'feedback' | 'waitlist' | 'runs' | 'announce' | 'test' = 'overview';
+let tab: 'overview' | 'retention' | 'economy' | 'v51' | 'feedback' | 'errors' | 'waitlist' | 'runs' | 'announce' | 'test' = 'overview';
 
 const when = (t: number) => new Date(t).toLocaleString();
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '–');
@@ -35,7 +38,7 @@ function login(err = '') {
 }
 
 function shell(body: string) {
-  const tabs = ['overview', 'economy', 'v51', 'feedback', 'waitlist', 'runs', 'announce', 'test'] as const;
+  const tabs = ['overview', 'retention', 'economy', 'v51', 'feedback', 'errors', 'waitlist', 'runs', 'announce', 'test'] as const;
   root.innerHTML = `<nav class="bar"><img src="/assets/img/logo.webp" alt="" width="110"><b>Admin</b>
     ${tabs.map((t) => `<button data-tab="${t}" aria-pressed="${t === tab}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
     <span class="sp"></span><a href="/" target="_blank">Site ↗</a><a href="/play" target="_blank">Game ↗</a><button data-out>Log out</button></nav>
@@ -55,6 +58,7 @@ function shell(body: string) {
 
 interface Overview {
   days: number;
+  performance: { device: string; tier: string; scene: string; visitors: number; count: number; minutes: number; p50: number; p95: number; longPerMin: number | null; mem: number | null }[];
   totals: Record<string, number>;
   perDay: { day: string; visitors: number; playClicks: number; players: number; fights: number; runs: number; waitlist: number; feedback: number }[];
   funnel: { step: string; n: number }[];
@@ -77,7 +81,7 @@ async function overview() {
   const T = o.totals;
   const tiles: [string, number | string][] = [
     ['Players (all time)', T.players], ['Finished runs kept', T.runs], ['Waitlist', T.waitlist],
-    ['Feedback (open)', `${T.feedback} (${T.feedbackOpen})`], ['D1 retention', `${pct(o.retentionD1.back, o.retentionD1.cohort)} of ${o.retentionD1.cohort}`],
+    ['Feedback (open)', `${T.feedback} (${T.feedbackOpen})`], ['Client errors today (groups)', `${T.errorsToday ?? 0} (${T.errorGroups ?? 0})`], ['D1 retention (game days)', `${pct(o.retentionD1.back, o.retentionD1.cohort)} of ${o.retentionD1.cohort}`],
   ];
   const top = o.funnel[0]?.n || 0;
   const heroRows = Object.entries(o.heroes).sort((a, b) => b[1].runs - a[1].runs);
@@ -102,13 +106,112 @@ async function overview() {
           : '<p class="note">No finished runs in this window yet.</p>'
       }</div>
     </section>
+    <section class="card"><h2>Frame times on real devices</h2>
+      <p class="note">From the game's own summaries in the last ${o.days} days (one per scene when a tab is hidden or closed). p50 / p95: time between frames in ms, the median over the summaries; 17 ms = 60 fps, 33 ms = 30 fps. The town and the low tier cap themselves at 30 fps. Long tasks: main-thread blocks over 50 ms (Chromium only). Heap: the page's JavaScript memory (Chromium only).</p>
+      ${
+        o.performance.length
+          ? `<table><thead><tr><th>Device</th><th>Tier</th><th>Scene</th><th>Browsers</th><th>Summaries</th><th>Minutes</th><th>p50 ms</th><th>p95 ms</th><th>Long tasks / min</th><th>Heap MB</th></tr></thead><tbody>${o.performance
+              .map(
+                (r) =>
+                  `<tr><td>${esc(r.device)}</td><td>${esc(r.tier)}</td><td>${esc(r.scene)}</td><td>${r.visitors}</td><td>${r.count}</td><td>${r.minutes}</td><td>${r.p50}</td><td>${r.p95}</td><td>${r.longPerMin ?? '–'}</td><td>${r.mem ?? '–'}</td></tr>`,
+              )
+              .join('')}</tbody></table>`
+          : '<p class="note">No frame-time summaries in this window yet.</p>'
+      }
+    </section>
     <section class="grid2">
       <div class="card"><h2>Language (game opens)</h2><p>TH ${o.lang.th ?? 0} · EN ${o.lang.en ?? 0}</p></div>
       <div class="card"><h2>Device (game opens)</h2><p>Phone ${o.device.phone ?? 0} · Tablet ${o.device.tablet ?? 0} · Desktop ${o.device.desktop ?? 0}</p></div>
     </section>`;
 }
 
-interface Fb { id: string; rating?: number; text: string; screen: string; hero?: string; wins?: number; lang: string; device: string; ver: string; at: number; done?: boolean }
+type Back = { back: number; of: number } | null;
+interface Retention {
+  today: string;
+  days: number;
+  returnDays: number[];
+  cohorts: { day: string; n: number; d: Record<string, Back> }[];
+  total: { n: number; d: Record<string, Back> };
+  perDay: { day: string; players: number; fresh: number; returning: number; started: number; runs: number; runners: number; runsPerPlayer: number | null; runsPerRunner: number | null; sessions: number }[];
+  steps: { base: number; rows: { step: string; n: number }[] };
+  returnFirst: { collect: number; play: number; other: number };
+  quits: { where: string; all: number; first: number }[];
+  story: { watched: number; skipped: number };
+  replay?: { runEnds: number; end: number; town: number; same: number; goals: { kind: string; n: number }[] };
+  runRules?: { rules: string; started: number; ended: number; cleared: number; medDays: number | null; medMin: number | null; back: { back: number; of: number } | null }[];
+  log: { files: number; bytes: number; oldest: string | null; keepDays: number; warnBytes: number; big: boolean; today: { day: string; client: number; server: number; clientMax: number; serverMax: number; dropped: { client: number; server: number } } };
+}
+const STEP_NAMES: Record<string, string> = { repair: 'Repair a ruin', work: 'Send heroes to work', run1: 'Finish run 1', taster: 'Tower taster', lv2: 'A building at Lv2', run2: 'Finish run 2', seal: 'First Seal on a hero' };
+const mb = (n: number) => (n / 1048576).toFixed(n < 104858 ? 2 : 1) + ' MB';
+/** Retention (GET /api/admin/retention): cohorts by first-seen game day, runs per player, First steps, quit points */
+async function retention() {
+  const o = await call<Retention>('/api/admin/retention?days=30');
+  const cell = (b: Back) => (b ? `${pct(b.back, b.of)} <small>${b.back}/${b.of}</small>` : '–');
+  const ds = o.returnDays;
+  const shown = o.cohorts.filter((c) => c.n > 0).reverse();
+  const days = [...o.perDay].reverse().filter((d) => d.players > 0 || d.runs > 0);
+  const ret = o.returnFirst.collect + o.returnFirst.play + o.returnFirst.other;
+  const quitN = o.quits.reduce((n, q) => n + q.all, 0);
+  const quitFirst = o.quits.reduce((n, q) => n + q.first, 0);
+  const T = o.log.today;
+  return `
+    <section class="tiles">${[
+      ...ds.map((k): [string, string] => [`D${k} retention`, o.total.d[k] ? `${pct(o.total.d[k]!.back, o.total.d[k]!.of)} of ${o.total.d[k]!.of}` : '–']),
+      ['New players', String(o.total.n)] as [string, string],
+      ['Prologue watched / skipped', `${o.story.watched} / ${o.story.skipped}`] as [string, string],
+    ]
+      .map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`)
+      .join('')}</section>
+    <section class="card"><h2>Cohorts by first game day · last ${o.days} days</h2>
+      <p class="note">A game day is the calendar day in Bangkok (UTC+7), the day the free ticket and the Tower climb turn on; today is ${esc(o.today)}. A player is in the cohort of the first day any event carried their id (a player the server knew before the window is not new in it). D${ds.join(' / D')}: the share who were seen again exactly that many days later; "–" while that day is not over. A tab only being closed or hidden does not count as a day played. A player id is one browser: clearing storage or a second phone makes a new player.</p>
+      ${
+        shown.length
+          ? `<table><thead><tr><th>First day</th><th>New players</th>${ds.map((k) => `<th>D${k}</th>`).join('')}</tr></thead><tbody>${shown
+              .map((c) => `<tr><td>${esc(c.day)}</td><td>${c.n}</td>${ds.map((k) => `<td>${cell(c.d[k])}</td>`).join('')}</tr>`)
+              .join('')}<tr><td><b>All</b></td><td><b>${o.total.n}</b></td>${ds.map((k) => `<td><b>${cell(o.total.d[k])}</b></td>`).join('')}</tr></tbody></table>`
+          : '<p class="note">No players in this window yet.</p>'
+      }</section>
+    <section class="grid2">
+      <div class="card"><h2>First steps · new players</h2>${[{ step: 'new', n: o.steps.base }, ...o.steps.rows]
+        .map((f) => `<div class="fn steps"><span>${esc(f.step === 'new' ? 'New players' : (STEP_NAMES[f.step] ?? f.step))}</span><div class="fnbar"><i style="width:${o.steps.base ? Math.min(100, (100 * f.n) / o.steps.base) : 0}%"></i></div><b>${f.n}</b><em>${pct(f.n, o.steps.base)}</em></div>`)
+        .join('')}<p class="note">Players first seen in the window who reached each step of the First steps card (reported once per step by the browser, from this release on).</p></div>
+      <div class="card"><h2>Where sessions end</h2>${
+        o.quits.length
+          ? `<table><thead><tr><th>Screen</th><th>Sessions</th><th>Share</th><th>First sessions</th><th>Share</th></tr></thead><tbody>${o.quits
+              .slice(0, 14)
+              .map((q) => `<tr><td>${esc(q.where)}</td><td>${q.all}</td><td>${pct(q.all, quitN)}</td><td>${q.first}</td><td>${pct(q.first, quitFirst)}</td></tr>`)
+              .join('')}</tbody></table>`
+          : '<p class="note">No quit points in this window yet.</p>'
+      }<p class="note">The screen (and run day, with a run open) on show when the tab was last hidden in a session. A session ends after 30 minutes away.</p>
+      <p class="note">Days a player came back (${ret}): town collect first ${pct(o.returnFirst.collect, ret)} · a fight first ${pct(o.returnFirst.play, ret)} · neither ${pct(o.returnFirst.other, ret)}.</p>
+      ${
+        o.replay
+          ? `<p class="note"><b>Play again</b> (finished runs: ${o.replay.runEnds}): ${o.replay.end} taps at the run end (${pct(o.replay.end, o.replay.runEnds)} of finished runs) · ${o.replay.town} on the town shortcut · ${pct(o.replay.same, o.replay.end + o.replay.town)} of the taps started the same hero and mode at once. Next-goal card shown: ${
+              o.replay.goals.length ? o.replay.goals.map((g) => `${esc(g.kind)} ${g.n}`).join(' · ') : 'none yet'
+            }.</p>`
+          : ''
+      }${
+        o.runRules
+          ? `<p class="note"><b>Casual runs by rules</b>: ${o.runRules
+              .map((r) => `${r.rules === 'sprint' ? 'Sprint (5 wins)' : 'Classic (10 wins)'}: ${r.started} started · ${r.ended} ended, ${r.cleared} cleared (${pct(r.cleared, r.ended)}) · middle run ${r.medDays ?? '–'} days, ${r.medMin ?? '–'} min · back the next day ${r.back ? `${r.back.back}/${r.back.of} (${pct(r.back.back, r.back.of)})` : '–'}`)
+              .join(' | ')}. Minutes run from the first fight to the end, waits included.</p>`
+          : ''
+      }</div>
+    </section>
+    <section class="card"><h2>Runs per player per game day</h2>
+      ${
+        days.length
+          ? `<table><thead><tr><th>Day</th><th>Players</th><th>New</th><th>Returning</th><th>Sessions</th><th>Runs started</th><th>Runs finished</th><th>Finished / player</th><th>Finished / player who finished one</th></tr></thead><tbody>${days
+              .map((d) => `<tr><td>${esc(d.day)}${d.day === o.today ? ' (today)' : ''}</td><td>${d.players}</td><td>${d.fresh}</td><td>${d.returning}</td><td>${d.sessions}</td><td>${d.started}</td><td>${d.runs}</td><td>${d.runsPerPlayer ?? '–'}</td><td>${d.runsPerRunner ?? '–'}</td></tr>`)
+              .join('')}</tbody></table>`
+          : '<p class="note">No players in this window yet.</p>'
+      }</section>
+    <section class="card"><h2>Event log on disk</h2>
+      ${o.log.big ? `<p class="err">The events folder is over ${mb(o.log.warnBytes)}. ${o.log.keepDays ? '' : 'No day is ever deleted: set EVENTS_KEEP_DAYS (for example 90) on the server to delete older days, or move the old files away.'}</p>` : ''}
+      <p class="note">${o.log.files} day file${o.log.files === 1 ? '' : 's'}, ${mb(o.log.bytes)} in all${o.log.oldest ? `, oldest ${esc(o.log.oldest)}` : ''}. ${o.log.keepDays ? `Files older than ${o.log.keepDays} days are deleted.` : 'No day is ever deleted (EVENTS_KEEP_DAYS is not set).'} Today (UTC ${esc(T.day)}): browser events ${mb(T.client)} of ${mb(T.clientMax)}, server events ${mb(T.server)} of ${mb(T.serverMax)}; events past a budget are dropped until the next UTC day${T.dropped.client + T.dropped.server ? `: <b>${T.dropped.client} browser and ${T.dropped.server} server events dropped since the server started today</b>` : ' (none dropped)'}.</p></section>`;
+}
+
+interface Fb { id: string; rating?: number; text: string; screen: string; hero?: string; wins?: number; day?: number; lang: string; device: string; ver: string; at: number; done?: boolean }
 interface Economy {
   days: number;
   rows: ({ day: string } & Record<string, { mint: number; burn: number }>)[];
@@ -176,15 +279,45 @@ async function v51() {
       .join('')}</tbody></table></section>`;
 }
 
+/** Feedback inbox: every row says where it was sent from (screen, hero, run day, wins), the language, device and build. */
 async function feedback() {
   const { rows } = await call<{ rows: Fb[] }>('/api/admin/feedback');
   if (!rows.length) return '<p class="note">No feedback yet.</p>';
-  return `<section class="list">${rows
+  const open = rows.filter((f) => !f.done).length;
+  const rated = rows.filter((f) => f.rating);
+  const avg = rated.length ? (rated.reduce((n, f) => n + (f.rating ?? 0), 0) / rated.length).toFixed(1) : '–';
+  const byScreen = new Map<string, number>();
+  for (const f of rows) byScreen.set(f.screen, (byScreen.get(f.screen) ?? 0) + 1);
+  const screens = [...byScreen].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
+  return `<p class="note fb-sum">${rows.length} shown · ${open} open · average rating ${avg} (${rated.length} rated) · by screen: ${screens}</p>
+    <section class="list">${rows
     .map((f) => `<article class="fb ${f.done ? 'done' : ''}"><header><b>${f.rating ? '★'.repeat(f.rating) + '☆'.repeat(5 - f.rating) : '—'}</b>
-      <span>${esc(f.screen)}${f.hero ? ' · ' + esc(HEROES_EN[f.hero]?.name ?? f.hero) : ''}${f.wins !== undefined ? ' · ' + f.wins + ' wins' : ''} · ${esc(f.lang)} · ${esc(f.device)} · ${esc(f.ver)}</span>
+      <span class="fb-from">${esc(f.screen)}${f.hero ? ' · ' + esc(HEROES_EN[f.hero]?.name ?? f.hero) : ''}${f.day !== undefined ? ' · day ' + f.day : ''}${f.wins !== undefined ? ' · ' + f.wins + ' wins' : ''} · ${esc(f.lang)} · ${esc(f.device)} · ${esc(f.ver)}</span>
       <time>${when(f.at)}</time><button data-done="${f.id}" data-v="${!f.done}">${f.done ? 'Reopen' : 'Mark done'}</button></header>
       ${f.text ? `<p>${esc(f.text)}</p>` : ''}</article>`)
     .join('')}</section>`;
+}
+
+interface ErrGroup {
+  id: string; kind: string; msg: string; stack: string; src: string; n: number; today: number; first: number; last: number;
+  browsers: number; browsersCapped: boolean; pages: Record<string, number>; screens: Record<string, number>; devices: Record<string, number>; vers: Record<string, number>;
+}
+const split = (m: Record<string, number>) =>
+  Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
+/** Client errors (POST /api/errors from our pages), one row per message: how often, how many browsers, where. */
+async function errors() {
+  const { rows, cap } = await call<{ rows: ErrGroup[]; cap: number }>('/api/admin/errors');
+  const head = `<p class="note">Script errors and unhandled promise rejections reported by our pages (the game, the landing page, the wiki, the playtest guide and this page), grouped by message (numbers in a message do not split a group). No player ids are kept, and the page cuts typed text (the name, text fields, the admin token) out before it sends. At most ${cap} groups; Clear removes a fixed one (it comes back if it happens again).</p>`;
+  if (!rows.length) return head + '<p class="note">No client errors reported.</p>';
+  return `${head}<div class="row"><b>${rows.length} groups · ${rows.reduce((n, g) => n + g.today, 0)} reports today</b><button data-errclear="*">Clear all</button></div>
+    <section class="list">${rows
+      .map((g) => `<article class="fb er"><header><b>${g.n}×</b>
+        <span>${g.today} today · ${g.browsers}${g.browsersCapped ? '+' : ''} browser${g.browsers === 1 ? '' : 's'} · ${esc(g.kind)}</span>
+        <time>last ${when(g.last)} · first ${when(g.first)}</time><button data-errclear="${esc(g.id)}">Clear</button></header>
+        <p class="er-msg">${esc(g.msg)}</p>
+        <p class="note">pages: ${split(g.pages)} · screens: ${split(g.screens)} · devices: ${split(g.devices)} · builds: ${split(g.vers)}</p>
+        ${g.stack || g.src ? `<details><summary>Stack</summary><pre>${esc([g.src, g.stack].filter(Boolean).join('\n'))}</pre></details>` : ''}</article>`)
+      .join('')}</section>`;
 }
 
 interface Wait { id: string; telegram?: string; x?: string; email?: string; wallet?: string; lang: string; src: string; at: number }
@@ -233,7 +366,7 @@ async function test() {
 async function show() {
   if (!token) return login();
   try {
-    const body = await { overview, economy, v51, feedback, waitlist, runs, announce, test }[tab]();
+    const body = await { overview, retention, economy, v51, feedback, errors, waitlist, runs, announce, test }[tab]();
     shell(body);
     bindTab();
   } catch (e) {
@@ -250,6 +383,18 @@ function bindTab() {
   root.querySelectorAll<HTMLButtonElement>('[data-done]').forEach((b) =>
     b.addEventListener('click', async () => {
       await call('/api/admin/feedback/done', { method: 'POST', body: JSON.stringify({ id: b.dataset.done, done: b.dataset.v === 'true' }) });
+      void show();
+    }),
+  );
+  root.querySelectorAll<HTMLButtonElement>('[data-errclear]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      // "Clear all" asks twice (no dialog): the first click arms the button
+      if (b.dataset.errclear === '*' && !b.dataset.armed) {
+        b.dataset.armed = '1';
+        b.textContent = 'Clear all: click again';
+        return;
+      }
+      await call('/api/admin/errors/clear', { method: 'POST', body: JSON.stringify(b.dataset.errclear === '*' ? { all: true } : { id: b.dataset.errclear }) });
       void show();
     }),
   );

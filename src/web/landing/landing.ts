@@ -11,16 +11,41 @@ import type { SiteFacts } from './siteFacts';
 declare const __SITE__: SiteFacts;
 declare const __APP_VERSION__: string;
 
+// Error reports (admin → Errors) at no cost to a healthy visit (this page has a measured budget, docs/design/LANDING.md):
+// two listeners hold what goes wrong from this line on, and the reporter (app/errors.ts, its own small file) is only
+// fetched when something did go wrong. It then takes over and reports what was held.
+{
+  const held: Event[] = [];
+  let asked = false;
+  const hold = (ev: Event) => {
+    if (held.length < 8) held.push(ev);
+    if (asked) return;
+    asked = true;
+    void import('../app/errors')
+      .then((m) => {
+        removeEventListener('error', hold, true);
+        removeEventListener('unhandledrejection', hold);
+        m.replayErrors(held);
+      })
+      .catch(() => {});
+  };
+  addEventListener('error', hold, true);
+  addEventListener('unhandledrejection', hold);
+}
+
 // old share links (/?replay=…, /?chain=1 …) belong to the game: send them there untouched
 if (location.search) location.replace('/play' + location.search + location.hash);
 
 const LANG_KEY = 'mochi.lang';
+// the saved choice, else the browser's language, like the game (i18n/lang.ts initLang): a Thai browser gets Thai
 let lang: Lang = (() => {
+  let saved: string | null = null;
   try {
-    return localStorage.getItem(LANG_KEY) === 'th' ? 'th' : 'en';
+    saved = localStorage.getItem(LANG_KEY);
   } catch {
-    return 'en';
+    /* private mode */
   }
+  return saved === 'th' || (saved !== 'en' && navigator.language?.toLowerCase().startsWith('th')) ? 'th' : 'en';
 })();
 const t = (en: string, th: string) => (lang === 'th' ? th : en);
 
@@ -222,6 +247,7 @@ function render() {
   <footer class="foot">
     <div class="foot-links">
       <a href="/wiki">${t('Game wiki', 'วิกิของเกม')}</a>
+      <a href="/playtest">${t('Playtest guide', 'คู่มือผู้ทดสอบ')}</a>
       <a href="${LINKS.youtube}" target="_blank" rel="noopener">YouTube</a>
       <a href="${LINKS.x}" target="_blank" rel="noopener">X @tenny2201</a>
       <a href="${LINKS.telegram}" target="_blank" rel="noopener">Telegram @ten852456</a>

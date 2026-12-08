@@ -1,5 +1,6 @@
 import { ONE, P, mulP, rdiv } from './fixed';
 import { T } from './tuning';
+import { RULES, rulesOf } from './rules';
 import { SKILLS, lvOf } from './skills';
 import type { Build, DamageKind, Line, StatusKind } from './types';
 
@@ -107,8 +108,12 @@ export const ULT_LV2_TRIG = 0.75;
 export const ULT_LV2_POW = 1.3;
 /** pieces needed for ult Lv1 / Lv2 */
 export const ULT_PIECES = [3, 4] as const;
-/** Lv2 also needs this many line skills at Lv3 */
-export const ULT_LV2_LV3 = 3;
+/** Lv2 also needs this many line skills at Lv3 (Classic; a Moon Sprint build needs fewer: rules.ts, `ultLv2Need`) */
+export const ULT_LV2_LV3 = RULES.classic.ultLv2Lv3;
+/** a build (or run) as the ultimate rule reads it: its hero, its skills and the rules it was made under */
+export type UltBuild = Pick<Build, 'hero' | 'skills' | 'rules'>;
+/** line skills at Lv3 that this build's ult Lv2 needs (by its run rules) */
+export const ultLv2Need = (b: { rules?: unknown }) => rulesOf(b).ultLv2Lv3;
 const r1 = (x: number) => +x.toFixed(1);
 /** heroes whose trigger is "HP below a share": a sooner trigger is a HIGHER share */
 const TRIG_BELOW = ['assassin'];
@@ -337,11 +342,11 @@ export const HEROES_BY_ID: Record<string, HeroDef> = Object.fromEntries(HEROES.m
  * is one of them), at most 4. Lv1 = ULT_PIECES[0] pieces; Lv2 = all 4 pieces AND ULT_LV2_LV3 of them at Lv3.
  * Pure function of the build, so the server and the replay agree.
  */
-export function ultPieces(b: Pick<Build, 'hero' | 'skills'>): number {
+export function ultPieces(b: UltBuild): number {
   return b.skills.filter((k) => inLine(b.hero, k.id)).length;
 }
 /** line skills of the build that are Lv3 */
-export const ultLv3 = (b: Pick<Build, 'hero' | 'skills'>) => b.skills.filter((k) => inLine(b.hero, k.id) && lvOf(k.v) >= 3).length;
+export const ultLv3 = (b: UltBuild) => b.skills.filter((k) => inLine(b.hero, k.id) && lvOf(k.v) >= 3).length;
 /** ถนัดสาย of a hero: its line skills work at this power (tuning.ts `aff.<hero>`, default `line.affinity`) */
 export const lineAffinity = (hero: string) => T[`aff.${hero}` as keyof typeof T] ?? T['line.affinity'];
 /** Is this skill one of the hero's line pieces (a shared skill of its main line, or its own unique)? */
@@ -354,34 +359,35 @@ export function inLine(hero: string, id: string): boolean {
  * What buying a shop offer does to the ultimate: pieces gained (0 / 1) and the ult level after it.
  * A new skill of the line is +1; an upgrade to Lv3 is +1 only while no line skill is Lv3 yet. (shop labels, play CLI)
  */
-export function ultGain(b: Pick<Build, 'hero' | 'skills'>, offer: { id: string; v: string }): { pieces: number; lv: number } {
+export function ultGain(b: UltBuild, offer: { id: string; v: string }): { pieces: number; lv: number } {
   if (!inLine(b.hero, offer.id)) return { pieces: 0, lv: ultLevel(b) };
   const after = offer.v === ''
     ? [...b.skills, { id: offer.id, v: '' }]
     : b.skills.map((k) => (k.id === offer.id ? { ...k, v: offer.v } : k));
-  const next = { hero: b.hero, skills: after };
+  const next: UltBuild = { hero: b.hero, skills: after, ...(b.rules ? { rules: b.rules } : {}) };
   // pieces gained, or (for an upgrade to Lv3) a Lv3 toward Lv2
-  return { pieces: ultPieces(next) - ultPieces(b) + (ultLv3(next) > ultLv3(b) && ultLv3(b) < ULT_LV2_LV3 ? 1 : 0), lv: ultLevel(next) };
+  return { pieces: ultPieces(next) - ultPieces(b) + (ultLv3(next) > ultLv3(b) && ultLv3(b) < ultLv2Need(b) ? 1 : 0), lv: ultLevel(next) };
 }
-/** 0 = locked, 1 = 3 line pieces, 2 = 4 line pieces with 2 of them at Lv3 */
-export const ultLevel = (b: Pick<Build, 'hero' | 'skills'>) => {
+/** 0 = locked, 1 = 3 line pieces, 2 = 4 line pieces with enough of them at Lv3 (3 in Classic, 1 in a Moon Sprint build) */
+export const ultLevel = (b: UltBuild) => {
   const p = ultPieces(b);
-  return p >= ULT_PIECES[1] && ultLv3(b) >= ULT_LV2_LV3 ? 2 : p >= ULT_PIECES[0] ? 1 : 0;
+  return p >= ULT_PIECES[1] && ultLv3(b) >= ultLv2Need(b) ? 2 : p >= ULT_PIECES[0] ? 1 : 0;
 };
 /** "Lv1 ✓ · Lv2: 4/4 ชิ้น · Lv3 1/2" — the progress line for the shop, HUD and play CLI */
-export function ultProgressText(b: Pick<Build, 'hero' | 'skills'>, th = true) {
+export function ultProgressText(b: UltBuild, th = true) {
   const p = ultPieces(b);
-  const l3 = Math.min(ultLv3(b), ULT_LV2_LV3);
+  const need = ultLv2Need(b);
+  const l3 = Math.min(ultLv3(b), need);
   const lv = ultLevel(b);
   if (lv >= 2) return th ? 'ท่าไม้ตาย Lv2 ✓ (เต็ม)' : 'Ult Lv2 ✓ (max)';
   if (lv === 1)
     return th
-      ? `ท่าไม้ตาย Lv1 ✓ · Lv2: สกิลสาย ${ULT_PIECES[1]} ตัว, Lv3 ${ULT_LV2_LV3} ตัว (ตอนนี้ ${Math.min(p, ULT_PIECES[1])} · ${l3})`
-      : `Ult Lv1 ✓ · Lv2: ${ULT_PIECES[1]} line skills, ${ULT_LV2_LV3} at Lv3 (now ${Math.min(p, ULT_PIECES[1])} · ${l3})`;
+      ? `ท่าไม้ตาย Lv1 ✓ · Lv2: สกิลสาย ${ULT_PIECES[1]} ตัว, Lv3 ${need} ตัว (ตอนนี้ ${Math.min(p, ULT_PIECES[1])} · ${l3})`
+      : `Ult Lv1 ✓ · Lv2: ${ULT_PIECES[1]} line skills, ${need} at Lv3 (now ${Math.min(p, ULT_PIECES[1])} · ${l3})`;
   return th ? `ท่าไม้ตาย Lv1: สกิลสาย ${p}/${ULT_PIECES[0]}` : `Ult Lv1: line skills ${p}/${ULT_PIECES[0]}`;
 }
-/** the rule in one line */
-export const ultRuleText = (th = true) =>
+/** the rule in one line (`need` = line skills at Lv3 for Lv2: Classic's by default, a Sprint run passes its own) */
+export const ultRuleText = (th = true, need: number = ULT_LV2_LV3) =>
   th
-    ? `skill สายหลักที่มี (รวมสกิลประจำตัว) = 1 ชิ้น · ${ULT_PIECES[0]} ชิ้น = Lv1 · ครบ ${ULT_PIECES[1]} ชิ้นและ Lv3 ${ULT_LV2_LV3} ตัว = Lv2`
-    : `each line skill you own (unique included) = 1 piece · ${ULT_PIECES[0]} pieces = Lv1 · all ${ULT_PIECES[1]} pieces with ${ULT_LV2_LV3} at Lv3 = Lv2`;
+    ? `skill สายหลักที่มี (รวมสกิลประจำตัว) = 1 ชิ้น · ${ULT_PIECES[0]} ชิ้น = Lv1 · ครบ ${ULT_PIECES[1]} ชิ้นและ Lv3 ${need} ตัว = Lv2`
+    : `each line skill you own (unique included) = 1 piece · ${ULT_PIECES[0]} pieces = Lv1 · all ${ULT_PIECES[1]} pieces with ${need} at Lv3 = Lv2`;

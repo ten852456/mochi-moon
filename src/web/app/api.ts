@@ -36,6 +36,46 @@ export interface FightResponse {
   cards?: { me?: unknown; opp?: unknown | null };
 }
 
+/** GET /api/defense: fights this player's saved builds fought while the player was away */
+export interface DefenseView {
+  /** results not shown to the player yet */
+  wins: number;
+  losses: number;
+  /** every result so far (sent back to mark them shown) */
+  total: { wins: number; losses: number };
+  /** newest first: the owner's build won or lost, on which run day, with which hero, against whom (name and hero) */
+  /** `n`: the entry's number (what a rematch names); `rematch`: the build that won can be fought again (POST /api/duel) */
+  latest: { n: number; t: number; won: boolean; day: number; hero: string; opp: string; oppHero: string; fresh: boolean; rematch: boolean }[];
+}
+
+/** GET /api/duel: the Moon Duel (one counted fight a Bangkok day with one of my saved builds; routes/duel.ts) */
+export interface DuelView {
+  /** the game day (Bangkok, YYYY-MM-DD) */
+  day: string;
+  /** today's counted duel was fought (then `won` says how it went) */
+  done: boolean;
+  won?: boolean;
+  /** counted duels on days in a row (0 = none yesterday or today); the card shows `streakDays` pips */
+  streak: number;
+  streakDays: number;
+  /** what the counted duel pays into the town */
+  reward: { win: { wood: number }; loss: { wood: number } };
+  practiceLeft: number;
+  /** my saved builds to pick from: the last day of each of my newest runs */
+  builds: { id: string; day: number; hero: string; line: Line; skills: number; shiny?: boolean }[];
+}
+/** POST /api/duel: one duel, and the view after it */
+export interface DuelResult extends DuelView {
+  counted: boolean;
+  rematch: boolean;
+  won: boolean;
+  draw: boolean;
+  paid: { wood: number };
+  /** the fight (the browser replays it from the seed); `id` is '' for practice and rematches (not kept) */
+  fight: ReplayRecord;
+  opponent: { name: string; ai: boolean; tier?: AiTier; line: Line; shiny?: boolean };
+}
+
 export interface ReplayRecord {
   /** a Tower part: the start states the fight began from (src/sim/tower.ts Part) */
   tower?: { start: [import('../../sim/combat').SideStart, import('../../sim/combat').SideStart]; stopAt?: [number, number]; fatigueAt?: number; floor: number; end: 'clear' | 'ko' | 'swap' | 'time' };
@@ -349,7 +389,7 @@ const marketC = () => import('../features/chain/marketChain');
 /** what a store op answers (chain mode has no Tower equipment yet, so never `gearRes` there) */
 type VaultOpsOut = VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[]; gearRes?: import('../../shared/gear').GearOpOut['res'] };
 export const api = {
-  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number }) =>
+  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number; rules?: 'sprint' }) =>
     req<FightResponse>('/api/fight', { method: 'POST', body: JSON.stringify(body) }),
   replay: (id: string) => req<ReplayRecord>('/api/replay/' + encodeURIComponent(id)),
   /** line mix of the player builds the next fight could meet */
@@ -365,6 +405,8 @@ export const api = {
   vault: (playerId: string) => (chainMode() ? towerC().then((t) => t.chainVault()) : req<VaultView>('/api/vault?' + qs({ playerId }))),
   /** v5.1 account store ops, all-or-nothing (a claim pays stardust and crystal) */
   vaultOps: (playerId: string, ops: VaultOpReq[]): Promise<VaultOpsOut> => chainMode() ? towerC().then((t) => t.chainVaultOps(ops)) : req<VaultOpsOut>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
+  /** sim v23: the day-1 relic offer of this player's next Moon Sprint (the same one until a Sprint starts with it) */
+  sprintStart: (playerId: string, hero: string) => req<{ relics: string[]; re: string[][] }>('/api/sprint/start', { method: 'POST', body: JSON.stringify({ playerId, hero }) }),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
   tower: (playerId: string) => (chainMode() ? towerC().then((t) => t.chainTower()) : req<TowerView>('/api/tower?' + qs({ playerId }))),
@@ -378,6 +420,13 @@ export const api = {
       '/api/market', { method: 'POST', body: JSON.stringify({ playerId, ...body }) }),
   hatch: (playerId: string, slot: number) =>
     chainMode() ? town().then((t) => t.chainHatch(slot)) : req<{ got: string; rarity: Rarity; dupe: number; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId, slot }) }),
+  /** what this player's saved builds did against other players' runs (not shown yet, and the latest few) */
+  defense: (playerId: string) => req<DefenseView>('/api/defense?' + qs({ playerId })),
+  /** the player read the card: results up to these totals are no longer new */
+  defenseSeen: (playerId: string, total: { wins: number; losses: number }) => req<DefenseView>('/api/defense/seen', { method: 'POST', body: JSON.stringify({ playerId, ...total }) }),
+  duel: (playerId: string) => req<DuelView>('/api/duel?' + qs({ playerId })),
+  /** `build`: one of my saved builds (a duel); `rematch`: a lost defense entry's number (the server picks my side) */
+  duelGo: (playerId: string, pick: { build: string } | { rematch: number }) => req<DuelResult>('/api/duel', { method: 'POST', body: JSON.stringify({ playerId, ...pick }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),
 };

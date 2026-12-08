@@ -5,7 +5,7 @@
 use mochi_engine::combat::{Fighter, Probe};
 use mochi_engine::data::{MAX_BONUS, MAX_RELICS};
 use mochi_engine::types::{Bonus, Build, SkillInst, MAX_SKILLS};
-use mochi_engine::simulate;
+use mochi_engine::simulate_rules;
 
 struct Hasher {
     h: u32,
@@ -78,7 +78,7 @@ fn build_of(v: &[i64]) -> Build {
 fn rust_matches_ts_every_tick() {
     let path = std::env::var("MOCHI_DIFF").unwrap_or_else(|_| "../diff/cases-2k.txt".into());
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
-    let (mut ok, mut bad, mut ticks) = (0usize, 0usize, 0usize);
+    let (mut ok, mut bad, mut ticks, mut n_sprint) = (0usize, 0usize, 0usize, 0usize);
     let mut probe_max = (0, 0, 0);
     let mut failures = vec![];
     for (ci, line) in text.lines().enumerate() {
@@ -88,8 +88,11 @@ fn rust_matches_ts_every_tick() {
         let b = build_of(&parts[2].split(' ').map(|x| x.parse().unwrap()).collect::<Vec<i64>>());
         let want: Vec<u32> = parts[3].split(' ').map(|x| x.parse().unwrap()).collect();
         let (day, seed, winner, len) = (head[0] as usize, head[1] as u32, head[2], head[3]);
+        // run rules of each build (sim v23): 1 = a Moon Sprint build
+        let sprint = [head[4] == 1, head[5] == 1];
+        n_sprint += (sprint[0] || sprint[1]) as usize;
         let mut p = Hasher { h: 2_166_136_261, hashes: vec![], rows: None, max_growth: 0, max_thorns: 0, max_burns: 0 };
-        let out = simulate(&a, &b, seed, day, &mut p);
+        let out = simulate_rules(&a, &b, sprint, seed, day, &mut p);
         ticks += out.ticks as usize;
         probe_max = (probe_max.0.max(p.max_growth), probe_max.1.max(p.max_thorns), probe_max.2.max(p.max_burns));
         let first_bad = p.hashes.iter().zip(&want).position(|(x, y)| x != y);
@@ -100,7 +103,7 @@ fn rust_matches_ts_every_tick() {
             if failures.len() < 5 {
                 let tick = first_bad.map(|i| i + 1).unwrap_or(want.len().min(p.hashes.len()) + 1);
                 let mut p2 = Hasher { h: 2_166_136_261, hashes: vec![], rows: Some(vec![]), max_growth: 0, max_thorns: 0, max_burns: 0 };
-                simulate(&a, &b, seed, day, &mut p2);
+                simulate_rules(&a, &b, sprint, seed, day, &mut p2);
                 let rows = p2.rows.unwrap();
                 let show = |t: usize| rows.get(t.wrapping_sub(1)).map(|r| format!("{r:?}")).unwrap_or_default();
                 failures.push(format!(
@@ -110,7 +113,7 @@ fn rust_matches_ts_every_tick() {
             }
         }
     }
-    println!("{ok} equal, {bad} different, {ticks} ticks compared; max stacks growth {} thorns {} burns {}", probe_max.0, probe_max.1, probe_max.2);
+    println!("{ok} equal, {bad} different ({n_sprint} fights with a Moon Sprint build), {ticks} ticks compared; max stacks growth {} thorns {} burns {}", probe_max.0, probe_max.1, probe_max.2);
     for f in &failures {
         println!("{f}");
     }

@@ -18,7 +18,8 @@ npm run dev          # game server on :8787 + live-reload client on :5173 → ht
 npm run build && npm start   # the way it is hosted: one server that also serves the built pages → :8787
 ```
 
-Pages: `/` landing, `/play` the game, `/admin` back office (needs `ADMIN_TOKEN`). Chain mode is opt-in:
+Pages: `/` landing, `/play` the game, `/wiki` the game wiki, `/playtest` the guide for playtesters, `/admin` back
+office (needs `ADMIN_TOKEN`). Chain mode is opt-in:
 `/play?chain=1` (devnet, see `onchain/README.md`). In chain mode the game stays covered until a Phantom wallet
 connects (and again after logging out or disconnecting); a new wallet picks a name once (`Name#1A2B`, unique, kept
 on chain), shown on the leaderboard and on its ghost.
@@ -63,6 +64,9 @@ A replay link stores builds and seed, and any client re-simulates the exact same
 | `npm test` | determinism, text coverage, upgrades, build validation, fights, town rules, damage kinds |
 | `npm run typecheck` | TypeScript check |
 | `npm run security` / `npm run farm-api` / `npm run smoke` | against a running server (`BASE=http://localhost:8787`) |
+| `npm run save-api` | save checks; starts its own local server on `PORT` (default 18242) in a temp folder |
+| `npm run bench` / `npm run bench-save` | server cost at the store caps; what 20 rolls at once cost everyone |
+| `npm run load` | 50 new players at once doing a first session against a local server (`BASE=http://localhost:18xxx`; `IPS=each` gives each their own address): p50 / p95 / p99 per route and every refused call |
 | `npm run sim` / `npm run runs` / `npm run balance` | bot simulations: run clear rates, hero spread, matchups |
 | `npm run farm-sim` | the idle town over a season |
 | `npm run tune` / `npm run exploit` | balance tuning, exploit search |

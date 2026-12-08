@@ -131,7 +131,10 @@
   .shopv.shop2 > .sv-top.hud { grid-area: top; flex-wrap: nowrap; gap: 5px; min-height: 0; overflow: hidden; }
   .shopv.shop2 .hud-chip { height: 38px; padding: 0 8px 0 6px; gap: 4px; border-radius: 12px; box-shadow: 0 3px 0 rgba(10, 6, 30, 0.55); }
   .shopv.shop2 .hud-hp { flex: none; min-width: 0; }
-  .shopv.shop2 .hud-hp .hud-k, .shopv.shop2 .hud-hp .hud-bar, .shopv.shop2 .hud-day .hud-k, .shopv.shop2 .hud-tag { display: none; }
+  .shopv.shop2 .hud-hp .hud-k, .shopv.shop2 .hud-hp .hud-bar, .shopv.shop2 .hud-tag { display: none; }
+  /* the day keeps a short label: a bare "1" beside a moon said nothing (playtest audit 2026-12-06) */
+  .shopv.shop2 .hud-day .hud-k { font-size: 11.5px; }
+  .shopv.shop2 .hud-day .hud-moon { display: none; }
   .shopv.shop2 .hud-heart { width: 20px; height: 19px; }
   .shopv.shop2 .hud-moon { width: 22px; height: 22px; }
   .shopv.shop2 .hud-n { font-size: 19px; }
@@ -167,8 +170,10 @@
   .rp-line > i.now { width: 32px; height: 32px; font-size: 14px; background: #ffe3a3; color: #3a2b48; box-shadow: 0 0 0 3px #150e27, 0 0 12px rgba(255, 227, 163, 0.8); }
   .rp-line > i.relic { border: 2px solid #c49cff; color: #c49cff; }
   .rp-line > i.rp-more { background: none; width: 14px; color: #9a92ba; }
-  .rp-line > i.rp-crown { width: 30px; height: 30px; background: #352b63; border: 2px solid #ffd572; color: #ffd572; }
-  .rp-line > i.rp-crown svg { width: 17px; height: 17px; }
+  .rp-line > i.rp-goal { width: 30px; height: 30px; background: #352b63; border: 2px solid #ffd572; color: #ffd572; }
+  .rp-line > i.rp-goal svg { width: 17px; height: 17px; }
+  /* a Moon Sprint ends in a mint bolt: its clear is not a crown */
+  .rp-line > i.rp-sprint { border-color: #8fe3c8; color: #8fe3c8; }
   .rp-link { flex: 1 1 4px; min-width: 3px; max-width: 12px; height: 3px; background: #4b4175; }
   .rp-link.rp-fill { max-width: none; flex: 1 1 auto; }
   .rp-cap { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11.5px; color: #d4c8f7; }

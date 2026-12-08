@@ -2,6 +2,7 @@
 // A light page like the landing page: no game code runs here. Numbers and the game's own texts come from the code at
 // build time (wikiFacts.ts, __WIKI__), so the wiki changes with the rules. Each part says whether it is on today or
 // waits behind a server switch (docs/FACTS.md: built vs planned).
+import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
 import { setLangValue, type Lang } from '../../shared/i18n';
 import { esc } from '../ui/html';
 import './wiki.css';
@@ -144,6 +145,7 @@ function arena() {
     'ladder',
   )}
   <p class="note">${t(`ผงดาวก่อนคูณ: ${R.dust.join(', ')} · ชนะครบโดยไม่แพ้เลย +${R.flawless}`, `Stardust before the multiplier: ${R.dust.join(', ')} · a flawless clear adds ${R.flawless}`)}</p>
+  <p class="note">${t(`สปรินต์ดวงจันทร์ (รอบทั่วไป ชนะ ${R.sprintDust.length - 1}): ผงดาวก่อนคูณ ${R.sprintDust.join(', ')} คือครึ่งหนึ่งของคลาสสิกที่ชนะเป็น 2 เท่า (ปัดขึ้น) · ไม่มีโบนัสไร้พ่าย · แรงค์สาย +1 ต่อรอบ · จบสปรินต์โดยแพ้ไม่เกิน ${R.sprintSealLosses} ครั้งได้ตรา D · สมุดฮีโร่ มงกุฎ และหอคอย: คลาสสิกเท่านั้น`, `Moon Sprint (a Casual run of ${R.sprintDust.length - 1} wins): stardust before the multiplier ${R.sprintDust.join(', ')}, half of what Classic pays for twice the wins (rounded up) · no flawless bonus · line rank +1 a run · a clear with ${R.sprintSealLosses} losses or fewer earns a D Seal · Hero Book, crowns and Tower: Classic only`)}</p>
   ${why(t('รางวัล', 'rewards'), [
     t('ผงดาวโตเร็วช่วงท้าย (ชนะ 10 ได้ 32 เท่าของชนะ 0) ให้ทุกการชนะเพิ่มมีความหมาย แต่แพ้เร็วก็ยังได้อะไร', 'Stardust grows fastest near the end (10 wins pay 32× 0 wins), so every extra win matters, yet an early loss still pays something.'),
     t(`ทั่วไปฟรีไม่จำกัด จึงลดผงดาวหลัง ${R.casualFull} รอบแรกของวัน กันการฟาร์มไม่หยุด แรงค์ต้องใช้ตั๋วจึงได้ ×${R.ranked}`, `Casual is free and unlimited, so stardust drops after the first ${R.casualFull} runs of the day; Ranked costs a ticket, so it pays ×${R.ranked}.`),

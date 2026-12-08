@@ -21,17 +21,33 @@ every marked button; the caps show only under `(hover: hover) and (pointer: fine
 `styles/shop3.css`), never on touch.
 
 Rules, in the one window listener (registered first in `startUI`, so a key that acts is not seen by the older
-listeners: `shopKey`, `overKey`, the Escape chain):
+listeners: `shopKey`, `overKey`):
 
 - never while typing (input, textarea, select, contenteditable) or with Ctrl / Meta / Alt;
 - not while an overlay with its own keys is open (story, guide, help, rule slides, release notes, sound panel,
   feedback, rank-up);
-- Enter / Space on a focused button are left to the browser (it presses that button);
+- Enter / Space on a focused button are left to the browser (it presses that button), in the header too;
 - a window inside the panel (`.modal`, `.concede-box`, `[data-key-layer]`) owns the keys: only its buttons answer;
   the day card is a soft layer (its keys win, the shop under it still gets the rest);
 - when several buttons match, the last in page order wins (a window or a later panel sits on top);
 - one action per press: the key that acted is swallowed until it is let go, and `e.repeat` never presses (a held
   key never spends gold or starts a fight, and Enter that closes the result never also acts on the next screen).
+
+## Windows: Escape, Back and the focus
+
+`ui/layers.ts` keeps one stack of the open windows (a building's window, the skill tree and sheet, the branch picker,
+the give-up question, the opened hero card, the codex, settings, help, the rule slides, the glossary, What's new, the
+rating sheet, rank-up, the hatch card). Its listener runs before the hotkeys:
+
+- Escape closes the top window only (a held Escape closes one); the phone's Back does the same, because every open
+  window is one history entry. With no window open, Back from any screen but the town goes to the town, Back in a
+  fight skips to its result, and Back in the town leaves the page;
+- a window takes the focus when it opens (its `data-key-autofocus` button, else the window itself, so Enter / Space
+  still go to its marked buttons) and Tab stays inside it;
+- closing gives the focus back to what opened it. One exception keeps the keys above working: on a desktop, a window
+  opened with the mouse leaves the focus alone (a focused button would take Enter / Space from the screen);
+- a window drawn by `render()` is listed in `syncWindows()` (`app/ui.ts`); one with its own DOM calls
+  `openLayer(el, close)` and then the function it returns when it has closed.
 
 ## The key map
 
@@ -58,4 +74,5 @@ Slot reordering stays mouse / touch (drag) or the skill sheet's buttons (Tab to 
 
 `tests/e2e/e2e-keys.mjs` plays a run at 1280x720 by keys only (Play, pick, buy with digits, the branch picker by
 keys, Space to fight and skip, Enter to go on, a held Enter, relics, the run end, play again) and checks that an
-upright touch phone shows no caps and that the concede question answers Enter / Esc.
+upright touch phone shows no caps and that the concede question answers Enter / Esc. `tests/e2e/e2e-back.mjs` checks
+the windows (focus in, Tab inside, Back and Escape close, focus back) and Back between screens.

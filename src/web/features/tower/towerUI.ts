@@ -106,6 +106,8 @@ function roster(): string[] {
   const owned = farm?.owned ?? [];
   return Object.keys(vault?.saves ?? {}).filter((h) => owned.includes(h));
 }
+/** how many heroes can climb now (a counted or practice climb needs 3); null while the store or the farm is not in */
+export const towerTeamSize = (): number | null => (vault && farm ? roster().length : null);
 /** heroes with a Save the player does not own (played from the free rotation or a Ranked offer): not in the Tower */
 function unownedSaves(): string[] {
   const owned = farm?.owned ?? [];
@@ -625,10 +627,10 @@ function gearHTML(t: TowerView) {
     const tb = (k: typeof gearPage, word: string) => `<button class="${gearPage === k ? 'on' : ''}" aria-pressed="${gearPage === k}" data-a="towerGearPage" data-i="${k}">${word}</button>`;
     const top = `<div class="gw-sub">${tb('gear', L('อุปกรณ์', 'Equipment'))}${tb('seals', L('ตราและของใช้', 'Seals and supplies'))}</div>`;
     if (gearPage === 'gear') return top + gearScreenHTML(t);
-    const seals = stashHTML() || `<p class="tw-sub">${L('ยังไม่มีตรา: ชนะ 3 ครั้งขึ้นไปในรอบเดียวที่สนามประลอง แล้วรับที่หอฮีโร่', 'No Seals yet: win 3+ fights in one Arena run, then claim the Seal in the Hero Hall')}</p>`;
+    const seals = stashHTML() || `<p class="tw-sub">${L('ยังไม่มีตรา: ชนะ 3 ครั้งขึ้นไปในรอบเดียวที่สนามประลอง ตราเข้าคลังเอง', 'No Seals yet: win 3+ fights in one Arena run and the Seal comes in on its own')}</p>`;
     return `${top}<div class="tw-main tw-gearv"><div class="tw-col">${seals}</div><div class="tw-col">${workshopHTML(t)}</div></div>`;
   }
-  const stash = stashHTML() || `<p class="tw-sub">${L('ยังไม่มีตรา: ชนะ 3 ครั้งขึ้นไปในรอบเดียวที่สนามประลอง แล้วรับที่หอฮีโร่', 'No Seals yet: win 3+ fights in one Arena run, then claim the Seal in the Hero Hall')}</p>`;
+  const stash = stashHTML() || `<p class="tw-sub">${L('ยังไม่มีตรา: ชนะ 3 ครั้งขึ้นไปในรอบเดียวที่สนามประลอง ตราเข้าคลังเอง', 'No Seals yet: win 3+ fights in one Arena run and the Seal comes in on its own')}</p>`;
   return `<p class="tw-equal">${icon('scale')} ${ONLY_TOWER()}</p><div class="tw-main tw-gearv"><div class="tw-col">${stash}</div><div class="tw-col"><section class="tw-box"><h4>Kit</h4>${kitsHTML()}</section>${workshopHTML(t)}</div></div>`;
 }
 
@@ -658,7 +660,7 @@ function lockedHTML(): string {
   const n = Math.min(3, Object.keys(vault?.saves ?? {}).length);
   return `<div class="tw tw-locked"><img src="${IMAGES.tdTower}" alt=""><h4>${L('หอเวทยังไม่เปิด', 'The Tower is still closed')}</h4>
     <p>${L('ทีมฮีโร่ 3 ตัวปีน 20 ชั้น สู้มอนสเตอร์ด้วย build ที่คุณทำในสนามประลอง', 'A team of 3 heroes climbs 20 floors of monsters with the builds you made in the Arena')}</p>
-    <ul class="tw-opens"><li>${sealIcon('hit')}<span><b>${L('รับตราใบแรก', 'Claim your first Seal')}</b><small>${L('ชนะ 3 ครั้งขึ้นไปในรอบเดียว แล้วรับที่หอฮีโร่', 'win 3+ fights in one run, then claim it in the Hero Hall')}</small></span></li>
+    <ul class="tw-opens"><li>${sealIcon('hit')}<span><b>${L('ได้ตราใบแรก', 'Get your first Seal')}</b><small>${L('ชนะ 3 ครั้งขึ้นไปในรอบเดียว ตราเข้าคลังเอง', 'win 3+ fights in one run: the Seal comes in on its own')}</small></span></li>
     <li><span class="tw-or">${L('หรือ', 'or')}</span><span><b>${L(`เก็บ build ฮีโร่ 3 ตัว (${n}/3)`, `Keep 3 heroes' builds (${n}/3)`)}</b><small>${L('เล่นรอบให้จบ แล้วกดเก็บลงสมุดฮีโร่', 'finish runs and keep them in the Hero Book')}</small></span></li></ul>
     <div class="actions"><button class="primary" data-a="enterArena" data-key="Enter">${L('ไปสนามประลอง', 'To the Arena')}</button></div></div>`;
 }
@@ -670,7 +672,10 @@ export function towerHTML(): string {
   const t = tower;
   const retry = `<button class="small" data-a="towerRetry">${L('ลองใหม่', 'Retry')}</button>`;
   if (!t) return `<p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : `${L('ต่อเซิร์ฟเวอร์ไม่ได้', 'Cannot reach the server')} ${retry}`}</p>`;
-  if (vault && !towerRevealed()) return lockedHTML();
+  // still closed (no Seal, under 3 Saves): the page that says what opens it. Not while the free taster is unused:
+  // First steps sends a new player here right after the first run, whatever its wins, and the taster borrows bot
+  // builds (owner 2026-12-03); and not over the taster's own result
+  if (vault && !towerRevealed() && !t.left.taster && !showResult) return lockedHTML();
   reconcile();
   if (!last) showResult = false;
   const warn = stale && !loading ? `<p class="small">⚠ ${L('ข้อมูลอาจไม่ล่าสุด: ปีนได้เมื่อโหลดใหม่สำเร็จ', 'This may be out of date: climbing opens after a good refresh')} ${retry}</p>` : '';

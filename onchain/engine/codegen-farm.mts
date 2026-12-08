@@ -4,6 +4,7 @@
 // two tables that need a non-integer power (upgrade costs 1.13^n, the mastery XP curve 2^(l/7)) are computed here in
 // JS and stored, so JS `**` and Rust `powf` never have to agree.
 //   npx tsx onchain/engine/codegen-farm.mts   (npm run ts-to-rust runs it)
+import * as REWARDS from '../../src/shared/rewards';
 import fs from 'node:fs';
 import * as F from '../../src/sim/farm';
 import * as C from '../../src/sim/cosmetics';
@@ -109,15 +110,10 @@ f('MONUMENT_SEED', F.MONUMENT_SEED, 'the ruler gift: this share of the goal coun
 arr('MONUMENT_TIERS', 'f64', F.MONUMENT_TIERS.map(bits));
 f('SHINY_ODDS', F.SHINY_ODDS, 'a moonlit (shiny) hero: one roll per run start');
 i('SHINY_ROLLS_PER_DAY', F.SHINY_ROLLS_PER_DAY);
-// run rewards: STARDUST_BY_WINS / FLAWLESS_BONUS live in the server route (meta.ts rewardFor); read from its source so
-// importing it does not start the server's store
+// run rewards (Classic; chain mode plays Classic only): src/shared/rewards.ts, the table the server's rewardFor uses
 {
-  const meta = fs.readFileSync(new URL('../../src/server/routes/meta.ts', import.meta.url), 'utf8');
-  const tbl = meta.match(/export const STARDUST_BY_WINS = \[([\d,\s]+)\];/);
-  const fl = meta.match(/export const FLAWLESS_BONUS = (\d+);/);
-  if (!tbl || !fl) throw new Error('meta.ts STARDUST_BY_WINS / FLAWLESS_BONUS moved: update codegen-farm.mts');
-  arr('STARDUST_BY_WINS', 'i64', tbl[1].split(',').map((x) => Number(x.trim())), 'meta.ts rewardFor: stardust by wins');
-  i('FLAWLESS_BONUS', Number(fl[1]));
+  arr('STARDUST_BY_WINS', 'i64', REWARDS.STARDUST_BY_WINS, 'shared/rewards.ts: Classic stardust by wins');
+  i('FLAWLESS_BONUS', REWARDS.FLAWLESS_BONUS);
   i('WIN_TARGET', WIN_TARGET);
   f('RANKED_STARDUST', F.RANKED_STARDUST);
 }

@@ -17,5 +17,5 @@ pub mod tower_data;
 pub mod tower_fight;
 pub mod types;
 
-pub use combat::{simulate, Fighter, NoProbe, Outcome, Probe};
+pub use combat::{simulate, simulate_rules, Fighter, NoProbe, Outcome, Probe};
 pub use types::{Bonus, Build, SkillInst};

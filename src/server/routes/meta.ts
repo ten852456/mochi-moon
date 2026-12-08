@@ -2,20 +2,24 @@
 // playerId is a random id the client keeps: it is untrusted and works like a password, so it is never returned in lists.
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { WIN_TARGET } from '../../sim/run';
+import type { Build } from '../../sim/types';
 import { lineOf } from '../game/match';
 import { SEASON, db, save, type FinishedRun, type Player } from '../store';
 import { MAX_DAY, cleanId, cleanName, intIn, relicOfferCheck, spendCheck, validateBuild } from '../game/validate';
 import { recordOf } from './fight';
 import { bad, type Res } from '../http/http';
 import { allow } from './site';
-import { onRunFinished } from './farm';
+import { onRunFinished, refundRankedTicket } from './farm';
+import { recordRunVersion, runCarries } from '../../shared/runVersion';
 import { onVaultRunEnd } from './vault';
 import { ledgerAdd } from '../game/ledger';
 import { bkDay, stardustMult } from '../../sim/farm';
 import * as RK from '../../shared/rank';
-import { boardIds, boardSize, cardOf, moonGate, moonOf, multNow, onRankedFinish, placeOf, rankView, streakOf } from '../game/rank';
+import { boardIds, boardSize, cardOf, moonGate, moonOf, multNow, onRankedFinish, placeOf, rankView, streakOf, titlesOf } from '../game/rank';
+import { ev } from './telemetry';
 import { towerFairTop } from './tower';
-import { FLAWLESS_BONUS, STARDUST_BY_WINS } from '../../shared/rewards';
+import { FLAWLESS_BONUS, STARDUST_BY_WINS, runStardust, sealWinsFor } from '../../shared/rewards';
+import { rulesOf, type RulesId } from '../../sim/rules';
 
 
 /** ผงดาว by wins: the table lives in src/shared/rewards.ts (the wiki page reads it too) */
@@ -33,60 +37,84 @@ const publicPlayer = (p: Player) => ({
 });
 const runRow = (r: FinishedRun) => ({
   runId: r.runId, name: r.name, hero: r.hero, line: r.line ?? null, wins: r.wins, losses: r.losses, day: r.day,
-  stardust: r.stardust, season: r.season, finishedAt: r.finishedAt,
+  stardust: r.stardust, season: r.season, finishedAt: r.finishedAt, ...(r.rules ? { rules: r.rules } : {}),
 });
 const better = (a: Pick<FinishedRun, 'wins' | 'losses' | 'day'>, b: Pick<FinishedRun, 'wins' | 'losses' | 'day'>) =>
   b.wins - a.wins || a.losses - b.losses || a.day - b.day;
 
-export function rewardFor(wins: number, losses: number) {
-  // never read past the table (the win target can change): the last entry is the full-run reward
-  const base = STARDUST_BY_WINS[Math.max(0, Math.min(wins, WIN_TARGET, STARDUST_BY_WINS.length - 1))] ?? 0;
-  const flawless = wins >= WIN_TARGET && losses === 0 ? FLAWLESS_BONUS : 0;
-  return { base, flawless, stardust: base + flawless };
-}
+/** look and name changes per IP per hour: a class or office on one Wi-Fi still fits */
+const LOOKS_PER_IP = 100;
+const NAMES_PER_IP = 100;
 
+/** a run's stardust before the mode's multiplier, by its rules (src/shared/rewards.ts: Moon Sprint has its own table) */
+export const rewardFor = (wins: number, losses: number, rules: RulesId = 'classic') => runStardust(rules, wins, losses);
+
+/**
+ * POST /api/run/finish. Two shapes:
+ * - the run's own end (won, dead or given up): the client sends its result and final build, checked against the record;
+ * - `{ playerId, runId, name, outdated: true }`: the client found a saved run from another run version that it
+ *   cannot continue (src/shared/runVersion.ts). Nothing of the old save is trusted or even read: the run is settled
+ *   from the server's own record as if it was given up right after its last fight (same stardust, eggs, Moon
+ *   Points and history as a give-up). A Ranked run gets its ticket back when the server itself sees that the run is
+ *   from a version it no longer carries and the run was not over yet, so a player cannot ask for a refund at will.
+ */
 export function handleFinish(body: any): Res {
   const playerId = cleanId(body?.playerId);
   const runId = cleanId(body?.runId);
-  const day = intIn(body?.day, 1, MAX_DAY);
-  const wins = intIn(body?.wins, 0, WIN_TARGET);
-  const losses = intIn(body?.losses, 0, MAX_DAY);
-  const hero = String(body?.hero ?? '');
-  if (!playerId || !runId || day === null || wins === null || losses === null || !HEROES_BY_ID[hero]) return bad('bad request');
+  const outdated = body?.outdated === true;
+  let day = outdated ? 1 : intIn(body?.day, 1, MAX_DAY);
+  const wins = outdated ? 0 : intIn(body?.wins, 0, WIN_TARGET);
+  const losses = outdated ? 0 : intIn(body?.losses, 0, MAX_DAY);
+  let hero = outdated ? '' : String(body?.hero ?? '');
+  if (!playerId || !runId || day === null || wins === null || losses === null || (!outdated && !HEROES_BY_ID[hero])) return bad('bad request');
   // one fight per day: the run ends after day `day`'s fight, or during day `day` when conceded before fighting
-  if (wins + losses !== day && wins + losses !== day - 1) return bad('wins + losses do not match day');
+  if (!outdated && wins + losses !== day && wins + losses !== day - 1) return bad('wins + losses do not match day');
 
   const done = db.runs.find((r) => r.runId === runId);
   if (done) {
     if (done.playerId !== playerId) return bad('run belongs to another player', 403);
     const p = db.players[playerId] ?? newPlayer(playerId, done.name);
-    return { status: 200, json: { already: true, reward: { stardust: done.stardust, wins: done.wins, capped: !!done.capped, ...(done.receipt ?? {}) }, run: runRow(done), player: publicPlayer(p), ...(done.moon ? { moon: done.moon } : {}) } };
+    return { status: 200, json: { already: true, reward: { stardust: done.stardust, wins: done.wins, capped: !!done.capped, mode: done.mode ?? 'ranked', rules: rulesOf(done).id, target: rulesOf(done).winTarget, ...(done.receipt ?? {}) }, run: runRow(done), player: publicPlayer(p), ...(done.moon ? { moon: done.moon } : {}) } };
   }
   const track = Object.hasOwn(db.tracks, runId) ? db.tracks[runId] : undefined;
-  if (!track) return bad('unknown run', 404);
+  // an old save may be of a run that never fought (the server first sees a run at its day-1 fight): a plain answer
+  if (!track) return outdated ? { status: 200, json: { none: true } } : bad('unknown run', 404);
   if (track.playerId !== playerId) return bad('run belongs to another player', 403);
   if (track.finished) return bad('run already finished', 409);
 
+  // the run's rules are the server's record of them (Moon Sprint: its own win target, reward table and Seal rule)
+  const rules = rulesOf(track);
   // Only fights the server ran count: a client can't claim wins it never fought.
   const days = Object.values(track.days);
   const seenWins = days.filter((d) => d === 1).length;
   const seenLosses = days.length - seenWins;
   // the claim must match the fights the server ran (and `day` is the last fought day or the next one), BEFORE the build
   // is looked at (security review: relic checks first were an offer oracle through /finish)
-  if (wins + losses !== days.length || (day !== days.length && day !== days.length + 1)) return bad('result does not match the fights on record', 409);
-  // the final build: valid for the run's record, its hero, relics that follow the server's offers, and paid for by the
-  // run's ledger. Every rejection here gets the same error (no oracle).
-  const build = validateBuild(body?.build, day, recordOf(track).slice(0, day - 1), track.lastChoice);
-  if (
-    typeof build === 'string' || build.hero !== hero || (track.hero && track.hero !== hero) ||
-    relicOfferCheck(track, build, day) || !spendCheck(track, build, day, recordOf(track).slice(0, day - 1), track.lastChoice).length
-  ) return bad('implausible build');
+  if (!outdated && (wins + losses !== days.length || (day !== days.length && day !== days.length + 1))) return bad('result does not match the fights on record', 409);
+  let build: Build | string;
+  if (outdated) {
+    // closed by an update: the build, hero and day of the last fight the server ran (already checked back then).
+    // The hero or its skills need not be in the game any more (an update may have removed them), and a very old
+    // record may have no build: the run is still paid for its wins.
+    hero = track.hero ?? track.build?.hero ?? '';
+    if (!hero || !days.length) return bad('implausible build');
+    build = track.build ?? { hero, skills: [] };
+    day = days.length;
+  } else {
+    // the final build: valid for the run's record, its hero, relics that follow the server's offers, and paid for by the
+    // run's ledger. Every rejection here gets the same error (no oracle).
+    build = validateBuild(body?.build, day, recordOf(track).slice(0, day - 1), track.lastChoice, rules);
+    if (
+      typeof build === 'string' || build.hero !== hero || (track.hero && track.hero !== hero) ||
+      relicOfferCheck(track, build, day) || !spendCheck(track, build, day, recordOf(track).slice(0, day - 1), track.lastChoice).length
+    ) return bad('implausible build');
+  }
   const countedWins = seenWins;
   const countedLosses = seenLosses;
-  const capped = countedWins < wins;
+  const capped = !outdated && countedWins < wins;
   // a guided-tutorial win (day 1 against a training bot) earns no stardust: player ids are free to make, so it must not be farmable
   const tutorialWin = track.tutorial && track.days[1] === 1 ? 1 : 0;
-  const base = rewardFor(countedWins - tutorialWin, countedLosses);
+  const base = rewardFor(countedWins - tutorialWin, countedLosses, rules.id);
   // arena modes: casual pays less (and less again after a few casual runs a day), ranked a bonus
   const mode = track.mode ?? 'ranked';
   const mult = stardustMult(mode, track.casualNth ?? 1);
@@ -95,9 +123,11 @@ export function handleFinish(body: any): Res {
   const name = cleanName(body?.name, playerId);
   const player = (db.players[playerId] ??= newPlayer(playerId, name));
   const run: FinishedRun = {
-    runId, playerId, name, hero, line: lineOf(build), wins: countedWins, losses: countedLosses, day, build,
-    stardust: reward.stardust, ...(capped ? { capped } : {}), mode, season: SEASON, finishedAt: Date.now(),
+    runId, playerId, name, hero, line: HEROES_BY_ID[build.hero] ? lineOf(build) : undefined, wins: countedWins, losses: countedLosses, day, build,
+    stardust: reward.stardust, ...(capped ? { capped } : {}), mode, ...(rules.id === 'sprint' ? { rules: 'sprint' as const } : {}), season: SEASON, finishedAt: Date.now(),
   };
+  // telemetry: the titles held before this run changes anything (compared after it for title_earned)
+  const titles0 = mode === 'ranked' ? titlesOf(playerId) : [];
   db.runs.push(run);
   if (track) track.finished = run.finishedAt;
 
@@ -107,26 +137,33 @@ export function handleFinish(body: any): Res {
   const { eggs, kinds, missed, ticket } = onRunFinished(playerId, countedWins, mode);
   // v5.1 account store: line rank and the Hero Book Save (outside the run, never in a Ranked build)
   // the Seal tray offer counts the same wins as the stardust (a guided-tutorial win does not count)
-  const { rank, saved, offer, core } = onVaultRunEnd(playerId, { runId, hero, build, wins: countedWins, losses: countedLosses, mode }, countedWins - tutorialWin);
-  const receipt = { ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
+  const { rank, saved, offer, core } = onVaultRunEnd(playerId, { runId, hero, build, wins: countedWins, losses: countedLosses, mode, rules: rules.id }, sealWinsFor(rules.id, countedWins - tutorialWin, countedLosses));
+  // the ticket of a Ranked run the update cut short comes back (unless its 7+ wins already returned one): only when
+  // the server's own record says the run is from a version it no longer carries, and the run was not over
+  const refund = outdated && !track.over && mode === 'ranked' && !ticket && !runCarries(recordRunVersion(track)) && refundRankedTicket(playerId);
+  const receipt = { ...(outdated ? { outdated: true as const } : {}), ...(refund ? { refund: true as const } : {}), ...(outdated && eggs ? { eggs } : {}), ...(outdated && ticket ? { ticket: true as const } : {}), ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
   if (Object.keys(receipt).length) run.receipt = receipt; // a retried /finish (lost answer) shows the same receipt
   player.runs++;
   player.wins += countedWins;
   player.losses += countedLosses;
   player.updatedAt = run.finishedAt;
   // profile stats (any mode) and, for a Ranked run, Moon Points (the same wins as the stardust: a tutorial win does not count)
-  if (countedWins >= WIN_TARGET) player.tenWins = (player.tenWins ?? 0) + 1;
+  // the 10-win count is Classic's crown (a Moon Sprint ends at 5 wins and is counted by its own events)
+  if (rules.id === 'classic' && countedWins >= WIN_TARGET) player.tenWins = (player.tenWins ?? 0) + 1;
   // the tutorial's day-1 win is left out of the streak (not subtracted from it: W-L-W-W-W is 3)
   const streakDays = tutorialWin ? Object.fromEntries(Object.entries(track.days).filter(([d]) => d !== '1')) : track.days;
   player.bestStreak = Math.max(player.bestStreak ?? 0, streakOf(streakDays));
   // null before MOON_START: Moon Points are off, the run moves nothing
   const moon = mode === 'ranked' ? onRankedFinish(player, countedWins - tutorialWin, run.finishedAt) ?? undefined : undefined;
   if (moon) run.moon = moon; // a retried /finish shows the same points
+  // telemetry: a new step or tier, and every title this run earned
+  if (moon?.up) ev('rank_up', playerId, { tier: moon.up.to.tier, step: moon.up.to.step, ...(moon.frame ? { frame: moon.frame } : {}) });
+  if (moon) for (const t of titlesOf(playerId)) if (!titles0.includes(t)) ev('title_earned', playerId, { title: t, from: 'ranked' });
   if (mode === 'ranked' && (!player.best || better(run, player.best) < 0)) {
     player.best = { runId, hero, wins: run.wins, losses: run.losses, day, finishedAt: run.finishedAt };
   }
   save();
-  return { status: 200, json: { already: false, reward: { ...reward, wins: countedWins, capped, mode, ...(eggs ? { eggs } : {}), ...(ticket ? { ticket } : {}), ...receipt }, run: runRow(run), player: publicPlayer(player), ...(moon ? { moon } : {}) } };
+  return { status: 200, json: { already: false, reward: { ...reward, wins: countedWins, capped, mode, rules: rules.id, target: rules.winTarget, ...(track.t0 ? { secs: Math.max(0, Math.round((run.finishedAt - track.t0) / 1000)) } : {}), ...(eggs ? { eggs } : {}), ...(ticket ? { ticket } : {}), ...receipt }, run: runRow(run), player: publicPlayer(player), ...(moon ? { moon } : {}) } };
 }
 
 export function handleProfile(q: URLSearchParams): Res {
@@ -232,7 +269,7 @@ export function handleRank(q: URLSearchParams): Res {
 export function handleLook(body: any, ip: string): Res {
   const playerId = cleanId(body?.playerId);
   if (!playerId) return bad('bad request');
-  if (!allow('lkip:' + ip, 60, 3_600_000)) return bad('too many changes, try again later', 429);
+  if (!allow('lkip:' + ip, LOOKS_PER_IP, 3_600_000)) return bad('too many changes, try again later', 429);
   if (!Object.hasOwn(db.players, playerId)) return bad('unknown player', 404);
   if (!allow('lk:' + playerId, 30, 3_600_000)) return bad('too many changes, try again later', 429);
   const p = db.players[playerId];
@@ -270,7 +307,7 @@ export function handleRename(body: any, ip: string): Res {
   const playerId = cleanId(body?.playerId);
   if (!playerId) return bad('bad request');
   // the IP limit first: random ids from one IP stop here before they can add any per-player key
-  if (!allow('rnip:' + ip, 20, 3_600_000)) return bad('too many name changes, try again later', 429);
+  if (!allow('rnip:' + ip, NAMES_PER_IP, 3_600_000)) return bad('too many name changes, try again later', 429);
   const name = cleanName(body?.name, playerId);
   const known =
     Object.hasOwn(db.players, playerId) ||

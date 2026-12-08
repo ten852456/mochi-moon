@@ -346,8 +346,9 @@ fn relic_power_p(b: &Build, bits: u32, i: usize) -> i64 {
     }
     m
 }
-/// heroes.ts ultLevel
-fn ult_level(b: &Build) -> i64 {
+/// heroes.ts ultLevel. `lv2_lv3` = how many line skills at Lv3 the build's run rules ask for Lv2 (rules.ts
+/// ultLv2Lv3: ULT_LV2_LV3 for Classic, SPRINT_ULT_LV2_LV3 for a Moon Sprint build)
+fn ult_level(b: &Build, lv2_lv3: usize) -> i64 {
     let (mut p, mut l3) = (0usize, 0usize);
     for k in &b.skills[..b.n as usize] {
         if in_line(b.hero, k.id) {
@@ -357,11 +358,11 @@ fn ult_level(b: &Build) -> i64 {
             }
         }
     }
-    if p >= ULT_PIECES_2 && l3 >= ULT_LV2_LV3 { 2 } else if p >= ULT_PIECES_1 { 1 } else { 0 }
+    if p >= ULT_PIECES_2 && l3 >= lv2_lv3 { 2 } else if p >= ULT_PIECES_1 { 1 } else { 0 }
 }
 
 /// Fills a zeroed fighter in place (combat.ts makeBlocks + makeFighter).
-pub(crate) fn init_fighter(f: &mut Fighter, b: &Build, day: usize) {
+pub(crate) fn init_fighter(f: &mut Fighter, b: &Build, day: usize, lv2_lv3: usize) {
     let n = b.n as usize;
     let hero = b.hero;
     let bits = b.relic_bits();
@@ -399,7 +400,7 @@ pub(crate) fn init_fighter(f: &mut Fighter, b: &Build, day: usize) {
     f.ctl_keep = ONE;
     f.thorns_heal = THORNS_HEAL_P;
     f.dodge_cap = DODGE_CAP + (HERO_LINE[hero as usize] == LINE_DODGE) as i64 + has(RL_FEATHERSTEP) as i64;
-    f.ult_lv = ult_level(b);
+    f.ult_lv = ult_level(b, lv2_lv3);
     let sk = &b.skills;
     for i in 0..n {
         let k = &sk[i];
@@ -1517,7 +1518,16 @@ impl Sim {
     }
 }
 
+/// A fight between two Classic builds (every build on chain: the program plays Classic runs only).
 pub fn simulate<P: Probe>(a: &Build, b: &Build, seed: u32, day: usize, probe: &mut P) -> Outcome {
+    simulate_rules(a, b, [false, false], seed, day, probe)
+}
+
+/// combat.ts simulate with each build's run rules (sim v23, rules.ts): `sprint[i]` = build i carries the Moon Sprint
+/// mark (TS `Build.rules === 'sprint'`). The mark changes one thing in a fight: the ult's Lv2 need. It is a parameter
+/// here, not a field of `Build`, so the stored layout of a build (ghost.rs, the program's accounts) stays as it is.
+pub fn simulate_rules<P: Probe>(a: &Build, b: &Build, sprint: [bool; 2], seed: u32, day: usize, probe: &mut P) -> Outcome {
+    let need = |s: bool| if s { SPRINT_ULT_LV2_LV3 } else { ULT_LV2_LV3 };
     let d = day.clamp(1, DAYS);
     let f_cap = FREEZE_CAP[d];
     // one zeroed heap block for the whole fight state (all-zero is a valid Sim: integers, bools, small arrays)
@@ -1530,8 +1540,8 @@ pub fn simulate<P: Probe>(a: &Build, b: &Build, seed: u32, day: usize, probe: &m
     s.f_cap = f_cap;
     s.s_cap = rdiv(f_cap * 7, 4);
     s.day = day as i64;
-    init_fighter(&mut s.f[0], a, day);
-    init_fighter(&mut s.f[1], b, day);
+    init_fighter(&mut s.f[0], a, day, need(sprint[0]));
+    init_fighter(&mut s.f[1], b, day, need(sprint[1]));
     let mut rng = Rng::new(seed);
     let first = rng.int(2) as i64;
     // ใจเหล็ก from the start when the build owns a steadfast skill

@@ -174,6 +174,12 @@ function playBuffer(buf: AudioBuffer, out: GainNode, vol = 1, rate = 1, loop = f
 }
 
 // ---------- SFX ----------
+/**
+ * Short, non-musical sounds that repeat a lot get a small random pitch and level change, so a row of buys or hits
+ * never sounds like the same sample again and again. Musical jingles (win, champion, last chance...) stay exact.
+ */
+const VARY = new Set<SfxName>(['buy', 'click', 'hover', 'hit', 'crit', 'ko', 'drop', 'pickup', 'sell', 'lock', 'unlock', 'reroll', 'burn', 'freeze', 'shield']);
+const jitter = (k: number) => 1 + (Math.random() * 2 - 1) * k;
 const lastPlayed = new Map<string, number>();
 let recent: number[] = [];
 /** Play a sound effect. Ignored before the first user gesture and while the same sound just played. */
@@ -191,7 +197,10 @@ export function sfx(name: SfxName, opts: { volume?: number; rate?: number; force
   const asked = now;
   void load(sfxUrl(name, ext)).then((buf) => {
     // if it took long to load, the moment has passed
-    if (buf && ctx && gains && performance.now() - asked < 400) playBuffer(buf, gains.sfx, opts.volume ?? 1, opts.rate ?? 1);
+    if (!buf || !ctx || !gains || performance.now() - asked >= 400) return;
+    // a caller's own rate (e.g. a rising chain) is kept exact; otherwise ±3 % pitch, ±8 % level on the VARY sounds
+    const vary = VARY.has(name) && opts.rate === undefined;
+    playBuffer(buf, gains.sfx, (opts.volume ?? 1) * (vary ? jitter(0.08) : 1), opts.rate ?? (vary ? jitter(0.03) : 1));
   });
 }
 

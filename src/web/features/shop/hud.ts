@@ -5,7 +5,7 @@
  * Pure HTML strings plus small DOM touches after ui.ts renders the shop; nothing here changes the run.
  */
 import { L } from '../../../shared/i18n';
-import { START_HP, WIN_TARGET, type RunState } from '../../../sim/run';
+import { startHpOf, winTargetOf, type RunState } from '../../../sim/run';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -32,9 +32,12 @@ export function moonSvg(day: number) {
 
 /**
  * The top band: HP, Day, Wins (+ rating, streak). `extra` goes on the right (give-up button). `gold` (a coin pill)
- * shows only on a phone held upright, where the band is the one compact HUD row (shop3.css).
+ * shows only on a phone held upright, where the band is the one compact HUD row (shop3.css). `size` ("one fight,
+ * about 2 min") shows only on a phone held sideways, where the hero panel has no room for it (daySize.css).
  */
-export function hudHTML(r: RunState, streak: string, extra: string, gold = '') {
+export function hudHTML(r: RunState, streak: string, extra: string, gold = '', size = '') {
+  const START_HP = startHpOf(r);
+  const WIN_TARGET = winTargetOf(r);
   const pct = Math.max(0, Math.min(100, (r.hp / START_HP) * 100));
   const low = r.hp <= START_HP * 0.3;
   const stars = Array.from({ length: WIN_TARGET }, (_, i) => `<i class="hud-star${i < r.wins ? ' on' : ''}" data-star="${i}">${STAR}</i>`).join('');
@@ -49,6 +52,7 @@ export function hudHTML(r: RunState, streak: string, extra: string, gold = '') {
       <span class="hud-stars">${stars}</span><b class="hud-n">${r.wins}</b><small class="hud-of">/${WIN_TARGET}</small></div>
     <span class="pill hud-rate"><small>${L('คะแนน', 'Rating')}</small> <b>${r.rating}</b></span>
     ${streak ? `<span class="pill streak">${streak}</span>` : ''}
+    ${size ? `<span class="pill hud-size">${size}</span>` : ''}
     ${gold ? `<span class="hud-gold">${gold}</span>` : ''}
     <span class="stats-right">${extra}</span>
   </div>`;
@@ -120,7 +124,7 @@ export function hudAfterRender(root: HTMLElement, r: RunState) {
     if (bar && !reduced()) {
       const to = bar.style.width;
       bar.style.transition = 'none';
-      bar.style.width = `${Math.max(0, Math.min(100, (before.hp / START_HP) * 100))}%`;
+      bar.style.width = `${Math.max(0, Math.min(100, (before.hp / startHpOf(r)) * 100))}%`;
       void bar.offsetWidth;
       bar.style.transition = '';
       setTimeout(() => (bar.style.width = to), 180);

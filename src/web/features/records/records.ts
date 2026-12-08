@@ -1,10 +1,10 @@
 /**
- * Personal records and goals for the end-of-run screen: best wins, best win streak, biggest hit, crowns,
+ * Personal records for the end-of-run screen (its one next goal is in run-end/replay.ts): best wins, best win streak, biggest hit, crowns,
  * heroes played, stardust titles. Kept in this browser (localStorage, may be unavailable) and merged with the
  * server's profile numbers where the server sends them. Pure apart from storage.
  */
 import { L } from '../../../shared/i18n';
-import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
+import { HEROES_BY_ID } from '../../../sim/heroes';
 import { WIN_TARGET } from '../../../sim/run';
 import { localHistory } from './meta';
 
@@ -32,6 +32,8 @@ export interface RunStats {
   streak: number;
   /** your biggest single hit of the run (0 = unknown) */
   hit: number;
+  /** a Moon Sprint (5 wins): its clear is not a crown, so it counts as a run, a hero, a streak and a hit only */
+  sprint?: boolean;
 }
 
 /** Records before and after one run (fixed once per run, so a reload shows the same "new best!" badges). */
@@ -57,6 +59,8 @@ function write(key: string, v: unknown) {
   }
 }
 
+/** English count of wins: "1 win", "2 wins" (Thai has no plural) */
+export const nWins = (n: number) => `${n} ${n === 1 ? 'win' : 'wins'}`;
 const n0 = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
 const ids = (x: unknown) => (Array.isArray(x) ? x.filter((h): h is string => typeof h === 'string' && !!HEROES_BY_ID[h]) : []);
 function clean(r: Partial<Records> | null): Records {
@@ -102,10 +106,10 @@ export function recapFor(s: RunStats): Recap {
     bestWins: Math.max(prev.bestWins, s.wins),
     bestStreak: Math.max(prev.bestStreak, s.streak),
     bigHit: Math.max(prev.bigHit, s.hit),
-    crowns: prev.crowns + (s.won ? 1 : 0),
-    flawless: prev.flawless + (s.won && s.losses === 0 ? 1 : 0),
+    crowns: prev.crowns + (s.won && !s.sprint ? 1 : 0),
+    flawless: prev.flawless + (s.won && !s.sprint && s.losses === 0 ? 1 : 0),
     heroes: add(prev.heroes, s.hero),
-    crowned: s.won ? add(prev.crowned, s.hero) : prev.crowned,
+    crowned: s.won && !s.sprint ? add(prev.crowned, s.hero) : prev.crowned,
   };
   write(KEY, cur);
   write(recapKey(s.runId), { prev, cur });
@@ -125,13 +129,15 @@ export interface Fresh {
 export function freshRecords(s: RunStats, r: Recap, serverBest?: number): Fresh[] {
   const out: Fresh[] = [];
   const firstRun = r.prev.runs === 0;
-  if (s.won && r.prev.crowns === 0) out.push({ kind: 'crown', icon: 'crown', text: L('มงกุฎแรกของคุณ!', 'Your first crown!') });
+  if (s.sprint) {
+    // no crown records after a Sprint
+  } else if (s.won && r.prev.crowns === 0) out.push({ kind: 'crown', icon: 'crown', text: L('มงกุฎแรกของคุณ!', 'Your first crown!') });
   else if (s.won && !r.prev.crowned.includes(s.hero))
     out.push({ kind: 'hero', icon: 'crown', text: L(`มงกุฎแรกของ ${HEROES_BY_ID[s.hero]?.name ?? s.hero}`, `First crown for ${HEROES_BY_ID[s.hero]?.name ?? s.hero}`) });
-  if (s.won && s.losses === 0 && r.prev.flawless === 0) out.push({ kind: 'flawless', icon: 'sparkle', text: L('ไร้พ่ายครั้งแรก 10–0!', 'First flawless 10–0!') });
+  if (!s.sprint && s.won && s.losses === 0 && r.prev.flawless === 0) out.push({ kind: 'flawless', icon: 'sparkle', text: L('ไร้พ่ายครั้งแรก 10–0!', 'First flawless 10–0!') });
   const otherDevice = serverBest !== undefined && serverBest > s.wins;
   if (!s.won && !firstRun && s.wins > r.prev.bestWins && !otherDevice)
-    out.push({ kind: 'wins', icon: 'trophy', text: L(`สถิติใหม่: ชนะ ${s.wins}!`, `New best: ${s.wins} wins!`) });
+    out.push({ kind: 'wins', icon: 'trophy', text: L(`สถิติใหม่: ชนะ ${s.wins}!`, `New best: ${nWins(s.wins)}!`) });
   if (!firstRun && s.streak >= 2 && s.streak > r.prev.bestStreak)
     out.push({ kind: 'streak', icon: 'fire', text: L(`ชนะติดยาวสุด: ${s.streak}`, `Longest win streak: ${s.streak}`) });
   if (!firstRun && s.hit > 0 && s.hit > r.prev.bigHit)
@@ -159,27 +165,6 @@ export function titleFor(total: number) {
   const next = TITLES[i + 1];
   const frac = next ? (total - cur.at) / (next.at - cur.at) : 1;
   return { name: tName(cur), next: next ? { name: tName(next), at: next.at } : null, frac: Math.max(0, Math.min(1, frac)), index: i };
-}
-
-/** One "what next" line. */
-export function nextGoal(s: RunStats, r: Recap, winTarget: number): string {
-  const untried = HEROES.filter((h) => !r.cur.heroes.includes(h.id)).length;
-  const uncrowned = HEROES.filter((h) => !r.cur.crowned.includes(h.id)).length;
-  if (s.won) {
-    if (s.losses > 0 && r.cur.flawless === 0) return L(`เป้าต่อไป: มงกุฎแบบไร้พ่าย (ชนะ ${winTarget} แพ้ 0)`, `Next goal: a flawless crown (${winTarget} wins, 0 losses)`);
-    if (uncrowned > 0) return L(`เป้าต่อไป: สวมมงกุฎให้ฮีโร่ตัวอื่น (ยังเหลือ ${uncrowned} ตัว)`, `Next goal: crown another hero (${uncrowned} still uncrowned)`);
-    return L('เป้าต่อไป: ทำสถิติใหม่บนกระดานผู้นำ', 'Next goal: climb the leaderboard');
-  }
-  const best = r.cur.bestWins;
-  if (s.wins < best) return L(`เป้าต่อไป: ชนะให้เกินสถิติ ${best} ครั้งของคุณ`, `Next goal: beat your best of ${best} wins`);
-  if (r.cur.crowns === 0) {
-    const t = Math.min(winTarget, s.wins + 1);
-    return t >= winTarget
-      ? L(`เป้าต่อไป: มงกุฎดวงจันทร์ (ชนะ ${winTarget})`, `Next goal: the moon crown (${winTarget} wins)`)
-      : L(`เป้าต่อไป: ชนะ ${t} ครั้ง แล้วไปให้ถึงมงกุฎ`, `Next goal: ${t} wins, then on to the crown`);
-  }
-  if (untried > 0) return L(`เป้าต่อไป: ลองฮีโร่ที่ยังไม่เคยเล่น (เหลือ ${untried} ตัว)`, `Next goal: try a hero you have not played (${untried} left)`);
-  return L('เป้าต่อไป: มงกุฎอีกใบ', 'Next goal: another crown');
 }
 
 // ---------- reveal timing (shared by the page's CSS delays and the sounds / count-ups) ----------

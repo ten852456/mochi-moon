@@ -252,6 +252,28 @@ async function town(vp) {
     await s.shot('settings');
     await s.tap('.vol-panel .vol-x', 400);
     ok(`${L}: town: the settings panel closes`, !(await s.visible('.vol-panel')));
+    // feedback from the settings panel (the way in on phones: the header has no room for its own button there)
+    await openHeader(s);
+    await s.tap('header .vol-btn', 500);
+    await s.p.locator('.vol-panel .vol-fb').scrollIntoViewIfNeeded().catch(() => {});
+    await s.shot('settings-feedback-button');
+    await s.tap('.vol-panel .vol-fb', 600);
+    ok(`${L}: town: Send feedback in the settings panel opens the form and says what goes with it`, (await s.visible('.fb-sheet .fb-card')) && !(await s.visible('.vol-panel')) && /town/.test(await s.text('.fb-sheet .fb-ctx')), await s.text('.fb-sheet .fb-ctx'));
+    await s.fits('feedback form');
+    const fbFit = await s.p.evaluate(() => {
+      const c = document.querySelector('.fb-sheet .fb-card').getBoundingClientRect();
+      const b = document.querySelector('.fb-sheet .fb-send').getBoundingClientRect();
+      return { top: Math.round(c.top), sendBottom: Math.round(b.bottom), ih: innerHeight, left: Math.round(c.left), right: Math.round(c.right), iw: innerWidth };
+    });
+    ok(`${L}: town: the whole feedback form is on screen, Send included`, fbFit.top >= 0 && fbFit.sendBottom <= fbFit.ih && fbFit.left >= 0 && fbFit.right <= fbFit.iw, JSON.stringify(fbFit));
+    await s.shot('feedback-form');
+    const fbReq = s.p.waitForRequest((r) => r.url().endsWith('/api/feedback') && r.method() === 'POST', { timeout: 6000 }).catch(() => null);
+    await s.tap('.fb-sheet .fb-star[data-n="4"]', 200);
+    await s.p.fill('.fb-sheet textarea', 'e2e: feedback from the town settings');
+    await s.tap('.fb-sheet .fb-send', 300);
+    const fbBody = JSON.parse((await fbReq)?.postData() ?? '{}');
+    ok(`${L}: town: the feedback goes out with the screen, the device class and the build`, fbBody.screen === 'town' && fbBody.rating === 4 && /^\d+\.\d+\.\d+-sim\d+$/.test(fbBody.ver ?? '') && fbBody.device === (s.touch ? 'phone' : 'desktop') && fbBody.runId === undefined, JSON.stringify(fbBody).slice(0, 200));
+    ok(`${L}: town: the form thanks and closes`, (await s.waitFor('.fb-sheet h3', 3000)) && (await s.p.waitForSelector('.fb-sheet', { state: 'detached', timeout: 4000 }).then(() => true, () => false)));
     await openHeader(s);
     await s.tap('header [data-lang="en"]', 700);
     ok(`${L}: town: English switch`, (await s.p.locator('html').getAttribute('lang')) === 'en' && /Play|Today|Idle/.test(await s.text('.tn')), (await s.text('.tn-nav')).slice(0, 60));
@@ -287,8 +309,9 @@ async function town(vp) {
     const onReq = (r) => r.method() !== 'GET' && r.url().includes('/api/farm') && posts.push(r.url());
     s.p.on('request', onReq);
     const mirror = await s.p.locator('.wr-chibi').innerHTML();
-    await s.tap('.wr-look[data-i="moonrobe"]', 500);
-    ok(`${L}: town: a look goes on in the mirror, every look has its source tag, nothing is sent`, mirror !== (await s.p.locator('.wr-chibi').innerHTML()) && (await s.count('.wr-look')) === 9 && (await s.count('.wr-src')) === 8 && !posts.length, posts.join(' '));
+    // the Outfit tab: "Class default" plus the 9 outfit parts, each part with its source tag (colours owned / from eggs)
+    await s.tap('.wr-look[data-a="wrPart"][data-i="robe"]', 500);
+    ok(`${L}: town: a look goes on in the mirror, every look has its source tag, nothing is sent`, mirror !== (await s.p.locator('.wr-chibi').innerHTML()) && (await s.p.locator('.wr-look[data-i="robe"]').getAttribute('aria-pressed')) === 'true' && (await s.count('.wr-look')) === 10 && (await s.count('.wr-src')) === 9 && !posts.length, `${await s.count('.wr-look')} looks, ${await s.count('.wr-src')} tags ${posts.join(' ')}`);
     s.p.off('request', onReq);
     await s.fits('dressing room');
     await s.shot('dressing-room');
@@ -353,6 +376,19 @@ async function shopChecks(s) {
   await s.fits('shop');
   await s.shot('shop-d1');
   ok(`${L}: shop: HUD shows HP, day and 10 win stars`, (await s.has('[data-hud="hp"]')) && (await s.has('[data-hud="day"]')) && (await s.count('.hud-star')) === 10);
+  // feedback from the shop carries the run: day and hero (settings panel; behind the gear on upright phones)
+  if (await openHeader(s)) {
+    await s.tap('header .vol-btn', 500);
+    await s.tap('.vol-panel .vol-fb', 600);
+    const req = s.p.waitForRequest((r) => r.url().endsWith('/api/feedback') && r.method() === 'POST', { timeout: 6000 }).catch(() => null);
+    await s.shot('shop-feedback');
+    await s.p.fill('.fb-sheet textarea', 'e2e: feedback from the shop');
+    await s.tap('.fb-sheet .fb-send', 300);
+    const b = JSON.parse((await req)?.postData() ?? '{}');
+    ok(`${L}: shop: feedback carries the screen, the run day and the hero`, b.screen === 'shop' && b.day === 1 && typeof b.hero === 'string' && b.hero.length > 2 && b.wins === 0, JSON.stringify(b).slice(0, 200));
+    await s.p.waitForSelector('.fb-sheet', { state: 'detached', timeout: 4000 }).catch(() => {});
+    if ((await s.visible('header .vol-btn')) && (await s.visible('.hdr-gear'))) await s.tap('.hdr-gear', 400); // fold the header again
+  }
   // reroll (day 1's first one is free)
   const g3 = await gold(s);
   const names0 = await s.p.locator('.card.offer .offer-name').allInnerTexts();
@@ -619,12 +655,19 @@ async function run(vp, { ranked = false, full = false } = {}) {
     ok(`${L}: run end: shows a stardust reward`, await s.waitFor('.mm-reward-n b', 8000), (await s.text('.re-dust')).slice(0, 120));
     ok(`${L}: run end: Play again is on screen`, await s.visible('.mm-over [data-a="home"], .re-again'));
     if (ranked) ok(`${L}: run end: a Ranked run shows its Moon Points line`, await s.has('.mm-over .rk-receipt, .rk-receipt'));
-    // the button pulses (never "stable" for Playwright): a forced click, like a finger's tap
+    // "Play again" starts the same hero at once when that is possible (Casual: always here), else it opens the hero
+    // pick and says so on the button. It pulses (never "stable" for Playwright): a forced click, like a finger's tap
+    const go = await s.p.locator('.re-again').first().getAttribute('data-go').catch(() => null);
+    const hero0 = await s.p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || '{}').hero);
+    if (!ranked) ok(`${L}: run end: Play again will start the same hero (Casual, free)`, go === 'start' && /ทั่วไป · ฟรี/.test(await s.text('.re-again')), `${go} ${await s.text('.re-again')}`);
+    else ok(`${L}: run end: a Ranked "Play again" names the ticket or falls back to Casual`, /ตั๋ว 1 ใบ|ทั่วไป/.test(await s.text('.re-again')), await s.text('.re-again'));
     for (let i = 0; i < 2 && (await s.view()) === 'over'; i++) {
-      await s.p.locator('.re-again[data-a="home"]').first().click({ force: true, timeout: 3000 }).catch(() => {});
-      await s.p.waitForTimeout(1200);
+      await s.p.locator('.re-again').first().click({ force: true, timeout: 3000 }).catch(() => {});
+      await s.p.waitForTimeout(1500);
     }
-    ok(`${L}: run end: Play again goes to the hero pick`, (await s.view()) === 'title', await s.view());
+    const now = await s.p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || 'null'));
+    if (go === 'start') ok(`${L}: run end: Play again starts the next run: the same hero in the day-1 shop`, (await s.view()) === 'shop' && now?.hero === hero0 && now?.day === 1 && now?.wins === 0, `${await s.view()} ${hero0} → ${now?.hero}`);
+    else ok(`${L}: run end: Play again goes to the hero pick`, (await s.view()) === 'title', await s.view());
     s.clean('run');
   } finally {
     await s.close();
@@ -740,6 +783,21 @@ async function prerequisiteRun(vp, pid) {
 // ---------- Tower: the zone intro on the first climb ----------
 async function tower(vp, pid) {
   const L = vp.label;
+  // as it is: this player finished one run with no Seal and no Save. The Tower window still offers the free taster
+  // (First steps sends every new player there after the first run), not the "still closed" page. Its own browser:
+  // a reload of one page would cut off the usage events the page sends as it goes
+  const s0 = await session(vp, { keys: { 'mochi.pid': pid } });
+  try {
+    await s0.open();
+    await s0.waitView('town');
+    await s0.waitFor('.tn-nav', 6000);
+    await s0.tap('.tn-n-tower[data-a="goto"]', 2000);
+    ok(`${L}: tower: a new player with no Seal and no Save still gets the free taster, not a closed door`, (await s0.waitFor('[data-a="towerTaster"]', 6000)) && !(await s0.has('.tw-locked')), (await s0.text('.town-box')).slice(0, 120));
+    await s0.shot('tower-new-player');
+    s0.clean('tower (new player)');
+  } finally {
+    await s0.close();
+  }
   const s = await session(vp, { keys: { 'mochi.pid': pid } });
   try {
     // the Tower opens in the browser with a first Seal or 3 Hero Book Saves: the vault answer gets 3 Saves (the

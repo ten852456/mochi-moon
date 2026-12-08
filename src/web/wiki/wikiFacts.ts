@@ -5,7 +5,7 @@
 import { BOSS_DROPS, DROP_ODDS, GEAR_BAG, GEAR_RUNS, GIFT_FLOOR, LIGHT_COST, REPAIR_ORE, REROLL_ORE, REROLL_SURE, SCRAP_PARTS, T3_WEEK, UPGRADE } from '../../shared/gear';
 import { setLangValue, type Lang } from '../../shared/i18n';
 import { BADGE_SLOTS, BOOST_DAYS, BOOST_START, KING_TOP, MOON_TABLE, STEP, TIERS } from '../../shared/rank';
-import { FLAWLESS_BONUS, STARDUST_BY_WINS } from '../../shared/rewards';
+import { FLAWLESS_BONUS, SPRINT_SEAL_MAX_LOSSES, SPRINT_STARDUST_BY_WINS, STARDUST_BY_WINS } from '../../shared/rewards';
 import * as V from '../../shared/vault';
 import { CRAFT_COST, CRAFTS_PER_DAY } from '../../shared/craft';
 import * as C from '../../sim/cosmetics';
@@ -91,7 +91,7 @@ export const wikiFacts = () => {
       relicOffer: RELIC_OFFER, relics: RELICS.length, marks: R.MARKS.length, guarantee: R.GUARANTEE_RUNS,
     },
     rewards: {
-      dust: STARDUST_BY_WINS, flawless: FLAWLESS_BONUS, casual: F.CASUAL_STARDUST, casualFull: F.CASUAL_FULL_RUNS, ranked: F.RANKED_STARDUST,
+      dust: STARDUST_BY_WINS, flawless: FLAWLESS_BONUS, sprintDust: SPRINT_STARDUST_BY_WINS, sprintSealLosses: SPRINT_SEAL_MAX_LOSSES, casual: F.CASUAL_STARDUST, casualFull: F.CASUAL_FULL_RUNS, ranked: F.RANKED_STARDUST,
       sealD: V.SEAL_D_WINS, sealC: V.SEAL_C_WINS, lineRankC: V.LINE_RANK_C, lineRankRuns: V.LINE_RANK_RUNS_PER_DAY,
       eggWins: F.EGG_WINS, refund: F.RANKED_REFUND_WINS, casualTicket: F.CASUAL_TICKET_WINS,
       freeRuns: F.FREE_RUNS, freeBank: F.FREE_BANK, ticketCost: F.TICKET_COST, ticketCap: F.TICKET_CRAFT_CAP, ticketHold: F.TICKET_HOLD,

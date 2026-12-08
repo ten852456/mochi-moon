@@ -8,6 +8,7 @@
 import { L, getLang } from '../../shared/i18n';
 import { CLEANSE_MAX, QUICK_MARK, SIGIL_MAX, fatigueStart, fatigueStep, freezeCap, starPower } from '../../sim/combat';
 import { HEROES, HEROES_BY_ID, ULT_LV2_LV3, ULT_PIECES, lineAffinity, ultRuleText } from '../../sim/heroes';
+import { RULES } from '../../sim/rules';
 import { GROUP_ICON, MAX_RELICS, NEEDS, RELICS, RELIC_DAYS, RELIC_OFFER, relicHint } from '../../sim/relics';
 import * as R from '../../sim/run';
 import { EPIC, KEYWORDS, LINE_ICON, LINE_NAME, RARE, ROLE_NAME, SKILLS, SKILL_LIST, SKILL_ROLE, rarityOf, type Keyword, type Variant } from '../../sim/skills';
@@ -17,6 +18,7 @@ import { skillIcon } from '../art/assets';
 import { MARK_MAX, esc, groupLabel, relicMedal, relicRisk, starGain } from './depthUI';
 import { onLang } from '../i18n/lang';
 import { simpleText } from './skillText';
+import { openLayer } from './layers';
 
 type Sec = 'run' | 'lines' | 'heroes' | 'skills' | 'stars' | 'relics' | 'marks' | 'shop' | 'status';
 const SECS: Sec[] = ['run', 'lines', 'heroes', 'skills', 'stars', 'relics', 'marks', 'shop', 'status'];
@@ -84,6 +86,13 @@ function build(): Entry[] {
     p(L(`ทุกวันคุณซื้อ skill แล้วสู้ 1 ครั้งกับ build ของผู้เล่นคนอื่นในวันเดียวกัน · ชนะครบ <b>${R.WIN_TARGET}</b> = ได้มงกุฎ · เริ่มด้วยเลือด <b>${R.START_HP}</b>`,
       `Each day you buy skills, then fight once against another player's build from the same day · <b>${R.WIN_TARGET}</b> wins = the crown · you start with <b>${R.START_HP}</b> HP`)) +
     p(L(`แพ้เสียเลือด: ${byDay(R.damageFor)} (ไม่เกิน ${R.LOSS_CAP}) · เสมอไม่เสียเลือด แต่นับเป็นแพ้`, `A loss costs: ${byDay(R.damageFor)} (at most ${R.LOSS_CAP}) · a draw costs no HP but counts as a loss`)), 'hp lives win crown');
+  add('run', 'sprint', L('สปรินต์ดวงจันทร์: รอบสั้น ชนะ 5', 'Moon Sprint: a short run, 5 wins'),
+    p(L(`รอบทั่วไปมี 2 ขนาด เลือกได้ที่หน้าเลือกฮีโร่: <b>คลาสสิก</b> ชนะ ${RULES.classic.winTarget} เลือด ${RULES.classic.startHp} และ <b>สปรินต์</b> ชนะ ${RULES.sprint.winTarget} เลือด ${RULES.sprint.startHp} (สั้นราวครึ่งหนึ่ง) · แรงค์เล่นแบบคลาสสิกเสมอ`,
+      `A Casual run comes in two sizes, chosen at the hero pick: <b>Classic</b>, ${RULES.classic.winTarget} wins with ${RULES.classic.startHp} HP, and <b>Sprint</b>, ${RULES.sprint.winTarget} wins with ${RULES.sprint.startHp} HP (about half as long) · Ranked always plays Classic`)) +
+    p(L(`ในสปรินต์ทุกอย่างมาเร็วขึ้น: วันแรกได้ ${RULES.sprint.day1Gold} เหรียญ · ของวิเศษวันที่ ${RULES.sprint.relicDays.join(', ')} · อัปเกรด Lv3 ตั้งแต่วันที่ ${RULES.sprint.lv3Day} · การ์ดดาว ★ ตั้งแต่วันที่ ${RULES.sprint.starDay} · ท่าไม้ตาย Lv2 ใช้ skill สายหลักครบ ${ULT_PIECES[1]} ตัว โดย ${RULES.sprint.ultLv2Lv3} ตัวเป็น Lv3 · ที่เหลือเหมือนคลาสสิก`,
+      `In a Sprint everything comes sooner: ${RULES.sprint.day1Gold} gold on day 1 · relics on days ${RULES.sprint.relicDays.join(', ')} · Lv3 upgrades from day ${RULES.sprint.lv3Day} · ★ star cards from day ${RULES.sprint.starDay} · ult Lv2 with all ${ULT_PIECES[1]} line skills and ${RULES.sprint.ultLv2Lv3} of them at Lv3 · the rest is as in Classic`)) +
+    p(L('สปรินต์สู้กับ build ของสปรินต์ด้วยกันเท่านั้น · ได้ผงดาวครึ่งหนึ่งของคลาสสิกที่ชนะเป็น 2 เท่า (ต่อนาทีไม่มากกว่าคลาสสิก) · จบสปรินต์โดยแพ้ไม่เกิน 2 ครั้งได้ตรา D · สมุดฮีโร่ มงกุฎ และหอคอย: คลาสสิกเท่านั้น',
+      'A Sprint meets Sprint builds only · it pays half the stardust Classic pays for twice the wins (never more per minute than Classic) · a clear with 2 losses or fewer earns a D Seal · Hero Book, crowns and Tower: Classic only')), 'sprint moon sprint classic short 5 wins สปรินต์ คลาสสิก รอบสั้น');
   add('run', 'gold', L('เงินรายวัน', 'Daily gold'),
     p(L(`ได้เงินทุกเช้า: ${byDay((d) => R.incomeFor(d, 0).base, 8)} · ชนะติด 2/3/5 ครั้ง ได้โบนัส +${R.incomeFor(5, 2).bonus}/+${R.incomeFor(5, 3).bonus}/+${R.incomeFor(5, 5).bonus} · แพ้ติด 2 ครั้งขึ้นไป +${R.incomeFor(5, -2).bonus} · เงินที่เหลือเก็บไว้วันถัดไปได้`,
       `Gold every morning: ${byDay((d) => R.incomeFor(d, 0).base, 8)} · a 2/3/5 win streak adds +${R.incomeFor(5, 2).bonus}/+${R.incomeFor(5, 3).bonus}/+${R.incomeFor(5, 5).bonus} · 2+ losses in a row add +${R.incomeFor(5, -2).bonus} · unspent gold carries over`)), 'income streak');
@@ -217,7 +226,8 @@ let sec: Sec = 'run';
 let query = '';
 let lineFilter: Line | 'all' = 'all';
 let entries: Entry[] = [];
-let lastFocus: HTMLElement | null = null;
+/** tells the layer stack the codex closed (set while it is open) */
+let layerDone: (() => void) | null = null;
 
 function entryHTML(e: Entry, showSec = false) {
   return `<article class="cx-entry" id="cx-${e.sec}-${e.id}" data-id="${e.sec}:${e.id}"><h3>${showSec ? `<small class="cx-from">${SEC_ICON[e.sec]} ${secName(e.sec)}</small>` : ''}${e.title}</h3>${e.html}</article>`;
@@ -286,7 +296,6 @@ export function openCodex(target = '') {
     });
     document.body.appendChild($box);
   }
-  lastFocus = document.activeElement as HTMLElement | null;
   // out of the page while closed (it shares the .modal look with the game's other windows, which tests look for)
   if (!$box.isConnected) document.body.appendChild($box);
   $box.hidden = false;
@@ -300,14 +309,16 @@ export function openCodex(target = '') {
     el.querySelector('details')?.setAttribute('open', '');
     requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
   }
-  ($box.querySelector<HTMLElement>('.cx-x'))?.focus({ preventScroll: true });
+  // one window on the stack however often a link inside re-opens it at another entry
+  layerDone ??= openLayer($box, closeCodex, { focus: $box.querySelector<HTMLElement>('.cx-x') ?? undefined });
 }
 export function closeCodex() {
   if (!codexOpen()) return;
   $box!.hidden = true;
   $box!.remove();
   document.body.classList.remove('cx-on');
-  lastFocus?.focus?.({ preventScroll: true });
+  layerDone?.(); // the focus goes back to what opened it
+  layerDone = null;
 }
 export const codexOpen = () => !!$box && $box.isConnected && !$box.hidden;
 
@@ -365,10 +376,4 @@ export function initCodex() {
     },
     true,
   );
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && codexOpen()) {
-      ev.stopPropagation();
-      closeCodex();
-    }
-  }, true);
 }

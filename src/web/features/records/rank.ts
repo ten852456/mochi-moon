@@ -126,7 +126,7 @@ export function pointsTableHTML(mult: number | null, cls = '') {
   const cells = RK.MOON_TABLE.map((r) => {
     const tone = r.pts < 0 ? 'neg' : r.pts === 0 ? 'zero' : r.max >= 10 ? 'top' : 'pos';
     const wins = r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`;
-    return `<div class="rk-pt ${tone}"><b>${signed(r.pts)}</b><span>${L(`ชนะ ${wins}`, `${wins} wins`)}</span></div>`;
+    return `<div class="rk-pt ${tone}"><b>${signed(r.pts)}</b><span>${L(`ชนะ ${wins}`, `${wins} ${r.min === 1 && r.max === 1 ? 'win' : 'wins'}`)}</span></div>`;
   }).join('');
   const boost = mult && mult > 1 ? `<p class="rk-boost">${L(`ต้นซีซั่น: แต้มบวก ×${mult} (ค่อยๆ ลดเหลือ ×1)`, `Season start: positive points ×${mult} (sliding to ×1)`)}</p>` : '';
   return `<div class="rk-table ${cls}"><p class="rk-table-h">${L('รอบแรงค์ 1 ใบได้กี่แต้มจันทร์', 'Moon Points for one Ranked run')}</p><div class="rk-pts">${cells}</div>${boost}</div>`;

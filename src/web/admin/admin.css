@@ -38,6 +38,9 @@ main { padding: 18px 16px 60px; max-width: 1200px; margin: 0 auto; }
 .fnbar { background: #1f1942; border-radius: 6px; height: 16px; overflow: hidden; }
 .fnbar i { display: block; height: 100%; background: var(--bar); }
 .fn em { color: var(--muted); font-style: normal; font-size: 0.85rem; }
+.fn.steps { grid-template-columns: 170px 1fr 46px 46px; }
+.fn.steps span { text-transform: none; }
+td small { color: var(--muted); margin-left: 4px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
@@ -55,7 +58,15 @@ td:nth-child(n + 2) { font-variant-numeric: tabular-nums; }
 .fb header span { color: var(--muted); font-size: 0.85rem; }
 .fb header time { margin-left: auto; color: var(--muted); font-size: 0.8rem; }
 .fb p { margin: 8px 0 2px; white-space: pre-wrap; }
+.fb-sum { margin: 0 0 10px; }
+.er .er-msg { font-family: ui-monospace, monospace; font-size: 0.9rem; color: #ffcfc4; overflow-wrap: anywhere; }
+.er .note { margin: 4px 0; white-space: normal; }
+.er pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: #1f1942; font-size: 0.78rem; overflow-x: auto; white-space: pre; }
+.er summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
 .ann { max-width: 560px; display: flex; flex-direction: column; gap: 12px; }
 .ann .check { flex-direction: row; align-items: center; gap: 8px; }
 .ann .ok { color: #9be3c3; }
 tr.warn td { color: #ffb3a0; font-weight: 600; }
+
+/* a card that follows another section keeps the same gap as the grids */
+main > .card + * { margin-top: 14px; }

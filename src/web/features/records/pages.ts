@@ -5,7 +5,8 @@
 import { L } from '../../../shared/i18n';
 import { IMAGES } from '../../art/assets';
 import { icon } from '../../ui/icons';
-import { titleFor, type Fresh, type Recap, type RevealPlan } from './records';
+import { nWins, titleFor, type Fresh, type Recap, type RevealPlan } from './records';
+import type { Goal } from '../run-end/replay';
 import { displayName } from '../../i18n/lang';
 import type { Explanation, Lock } from '../../../sim/explain';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -15,6 +16,7 @@ import { noteText, runBestText, type FinishRunResult, type FightNote, type LbEnt
 import { esc } from '../../ui/html';
 import { buildCardHTML } from '../../ui/depthUI';
 import { WIN_TARGET } from '../../../sim/run';
+import { feedbackBtnHTML } from '../../app/feedback';
 import { eggsGotHTML } from '../town/eggs';
 import * as RK from '../../../shared/rank';
 import * as RU from './rank';
@@ -70,13 +72,6 @@ function lockCallout(l: Lock) {
 
 // ---------- end of run ----------
 
-export interface QuickHero {
-  id: string;
-  name: string;
-  art: string;
-  /** again = the hero of this run, new = never finished a run with it */
-  tag: 'again' | 'new' | '';
-}
 export interface OverData {
   won: boolean;
   conceded: boolean;
@@ -85,6 +80,8 @@ export interface OverData {
   wins: number;
   losses: number;
   winTarget: number;
+  /** a Moon Sprint (5 wins): cleared, not crowned */
+  sprint?: boolean;
   days: number;
   rating: number;
   /** longest win streak of the run */
@@ -98,11 +95,14 @@ export interface OverData {
   total: number | null;
   recap: Recap;
   fresh: Fresh[];
-  goal: string;
+  /** the one nearest goal (features/run-end/replay.ts), null = none in reach: no card */
+  goal: Goal | null;
   /** the fight that ended a lost run */
   ended: { day: number; why?: string; tip?: string; close: boolean } | null;
-  /** heroes offered for the next run: one tap starts it */
-  quick: QuickHero[];
+  /** "Play again": its label, the small line saying the mode and what it costs, and whether it starts the run at once */
+  again: { label: string; note: string; start: boolean };
+  /** the Details fold (the four numbers, best moment, final build, every fight) is open */
+  details: boolean;
   /** v5.1 receipt lines (line rank, the Seal offer, "Replace the Save?"), ready HTML (vaultUI.ts) */
   receiptHTML?: string;
   plan: RevealPlan;
@@ -117,18 +117,21 @@ const ms = (n: number) => `${Math.max(0, Math.round(n))}ms`;
 const at = (n: number) => `style="--at:${ms(n)}"`;
 
 function overTitle(d: OverData) {
+  if (d.won && d.sprint) return d.losses === 0 ? L('สปรินต์ไร้พ่าย!', 'Flawless Sprint!') : L('จบสปรินต์ดวงจันทร์!', 'Moon Sprint cleared!');
   if (d.won) return d.losses === 0 ? L('มงกุฎไร้พ่าย!', 'Flawless crown!') : L('มงกุฎดวงจันทร์!', 'Moon crown!');
-  return d.conceded ? L('พักรอบนี้ไว้ก่อน', 'Run set aside') : L('จบรอบแล้ว', 'Run over');
+  return d.conceded ? L('ยอมแพ้รอบนี้', 'Run ended (gave up)') : L('จบรอบแล้ว', 'Run over');
 }
 
 /** Win: pride. Loss: how close it was, said kindly (never more than the truth). */
 function overSub(d: OverData) {
   const toGo = d.winTarget - d.wins;
+  if (d.sprint && d.won) return L(`ชนะครบ ${d.winTarget} · จบทั้งรอบได้ในช่วงพักสั้นๆ`, `${d.winTarget} wins · a whole run in one short break`);
+  if (d.sprint && d.wins > 0) return L(`ชนะ ${d.wins} ครั้ง · อีก ${toGo} ชนะจบสปรินต์`, `${nWins(d.wins)} · ${toGo} more to clear the Sprint`);
   if (d.won) return L(`ชนะครบ ${d.winTarget} · โมจิของคุณสวมมงกุฎดวงจันทร์คืนนี้`, `${d.winTarget} wins · your mochi wears the moon crown tonight`);
   if (d.wins === 0)
     return d.conceded ? L('รอบใหม่เริ่มสดใสได้ทุกเมื่อ', 'A fresh run is always one tap away') : L('ทุกรอบสอนอะไรใหม่ ลองอีกครั้งนะ', 'Every run teaches something: have another go');
   if (toGo <= 3) return L(`อีกแค่ ${toGo} ชนะก็ได้มงกุฎแล้ว!`, `Only ${toGo} ${toGo === 1 ? 'win' : 'wins'} from the moon crown!`);
-  return L(`ชนะ ${d.wins} ครั้ง · อีก ${toGo} ชนะถึงมงกุฎ`, `${d.wins} wins · ${toGo} more for the crown`);
+  return L(`ชนะ ${d.wins} ครั้ง · อีก ${toGo} ชนะถึงมงกุฎ`, `${nWins(d.wins)} · ${toGo} more for the crown`);
 }
 
 function statCell(v: number, label: string, t: number, from = 0, dur = 450) {
@@ -165,7 +168,7 @@ function recordChips(d: OverData) {
   const chips = d.fresh.map((f) => `<span class="re-chip re-fresh k-${f.kind}">${icon(f.icon)} ${esc(f.text)}</span>`);
   const p = d.recap.prev;
   if (!d.won && !d.fresh.some((f) => f.kind === 'wins') && p.runs > 0)
-    chips.push(`<span class="re-chip">${icon('trophy')} ${L(`สถิติของคุณ: ชนะ ${Math.max(p.bestWins, d.wins)}`, `Your best: ${Math.max(p.bestWins, d.wins)} wins`)}</span>`);
+    chips.push(`<span class="re-chip">${icon('trophy')} ${L(`สถิติของคุณ: ชนะ ${Math.max(p.bestWins, d.wins)}`, `Your best: ${nWins(Math.max(p.bestWins, d.wins))}`)}</span>`);
   if (d.won && d.recap.cur.crowns > 1) chips.push(`<span class="re-chip">${icon('crown')} ${L(`มงกุฎใบที่ ${d.recap.cur.crowns}`, `Crown #${d.recap.cur.crowns}`)}</span>`);
   if (d.streak >= 3 && !d.fresh.some((f) => f.kind === 'streak'))
     chips.push(`<span class="re-chip">${icon('fire')} ${L(`ชนะติด ${d.streak}`, `${d.streak} wins in a row`)}</span>`);
@@ -176,8 +179,8 @@ function endedBlock(d: OverData) {
   if (d.won) return '';
   if (d.conceded)
     return `<div class="re-ended re-in" ${at(d.plan.records)}><p>${L(
-      `คุณพักรอบนี้ไว้ในวันที่ ${d.days + 1} ไม่เป็นไรเลย รอบหน้าเริ่มใหม่สดใส`,
-      `You set this run aside on day ${d.days + 1}. No worries: the next one starts fresh`,
+      `คุณยอมแพ้รอบนี้ในวันที่ ${d.days + 1} ไม่เป็นไรเลย รอบหน้าเริ่มใหม่สดใส`,
+      `You gave up this run on day ${d.days + 1}. No worries: the next one starts fresh`,
     )}</p></div>`;
   const e = d.ended;
   if (!e || (!e.why && !e.close)) return '';
@@ -196,10 +199,14 @@ function defendBlock(d: OverData) {
       <span>${L(`ผู้เล่นคนอื่นในวันที่ 1–${d.days} อาจเจอ build ของคุณในสนาม`, `Other players on days 1–${d.days} may meet your builds in the arena`)}</span></div></div>
     <div class="re-share">
       <div class="re-card" data-card><span class="muted small">${L('กำลังวาดการ์ด…', 'Drawing your card…')}</span></div>
-      <div class="actions re-share-a"><button class="primary" data-a="shareCard">${L('แชร์การ์ดมงกุฎ', 'Share your crown card')}</button><button class="ghost" data-a="saveCard">${L('บันทึกรูป', 'Save image')}</button></div>
+      <div class="actions re-share-a"><button class="primary" data-a="shareCard">${d.sprint ? L('แชร์การ์ดรอบนี้', 'Share your card') : L('แชร์การ์ดมงกุฎ', 'Share your crown card')}</button><button class="ghost" data-a="saveCard">${L('บันทึกรูป', 'Save image')}</button></div>
     </div>
   </div>`;
 }
+
+/** the run-end screen is one column (layout.css stacks .over-box under this same query); ui.ts redraws when it flips */
+export const UPRIGHT_Q = '(max-aspect-ratio: 1/1)';
+const uprightOver = () => typeof matchMedia === 'function' && matchMedia(UPRIGHT_Q).matches;
 
 export function runOverPage(d: OverData) {
   const title = overTitle(d);
@@ -208,61 +215,71 @@ export function runOverPage(d: OverData) {
     const on = i < d.wins;
     return `<i class="re-star${on ? ' on' : ''}"><span class="e">${icon('star')}</span>${on ? `<span class="f" ${at(p.star0 + i * p.starGap)}>${icon('star')}</span>` : ''}</i>`;
   }).join('');
-  const quick = d.quick.length
-    ? `<div class="re-quick" role="group" aria-label="${L('เริ่มรอบใหม่ทันทีด้วยฮีโร่', 'Start a new run right away as')}">
-        <span class="re-quick-h">${L('หรือเริ่มทันทีด้วย', 'or jump straight in as')}</span>
-        ${d.quick
-          .map(
-            (h) => `<button class="re-hero" data-a="start" data-i="${h.id}" title="${esc(h.name)}">${h.art}<span class="re-hn">${esc(h.name)}</span>${
-              h.tag === 'again' ? `<span class="re-tag again">${L('ตัวเดิม', 'again')}</span>` : h.tag === 'new' ? `<span class="re-tag new">${L('ใหม่', 'new')}</span>` : ''
-            }</button>`,
-          )
-          .join('')}
-      </div>`
-    : '';
   const best = d.best
     ? `<div class="mm-best"><div class="mm-best-h">🌟 ${L('ช่วงเวลาที่ดีที่สุด · วันที่', 'Best moment · day')} ${d.best.day}</div><p>${esc(noteText(d.best))}</p>${
         d.best.fightId ? `<a class="mm-btn" href="${replayHref(d.best.fightId)}">${L('▶ ดู replay ไฟต์นี้', '▶ Watch this fight')}</a>` : ''
       }</div>`
     : '';
   const banner = d.won ? IMAGES.bannerVictory : IMAGES.bannerDefeat;
-  // profile / town: under "play again"; phones held sideways have them at the end of the right panel instead
-  const sec = `<button class="ghost" data-a="profile">${L('โปรไฟล์ของฉัน', 'My profile')}</button><button class="ghost" data-a="town">${L('กลับเมือง', 'Back to town')}</button>`;
-  return `<div class="over-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="over-box re-wrap${d.on ? ' re-on' : ''}" style="--el:${ms(d.el)}">
-  <section class="mm-over ${d.won ? 'won' : 'lost'}">
-    ${sky()}
-    ${d.won ? `<div class="re-confetti" aria-hidden="true">${CONFETTI}</div>` : ''}
-    <div class="mm-banner re-in" style="--at:0ms;background-image:url('${banner}')"><h2 class="mm-over-title">${title}</h2></div>
-    <div class="mm-over-hero re-in" ${at(p.hero)}>${d.won ? `<span class="re-spot" aria-hidden="true"></span><span class="re-crown" aria-hidden="true">${icon('crown')}</span>` : ''}${d.heroArt}</div>
-    <p class="mm-over-sub re-in" ${at(p.hero + 120)}>${overSub(d)}</p>
-    <div class="mm-pips re-stars" role="img" aria-label="${L(`ชนะ ${d.wins} จาก ${d.winTarget}`, `${d.wins} of ${d.winTarget} wins`)}">${stars}</div>
-    <div class="mm-statgrid re-in" ${at(p.stats)}>
-      ${statCell(d.wins, L('ชนะ', 'Wins'), p.stats)}
-      ${statCell(d.losses, L('แพ้', 'Losses'), p.stats)}
-      ${statCell(d.streak, L('ชนะติดสูงสุด', 'Best streak'), p.stats)}
-      ${statCell(d.rating, L('คะแนน build', 'Build rating'), p.stats, 1000, 600)}
-    </div>
-    <div class="mm-actions re-actions re-in" ${at(p.actions)}>
-      <button class="primary re-again" data-a="home">${L('เล่นอีกรอบ', 'Play again')}<kbd class="re-kbd" aria-hidden="true">Enter</kbd></button>
-      ${quick}
-      <div class="re-sec">${sec}</div>
-    </div>
-  </section>
-  <div class="over-detail">
-  <div class="re-recap">
+  // The screen reads: result → what the run earned → the one next goal → Play again. Wide screens: the result, the
+  // goal and the buttons in the left card, the earnings at the top of the right panel. An upright screen is one
+  // column: the earnings and the goal come before the buttons, and "Play again" stays in reach at the bottom edge
+  // while the card scrolls (runend.css .re-stick). The four numbers, the best moment, the final build and the fight
+  // list sit behind "Details".
+  const top = uprightOver();
+  // "Other hero" only beside a button that starts a run: when the button itself opens the hero pick it would do the same
+  const again = `<div class="re-play"><button class="primary re-again" data-a="replay" data-i="end" data-go="${d.again.start ? 'start' : 'pick'}"><span class="re-again-t"><b>${esc(d.again.label)}</b><small>${esc(d.again.note)}</small></span><kbd class="re-kbd" aria-hidden="true">Enter</kbd></button>
+    ${d.again.start ? `<button class="re-other" data-a="home">${L('ฮีโร่ตัวอื่น', 'Other hero')}</button>` : ''}</div>`;
+  const goal = d.goal
+    ? `<div class="re-goal re-in k-${d.goal.kind}" ${at(p.records + 100)}>${icon('target')}<div class="re-goal-m"><small>${L('เป้าต่อไป', 'Next goal')}</small><b>${esc(d.goal.text)}</b>
+        <span class="re-goal-bar" aria-hidden="true"><i style="width:${Math.round(d.goal.done * 100)}%"></i></span></div></div>`
+    : '';
+  const recap = `<div class="re-recap${top ? ' re-recap-top' : ''}">
     ${rewardBlock(d)}
     ${d.receiptHTML ? `<div class="re-in" ${at(d.plan.records)}>${d.receiptHTML}</div>` : ''}
     ${recordChips(d)}
-    <p class="re-goal re-in" ${at(p.records + 100)}>${icon('target')} <span>${esc(d.goal)}</span></p>
+  </div>`;
+  // profile / town: under "play again"; phones held sideways have them at the end of the right panel instead
+  const sec = `<button class="ghost" data-a="profile">${L('โปรไฟล์ของฉัน', 'My profile')}</button><button class="ghost" data-a="town">${L('กลับเมือง', 'Back to town')}</button>${feedbackBtnHTML('ghost', true)}`;
+  const fold = `<button class="re-fold" data-a="overDetails" aria-expanded="${d.details}" aria-controls="reDetails"><span>${L('รายละเอียด', 'Details')}</span><small>${L('สถิติ · build · ทุกไฟต์', 'stats · build · every fight')}</small><i aria-hidden="true">${d.details ? '▴' : '▾'}</i></button>`;
+  const details = d.details
+    ? `<div class="re-details" id="reDetails">
+  <div class="mm-statgrid">
+    ${statCell(d.wins, L('ชนะ', 'Wins'), 0)}
+    ${statCell(d.losses, L('แพ้', 'Losses'), 0)}
+    ${statCell(d.streak, L('ชนะติดสูงสุด', 'Best streak'), 0)}
+    ${statCell(d.rating, L('คะแนน build', 'Build rating'), 0, 1000, 600)}
   </div>
-  ${endedBlock(d)}
-  ${defendBlock(d)}
-  <div class="re-more re-in" ${at(p.actions)}>
   ${best}
   <h3>${L('build สุดท้าย', 'Final build')} · ${esc(heroName(d.hero))}</h3>
   ${d.buildHTML}
   <h3>${L('ทุกไฟต์ในรอบนี้', 'Every fight of this run')}</h3>
   ${d.historyHTML}
+  </div>`
+    : '';
+  return `<div class="over-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="over-box re-wrap${d.on ? ' re-on' : ''}" style="--el:${ms(d.el)}">
+  <section class="mm-over ${d.won ? 'won' : 'lost'}">
+    ${sky()}
+    ${d.won ? `<div class="re-confetti" aria-hidden="true">${CONFETTI}</div>` : ''}
+    <div class="mm-banner re-in" style="--at:0ms;background-image:url('${banner}')"><h2 class="mm-over-title${title.length > 14 ? ' long' : ''}">${title}</h2></div>
+    <div class="mm-over-hero re-in" ${at(p.hero)}>${d.won ? `<span class="re-spot" aria-hidden="true"></span>${d.sprint ? `<span class="re-crown re-sprint" aria-hidden="true">${icon('bolt')}</span>` : `<span class="re-crown" aria-hidden="true">${icon('crown')}</span>`}` : ''}${d.heroArt}</div>
+    <p class="mm-over-sub re-in" ${at(p.hero + 120)}>${overSub(d)}</p>
+    <div class="mm-pips re-stars" role="img" aria-label="${L(`ชนะ ${d.wins} จาก ${d.winTarget}`, `${d.wins} of ${d.winTarget} wins`)}">${stars}</div>
+    ${top ? recap : ''}
+    ${goal}
+    ${top ? `<div class="re-stick re-in" ${at(p.actions)}>${again}</div>` : ''}
+    <div class="mm-actions re-actions re-in" ${at(p.actions)}>
+      ${top ? '' : again}
+      <div class="re-sec">${sec}</div>
+    </div>
+  </section>
+  <div class="over-detail">
+  ${top ? '' : recap}
+  ${endedBlock(d)}
+  ${defendBlock(d)}
+  <div class="re-more re-in" ${at(p.actions)}>
+  ${fold}
+  ${details}
   <div class="re-sec re-sec-alt">${sec}</div>
   </div>
   </div>
@@ -313,7 +330,7 @@ export function profilePage(p: Profile | null, name: string, loading: boolean, a
   const head = `<div class="actions page-nav"><button class="ghost" data-a="town">${L('← กลับเมือง', '← Back to town')}</button><button class="ghost" data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>${extra}`;
   if (!p) return `<div class="page page-profile"><div class="page-side">${head}<section class="mm-card">${sky()}<h2>${L('โปรไฟล์', 'Profile')}</h2><p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : L('ยังไม่มีข้อมูล', 'No data yet')}</p></section></div></div>`;
   const runRow = (r: RunSummary) => `<li>
-      <div class="mm-run-main"><b>${esc(heroName(r.hero))}</b> <span class="${r.wins >= 8 ? 'win' : ''}">${L('ชนะ', 'Wins')} ${r.wins}</span> <span class="muted">${L('แพ้', 'losses')} ${r.losses} · ${r.days} ${L('วัน', 'days')}${r.conceded ? L(' · ยอมแพ้', ' · gave up') : ''}</span>
+      <div class="mm-run-main"><b>${esc(heroName(r.hero))}</b> <span class="${r.wins >= 8 ? 'win' : ''}">${L('ชนะ', 'Wins')} ${r.wins}</span> <span class="muted">${L('แพ้', 'losses')} ${r.losses} · ${r.days} ${L('วัน', 'days')}${r.conceded ? L(' · ยอมแพ้', ' · gave up') : r.updated ? L(' · ปิดเพราะอัปเดต', ' · closed by an update') : ''}</span>
         ${r.stardust !== undefined ? `<span class="mm-chipdust"><img src="${IMAGES.stardust}" alt="${L('ผงดาว', 'stardust')}" width="18" height="18"> ${r.stardust}</span>` : ''}</div>
       ${runBestText(r) ? `<div class="muted small">${esc(runBestText(r)!)}</div>` : ''}
       ${r.bestFightId ? `<a class="mm-btn ghost small" href="${replayHref(r.bestFightId)}">${L('▶ replay ไฟต์เด่น', '▶ Best fight replay')}</a>` : ''}

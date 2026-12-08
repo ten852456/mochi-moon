@@ -16,12 +16,12 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(VERSION), __SITE__: JSON.stringify(siteFacts()), __WIKI__: JSON.stringify(wikiFacts()) },
   plugins: [
     {
-      // dev only: /play, /admin and /wiki (no trailing slash, query kept) are their pages, as the production server does;
+      // dev only: /play, /admin, /wiki and /playtest (no trailing slash, query kept) are their pages, as the production server does;
       // without this Vite serves the landing page there (and the landing page sends /play?… back to /play)
       name: 'page-dirs',
       configureServer(server) {
         server.middlewares.use((req, _res, next) => {
-          if (req.url) req.url = req.url.replace(/^\/(play|admin|wiki)(?=$|\?|#)/, '/$1/');
+          if (req.url) req.url = req.url.replace(/^\/(play|admin|wiki|playtest)(?=$|\?|#)/, '/$1/');
           next();
         });
       },
@@ -39,9 +39,10 @@ export default defineConfig({
   build: {
     outDir: '../../dist',
     emptyOutDir: true,
-    // four pages: the landing page (/), the game (/play), the back office (/admin) and the wiki (/wiki)
+    // five pages: the landing page (/), the game (/play), the back office (/admin), the wiki (/wiki) and the
+    // playtest guide (/playtest)
     rollupOptions: {
-      input: { main: page('index.html'), play: page('play/index.html'), admin: page('admin/index.html'), wiki: page('wiki/index.html') },
+      input: { main: page('index.html'), play: page('play/index.html'), admin: page('admin/index.html'), wiki: page('wiki/index.html'), playtest: page('playtest/index.html') },
       // perf pass: Phaser (~1.2 MB) in its own file, so a deploy only re-downloads the game's own code
       output: { manualChunks: (id) => (id.includes('node_modules/phaser') ? 'phaser' : undefined) },
     },

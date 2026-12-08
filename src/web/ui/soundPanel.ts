@@ -1,4 +1,5 @@
-// Settings: a 🎚 button in the header opens a small panel: one slider per audio channel, skill info, graphics.
+// Settings: a 🎚 button in the header opens a small panel: one slider per audio channel, skill info, graphics,
+// and a Send feedback button (the way to feedback on phones, from every screen that shows the header or its gear).
 // Values are saved by audio.ts (localStorage) and applied immediately.
 import { L } from '../../shared/i18n';
 import { onLang } from '../i18n/lang';
@@ -6,8 +7,11 @@ import { getAudioSettings, setMuted, setVoiceTalk, setVolume, sfx, voice, voiceT
 import './sound.css';
 import { isDetail, onInfoMode, setDetail, settingsRowHTML } from './infoMode';
 import { bigTextRowHTML, isBigText, setBigText } from './textSize';
+import { calmRowHTML, isCalm, setCalm } from './calm';
 import { holdRowHTML, holdToBuy, setHoldToBuy } from '../features/shop/buyMode';
+import { openFeedback } from '../app/feedback';
 import { device, needsReload, onPerf, perfMode, perfTier, setPerfMode, type PerfMode, type Tier } from '../app/perf';
+import { openLayer } from './layers';
 
 const TIER_NAME: Record<Tier, [string, string]> = { high: ['สูง', 'High'], medium: ['กลาง', 'Medium'], low: ['ต่ำ', 'Low'] };
 const MODES: PerfMode[] = ['auto', 'high', 'medium', 'low'];
@@ -80,8 +84,10 @@ export function mountSoundPanel(onChange: () => void) {
       ${talkRowHTML()}
       ${settingsRowHTML()}
       ${bigTextRowHTML()}
+      ${calmRowHTML()}
       ${holdRowHTML()}
-      ${perfRowHTML()}`;
+      ${perfRowHTML()}
+      <button type="button" class="vol-fb" data-sfx="none" data-feedback>💬 ${L('ส่งความเห็น / แจ้งปัญหา', 'Send feedback / report a problem')}</button>`;
   };
 
   panel.addEventListener('input', (ev) => {
@@ -105,6 +111,10 @@ export function mountSoundPanel(onChange: () => void) {
       if (t.checked !== isBigText()) setBigText(t.checked);
       return;
     }
+    if (t.type === 'checkbox' && t.dataset.calm !== undefined) {
+      if (t.checked !== isCalm()) setCalm(t.checked);
+      return;
+    }
     if (t.type === 'checkbox' && t.dataset.holdbuy !== undefined) {
       if (t.checked !== holdToBuy()) setHoldToBuy(t.checked);
       return;
@@ -124,6 +134,12 @@ export function mountSoundPanel(onChange: () => void) {
   panel.addEventListener('click', (ev) => {
     const el = ev.target as HTMLElement;
     if (el.closest('.vol-x')) close();
+    // feedback from any screen (phones have no room for the header button next to the others)
+    if (el.closest('[data-feedback]')) {
+      close();
+      openFeedback();
+      return;
+    }
     const pb = el.closest<HTMLElement>('[data-perf]');
     if (pb) {
       setPerfMode(pb.dataset.perf as PerfMode);
@@ -142,20 +158,21 @@ export function mountSoundPanel(onChange: () => void) {
     render();
     panel.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
-    panel.querySelector<HTMLInputElement>('input[type=range]')?.focus();
+    // a light panel: Escape and Back close it and the focus returns to the gear, Tab is free to leave
+    done = openLayer(panel, close, { modal: false, focus: panel.querySelector<HTMLInputElement>('input[type=range]') ?? undefined });
   };
+  let done: (() => void) | null = null;
   const close = () => {
     panel.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
+    done?.();
+    done = null;
   };
   btn.addEventListener('click', () => (panel.hidden ? open() : close()));
   document.addEventListener('pointerdown', (ev) => {
     if (panel.hidden) return;
     const t = ev.target as Node;
     if (!panel.contains(t) && !btn.contains(t)) close();
-  });
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && !panel.hidden) close();
   });
   onLang(() => {
     btn.title = L('ตั้งค่า', 'Settings');

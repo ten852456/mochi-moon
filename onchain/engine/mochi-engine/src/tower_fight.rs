@@ -1938,7 +1938,7 @@ pub fn fight_init(s: &mut TSim, input: &FightIn) {
         x.heal_p = ONE;
     }
     for i in 0..input.nh {
-        init_fighter(&mut s.f[i].f, &input.heroes[i].build, day);
+        init_fighter(&mut s.f[i].f, &input.heroes[i].build, day, crate::data::ULT_LV2_LV3); // the Tower plays Classic builds
     }
     // the monster: a fighter with no skills (makeFighter of an unknown hero)
     {

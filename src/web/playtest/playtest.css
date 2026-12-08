@@ -1,0 +1,37 @@
+/* Playtest guide (/playtest): one short page for testers, in the wiki's quiet moon night. No game code runs here. */
+:root {
+  color-scheme: dark;
+  --bg: #1d1738; --panel: #2a2150; --panel2: #241c46; --line-c: #4a3f86; --ink: #fff4e4; --muted: #cfc6ee;
+  --gold: #ffd572; --plum: #3a2b33; --mint: #b2ebcb;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.6 Kanit, system-ui, sans-serif; overflow-x: hidden; }
+a { color: var(--gold); }
+h1, h2 { font-family: Mitr, Kanit, sans-serif; font-weight: 500; line-height: 1.2; margin: 0; text-wrap: balance; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.top {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+  background: rgba(21, 15, 40, 0.94); border-bottom: 2px solid var(--line-c);
+}
+.brand img { display: block; height: 38px; width: auto; }
+.title { font-family: Mitr, sans-serif; font-weight: 500; font-size: 1.15rem; color: var(--gold); margin-right: auto; }
+.lang { display: inline-flex; border: 2px solid var(--line-c); border-radius: 12px; overflow: hidden; }
+.lang button { background: none; border: 0; color: var(--muted); font: 700 0.9rem Kanit, sans-serif; padding: 6px 10px; cursor: pointer; min-height: 40px; min-width: 44px; }
+.lang button[aria-pressed='true'] { background: var(--line-c); color: var(--ink); }
+.btn { display: inline-block; padding: 8px 18px; border-radius: 14px; background: linear-gradient(180deg, #ffe9b0, var(--gold)); color: var(--plum); font-weight: 700; text-decoration: none; box-shadow: 0 3px 0 var(--plum); }
+main { max-width: 760px; margin: 0 auto; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 56px max(16px, env(safe-area-inset-left, 0px)); }
+h1 { font-size: 1.9rem; color: var(--gold); }
+.lead { margin: 8px 0 18px; color: var(--muted); font-size: 1.05rem; }
+h2 { margin: 30px 0 10px; font-size: 1.3rem; padding-bottom: 6px; border-bottom: 2px solid var(--line-c); }
+p { margin: 0 0 10px; }
+ol, ul { margin: 0 0 10px; padding-left: 1.3em; display: grid; gap: 8px; }
+li b { color: var(--gold); }
+.card { margin: 14px 0; padding: 14px 18px; border-radius: 16px; background: var(--panel); border: 2px solid var(--line-c); }
+.card.gold { border-color: var(--gold); }
+.card :last-child { margin-bottom: 0; }
+.path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 10px; font-weight: 700; }
+.path span { padding: 4px 10px; border-radius: 10px; background: var(--panel2); border: 2px solid var(--line-c); }
+.path i { font-style: normal; color: var(--muted); }
+.note { color: var(--muted); font-size: 0.92rem; }
+.foot { margin-top: 36px; padding-top: 12px; border-top: 2px solid var(--line-c); color: var(--muted); font-size: 0.88rem; display: flex; flex-wrap: wrap; gap: 6px 16px; }

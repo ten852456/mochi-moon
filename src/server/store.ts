@@ -1,10 +1,10 @@
 // JSON-file store (data/db.json). Fine for one Railway replica; swap for Postgres/Redis later.
 // Every collection has a cap so the file cannot grow without bound, and a failed write never stops the server.
 import type { EggKind } from '../sim/cosmetics';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { type FileHandle, mkdir, open, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { SIM_VERSION } from '../sim/combat';
+import { simCarries } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
@@ -17,6 +17,8 @@ const DB_FILE = join(DATA_DIR, 'db.json');
 
 /** Caps (oldest entries go first). */
 export const PER_DAY_CAP = 300;
+/** Moon Sprint builds have their own opponent pool, so their own cap per day (never evicting a Classic build) */
+export const SPRINT_PER_DAY_CAP = 150;
 export const FIGHT_CAP = 2000;
 export const TRACK_CAP = 5000;
 export const RUN_CAP = 5000;
@@ -51,6 +53,61 @@ export interface Snapshot {
   /** the build's hero is moonlit (shiny): opponents see it */
   shiny?: true;
 }
+/**
+ * One fight a player's saved build fought for them while they were away (routes/defense.ts). Display only: the
+ * other side's display name and hero (what a leaderboard row shows), never its player id or build.
+ */
+export interface DefenseEntry {
+  /** the owner's count of results when this one was added (results after the owner's `seen` count are new) */
+  n: number;
+  t: number;
+  /** the owner's build won (the attacker lost) */
+  won: boolean;
+  /** run day of the fight, and the hero of the owner's build */
+  day: number;
+  hero: string;
+  /** the attacker: display name and hero */
+  opp: string;
+  oppHero: string;
+  /**
+   * the attacker's saved build of that day (its snapshot id), kept for a rematch (routes/duel.ts). Server-only: never
+   * sent. The build itself can be evicted any time; then there is no rematch.
+   */
+  snap?: string;
+  /** the owner used this entry's one rematch */
+  re?: true;
+}
+/**
+ * A player's Moon Duel record (routes/duel.ts): one counted duel per Bangkok day, the streak of days in a row, and
+ * the day's practice count. Outside the Arena: nothing here enters a run or a Ranked fight.
+ */
+export interface DuelRec {
+  /** Bangkok day (YYYY-MM-DD) of the last counted duel ('' = none yet: only rematches so far), and whether it was won */
+  day: string;
+  won: boolean;
+  /** counted duels on days in a row, ending on `day` */
+  streak: number;
+  /** counted duels won / not won, all time */
+  wins: number;
+  losses: number;
+  /** practice duels and rematches run on `pDay` (PRACTICE_PER_DAY a day) */
+  pDay: string;
+  practice: number;
+  t: number;
+}
+/** A player's defense record. Kept per owner: the saved build itself can be evicted (PER_DAY_CAP) or replaced. */
+export interface DefenseRec {
+  /** every win / loss recorded for this owner, and how many of them the owner has been shown */
+  wins: number;
+  losses: number;
+  seenWins: number;
+  seenLosses: number;
+  /** the latest results, oldest first (at most DEFENSE_LOG_CAP) */
+  log: DefenseEntry[];
+  /** when it last changed (the cap drops the longest-untouched records first) */
+  t: number;
+}
+export const DEFENSE_LOG_CAP = 20;
 export interface FightRec {
   id: string;
   day: number;
@@ -87,6 +144,13 @@ export interface RunTrack {
   days: Record<string, 0 | 1 | 2>;
   /** 'casual' (free) or 'ranked' (a ticket); runs from before the modes have none and count as ranked */
   mode?: 'casual' | 'ranked';
+  /**
+   * the run rules (src/sim/rules.ts), written on the run's first fight and never read from the client again: only a
+   * Moon Sprint run has the mark (Casual only); none = Classic
+   */
+  rules?: 'sprint';
+  /** when the run's first fight was (ms): the run_end event carries the run's length from it */
+  t0?: number;
   /** this run's hero is moonlit (shiny): rolled by the server when the run started */
   shiny?: true;
   /** which casual run of the day this was (stardust tapers) */
@@ -101,6 +165,12 @@ export interface RunTrack {
   rating?: number;
   /** set when POST /api/run/finish recorded this run */
   finished?: number;
+  /**
+   * RUN_VERSION of the server that last ran a fight of this run (none: a record from before this field, read as
+   * the version recordRunVersion works out from its date). When the game moves to a run version that does not carry it (src/shared/runVersion.ts)
+   * the run takes no more fights and is closed with POST /api/run/finish { outdated: true }.
+   */
+  rv?: number;
   /**
    * Server-only seed of the run's relic offers (sim v17, security review): crypto random, made on the run's first fight,
    * never sent. Each relic day's 3 offers are rollRelicOffer(relicSeed, hero, day, owned); the client only gets the
@@ -125,11 +195,13 @@ export interface FinishedRun {
   capped?: boolean;
   /** casual runs stay off the leaderboard; none = ranked (runs from before the modes) */
   mode?: 'casual' | 'ranked';
+  /** a Moon Sprint run (none = Classic) */
+  rules?: 'sprint';
   season: string;
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
   /** and the eggs the run laid (types), and the ones the full bag could not take; a light core (Tower equipment) */
-  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number };
+  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number; outdated?: true; refund?: true; eggs?: number; ticket?: true };
   /** Moon Points this Ranked run moved (game/rank.ts MoonResult), kept for a retried /finish */
   moon?: { before: number; after: number; delta: number; base: number; mult: number; checkpoint: number; up?: unknown; frame?: TierId };
 }
@@ -181,6 +253,11 @@ export interface Db {
   vaults: Record<string, Vault>;
   /** playerId → the Ranked offer seed the server issued, kept until a Ranked run starts with it (routes/ranked.ts) */
   rankedOffers: Record<string, { seed: number; t: number }>;
+  /**
+   * playerId → the secret relic seed of this player's next Moon Sprint (routes/sprint.ts): a Sprint offers a relic on
+   * day 1, before the run's first fight, so the server deals that offer first and keeps the seed until the run starts
+   */
+  sprintStarts: Record<string, { seed: number; t: number }>;
   /** playerId → Tower climbs left and first clears (routes/tower.ts) */
   tower: Record<string, TowerRec>;
   /** season → playerId → Tower board row (Pure / Fair / Full columns) */
@@ -203,6 +280,10 @@ export interface Db {
   ledger: Record<string, Record<string, number>>;
   /** season → when its first Ranked run finished (no longer written: the boost runs from MOON_START; kept so old files load) */
   seasons: Record<string, { start: number }>;
+  /** playerId → what that player's saved builds did against other players' runs (routes/defense.ts) */
+  defense: Record<string, DefenseRec>;
+  /** playerId → Moon Duel record: the day's counted duel and the streak (routes/duel.ts) */
+  duels: Record<string, DuelRec>;
 }
 export interface TowerRec {
   season: string;
@@ -284,6 +365,39 @@ function towerRows(b: Record<string, any>): Record<string, TowerRow> {
   return out;
 }
 
+/** a defense record from a store file: counts are whole numbers ≥ 0, seen never over the total, the log capped */
+function defenseRec(r: unknown): DefenseRec | null {
+  if (!isObj(r)) return null;
+  const int = (x: unknown) => (Number.isInteger(x) && (x as number) > 0 ? (x as number) : 0);
+  const wins = int(r.wins);
+  const losses = int(r.losses);
+  const log = (Array.isArray(r.log) ? r.log : []).filter(
+    (e: unknown): e is DefenseEntry => isObj(e) && Number.isInteger(e.n) && typeof e.t === 'number' && typeof e.won === 'boolean' && Number.isInteger(e.day) && typeof e.hero === 'string' && typeof e.opp === 'string' && typeof e.oppHero === 'string',
+  );
+  for (const e of log as { snap?: unknown; re?: unknown }[]) {
+    if (typeof e.snap !== 'string') delete e.snap;
+    if (e.re !== true) delete e.re;
+  }
+  return { wins, losses, seenWins: Math.min(wins, int(r.seenWins)), seenLosses: Math.min(losses, int(r.seenLosses)), log: log.slice(-DEFENSE_LOG_CAP), t: Number(r.t) || 0 };
+}
+
+/**
+ * A Moon Duel record from a store file: day strings, whole counts ≥ 0. A record with no counted duel yet (`day` '':
+ * the player only fought rematches) is kept too: it holds the day's practice count.
+ */
+export function duelRec(r: unknown): DuelRec | null {
+  if (!isObj(r)) return null;
+  const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+  const int = (x: unknown) => (Number.isInteger(x) && (x as number) > 0 ? (x as number) : 0);
+  const day = isDay(r.day) ? r.day : '';
+  const pDay = isDay(r.pDay) ? r.pDay : '';
+  if (!day && !pDay) return null; // nothing it could still say
+  return {
+    day, won: !!day && r.won === true, streak: day ? Math.max(1, int(r.streak)) : 0, wins: int(r.wins), losses: int(r.losses),
+    pDay, practice: pDay ? int(r.practice) : 0, t: Number(r.t) || 0,
+  };
+}
+
 function loadDb(): Db {
   let d: Partial<Db> = {};
   try {
@@ -292,9 +406,10 @@ function loadDb(): Db {
     /* no file yet, or unreadable: start empty */
   }
   return {
-    // builds from an older combat version have another format: they can't fight or replay any more
-    snapshots: (Array.isArray(d.snapshots) ? d.snapshots : []).filter((x) => x?.v === SIM_VERSION),
-    fights: (Array.isArray(d.fights) ? d.fights : []).filter((x) => x?.v === SIM_VERSION),
+    // builds from an older combat version have another format: they can't fight or replay any more (a version the
+    // sim says it carries, combat.ts SIM_CARRY, fights the same and stays)
+    snapshots: (Array.isArray(d.snapshots) ? d.snapshots : []).filter((x) => simCarries(x?.v)),
+    fights: (Array.isArray(d.fights) ? d.fights : []).filter((x) => simCarries(x?.v)),
     // prototype-less maps: a key like "__proto__" can never reach Object.prototype
     tracks: Object.assign(Object.create(null), isObj(d.tracks) ? d.tracks : {}),
     runs: Array.isArray(d.runs) ? d.runs : [],
@@ -303,6 +418,7 @@ function loadDb(): Db {
     farms: Object.assign(Object.create(null), isObj(d.farms) ? d.farms : {}),
     vaults: Object.assign(Object.create(null), isObj(d.vaults) ? d.vaults : {}),
     rankedOffers: Object.assign(Object.create(null), isObj(d.rankedOffers) ? d.rankedOffers : {}),
+    sprintStarts: Object.assign(Object.create(null), isObj(d.sprintStarts) ? d.sprintStarts : {}),
     tower: Object.assign(Object.create(null), isObj(d.tower) ? d.tower : {}),
     // every season's board is a prototype-less map too (a player id like "__proto__" stays a plain key)
     towerBoard: Object.assign(
@@ -320,6 +436,8 @@ function loadDb(): Db {
     feed: Array.isArray(d.feed) ? d.feed.slice(-FEED_CAP) : [],
     ledger: Object.assign(Object.create(null), isObj(d.ledger) ? d.ledger : {}),
     seasons: Object.assign(Object.create(null), isObj(d.seasons) ? d.seasons : {}),
+    defense: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.defense) ? d.defense : {}).flatMap(([k, r]) => (defenseRec(r) ? [[k, defenseRec(r)!]] : [])))),
+    duels: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.duels) ? d.duels : {}).flatMap(([k, r]) => (duelRec(r) ? [[k, duelRec(r)!]] : [])))),
   };
 }
 
@@ -379,11 +497,30 @@ function capVaults() {
  * being a new id. A town's offer goes only with its town.
  */
 const OFFER_CAP = PLAYER_CAP * 2;
-function capRankedOffers() {
-  const keys = Object.keys(db.rankedOffers);
+function capOffers(rec: Record<string, { seed: number; t: number }>) {
+  const keys = Object.keys(rec);
   if (keys.length <= OFFER_CAP) return;
-  const loose = keys.filter((k) => !Object.hasOwn(db.farms, k)).sort((a, b) => db.rankedOffers[a].t - db.rankedOffers[b].t);
-  for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete db.rankedOffers[k];
+  const loose = keys.filter((k) => !Object.hasOwn(db.farms, k)).sort((a, b) => rec[a].t - rec[b].t);
+  for (const k of loose.slice(0, keys.length - OFFER_CAP)) delete rec[k];
+}
+const capRankedOffers = () => capOffers(db.rankedOffers);
+/** Moon Sprint starts (the day-1 relic seed) follow the same rule: a flood of new ids can't push one out to re-roll it */
+const capSprintStarts = () => capOffers(db.sprintStarts);
+
+/**
+ * Moon Duel records over the cap: the longest-untouched go first, but never one whose counted duel was today or
+ * yesterday (Bangkok), or whose practice count is today's: dropping today's would give the day's reward or its
+ * practice duels again, yesterday's would break a live streak.
+ * Those are bounded by who can duel at all (a duel needs a saved build of your own, and saved builds are capped).
+ */
+function capDuels() {
+  const keys = Object.keys(db.duels);
+  if (keys.length <= PLAYER_CAP) return;
+  const day = (t: number) => new Date(t + 7 * 3_600_000).toISOString().slice(0, 10); // src/sim/farm.ts bkDay
+  const now = Date.now();
+  const live = new Set([day(now), day(now - 864e5)]);
+  const old = keys.filter((k) => !live.has(db.duels[k].day) && db.duels[k].pDay !== day(now)).sort((a, b) => db.duels[a].t - db.duels[b].t);
+  for (const k of old.slice(0, keys.length - PLAYER_CAP)) delete db.duels[k];
 }
 
 /** bumped when the caps remove player records: the Moon board's cached order checks it (game/rank.ts) */
@@ -403,6 +540,7 @@ export function enforceCaps() {
   capFarms();
   capVaults();
   capRankedOffers(); // after capFarms: an evicted town's offer is loose
+  capSprintStarts();
   // a Tower record (climbs left, first clears) goes only with its account's store, never by age: a fresh record
   // would give the day's climb and the first-clear Moonstone again (Codex review)
   for (const k of Object.keys(db.tower)) if (!Object.hasOwn(db.vaults, k)) delete db.tower[k];
@@ -417,67 +555,122 @@ export function enforceCaps() {
   const useKeys = Object.keys(db.towerUse);
   if (useKeys.length > 60) for (const k of useKeys.slice(0, useKeys.length - 60)) delete db.towerUse[k];
   if (db.feed.length > FEED_CAP) db.feed.splice(0, db.feed.length - FEED_CAP);
+  // defense records: one per owner, each with a short log (DEFENSE_LOG_CAP); the longest-untouched go first
+  capRecord(db.defense, PLAYER_CAP, (x) => x.t);
+  capDuels();
 }
 
 /**
- * Saving (perf pass, v0.0.1): the db is one JSON file, and at the caps it is ~17 MB, whose stringify blocks the
- * server for ~70 ms (npm run bench). Saves were debounced to 300 ms, so steady play paid that several times a
- * second. Now: at most one save every SAVE_EVERY_MS, the file is written without blocking, and the server saves
- * once more on shutdown (a Railway deploy sends SIGTERM) so nothing in the window is lost.
+ * Saving. The db is one JSON file; at the caps it is ~17 MB and its stringify blocks the server for ~70-100 ms
+ * (npm run bench), so saves are throttled: at most one timed save every SAVE_EVERY_MS.
+ *
+ * ONE writer (requestSave): the timed save, a roll that must be on disk before its reply (routes/vault.ts) and
+ * shutdown all go through it. Never two writes at once (they would share the tmp file), the file itself is written
+ * without blocking, and callers that arrive while a write runs share the NEXT write, which starts after it: a
+ * caller's promise settles only for a snapshot taken after its request, so its change is in the file.
+ * tmp file + rename: a crash mid-write never leaves a half-written db.json. The tmp file is flushed (fsync) before
+ * the rename and the folder after it, so "on disk" also holds through a power cut or a killed container, not only a
+ * crash of this process; measured cost: docs/FACTS.md change log, 2026-12-06 (npm run bench-save).
  */
 const SAVE_EVERY_MS = Math.max(50, Number(process.env.SAVE_EVERY_MS ?? 2000) || 2000);
 let saveTimer: NodeJS.Timeout | null = null;
+type Waiters = { promise: Promise<void>; resolve: () => void; reject: (e: Error) => void };
+/** callers waiting for the next write to start */
+let waiting: Waiters | null = null;
 let writing = false;
-let dirtyWhileWriting = false;
 
 function snapshot(): string {
   enforceCaps();
   return JSON.stringify(db);
 }
 
-async function flush() {
-  saveTimer = null;
-  if (writing) {
-    dirtyWhileWriting = true;
-    return;
-  }
-  writing = true;
-  // a failed write (no volume, no permission, disk full) must not take the server down: log it and keep playing
+/**
+ * The folder's own entry for the renamed file is flushed too (a rename is only safe from a power cut once its folder
+ * is). Not every system can flush a folder (Windows cannot open one): there it is skipped after the first try, and
+ * said once. A real write error (EIO, a full disk) still fails the save.
+ */
+let dirSync = true;
+const NO_DIR_SYNC = new Set(['EPERM', 'EISDIR', 'EACCES', 'EINVAL', 'ENOTSUP', 'EBADF']);
+async function syncDir(): Promise<void> {
+  if (!dirSync) return;
+  let dir: FileHandle | undefined;
   try {
-    const json = snapshot();
-    mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = DB_FILE + '.tmp';
-    await writeFile(tmp, json);
-    renameSync(tmp, DB_FILE); // a crash mid-write never leaves a half-written db.json
+    dir = await open(DATA_DIR, 'r');
+    await dir.sync();
   } catch (e) {
-    console.error('could not save', DB_FILE, (e as Error).message);
+    if (!NO_DIR_SYNC.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
+    dirSync = false;
+    console.log('store: this system cannot flush a folder (' + (e as NodeJS.ErrnoException).code + '): saves flush the file only');
   } finally {
-    writing = false;
-    if (dirtyWhileWriting) {
-      dirtyWhileWriting = false;
-      save();
+    await dir?.close();
+  }
+}
+
+async function writeSnapshot(): Promise<void> {
+  const json = snapshot();
+  await mkdir(DATA_DIR, { recursive: true });
+  const tmp = DB_FILE + '.tmp';
+  // flushed to the disk before the rename: without it a power cut soon after could leave db.json empty or half
+  // written under its final name (the rename can reach the disk before the file's data does)
+  const file = await open(tmp, 'w');
+  try {
+    await file.writeFile(json);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+  await rename(tmp, DB_FILE);
+  await syncDir();
+}
+
+async function pump(): Promise<void> {
+  writing = true;
+  while (waiting) {
+    const batch = waiting;
+    waiting = null; // a request from here on is not in this snapshot: it waits for the next one
+    try {
+      await writeSnapshot();
+      batch.resolve();
+    } catch (e) {
+      batch.reject(e as Error);
     }
   }
+  writing = false;
 }
 
-export function save() {
-  if (saveTimer) return;
-  saveTimer = setTimeout(() => void flush(), SAVE_EVERY_MS);
-}
-
-/** Write now, synchronously (shutdown). */
-/** write the store now; false = the write failed (the caller can refuse the action) */
-export function saveNow(): boolean {
+/**
+ * Write the db; resolves once a snapshot taken after this call is on disk, rejects if that write failed (the
+ * caller decides: a roll answers 503, the timed save logs and the next change tries again).
+ */
+export function requestSave(): Promise<void> {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
-  try {
-    mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = DB_FILE + '.tmp';
-    writeFileSync(tmp, snapshot());
-    renameSync(tmp, DB_FILE);
-    return true;
-  } catch (e) {
-    console.error('could not save', DB_FILE, (e as Error).message);
-    return false;
+  if (!waiting) {
+    let resolve!: () => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    waiting = { promise, resolve, reject };
   }
+  const mine = waiting.promise;
+  if (!writing) void pump();
+  return mine;
+}
+
+/** Shutdown has started its last write (index.ts): a handler that waited for something must not change the db now. */
+let closed = false;
+export const storeClosed = () => closed;
+export function closeStore() {
+  closed = true;
+}
+
+/** Save soon (throttled). A failed write (no volume, no permission, disk full) must not take the server down. */
+export function save() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void requestSave().catch((e: Error) => console.error('could not save', DB_FILE, e.message));
+  }, SAVE_EVERY_MS);
 }

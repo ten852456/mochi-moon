@@ -11,7 +11,8 @@ import { db, save } from '../store';
 import { allow } from './site';
 
 /** offers for players with no town yet, per IP per hour (same budget as new towns) */
-const NEW_OFFERS_PER_IP = 30;
+// Allow a class or office on one Wi-Fi.
+const NEW_OFFERS_PER_IP = 100;
 
 export function handleRankedOffer(raw: unknown, ip: string): Res {
   const playerId = cleanId((raw as { playerId?: unknown } | null)?.playerId);

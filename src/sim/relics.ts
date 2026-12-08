@@ -2,6 +2,7 @@ import { HEROES_BY_ID } from './heroes';
 import { Rng, hashSeed } from './rng';
 import { SKILLS, nodeOf } from './skills';
 import { T } from './tuning';
+import { RULES, type RunRules } from './rules';
 import type { Line } from './types';
 
 /**
@@ -23,14 +24,15 @@ export interface RelicDef {
 }
 
 const pc = (x: number) => Math.round(x * 100);
-export const RELIC_DAYS = [2, 4, 6];
+/** relic days of a Classic run (a Moon Sprint run has its own: rules.ts) */
+export const RELIC_DAYS = [...RULES.classic.relicDays];
 export const MAX_RELICS = RELIC_DAYS.length;
 export const RELIC_OFFER = 3;
 /** free rerolls of a relic offer per relic day (tuning.ts relic.rerolls; 0 = none) */
 export const relicRerolls = () => T['relic.rerolls'];
 /** every relic a relic day can show: the offer and each reroll after it (what the server accepts) */
-export const relicOffersAll = (seed: number, hero: string, day: number, owned: string[] = [], skills: { id: string; v: string; mark?: string }[] = []) =>
-  Array.from({ length: 1 + relicRerolls() }, (_, r) => rollRelicOffer(seed, hero, day, owned, skills, r));
+export const relicOffersAll = (seed: number, hero: string, day: number, owned: string[] = [], skills: { id: string; v: string; mark?: string }[] = [], rules: RunRules = RULES.classic) =>
+  Array.from({ length: 1 + relicRerolls() }, (_, r) => rollRelicOffer(seed, hero, day, owned, skills, r, undefined, rules));
 /**
  * A relic of the hero's line is LINE_W / OTHER_W (1.3x) as likely as any other in the offer (after the first one is
  * owned). Integer weights (sim v22): the weighted pick is exact in the on-chain Rust engine too.
@@ -117,8 +119,8 @@ export const RELICS: RelicDef[] = [
 ];
 export const RELICS_BY_ID: Record<string, RelicDef> = Object.fromEntries(RELICS.map((r) => [r.id, r]));
 export const isRelic = (id: unknown): id is string => typeof id === 'string' && !!RELICS_BY_ID[id];
-/** relics a run can own by `day` (one per relic day reached) */
-export const relicsAllowed = (day: number) => RELIC_DAYS.filter((d) => d <= day).length;
+/** relics a run can own by `day` (one per relic day reached, by its rules) */
+export const relicsAllowed = (day: number, rules: RunRules = RULES.classic) => rules.relicDays.filter((d) => d <= day).length;
 export const relicText = (id: string, th = true) => {
   const r = RELICS_BY_ID[id];
   if (!r) return '';
@@ -188,17 +190,17 @@ export const GROUP_ICON: Record<RelicGroup, string> = {
  * line while the run owns none of its line's relics (then line relics are only weighted ×1.3), the rest from everything
  * else (other lines, generic and cheese relics).
  */
-export function rollRelicOffer(seed: number, hero: string, day: number, owned: string[] = [], skills: { id: string; v: string; mark?: string }[] = [], roll = 0, prev?: string[]): string[] {
+export function rollRelicOffer(seed: number, hero: string, day: number, owned: string[] = [], skills: { id: string; v: string; mark?: string }[] = [], roll = 0, prev?: string[], rules: RunRules = RULES.classic): string[] {
   // roll 1 = the reroll (RELIC_REROLLS): 3 new relics, none of the offer before it. `prev` = that offer as shown
   // (on chain each reroll has its own seed, so the offer before can't be re-derived from this one); without it, the
   // offer before is re-rolled from the same seed (offline and the server: the same relics)
-  const first = roll > 0 ? prev ?? rollRelicOffer(seed, hero, day, owned, skills, roll - 1) : [];
+  const first = roll > 0 ? prev ?? rollRelicOffer(seed, hero, day, owned, skills, roll - 1, undefined, rules) : [];
   const rng = new Rng(roll > 0 ? hashSeed(seed, 'relic', day, 're', roll) : hashSeed(seed, 'relic', day));
   const line = HEROES_BY_ID[hero]?.line;
   // sim v19: "fits" = what the build's skills actually do (their effects); with no skills yet, the hero's line
   const fits = (id: string) => (skills.length ? relicFitsBuild(id, skills) : relicFits(id, line));
-  // lone wolf only from day 7 (sim v20)
-  const pool = RELICS.filter((r) => !owned.includes(r.id) && !first.includes(r.id) && (r.id !== 'lonewolf' || day >= LONEWOLF_DAY));
+  // lone wolf only from the run's second relic day (sim v20)
+  const pool = RELICS.filter((r) => !owned.includes(r.id) && !first.includes(r.id) && (r.id !== 'lonewolf' || day >= rules.relicDays[1]));
   const out: string[] = [];
   // sim v22: fully random (playtest: harder, truly random). Before: one that fits the build was guaranteed and the
   // hero's line weighted ×LINE_W; RELIC_LUCK brings that back

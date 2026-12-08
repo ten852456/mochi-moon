@@ -51,6 +51,8 @@
 }
 .re-crown svg { width: 100%; height: 100%; display: block; }
 .re-on .re-crown { animation: re-crown 0.75s cubic-bezier(0.3, 1.6, 0.5, 1) both; animation-delay: calc(var(--at, 0ms) + 350ms - var(--el, 0ms)); }
+/* a Moon Sprint clear wears a bolt, upright with a mint glow: it is not a crown */
+.re-crown.re-sprint { filter: drop-shadow(0 3px 0 var(--ink-deep, #150e27)) drop-shadow(0 0 10px rgba(143, 227, 200, 0.8)); }
 @keyframes re-crown {
   from { opacity: 0; transform: translate(-50%, -130px) rotate(-35deg) scale(1.4); }
   to { opacity: 1; transform: translateX(-50%) rotate(-8deg); }
@@ -72,9 +74,14 @@
   to { opacity: 0; transform: translateY(560px) translateX(30px) rotate(calc(var(--r) + 540deg)); }
 }
 
-/* ---------- buttons: one big "play again", the next run's heroes one tap away ---------- */
+/* ---------- buttons: one big "play again" (the same hero and mode, said on the button), "Other hero" beside it ---------- */
 .over-box .mm-actions.re-actions { display: flex; flex-direction: column; align-items: center; gap: 7px; width: 100%; margin: 8px 0 0; }
-#panel .re-again { font-size: 19px; min-height: 52px; padding: 8px 30px; display: inline-flex; align-items: center; gap: 10px; }
+.re-play { display: flex; align-items: stretch; justify-content: center; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+#panel .re-again { font-size: 18px; min-height: 54px; padding: 6px 24px; display: inline-flex; align-items: center; gap: 10px; max-width: 100%; }
+.re-again-t { display: flex; flex-direction: column; align-items: center; line-height: 1.2; min-width: 0; }
+.re-again-t b { font-weight: 600; }
+.re-again-t small { font-size: 12.5px; font-weight: 500; opacity: 0.85; }
+#panel .re-other { min-height: 44px; font-size: 14px; padding: 4px 16px; align-self: center; }
 .re-wrap:not(.re-on) .re-again { animation: re-breathe 2.8s ease-in-out infinite; }
 @keyframes re-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
 .re-kbd {
@@ -82,19 +89,7 @@
   background: rgba(255, 255, 255, 0.55); border: 1.5px solid rgba(58, 43, 72, 0.45); box-shadow: 0 1.5px 0 rgba(58, 43, 72, 0.45);
 }
 @media (pointer: coarse) { .re-kbd { display: none; } }
-.re-quick { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 8px; }
-.re-quick-h { width: 100%; text-align: center; font-size: 12px; color: #cfc6f5; }
-#panel .re-hero {
-  --fill: #ece4ff; position: relative; display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 2px 10px 2px 2px; font-size: 13px;
-}
 .hero-art.tiny { --s: 1.25; margin: 0; background: none; border-radius: 0; }
-.re-hn { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.re-tag {
-  position: absolute; top: -9px; right: -6px; font-size: 10.5px; line-height: 1; padding: 3px 6px; border-radius: 99px; font-weight: 600;
-  color: var(--ink, #3a2b48); border: 1.5px solid var(--ink-deep, #150e27);
-}
-.re-tag.again { background: var(--m-mint, #b2ebcb); }
-.re-tag.new { background: var(--m-pink, #ffb3c7); }
 .re-sec { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 #panel .re-sec button { min-height: 36px; font-size: 13px; padding: 3px 14px; }
 .re-sec-alt { display: none; margin-top: 10px; }
@@ -125,8 +120,26 @@
 }
 .re-chip.re-fresh { background: var(--m-moon, #ffe3a3); color: var(--ink, #3a2b48); border: 2px solid var(--ink-deep, #150e27); font-weight: 600; box-shadow: 0 2px 0 var(--ink-deep, #150e27); }
 .re-chip.k-crown, .re-chip.k-flawless { background: var(--m-gold, #ffd572); }
-.re-goal { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; color: var(--m-cream, #fff4e4); }
-.re-goal .ico { flex: none; font-size: 18px; }
+/* the one next goal: a card right above "Play again" */
+.re-goal {
+  display: flex; align-items: center; gap: 10px; width: 100%; max-width: 460px; margin: 6px 0 2px; padding: 8px 12px; border-radius: 16px; text-align: left;
+  color: var(--m-cream, #fff4e4); background: rgba(178, 235, 203, 0.1); border: 2px solid rgba(178, 235, 203, 0.55);
+}
+.re-goal .ico { flex: none; font-size: 24px; color: var(--m-mint, #b2ebcb); }
+.re-goal-m { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.re-goal-m small { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--m-mint, #b2ebcb); }
+.re-goal-m b { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.re-goal-bar { display: block; height: 6px; margin-top: 3px; border-radius: 99px; background: rgba(21, 14, 39, 0.65); overflow: hidden; }
+.re-goal-bar i { display: block; height: 100%; min-width: 6px; border-radius: inherit; background: var(--m-mint, #b2ebcb); }
+/* Details: the four numbers, the best moment, the final build and the fight list, folded until asked for */
+#panel .re-fold {
+  --fill: transparent; --sh: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: 14px;
+  border: 1.5px solid rgba(255, 232, 196, 0.3); color: var(--m-cream, #fff4e4); font-size: 14px; text-align: left;
+}
+#panel .re-fold span { font-weight: 600; }
+#panel .re-fold small { flex: 1; font-size: 12px; color: #cfc6f5; }
+.re-details { margin-top: 10px; }
+.re-details .mm-statgrid { margin: 0 0 10px; }
 .re-ended, .re-defend { margin: 0 0 10px; padding: 10px 14px; border-radius: 16px; }
 .re-ended { background: rgba(199, 228, 255, 0.08); border: 1.5px solid rgba(199, 228, 255, 0.35); }
 .re-ended h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 14px; color: var(--m-sky, #c7e4ff); }
@@ -142,6 +155,26 @@
 .re-card { max-width: 420px; margin: 8px auto 6px; text-align: center; }
 .re-card img { display: block; width: 100%; height: auto; border-radius: 12px; border: 2.5px solid var(--ink-deep, #150e27); box-shadow: 0 3px 0 var(--ink-deep, #150e27); }
 .re-share-a { justify-content: center; margin: 4px 0 0; }
+
+/* upright screens: the same block sits in the summary card, above the buttons (pages.ts runOverPage); "Play again"
+   follows it and stays at the bottom edge of the screen while the card scrolls under it */
+.over-box .mm-over > .re-recap-top { width: 100%; margin: 6px 0 2px; text-align: left; }
+.over-box .mm-over > .re-stick {
+  position: sticky; bottom: 0; z-index: 4; width: calc(100% + 20px); margin: 0 -10px; padding: 10px 0 8px; text-align: center;
+  background: linear-gradient(180deg, rgba(27, 22, 64, 0), rgba(27, 22, 64, 0.96) 38%); pointer-events: none;
+}
+.re-stick .re-play > * { pointer-events: auto; }
+@media (max-aspect-ratio: 1/1) {
+  /* the four numbers (in Details) in one row */
+  .over-box .mm-statgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .over-box .mm-statgrid > div { padding: 5px 2px; }
+  .over-box .mm-statgrid b { font-size: 19px; }
+  .over-box .mm-statgrid span { font-size: 11.5px; line-height: 1.2; }
+  .over-box .mm-over > .re-goal { max-width: none; }
+  #panel .re-again { padding: 6px 16px; }
+  .over-box .mm-over-hero .hero-art { --s: 2.4; }
+  .over-box .mm-actions.re-actions { margin-top: 2px; }
+}
 
 /* ---------- desktop: everything on the left card fits 1280x720 ---------- */
 .over-box .mm-over .mm-banner { width: min(300px, 100%); }
@@ -161,17 +194,18 @@
   .over-box .mm-pips i.re-star { width: 17px; height: 17px; }
   .mm-pips.re-stars { margin: 2px 0 4px; gap: 2px; }
   .over-box .mm-actions.re-actions { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 6px; }
-  #panel .re-again { font-size: 16px; min-height: 44px; padding: 4px 18px; }
-  .re-quick { flex-wrap: nowrap; gap: 4px; }
-  .re-quick-h, .re-hn { display: none; }
-  #panel .re-hero { padding: 1px 3px; min-width: 44px; }
+  #panel .re-again { font-size: 15px; min-height: 44px; padding: 3px 14px; }
+  .re-again-t small { font-size: 11.5px; }
+  #panel .re-other { font-size: 13px; padding: 3px 12px; }
+  .re-goal { margin: 2px 0; padding: 5px 10px; gap: 8px; }
+  .re-goal .ico { font-size: 20px; }
+  .re-goal-m b { font-size: 13px; }
   .hero-art.tiny { --s: 1.15; }
   .re-dust { padding: 6px 10px; gap: 8px; }
   .re-dust .mm-dust-img { width: 30px; }
   .re-dust .mm-reward-n { font-size: 19px; }
   .re-recap { gap: 6px; }
   .re-chip { font-size: 12px; padding: 3px 9px; }
-  .re-goal { font-size: 13px; }
   .re-ended p { font-size: 12.5px; }
 }
 
@@ -209,3 +243,5 @@
   position: absolute; left: 50%; top: 49.5%; transform: translate(-50%, -50%); margin: 0; max-width: 56%;
 }
 .over-box .mm-over.won .mm-banner .mm-over-title { top: 55%; max-width: 62%; }
+/* a long title ("Run ended (gave up)") is set smaller, so it fits the band whole */
+.over-box .mm-banner .mm-over-title.long, .mm-banner .mm-over-title.long { font-size: clamp(10px, 5cqw, 16px); }

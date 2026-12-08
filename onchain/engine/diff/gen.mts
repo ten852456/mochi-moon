@@ -41,7 +41,12 @@ function chaos(rng: Rng): Build {
 function caseOf(i: number) {
   const rng = new Rng(hashSeed('diff', i));
   const day = 1 + rng.int(20);
-  const [a, b] = i % 2 === 0 ? [randomAiBuild(day, hashSeed('da', i)), randomAiBuild(day, hashSeed('db', i))] : [chaos(rng), chaos(rng)];
+  // run rules (sim v23): of the bot fights every second one is between two Moon Sprint builds (bots that played by the
+  // Sprint rules); a chaos build is marked Sprint half the time, each side on its own (a Sprint build can meet a Classic one)
+  const sprintBots = i % 4 === 2;
+  const bot = (k: string) => randomAiBuild(day, hashSeed(k, i), undefined, undefined, sprintBots ? 'sprint' : undefined);
+  const [a, b] = i % 2 === 0 ? [bot('da'), bot('db')] : [chaos(rng), chaos(rng)];
+  if (i % 2 === 1) for (const x of [a, b]) if (rng.next() < 0.5) x.rules = 'sprint';
   return { day, seed: hashSeed('dseed', i), a, b };
 }
 function run(c: ReturnType<typeof caseOf>, keep?: number[][]) {
@@ -62,19 +67,22 @@ function run(c: ReturnType<typeof caseOf>, keep?: number[][]) {
   return { r, hashes, nonInt };
 }
 
+/** the build's run rules in a case line: 1 = Moon Sprint, 0 = Classic */
+const mark = (b: Build) => (b.rules === 'sprint' ? 1 : 0);
 const [mode, ...args] = process.argv.slice(2);
 if (mode === 'gen') {
   const N = Number(args[0]);
   const lines: string[] = [];
-  let nonInt = 0, ticks = 0;
+  let nonInt = 0, ticks = 0, nSprint = 0;
   for (let i = 0; i < N; i++) {
     const c = caseOf(i);
     const { r, hashes, nonInt: ni } = run(c);
     nonInt += ni; ticks += r.ticks;
-    lines.push([c.day, c.seed, r.winner, r.ticks, '|', ...enc(c.a), '|', ...enc(c.b), '|', ...hashes].join(' '));
+    if (c.a.rules || c.b.rules) nSprint++;
+    lines.push([c.day, c.seed, r.winner, r.ticks, mark(c.a), mark(c.b), '|', ...enc(c.a), '|', ...enc(c.b), '|', ...hashes].join(' '));
   }
   fs.writeFileSync(args[1], lines.join('\n') + '\n');
-  console.log(`${N} cases, ${ticks} ticks, non-integer state values: ${nonInt}`);
+  console.log(`${N} cases (${nSprint} with a Moon Sprint build), ${ticks} ticks, non-integer state values: ${nonInt}`);
 } else if (mode === 'gen-dk') {
   // damage-kind regression fights (same scenarios as arena-game-jj/scripts/damage-kind.ts)
   const Bd = (hero: string, ids: string[]): Build => ({ hero, skills: ids.map((id) => ({ id, v: '' })) });
@@ -84,7 +92,7 @@ if (mode === 'gen') {
   foes.forEach((foe, fi) => { for (let i = 0; i < 40; i++) {
     const c = { day: 1 + (i % 15), seed: hashSeed('dk', fi, i), a: foe, b: ber };
     const { r, hashes } = run(c);
-    lines.push([c.day, c.seed, r.winner, r.ticks, '|', ...enc(c.a), '|', ...enc(c.b), '|', ...hashes].join(' '));
+    lines.push([c.day, c.seed, r.winner, r.ticks, mark(c.a), mark(c.b), '|', ...enc(c.a), '|', ...enc(c.b), '|', ...hashes].join(' '));
   } });
   fs.writeFileSync(args[0], lines.join(String.fromCharCode(10)) + String.fromCharCode(10));
   console.log(`${lines.length} damage-kind cases`);

@@ -10,10 +10,11 @@ import { HEROES_BY_ID } from '../../../sim/heroes';
 import { lineLabel } from '../../../sim/skills';
 import type { Line } from '../../../sim/types';
 import * as M from '../records/meta';
+import { nWins } from '../records/records';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
 import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealOn, sealRef, towerStatsHTML } from './itemCards';
-import { setGearOn } from './itemFacts';
+import { setGearOn, setMarketOpen } from './itemFacts';
 import { ACTION, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
 
 export let vault: VaultView | null = null;
@@ -21,6 +22,7 @@ export let vault: VaultView | null = null;
 export function setVault(v: VaultView) {
   vault = v;
   setGearOn(!!v.gear);
+  setMarketOpen(!!v.marketOpen);
 }
 let loading: Promise<void> | null = null;
 
@@ -37,7 +39,7 @@ export function loadVault(onDone?: () => void): Promise<void> {
   loading ??= api
     .vault(M.playerId())
     .then((v) => {
-      vault = v;
+      setVault(v);
     })
     .catch(() => {
       /* server down: the hall still shows the heroes */
@@ -85,7 +87,7 @@ export function trayHTML(): string {
   )}</small></h4>`;
   const wait = '';
   const from = (o: SealOfferView) =>
-    `<span>${L(`จาก ${esc(name(o.hero))} ชนะ ${o.wins} · หมดใน ${hoursLeft(o.exp)}`, `from ${esc(name(o.hero))}, ${o.wins} wins · expires in ${hoursLeft(o.exp)}`)}</span>`;
+    `<span>${L(`จาก ${esc(name(o.hero))} ชนะ ${o.wins} · หมดใน ${hoursLeft(o.exp)}`, `from ${esc(name(o.hero))}, ${nWins(o.wins)} · expires in ${hoursLeft(o.exp)}`)}</span>`;
   const del = (o: SealOfferView) => `<button class="small ghost" data-a="vaultDiscard" data-i="${esc(o.id)}" title="${esc(L('ทิ้งข้อเสนอนี้ (กู้คืนไม่ได้)', 'Delete this offer (cannot be undone)'))}">${L('ทิ้ง', 'Delete')}</button>`;
   const rows = v.tray.length
     ? v.tray.map((o) => `<div class="it-row line-${o.line}">${sealCell(o, from(o))}<div class="it-act">${claimBtn(o, v)}${del(o)}</div></div>`).join('')
@@ -200,10 +202,10 @@ export function bookHTML(): string {
 /** "Replace Witch's Save (4 wins) with this run (6 wins)?" (or: adopt the hero first) */
 function replaceAsk(h: string, s: VaultView['saves'][string] | undefined, p: VaultView['pending'][string], owned: boolean) {
   if (!owned)
-    return `<p class="small">${L(`รอบล่าสุด (ชนะ ${p.wins}) รอไว้ · รับ ${esc(name(h))} ที่หอฮีโร่ก่อนจึงจะเก็บได้`, `The last run (${p.wins} wins) is waiting · adopt ${esc(name(h))} in the Hero Hall to keep it`)}</p>`;
+    return `<p class="small">${L(`รอบล่าสุด (ชนะ ${p.wins}) รอไว้ · รับ ${esc(name(h))} ที่หอฮีโร่ก่อนจึงจะเก็บได้`, `The last run (${nWins(p.wins)}) is waiting · adopt ${esc(name(h))} in the Hero Hall to keep it`)}</p>`;
   const q = s
-    ? L(`แทน build ของ ${esc(name(h))} (ชนะ ${s.wins}) ด้วยรอบนี้ (ชนะ ${p.wins})?`, `Replace ${esc(name(h))}'s Save (${s.wins} wins) with this run (${p.wins} wins)?`)
-    : L(`เก็บรอบนี้ (ชนะ ${p.wins}) เป็น build ของ ${esc(name(h))}?`, `Keep this run (${p.wins} wins) as ${esc(name(h))}'s Save?`);
+    ? L(`แทน build ของ ${esc(name(h))} (ชนะ ${s.wins}) ด้วยรอบนี้ (ชนะ ${p.wins})?`, `Replace ${esc(name(h))}'s Save (${nWins(s.wins)}) with this run (${nWins(p.wins)})?`)
+    : L(`เก็บรอบนี้ (ชนะ ${p.wins}) เป็น build ของ ${esc(name(h))}?`, `Keep this run (${nWins(p.wins)}) as ${esc(name(h))}'s Save?`);
   return `<p class="vask small">${q} <button class="small primary" data-a="vaultKeep" data-i="${esc(h)}">${s ? L('แทนที่', 'Replace') : L('เก็บ', 'Keep')}</button><button class="small" data-a="vaultDrop" data-i="${esc(h)}">${s ? L('เก็บของเดิม', 'Keep the old one') : L('ไม่เก็บ', 'Skip')}</button></p>`;
 }
 export const hallVaultHTML = () => trayHTML() + stashHTML() + bookHTML();
@@ -255,6 +257,7 @@ const ERR_TH: Record<string, string> = {
   'claimed today': 'วันนี้รับตราไปแล้ว', 'tray full': 'ถาดตราเต็ม: ทิ้งข้อเสนอในถาดก่อน', 'not enough stardust': 'ผงดาวไม่พอ', 'not enough crystal': 'คริสตัลไม่พอ',
   'stash full': 'ช่องเก็บตราเต็ม', 'no such offer': 'ข้อเสนอนี้หมดเวลาแล้ว', 'slot taken': 'ฮีโร่ตัวนี้มีตราแล้ว',
   'hero not owned': 'ยังไม่มีฮีโร่ตัวนี้', 'nothing stored yet: finish a run first': 'ยังไม่มีของ: เล่นให้จบสักรอบก่อน',
+  'could not save, try again': 'บันทึกไม่สำเร็จ ลองอีกครั้งนะ', 'the last roll is still being saved': 'กำลังบันทึกครั้งก่อนอยู่ รอสักครู่นะ',
   'not enough moonstone': 'หินจันทร์ไม่พอ', 'take the Seals off first': 'ถอดตราออกก่อน', 'take the Seal off first': 'ถอดตราออกก่อน',
   'Seals of one line only': 'รวมได้เฉพาะตราสายเดียวกัน', 'a Bright Seal does not merge': 'ตรา Bright รวมไม่ได้', 'pick 3 different Seals': 'เลือกตรา 3 ใบไม่ซ้ำกัน', 'a roll-10 Seal does not merge': 'ตราค่า 10 รวมไม่ได้', 'already roll 10': 'ค่าสูงสุดแล้ว', 'already glowing': 'เรืองแสงอยู่แล้ว', 'only C Seals of roll 3+ crack': 'Crack ได้เฉพาะตรา C ค่า 3 ขึ้นไป',
 };
@@ -265,10 +268,21 @@ const errText = (e: unknown) => {
   return L(ERR_TH[why] ?? why, why);
 };
 
+/**
+ * A Crack keeps its request id until the server has answered it: after a lost answer or a failed save (the roll may
+ * be made and paid already) the next press on the same Seal sends the same id, so the server gives back that roll
+ * instead of making, and charging, another one.
+ */
+let pendingCrack: { seal: string; rid: string } | null = null;
+/** a Crack is on its way: another press waits for its answer (one roll at a time, as on the server) */
+let cracking = false;
+const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
 /** Run a store button (data-a="vault…"). Returns a toast (error or result) or ''. */
 export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
   const i = el.dataset.i ?? '';
   let op: VaultOpReq;
+  let earlier = false;
   switch (a) {
     case 'vaultClaim': op = { op: 'claim', id: i }; break;
     case 'vaultDiscard': op = { op: 'discard', id: i }; break;
@@ -277,12 +291,25 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     case 'vaultUnequip': op = { op: 'unequip', id: i }; break;
     case 'vaultKeep': op = { op: 'keepSave', hero: i }; break;
     case 'vaultDrop': op = { op: 'dropPending', hero: i }; break;
-    case 'vaultCrack': op = { op: 'crack', id: i, rid: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}` }; break;
+    case 'vaultCrack':
+      if (cracking) return '';
+      // the server remembers only the last roll: an earlier Crack that got no clear answer is sent again first
+      // (same id: the server gives back its result) before another Seal's Crack may go
+      earlier = !!pendingCrack && pendingCrack.seal !== i;
+      if (!pendingCrack) pendingCrack = { seal: i, rid: newRid() };
+      op = { op: 'crack', id: pendingCrack.seal, rid: pendingCrack.rid };
+      break;
     case 'vaultGlow': op = { op: 'glow', id: i }; break;
     case 'vaultMerge': op = { op: 'merge', ids: i.split(',') }; break;
     case 'vaultDissolve': op = { op: 'dissolve', id: i }; break;
     default: return '';
   }
+  const crackRid = op.op === 'crack' ? op.rid : '';
+  // only the answer to this very request settles it
+  const settle = () => {
+    if (crackRid && pendingCrack?.rid === crackRid) pendingCrack = null;
+  };
+  if (crackRid) cracking = true;
   try {
     const before = vault;
     const res = await api.vaultOps(M.playerId(), [op]);
@@ -297,6 +324,8 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     }
     if (a === 'vaultTakeMail') return L('ย้ายจดหมายเข้าถาดแล้ว', 'Moved into the tray');
     if (a === 'vaultCrack') {
+      settle();
+      if (earlier) return L('ได้ผลของ Crack ครั้งก่อนที่ค้างไว้แล้ว ลองกดอีกครั้ง', 'The earlier Crack is settled now: press again');
       const c = res.cracks?.[0];
       if (!c) return '';
       if (c.bright) return L(`✨ Bright #${c.bright}! ค่า 10`, `✨ Bright #${c.bright}! Roll 10`);
@@ -308,6 +337,24 @@ export async function vaultAction(a: string, el: HTMLElement): Promise<string> {
     if (a === 'vaultKeep') return L(`เก็บลงสมุดฮีโร่ของ ${name(i)} แล้ว`, `Saved to ${name(i)}'s Hero Book page`);
     return '';
   } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // a clear refusal (4xx, except "still saving the last roll") settles the Crack; anything else keeps its id
+    if (a === 'vaultCrack' && /^4\d\d /.test(msg) && !/^409 .*"code":"busy"/.test(msg)) settle();
+    // a roll the server could not save (503 save_failed) may still be in its memory: show what the store holds now
+    if (a === 'vaultCrack' && /^503 /.test(msg)) {
+      await api.vault(M.playerId()).then(
+        (v) => {
+          vault = v;
+          if (farm) {
+            farm.stardust = v.stardust;
+            farm.res.crystal = v.crystal;
+          }
+        },
+        () => {},
+      );
+    }
     return errText(e);
+  } finally {
+    if (crackRid) cracking = false;
   }
 }

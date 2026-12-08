@@ -11,21 +11,31 @@ import { icon } from '../../ui/icons';
 import { BUILDING_BY_ID } from './townData';
 import { iso } from './townIso';
 import * as FU from './farmUI';
-import { tower, towerRevealed } from '../tower/towerUI';
+import { tower, towerRevealed, towerTeamSize } from '../tower/towerUI';
 import { stageView } from '../../app/layout';
+import { dayLine, dayText, sizeText } from '../shop/daySize';
 
 export type TownTab = 'today' | 'idle';
 export interface TownHudCtx {
   heroArt: (id: string) => string;
   /** a run is in progress (Play says Continue) */
   running: boolean;
+  /** the open run's day (null = no run open): the day that waits, the wins so far, the minutes one day takes this player */
+  runDay: { day: number; wins: number; target: number; mins: number; hero: string; art: string } | null;
+  marketOpen: boolean;
   /** phones: which card shows under the map; short landscape screens: which card is open (null = both folded) */
   tab: TownTab | null;
   restoreOpen: boolean;
   /** the first-steps card (firstSteps.ts), shown inside Today */
   steps: string;
+  /** the "While you were away" card (defenseCard.ts), shown inside Today above the first steps ('' = none) */
+  away: string;
+  /** the Moon Duel row (duelCard.ts): after the first steps while open, under the open rows once done (null = none) */
+  duel: { html: string; done: boolean } | null;
   /** the rank pill (tier, Moon Points; a button to the leaderboard), in the top bar */
   rank: string;
+  /** "play again" beside Play: the last hero and mode in one tap (null = no finished run, or one tap cannot start it) */
+  again: { art: string; hero: string; label: string; note: string } | null;
 }
 
 const bname = (b: string) => BUILDING_BY_ID[b]?.name ?? b;
@@ -66,12 +76,22 @@ function topHTML(ctx: TownHudCtx): string {
 interface Row { icon: string; t: string; sub: string; btn?: string; done?: boolean }
 const rowHTML = (r: Row) =>
   `<div class="tn-row${r.done ? ' done' : ''}">${r.done ? CHECK : `<span class="tn-ri">${r.icon}</span>`}<span class="tn-rt">${r.t}<small>${r.sub}</small></span>${r.done ? '' : (r.btn ?? '')}</div>`;
-const act = (a: string, label: string, cls = '', i = '') => `<button class="tn-act ${cls}" data-a="${a}"${i ? ` data-i="${esc(i)}"` : ''}>${label}</button>`;
+/** a row's button; `row` names the row for the today_tap event (app/retention.ts) */
+const act = (row: string, a: string, label: string, cls = '', i = '') => `<button class="tn-act ${cls}" data-today="${row}" data-a="${a}"${i ? ` data-i="${esc(i)}"` : ''}>${label}</button>`;
 
 function todayRows(ctx: TownHudCtx): Row[] {
   const f = FU.farm;
   if (!f) return [];
   const rows: Row[] = [];
+  // a run is open: its next day comes first, in day-sized words (one shop + one fight, then it waits here again)
+  const rd = ctx.runDay;
+  if (rd)
+    rows.push({
+      icon: rd.art || '⚔️',
+      t: `${esc(rd.hero)} · ${dayText(rd.day, rd.wins, rd.target)}`,
+      sub: `${sizeText(rd.mins)} · ${L('หยุดหลังไฟต์ไหนก็ได้', 'stop after any fight')}`,
+      btn: `<button class="tn-act pink" data-today="run" data-daycard="today" data-a="enterArena">${L('เล่นต่อ', 'Continue')}</button>`,
+    });
   // collect
   const ready = FU.readyTotal();
   const readyKinds = (['wood', 'ore', 'crystal'] as const).filter((k) => ready[k] > 0);
@@ -79,7 +99,7 @@ function todayRows(ctx: TownHudCtx): Row[] {
   const soon = FU.nextFullIn();
   rows.push(
     readyKinds.length
-      ? { icon: FU.resIcon(readyKinds[0]), t: L(`เก็บของ ${nReady} อาคาร`, `Collect from ${nReady} landmark${nReady > 1 ? 's' : ''}`), sub: readyKinds.map((k) => `${FU.resIcon(k)}+${ready[k]}`).join(' '), btn: act('farmCollectAll', L('เก็บทั้งหมด', 'Collect all')) }
+      ? { icon: FU.resIcon(readyKinds[0]), t: L(`เก็บของ ${nReady} อาคาร`, `Collect from ${nReady} landmark${nReady > 1 ? 's' : ''}`), sub: readyKinds.map((k) => `${FU.resIcon(k)}+${ready[k]}`).join(' '), btn: act('collect', 'farmCollectAll', L('เก็บทั้งหมด', 'Collect all')) }
       : { icon: '', done: true, t: L('เก็บของหมดแล้ว', 'All collected'), sub: soon !== null && soon > 0 ? L(`คลังเต็มอีกใน ${FU.fmtDur(soon)}`, `storage full in ${FU.fmtDur(soon)}`) : L('รอฮีโร่ทำงาน', 'heroes are working') },
   );
   // idle heroes
@@ -91,21 +111,30 @@ function todayRows(ctx: TownHudCtx): Row[] {
     const bs = [...new Set(plan.map((p) => (p as { b: F.Building }).b))];
     const to = bs.map(bname).join(', ');
     const half = bs.some((b) => F.isRuin(f, b)) ? L(' · ซากผลิตได้ครึ่งเดียว', ' · ruins make half') : '';
-    rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว`, `${idle.length} idle hero${idle.length > 1 ? 'es' : ''}`), sub: esc(L(`ส่งไป${to}`, `send to ${to}`) + half), btn: act('farmFill', L('ส่งไปทำงาน', 'Send to work'), 'lav') });
-  } else rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว · ช่องงานเต็ม`, `${idle.length} idle · every job slot taken`), sub: L('อัปเกรดอาคารเพื่อเพิ่มช่อง', 'upgrade a landmark for more slots'), btn: act('goto', L('อัปเกรด', 'Upgrade'), 'lav', 'lumber') });
-  // the arena: a run in progress, or Ranked tickets
-  if (ctx.running) rows.push({ icon: '⚔️', t: L('รอบที่เล่นค้างไว้', 'Run in progress'), sub: L('เล่นต่อจากที่ค้าง', 'pick up where you left off'), btn: act('enterArena', L('เล่นต่อ', 'Continue'), 'pink') });
-  else if (f.runLimit)
+    rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว`, `${idle.length} idle hero${idle.length > 1 ? 'es' : ''}`), sub: esc(L(`ส่งไป${to}`, `send to ${to}`) + half), btn: act('work', 'farmFill', L('ส่งไปทำงาน', 'Send to work'), 'lav') });
+  } else rows.push({ icon: ctx.heroArt(idle[0]), t: L(`ฮีโร่ว่าง ${idle.length} ตัว · ช่องงานเต็ม`, `${idle.length} idle · every job slot taken`), sub: L('อัปเกรดอาคารเพื่อเพิ่มช่อง', 'upgrade a landmark for more slots'), btn: act('slots', 'goto', L('อัปเกรด', 'Upgrade'), 'lav', 'lumber') });
+  // the arena: Ranked tickets (a run in progress has the first row)
+  if (!rd && f.runLimit)
     rows.push(
       f.runsLeft > 0
-        ? { icon: FU.resIcon('ticket'), t: L(`แรงค์: ตั๋ว ${f.runsLeft} ใบ`, `Ranked: ${f.runsLeft} ticket${f.runsLeft > 1 ? 's' : ''}`), sub: L(`ชนะ ${F.RANKED_REFUND_WINS}+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ`, `${F.RANKED_REFUND_WINS}+ wins refunds it · counts on the leaderboard`), btn: act('enterArena', L('เล่น', 'Play'), 'pink', 'ranked') }
+        ? { icon: FU.resIcon('ticket'), t: L(`แรงค์: ตั๋ว ${f.runsLeft} ใบ`, `Ranked: ${f.runsLeft} ticket${f.runsLeft > 1 ? 's' : ''}`), sub: L(`ชนะ ${F.RANKED_REFUND_WINS}+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ`, `${F.RANKED_REFUND_WINS}+ wins refunds it · counts on the leaderboard`), btn: act('ranked', 'enterArena', L('เล่น', 'Play'), 'pink', 'ranked') }
         : { icon: '', done: true, t: L('ใช้ตั๋วแรงค์หมดแล้ว', 'Ranked tickets used'), sub: L('ทั่วไปเล่นฟรีได้เสมอ · ได้ตั๋วฟรีใหม่พรุ่งนี้', 'Casual is always free · a free ticket tomorrow') },
     );
-  // the Tower (once it is open to this player)
-  if (tower && towerRevealed())
+  // the Tower (once it is open to this player). A first Seal opens it before the player has a team: a climb needs 3
+  // owned heroes with a Hero Book build, so until then the row says what is missing and leads to it (the free
+  // 1-floor taster while it is unused, else the Arena, where builds are made)
+  const team = towerTeamSize();
+  if (tower && towerRevealed() && team !== null && team < 3)
+    rows.push({
+      icon: '🗼',
+      t: L(`หอเวท: ต้องมี build ฮีโร่ 3 ตัว (${team}/3)`, `Tower: needs 3 hero builds (${team}/3)`),
+      sub: tower.left.taster ? L('ลองปีน 1 ชั้นฟรีได้ก่อน', 'try 1 floor free meanwhile') : L('เล่นรอบให้จบ แล้วเก็บ build', 'finish Arena runs and keep the builds'),
+      btn: tower.left.taster ? act('tower_taster', 'goto', L('ลองปีน', 'Try it'), 'lav', 'tower') : act('tower_builds', 'enterArena', ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น', 'Play'), 'pink'),
+    });
+  else if (tower && towerRevealed())
     rows.push(
       tower.left.counted > 0
-        ? { icon: '🗼', t: L(`หอเวท: ปีนได้อีก ${tower.left.counted} ครั้ง`, `Tower: ${tower.left.counted} climb${tower.left.counted > 1 ? 's' : ''} left`), sub: L('ได้แร่และขึ้นกระดานหอ', 'pays ore, counts on the Tower board'), btn: act('goto', L('ปีน', 'Climb'), 'lav', 'tower') }
+        ? { icon: '🗼', t: L(`หอเวท: ปีนได้อีก ${tower.left.counted} ครั้ง`, `Tower: ${tower.left.counted} climb${tower.left.counted > 1 ? 's' : ''} left`), sub: L('ได้แร่และขึ้นกระดานหอ', 'pays ore, counts on the Tower board'), btn: act('tower', 'goto', L('ปีน', 'Climb'), 'lav', 'tower') }
         : { icon: '', done: true, t: L('ปีนหอเวทครบแล้ว', 'Tower climbs done'), sub: L(`ฝึกได้อีก ${tower.left.practice} ครั้ง`, `${tower.left.practice} practice left`) },
     );
   // the day card: any collect or run stamps today
@@ -115,6 +144,16 @@ function todayRows(ctx: TownHudCtx): Row[] {
       : { icon: icon('calendar'), t: L(`การ์ดสะสมวัน ${f.stamps}/${F.STAMPS}`, `Day card ${f.stamps}/${F.STAMPS}`), sub: L(`เก็บของหรือเล่น 1 รอบเพื่อประทับ · ครบได้คริสตัล ${F.STAMP_REWARD.crystal}`, `collect or play once to stamp · full card: ${F.STAMP_REWARD.crystal} crystal`) },
   );
   return rows;
+}
+
+/**
+ * "Play again" as the Today card's first row: upright phones (the card sits right under the map; wide screens have
+ * the button beside Play instead, farm.css). Not one of the card's counted rows.
+ */
+function againRowHTML(ctx: TownHudCtx): string {
+  const a = ctx.again;
+  if (!a || ctx.running) return '';
+  return `<div class="tn-row tn-row-again"><span class="tn-ri">${a.art}</span><span class="tn-rt">${L('เล่นอีกรอบ', 'Play again')}: ${esc(a.hero)}<small>${esc(a.note)}</small></span>${act('again', 'replay', L('เล่นเลย', 'Play now'), 'pink', 'town')}</div>`;
 }
 
 function todayHTML(ctx: TownHudCtx): string {
@@ -129,10 +168,11 @@ function todayHTML(ctx: TownHudCtx): string {
       )}</p>`
     : '';
   // done rows sink to the bottom, the rest keep their order
-  const sorted = [...rows.filter((r) => !r.done), ...rows.filter((r) => r.done)];
+  const open = rows.filter((r) => !r.done);
+  const duel = ctx.duel?.html ? ctx.duel : null;
   return `<section class="tn-card tn-today" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
     <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span></div>
-    ${note}${ctx.steps}${f ? sorted.map(rowHTML).join('') : `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`}
+    ${note}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? `${duel && !duel.done ? duel.html : ''}${open.map(rowHTML).join('')}${duel?.done ? duel.html : ''}${rows.filter((r) => r.done).map(rowHTML).join('')}` : FU.loadStateHTML()}
   </section>`;
 }
 
@@ -156,7 +196,7 @@ function idleHTML(ctx: TownHudCtx): string {
     .join('');
   return `<section class="tn-card tn-idle" aria-label="${esc(L('งาน idle', 'Idle work'))}">
     <div class="tn-card-h"><b>${L('งาน idle', 'Idle work')}</b><span>${L('ทำงานแม้ปิดเกม', 'works while you are away')}</span></div>
-    ${FU.farm ? body || `<p class="muted">${L('ยังไม่มีฮีโร่', 'No heroes yet')}</p>` : `<p class="muted">${L('กำลังโหลดเมือง…', 'Loading your town…')}</p>`}
+    ${FU.farm ? body || `<p class="muted">${L('ยังไม่มีฮีโร่', 'No heroes yet')}</p>` : FU.loadStateHTML()}
   </section>`;
 }
 
@@ -178,14 +218,16 @@ function navHTML(ctx: TownHudCtx): string {
   const f = FU.farm;
   const tickets = f?.runLimit ? f.runsLeft : 0;
   const idleOn = ctx.tab === 'idle';
+  const rd = ctx.runDay;
   return `<nav class="tn-nav" aria-label="${esc(L('เมนูเมือง', 'Town menu'))}">
     <button class="tn-nav-i tn-n-town${idleOn ? ' cur' : ''}" data-a="townTab" data-i="${idleOn ? 'today' : 'idle'}" aria-pressed="${idleOn}">${ICON.home}<span>${L('เมือง · idle', 'Town · idle')}</span></button>
     <button class="tn-nav-i tn-n-hero" data-a="goto" data-i="hall" data-key="h">${ICON.hero}<span>${L('ฮีโร่', 'Heroes')}</span></button>
-    <button class="tn-play" data-a="enterArena" data-key="Enter" aria-label="${esc(ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
+    <button class="tn-play" data-a="enterArena"${rd ? ' data-daycard="play"' : ''} data-key="Enter" aria-label="${esc(rd ? `${L('เล่นต่อ', 'Continue')}: ${dayLine(rd.day, rd.wins, rd.mins, rd.target)}` : ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
       <span class="tn-play-s">${ctx.running ? L('ต่อ', 'Go') : L('เล่น', 'Play')}</span>
-      <span class="tn-play-l"><b>${ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น · สนามประลอง', 'Play · Arena')}</b><small>${f?.runLimit ? L(`ทั่วไปฟรี · แรงค์ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`) : L('ทั่วไปฟรี', 'Casual is free')}</small></span></button>
+      <span class="tn-play-l"><b>${rd ? `${L('เล่นต่อ', 'Continue')} · ${L('วันที่', 'Day')} ${rd.day}` : ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น · สนามประลอง', 'Play · Arena')}</b><small>${rd ? sizeText(rd.mins) : f?.runLimit ? L(`ทั่วไปฟรี · แรงค์ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`) : L('ทั่วไปฟรี', 'Casual is free')}</small></span></button>
+    ${ctx.again && !ctx.running ? `<button class="tn-again" data-a="replay" data-i="town" aria-label="${esc(`${ctx.again.label} · ${ctx.again.note}`)}" title="${esc(`${ctx.again.label} · ${ctx.again.note}`)}">${ctx.again.art}<span class="tn-again-t"><b>↻ ${L('เล่นอีกรอบ', 'Play again')}</b><small>${esc(ctx.again.hero)} · ${esc(ctx.again.note)}</small></span></button>` : ''}
     <button class="tn-nav-i tn-n-tower" data-a="goto" data-i="tower" data-key="t">${ICON.tower}<span>${L('หอคอย', 'Tower')}</span></button>
-    <button class="tn-nav-i tn-n-market" data-a="goto" data-i="market" data-key="m">${ICON.market}<span>${L('ตลาด', 'Market')}</span></button>
+    ${ctx.marketOpen ? `<button class="tn-nav-i tn-n-market" data-a="goto" data-i="market" data-key="m">${ICON.market}<span>${L('ตลาด', 'Market')}</span></button>` : ''}
   </nav>`;
 }
 

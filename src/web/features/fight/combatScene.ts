@@ -3,6 +3,9 @@ import Phaser from 'phaser';
 import { DangerVignette } from './danger';
 import { confetti, drawPlate } from './winFx';
 import { ZOOM } from '../../app/view';
+import { stageScale } from '../../app/layout';
+import { sceneFont } from '../../ui/sceneText';
+import { onBigText } from '../../ui/textSize';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '../../../sim/types';
@@ -155,7 +158,9 @@ export class CombatScene extends Phaser.Scene {
   /** status looks on the fighters + damage numbers (fighterFx.ts) */
   private ffx!: FighterFx;
   private fstate: FighterState[] = [0, 1].map(() => ({ frozen: false, burning: false, slowed: false, shield: false, thorns: false, dead: false }));
-  private readonly still = reducedMotion();
+  private get still() {
+    return reducedMotion();
+  }
   /**
    * Visual clock (ms): runs at 1x normally, ~0 during hit-stop and 0.3x during the kill slow-mo. Fighter motion,
    * particles, numbers and the skill strip's fire animations all run on it, so a hit-stop freezes the whole picture.
@@ -251,12 +256,21 @@ export class CombatScene extends Phaser.Scene {
     );
     this.heroIdle = new HeroIdle(this);
     this.idle(null);
+    // Large text switched: the standing texts are sized again (texts made later ask fs() as they are made)
+    onBigText(() => this.sizeTexts());
     resolveReady(this);
   }
 
   /** the shot (stageView.ts) and the canvas pixels per world unit it is drawn with */
   private view: FightView = WHOLE;
   private px = ZOOM;
+  /** CSS px one world unit takes on screen, and whether the canvas is over a fight screen's slot (setView) */
+  private unit = 1;
+  private inFight = false;
+  /** font size (world px) for a text designed at `base` (sceneText.ts: the on-screen floor, Large text) */
+  private fs(base: number, cap?: number) {
+    return sceneFont(base, this.unit, cap);
+  }
 
   /**
    * The canvas was placed (layout.ts): over a fight screen's slot, w × h CSS px at k canvas px each, or anywhere else
@@ -272,7 +286,9 @@ export class CombatScene extends Phaser.Scene {
       v = fightView(f.w, f.h, hudPx);
     }
     this.view = v;
+    this.inFight = !!f;
     this.px = f ? v.s * f.k : ZOOM;
+    this.unit = f ? v.s : (stageScale()?.s ?? 1);
     POS[0] = v.pos[0];
     POS[1] = v.pos[1];
     const cam = this.cameras.main;
@@ -285,10 +301,18 @@ export class CombatScene extends Phaser.Scene {
     const res = f ? Math.max(ZOOM, Math.min(4, Math.ceil(this.px))) : ZOOM;
     this.ffx.setView(v.x, v.x + v.w, v.hud, res, f ? 0.75 : 1);
     // an upright phone's shot is too narrow for the skill's name beside the status words: it goes on the floor there
-    this.skillText.setFontSize(f ? 18 : 26).setY(!f ? 100 : v.w < 340 ? Math.min(v.y + v.h - 16, GROUND + 34) : v.hud + 12);
+    this.sizeTexts();
+    this.skillText.setY(!f ? 100 : v.w < 340 ? Math.min(v.y + v.h - 16, GROUND + 34) : v.hud + 12);
     for (const t of [this.skillText, this.banner, ...this.lockTexts]) if (t.style.resolution !== res) t.setResolution(res);
     if (!this.idleKey) this.fighters.forEach((x, i) => x.setX(this.dead[i] ? this.fallX(i) : POS[i]));
     if (this.endWinner !== null && this.banner.text) this.paintPlate();
+  }
+
+  /** the standing texts' sizes for the shot and the Large text setting */
+  private sizeTexts() {
+    this.skillText.setFontSize(this.fs(this.inFight ? 18 : 26));
+    for (const t of this.lockTexts) t.setFontSize(this.fs(15));
+    this.ffx.setUnit(this.unit);
   }
 
   /** where a fallen fighter's feet end up: far enough in that its body stays in the shot */
@@ -510,6 +534,10 @@ export class CombatScene extends Phaser.Scene {
     const mid = (top + bot) / 2;
     const cx = [0.25, 0.75].map((u) => v.x + v.w * u);
     const fit = (t: Phaser.GameObjects.Text) => t.setScale(Math.min(1, (v.w / 2 - 14) / Math.max(1, t.width)));
+    // the name block's sizes (larger with Large text): the lines below the title move down by what it grew
+    const fTitle = this.fs(13);
+    const fName = this.fs(22);
+    const fSub = this.fs(14);
     const slant = 34;
     const panels = [0, 1].map((i) => {
       const g = add(this.add.graphics().setDepth(41));
@@ -551,19 +579,19 @@ export class CombatScene extends Phaser.Scene {
       const extra: Phaser.GameObjects.GameObject[] = [];
       if (card?.title) {
         const t = TITLE_BY_ID[card.title];
-        extra.push(fit(add(this.add.text(i === 0 ? -200 : W + 200, top + 2, L(t.name.th, t.name.en), { fontFamily: FONT, fontSize: '13px', color: t.color, stroke: '#1d1238', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(43))));
+        extra.push(fit(add(this.add.text(i === 0 ? -200 : W + 200, top + 2, L(t.name.th, t.name.en), { fontFamily: FONT, fontSize: `${fTitle}px`, color: t.color, stroke: '#1d1238', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(43))));
       }
       // Moon Points off (before MOON_START): no tier on the strip, so a card with no badges has no strip at all
       if (card && (!card.off || card.badges.some((b) => b.id !== 'tier'))) extra.push(...this.cardStrip(card, i === 0 ? -200 : W + 200, bot - 16, add));
       const nm = add(
         this.add
-          .text(i === 0 ? -200 : W + 200, top + 18 + (card?.title ? 12 : 0), side[i].name, { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
+          .text(i === 0 ? -200 : W + 200, top + 18 + (fName - 22) * 0.5 + (card?.title ? (12 * fTitle) / 13 : 0), side[i].name, { fontFamily: FONT, fontSize: `${fName}px`, color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
           .setOrigin(0.5)
           .setDepth(43),
       );
       const sub = add(
         this.add
-          .text(i === 0 ? -200 : W + 200, top + 40 + (card?.title ? 12 : 0), hero?.name ?? '', { fontFamily: FONT, fontSize: '14px', color: SIDE_COLOR[i], stroke: '#1d1238', strokeThickness: 4 })
+          .text(i === 0 ? -200 : W + 200, top + 40 + (fName - 22) + (fSub - 14) * 0.5 + (card?.title ? (12 * fTitle) / 13 : 0), hero?.name ?? '', { fontFamily: FONT, fontSize: `${fSub}px`, color: SIDE_COLOR[i], stroke: '#1d1238', strokeThickness: 4 })
           .setOrigin(0.5)
           .setDepth(43),
       );
@@ -624,8 +652,10 @@ export class CombatScene extends Phaser.Scene {
   private cardStrip(card: NameCard, x: number, y: number, add: <O extends Phaser.GameObjects.GameObject>(o: O) => O) {
     const out: Phaser.GameObjects.GameObject[] = [];
     const off = !!card.off;
-    const label = this.add.text(0, y, off ? '' : rankName(card, L), { fontFamily: FONT, fontSize: '13px', color: card.tier === 'king' ? '#ffd572' : '#ffe3a3' }).setOrigin(0, 0.5).setDepth(44);
-    const bw = 18;
+    const label = this.add.text(0, y, off ? '' : rankName(card, L), { fontFamily: FONT, fontSize: `${this.fs(13, 17)}px`, color: card.tier === 'king' ? '#ffd572' : '#ffe3a3' }).setOrigin(0, 0.5).setDepth(44);
+    // the badge diamonds grow with their number, as far as the 26-tall strip holds them
+    const bk = this.fs(8, 9.5) / 8;
+    const bw = 18 * bk;
     // the strip already shows the tier: its badge would only repeat it
     const badges = card.badges.filter((b) => b.id !== 'tier');
     // off: badges only (no moon, no tier name)
@@ -652,7 +682,7 @@ export class CombatScene extends Phaser.Scene {
       out.push(d);
       const txt = b.v;
       {
-        const t = add(this.add.text(0, y, txt, { fontFamily: FONT, fontSize: txt.length > 3 ? '7px' : '8px', fontStyle: 'bold', color: '#150e27' }).setOrigin(0.5).setDepth(45));
+        const t = add(this.add.text(0, y, txt, { fontFamily: FONT, fontSize: `${(txt.length > 3 ? 7 : 8) * bk}px`, fontStyle: 'bold', color: '#150e27' }).setOrigin(0.5).setDepth(45));
         t.setData('dx', cx);
         out.push(t);
       }

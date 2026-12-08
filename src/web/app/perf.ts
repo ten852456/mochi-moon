@@ -16,6 +16,7 @@
  * prefers-reduced-motion is separate (fx.ts / idle.ts) and still wins: no particles at any tier.
  */
 import type Phaser from 'phaser';
+import { deviceKind, flushTracking, track } from './track';
 
 export type Tier = 'high' | 'medium' | 'low';
 export type PerfMode = 'auto' | Tier;
@@ -256,9 +257,126 @@ const watchdog = {
   },
 };
 
+// ------------------------------------------------------------------ field metrics (the admin page's frame-time table)
+//
+// What real devices do: per scene on screen and graphics tier, the time between game frames (p50 / p95, from a
+// histogram of 1 ms buckets, so nothing grows with play time) and how many long tasks (> 50 ms on the main thread)
+// happened. Nothing is sent per frame: when the page is hidden or left (the only moment a phone reliably tells us),
+// each scene + tier measured for at least MIN_SECS since the last send becomes one `perf_summary` event and starts
+// over; a page sends at most MAX_SUMMARIES. The event carries no more about the person than the other usage events
+// (device class, tier); the heap size is the page's own JavaScript memory, where the browser tells it.
+// Note for reading the numbers: the town caps itself at 30 fps and so does the low tier, so ~33 ms is their best.
+
+const BINS = 1000;
+const MIN_SECS = 5;
+const MAX_SUMMARIES = 12;
+interface Sample {
+  screen: string;
+  tier: Tier;
+  bins: Uint32Array;
+  frames: number;
+  ms: number;
+  longtasks: number;
+}
+
+/** the value below which `fraction` of the counted frames fall, in ms (the bucket's number) */
+export function binPercentile(bins: ArrayLike<number>, frames: number, fraction: number): number {
+  let n = 0;
+  for (let i = 0; i < bins.length; i++) {
+    n += bins[i];
+    if (n >= frames * fraction) return i;
+  }
+  return bins.length - 1;
+}
+
+function fieldMetrics(g: Phaser.Game) {
+  const samples = new Map<string, Sample>();
+  let last = 0;
+  let sent = 0;
+  let cur: Sample | null = null;
+  /**
+   * The scene the player is looking at: the UI keeps one of town / combat / tower awake (main.ts show()). A scene
+   * being built in the background is awake for a moment too; it was added later, so the first awake one is the shown.
+   */
+  const shownScene = () => {
+    for (const s of g.scene.scenes) if (s.sys.isActive()) return s.sys.settings.key;
+    return '';
+  };
+  const bucket = () => {
+    const screen = shownScene();
+    if (!screen) return null;
+    const tier = current;
+    if (cur && cur.screen === screen && cur.tier === tier) return cur;
+    const key = `${screen}|${tier}`;
+    let s = samples.get(key);
+    if (!s) samples.set(key, (s = { screen, tier, bins: new Uint32Array(BINS + 1), frames: 0, ms: 0, longtasks: 0 }));
+    cur = s;
+    return s;
+  };
+  g.events.on('poststep', () => {
+    if (document.hidden) {
+      last = 0;
+      return;
+    }
+    const now = performance.now();
+    const s = last ? bucket() : null;
+    if (s) {
+      const dt = now - last;
+      s.bins[Math.min(BINS, Math.round(dt))]++;
+      s.frames++;
+      s.ms += dt;
+    }
+    last = now;
+  });
+  // a hidden page stops stepping: the gap until it is back is not a frame
+  document.addEventListener('visibilitychange', () => {
+    last = 0;
+  });
+  let longtaskSeen = false;
+  try {
+    if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+      new PerformanceObserver((list) => {
+        if (document.hidden) return;
+        const s = bucket();
+        if (s) s.longtasks += list.getEntries().length;
+      }).observe({ entryTypes: ['longtask'] });
+      longtaskSeen = true;
+    }
+  } catch {
+    /* a browser without long-task timing: the summary leaves the count out */
+  }
+  const send = () => {
+    const mem = (performance as unknown as { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize;
+    let any = false;
+    for (const s of samples.values()) {
+      if (s.ms < MIN_SECS * 1000 || sent >= MAX_SUMMARIES) continue;
+      sent++;
+      any = true;
+      track('perf_summary', {
+        screen: s.screen,
+        tier: s.tier,
+        device: deviceKind(),
+        p50: binPercentile(s.bins, s.frames, 0.5),
+        p95: binPercentile(s.bins, s.frames, 0.95),
+        secs: Math.round(s.ms / 1000),
+        ...(longtaskSeen ? { longtasks: s.longtasks } : {}),
+        ...(mem ? { mem: Math.round(mem / 1048576) } : {}),
+      });
+      s.bins.fill(0);
+      s.frames = s.ms = s.longtasks = 0;
+    }
+    if (any) flushTracking(true);
+  };
+  addEventListener('pagehide', send);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') send();
+  });
+}
+
 /** Hook the game loop: frame cap for the tier, and the auto-mode watchdog. */
 export function attachPerf(g: Phaser.Game) {
   game = g;
+  fieldMetrics(g);
   g.events.on('poststep', () => stepped++);
   onPerf(applyFps);
   watchdog.reset();
@@ -275,6 +393,12 @@ export function whenIdle(f: (d?: { timeRemaining(): number }) => void) {
 
 /** For the console / tests: what was detected and what is running. */
 export function perfInfo() {
-  return { mode, tier: current, boot: bootProfile.tier, device, learned: readLearned(), fps: game ? Math.round(game.loop.actualFps) : null, stepped, sceneCap };
+  const keys = game ? Object.keys(game.textures.list) : [];
+  return {
+    mode, tier: current, boot: bootProfile.tier, device, learned: readLearned(), fps: game ? Math.round(game.loop.actualFps) : null, stepped, sceneCap,
+    /** textures in memory, and how many of them are hero looks (chibi.ts keeps a limited number) */
+    textures: keys.length,
+    chibi: keys.filter((k) => k.startsWith('chibi_')).length,
+  };
 }
 if (typeof window !== 'undefined') (window as unknown as { __perf: typeof perfInfo }).__perf = perfInfo;

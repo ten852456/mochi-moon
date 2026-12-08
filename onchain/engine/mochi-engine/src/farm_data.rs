@@ -70,7 +70,7 @@ pub const MONUMENT_TIERS: [f64; 3] = [f64::from_bits(0x3ff0000000000000), f64::f
 /// a moonlit (shiny) hero: one roll per run start
 pub const SHINY_ODDS: f64 = f64::from_bits(0x3f50000000000000); // 0.0009765625
 pub const SHINY_ROLLS_PER_DAY: i64 = 5;
-/// meta.ts rewardFor: stardust by wins
+/// shared/rewards.ts: Classic stardust by wins
 pub const STARDUST_BY_WINS: [i64; 11] = [5, 10, 15, 25, 35, 50, 65, 80, 100, 120, 160];
 pub const FLAWLESS_BONUS: i64 = 70;
 pub const WIN_TARGET: i64 = 10;

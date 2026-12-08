@@ -166,7 +166,7 @@ export function kitFacts(k: TowerKit): Facts {
     get:
       k.tier === 3
         ? [L('ยังทำเองไม่ได้: มาจากตลาด', 'Cannot be made yet: from the Market')]
-        : [inWorkshop(k.tier === 1 ? 'kit1' : 'kit2'), ...(k.tier === 2 ? [L('หรือซื้อในตลาด (ตอนตลาดเปิด)', 'Or buy it in the Market (when it is open)')] : [])],
+        : [inWorkshop(k.tier === 1 ? 'kit1' : 'kit2'), ...(k.tier === 2 && marketOpen ? [L('หรือซื้อในตลาด (ตอนตลาดเปิด)', 'Or buy it in the Market (when it is open)')] : [])],
   };
 }
 export const supplyFacts = (id: SupplyId): Facts => ({
@@ -177,6 +177,9 @@ export const supplyFacts = (id: SupplyId): Facts => ({
 });
 export type ResId = 'moonstone' | 'wood' | 'ore' | 'crystal' | 'stardust' | 'ticket';
 /** Tower equipment is on for this server (the store came with an equipment part): Kit words give way to equipment */
+let marketOpen = false;
+export const setMarketOpen = (open: boolean) => { marketOpen = open; };
+
 let gearOn = false;
 export const setGearOn = (on: boolean) => {
   gearOn = on;

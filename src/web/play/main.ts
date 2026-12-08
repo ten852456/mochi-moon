@@ -1,3 +1,4 @@
+import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
 import Phaser from 'phaser';
 import { CombatScene, H, W, sceneReady } from '../features/fight/combatScene';
 import { TownScene, townReady } from '../features/town/townScene';
@@ -27,6 +28,7 @@ import '../styles/arenaux.css'; // arena UX pass: decluttered shop and fight in 
 import '../styles/pickux.css'; // card hero select over the arena: radar, platform, Start
 import '../styles/shop2.css'; // one-screen shop: the bunny's stall, hold to buy, skills drawer, day splash
 import '../styles/shop3.css'; // tap to buy + undo, day card, key hints, the phone shop (carousel, run path)
+import '../features/shop/daySize.css'; // day-sized runs: the size lines, Pick for me, Leave for now (after shop3.css)
 import '../styles/keys.css'; // keyboard play: where the key caps sit on each screen
 import '../styles/farm.css'; // idle town: resources, landmarks, eggs, monument (after the UX sheets: the town bar wins)
 import '../styles/tower.css'; // Magic Tower panel (after farm.css)
@@ -34,13 +36,15 @@ import '../styles/gear.css'; // Tower equipment (after tower.css)
 import '../styles/items.css'; // item icons, rows and the explain card (after tower.css and the fight HUD)
 import { initCodex } from '../ui/codex';
 import { mountFeedback } from '../app/feedback';
-import { mountChainSettings } from '../features/chain/chainSettings';
+import { chainOn } from '../features/chain/chainMode';
 import { mountVersion, notesOnStart } from '../app/releaseNotes';
 import { deviceKind, track } from '../app/track';
+import { initRetention } from '../app/retention';
 import { playerId } from '../features/records/meta';
 import { initDepthArt } from '../art/depthArt';
 import { attachPerf, bootProfile, loopLimit, perf, whenIdle } from '../app/perf';
 import '../styles/perf.css'; // graphics tiers: after every other sheet so it wins
+import { attachTextProbe } from '../app/textProbe';
 
 initIcons();
 
@@ -98,6 +102,7 @@ async function boot() {
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.NO_CENTER }, // #stage always has the game's aspect (layout.ts)
     scene: [TownScene], // the arena and the Tower are added below, when they are needed; the UI keeps one awake
   });
+  attachTextProbe(game);
   attachPerf(game); // frame cap follows the tier; auto mode drops a tier if the frame rate stays low
   // re-read #stage's size first: refresh() alone would scale to the stale parent size
   const refresh = () => {
@@ -160,11 +165,14 @@ async function boot() {
   initInfoMode(); // simple / detailed skill info: ⓘ in the header, Alt to peek
   mountMute();
   mountFeedback(); // 💬 in the header (wide screens) + the announcement banner
-  mountChainSettings(); // 🔗 on-chain settings (network, program, season, wallet, what is on chain)
+  // 🔗 on-chain settings (network, program, season, wallet, what is on chain): chain mode only, loaded lazily so the
+  // wallet code stays out of the play bundle
+  if (chainOn()) void import('../features/chain/chainSettings').then((m) => m.mountChainSettings());
   mountVersion(); // v0.0.x chip (release notes) + a banner when a newer version is deployed
   notesOnStart(); // "What's new" once after an update
   playerId(); // make sure the anonymous player id exists, so the open is counted per player
   track('game_open', { lang: getLang(), device: deviceKind() });
+  initRetention(); // session count, quit point, Today taps (anonymous: app/retention.ts)
   paintTagline();
   onLang(() => {
     town.refreshLabels();

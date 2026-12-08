@@ -40,6 +40,8 @@ let placed: Placed | null = null;
 let stageFill: (f: { w: number; h: number; slot: HTMLElement } | null) => void = () => {};
 /** the slot on screen pans (the town) */
 let panOn = false;
+/** the slot on screen is a `fill` one (the fight) */
+let fillOn = false;
 /** the scale the canvas is laid out at; while a pinch or an eased zoom runs, a CSS scale shows the rest (moveStage) */
 let laidS = 0;
 /** the clip's corner on screen (CSS px), read once per placement */
@@ -300,6 +302,16 @@ export function stageView() {
 }
 export type StageView = NonNullable<ReturnType<typeof stageView>>;
 
+/**
+ * CSS px one world unit of the 640×300 canvas takes on screen now (fit, cover and pan slots; null for a `fill` slot,
+ * where the scene picks its own shot, and while no slot shows). `moving`: a drag, pinch or eased zoom runs.
+ * The scenes size their text from it (sceneText.ts), so small print never falls under a readable size.
+ */
+export function stageScale(): { s: number; moving: boolean } | null {
+  if (!placed || fillOn || clip?.classList.contains('off')) return null;
+  return { s: placed.s, moving: dragging || zooming };
+}
+
 /** Put the canvas over the current screen's slot. Cheap; safe to call often. */
 export function placeStage() {
   if (!clip) return;
@@ -323,6 +335,7 @@ export function placeStage() {
   const pan = cover && 'pan' in slot.dataset;
   clip.classList.toggle('pan', pan);
   panOn = pan;
+  fillOn = fill;
   // full-bleed slots (town, run-over backdrop) have no frame
   clip.classList.toggle('bleed', slot.classList.contains('bleed'));
   const coverS = Math.max(r.width / GW, r.height / GH);
@@ -383,6 +396,9 @@ export function placeStage() {
       top: pan ? '0' : `${top}px`,
       width: `${w}px`,
       height: `${h}px`,
+      // Phaser writes overflow: hidden here when #stage has no height at boot; the pannable map needs farm.css's
+      // overflow: visible, or a zoom in clips the scaled canvas to its old box until the gesture ends
+      overflow: '',
       transform: pan ? `translate3d(${stageLeft(placed)}px,${stageTop(placed)}px,0)` : '',
     });
     const cv = stageEl.firstElementChild as HTMLElement | null;

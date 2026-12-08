@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import type { SkillInstance } from '../../../sim/types';
+import { reducedMotion } from '../../ui/calm';
 
 /**
  * Skill effects in the fight arena, cute moon style.
@@ -452,7 +453,18 @@ const NF = 14;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const TAU = Math.PI * 2;
 
-export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export { reducedMotion };
+
+/**
+ * Camera shake and flash only when motion is allowed. Wraps the camera's own methods, so every caller (scene code,
+ * bosses) follows the setting without its own check.
+ */
+export function calmCamera(cam: Phaser.Cameras.Scene2D.Camera) {
+  const shake = cam.shake.bind(cam);
+  const flash = cam.flash.bind(cam);
+  cam.shake = ((...a: Parameters<typeof shake>) => (reducedMotion() ? cam : shake(...a))) as typeof cam.shake;
+  cam.flash = ((...a: Parameters<typeof flash>) => (reducedMotion() ? cam : flash(...a))) as typeof cam.flash;
+}
 
 export class FxLayer {
   private imgs: Phaser.GameObjects.Image[] = [];
@@ -464,7 +476,9 @@ export class FxLayer {
   private halos: Phaser.GameObjects.Image[] = [];
   private iv = new Float32Array(2 * 4).fill(-1);
   private lastBurst = [0, 0];
-  readonly still = reducedMotion();
+  get still() {
+    return reducedMotion();
+  }
   /** the layer's own clock (ms): advanced by update(dt), so hit-stop and slow-mo freeze / slow every particle */
   private now = 0;
   /** extra start delay (ms) added to every particle spawned while it is set (e.g. target effects wait for the projectile) */

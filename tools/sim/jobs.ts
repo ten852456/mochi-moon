@@ -4,7 +4,8 @@ import { BOT_TIERS, aiBuild, aiRun, botDay, botRules, randomAiBuild, type BotTie
 import { simulate } from '../../src/sim/combat';
 import { HEROES, HEROES_BY_ID, ultLevel } from '../../src/sim/heroes';
 import { Rng, hashSeed } from '../../src/sim/rng';
-import { WIN_TARGET, applyMark, chooseLastChance, newRun, recordResult, toBuild } from '../../src/sim/run';
+import { applyMark, chooseLastChance, newRun, recordResult, toBuild } from '../../src/sim/run';
+import { RULES, type RulesId } from '../../src/sim/rules';
 import { lvOf } from '../../src/sim/skills';
 import type { Build } from '../../src/sim/types';
 import { addFight, factsOf, newHealth, type Health } from './metrics';
@@ -14,6 +15,8 @@ export type TierSpec = BotTier | 'mix';
 export interface Ctx {
   seed: number;
   tier: TierSpec;
+  /** run rules of every bot run and bot build in this report (`--rules sprint`); none = Classic */
+  rules?: RulesId;
 }
 
 /** The tier a bot plays with: fixed, or (mix) rolled from its own key so it is stable for that bot. */
@@ -73,6 +76,8 @@ export interface RunsRes {
   /** dead runs where one opponent caused more than half of the losses */
   deadMajority: number;
   health: Health;
+  /** how the runs ended: `wins|losses|days` → runs (what a run pays is a function of these: tools/sim.ts rewards) */
+  ends: Record<string, number>;
   /** runs by the first day the ultimate reached Lv1 / Lv2 (0 = never) */
   ult1Day: Record<number, number>;
   ult2Day: Record<number, number>;
@@ -98,7 +103,7 @@ export function runJob(j: Job): unknown {
     case 'builds': {
       const h = HEROES_BY_ID[j.hero];
       const out: Build[] = [];
-      for (let i = j.from; i < j.to; i++) out.push(aiBuild(h.id, j.day, [h.line], hashSeed(c.seed, 'bal', h.id, j.day, i), tierOf(c, 'bal', h.id, j.day, i)));
+      for (let i = j.from; i < j.to; i++) out.push(aiBuild(h.id, j.day, [h.line], hashSeed(c.seed, 'bal', h.id, j.day, i), tierOf(c, 'bal', h.id, j.day, i), undefined, c.rules));
       return out;
     }
     case 'match': {
@@ -147,8 +152,8 @@ export function runJob(j: Job): unknown {
     case 'len': {
       const h = newHealth();
       for (let i = j.from; i < j.to; i++) {
-        const a = randomAiBuild(j.day, hashSeed(c.seed, 'len-a', j.day, i), tierOf(c, 'len-a', j.day, i));
-        const b = randomAiBuild(j.day, hashSeed(c.seed, 'len-b', j.day, i), tierOf(c, 'len-b', j.day, i));
+        const a = randomAiBuild(j.day, hashSeed(c.seed, 'len-a', j.day, i), tierOf(c, 'len-a', j.day, i), undefined, c.rules);
+        const b = randomAiBuild(j.day, hashSeed(c.seed, 'len-b', j.day, i), tierOf(c, 'len-b', j.day, i), undefined, c.rules);
         addFight(h, factsOf(simulate(a, b, hashSeed(c.seed, 'len', j.day, i), j.day), j.day));
       }
       return h;
@@ -157,7 +162,7 @@ export function runJob(j: Job): unknown {
       const out: Build[] = [];
       for (let i = 0; i < j.size; i++) {
         const h = HEROES[i % HEROES.length];
-        out.push(aiBuild(h.id, j.day, [h.line], hashSeed(c.seed, 'pool', j.day, i), tierOf(c, 'pool', j.day, i)));
+        out.push(aiBuild(h.id, j.day, [h.line], hashSeed(c.seed, 'pool', j.day, i), tierOf(c, 'pool', j.day, i), undefined, c.rules));
       }
       return out;
     }
@@ -172,8 +177,8 @@ export function runJob(j: Job): unknown {
         const rng = new Rng(hashSeed(c.seed, 'tier-h', j.day, i));
         const ha = rng.pick(HEROES);
         const hb = rng.pick(HEROES);
-        const sa = aiRun(ha.id, j.day, [ha.line], hashSeed(c.seed, 'tier-a', j.day, i), j.x);
-        const sb = aiRun(hb.id, j.day, [hb.line], hashSeed(c.seed, 'tier-b', j.day, i), j.y);
+        const sa = aiRun(ha.id, j.day, [ha.line], hashSeed(c.seed, 'tier-a', j.day, i), j.x, undefined, c.rules);
+        const sb = aiRun(hb.id, j.day, [hb.line], hashSeed(c.seed, 'tier-b', j.day, i), j.y, undefined, c.rules);
         const a = toBuild(sa);
         const b = toBuild(sb);
         const seed = hashSeed(c.seed, 'tier', j.day, i);
@@ -195,13 +200,14 @@ function runRuns(j: Extract<Job, { k: 'runs' }>): RunsRes {
   const { c } = j;
   const h = HEROES_BY_ID[j.hero];
   const res: RunsRes = {
-    hero: h.id, runs: 0, won: 0, wins: 0, days: 0, byTier: {}, skills: {}, repeat3: 0, dead: 0, deadRepeat: 0, deadMajority: 0, health: newHealth(), ult1Day: {}, ult2Day: {},
+    hero: h.id, runs: 0, won: 0, wins: 0, days: 0, byTier: {}, skills: {}, repeat3: 0, dead: 0, deadRepeat: 0, deadMajority: 0, health: newHealth(), ult1Day: {}, ult2Day: {}, ends: {},
   };
+  const winTarget = RULES[c.rules ?? 'classic'].winTarget;
   const sk = (id: string) => (res.skills[id] ??= { own8: 0, ownAll: 0, fights: 0, wins: 0, share: 0, shareN: 0 });
   for (let r = j.from; r < j.to; r++) {
     const tier = tierOf(c, 'run', h.id, r);
     const rules = botRules([h.line], tier);
-    const s = newRun(h.id, hashSeed(c.seed, 'run', h.id, r), `bot-${r}`);
+    const s = newRun(h.id, hashSeed(c.seed, 'run', h.id, r), `bot-${r}`, undefined, c.rules);
     const rng = new Rng(hashSeed(c.seed, 'opp', h.id, r));
     const met: Record<number, number> = {};
     const lostTo: Record<number, number> = {};
@@ -239,7 +245,9 @@ function runRuns(j: Extract<Job, { k: 'runs' }>): RunsRes {
     res.runs++;
     res.ult1Day[u1] = (res.ult1Day[u1] ?? 0) + 1;
     res.ult2Day[u2] = (res.ult2Day[u2] ?? 0) + 1;
-    const won8 = s.phase === 'won' && s.wins >= WIN_TARGET;
+    const won8 = s.phase === 'won' && s.wins >= winTarget;
+    const end = `${s.wins}|${s.losses}|${s.log.length}`;
+    res.ends[end] = (res.ends[end] ?? 0) + 1;
     if (won8) res.won++;
     res.wins += s.wins;
     res.days += s.log.length;

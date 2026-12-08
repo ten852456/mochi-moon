@@ -122,7 +122,7 @@ async function scenario(view, lang, won, opts = {}) {
     await p.waitForTimeout(150);
     ok(`${label}: a tap skips the reveal`, !(await has('.re-wrap.re-on')));
     await p.waitForTimeout(500);
-    ok(`${label}: numbers are final after the skip`, (await p.locator('.mm-statgrid b').first().innerText()) === (won ? '10' : '7'));
+    ok(`${label}: numbers are final after the skip`, /\+\s*80\s/.test(await p.locator('.mm-reward-n').innerText().catch(() => '')), await p.locator('.mm-reward-n').innerText().catch(() => 'no reward'));
   }
   await p.waitForTimeout(won ? 3600 : 2600);
   ok(`${label}: reveal ends`, !(await has('.re-wrap.re-on')));
@@ -134,8 +134,17 @@ async function scenario(view, lang, won, opts = {}) {
   ok(`${label}: stars filled = wins`, (await p.locator('.re-star.on').count()) === (won ? 10 : 7) && (await p.locator('.re-star').count()) === 10);
   ok(`${label}: stardust counted up to the reward`, (lang === 'en' ? /\+\s*(160|80)\s*stardust/ : /\+\s*(160|80)\s*ผงดาว/).test(t), t.match(/\+\s*\d+\s*\S+/)?.[0]);
   ok(`${label}: stardust total + next title bar`, (await has('.re-bar i')) && (lang === 'en' ? /more stardust to/ : /ผงดาว ได้ฉายา/).test(t));
-  ok(`${label}: next goal line`, (lang === 'en' ? /Next goal:/ : /เป้าต่อไป:/).test(t), (await p.locator('.re-goal').innerText().catch(() => '')).trim());
-  ok(`${label}: quick start offers 3 heroes`, (await p.locator('.re-hero[data-a="start"]').count()) === 3);
+  // one next goal, the nearest: the crown (this run fell 3 short) after the 7-win loss, the flawless crown after a 10-2 crown
+  const goal = (await p.locator('.re-goal').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+  ok(`${label}: one next-goal card, the nearest goal`, (await p.locator('.re-goal').count()) === 1 && (lang === 'en' ? (won ? /Next goal.*flawless crown/i : /Next goal.*moon crown for .+: 10 wins in one run \(this run: 7, 3 short\)/i) : won ? /เป้าต่อไป.*มงกุฎไร้พ่าย/ : /เป้าต่อไป.*ชนะ 10 ในรอบเดียว \(รอบนี้ 7 ขาดอีก 3\)/).test(goal), goal);
+  const gb = await p.locator('.re-goal').boundingBox();
+  ok(`${label}: the goal sits right above "Play again"`, !!gb && !!again && gb.y + gb.height <= again.y + 1 && again.y - (gb.y + gb.height) < 40, gb && again ? `${Math.round(gb.y + gb.height)} → ${Math.round(again.y)}` : 'missing');
+  // "Play again" says what it does: the same hero, Casual, free; "Other hero" is beside it
+  const hero0 = await p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || '{}').hero);
+  const btn = (await p.locator('.re-again').innerText()).replace(/\s+/g, ' ');
+  ok(`${label}: "Play again" names the same hero and "Casual · free"`, (await p.locator('.re-again').getAttribute('data-go')) === 'start' && (lang === 'en' ? /Play again · .+ Casual · free/ : /เล่นอีกรอบ · .+ ทั่วไป · ฟรี/).test(btn), btn);
+  ok(`${label}: "Other hero" is on screen too`, await p.locator('.re-other[data-a="home"]').isVisible());
+  ok(`${label}: the four numbers and the build are folded behind Details`, (await p.locator('.mm-statgrid').count()) === 0 && (await p.locator('.bc-wrap').count()) === 0 && (await p.locator('.re-fold[aria-expanded="false"]').count()) === 1);
   if (won) {
     ok(`${label}: crown on the hero`, await p.locator('.re-crown').isVisible());
     ok(`${label}: first crown record`, (lang === 'en' ? /Your first crown!/ : /มงกุฎแรกของคุณ!/).test(t));
@@ -157,20 +166,37 @@ async function scenario(view, lang, won, opts = {}) {
     ok(`${label}: close last fight called out`, await has('.re-close'));
   }
   await shot('final');
+  if (view !== 'phoneL') {
+    // Details opens in place: the four numbers (final), the build card, the fight list; and folds again
+    await p.locator('.re-fold').click();
+    await p.waitForTimeout(400);
+    ok(`${label}: Details shows the four numbers, the build and the fights`, (await p.locator('.re-details .mm-statgrid b').first().innerText().catch(() => '')) === (won ? '10' : '7') && (await has('.re-details .bc-wrap')) && (await p.locator('.re-details .mm-hist li').count()) === 12);
+    await p.locator('.re-fold').scrollIntoViewIfNeeded().catch(() => {});
+    await shot('details');
+    await p.locator('.re-fold').click();
+    await p.waitForTimeout(300);
+    ok(`${label}: Details folds again`, (await p.locator('.re-details').count()) === 0);
+  }
   ok(`${label}: no emoji left`, !(await p.evaluate(() => /[\u{1F300}-\u{1FAFF}]/u.test(document.body.innerText))));
-  // leaving: Enter → hero pick (desktop), quick hero → shop (phones)
+  // leaving: one key or one tap starts the next run with the same hero, in the day-1 shop (Thai upright phone: "Other hero" → the hero pick)
+  const next = async (how) => {
+    await p.waitForTimeout(1200);
+    const r = await p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || '{}'));
+    ok(`${label}: ${how} starts the next run at once: the same hero, Casual, the day-1 shop`, (await has('.shopv')) && r.hero === hero0 && r.phase === 'shop' && r.day === 1 && r.wins === 0 && (r.mode ?? 'casual') === 'casual', `${hero0} → ${r.hero} day ${r.day} ${r.mode}`);
+  };
   if (view === 'pc' && !opts.reduced) {
     // focus may sit on "save image" (clicked above): R works from anywhere, Enter when no other button has focus
     const key = view === 'pc' && lang === 'en' && won ? 'r' : 'Enter';
     await p.keyboard.press(key);
-    await p.waitForTimeout(700);
-    ok(`${label}: ${key} goes straight to a fresh hero pick`, (await p.locator('.pickv .pk-card').count()) === 3);
-  } else if (!opts.reduced) {
-    const id = await p.locator('.re-hero').first().getAttribute('data-i');
-    await p.locator('.re-hero').first().click();
+    await next(key);
+  } else if (view === 'phoneP' && lang === 'th') {
+    await p.locator('.re-other').click({ force: true });
     await p.waitForTimeout(900);
-    const hero = await p.evaluate(() => JSON.parse(localStorage.getItem('arena.run.v7') || '{}'));
-    ok(`${label}: one tap on a hero starts the next run`, (await has('.shopv')) && hero.hero === id && hero.phase === 'shop' && hero.wins === 0, `${id} → ${hero.hero}`);
+    ok(`${label}: "Other hero" opens a fresh hero pick`, (await p.locator('.pickv .pk-card').count()) === 3);
+  } else if (!opts.reduced) {
+    // the button pulses (never "stable" for Playwright): a forced click, like a finger's tap
+    await p.locator('.re-again').click({ force: true });
+    await next('a tap on "Play again"');
   }
   ok(`${label}: no page/console errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
   await browser.close();

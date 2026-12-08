@@ -5,6 +5,7 @@
 //
 import fs from 'node:fs';
 import { SKILL_LIST, VARIANTS, WORTH_BY_LV, TIME_CAP_S, DODGE_MIN_POWER, type Effect } from '../../src/sim/skills';
+import { RULES } from '../../src/sim/rules';
 import { HEROES, ULT_LV2_POW, ULT_LV2_LV3, ULT_PIECES, lineAffinity, ultPow, ultTrig } from '../../src/sim/heroes';
 import { T } from '../../src/sim/tuning';
 import { P, rdiv } from '../../src/sim/fixed';
@@ -90,6 +91,8 @@ p('ULT_LV2_POW_P', ULT_LV2_POW);
 c('ULT_PIECES_1', ULT_PIECES[0], undefined, 'usize');
 c('ULT_PIECES_2', ULT_PIECES[1], undefined, 'usize');
 c('ULT_LV2_LV3', ULT_LV2_LV3, undefined, 'usize');
+// Moon Sprint (rules.ts): the one run rule a fight reads
+c('SPRINT_ULT_LV2_LV3', RULES.sprint.ultLv2Lv3, undefined, 'usize');
 const tp: [string, string][] = [
   ['chainDecay', 'CHAIN_DECAY_P'], ['star.cd3', 'STAR_CD3_P'], ['star.pow', 'STAR_POW_P'], ['star.pow3', 'STAR_POW3_P'], ['star.echo', 'STAR_ECHO_P'],
   ['line.lv3', 'LINE_LV3_P'], ['grow.offline', 'GROW_OFFLINE_P'], ['dodge.graze', 'DODGE_GRAZE_P'], ['chrono.graze', 'CHRONO_GRAZE_P'],

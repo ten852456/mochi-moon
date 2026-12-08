@@ -8,14 +8,18 @@
  * it once per player, on day 1 of a new run, so the first game is a win without any client-side trust.
  */
 import { L } from '../../../shared/i18n';
+import * as R from '../../../sim/run';
 import { keyboardDevice } from '../../ui/hotkeys';
+import { holdToBuy } from '../shop/buyMode';
 import { onLang } from '../../i18n/lang';
 import { guideHooks as H } from '../../app/ui';
-import { chainPair, partnerOffer, tutorialSeed } from './guidePlan';
+import { track } from '../../app/track';
+import { chains, hasChain, partnerOffer, tutorialPair, tutorialSeed } from './guidePlan';
 import { showTutorial } from './tutorial';
 import { TUTORIAL_KEY } from './tutorialSlides';
 import { playPrologue, prologueSeen, replayZone, seenZones } from '../story/story';
 import './guide.css';
+import { openLayer } from '../../ui/layers';
 
 /** Bump to offer the guide again to everyone. */
 export const GUIDE_KEY = 'mm.guide.v1';
@@ -37,6 +41,12 @@ interface Step {
   passive?: boolean;
   /** the screen does not scroll: leave it where it is even while the target is off screen */
   noScroll?: boolean;
+  /**
+   * The target sits on a strip that turns its own pages sideways (the shop's cards): the step turns the page
+   * (onPage), and the guide scrolls up and down only. A sideways scrollIntoView moves the strip just far enough to
+   * show the card's edge, and the strip's snap pulls it straight back to the page it was on.
+   */
+  paged?: boolean;
   enter?: () => void;
 }
 
@@ -62,8 +72,27 @@ function arenaTarget(): Target {
   return btn;
 }
 
+/**
+ * The shop card to buy second: the pair's other card while it is still a new skill the gold pays for and it chains
+ * with what the player owns (they may have bought something else first), else any card that chains with an owned
+ * skill (-1 = none).
+ */
+function secondOffer(r: Readonly<NonNullable<ReturnType<typeof H.run>>>): number {
+  const o = pair ? r.shop[pair[1]] : null;
+  if (pair && o && o.v === '' && R.priceOf(o) <= r.gold && r.skills.some((k) => chains(k, o))) return pair[1];
+  return partnerOffer(r);
+}
 const offerCard = (i: number) => (i >= 0 ? $(`.card.offer[data-tip="s:${i}"]`) : null);
 const anyBuyable = () => $('.card.offer:not(.nobuy)');
+/**
+ * The shop card to point at, with the shop turned to its page: phones show 1 or 3 cards a page, and the taps that
+ * would turn the page are outside the spotlight (blocked), so a card on another page could never be bought.
+ */
+function onPage(card: Element | null): Element | null {
+  const m = /^s:(\d+)$/.exec(card?.getAttribute('data-tip') ?? '');
+  if (m) H.showOffer(Number(m[1]));
+  return card;
+}
 
 const STEPS: Step[] = [
   {
@@ -71,7 +100,8 @@ const STEPS: Step[] = [
     title: () => L('สวัสดี! 👋', 'Hi there! 👋'),
     text: () => L('มาเล่นเกมแรกด้วยกัน ใช้เวลาแค่ 1 นาที', 'Let’s play your first game together. It takes about a minute.'),
     next: () => L('เริ่มเลย ▶', 'Let’s go ▶'),
-    onNext: () => H.goTown(H.runActive() ? undefined : tutorialSeed()),
+    // the seed is picked against the hero offer this player really gets (ui.ts picks again when that offer changes)
+    onNext: () => H.goTown(H.runActive() ? undefined : tutorialSeed),
   },
   {
     id: 'town',
@@ -96,27 +126,37 @@ const STEPS: Step[] = [
   {
     id: 'buy1',
     view: 'shop',
+    paged: true,
     target: () => {
       const r = H.run();
-      if (r && !r.skills.length) pair ??= chainPair(r);
-      return offerCard(pair?.[0] ?? -1) ?? anyBuyable();
+      if (r && !r.skills.length) pair ??= tutorialPair(r)?.pair ?? null;
+      return onPage(offerCard(pair?.[0] ?? -1) ?? anyBuyable());
     },
-    text: () => L('กดค้างที่ skill นี้จนเต็มเพื่อซื้อ ตอนสู้มันจะทำงานเอง', 'Hold this skill until it fills to buy it. In a fight it fires all by itself.'),
+    // one tap buys by default; "Hold to buy" is a setting (buyMode.ts)
+    text: () =>
+      holdToBuy()
+        ? L('กดค้างที่ skill นี้จนเต็มเพื่อซื้อ ตอนสู้มันจะทำงานเอง', 'Hold this skill until it fills to buy it. In a fight it fires all by itself.')
+        : L('แตะ skill นี้เพื่อซื้อ ตอนสู้มันจะทำงานเอง', 'Tap this skill to buy it. In a fight it fires all by itself.'),
     done: () => skills() >= 1,
   },
   {
     id: 'buy2',
     view: 'shop',
+    paged: true,
     enter: () => H.drawer(false), // the drawer opened on the first buy: the next card must not be under it
     target: () => {
       const r = H.run();
-      return (r ? offerCard(partnerOffer(r)) : null) ?? anyBuyable();
+      return onPage((r ? offerCard(secondOffer(r)) : null) ?? anyBuyable());
     },
-    title: () => (H.run() && partnerOffer(H.run()!) >= 0 ? L('🔗 ตัวนี้ต่อโซ่ได้!', '🔗 This one chains!') : ''),
+    title: () => (H.run() && secondOffer(H.run()!) >= 0 ? L('🔗 ตัวนี้ต่อโซ่ได้!', '🔗 This one chains!') : ''),
     text: () =>
-      H.run() && partnerOffer(H.run()!) >= 0
-        ? L('กดค้างซื้อเลย มันจะไปวางติดกับตัวแรก', 'Hold to buy it: it goes right next to your first skill.')
-        : L('กดค้างซื้ออีก 1 skill', 'Hold to buy one more skill.'),
+      H.run() && secondOffer(H.run()!) >= 0
+        ? holdToBuy()
+          ? L('กดค้างซื้อเลย มันจะไปวางติดกับตัวแรก', 'Hold to buy it: it goes right next to your first skill.')
+          : L('แตะซื้อเลย มันจะไปวางติดกับตัวแรก', 'Tap to buy it: it goes right next to your first skill.')
+        : holdToBuy()
+          ? L('กดค้างซื้ออีก 1 skill', 'Hold to buy one more skill.')
+          : L('แตะซื้ออีก 1 skill', 'Tap to buy one more skill.'),
     done: () => skills() >= 2 || !anyBuyable(),
   },
   {
@@ -124,8 +164,13 @@ const STEPS: Step[] = [
     view: 'shop',
     target: () => [$('.sv-mine .chain-panel'), $('.sv-mine .skilllist')].filter((e): e is Element => !!e),
     title: () => L('🔗 วางติดกัน = ต่อโซ่', '🔗 Side by side = a chain'),
-    // the chain panel right under this bubble already shows it as a picture: [skill] + [skill] = bonus
-    text: () => L('สองตัวนี้ติดกัน เลยได้โบนัสตามรูป ☝', 'These two sit together, so they get the bonus in the picture ☝'),
+    // the chain panel right under this bubble already shows it as a picture: [skill] + [skill] = bonus.
+    // Only when the two really chain: a shop without a pair (a run that was open already, a Ranked or on-chain
+    // offer) gets the rule and where to look, never a bonus that is not there.
+    text: () =>
+      hasChain(H.run()?.skills ?? [])
+        ? L('สองตัวนี้ติดกัน เลยได้โบนัสตามรูป ☝', 'These two sit together, so they get the bonus in the picture ☝')
+        : L('บาง skill วางติดกันแล้วได้โบนัส ตอนนี้ยังไม่มีคู่ ลองหาในร้านวันถัดไป', 'Some skills give a bonus when they sit together. No pair yet: look for one in later shops.'),
     next: () => L('เข้าใจแล้ว ▶', 'Got it ▶'),
   },
   {
@@ -322,7 +367,8 @@ function tick() {
   if (!step.noScroll && els[0] && rect && scrollTries < 3 && now - lastScroll > 700) {
     const fits = rect.height < innerHeight * 0.8;
     const off = fits ? rect.top < 0 || rect.bottom > innerHeight - 70 : rect.top < 0 || rect.top > innerHeight * 0.5;
-    if (off || rect.left < 0 || rect.right > innerWidth) {
+    const offX = rect.left < 0 || rect.right > innerWidth;
+    if (step.paged ? off && !offX : off || offX) {
       els[0].scrollIntoView({ block: fits ? 'center' : 'start', inline: 'nearest', behavior: 'smooth' });
       scrollTries++;
       lastScroll = now;
@@ -365,7 +411,9 @@ function onKey(e: KeyboardEvent) {
 function finish(how: 'done' | 'skipped') {
   if (!root) return;
   store(how);
+  track('tutorial_done', { action: how, step: idx }); // done or skipped, and the guide step it ended on
   H.setTutorialFight(false);
+  H.dropSeedPick();
   cancelAnimationFrame(raf);
   for (const t of GUARDED) window.removeEventListener(t, guard, true);
   window.removeEventListener('keydown', onKey, true);
@@ -378,6 +426,7 @@ function finish(how: 'done' | 'skipped') {
 /** Start the guided tutorial from the welcome card. */
 export function startGuide() {
   if (root) return;
+  track('tutorial_start');
   pair = null;
   idx = 0;
   shownStep = -1;
@@ -432,15 +481,10 @@ export function openHelp() {
   draw();
   redrawHelp = draw;
   const close = () => {
+    if (!box.isConnected) return;
     box.remove();
     redrawHelp = null;
-    window.removeEventListener('keydown', key, true);
-  };
-  const key = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      close();
-    }
+    done();
   };
   box.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-h]');
@@ -460,9 +504,9 @@ export function openHelp() {
       void replayZone(b.dataset.z ?? '');
     }
   });
-  window.addEventListener('keydown', key, true);
   document.body.appendChild(box);
-  (box.querySelector('[data-h="guide"]:not([disabled])') as HTMLElement | null)?.focus();
+  // Escape and Back close the chooser through the layer stack
+  const done = openLayer(box, close, { focus: box.querySelector<HTMLElement>('[data-h="guide"]:not([disabled])') ?? undefined });
 }
 
 /** Offer the story and then the guide on the first visit (not to players who already saw the old slides, not mid-run, not on a replay link). */

@@ -2,6 +2,8 @@
 // player id when there is one, and a handful of allowed event names (the server drops anything else).
 // Events are batched and sent with sendBeacon when the page hides, so they never slow the game down.
 
+import type { ClientEvent, EventProps } from '../../shared/events';
+
 const VID_KEY = 'mochi.vid';
 const PID_KEY = 'mochi.pid';
 
@@ -33,11 +35,11 @@ export function deviceKind(): 'phone' | 'tablet' | 'desktop' {
   return w < 600 ? 'phone' : 'tablet';
 }
 
-type Props = Partial<Record<'screen' | 'hero' | 'src' | 'lang' | 'device' | 'day' | 'wins', string | number>>;
-let queue: ({ e: string } & Props)[] = [];
+type Props = EventProps;
+let queue: ({ e: ClientEvent } & Props)[] = [];
 let timer: number | undefined;
 
-function flush(beacon = false) {
+export function flushTracking(beacon = false) {
   if (timer) clearTimeout(timer);
   timer = undefined;
   if (!queue.length) return;
@@ -50,13 +52,16 @@ function flush(beacon = false) {
   }
 }
 
-export function track(e: string, props: Props = {}) {
+/** Queue one event. Only the names in shared/events.ts: the server drops any other. */
+export function track(e: ClientEvent, props: Props = {}) {
   queue.push({ e, ...props });
-  if (queue.length >= 20) flush();
-  else if (!timer) timer = window.setTimeout(() => flush(), 4000);
+  if (queue.length >= 20) flushTracking();
+  else if (!timer) timer = window.setTimeout(() => flushTracking(), 4000);
 }
 
-addEventListener('pagehide', () => flush(true));
-addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flush(true);
-});
+if (typeof window !== 'undefined') {
+  addEventListener('pagehide', () => flushTracking(true));
+  addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushTracking(true);
+  });
+}

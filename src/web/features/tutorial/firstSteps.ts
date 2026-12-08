@@ -12,15 +12,21 @@ import * as M from '../records/meta';
 import { farm } from '../town/farmUI';
 import { vault } from '../town/vaultUI';
 import { tower } from '../tower/towerUI';
+import { openLayer } from '../../ui/layers';
+import { track } from '../../app/track';
+import type { FirstStepId } from '../../../shared/events';
 
 // per player: another account in the same browser starts its own path
 const KEY = () => 'mm.steps.v1:' + M.playerId();
 const HIDE_KEY = () => 'mm.steps.hidden:' + M.playerId();
 /** runs this account finished: the server's count (any device), else this browser's history */
 const runsDone = () => Math.max(vault?.runs ?? 0, M.localHistory().length);
+/** a brand-new player (no finished run yet): the town shows the first steps only, no other news card */
+export const beforeFirstRun = () => runsDone() < 1;
 
 interface StepDef {
-  id: string;
+  /** also the `first_step` event's step: the admin funnel lists them in shared/events.ts order */
+  id: FirstStepId;
   th: string;
   en: string;
   done: () => boolean;
@@ -85,6 +91,7 @@ const hidden = () => {
   }
 };
 
+const told = new Set<string>();
 /** the next step not done yet (steps done once stay done, even if a hero is recalled later) */
 function progress() {
   const done = doneSet();
@@ -93,6 +100,10 @@ function progress() {
     if (!done.has(s.id) && s.done()) {
       done.add(s.id);
       changed = true;
+      // once per step and browser (the done set is kept; `told` covers a browser that blocks storage)
+      const key = `${M.playerId()}:${s.id}`; // per player, like the done set
+      if (!told.has(key)) track('first_step', { step: s.id });
+      told.add(key);
     }
   if (changed) saveDone(done);
   return { done, next: STEPS.find((s) => !done.has(s.id)) ?? null };
@@ -108,8 +119,8 @@ export function firstStepsHTML(): string {
   return `<div class="fsteps glass" role="status"><small>${L('ก้าวแรก', 'First steps')} ${n}/${STEPS.length}</small>
     <b>${esc(L(next.th, next.en))}</b>
     <span class="fsteps-b"><button class="small primary" data-a="${g.a}" data-i="${esc(g.i)}">${esc(L(g.th, g.en))}</button>
-    <button class="small ghost" data-a="glossary">${L('📖 คำศัพท์', '📖 Words')}</button>
-    <button class="small ghost" data-a="stepsHide" title="${esc(L('ซ่อน', 'Hide'))}">✕</button></span>
+    <button class="small ghost" data-a="glossary" aria-label="${esc(L('คำศัพท์', 'Words'))}" title="${esc(L('คำศัพท์', 'Words'))}">📖<span class="fsteps-w"> ${L('คำศัพท์', 'Words')}</span></button>
+    <button class="small ghost" data-a="stepsHide" title="${esc(L('ซ่อน', 'Hide'))}" aria-label="${esc(L('ซ่อนการ์ดก้าวแรก', 'Hide the first-steps card'))}">✕</button></span>
     <span class="fsteps-dots">${STEPS.map((s) => `<i class="${done.has(s.id) ? 'on' : s === next ? 'now' : ''}"></i>`).join('')}</span></div>`;
 }
 
@@ -125,7 +136,7 @@ export function hideSteps(show = false) {
 // ---------- glossary ----------
 let box: HTMLDivElement | null = null;
 export function openGlossary() {
-  box?.remove();
+  box?.querySelector<HTMLElement>('.rn-x')?.click();
   box = document.createElement('div');
   box.className = 'modal rn-modal';
   box.setAttribute('role', 'dialog');
@@ -137,19 +148,17 @@ export function openGlossary() {
     <div class="rn-body"><section><h3>${L('เริ่มต้น', 'To start')}</h3><ul>${GLOSSARY.filter((t) => t.s1).map(row).join('')}</ul></section>
     <section><h3>${L('หอเวทและตลาด', 'Tower and market')}</h3><ul>${GLOSSARY.filter((t) => !t.s1).map(row).join('')}</ul></section></div></div>`;
   // closes on ✕, a tap outside the box, or Esc (a modal dialog must close with Esc)
+  const el = box;
   const close = () => {
-    box?.remove();
-    box = null;
-    document.removeEventListener('keydown', onKey);
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close();
+    if (!el.isConnected) return;
+    el.remove();
+    if (box === el) box = null;
+    done();
   };
   box.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     if (t === box || t.closest('.rn-x')) close();
   });
-  document.addEventListener('keydown', onKey);
   document.body.appendChild(box);
-  box.querySelector<HTMLButtonElement>('.rn-x')?.focus();
+  const done = openLayer(box, close, { focus: box.querySelector<HTMLButtonElement>('.rn-x') ?? undefined });
 }

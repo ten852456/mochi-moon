@@ -1,0 +1,30 @@
+/* The note for a run that a game update closed (runCarry.ts): over everything, under the rank-up ceremony. */
+.rc-note {
+  position: fixed; inset: 0; z-index: 8900; display: grid; place-items: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(21, 14, 39, 0.86); color: #fff4e4; animation: rc-in 0.25s ease-out;
+}
+.rc-box {
+  display: flex; flex-direction: column; gap: 8px; width: min(420px, 100%); max-height: 100%; overflow: auto; padding: 20px 20px 18px;
+  border-radius: 22px; background: #2a2150; border: 3px solid #ffe3a3; box-shadow: 0 8px 0 #150e27, 0 0 40px rgba(255, 227, 163, 0.18); text-align: left;
+}
+.rc-k { font: 600 0.8rem Kanit, sans-serif; color: #ffd572; letter-spacing: 1px; }
+.rc-box h2 { margin: 0; font: 700 1.5rem Mitr, Kanit, sans-serif; color: #fff4e4; }
+.rc-box p { margin: 0; font-size: 0.95rem; line-height: 1.5; color: #e9e0ff; }
+.rc-keeps { margin: 2px 0; padding: 10px 12px; list-style: none; display: flex; flex-direction: column; gap: 6px; border-radius: 14px; background: #1f4a33; color: #d8f5e4; font-size: 0.95rem; }
+.rc-keeps li::before { content: '✓ '; color: #5fdc84; font-weight: 700; }
+.rc-keeps b { color: #fff4e4; }
+.rc-box .rc-rest { font-size: 0.85rem; color: #d4c8f7; }
+.rc-ok {
+  margin-top: 8px; min-height: 52px; border-radius: 16px; border: none; background: #ffe3a3; color: #3a2b48; cursor: pointer;
+  font: 700 1.1rem Mitr, Kanit, sans-serif; box-shadow: 0 0 0 3px #ffd572, inset 0 3px 0 rgba(255, 255, 255, 0.5), 0 4px 0 #8a6d2c;
+}
+.rc-ok:focus-visible { outline: 3px solid #fff4e4; outline-offset: 3px; }
+@keyframes rc-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .rc-note { animation: none; } }
+@media (max-height: 420px) {
+  .rc-box { gap: 4px; padding: 12px 16px; }
+  .rc-box h2 { font-size: 1.2rem; }
+  .rc-box p, .rc-keeps { font-size: 0.85rem; line-height: 1.35; }
+  .rc-ok { min-height: 44px; margin-top: 4px; }
+}

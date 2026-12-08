@@ -1,12 +1,16 @@
 // POST /api/fight and GET /api/scout.
 import { randomInt, randomUUID } from 'node:crypto';
 import { SIM_VERSION, simulate } from '../../sim/combat';
-import { START_HP, WIN_TARGET, damageFor, markKindFor } from '../../sim/run';
+import { RUN_VERSION, damageFor, markKindFor } from '../../sim/run';
+import { RULES, rulesOf } from '../../sim/rules';
+import { RUN_VERSION_UNSTAMPED, recordRunVersion, runCarries } from '../../shared/runVersion';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { LINES, type Build, type Line } from '../../sim/types';
 import { aiBuildFor, avoidMirror, candidates, lineOf, closest, streakOf, tierFor, tutorialOpponent } from '../game/match';
-import { PER_DAY_CAP, db, save, type BotTier, type FightRec, type RunTrack, type Snapshot } from '../store';
+import { PER_DAY_CAP, SPRINT_PER_DAY_CAP, db, save, type BotTier, type FightRec, type RunTrack, type Snapshot } from '../store';
 import { startRunGate, type RunStart } from './farm';
+import { recordDefense } from './defense';
+import { sprintSeedOf, takeSprintStart } from './sprint';
 import { MAX_DAY, cleanId, cleanName, cleanRating, intIn, relicOfferCheck, serverRelicOffer, spendCheck, validateBuild, type RunRecord } from '../game/validate';
 
 import { cardOf } from '../game/rank';
@@ -67,17 +71,19 @@ export function resolveMarks(
   for (const w of wishFroms) candidates.push(fill(false, w));
   if (prev.ghost && !prev.ledger) candidates.unshift(fill(true, prev.wishMarks ?? 0));
   for (const c of candidates) {
-    const v = validateBuild(c.build, day, rec, prev.lastChoice);
+    const v = validateBuild(c.build, day, rec, prev.lastChoice, rulesOf(prev));
     if (typeof v !== 'string' && spendCheck(prev, v, day, rec, prev.lastChoice).length) return c;
   }
   return candidates.at(-1) ?? { build: raw, revealed: [] };
 }
 
-function trackOf(runId: string, playerId: string, name: string): RunTrack {
-  const t = (db.tracks[runId] ??= { name, snaps: [], opps: [], days: {}, t: Date.now() });
+/** `relicSeed`: the seed a Moon Sprint's day-1 offer was dealt from (routes/sprint.ts); a new run's own otherwise */
+function trackOf(runId: string, playerId: string, name: string, relicSeed?: number): RunTrack {
+  const t = (db.tracks[runId] ??= { name, snaps: [], opps: [], days: {}, t: Date.now(), t0: Date.now() });
   t.name = name;
   t.playerId ??= playerId; // the run belongs to the player who started it
-  t.relicSeed ??= randomInt(0, 2 ** 32 - 1); // server-only: the run's relic offers (never sent)
+  t.relicSeed ??= relicSeed ?? randomInt(0, 2 ** 32 - 1); // server-only: the run's relic offers (never sent)
+  t.rv = RUN_VERSION; // a new run, or an older one this version carries on (checked in handleFight)
   t.t = Date.now();
   return t;
 }
@@ -93,13 +99,14 @@ function syncLegacy(t: RunTrack) {
     t.over = true;
     return;
   }
-  let hp = START_HP;
+  const rules = rulesOf(t);
+  let hp = rules.startHp;
   let ghost = false;
   let wins = 0;
   for (const d of days) {
     if (t.days[d] === 1) wins++;
     else hp -= damageFor(d);
-    if (wins >= WIN_TARGET) return void Object.assign(t, { hp, ghost, over: true });
+    if (wins >= rules.winTarget) return void Object.assign(t, { hp, ghost, over: true });
     if (hp <= 0) {
       if (ghost) return void Object.assign(t, { hp, ghost, over: true });
       ghost = true;
@@ -120,23 +127,39 @@ export function handleFight(body: any, ip = '?'): Res {
   // runIds are public (leaderboard, replays): only the run's owner may fight its days
   if (prev && prev.playerId !== playerId) return { status: 403, json: { error: 'not your run' } };
   if (prev?.finished) return { status: 409, json: { error: 'run already finished' } };
+  // a run from a run version this build does not carry takes no more fights: its rolls and prices may have changed.
+  // The current client closes it on load (POST /api/run/finish { outdated: true }); an open old tab is told to reload.
+  // The client says which run version it plays (`rv`; clients from before this field were all RUN_VERSION_UNSTAMPED):
+  // a tab left open across an update is refused too, before a new run of its old rules is started or a ticket taken.
+  const clientRv = body?.rv === undefined ? RUN_VERSION_UNSTAMPED : body.rv;
+  if (!runCarries(clientRv) || (prev && !runCarries(recordRunVersion(prev)))) return { status: 409, json: { error: 'this run is from before a game update: reload the page to close it', code: 'run_outdated' } };
   if (prev) syncLegacy(prev);
   if (prev?.over) return { status: 409, json: { error: 'run is over' } };
   // days are fought one by one in order: no skipping ahead, no repeating a day
   const fought = prev ? Object.keys(prev.days).length : 0;
   if ((prev && Object.hasOwn(prev.days, day)) || day !== fought + 1) return { status: 409, json: { error: fought >= day ? 'day already fought' : 'days must be fought in order' } };
   // sim v20: reveal hidden marks with the server's rolls (the kind is decided here, never by the client)
+  // run rules (src/sim/rules.ts): the run's first fight says them once (`rules: 'sprint'` = a Moon Sprint) and the
+  // server's record keeps them; from day 2 on only the record counts. Moon Sprint is Casual only: it never reaches
+  // Ranked (arena equality), and the guided first run is a Classic run. Refused before anything is spent.
+  const askedRules = body?.rules;
+  if (askedRules !== undefined && askedRules !== 'classic' && askedRules !== 'sprint') return bad('bad rules');
+  const rules = prev ? rulesOf(prev) : askedRules === 'sprint' ? RULES.sprint : RULES.classic;
+  if (!prev && rules.id === 'sprint' && body?.mode === 'ranked') return { status: 400, json: { error: 'Moon Sprint is a Casual run: Ranked plays the Classic rules', code: 'sprint_casual_only' } };
   const resolved = resolveMarks(body?.build, prev, day);
   if (!resolved) return bad('bad mark');
   const revealed = resolved.revealed;
   // the build must be one this run could own today, judged from the run's own record (results of earlier days)
-  const build = validateBuild(resolved.build, day, recordOf(prev), prev?.lastChoice);
+  const build = validateBuild(resolved.build, day, recordOf(prev), prev?.lastChoice, rules);
   if (typeof build === 'string') return bad(build);
   // the hero is bound to the run on its first fight: no switching hero (or counter-picking from /api/scout) mid-run
   if (prev?.hero && build.hero !== prev.hero) return bad('hero does not match this run');
   // day by day, the run pays for every change of its build: the running total must fit what its record earned
   // relics: only kept ones, plus on a relic day one of the 3 the server offered (security review)
-  const relicErr = relicOfferCheck(prev, build, day);
+  // a Moon Sprint's day-1 relic was dealt before this first fight (routes/sprint.ts): checked against that seed, which
+  // then becomes the run's. No seed dealt (the client never asked) = no relic on day 1.
+  const sprintSeed = !prev && rules.id === 'sprint' ? sprintSeedOf(playerId) : undefined;
+  const relicErr = relicOfferCheck(prev ?? (sprintSeed !== undefined ? { relicSeed: sprintSeed, hero: build.hero } : undefined), build, day);
   if (relicErr) return bad(relicErr);
   const ways = spendCheck(prev, build, day, recordOf(prev), prev?.lastChoice);
   if (!ways.length) return bad('implausible: this run could not have paid for this build');
@@ -154,6 +177,7 @@ export function handleFight(body: any, ip = '?'): Res {
   // Guided tutorial: the very first fight of a brand-new run, once per player, is against a training AI
   // (an easy bot with one skill, a fight the player wins). The server decides everything; the client only asks.
   const tutorial = body?.tutorial === true && day === 1 && !prev && !Object.hasOwn(db.tutorials, playerId);
+  if (tutorial && rules.id === 'sprint') return { status: 400, json: { error: 'the guided first run is a Classic run', code: 'sprint_casual_only' } };
   // Farm (docs/design/FARM.md): day 1 of a new run uses a free run or a ticket. Casual: the hero must be owned or in
   // today's rotation; Ranked (v5.1): body.seed must be the offer seed the server issued this player, and the hero one it offers. The tutorial run is free. Nothing is spent when the gate says no.
   // Arena modes: Casual is free, Ranked costs a ticket (body.mode === 'ranked'; anything else is casual).
@@ -164,7 +188,7 @@ export function handleFight(body: any, ip = '?'): Res {
     start = gate;
   }
   // Matchmaking: same day, closest rating, widening window, never the same opponent twice in a run. No counter-picking.
-  const { pool, window } = tutorial ? { pool: [] as Snapshot[], window: null } : candidates({ day, rating, runId, playerId, track: prev });
+  const { pool, window } = tutorial ? { pool: [] as Snapshot[], window: null } : candidates({ day, rating, runId, playerId, track: prev, rules: rules.id });
   let seed = randomInt(0, 2 ** 32 - 1);
   let opp: { snap?: Snapshot; name: string; build: Build; rating: number; ai: boolean; tier?: BotTier };
   let result: ReturnType<typeof simulate> | null = null;
@@ -183,26 +207,33 @@ export function handleFight(body: any, ip = '?'): Res {
     opp = { snap, name: snap.name, build: snap.build, rating: snap.rating, ai: false };
   } else {
     const tier = tierFor(day, rating, streak);
-    const aiB = aiBuildFor(day, randomInt(0, 2 ** 32 - 1), tier, avoidMirror(day, build.hero, Math.random()));
+    const aiB = aiBuildFor(day, randomInt(0, 2 ** 32 - 1), tier, avoidMirror(day, build.hero, Math.random()), rules.id);
     opp = { name: `AI · ${HEROES_BY_ID[aiB.hero].name}`, build: aiB, rating, ai: true, tier };
   }
 
   result ??= simulate(build, opp.build, seed, day);
   const won = result.winner === 0;
+  /** the id of this day's saved build (made below): the owner of the build it met may ask for a rematch against it */
+  const snapId = randomUUID();
   const score = won ? 1 : result.winner === -1 ? 0.5 : 0;
   // the tutorial fight is a fixed easy win: it never moves rating (fresh player ids would otherwise farm it)
   const newRating = tutorial ? rating : Math.round(rating + 32 * (score - expected(rating, opp.rating)));
   if (opp.snap) {
     opp.snap.rating = Math.round(opp.snap.rating + 32 * (1 - score - expected(opp.snap.rating, rating)));
     if (won) opp.snap.defLosses++;
-    else opp.snap.defWins++; // owner loses nothing; later: notify them their build won
+    else opp.snap.defWins++; // owner loses nothing
+    // the owner is told when they come back (routes/defense.ts); a draw is no result for them
+    if (result.winner !== -1) recordDefense(opp.snap.playerId, { won: !won, day, hero: opp.snap.build.hero, opp: name, oppHero: build.hero, snap: snapId });
   }
 
   // What this run has met and how each day went (no repeats, streak for the AI tier, verified wins at run end).
-  const track = trackOf(runId, playerId, name);
+  const track = trackOf(runId, playerId, name, sprintSeed);
+  if (sprintSeed !== undefined) takeSprintStart(playerId);
   track.hero ??= build.hero;
   if (start) {
     track.mode = start.mode;
+    // the mark is written once, with the mode the gate really gave (Casual), and only for a Moon Sprint
+    if (rules.id === 'sprint' && start.mode === 'casual') track.rules = 'sprint';
     if (start.shiny) track.shiny = true;
     if (start.casualNth) track.casualNth = start.casualNth;
   }
@@ -218,12 +249,12 @@ export function handleFight(body: any, ip = '?'): Res {
   track.days[day] = won ? 1 : result.winner === -1 ? 2 : 0;
   if (tutorial) track.tutorial = true;
   // same rules as the client (run.ts recordResult): a loss costs HP by day, the first death is the last chance
-  // at 1 HP, the second ends the run, WIN_TARGET wins end it too. A modified client can't fight past its end.
-  track.hp ??= START_HP;
+  // at 1 HP, the second ends the run, the rules' win target ends it too. A modified client can't fight past its end.
+  track.hp ??= rules.startHp;
   // a draw (near-even double KO) costs no HP, like run.ts recordResult
   if (!won && result.winner !== -1) track.hp -= damageFor(day);
   const winsSoFar = Object.values(track.days).filter((d) => d === 1).length;
-  if (winsSoFar >= WIN_TARGET) track.over = true;
+  if (winsSoFar >= rules.winTarget) track.over = true;
   else if (track.hp <= 0) {
     if (!track.ghost) {
       track.ghost = true;
@@ -240,13 +271,14 @@ export function handleFight(body: any, ip = '?'): Res {
   // Save this player's build for this day so others can fight it.
   const existing = db.snapshots.findIndex((s) => s.runId === runId && s.day === day);
   const snap: Snapshot = {
-    id: randomUUID(), runId, ...(playerId ? { playerId } : {}), name, day, build, rating: newRating, v: SIM_VERSION,
+    id: snapId, runId, ...(playerId ? { playerId } : {}), name, day, build, rating: newRating, v: SIM_VERSION,
     defWins: 0, defLosses: 0, createdAt: Date.now(), ...(track.shiny ? { shiny: true as const } : {}),
   };
   if (existing >= 0) db.snapshots[existing] = snap;
   else db.snapshots.push(snap);
-  const sameDay = db.snapshots.filter((s) => s.day === day);
-  if (sameDay.length > PER_DAY_CAP) {
+  // each rules' pool has its own cap per day, so Sprint builds never push a Classic build out
+  const sameDay = db.snapshots.filter((s) => s.day === day && rulesOf(s.build).id === rules.id);
+  if (sameDay.length > (rules.id === 'sprint' ? SPRINT_PER_DAY_CAP : PER_DAY_CAP)) {
     const oldest = sameDay.sort((a, b) => a.createdAt - b.createdAt)[0];
     db.snapshots.splice(db.snapshots.indexOf(oldest), 1);
   }
@@ -269,7 +301,7 @@ export function handleFight(body: any, ip = '?'): Res {
         name: opp.name, ai: opp.ai, ...(opp.tier ? { tier: opp.tier } : {}),
         line: lineOf(opp.build), build: opp.build, rating: opp.rating, ...(opp.snap?.shiny ? { shiny: true } : {}),
       },
-      mode: track.mode ?? 'ranked', ...(track.shiny ? { shiny: true } : {}),
+      mode: track.mode ?? 'ranked', ...(track.rules ? { rules: track.rules } : {}), ...(track.shiny ? { shiny: true } : {}),
       match: { window, pool: pool.length },
       ...(tutorial ? { tutorial: true } : {}),
       // hidden marks this fight revealed: list index → kind (the server's roll)
@@ -295,7 +327,9 @@ export function handleScout(q: URLSearchParams): Res {
   if (day === null || runId === null || playerId === null) return bad('bad request');
   const rating = cleanRating(q.get('rating'));
   const prev = runId ? db.tracks[runId] : undefined;
-  const { pool, window } = candidates({ day, rating, runId, playerId, track: prev });
+  // a run on record is scouted by its own rules; before its first fight the client says which it is about to start
+  const rules = prev ? rulesOf(prev).id : q.get('rules') === 'sprint' ? 'sprint' : 'classic';
+  const { pool, window } = candidates({ day, rating, runId, playerId, track: prev, rules });
   const counts = Object.fromEntries(LINES.map((a) => [a, 0])) as Record<Line, number>;
   for (const s of pool) counts[lineOf(s.build)]++;
   const total = pool.length;

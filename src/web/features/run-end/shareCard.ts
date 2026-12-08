@@ -22,6 +22,8 @@ export interface CardData {
   /** ★ count per skill (same order as skills) and the run's relics as "icon name" (sim v17) */
   stars?: number[];
   relics?: string[];
+  /** a Moon Sprint clear: a bolt over the hero, not a crown */
+  sprint?: boolean;
   /** localized lines */
   title: string;
   sub: string;
@@ -72,7 +74,7 @@ async function draw(d: CardData): Promise<Blob | null> {
   }
   const iconImg = (n: string) => load(iconURL(n).replace(/^url\("|"\)$/g, ''));
   const [bg, hero, dust, star, crown, ...skills] = await Promise.all([
-    load(IMAGES.bgTitle), load(svgSrc(sized(d.heroSvg, 420))), load(IMAGES.stardust), iconImg('star'), iconImg('crown'),
+    load(IMAGES.bgTitle), load(svgSrc(sized(d.heroSvg, 420))), load(IMAGES.stardust), iconImg('star'), iconImg(d.sprint ? 'bolt' : 'crown'),
     ...d.skills.slice(0, 8).map((id) => load(skillIcon(id))),
   ]);
   // night sky
@@ -86,7 +88,7 @@ async function draw(d: CardData): Promise<Blob | null> {
   shade.addColorStop(1, 'rgba(21,14,39,0.9)');
   g.fillStyle = shade;
   g.fillRect(0, 0, W, H);
-  // spotlight + hero + crown
+  // spotlight + hero + crown (a Moon Sprint clear: a bolt)
   const spot = g.createRadialGradient(300, 380, 20, 300, 380, 300);
   spot.addColorStop(0, 'rgba(255,227,163,0.55)');
   spot.addColorStop(1, 'rgba(255,227,163,0)');
@@ -179,7 +181,7 @@ export function cardBlob(d: CardData): Promise<Blob | null> {
   return p;
 }
 
-const fileName = (d: CardData) => `mochi-moon-crown-${d.wins}-${d.losses}.png`;
+const fileName = (d: CardData) => `mochi-moon-${d.sprint ? 'sprint' : 'crown'}-${d.wins}-${d.losses}.png`;
 
 /** Share the card (Web Share API with a file) or download it. Returns what happened. */
 export async function shareCard(d: CardData, text: string): Promise<'shared' | 'saved' | 'failed'> {

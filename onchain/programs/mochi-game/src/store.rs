@@ -594,6 +594,11 @@ pub fn do_store_act(ctx: Context<StoreAct>, ops: Vec<u8>) -> Result<()> {
 /// roll) is paid now; the VRF callback rolls it. No other store op until it is answered.
 pub fn do_crack_request(ctx: Context<CrackRequest>, id: u16) -> Result<()> {
     let a = &ctx.accounts;
+    // a Bright Seal takes the next serial of THE season's board: no other season's board (Config)
+    if let Some(b) = a.board.as_ref() {
+        let want = Pubkey::find_program_address(&[b"tboard", &a.config.current_season.to_le_bytes()], &crate::ID).0;
+        require_keys_eq!(b.key(), want, GameError::NotCurrentSeason);
+    }
     let (owner, req) = {
         let mut t = a.tower.load_mut()?;
         climb::tower_signer(&t, &a.signer)?;
@@ -853,6 +858,9 @@ pub struct CrackRequest<'info> {
     #[account(address = SLOT_HASHES_ID)]
     pub slot_hashes: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
+    /// the Config: names THE season, whose board the serial comes from
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
 }
 
 #[derive(Accounts)]
@@ -871,7 +879,7 @@ pub struct CrackApply<'info> {
 #[derive(Accounts)]
 pub struct LocalCrackApply<'info> {
     pub admin: Signer<'info>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(mut)]
     pub tower: AccountLoader<'info, Tower>,
     /// CHECK: as CrackApply

@@ -186,6 +186,7 @@ pub fn do_init_profile(ctx: Context<InitProfile>) -> Result<()> {
 }
 
 pub fn do_init_monument(ctx: Context<InitMonument>, season: u32) -> Result<()> {
+    check_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.payer.key(), false)?;
     prefund(&ctx.accounts.payer, &ctx.accounts.monument.to_account_info(), &ctx.accounts.system_program, 0)?;
     let mut m = ctx.accounts.monument.load_init()?;
     m.magic = MONUMENT_MAGIC;
@@ -209,7 +210,9 @@ pub fn do_revoke_profile_session(ctx: Context<ProfileOwner>) -> Result<()> {
 }
 
 pub fn do_farm_act(ctx: Context<FarmAct>, ops: Vec<u8>) -> Result<()> {
-    season_active(&ctx.accounts.season)?;
+    // the Profile outlives the season: only THE season (Config) may turn it over and take its pour. The one place
+    // that decides it (season_current): a later "town with no season" changes it here and in do_farm_request.
+    season_current(&ctx.accounts.config, &ctx.accounts.season)?;
     let (now, sid) = (now_ms()?, ctx.accounts.season.id);
     let mut p = profile_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
     require!(p.pend_state == PEND_NONE, GameError::Pending);
@@ -243,7 +246,7 @@ pub fn do_farm_act(ctx: Context<FarmAct>, ops: Vec<u8>) -> Result<()> {
 /// REQUEST: the batch is checked against the town as it is (a dry run with a placeholder roll: whether an action is
 /// allowed never depends on the roll) and fixed until the VRF callback applies it. An empty batch = only the season turn.
 pub fn do_farm_request(ctx: Context<FarmRequest>, ops: Vec<u8>) -> Result<()> {
-    season_active(&ctx.accounts.season)?;
+    season_current(&ctx.accounts.config, &ctx.accounts.season)?;
     let (now, sid, slot) = (now_ms()?, ctx.accounts.season.id, Clock::get()?.slot);
     let (owner, req) = {
         let mut p = profile_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
@@ -302,7 +305,7 @@ fn request_farm_vrf(ctx: &Context<FarmRequest>, owner: Pubkey, req: u32) -> Resu
 /// APPLY (the VRF callback): season turn, then the batch, all-or-nothing (a batch that no longer applies is spent and
 /// changes nothing but the turn and the day). Once: the request is cleared first; another `req` is refused.
 pub fn do_farm_apply<'info>(
-    profile: &AccountLoader<'info, Profile>, season: &Season, monument: &AccountLoader<'info, Monument>, prev: &AccountInfo<'info>,
+    profile: &AccountLoader<'info, Profile>, season: &GameSeason, monument: &AccountLoader<'info, Monument>, prev: &AccountInfo<'info>,
     randomness: &[u8; 32], req: u32,
 ) -> Result<()> {
     let (now, sid) = (now_ms()?, season.id);
@@ -370,6 +373,11 @@ pub struct InitMonument<'info> {
     #[account(init, payer = payer, space = 8 + core::mem::size_of::<Monument>(), seeds = [b"monument".as_ref(), &season.to_le_bytes()], bump)]
     pub monument: AccountLoader<'info, Monument>,
     pub system_program: Program<'info, System>,
+    /// the Game Admin or the TEE Operator (`payer` above), for a season being set up
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
+    pub season_acc: Account<'info, GameSeason>,
 }
 
 #[derive(Accounts)]
@@ -385,9 +393,12 @@ pub struct FarmAct<'info> {
     pub owner: Signer<'info>,
     #[account(mut)]
     pub profile: AccountLoader<'info, Profile>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(mut, seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
     pub monument: AccountLoader<'info, Monument>,
+    /// the Config: the season must be THE current one
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
 }
 
 /// farm_request / retry_farm_request: as FarmAct + the last season's monument (the season turn reads it; = this
@@ -398,7 +409,7 @@ pub struct FarmRequest<'info> {
     pub owner: Signer<'info>,
     #[account(mut)]
     pub profile: AccountLoader<'info, Profile>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
     pub monument: AccountLoader<'info, Monument>,
     /// CHECK: the PDA of the season the town turns over from (checked in the handler); may not exist
@@ -414,6 +425,9 @@ pub struct FarmRequest<'info> {
     #[account(address = SLOT_HASHES_ID)]
     pub slot_hashes: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
+    /// the Config: the season must be THE current one
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
 }
 
 #[derive(Accounts)]
@@ -423,7 +437,7 @@ pub struct FarmApply<'info> {
     pub vrf_program_identity: Signer<'info>,
     #[account(mut)]
     pub profile: AccountLoader<'info, Profile>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(mut, seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
     pub monument: AccountLoader<'info, Monument>,
     /// CHECK: checked in the handler when a season turn reads it
@@ -436,7 +450,7 @@ pub struct LocalFarmApply<'info> {
     pub admin: Signer<'info>,
     #[account(mut)]
     pub profile: AccountLoader<'info, Profile>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(mut, seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
     pub monument: AccountLoader<'info, Monument>,
     /// CHECK: checked in the handler when a season turn reads it

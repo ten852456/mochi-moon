@@ -140,7 +140,12 @@ pub struct Tower {
     /// the band being played: BAND_PURE, BAND_FAIR, then BAND_FULL (which pays)
     pub band: u8,
     pub band_reached: [u8; 2],
-    pub _p3: [u8; 5],
+    /// defence in depth (owner 2026-12-09): the highest new-style season id (Config ids, which only grow) this
+    /// Tower's record has rolled into, little-endian; 0 = none yet (these bytes were spare padding, zero in every
+    /// Tower made before). roll_record refuses to roll into a lower or equal id. The Config current-season check
+    /// is the real guard; this one holds even if that check were ever missed.
+    pub season_guard: [u8; 4],
+    pub _p3: [u8; 1],
     pub _pad: [u8; TOWER_PAD],
 }
 // the browser reads the Tower at fixed offsets (features/chain/towerChain.ts): climb state 224 B, the store at 2,576,
@@ -197,9 +202,13 @@ pub fn tower_signer(t: &Tower, signer: &Signer) -> Result<()> {
     require!(t.owner == k || session_ok, GameError::NotOwner);
     Ok(())
 }
-/// the season's record: a new season starts at 1 banked climb, each new day banks one more (up to BANK_MAX)
-fn roll_record(t: &mut Tower, sid: u32, day: u32) {
+/// the season's record: a new season starts at 1 banked climb, each new day banks one more (up to BANK_MAX). A new
+/// record only for a season above every one this Tower rolled into before (season_guard): a record never goes back.
+pub fn roll_record(t: &mut Tower, sid: u32, day: u32) -> Result<()> {
     if t.season != sid {
+        let guard = u32::from_le_bytes(t.season_guard);
+        require!(sid > guard, GameError::NotCurrentSeason);
+        t.season_guard = sid.to_le_bytes();
         t.season = sid;
         t.day = day;
         t.bank = 1;
@@ -213,6 +222,7 @@ fn roll_record(t: &mut Tower, sid: u32, day: u32) {
         }
         t.day = day;
     }
+    Ok(())
 }
 
 fn read_climb(t: &Tower) -> ClimbState {
@@ -327,6 +337,7 @@ pub fn do_init_tower_slices(ctx: Context<InitTowerSlices>) -> Result<()> {
 }
 
 pub fn do_init_board(ctx: Context<InitTowerBoard>, season: u32) -> Result<()> {
+    check_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.payer.key(), false)?;
     prefund(&ctx.accounts.payer, &ctx.accounts.board.to_account_info(), &ctx.accounts.system_program, 0)?;
     let mut b = ctx.accounts.board.load_init()?;
     b.magic = BOARD_MAGIC;
@@ -393,7 +404,8 @@ pub fn book_run(tower: &AccountInfo, owner: &Pubkey, prof: &Profile, b: &[u8; BU
 /// taken (0-2 each, out of the store until the climb's end); spends a banked climb; asks the VRF for the seed.
 pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3], rule: u8, ration: u8, spare: u8) -> Result<()> {
     let a = &ctx.accounts;
-    season_active(&a.season)?;
+    // the Tower outlives the season: only THE season may open its record (Config), not any season passed in
+    season_current(&a.config, &a.season)?;
     let (sid, day, slot) = (a.season.id, game_day(town::now_ms()?), Clock::get()?.slot);
     let (owner, no) = {
         let mut t = a.tower.load_mut()?;
@@ -408,7 +420,7 @@ pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3], rule: u8, ration: u8, s
             require!(t.saves[h as usize * SAVE_BYTES] == 1, GameError::NoSave);
         }
         require!(t.store.crack_state == store::CR_NONE, GameError::Pending);
-        roll_record(&mut t, sid, day);
+        roll_record(&mut t, sid, day)?;
         require!(t.bank >= 1, GameError::NoClimbLeft);
         store::lock_gear(&mut t.store, &heroes, rule, ration, spare)?;
         t.bank -= 1;
@@ -694,6 +706,11 @@ pub struct InitTowerBoard<'info> {
     #[account(init, payer = payer, space = 8 + core::mem::size_of::<TowerBoard>(), seeds = [b"tboard".as_ref(), &season.to_le_bytes()], bump)]
     pub board: AccountLoader<'info, TowerBoard>,
     pub system_program: Program<'info, System>,
+    /// the Game Admin or the TEE Operator (`payer` above), for a season being set up
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
+    pub season_acc: Account<'info, GameSeason>,
 }
 
 #[derive(Accounts)]
@@ -711,7 +728,7 @@ pub struct TowerLock<'info> {
     #[account(mut)]
     pub tower: AccountLoader<'info, Tower>,
     pub profile: AccountLoader<'info, Profile>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     /// CHECK: the ephemeral VRF queue
     #[account(mut, address = DEFAULT_EPHEMERAL_QUEUE.to_bytes().into())]
     pub oracle_queue: UncheckedAccount<'info>,
@@ -723,6 +740,9 @@ pub struct TowerLock<'info> {
     #[account(address = SLOT_HASHES_ID)]
     pub slot_hashes: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
+    /// the Config: the season must be THE current one
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
 }
 
 #[derive(Accounts)]
@@ -738,7 +758,7 @@ pub struct TowerSeed<'info> {
 #[derive(Accounts)]
 pub struct LocalTowerSeed<'info> {
     pub admin: Signer<'info>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(mut)]
     pub tower: AccountLoader<'info, Tower>,
 }

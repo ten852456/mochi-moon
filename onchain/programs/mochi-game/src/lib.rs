@@ -44,6 +44,9 @@ pub use store::*;
 pub mod market;
 /// the public board: name, score, wins, losses and final build of each best finished Ranked run (no lasting replays)
 pub mod board;
+/// seasons: Config, the Game Admin and TEE Operator, the season lifecycle (docs/design/SEASON-ADMIN.md)
+pub mod season;
+pub use season::*;
 pub use market::*;
 
 declare_id!("7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r");
@@ -102,11 +105,6 @@ pub const VRF_IDENTITY_BUMP: u8 = 255;
 /// The VRF program's scoped identity for this program (["identity", this program], VRF program): the only signer
 /// our VRF callbacks accept. The SDK's `#[vrf_callback]` derives it on every callback; here it is a constant.
 pub const VRF_SCOPED_IDENTITY: Pubkey = pubkey!("Ca8vDCEQQmG1EsPLNDrZr9SZCzyEoaQcdM6Es7XLmtUh");
-/// The only key that may open a season (and with it a pool, ranking, board, monument: their `has_one = admin`). An open
-/// `init_season` let any wallet make its own season, and every new season gives a Tower record a fresh bank and fresh
-/// first clears (climb.rs roll_record). The devnet test program's upgrade authority; a local build (`--features
-/// local`, whose scripts make a new admin each run) leaves it open. Another deployment changes it with its program id.
-pub const SEASON_ADMIN: Pubkey = pubkey!("DcU6JyYwc8c4hbZooiM9dTkN2QNtNowjWQB2pByDdBvm");
 
 #[ephemeral]
 #[program]
@@ -115,30 +113,71 @@ pub mod mochi_game {
 
     // ======================= Solana (base layer) =======================
 
-    /// `secret_commit` = sha256(season secret): fixes the season secret before any run starts (RANDOMNESS.md §2)
-    pub fn init_season(ctx: Context<InitSeason>, id: u32, start_ts: i64, end_ts: i64, secret_commit: [u8; 32]) -> Result<()> {
-        #[cfg(not(feature = "local"))]
-        require_keys_eq!(ctx.accounts.admin.key(), SEASON_ADMIN, GameError::NotOwner);
-        ctx.accounts.season.secret_commit = secret_commit;
-        require!(end_ts > start_ts, GameError::BadTime);
-        let s = &mut ctx.accounts.season;
-        s.admin = ctx.accounts.admin.key();
-        s.id = id;
-        s.start_ts = start_ts;
-        s.end_ts = end_ts;
-        Ok(())
-    }
+    // ---- seasons (season.rs): the Config, the Game Admin, the TEE Operator, the lifecycle ----
 
-    /// Admin: move the season end (only while the season is running, never into the past).
-    pub fn set_season_end(ctx: Context<SetSeasonEnd>, end_ts: i64) -> Result<()> {
-        let now = Clock::get()?.unix_timestamp;
-        let s = &mut ctx.accounts.season;
-        require!(now < s.end_ts && end_ts > now && end_ts > s.start_ts, GameError::BadTime);
-        s.end_ts = end_ts;
-        Ok(())
+    /// Once, by the program's upgrade authority: name the Game Admin and the TEE Operator (default() = none).
+    pub fn init_config(ctx: Context<InitConfig>, admin: Pubkey, operator: Pubkey, min_end_notice: i64) -> Result<()> {
+        season::do_init_config(ctx, admin, operator, min_end_notice)
+    }
+    /// Admin: propose the next admin (default() withdraws); it takes effect when they `accept_admin`.
+    pub fn propose_admin(ctx: Context<ConfigAdmin>, new_admin: Pubkey) -> Result<()> {
+        season::do_propose_admin(ctx, new_admin)
+    }
+    pub fn accept_admin(ctx: Context<AcceptAdmin>) -> Result<()> {
+        season::do_accept_admin(ctx)
+    }
+    /// Admin: name the TEE Operator (default() = none).
+    pub fn set_operator(ctx: Context<ConfigAdmin>, operator: Pubkey) -> Result<()> {
+        season::do_set_operator(ctx, operator)
+    }
+    /// Admin: a new season, Draft. `id` above every id used before. `secret_commit` = sha256(season secret)
+    /// (RANDOMNESS.md §2), `metadata_hash` = sha256 of its off-chain name / text / art.
+    pub fn create_season(ctx: Context<CreateSeason>, id: u32, start_ts: i64, end_ts: i64, secret_commit: [u8; 32], metadata_hash: [u8; 32]) -> Result<()> {
+        season::do_create_season(ctx, id, start_ts, end_ts, secret_commit, metadata_hash)
+    }
+    /// Admin, Draft only: its times and secret commitment.
+    pub fn edit_season(ctx: Context<SeasonAdmin>, start_ts: i64, end_ts: i64, secret_commit: [u8; 32]) -> Result<()> {
+        season::do_edit_season(ctx, start_ts, end_ts, secret_commit)
+    }
+    pub fn set_season_metadata(ctx: Context<SeasonAdmin>, metadata_hash: [u8; 32]) -> Result<()> {
+        season::do_set_season_metadata(ctx, metadata_hash)
+    }
+    /// Admin: Draft → Scheduled, the next season (one at a time).
+    pub fn schedule_season(ctx: Context<SeasonAdmin>) -> Result<()> {
+        season::do_schedule(ctx)
+    }
+    /// Admin: Scheduled → Draft, before its start.
+    pub fn unschedule_season(ctx: Context<SeasonAdmin>) -> Result<()> {
+        season::do_unschedule(ctx)
+    }
+    /// Admin: a Draft / Scheduled season is dropped for good.
+    pub fn cancel_season(ctx: Context<SeasonAdmin>) -> Result<()> {
+        season::do_cancel_season(ctx)
+    }
+    /// Admin: move the end (a running season: later any time, earlier only with `Config.min_end_notice`).
+    pub fn set_season_end(ctx: Context<SeasonAdmin>, end_ts: i64) -> Result<()> {
+        season::do_set_end(ctx, end_ts)
+    }
+    /// The next season starts: anyone once its start came (the crank), the admin earlier. The season it replaces
+    /// must be over (this ends it when its end came).
+    pub fn activate_season(ctx: Context<ActivateSeason>) -> Result<()> {
+        season::do_activate(ctx)
+    }
+    /// Admin or operator: THE season pauses (new actions refused; callbacks and climbs in flight still land).
+    pub fn pause_season(ctx: Context<SeasonCall>) -> Result<()> {
+        season::do_pause(ctx)
+    }
+    /// Admin only.
+    pub fn resume_season(ctx: Context<SeasonCall>) -> Result<()> {
+        season::do_resume(ctx)
+    }
+    /// The admin any time; anyone once its end came. Final.
+    pub fn end_season(ctx: Context<SeasonCall>) -> Result<()> {
+        season::do_end(ctx)
     }
 
     pub fn init_pool(ctx: Context<InitPool>, season: u32, shard: u16) -> Result<()> {
+        check_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.admin.key(), false)?;
         prefund(&ctx.accounts.admin, &ctx.accounts.pool.to_account_info(), &ctx.accounts.system_program, 0)?;
         let mut p = ctx.accounts.pool.load_init()?;
         p.magic = POOL_MAGIC;
@@ -150,6 +189,7 @@ pub mod mochi_game {
     }
 
     pub fn init_ranking(ctx: Context<InitRanking>, season: u32) -> Result<()> {
+        check_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.admin.key(), false)?;
         prefund(&ctx.accounts.admin, &ctx.accounts.ranking.to_account_info(), &ctx.accounts.system_program, 0)?;
         let mut r = ctx.accounts.ranking.load_init()?;
         r.magic = RANK_MAGIC;
@@ -161,7 +201,10 @@ pub mod mochi_game {
     /// later on the TEE (`join_pool`), because the pool shard is delegated there. Refused once the season is over
     /// (nothing could be played; and `close_player` must not be undone by making the account again).
     pub fn init_player(ctx: Context<InitPlayer>, season: u32, shard: u16) -> Result<()> {
-        require!(Clock::get()?.unix_timestamp < ctx.accounts.season_acc.end_ts, GameError::SeasonOver);
+        // a season that is coming or running (players may make their account before the start); never once over
+        let sa = &ctx.accounts.season_acc;
+        require!(matches!(sa.state, season::S_SCHEDULED | season::S_ACTIVE | season::S_PAUSED), GameError::SeasonOver);
+        require!(Clock::get()?.unix_timestamp < sa.end_ts, GameError::SeasonOver);
         prefund(&ctx.accounts.owner, &ctx.accounts.player.to_account_info(), &ctx.accounts.system_program, 2)?;
         prefund(&ctx.accounts.owner, &ctx.accounts.run_secret.to_account_info(), &ctx.accounts.system_program, 0)?;
         let mut pl = ctx.accounts.player.load_init()?;
@@ -181,6 +224,7 @@ pub mod mochi_game {
 
     /// The season secret's account (on Solana, empty); filled on the TEE by `set_season_secret`.
     pub fn init_season_secret(ctx: Context<InitSeasonSecret>, season: u32) -> Result<()> {
+        check_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.admin.key(), false)?;
         prefund(&ctx.accounts.admin, &ctx.accounts.season_secret.to_account_info(), &ctx.accounts.system_program, 0)?;
         let mut ss = ctx.accounts.season_secret.load_init()?;
         ss.magic = SSECRET_MAGIC;
@@ -216,7 +260,7 @@ pub mod mochi_game {
     pub fn delegate(ctx: Context<Delegate>, kind: u8, season: u32, shard: u16) -> Result<()> {
         let a = &ctx.accounts;
         let (s, sh, signer) = (season.to_le_bytes(), shard.to_le_bytes(), a.payer.key());
-        check_kind_signer(kind, a.season_acc.as_ref(), season, &signer)?;
+        check_kind_signer(kind, a.season_acc.as_deref(), a.config.as_deref(), season, &signer)?;
         let (seeds, n) = kind_seeds(kind, &s, &sh, &signer)?;
         let v = a.validator.as_ref().map(|v| v.key());
         a.delegate_pda(&a.payer, &seeds[..n], DelegateConfig { validator: v, ..Default::default() })?;
@@ -274,7 +318,7 @@ pub mod mochi_game {
     pub fn set_permission(ctx: Context<SetPermission>, kind: u8, season: u32, shard: u16) -> Result<()> {
         let a = &ctx.accounts;
         let (s, sh, signer) = (season.to_le_bytes(), shard.to_le_bytes(), a.payer.key());
-        check_kind_signer(kind, a.season_acc.as_ref(), season, &signer)?;
+        check_kind_signer(kind, a.season_acc.as_deref(), a.config.as_deref(), season, &signer)?;
         let (seeds, n) = kind_seeds(kind, &s, &sh, &signer)?;
         let (pda, bump) = Pubkey::find_program_address(&seeds[..n], &crate::ID);
         let acc = a.target.to_account_info();
@@ -378,6 +422,7 @@ pub mod mochi_game {
 
     /// The season secret (admin, on the TEE, once): must match the commitment published at `init_season`.
     pub fn set_season_secret(ctx: Context<SetSeasonSecret>, secret: [u8; 32]) -> Result<()> {
+        check_setup(&ctx.accounts.config, &ctx.accounts.season, &ctx.accounts.admin.key(), true)?;
         let mut ss = ctx.accounts.season_secret.load_mut()?;
         require!(ss.magic == SSECRET_MAGIC && ss.season == ctx.accounts.season.id && ss.set == 0, GameError::BadStatus);
         require!(ss.private == 1 || cfg!(feature = "local"), GameError::NotPrivate);
@@ -652,9 +697,9 @@ pub mod mochi_game {
 
     /// Freeze the ranking and build the Merkle root of (rank, player, reward).
     pub fn close_season(ctx: Context<CloseSeason>, _season: u32) -> Result<()> {
-        season_over(&ctx.accounts.season)?;
+        let sv = season_over(&ctx.accounts.season)?;
         let mut r = ctx.accounts.ranking.load_mut()?;
-        require!(r.magic == RANK_MAGIC && r.season == ctx.accounts.season.id && r.closed == 0, GameError::BadStatus);
+        require!(r.magic == RANK_MAGIC && r.season == sv.id && r.closed == 0, GameError::BadStatus);
         let leaves = leaves_of(&r);
         r.root = merkle(&leaves);
         r.closed = 1;
@@ -686,10 +731,10 @@ pub mod mochi_game {
     /// Player's season end: a run still going is cancelled (no ghost, no score), secrets are scrubbed BEFORE the
     /// commit (the committed copy is public), then commit + undelegate.
     pub fn finalize_player(ctx: Context<FinalizePlayer>, _season: u32) -> Result<()> {
-        season_over(&ctx.accounts.season)?;
+        let sv = season_over(&ctx.accounts.season)?;
         {
             let mut pl = ctx.accounts.player.load_mut()?;
-            require!(pl.magic == PLAYER_MAGIC && pl.season == ctx.accounts.season.id, GameError::BadAccount);
+            require!(pl.magic == PLAYER_MAGIC && pl.season == sv.id, GameError::BadAccount);
             let mut sx = ctx.accounts.run_secret.load_mut()?;
             check_secret(&sx, &pl)?;
             // the committed copies are public: no secret, no unfinished run state leaves the TEE
@@ -729,10 +774,10 @@ pub mod mochi_game {
 
     /// Delete every ghost of the season, then commit + undelegate the empty shard.
     pub fn clear_pool(ctx: Context<ClearPool>, _season: u32, _shard: u16) -> Result<()> {
-        season_over(&ctx.accounts.season)?;
+        let sv = season_over(&ctx.accounts.season)?;
         {
             let mut p = ctx.accounts.pool.load_mut()?;
-            require!(p.magic == POOL_MAGIC && p.season == ctx.accounts.season.id, GameError::BadAccount);
+            require!(p.magic == POOL_MAGIC && p.season == sv.id, GameError::BadAccount);
             p.ghosts = [0; SEATS * GHOST_SET];
             p.owners = [Pubkey::default(); SEATS];
             p.used = 0;
@@ -1563,11 +1608,14 @@ fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey)
     })
 }
 /// SeasonSecret: the signer must be the season's admin (Season accounts live at ["season", id], so `id` = the PDA).
-fn check_kind_signer(kind: u8, season_acc: Option<&Account<Season>>, season: u32, signer: &Pubkey) -> Result<()> {
+/// The SeasonSecret is delegated / made private by the Game Admin or the TEE Operator (Config), while the season is
+/// being set up or runs; other kinds: their own rules in `kind_seeds` / the handler.
+fn check_kind_signer(kind: u8, season_acc: Option<&GameSeason>, config: Option<&Config>, season: u32, signer: &Pubkey) -> Result<()> {
     if kind == K_SEASON_SECRET {
         let sa = season_acc.ok_or(GameError::BadAccount)?;
+        let c = config.ok_or(GameError::BadAccount)?;
         require!(sa.id == season, GameError::BadAccount);
-        require_keys_eq!(sa.admin, *signer, GameError::NotOwner);
+        check_setup(c, sa, signer, true)?;
     }
     Ok(())
 }
@@ -1643,25 +1691,34 @@ fn check_pool(p: &Pool, season: u32) -> Result<()> {
     Ok(())
 }
 /// season / pool shard / ranking must all be the player's
-fn bind(season: &Season, pl: &Player, pool: &Pool, rk: &Ranking) -> Result<()> {
+fn bind(season: &GameSeason, pl: &Player, pool: &Pool, rk: &Ranking) -> Result<()> {
     require!(season.id == pl.season, GameError::BadAccount);
     check_pool(pool, pl.season)?;
     require!(pool.shard == pl.shard, GameError::BadAccount);
     require!(rk.magic == RANK_MAGIC && rk.season == pl.season, GameError::BadAccount);
     Ok(())
 }
-fn season_active(s: &Season) -> Result<()> {
-    let now = Clock::get()?.unix_timestamp;
-    require!(now >= s.start_ts && now < s.end_ts, GameError::SeasonOver);
+/// a gameplay instruction's season: Active (not Paused), inside its time (season.rs check_active)
+fn season_active(s: &GameSeason) -> Result<()> {
+    check_active(s, Clock::get()?.unix_timestamp)?;
     Ok(())
 }
-fn season_over(s: &Season) -> Result<()> {
-    require!(Clock::get()?.unix_timestamp >= s.end_ts, GameError::SeasonRunning);
+/// an instruction that writes an account outliving the season: also THE season (season.rs check_current)
+pub fn season_current(c: &Config, s: &GameSeason) -> Result<()> {
+    check_current(c, s, Clock::get()?.unix_timestamp)?;
     Ok(())
+}
+/// the end-of-season instructions: a season of either kind (old or new) whose end came
+fn season_over(acc: &AccountInfo) -> Result<season::SeasonView> {
+    let v = season_view(acc)?;
+    require!(Clock::get()?.unix_timestamp >= v.end_ts, GameError::SeasonRunning);
+    Ok(v)
 }
 
 // ======================= accounts =======================
 
+/// The old season account (random id, no lifecycle): read only by the end-of-season instructions (season_view).
+/// New seasons are `GameSeason` (season.rs), at the same address.
 #[account]
 #[derive(InitSpace)]
 pub struct Season {
@@ -1854,23 +1911,6 @@ pub struct Wallet {
 }
 
 #[derive(Accounts)]
-#[instruction(id: u32)]
-pub struct InitSeason<'info> {
-    #[account(mut)]
-    pub admin: Signer<'info>,
-    #[account(init, payer = admin, space = 8 + Season::INIT_SPACE, seeds = [b"season".as_ref(), &id.to_le_bytes()], bump)]
-    pub season: Account<'info, Season>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
-pub struct SetSeasonEnd<'info> {
-    pub admin: Signer<'info>,
-    #[account(mut, has_one = admin)]
-    pub season: Account<'info, Season>,
-}
-
-#[derive(Accounts)]
 #[instruction(season: u32, shard: u16)]
 pub struct InitPool<'info> {
     #[account(mut)]
@@ -1878,6 +1918,11 @@ pub struct InitPool<'info> {
     #[account(init, payer = admin, space = 8 + core::mem::size_of::<Pool>(), seeds = [b"pool".as_ref(), &season.to_le_bytes(), &shard.to_le_bytes()], bump)]
     pub pool: AccountLoader<'info, Pool>,
     pub system_program: Program<'info, System>,
+    /// the Game Admin or the TEE Operator (`admin` above), for a season being set up
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
+    pub season_acc: Account<'info, GameSeason>,
 }
 
 #[derive(Accounts)]
@@ -1888,6 +1933,11 @@ pub struct InitRanking<'info> {
     #[account(init, payer = admin, space = 8 + core::mem::size_of::<Ranking>(), seeds = [b"ranking".as_ref(), &season.to_le_bytes()], bump)]
     pub ranking: AccountLoader<'info, Ranking>,
     pub system_program: Program<'info, System>,
+    /// the Game Admin or the TEE Operator (`admin` above), for a season being set up
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
+    pub season_acc: Account<'info, GameSeason>,
 }
 
 #[derive(Accounts)]
@@ -1902,7 +1952,7 @@ pub struct InitPlayer<'info> {
     pub system_program: Program<'info, System>,
     /// the season (its end): no season account for a season that is over
     #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
-    pub season_acc: Account<'info, Season>,
+    pub season_acc: Account<'info, GameSeason>,
 }
 
 #[derive(Accounts)]
@@ -1962,20 +2012,26 @@ pub struct NameClaim {
 pub struct InitSeasonSecret<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(has_one = admin, seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
-    pub season_acc: Account<'info, Season>,
+    #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
+    pub season_acc: Account<'info, GameSeason>,
     #[account(init, payer = admin, space = 8 + core::mem::size_of::<SeasonSecret>(), seeds = [b"season_secret".as_ref(), &season.to_le_bytes()], bump)]
     pub season_secret: AccountLoader<'info, SeasonSecret>,
     pub system_program: Program<'info, System>,
+    /// the Game Admin or the TEE Operator (`admin` above)
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
 }
 
 #[derive(Accounts)]
 pub struct SetSeasonSecret<'info> {
+    /// the Game Admin or the TEE Operator
     pub admin: Signer<'info>,
-    #[account(has_one = admin)]
-    pub season: Account<'info, Season>,
+    #[account(seeds = [b"season".as_ref(), &season.id.to_le_bytes()], bump)]
+    pub season: Account<'info, GameSeason>,
     #[account(mut, seeds = [b"season_secret".as_ref(), &season.id.to_le_bytes()], bump)]
     pub season_secret: AccountLoader<'info, SeasonSecret>,
+    #[account(seeds = [b"config".as_ref()], bump = config.bump)]
+    pub config: Account<'info, Config>,
 }
 
 /// begin_run / retry_vrf: the player's accounts + the VRF request accounts (the same ones, in the same order, as the
@@ -1990,7 +2046,7 @@ pub struct BeginRun<'info> {
     pub run_secret: AccountLoader<'info, RunSecret>,
     #[account(seeds = [b"season_secret".as_ref(), &season.id.to_le_bytes()], bump)]
     pub season_secret: AccountLoader<'info, SeasonSecret>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     /// the wallet's Profile: begin_run spends a free run or a ticket from it
     #[account(mut)]
     pub profile: AccountLoader<'info, Profile>,
@@ -2033,7 +2089,7 @@ pub struct RequestAction<'info> {
     pub ranking: AccountLoader<'info, Ranking>,
     /// the wallet's Profile: a fight may end the run, and the callback pays the run's rewards into it
     pub profile: AccountLoader<'info, Profile>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     /// CHECK: the ephemeral VRF queue
     #[account(mut, address = DEFAULT_EPHEMERAL_QUEUE.to_bytes().into())]
     pub oracle_queue: UncheckedAccount<'info>,
@@ -2068,7 +2124,7 @@ pub struct ApplyRandom<'info> {
 #[derive(Accounts)]
 pub struct LocalApply<'info> {
     pub admin: Signer<'info>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
     #[account(mut)]
@@ -2085,7 +2141,7 @@ pub struct LocalApply<'info> {
 #[derive(Accounts)]
 pub struct LocalVrf<'info> {
     pub admin: Signer<'info>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
     #[account(mut)]
@@ -2098,7 +2154,7 @@ pub struct LocalVrf<'info> {
 #[derive(Accounts)]
 pub struct LocalGrant<'info> {
     pub admin: Signer<'info>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
     #[account(mut)]
     pub tower: AccountLoader<'info, climb::Tower>,
     #[account(mut)]
@@ -2135,12 +2191,14 @@ pub struct ClaimReward<'info> {
 #[derive(Accounts)]
 pub struct Delegate<'info> {
     pub payer: Signer<'info>,
-    pub season_acc: Option<Account<'info, Season>>,
+    pub season_acc: Option<Account<'info, GameSeason>>,
     /// CHECK: delegated PDA; its seeds come from `kind` and are enforced by the delegation CPI
     #[account(mut, del)]
     pub pda: UncheckedAccount<'info>,
     /// CHECK: checked by the delegation program
     pub validator: Option<UncheckedAccount<'info>>,
+    /// the Config (SeasonSecret only: its signer is the Game Admin or the TEE Operator)
+    pub config: Option<Account<'info, Config>>,
 }
 
 /// `set_permission`: payer (rules as `delegate`), the Season (SeasonSecret only), the PDA (checked against its kind's
@@ -2149,7 +2207,7 @@ pub struct Delegate<'info> {
 pub struct SetPermission<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
-    pub season_acc: Option<Account<'info, Season>>,
+    pub season_acc: Option<Account<'info, GameSeason>>,
     /// CHECK: checked in the handler (PDA of `kind`, owner, discriminator)
     #[account(mut)]
     pub target: UncheckedAccount<'info>,
@@ -2165,6 +2223,8 @@ pub struct SetPermission<'info> {
     /// CHECK: Magic Program
     #[account(address = MAGIC_PROGRAM_ID)]
     pub magic_program: UncheckedAccount<'info>,
+    /// the Config (SeasonSecret only: its signer is the Game Admin or the TEE Operator)
+    pub config: Option<Account<'info, Config>>,
 }
 
 #[derive(Accounts)]
@@ -2182,7 +2242,7 @@ pub struct PlayerSeason<'info> {
     pub player: AccountLoader<'info, Player>,
     #[account(mut)]
     pub run_secret: AccountLoader<'info, RunSecret>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
 }
 
 #[derive(Accounts)]
@@ -2198,15 +2258,16 @@ pub struct Fight<'info> {
     pub ranking: AccountLoader<'info, Ranking>,
     #[account(mut)]
     pub profile: AccountLoader<'info, Profile>,
-    pub season: Account<'info, Season>,
+    pub season: Account<'info, GameSeason>,
 }
 
 #[derive(Accounts)]
 #[instruction(season_id: u32)]
 pub struct CloseSeason<'info> {
     pub payer: Signer<'info>,
+    /// CHECK: the season, old (`Season`) or new (`GameSeason`): owner and type checked by season_view
     #[account(seeds = [b"season".as_ref(), &season_id.to_le_bytes()], bump)]
-    pub season: Account<'info, Season>,
+    pub season: UncheckedAccount<'info>,
     #[account(mut, seeds = [b"ranking".as_ref(), &season_id.to_le_bytes()], bump)]
     pub ranking: AccountLoader<'info, Ranking>,
 }
@@ -2227,8 +2288,9 @@ pub struct IssueProof<'info> {
 pub struct FinalizePlayer<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    /// CHECK: the season, old (`Season`) or new (`GameSeason`): owner and type checked by season_view
     #[account(seeds = [b"season".as_ref(), &season_id.to_le_bytes()], bump)]
-    pub season: Account<'info, Season>,
+    pub season: UncheckedAccount<'info>,
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
     #[account(mut)]
@@ -2251,13 +2313,15 @@ pub struct PublishRoot<'info> {
 pub struct ClearPool<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    /// CHECK: the season, old (`Season`) or new (`GameSeason`): owner and type checked by season_view
     #[account(seeds = [b"season".as_ref(), &season_id.to_le_bytes()], bump)]
-    pub season: Account<'info, Season>,
+    pub season: UncheckedAccount<'info>,
     #[account(mut, seeds = [b"pool".as_ref(), &season_id.to_le_bytes(), &shard.to_le_bytes()], bump)]
     pub pool: AccountLoader<'info, Pool>,
 }
 
 #[error_code]
+#[derive(PartialEq, Eq)]
 pub enum GameError {
     #[msg("bad status")]
     BadStatus,
@@ -2328,6 +2392,30 @@ pub enum GameError {
     NotTradable,
     #[msg("the listing is gone or costs more")]
     ListingGone,
+    #[msg("only the game admin may do that")]
+    NotAdmin,
+    #[msg("the season is not in a state that allows that")]
+    BadSeasonState,
+    #[msg("the season is paused")]
+    SeasonPaused,
+    #[msg("that is not the current season")]
+    NotCurrentSeason,
+    #[msg("that is not the next season")]
+    NotNextSeason,
+    #[msg("the season's start has not come")]
+    TooEarly,
+    #[msg("the current season has not ended")]
+    CurrentSeasonRunning,
+    #[msg("an earlier end needs more notice")]
+    NoticeTooShort,
+    #[msg("another season is already scheduled next")]
+    NextSeasonTaken,
+    #[msg("season ids only grow")]
+    BadSeasonId,
+    #[msg("the season's accounts are not set up")]
+    SeasonNotSetUp,
+    #[msg("only the program's upgrade authority may do that")]
+    NotUpgradeAuthority,
 }
 
 

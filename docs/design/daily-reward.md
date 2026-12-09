@@ -59,6 +59,10 @@ VIP-scaled rewards (Arena equality and fairness).
 - The Day card keeps working in the sim (it cannot change without a Rust re-port); on the server game its Today row
   gives its place to the Moon Gift and the window's footer shows its count.
 
+![Today row on a phone](img/daily-gift-phone-row.webp) ![After the claim on a phone](img/daily-gift-phone-claimed.webp)
+
+![After the claim on PC](img/daily-gift-pc-claimed.webp)
+
 ## The numbers
 
 | Step | Gift | Why |

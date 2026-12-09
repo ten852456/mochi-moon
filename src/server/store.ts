@@ -6,6 +6,7 @@ import { type FileHandle, mkdir, open, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { simCarries } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
+import type { DailyEvent } from '../sim/events';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
 import type { Kit, Seal, SealOffer, Vault } from '../shared/vault';
@@ -118,6 +119,8 @@ export interface FightRec {
   /** combat version the fight was simulated with */
   v: number;
   createdAt: number;
+  /** the Daily Event the fight was fought under (src/sim/events.ts): replays apply it the same way */
+  event?: DailyEvent;
 }
 /** What the server saw of a run while it was being played: opponents met and result per day. */
 export interface RunTrack {
@@ -149,6 +152,8 @@ export interface RunTrack {
    * Moon Sprint run has the mark (Casual only); none = Classic
    */
   rules?: 'sprint';
+  /** the Daily Event of the day the run started (src/sim/events.ts), written on its first fight: Casual runs only */
+  event?: DailyEvent;
   /** when the run's first fight was (ms): the run_end event carries the run's length from it */
   t0?: number;
   /** this run's hero is moonlit (shiny): rolled by the server when the run started */

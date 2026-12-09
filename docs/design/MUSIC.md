@@ -143,8 +143,8 @@ Zone stingers (the hit at 0.62 s, on the zone name's slam; all end on A):
 | town (107 s loop, 72 bpm, C major) | 32 bars A A2 B A″ | the whole theme: bell (A), flute (A2), marimba (B), bell (A″) | no drums; reverb 2.8 s / 0.3; A″ is the same melody over new chords (vi iii IV ii · I ii V I); the last bar walks up G A B into bar 1. In the game it plays twice, then fades (4 s) into `ambient` for a random 30-120 s, then comes back |
 | ambient (24 s loop) | wind, a few cricket chirps, three distant chimes | – | −30 LUFS, the town's pause (research: C418, Stardew) |
 | shop (63 s loop, 92 bpm, light swing) | 24 bars on a slowly moving progression in C (ii V I vi, iii vi ii V …) | 3-4-note fragments (the cell's start, the cell head, phrase A's answer G F E, the cell upside down), fitted to each chord, in 8 bars only | a bed: pads, a swung pluck comp with a moving top note, brushed shaker; bars 9-12 the bed alone, 17-20 a fuller lift |
-| battle (51 s loop, 152 bpm, A minor; the Arena, rebuilt 2026-12-09: owner wanted it "มันส์", more exciting) | 32 bars A B A3 D | A: phrase A twice as fast (an octave-ratio FM lead), then A2 a third higher; B: a build-up, the B phrase in strings over a snare roll that speeds up (quarters, eighths, sixteenths) and a noise riser, the kick drops out in the last bar; A3: the second drop, phrase A a third higher then the B phrase twice as fast, brass an octave down and a bell an octave up; D: a brass riff on the chord tones with tom answers, ♭II then V back to bar 1 | a dance-floor beat in the drops (kick on every beat, clap on 2 and 4, open hats on the off-beats, ghost hats), a rolling 16th bass (x..x x.x.) on the bar's walking notes, brass chord stabs on the off-beats in a new inversion each bar, pads struck on every beat after the kick (a side-chain feel). Reverb 1.0 s / 0.12. In the game it **keeps its place**: the next fight goes on from the bar where the last one stopped (back to bar 1 after 10 minutes away) |
-| tower (55 s loop, 140 bpm, A harmonic minor; the Tower climb, new 2026-12-09) | 32 bars I A C S | I: the door, one hit of the whole band, then taiko and a low horn calling the cell twice (a step higher the second time); A: the theme in brass doubled by strings, A then A2 a third higher; C: the climb, the cell one scale step higher every two bars, a snare roll into S; S: the summit, phrase A a third higher then A2 with an octave bell, ♭II – V – i | a gong opens each section; a taiko groove, a string-like pluck ostinato (8ths, 16ths in C and S) with one note walking through the scale bar by bar; a chord that comes back stands on another of its notes in the bass; kick, snare and shaker from A on. Ends on A, like the zone stingers. Reverb 1.6 s / 0.18. Keeps its place like battle |
+| battle (48 s loop, 160 bpm, A minor; the Arena, **recorded instruments** since 2026-12-09, `music_sf.py`) | 32 bars A B A3 D | A: phrase A twice as fast on overdriven guitar, then A2 a third higher; B: a build-up, the B phrase in strings over a snare roll that speeds up, timpani, guitar chugs in 16ths at the end; A3: the peak in double time (kick on the beat, snare on every off-beat), phrase A a third higher then the B phrase twice as fast, brass doubling an octave down, choir; D: a riff for guitar and brass in unison, ♭II then V back to bar 1 | power drum kit, palm-muted distortion-guitar chugs (the first hit of every other bar rings), picked bass in eighths, string chords, spiccato strings in eighths with one note walking through the scale, orchestra hit + timpani + crash on each section. Keeps its place between fights |
+| tower (55 s loop, 140 bpm, A harmonic minor; the Tower climb, **recorded instruments**, new 2026-12-09) | 32 bars I A C S | I: the door, a hit of the whole band, taiko and timpani, low horns call the cell twice; A: the theme on French horns doubled by strings; C: the climb, the cell a step higher every two bars, a snare roll; S: the summit, the theme a third higher on horns with brass and choir, distortion guitars underneath, easing off in its last bar | spiccato-string ostinato (16ths in C and S) with a note walking through the scale, cello, slow strings, choir, taiko groove, orchestra kit, timpani and a tubular bell on each section; a chord that comes back stands on another of its notes. Ends on A, like the zone stingers. Keeps its place |
 | victory (32 s loop, 120 bpm) | 16 bars | phrase A at half speed (brass and bell) | a chord every bar (with ♭VII and a secondary dominant borrowed), a marimba arpeggio under the long notes; soft start, band, a two-bar breath, then ♭VI–♭VII–I |
 | defeat (4.6 s, one-shot) | – | the cell in C minor sinking onto iv: C D E♭ A♭ G F | i – ♭VI – iv; replaces the `lose` sound at a lost KO and fades the battle loop out (keeping its place) |
 
@@ -188,27 +188,31 @@ The first version of the script had two bugs:
 Both are fixed, and the numbers below are from the fixed script. Fixing them showed real problems: town and victory
 seams of 3.6 and 3.0 dB, and the ambient wind's own seam. Those were fixed in the music.
 
-All pieces, 2026-12-02; battle (rebuilt) and tower (new) 2026-12-09 (every check passes):
+All pieces, 2026-12-02; battle and tower 2026-12-09 with recorded instruments (every check passes except battle's near-duplicate bars, ⚠ below):
 
 | Check | town | ambient | shop | battle | tower | victory | defeat | prologue | garden | gate | lanterns | summit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | loudness (ogg) | -20 | -29.8 | -20.1 | -20.1 | -20.1 | -20.1 | -20 | -20.1 | -20.1 | -20 | -20 | -20 |
-| true peak, worst of ogg/mp3 (dBTP) | -6.4 | -16.6 | -6.2 | -5.1 | -4.9 | -7.8 | -9.4 | -4.9 | -6.3 | -6 | -8.4 | -7.7 |
-| spectral centroid (Hz) | 664 | 553 | 468 | 745 | 836 | 699 | 669 | 606 | 815 | 395 | 522 | 416 |
-| 2-5 kHz share | 0.4 % | 1.9 % | 0.2 % | 3.4 % | 14.4 % | 0.4 % | 1.1 % | 1.7 % | 0.2 % | 2.3 % | 0.4 % | 1.4 % |
-| < 150 Hz share | 0.6 % | 1.7 % | 5.1 % | 16.7 % | 7.2 % | 5.1 % | 0.3 % | 2.8 % | 6.6 % | 2.7 % | 0.2 % | 3.4 % |
-| onsets / s | 1.36 | 1.29 | 3.24 | 8.91 | 7.82 | 4 | 1.96 | 2.95 | 5.83 | 2.38 | 2.95 | 4.2 |
-| LRA (LU) | 9.3 | 11.3 | 6 | 9 | 8.6 | 4.7 | 0.6 | 5.3 | 0.4 | 2.2 | 2.1 | 2.9 |
-| quietest vs loudest 4-bar block (dB) | 9.1 | – | 5.9 | 9.3 | 7.3 | 4.3 | – | 3.6 | – | – | – | – |
-| near-duplicate bars | 11/32 | – | 8/24 | 15/32 | 13/32 | 0/16 | – | 3/26 | – | – | – | – |
+| true peak, worst of ogg/mp3 (dBTP) | -6.4 | -16.6 | -6.2 | -5.0 | -6.1 | -7.8 | -9.4 | -4.9 | -6.3 | -6 | -8.4 | -7.7 |
+| spectral centroid (Hz) | 664 | 553 | 468 | 2038 | 1107 | 699 | 669 | 606 | 815 | 395 | 522 | 416 |
+| 2-5 kHz share | 0.4 % | 1.9 % | 0.2 % | 18.8 % | 8.6 % | 0.4 % | 1.1 % | 1.7 % | 0.2 % | 2.3 % | 0.4 % | 1.4 % |
+| < 150 Hz share | 0.6 % | 1.7 % | 5.1 % | 6.4 % | 7.5 % | 5.1 % | 0.3 % | 2.8 % | 6.6 % | 2.7 % | 0.2 % | 3.4 % |
+| onsets / s | 1.36 | 1.29 | 3.24 | 7.27 | 7.82 | 4 | 1.96 | 2.95 | 5.83 | 2.38 | 2.95 | 4.2 |
+| LRA (LU) | 9.3 | 11.3 | 6 | 7.1 | 9.4 | 4.7 | 0.6 | 5.3 | 0.4 | 2.2 | 2.1 | 2.9 |
+| quietest vs loudest 4-bar block (dB) | 9.1 | – | 5.9 | 8.6 | 8.8 | 4.3 | – | 3.6 | – | – | – | – |
+| near-duplicate bars | 11/32 | – | 8/24 | 26/32 ⚠ | 4/32 | 0/16 | – | 3/26 | – | – | – | – |
 | exact melody repeat before bar 9 | none | – | none | none | none | none | – | none | – | – | – | – |
 | melody stepwise | 86% | – | 89% | 87% | 72% | 86% | 80% | 75% | 86% | 75% | 88% | 75% |
 | phrases with a leap | 4/4 | – | 8/8 | 5/5 | 8/8 | 1/1 | 1/1 | 9/9 | 1/1 | 1/1 | 1/1 | 1/1 |
 | phrases ending on a chord tone | 4/4 | – | 8/8 | 5/5 | 8/8 | 1/1 | 1/1 | 9/9 | 1/1 | 1/1 | 1/1 | 1/1 |
 | melody lowest MIDI | 72 | – | 74 | 81 | 81 | 72 | 72 | 72 | 81 | 81 | 81 | 81 |
 | bass MIDI (as played) | 47-57 | – | 46-57 | 45-57 | 45-57 | 46-57 | 48-56 | 48-57 | – | – | – | 53-57 |
-| loop seam, one beat each side (dB) | 0.57 | 0.87 | 0.92 | 0.25 | 0.02 | 0.7 | – | – | – | – | – | – |
-| size ogg / mp3 (KB) | 263 / 417 | 112 / 70 | 230 / 306 | 309 / 346 | 339 / 375 | 176 / 219 | 28 / 36 | 351 / 431 | 27 / 28 | 36 / 33 | 33 / 34 | 46 / 39 |
+| loop seam, one beat each side (dB) | 0.57 | 0.87 | 0.92 | 0.75 | 0.54 | 0.7 | – | – | – | – | – | – |
+| size ogg / mp3 (KB) | 263 / 417 | 112 / 70 | 230 / 306 | 336 / 375 | 329 / 429 | 176 / 219 | 28 / 36 | 351 / 431 | 27 / 28 | 36 / 33 | 33 / 34 | 46 / 39 |
+
+⚠ battle: 26/32 near-duplicate bars (limit under 16). The check compares each bar's pitch-class profile; distorted guitars and the bass add the fifth and its harmonics to every bar, so bars on different chords look alike to it (muting any one instrument, the reverb or adding a walking ostinato changed little). Left to the owner's ear.
+
+Recorded instruments (2026-12-09): `tools/assets/music_sf.py` writes MIDI from the theme and renders it with FluidSynth 2.6 (official Windows build, github.com/FluidSynth/fluidsynth/releases; set `FLUIDSYNTH` or keep it under `~/.local/fluidsynth`) and the MuseScore General soundfont (MIT, `tools/assets/.cache/sf/MuseScore_General.sf3`, not in git). A 110 Hz high-pass (twice) keeps the phone-speaker rule for a real kick and bass.
 
 Most short pieces have no 4-bar blocks, so their dynamics and repetition checks don't apply. Nobody on the team has
 listened yet: the numbers say "not harsh, not boomy, not too busy, not repetitive, in tune with the theme", not

@@ -192,37 +192,39 @@ export function paintBuilt(c: Ctx) {
       c.fill();
     }
   }
-  // roads: a pale path along the tile centres, plaza → plot, with an ink edge and pebbles
-  for (const b of BUILDINGS) {
-    const path = LAYOUT.paths[b.id] ?? [];
-    let from = 0;
-    path.forEach(([gx, gy], i) => {
-      if (kind(gx, gy) === 'plaza') from = i;
-    });
-    const pts = path.slice(Math.max(0, from)).map(([gx, gy]) => iso(gx, gy));
-    if (pts.length < 2) continue;
-    const stroke = (lw: number, col: string) => {
-      c.beginPath();
+  // roads (townIso ROADS): pale paths with an ink edge and pebbles, each layer for the whole network at once so the
+  // junctions have no seams; clipped off the plaza (they run onto its paving) and drawn under the yards they enter
+  const lines = LAYOUT.lines.map((l) => l.map(([gx, gy]) => iso(gx, gy)));
+  c.save();
+  const [px0, py0] = iso(0, 0);
+  diamond(c, px0, py0, (TW / 2) * 3, (TH / 2) * 3);
+  c.rect(-W, -H, W * 3, H * 3);
+  c.clip('evenodd');
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  for (const [lw, col] of [[17, INK], [14, ROAD[0]], [6, ROAD[1]]] as const) {
+    c.beginPath();
+    for (const pts of lines) {
       c.moveTo(pts[0][0], pts[0][1]);
       for (const [x, y] of pts.slice(1)) c.lineTo(x, y);
-      c.lineWidth = lw;
-      c.strokeStyle = col;
-      c.stroke();
-    };
-    stroke(17, INK);
-    stroke(14, ROAD[0]);
-    stroke(6, ROAD[1]);
+    }
+    c.lineWidth = lw;
+    c.strokeStyle = col;
+    c.stroke();
+  }
+  for (const pts of lines)
     for (let i = 1; i < pts.length; i++) {
       const [x0, y0] = pts[i - 1];
       const [x1, y1] = pts[i];
-      for (let k = 0; k < 3; k++) {
+      const n = Math.round(Math.hypot(x1 - x0, y1 - y0) / 14);
+      for (let k = 0; k < n; k++) {
         const f = rnd();
-        ell(c, x0 + (x1 - x0) * f + (rnd() - 0.5) * 8, y0 + (y1 - y0) * f + (rnd() - 0.5) * 4, 1.3, 0.8);
+        ell(c, x0 + (x1 - x0) * f + (rnd() - 0.5) * 7, y0 + (y1 - y0) * f + (rnd() - 0.5) * 3.5, 1.3, 0.8);
         c.fillStyle = 'rgba(140,115,140,0.4)';
         c.fill();
       }
     }
-  }
+  c.restore();
   // plots: one yard per landmark, a soft diamond with a stone rim (the arena's is paved)
   for (const b of BUILDINGS) {
     const [x, y] = iso(b.pos[0], b.pos[1]);

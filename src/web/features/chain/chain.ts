@@ -20,8 +20,9 @@
  *   transaction; the program's VRF callback applies them; the UI then takes the chain's run state (`chainRoll`);
  * - a fight comes back with its opponent build, seed and day; the UI replays it with the TS sim;
  * - the run start waits for the run's VRF answer: the hero choices come from the chain.
- * Config: /chain.json (devnet + TEE) or /chain-local.json (`&net=local`, local validator; run
- * onchain/scripts/local-vrf.mjs there: it answers the randomness requests in place of the VRF oracle).
+ * Network: /chain.json (devnet + TEE) or /chain-local.json (`&net=local`, local validator; run
+ * onchain/scripts/local-vrf.mjs there: it answers the randomness requests in place of the VRF oracle). The SEASON is
+ * not in those files: it is the program's Config (`current_season`), read at every connect (seasonConfig.ts).
  */
 import './chainPolyfill';
 import { chainOn } from './chainMode';
@@ -37,10 +38,12 @@ import { LINES, type Bonus, type Build, type SkillInstance } from '../../../sim/
 import { BONUS_KINDS } from '../../../sim/links';
 import { RELICS, RELIC_DAYS } from '../../../sim/relics';
 import { costText, SESSION_LOW, SESSION_TOP_UP, setupCost, SIZES, sol, type Acct, type SetupCost } from './setupCost';
-import { friendlyChainError } from './chainErrors';
+import { friendlyChainError, gameErrorOf } from './chainErrors';
+import { canConnect, canJoin, isConfig, isGameSeason, readConfig, readGameSeason, seasonPhase, type SeasonPhase } from './seasonConfig';
 import { L } from '../../../shared/i18n';
 
-export interface ChainConfig {
+/** /chain.json: where the game is. A `season` in an old file is ignored: the Config on chain names the season. */
+export interface ChainNet {
   mode?: 'local' | 'tee';
   /** Solana RPC (local validator or devnet) */
   rpc: string;
@@ -49,8 +52,12 @@ export interface ChainConfig {
   /** TEE validator identity (tee mode) */
   validator?: string;
   program: string;
-  season: number;
   shard: number;
+}
+/** the network, and the season this connection plays: Config.current_season when it connected (fixed until the next
+ * connect, so an action in flight never changes accounts under it) */
+export interface ChainConfig extends ChainNet {
+  season: number;
 }
 
 interface Phantom {
@@ -77,6 +84,10 @@ export function chainResetBrowser(): void {
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith('arena.chain.') && !k.startsWith(SESSION_STORE) && k !== BURNER_KEY) localStorage.removeItem(k);
   } catch { /* private mode */ }
+}
+/** the season this browser played last (before resetIfNewSeason moves it on) */
+function lastSeason(): number {
+  try { return Number(localStorage.getItem('arena.chain.season')) || 0; } catch { return 0; }
 }
 /** a new season (or &reset=1 in the URL) starts this browser clean */
 function resetIfNewSeason(season: number): void {
@@ -218,7 +229,8 @@ const i64 = (n: number) => { const b = new Uint8Array(8); new DataView(b.buffer)
 const prog = () => new PublicKey(cfg!.program);
 const pda = (seeds: Uint8Array[], p = prog()) => PublicKey.findProgramAddressSync(seeds, p)[0];
 const enc = (s: string) => new TextEncoder().encode(s);
-const seasonPda = () => pda([enc('season'), u32(cfg!.season)]);
+const seasonPdaOf = (id: number) => pda([enc('season'), u32(id)]);
+const seasonPda = () => seasonPdaOf(cfg!.season);
 /** the program's Config (season.rs): names THE current season; the Tower, the town and a Crack must name it too */
 const configPda = () => pda([enc('config')]);
 const seasonSecretPda = () => pda([enc('season_secret'), u32(cfg!.season)]);
@@ -381,6 +393,9 @@ function noteReceipt(r: Omit<ChainReceipt, 'at'>) {
 function friendlier(e: unknown): Error {
   const raw = e instanceof Error ? e.message : String(e);
   const nice = friendlyChainError(raw);
+  // the season moved on (paused, over, a new one): read the Config again so the game says so
+  const g = gameErrorOf(raw);
+  if (g === 'SeasonOver' || g === 'SeasonPaused' || g === 'NotCurrentSeason' || g === 'BadSeasonState') void chainCheckSeason();
   if (nice === raw) return e instanceof Error ? e : new Error(raw);
   console.warn('[chain]', raw);
   const out = new Error(nice);
@@ -527,9 +542,20 @@ const startOf = (p: Uint8Array): ChainStart => {
  */
 export async function chainConnect(onStatus: (s: string) => void = () => {}, silent = false, take = false): Promise<ChainStart> {
   // &net=local: the local validator config; default: /chain.json (devnet + TEE)
-  cfg = await (await fetch(new URLSearchParams(location.search).get('net') === 'local' ? '/chain-local.json' : '/chain.json', { cache: 'no-store' })).json();
-  resetIfNewSeason(cfg!.season);
-  base = new Connection(cfg!.rpc, 'confirmed');
+  const r = await fetch(new URLSearchParams(location.search).get('net') === 'local' ? '/chain-local.json' : '/chain.json', { cache: 'no-store' });
+  if (!r.ok) throw new Error(`chain network config: HTTP ${r.status}`);
+  const net = (await r.json()) as ChainNet;
+  stopSeasonWatch();
+  cfg = { mode: net.mode, rpc: net.rpc, tee: net.tee, validator: net.validator, program: net.program, shard: net.shard ?? 0, season: 0 };
+  base = new Connection(cfg.rpc, 'confirmed');
+  // the season: the program's Config, now. No fallback: a season this browser cannot read is not played.
+  setChainStatus('connecting', L('กำลังอ่านซีซันจากเชน…', 'reading the season from the chain…'));
+  const sv = await within(readSeasonNow(), 30_000, 'Solana RPC (season)');
+  if (sv.phase === 'none' || sv.phase === 'noconfig' || sv.phase === 'bad') { setSeasonView(sv); throw new SeasonUnavailable(sv); }
+  cfg.season = sv.current;
+  const prevSeason = lastSeason();
+  resetIfNewSeason(cfg.season);
+  setSeasonView({ ...sv, bound: cfg.season });
   owner = undefined as unknown as PublicKey;
   session = undefined as unknown as Keypair;
   const w = window as unknown as { phantom?: { solana?: Phantom }; solana?: Phantom };
@@ -572,6 +598,9 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   say('connecting', L('กำลังหาบัญชีของคุณ…', 'looking for your accounts…'));
   const [pInfo, profInfo, towerInfo] = await within(base.getMultipleAccountsInfo([playerPda(), profilePda(), towerPda()], 'confirmed'), 30_000, 'Solana RPC (accounts)');
   const fresh = !pInfo, noProfile = !profInfo, noTower = !towerInfo;
+  // a season that is over takes no new account (init_player refuses it); a wallet already in it may still look and
+  // archive a run that ended
+  if (!canConnect(sv.phase, !fresh)) throw new SeasonUnavailable(sv);
   // the game key's SOL: topped up only when it runs low (a key kept from an earlier season or visit still has its SOL)
   const topUp = tee() && !burnerOwner && (await base.getBalance(session.publicKey)) < SESSION_LOW ? SESSION_TOP_UP : 0;
   // this wallet's ended seasons (finalized, back on Solana): closed in the same approval, their rent comes back
@@ -658,13 +687,115 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   if (towerSession || burnerOwner) {
     try { localStorage.setItem(TOWER_SESSION_KEY, JSON.stringify({ mark: twMark, until: burnerOwner ? Number.MAX_SAFE_INTEGER : until })); } catch { /* private mode */ }
   }
-  if (p![OFF.seat] === 255) {
+  if (p![OFF.seat] === 255 && canJoin(sv.phase)) {
     await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolPda())])]);
     p = await player();
   }
+  // the season this browser played before: a run there that ended after the browser last saw it is archived there
+  // (finish_run has no season check, so its result and its Hero Book entry are not lost to the season change)
+  if (prevSeason && prevSeason !== cfg.season) await finishOldRun(prevSeason).catch((e) => console.warn('[chain] the last season\'s run was not archived', e));
   try { localStorage.setItem(LOGIN_KEY, '1'); } catch { /* private mode */ }
+  startSeasonWatch();
   say('ready', '');
   return startOf(p!);
+}
+
+/** archive an ended run of an earlier season (best effort: the session key may have expired there) */
+async function finishOldRun(season: number): Promise<void> {
+  const a = await game.getAccountInfo(playerPdaOf(season), 'confirmed');
+  if (!a) return;
+  const q = new Uint8Array(a.data);
+  if (q[OFF.status] !== ST.ENDED || q[OFF.pendState] !== 0) return;
+  const pool = pda([enc('pool'), u32(season), u16(cfg!.shard)]), rank = pda([enc('ranking'), u32(season)]);
+  await sendSession([ix('finish_run', [], [Rd(session.publicKey, true), W(playerPdaOf(season)), W(secretPdaOf(season)), W(pool), W(rank), W(profilePda()), Rd(seasonPdaOf(season)), W(towerPda())])]);
+  console.info('[chain] archived the run that ended in season', season);
+}
+
+// ---------------- the season (Config.current_season), read at connect and watched while playing ----------------
+export interface ChainSeason {
+  phase: SeasonPhase;
+  /** the season the Config names now */
+  current: number;
+  /** the season this connection plays (Config.current_season at connect); `current !== bound`: a new season began */
+  bound: number;
+  state: number;
+  start: number;
+  end: number;
+  /** the queued season (0 = none) and its start */
+  next: number;
+  nextStart: number;
+  /** unix seconds of this read */
+  at: number;
+}
+/** the season can't be played from this browser now (no Config, no season, over for a new wallet, unreadable) */
+export class SeasonUnavailable extends Error {
+  constructor(readonly season: ChainSeason) { super(seasonProblem(season)); }
+}
+const day = (t: number) => new Date(t * 1000).toLocaleString();
+/** the player's words for a season that is not plain Active (empty when it is) */
+export function seasonProblem(v: ChainSeason): string {
+  const next = v.next ? (v.nextStart ? L(` ซีซันถัดไป (${v.next}) เริ่ม ${day(v.nextStart)}`, ` The next season (${v.next}) starts ${day(v.nextStart)}.`) : L(` ซีซันถัดไป (${v.next}) กำลังเตรียม`, ` The next season (${v.next}) is being prepared.`)) : '';
+  switch (v.phase) {
+    case 'noconfig': return L('เกมบนเชนยังไม่ได้ตั้งค่าในเครือข่ายนี้', 'The on-chain game is not set up on this network yet');
+    case 'none': return L('ยังไม่มีซีซันที่เปิดอยู่', 'No season is running yet.') + next;
+    case 'bad': return L('อ่านซีซันปัจจุบันจากเชนไม่ได้ จึงยังเล่นไม่ได้', 'The current season on chain could not be read, so the game will not start');
+    case 'over': return L(`ซีซัน ${v.current} จบแล้ว`, `Season ${v.current} is over.`) + next;
+    case 'paused': return L(`ซีซัน ${v.current} หยุดชั่วคราว: เริ่มรอบใหม่หรือเล่นต่อไม่ได้จนกว่าจะกลับมา (สิ่งที่ส่งไปแล้วยังจบได้)`, `Season ${v.current} is paused: new runs and actions wait until it resumes (what you already sent still lands).`);
+    default: return '';
+  }
+}
+async function readSeasonNow(): Promise<ChainSeason> {
+  const at = Math.floor(Date.now() / 1000);
+  const [ca] = await base.getMultipleAccountsInfo([configPda()], 'confirmed');
+  const cd = ca ? new Uint8Array(ca.data) : null;
+  const bound = cfg?.season ?? 0;
+  const empty = { current: 0, bound, state: -1, start: 0, end: 0, next: 0, nextStart: 0, at };
+  if (!cd) return { ...empty, phase: 'noconfig' };
+  if (!isConfig(cd) || !ca!.owner.equals(prog())) return { ...empty, phase: 'bad' };
+  const c = readConfig(cd);
+  const ids = [c.current, c.next].filter((x) => x > 0);
+  const accs = ids.length ? await base.getMultipleAccountsInfo(ids.map(seasonPdaOf), 'confirmed') : [];
+  const row = (id: number) => {
+    const a = accs[ids.indexOf(id)];
+    const d = a?.owner.equals(prog()) ? new Uint8Array(a.data) : null;
+    return d && isGameSeason(d) ? readGameSeason(d) : null;
+  };
+  const cur = c.current ? row(c.current) : null, nxt = c.next ? row(c.next) : null;
+  return { phase: seasonPhase(c, cur, at), current: c.current, bound, state: cur?.state ?? -1, start: cur?.start ?? 0, end: cur?.end ?? 0, next: c.next, nextStart: nxt?.start ?? 0, at };
+}
+let seasonView: ChainSeason | null = null;
+const seasonFns: (() => void)[] = [];
+/** the last season read (null before the first connect) */
+export const chainSeason = () => seasonView;
+export const onChainSeason = (f: () => void) => { seasonFns.push(f); };
+function setSeasonView(v: ChainSeason) {
+  seasonView = v;
+  for (const f of seasonFns) f();
+}
+let seasonCheck: Promise<ChainSeason | null> | null = null;
+/**
+ * Read the Config again (a refusal that names the season, every minute, and when the tab comes back). A failed read
+ * keeps the last view and changes nothing: the connection keeps its bound season, which the program checks anyway.
+ */
+export function chainCheckSeason(): Promise<ChainSeason | null> {
+  if (!cfg || !base || !cfg.season) return Promise.resolve(seasonView);
+  seasonCheck ??= readSeasonNow()
+    .then((v) => { setSeasonView(v); return v; })
+    .catch((e) => { console.warn('[chain] season check failed', e); return seasonView; })
+    .finally(() => { seasonCheck = null; });
+  return seasonCheck;
+}
+let seasonTimer: ReturnType<typeof setInterval> | null = null;
+const onVisible = () => { if (document.visibilityState === 'visible') void chainCheckSeason(); };
+function startSeasonWatch() {
+  stopSeasonWatch();
+  seasonTimer = setInterval(() => void chainCheckSeason(), 60_000);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+}
+function stopSeasonWatch() {
+  if (seasonTimer) clearInterval(seasonTimer);
+  seasonTimer = null;
+  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
 }
 
 /** lamports per byte of rent on this cluster (getMinimumBalanceForRentExemption is (bytes + 128) × rate) */
@@ -1125,6 +1256,7 @@ export async function chainLogout(opts: { walletGone?: boolean } = {}): Promise<
   try { await logoutNow(!opts.walletGone); } finally { loggingOut = false; }
 }
 async function logoutNow(forget: boolean): Promise<void> {
+  stopSeasonWatch();
   // the session key stays valid on chain for up to 7 days unless revoked: ask the wallet once (best effort: a
   // refused or failed approval still logs out, and the key is forgotten in this browser below)
   if (forget && cfg && session && owner && phantom && !owner.equals(session.publicKey)) {

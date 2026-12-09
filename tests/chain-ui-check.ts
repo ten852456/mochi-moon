@@ -112,6 +112,46 @@ check('in Thai the ghost reads Thai', withLang('th', () => displayName(`Ghost ·
   check('admin-only calls stay admin-only', (['operator', 'anyone', 'pending'] as const).every((r) => [row(3, 2), row(3, 3), row(4, 1), row(5, 0)].every((x) => actionsFor(r, x, cfg, now).every((a) => !adminOnly.includes(a)))));
 }
 
+// ---------- the game's season = Config.current_season (seasonConfig.ts) ----------
+{
+  const SC = await import('../src/web/features/chain/seasonConfig');
+  const { PublicKey } = await import('@solana/web3.js');
+  const k = (n: number) => new PublicKey(new Uint8Array(32).fill(n));
+  const now = 1_000_000;
+  const cfg = (current: number, next = 0) => ({ admin: k(1), pending: k(0), operator: k(2), current, next, count: Math.max(current, next), notice: 86400 });
+  const row = (id: number, state: number, end = now + 99, legacy = false) => ({ id, legacy, state, start: now - 99, end, sim: 23, layout: 4, tower: 1, activated: 0, paused: 0, ended: 0, pausedSecs: 0, admin: k(1) });
+  const ph = SC.seasonPhase;
+  check('season: no Config is not a season', ph(null, null, now) === 'noconfig');
+  check('season: a Config that names none', ph(cfg(0, 5), null, now) === 'none');
+  check('season: Active in its time is played', ph(cfg(3), row(3, SC.S.ACTIVE), now) === 'active');
+  check('season: Paused', ph(cfg(3), row(3, SC.S.PAUSED), now) === 'paused');
+  check('season: Ended, and Active / Paused past the end, are over', ph(cfg(3), row(3, SC.S.ENDED), now) === 'over' && ph(cfg(3), row(3, SC.S.ACTIVE, now), now) === 'over' && ph(cfg(3), row(3, SC.S.PAUSED, now - 1), now) === 'over');
+  check('season: never guessed around (missing, another id, legacy, Draft / Scheduled / Cancelled as current)',
+    ph(cfg(3), null, now) === 'bad' && ph(cfg(3), row(2, SC.S.ACTIVE), now) === 'bad' && ph(cfg(3), row(3, SC.S.ACTIVE, now + 99, true), now) === 'bad' && [SC.S.DRAFT, SC.S.SCHEDULED, SC.S.CANCELLED].every((st) => ph(cfg(3), row(3, st), now) === 'bad'));
+  check('season: Active before its start (this browser\'s clock) still plays', ph(cfg(3), { ...row(3, SC.S.ACTIVE), start: now + 30 }, now) === 'active');
+  check('season: a new wallet joins only an Active or Paused season', SC.canJoin('active') && SC.canJoin('paused') && !SC.canJoin('over') && !SC.canJoin('none'));
+  check('season: over still lets a wallet already in it look and archive, not a new one', SC.canConnect('over', true) && !SC.canConnect('over', false) && !SC.canConnect('bad', true) && !SC.canConnect('noconfig', true));
+  // the parsers against the program's field order, and against a byte image laid out as Anchor stores it
+  const se = fs.readFileSync('onchain/programs/mochi-game/src/season.rs', 'utf8');
+  const fields = (name: string) => { const i = se.indexOf(`pub struct ${name} {`); return [...se.slice(i, se.indexOf('\n}', i)).matchAll(/^\s+pub (\w+):/gm)].map((m) => m[1]).join(','); };
+  check('season: the Config layout the parser reads', fields('Config') === 'version,bump,flags,admin,pending_admin,operator,current_season,next_season,season_count,min_end_notice,reserved', fields('Config'));
+  check('season: the GameSeason layout the parser reads', fields('GameSeason') === 'admin,id,start_ts,end_ts,secret_commit,version,state,sim_version,layout,tower_version,created_ts,activated_ts,paused_ts,ended_ts,paused_secs,metadata_hash,reserved', fields('GameSeason'));
+  const c = new Uint8Array(8 + 4 + 96 + 12 + 8 + 64);
+  c.set(SC.accountDisc('Config'));
+  c.set(k(7).toBytes(), 12);
+  const cv = new DataView(c.buffer);
+  cv.setUint32(12 + 96, 9, true); cv.setUint32(12 + 100, 10, true); cv.setUint32(12 + 104, 10, true); cv.setBigInt64(12 + 108, 3600n, true);
+  const rc = SC.readConfig(c);
+  check('season: a Config image reads back', SC.isConfig(c) && rc.admin.equals(k(7)) && rc.current === 9 && rc.next === 10 && rc.count === 10 && rc.notice === 3600);
+  const gs = new Uint8Array(8 + 32 + 4 + 8 + 8 + 32 + 1 + 1 + 6 + 40 + 32 + 128);
+  gs.set(SC.accountDisc('GameSeason'));
+  const gv = new DataView(gs.buffer);
+  gv.setUint32(40, 9, true); gv.setBigInt64(44, 100n, true); gv.setBigInt64(52, 200n, true); gs[8 + 32 + 4 + 8 + 8 + 32 + 1] = SC.S.PAUSED;
+  const rg = SC.readGameSeason(gs);
+  check('season: a GameSeason image reads back', SC.isGameSeason(gs) && rg.id === 9 && rg.start === 100 && rg.end === 200 && rg.state === SC.S.PAUSED);
+  check('season: another account type is not taken for a Config or a season', !SC.isConfig(gs) && !SC.isGameSeason(c) && !SC.isGameSeason(new Uint8Array(gs.length)));
+}
+
 if (fails) {
   console.error(`${fails} chain UI check(s) failed`);
   process.exit(1);

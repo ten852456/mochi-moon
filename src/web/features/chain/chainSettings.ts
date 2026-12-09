@@ -54,10 +54,10 @@ header .chain-open.on{background:#ab9ff2;color:#1c1530}
 #chain-set .tag.chain{background:rgba(74,222,128,.18);color:#86efac}#chain-set .tag.server{background:rgba(255,255,255,.1);color:#d6cce6}
 `;
 
-let cfgCache: C.ChainConfig | null | undefined;
-async function loadCfg(): Promise<C.ChainConfig | null> {
+let cfgCache: C.ChainNet | null | undefined;
+async function loadCfg(): Promise<C.ChainNet | null> {
   if (cfgCache !== undefined) return cfgCache;
-  cfgCache = await fetch('/chain.json').then((r) => (r.ok ? (r.json() as Promise<C.ChainConfig>) : null)).catch(() => null);
+  cfgCache = await fetch('/chain.json').then((r) => (r.ok ? (r.json() as Promise<C.ChainNet>) : null)).catch(() => null);
   return cfgCache;
 }
 
@@ -120,7 +120,7 @@ export async function openChainSettings() {
       ${row('Solana RPC', `<code>${esc(host(cfg.rpc))}</code>`)}
       ${tee ? row('TEE', `<code>${esc(host(cfg.tee))}</code>`) : ''}
       ${row('Program', link(cfg.program))}
-      ${row(L('ซีซัน', 'Season'), `<code>${cfg.season}</code> · shard ${cfg.shard}`)}
+      ${row(L('ซีซัน', 'Season'), C.chainInfo() ? `<code>${C.chainInfo()!.season}</code> · shard ${cfg.shard}` : L('อ่านจาก Config บนเชนตอนเชื่อมต่อ', 'read from the on-chain Config when you connect'))}
       ${row(L('กติกาเกม', 'Game rules'), `sim v${SIM_VERSION} · run v${RUN_VERSION}`)}
       <div class="note">${L('กติกาบน chain เป็น Rust ที่ตรวจทุก tick ว่าได้ผลเหมือนเกมนี้ทุกประการ · ความลับของรันอยู่ใน TEE จนรันจบ แล้วใครก็ตรวจย้อนหลังได้', 'The on-chain rules are a Rust port checked tick by tick to give exactly the same results as this game · a run\'s secret stays in the TEE until the run ends, then anyone can re-check every roll')}</div>`
       : `<div class="note">${L('บิลด์นี้ไม่มีการตั้งค่า chain (/chain.json)', 'This build has no chain config (/chain.json)')}</div>`}

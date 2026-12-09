@@ -19,6 +19,32 @@ export const setChainHandlers = (h: typeof handlers) => { handlers = h; };
 let modal: HTMLElement | null = null;
 let solCache: number | null = null;
 
+// ---------- the season banner: shown while the season is paused or over, or after a new one began ----------
+let seasonEl: HTMLElement | null = null;
+function mountSeason() {
+  seasonEl = document.createElement('div');
+  seasonEl.id = 'chain-season';
+  seasonEl.setAttribute('role', 'status');
+  document.body.appendChild(seasonEl);
+  C.onChainSeason(renderSeason);
+  renderSeason();
+}
+function renderSeason() {
+  if (!seasonEl) return;
+  const v = C.chainSeason();
+  let html = '';
+  if (v?.bound && v.current && v.current !== v.bound) {
+    // the connection keeps its season (an action in flight finishes there); reconnecting moves to the new one, and
+    // archives a run of the old season that already ended
+    html = `<span>${esc(L(`ซีซัน ${v.current} เริ่มแล้ว (หน้านี้ยังเป็นซีซัน ${v.bound})`, `Season ${v.current} has started (this page is still on season ${v.bound}).`))}</span><button type="button" data-act="reload">${esc(L('ไปซีซันใหม่', 'Go to the new season'))}</button>`;
+  } else if (v && v.phase !== 'active') {
+    html = `<span>${esc(C.seasonProblem(v))}</span>`;
+  }
+  seasonEl.innerHTML = html;
+  seasonEl.classList.toggle('on', !!html);
+  seasonEl.querySelector('[data-act="reload"]')?.addEventListener('click', () => location.reload());
+}
+
 // ---------- the wallet button, in the screen's own top bar ----------
 // The town's bar when the town shows (beside its gear), else the site header (beside the 🔗 button); where neither
 // shows (the shop and the fight on a phone or a short window), a small round button beside the screen's gear.
@@ -58,6 +84,12 @@ const CSS = `
 /* folded into the gear's menu (upright phones in the shop and the result): hidden until the gear opens the header;
    the gear carries the status dot */
 body.cw-docked #chain-badge,#chain-badge.off{display:none}
+/* the season: paused, over, or a new one began (chain.ts reads the Config again while playing) */
+#chain-season{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:65;display:none;align-items:center;gap:10px;
+  width:max-content;max-width:min(560px,calc(100vw - 20px));padding:8px 12px;border-radius:12px;background:#2a2140;color:#ffe9c2;
+  border:1px solid rgba(250,204,21,.45);box-shadow:0 6px 24px rgba(0,0,0,.45);font:500 13px/1.4 ${FONT}}
+#chain-season.on{display:flex}
+#chain-season button{flex:none;font:700 12px/1 ${FONT};padding:7px 12px;border-radius:999px;border:0;cursor:pointer;background:#ab9ff2;color:#1c1530}
 body.cw-docked #panel .stats-right>.hdr-gear{position:relative}
 body.cw-docked #panel .hdr-gear::after{content:"";position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;
   background:#4ade80;box-shadow:0 0 0 2px #1e1646;pointer-events:none}
@@ -629,6 +661,7 @@ export function mountChainUi() {
   });
   renderBadge();
   placeBadge();
+  mountSeason();
   mountBusy();
   mountReceipt();
   mountGate();

@@ -8,16 +8,15 @@
 // a script for now: phase 2.
 import { Connection, PublicKey, Transaction, TransactionInstruction, type AccountMeta } from '@solana/web3.js';
 import { esc } from '../ui/html';
+import { isConfig, isGameSeason, isLegacySeason, readConfig, readGameSeason, readLegacySeason, S, SEASON_STATES as STATES, type ConfigView, type SeasonRow } from '../features/chain/seasonConfig';
 
 interface Phantom {
   publicKey?: PublicKey;
   connect(): Promise<{ publicKey: PublicKey }>;
   signTransaction(tx: Transaction): Promise<Transaction>;
 }
-interface Net { rpc: string; program: string; season?: number; mode?: string }
+interface Net { rpc: string; program: string; mode?: string }
 
-const STATES = ['Draft', 'Scheduled', 'Active', 'Paused', 'Ended', 'Cancelled'] as const;
-const S = { DRAFT: 0, SCHEDULED: 1, ACTIVE: 2, PAUSED: 3, ENDED: 4, CANCELLED: 5 };
 const LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -27,35 +26,11 @@ const cat = (...a: Uint8Array[]) => { const o = new Uint8Array(a.reduce((n, x) =
 async function disc(kind: 'global' | 'account', name: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', enc(`${kind}:${name}`))).slice(0, 8);
 }
-const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 const when = (t: number) => (t ? new Date(t * 1000).toLocaleString() : '–');
 const short = (k: PublicKey | string) => { const s = String(k); return `${s.slice(0, 4)}…${s.slice(-4)}`; };
 
-export interface ConfigView { admin: PublicKey; pending: PublicKey; operator: PublicKey; current: number; next: number; count: number; notice: number }
-export interface SeasonRow { id: number; legacy: boolean; state: number; start: number; end: number; sim: number; layout: number; tower: number; activated: number; paused: number; ended: number; pausedSecs: number; admin: PublicKey }
-
-/** Config (season.rs): disc 8, version u16, bump u8, flags u8, admin, pending_admin, operator, current u32, next u32, count u32, notice i64 */
-export function readConfig(d: Uint8Array): ConfigView {
-  const v = new DataView(d.buffer, d.byteOffset, d.byteLength), o = 12;
-  return {
-    admin: new PublicKey(d.subarray(o, o + 32)), pending: new PublicKey(d.subarray(o + 32, o + 64)), operator: new PublicKey(d.subarray(o + 64, o + 96)),
-    current: v.getUint32(o + 96, true), next: v.getUint32(o + 100, true), count: v.getUint32(o + 104, true), notice: Number(v.getBigInt64(o + 108, true)),
-  };
-}
-/** GameSeason: admin, id, start, end, commit[32], version u8, state u8, sim u16, layout u16, tower u16, created, activated, paused, ended, paused_secs (i64) */
-export function readGameSeason(d: Uint8Array): SeasonRow {
-  const v = new DataView(d.buffer, d.byteOffset, d.byteLength), q = (o: number) => Number(v.getBigInt64(o, true));
-  const o = 8 + 32 + 4 + 8 + 8 + 32;
-  return {
-    admin: new PublicKey(d.subarray(8, 40)), id: v.getUint32(40, true), legacy: false, start: q(44), end: q(52), state: d[o + 1],
-    sim: v.getUint16(o + 2, true), layout: v.getUint16(o + 4, true), tower: v.getUint16(o + 6, true), activated: q(o + 16), paused: q(o + 24), ended: q(o + 32), pausedSecs: q(o + 40),
-  };
-}
-/** the old Season (before the Config): admin, id, start, end, commit. Never playable again; still wound up. */
-function readLegacy(d: Uint8Array): SeasonRow {
-  const v = new DataView(d.buffer, d.byteOffset, d.byteLength), q = (o: number) => Number(v.getBigInt64(o, true));
-  return { admin: new PublicKey(d.subarray(8, 40)), id: v.getUint32(40, true), legacy: true, start: q(44), end: q(52), state: -1, sim: 0, layout: 0, tower: 0, activated: 0, paused: 0, ended: 0, pausedSecs: 0 };
-}
+export type { ConfigView, SeasonRow } from '../features/chain/seasonConfig';
+export { readConfig, readGameSeason } from '../features/chain/seasonConfig';
 
 /** which calls a role may try, for a season in a state (mirrors season.rs; the program decides) */
 export type Role = 'admin' | 'operator' | 'pending' | 'anyone';
@@ -111,19 +86,17 @@ async function snapshot() {
   const [cfgAcc, pdAcc] = await c.getMultipleAccountsInfo([config, programData]);
   let upgradeAuthority: PublicKey | null = null;
   if (pdAcc && pdAcc.data[12] === 1) upgradeAuthority = new PublicKey(pdAcc.data.subarray(13, 45));
-  const cfg = cfgAcc ? readConfig(new Uint8Array(cfgAcc.data)) : null;
+  const cfg = cfgAcc && isConfig(new Uint8Array(cfgAcc.data)) ? readConfig(new Uint8Array(cfgAcc.data)) : null;
   const ids = new Set<number>();
   if (cfg) for (let i = Math.max(1, cfg.count - 9); i <= cfg.count; i++) ids.add(i);
-  if (net.season) ids.add(net.season);
   const list = [...ids].sort((a, b) => b - a);
   const accs = await c.getMultipleAccountsInfo(list.map((id) => pda(enc('season'), u32(id))));
-  const [gs, old] = [await disc('account', 'GameSeason'), await disc('account', 'Season')];
   const rows: SeasonRow[] = [];
   accs.forEach((a) => {
     if (!a) return;
     const d = new Uint8Array(a.data);
-    if (sameBytes(d.subarray(0, 8), gs)) rows.push(readGameSeason(d));
-    else if (sameBytes(d.subarray(0, 8), old)) rows.push(readLegacy(d));
+    if (isGameSeason(d)) rows.push(readGameSeason(d));
+    else if (isLegacySeason(d)) rows.push(readLegacySeason(d));
   });
   return { c, program, pda, config, cfg, rows, upgradeAuthority, now: Math.floor(Date.now() / 1000) };
 }

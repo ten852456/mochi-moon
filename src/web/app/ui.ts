@@ -200,7 +200,7 @@ function onEnterView(v: View) {
       voice('welcome');
     }
   } else if (v === 'towerClimb') {
-    music('battle');
+    music('tower');
   } else if (v === 'title') {
     music('town');
     if (!runActive() && !heroPrompted) {

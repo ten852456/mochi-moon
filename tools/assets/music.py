@@ -7,9 +7,11 @@ Seamless loops (note tails and the reverb tail wrap around to the start):
 - ambient 24 s night bed for those gaps: wind, a few crickets, a distant chime. No melody.
 - shop    24 bars at 92 bpm with a light swing: a calm bed on a slowly moving progression, only short rotating
           fragments of the cell; a thin middle and a fuller lift so it breathes.
-- battle  32 bars at 136 bpm, A minor (i - bVII - bVI): the theme twice as fast (A, then A2 a third higher), a
-          quieter breakdown with the B phrase as a counter-melody, the theme a third higher with a fuller kit, a drive
-          section without melody that turns on E back to bar 1. audio.ts keeps its place within a run.
+- battle  the Arena. 32 bars at 152 bpm, A minor: a drop (the theme twice as fast over a dance-floor beat, a rolling
+          16th bass and off-beat stabs), a build-up (snare roll that speeds up, a riser), a second drop a third higher
+          with brass, a riff section that turns on bII - V back to bar 1. audio.ts keeps its place.
+- tower   the Tower climb. 32 bars at 140 bpm, A harmonic minor: taiko, a string ostinato, the theme in brass; a
+          climb section where the cell rises a step every two bars; a summit a third higher. Keeps its place too.
 - victory 16 bars at 120 bpm: phrase A slowed down (twice as long), a chord change every bar, ending bVI - bVII - I.
 One-shot: defeat (4.5 s): the cell in C minor, slow, falling onto iv. It takes the place of the `lose` SFX at a lost KO.
 
@@ -21,8 +23,8 @@ import sys
 import numpy as np
 
 import theme as T
-from musickit import (Score, brass, crash, fm, hat, highpass, level, marimba, pad, pbass, pbell, pkick, pluck, ptom, shaker,
-                      snare, soft_lead, strings)
+from musickit import (Score, brass, crash, fm, gong, hat, highpass, level, marimba, pad, pbass, pbell, pkick, pluck, ptom, shaker,
+                      snare, soft_lead, strings, swell)
 from synth import OUT, SR
 
 MEL = 72
@@ -189,64 +191,209 @@ BATTLE = [  # (section, chords, level): four different 8-bar sections; phrase en
 ]
 
 
+def pump_chord(sc, ch, tb, spb, gain, beats=4):
+    """the bar's chord as one pad stroke per beat that swells in after the kick (a side-chain feel without a compressor)"""
+    for k in range(beats):
+        for j, n in enumerate(ch):
+            sc.add("bed", pad(n, spb * 0.92, a=0.07, r=0.1), tb + k * spb + 0.02, gain, pan=(j - 1.5) * 0.25, kind="pad", m=n, vel=0)
+
+
+def clap(d=0.16):
+    """a clap: three quick noise bursts and a short tail, on top of the snare"""
+    out = np.zeros(int(SR * d))
+    for k, g in ((0, 0.6), (0.011, 0.7), (0.022, 1.0)):
+        x = snare(d - k) * g
+        i = int(SR * k)
+        out[i: i + len(x)] += x[: len(out) - i]
+    return out * 0.6
+
+
 def battle():
-    bpm = 136
+    """Arena: 152 bpm, A minor, a dance-floor beat (kick on every beat, open hats on the off-beats, clap on 2 and 4),
+    a rolling 16th bass, chord stabs on the off-beats, the theme as a biting lead. A drop, a build-up that snaps into
+    the second drop (theme a third higher, brass on top), then a riff section that turns on bII - V back to bar 1."""
+    bpm = 152
     spb = 60 / bpm
-    key, mode = 81, "minor"  # A natural minor: the melody agrees with the bVI / bVII chords (no F# against F)
+    key, mode = 81, "minor"
     total = sum(len(c) for _n, c, _l in BATTLE)
-    sc = Score(total * 4 * spb, seed=31, loop=True)
+    sc = Score(total * 4 * spb, seed=33, loop=True)
     colour = Colourist(["tri", "sus4", "7", "add9"])
+    lead = lambda m, L: fm(m, L, ratio=2, index=1.6, decay=4)  # an octave-ratio FM lead: more bite than the old one
+    roll16 = (0, 0.75, 1, 1.5, 2, 2.75, 3, 3.5)  # the rolling bass: x..x x.x. x..x x.x. (16ths)
     bar = 0
     for name, chords, lvl in BATTLE:
         t0 = bar * 4 * spb
-        half, full, theme = name == "B", name == "A3", name in ("A", "A3")
-        voiced = [colour(d, 69, sc_, plain=theme and i in (3, 7) or half and i == 7) for i, (d, sc_) in enumerate(chords)]
+        build, full, theme, drive = name == "B", name == "A3", name in ("A", "A3"), name == "D"
+        voiced = [colour(d, 69, sc_, plain=theme and i in (3, 7) or build and i == 7) for i, (d, sc_) in enumerate(chords)]
         for i, ((deg, scale), ch) in enumerate(zip(chords, voiced)):
             tb = t0 + i * 4 * spb
             sc.bar(tb)
-            for j, n in enumerate(ch):
-                sc.add("bed", pad(n, 4 * spb + 0.2, a=0.15, r=0.3), tb, 0.03 * lvl, pan=(j - 1.5) * 0.25, kind="pad", m=n, vel=0)
+            rise = (i / 7) if build else 0  # the build-up grows bar by bar
+            pump_chord(sc, ch, tb, spb, (0.03 + 0.02 * rise) * lvl)
             root = T.midi(deg, 45, scale)
+            # bass: the rolling 16ths in the drops and the drive, long notes that start to move in the build-up
+            hits = roll16 if not build else ((0, 2) if i < 4 else (0, 1, 2, 3) if i < 6 else (0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5))
             walk = BASS_WALKS[(bar + i) % len(BASS_WALKS)]
-            step = 1 if half else 0.5  # bass in eighths (quarters in the breakdown), with the bar's walking notes
-            for k in range(int(4 / step)):
-                b = k * step
+            for k, b in enumerate(hits):
                 off = max((o for o in walk if o[0] <= b), key=lambda o: o[0])[1]
                 n = root + off + (12 if k % 4 == 3 else 0)
-                sc.add("bed", pbass(n, 0.5 if half else 0.25, 5 if half else 9), tb + b * spb, 0.2 * lvl, kind="bass", m=n, jitter=0.003)
-            arp = [ch[0] - 12, ch[1] - 12, ch[2] - 12, ch[-1]]  # the pluck arp plays in every section
-            for k in range(8):
-                n = arp[(k * (3 if half else 1)) % 4]
-                sc.add("bright", pluck(n, 0.18, decay=16), tb + k / 2 * spb, 0.035 * lvl, pan=0.3, kind="arp", m=n, jitter=0.003)
-            for k in range(4):
-                if not half or k % 2 == 0:
-                    sc.drum(pkick(), tb + k * spb, 0.42 * lvl)
-                if k in (1, 3) and not (half and k == 1):
-                    sc.drum(snare(), tb + k * spb, 0.2 * lvl)
-                if not half:
-                    sc.drum(hat(), tb + (k + 0.5) * spb, (0.055 + (0.02 if full else 0)) * lvl, pan=0.25)
-            if half:
-                for b in (2.5, 3.5):
-                    sc.drum(ptom(0.3, 230, 170, 10), tb + b * spb, 0.14)
+                d = 0.2 if not build else 4 / len(hits) * spb * 0.9
+                sc.add("bed", pbass(n, d, 10 if not build else 5), tb + b * spb, 0.21 * lvl, kind="bass", m=n, jitter=0.002)
+            if not build:  # chord stabs on the off-beats
+                for b in (0.5, 1.5, 2.5, 3.5):
+                    for j, n in enumerate((ch + [x + 12 for x in ch])[i % 3: i % 3 + 3]):
+                        sc.add("bed", brass(n, 0.11), tb + b * spb, 0.045 * lvl, pan=(j - 1) * 0.35, kind="stab", m=n, vel=0.06)
+            arp = [ch[0], ch[1], ch[2], ch[-1] + 12 if ch[-1] < ch[2] else ch[-1]]
+            if build or drive:  # a pluck arp in the sections without the theme
+                for k in range(8):
+                    n = arp[(k * 3) % 4]
+                    sc.add("bright", pluck(n, 0.16, decay=16), tb + k / 2 * spb, (0.03 + 0.03 * rise) * lvl, pan=0.3, kind="arp", m=n,
+                           jitter=0.002)
+            # drums
+            if build:
+                for k in (0, 2) if i < 6 else (0, 1, 2, 3):
+                    if i < 7:
+                        sc.drum(pkick(), tb + k * spb, 0.36 * lvl)
+                step = 1 if i < 4 else 0.5 if i < 6 else 0.25  # the snare roll speeds up: quarters, eighths, sixteenths
+                for k in range(int(4 / step)):
+                    if i < 4 and k % 2 == 0:
+                        continue
+                    sc.drum(snare(0.12), tb + k * step * spb, (0.08 + 0.12 * rise) * lvl * (0.7 + 0.3 * k * step / 4))
+            else:
+                for k in range(4):
+                    sc.drum(pkick(), tb + k * spb, 0.44 * lvl)
+                    if k in (1, 3):
+                        sc.drum(snare(), tb + k * spb, 0.16 * lvl)
+                        sc.drum(clap(), tb + k * spb + 0.004, 0.12 * lvl, pan=-0.1)
+                    sc.drum(hat(0.11), tb + (k + 0.5) * spb, (0.06 + (0.015 if full else 0)) * lvl, pan=0.25)
+                if full or drive:  # a ghost hat before the off-beat drives it on
+                    for k in (0.75, 2.75):
+                        sc.drum(hat(0.04), tb + k * spb, 0.03 * lvl, pan=-0.25)
+            if drive:
+                for b in (1.75, 3.25):  # a tom answer in the riff section
+                    sc.drum(ptom(0.3, 240, 170, 10), tb + b * spb, 0.13)
+        if build:  # the riser over the last four bars, and the B phrase as a counter-melody over the whole build-up
+            d = 16 * spb
+            sc.add("bright", swell(d, curve=3, lp=10, seed=9), t0 + 4 * 4 * spb, 0.09, kind="fx")
+            sc.phrase(T.realise(T.PHRASES["B"][0], key, "minor"), t0, spb, strings, 0.16, {x % 12 for x in voiced[-1]})
         if theme:
             for k, ph in enumerate(("A", "B") if full else ("A", "A2")):
                 notes = T.stretch(T.PHRASES[ph][0], 0.5)
-                if k == 0 and full or k == 1 and not full:  # a third higher: A2 in A (no exact repeat of A's opening
-                    notes = T.transpose(notes, 2)         # before bar 9; it ends on E), the theme's return in A3 (ends on C)
+                if k == 0 and full or k == 1 and not full:
+                    notes = T.transpose(notes, 2)
                 mel = T.realise(notes, key, mode)
                 last = voiced[3 if k == 0 else 7]
-                sc.phrase(mel, t0 + k * 16 * spb, spb, lambda m, L: fm(m, L, ratio=1, index=1.2, decay=3), 0.25 * lvl, {x % 12 for x in last})
-                if full:  # the "success" layer: the lead doubled an octave up, quietly
-                    sc.phrase([(b, m + 12, l) for b, m, l in mel], t0 + k * 16 * spb, spb, lambda m, L: pbell(m, 0.5, 6), 0.04,
-                              stem="bright", log=False)
-        if half:  # the B phrase as a counter-melody, at its own pace
-            sc.phrase(T.realise(T.PHRASES["B"][0], key, "minor"), t0, spb, strings, 0.17, {x % 12 for x in voiced[-1]})
-        if name != "D":
-            sc.drum(crash(1.6), t0, 0.06 * lvl, stem="bright")
+                sc.phrase(mel, t0 + k * 16 * spb, spb, lead, 0.24 * lvl, {x % 12 for x in last}, jitter=0.004)
+                if full:  # the second drop: brass doubles the lead an octave down, a bell an octave up
+                    sc.phrase([(b, m - 12, l) for b, m, l in mel], t0 + k * 16 * spb, spb, brass, 0.06, stem="bed", log=False, jitter=0.004)
+                    sc.phrase([(b, m + 12, l) for b, m, l in mel], t0 + k * 16 * spb, spb, lambda m, L: pbell(m, 0.5, 6), 0.035,
+                              stem="bright", log=False, jitter=0.004)
+        if drive:  # the riff: the cell's rhythm on the chord tones, brass, call and answer
+            for i in range(0, 8, 2):
+                ch = voiced[i]
+                riff = [(0, ch[0] + 12, 0.5), (0.5, ch[1] + 12, 0.5), (1, ch[2] + 12, 0.75), (2, ch[0] + 24, 0.5), (2.5, ch[2] + 12, 1.5)]
+                sc.phrase(riff, t0 + i * 4 * spb, spb, brass, 0.08, stem="bed", log=False, jitter=0.003)
+        if not build:
+            sc.drum(crash(1.6), t0, 0.07 * lvl, stem="bright")
         bar += len(chords)
     for b in (3, 3.25, 3.5, 3.75):  # the last beat: a tom fill back into bar 1
-        sc.drum(ptom(0.25, 240, 180, 12), (total - 1) * 4 * spb + b * spb, 0.18)
-    L, R = sc.mix((1.2, 0.14))
+        sc.drum(ptom(0.25, 240, 180, 12), (total - 1) * 4 * spb + b * spb, 0.22)
+    L, R = sc.mix((1.0, 0.12))
+    return L, R, sc.meta(profile="battle", bpm=bpm)
+
+
+# ------------------------------------------------------------------ tower
+# A harmonic minor for the climb: the major V (E, with G#) gives it its old, high-up colour. Chords (degree, scale):
+H_AM, H_E, H_F, H_DM, H_C, H_G, H_BB = (0, "minor"), (4, "harmonic"), (5, "minor"), (3, "minor"), (2, "minor"), (6, "minor"), (1, "phrygian")
+TOWER = [  # (section, chords, level)
+    ("I", [H_AM, H_F, H_BB, H_E, H_DM, H_C, H_F, H_E], 0.72),  # the door: taiko and the string ostinato, a low horn call
+    ("A", [H_AM, H_G, H_DM, H_F, H_BB, H_E, H_F, H_C], 1.0),  # the theme in brass over the full drums
+    ("C", [H_AM, H_C, H_G, H_F, H_DM, H_E, H_F, H_DM], 0.86),  # the climb: the cell one step higher every two bars
+    ("S", [H_F, H_G, H_AM, H_C, H_DM, H_BB, H_E, H_AM], 1.14),  # the summit: the theme a third higher, bells, bII - V - i
+]
+
+
+def tower():
+    """Tower: 140 bpm, A harmonic minor. Taiko and a 16th string ostinato under the theme in brass; a climb section
+    where the cell rises one step every two bars; a summit with the theme a third higher; a gong opens each section."""
+    bpm = 140
+    spb = 60 / bpm
+    key = 81
+    total = sum(len(c) for _n, c, _l in TOWER)
+    sc = Score(total * 4 * spb, seed=61, loop=True)
+    colour = Colourist(["tri", "add9", "7", "6", "sus4", "9"])
+    taiko = ((0, 0.5), (0.75, 0.25), (1.5, 0.35), (2, 0.45), (3, 0.3), (3.5, 0.4))  # (beat, gain) a war-drum groove
+    seen = {}  # a chord that comes back stands on another of its notes in the bass (Am, Am/C, Am/E), so it sounds new
+    bar = 0
+    for name, chords, lvl in TOWER:
+        t0 = bar * 4 * spb
+        intro, climb, summit = name == "I", name == "C", name == "S"
+        # the climb's cell ends on the odd bars: a plain triad there, so the cell's last note is in the chord
+        voiced = [[T.midi(d + st, 69, sc_) for st in (0, 2, 4)] if climb and i % 2 == 1 else colour(d, 69, sc_, plain=i in (3, 7))
+                  for i, (d, sc_) in enumerate(chords)]
+        sc.add("bed", gong(57, 4.0), t0, 0.12 * lvl, kind="gong", m=57)
+        if intro:  # the door: one hit of the whole band on bar 1, so the loop comes round without a drop in level
+            sc.drum(pkick(), t0, 0.5)
+            sc.drum(crash(1.4), t0, 0.07, stem="bright")
+            for j, n in enumerate(voiced[0]):
+                sc.add("bed", brass(n, 0.5), t0, 0.1, pan=(j - 1.5) * 0.3, kind="stab", m=n, vel=0)
+        for i, ((deg, scale), ch) in enumerate(zip(chords, voiced)):
+            tb = t0 + i * 4 * spb
+            sc.bar(tb)
+            for j, n in enumerate(ch):  # a choir-like pad, held
+                sc.add("bed", pad(n, 4 * spb + 0.3, a=0.25, r=0.4), tb, 0.024 * lvl, pan=(j - 1.5) * 0.3, kind="pad", m=n, vel=0)
+            inv = seen.get((deg, scale), 0)
+            seen[(deg, scale)] = inv + 1
+            root = T.midi(deg + 2 * (inv % 3), 45, scale)
+            # the string ostinato: root, root, third, root, fifth, root, third, fifth in 8ths (16ths in the climb and summit)
+            pat = [0, 0, 1, 0, 2, 0, 1, 2]
+            step = 0.25 if (climb or summit) else 0.5
+            # one note of the pattern walks through the scale bar by bar (a fifth down each bar), so no two bars match
+            top = T.midi((5 - 4 * (bar + i)) % 7, 69, "harmonic")
+            for k in range(int(4 / step)):
+                v = top if pat[(k + i) % 8] == 2 and k % 2 == 0 else ch[pat[(k + i) % 8]]
+                n = v - 12 if v - 12 >= 57 else v
+                sc.add("bed", pluck(n, step * spb * 0.9, bright=0.5, decay=12), tb + k * step * spb, 0.036 * lvl, pan=-0.3, kind="arp", m=n,
+                       jitter=0.002)
+            walk = BASS_WALKS[(bar + i) % len(BASS_WALKS)]
+            for k, b in enumerate((0, 1.5, 2, 3)):  # bass on the taiko's strong hits, walking
+                n = root + max((o for o in walk if o[0] <= b), key=lambda o: o[0])[1]
+                sc.add("bed", pbass(n, 0.4, 6), tb + b * spb, 0.2 * lvl, kind="bass", m=n, jitter=0.002)
+            for b, g in taiko:
+                sc.drum(ptom(0.5, 200, 150, 7), tb + b * spb, g * 0.4 * lvl)
+            if not intro:
+                sc.drum(pkick(), tb, 0.36 * lvl)
+                sc.drum(pkick(), tb + 2 * spb, 0.3 * lvl)
+                sc.drum(snare(), tb + 1 * spb, 0.12 * lvl)
+                sc.drum(snare(), tb + 3 * spb, 0.15 * lvl)
+                for k in range(4):
+                    sc.drum(shaker(), tb + (k + 0.5) * spb, 0.035 * lvl, pan=0.25)
+            if climb and i >= 6:  # a snare roll into the summit
+                for k in range(8 if i == 6 else 16):
+                    st = 0.5 if i == 6 else 0.25
+                    sc.drum(snare(0.1), tb + k * st * spb, (0.06 + 0.1 * k * st / 4) * lvl)
+        if intro:  # a low horn calls the cell twice, the second time a step higher (under the melody range: not logged)
+            for k, s in enumerate((0, 1)):
+                call = T.realise(T.shift(T.transpose(T.CELL, s), 0), key - 12, "harmonic")
+                sc.phrase(call, t0 + (k * 16 + 4) * spb, spb, brass, 0.07, stem="bed", log=False, jitter=0.004)
+        if name in ("A", "S"):
+            for k, ph in enumerate(("A", "A2")):
+                notes = T.stretch(T.PHRASES[ph][0], 0.5)
+                if summit and k == 0 or not summit and k == 1:
+                    notes = T.transpose(notes, 2)
+                mel = T.realise(notes, key, "harmonic")
+                last = voiced[3 if k == 0 else 7]
+                sc.phrase(mel, t0 + k * 16 * spb, spb, brass, 0.2 * lvl, {x % 12 for x in last}, jitter=0.004)
+                sc.phrase(mel, t0 + k * 16 * spb, spb, strings, 0.06 * lvl, log=False, jitter=0.004)
+                if summit:
+                    sc.phrase([(b, m + 12, l) for b, m, l in mel], t0 + k * 16 * spb, spb, lambda m, L: pbell(m, 0.6, 5), 0.035,
+                              stem="bright", log=False, jitter=0.004)
+        if climb:  # the cell, one scale step higher every two bars: the climb
+            for k in range(4):
+                cell = T.realise(T.transpose(T.CELL, k), key, "harmonic")
+                sc.phrase(cell, t0 + k * 8 * spb, spb, brass, (0.19 + 0.02 * k) * lvl, {x % 12 for x in voiced[2 * k + 1]}, jitter=0.004)
+        bar += len(chords)
+    L, R = sc.mix((1.6, 0.18))
     return L, R, sc.meta(profile="battle", bpm=bpm)
 
 
@@ -328,6 +475,7 @@ PIECES = {
     "ambient": (ambient, dict(q_ogg=-1, mp3_kbps=24, ar=22050, ch=1, target=-30.0)),
     "shop": (shop, dict(q_ogg=0, mp3_kbps=40, ar=32000, ch=1)),
     "battle": (battle, dict(q_ogg=0, mp3_kbps=56, ar=32000)),
+    "tower": (tower, dict(q_ogg=0, mp3_kbps=56, ar=32000)),
     "victory": (victory, dict(q_ogg=0, mp3_kbps=56, ar=32000)),
     "defeat": (defeat, dict(q_ogg=1, mp3_kbps=64)),
 }

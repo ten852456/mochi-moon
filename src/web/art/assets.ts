@@ -104,7 +104,7 @@ export const SFX_NAMES = [
 ] as const;
 export type SfxName = (typeof SFX_NAMES)[number];
 
-export const MUSIC_TRACKS = ['town', 'shop', 'battle', 'victory'] as const;
+export const MUSIC_TRACKS = ['town', 'shop', 'battle', 'tower', 'victory'] as const;
 export type MusicTrack = (typeof MUSIC_TRACKS)[number];
 
 export const VOICE_KEYS = [

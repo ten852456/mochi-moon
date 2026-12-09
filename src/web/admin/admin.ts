@@ -1,7 +1,7 @@
 // /admin: the team's back office. Every call carries the ADMIN_TOKEN (kept in this tab's sessionStorage only).
 // Overview (players, funnel, D1, heroes from real runs), Retention (cohorts by game day, runs per player, First steps,
 // quit points), feedback inbox (with the screen, run day and hero it
-// was sent from), client errors grouped by message, waitlist (+ CSV), recent runs, banner.
+// was sent from), client errors grouped by message, waitlist (+ CSV), recent runs, banner, Seasons (on chain: seasons.ts).
 import '../app/errors'; // first: script errors are reported from here on (the Errors tab)
 import { HEROES_EN } from '../i18n/i18n_en';
 import './admin.css';
@@ -10,7 +10,7 @@ import { esc } from '../ui/html';
 const KEY = 'mochi.admin';
 const root = document.getElementById('admin')!;
 let token = sessionStorage.getItem(KEY) ?? '';
-let tab: 'overview' | 'retention' | 'economy' | 'v51' | 'feedback' | 'errors' | 'waitlist' | 'runs' | 'announce' | 'test' = 'overview';
+let tab: 'overview' | 'retention' | 'economy' | 'v51' | 'feedback' | 'errors' | 'waitlist' | 'runs' | 'announce' | 'test' | 'seasons' = 'overview';
 
 const when = (t: number) => new Date(t).toLocaleString();
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '–');
@@ -38,7 +38,7 @@ function login(err = '') {
 }
 
 function shell(body: string) {
-  const tabs = ['overview', 'retention', 'economy', 'v51', 'feedback', 'errors', 'waitlist', 'runs', 'announce', 'test'] as const;
+  const tabs = ['overview', 'retention', 'economy', 'v51', 'feedback', 'errors', 'waitlist', 'runs', 'announce', 'test', 'seasons'] as const;
   root.innerHTML = `<nav class="bar"><img src="/assets/img/logo.webp" alt="" width="110"><b>Admin</b>
     ${tabs.map((t) => `<button data-tab="${t}" aria-pressed="${t === tab}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
     <span class="sp"></span><a href="/" target="_blank">Site ↗</a><a href="/play" target="_blank">Game ↗</a><button data-out>Log out</button></nav>
@@ -363,10 +363,19 @@ async function test() {
     <button>Make test player</button> <a href="/play/" target="_blank" rel="noopener">Open the game</a><p class="ok"></p></form>`;
 }
 
+/** the on-chain season lifecycle: its own module (it brings @solana/web3.js), loaded only when this tab opens.
+ *  It reads the chain, not this server: the ADMIN_TOKEN plays no part in it, the wallet's on-chain role does. */
+async function seasons() {
+  const m = await import('./seasons');
+  return m.seasonsTab((html) => {
+    if (tab === 'seasons') shell(html);
+  });
+}
+
 async function show() {
   if (!token) return login();
   try {
-    const body = await { overview, retention, economy, v51, feedback, errors, waitlist, runs, announce, test }[tab]();
+    const body = await { overview, retention, economy, v51, feedback, errors, waitlist, runs, announce, test, seasons }[tab]();
     shell(body);
     bindTab();
   } catch (e) {

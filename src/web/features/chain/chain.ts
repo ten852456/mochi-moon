@@ -219,6 +219,8 @@ const prog = () => new PublicKey(cfg!.program);
 const pda = (seeds: Uint8Array[], p = prog()) => PublicKey.findProgramAddressSync(seeds, p)[0];
 const enc = (s: string) => new TextEncoder().encode(s);
 const seasonPda = () => pda([enc('season'), u32(cfg!.season)]);
+/** the program's Config (season.rs): names THE current season; the Tower, the town and a Crack must name it too */
+const configPda = () => pda([enc('config')]);
 const seasonSecretPda = () => pda([enc('season_secret'), u32(cfg!.season)]);
 const poolPda = () => pda([enc('pool'), u32(cfg!.season), u16(cfg!.shard)]);
 const rankPda = () => pda([enc('ranking'), u32(cfg!.season)]);
@@ -251,7 +253,7 @@ const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda(
 const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), W(towerPda())];
 const tee = () => cfg!.mode === 'tee';
 /** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
-export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, profilePda, towerPda, slicePda, boardPda } : null);
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, boardPda } : null);
 
 /** `delegate` / `set_permission` kinds (program K_*) */
 const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8;
@@ -269,12 +271,13 @@ function delegateIx(kind: number, acc: PublicKey, shard?: number): TransactionIn
     Rd(prog()),
     Rd(DLP),
     Rd(SystemProgram.programId),
+    Rd(prog()), // config: none (only a season account's delegation is checked against it)
   ]);
 }
 function permissionIx(kind: number, acc: PublicKey, shard?: number): TransactionInstruction {
   return ix('set_permission', kindArgs(kind, shard), [
     W(owner, true), Rd(prog()) /* season_acc: none */, W(acc), W(pda([enc('permission:'), acc.toBytes()], PERMISSION_PROGRAM)),
-    Rd(PERMISSION_PROGRAM), W(MAGIC_VAULT), Rd(MAGIC_PROGRAM),
+    Rd(PERMISSION_PROGRAM), W(MAGIC_VAULT), Rd(MAGIC_PROGRAM), Rd(prog()) /* config: none */,
   ]);
 }
 

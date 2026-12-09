@@ -10,6 +10,9 @@ export const GAME_ERRORS = [
   'BadAccount', 'BadTime', 'NotRanked', 'BadProof', 'NotPrivate', 'BadCommit', 'Pending', 'NeedsRequest', 'BadAction', 'StaleCallback',
   'LogFull', 'NoRuns', 'FightInProgress', 'StaleChunk', 'BadArgs', 'NoSave', 'NoClimbLeft', 'StoreFull', 'NoItem', 'ClaimedToday',
   'NotEnough', 'SlotTaken', 'NotTradable', 'ListingGone',
+  // the season lifecycle (season.rs)
+  'NotAdmin', 'BadSeasonState', 'SeasonPaused', 'NotCurrentSeason', 'NotNextSeason', 'TooEarly', 'CurrentSeasonRunning',
+  'NoticeTooShort', 'NextSeasonTaken', 'BadSeasonId', 'SeasonNotSetUp', 'NotUpgradeAuthority',
 ] as const;
 export type GameErrorName = (typeof GAME_ERRORS)[number];
 
@@ -37,6 +40,8 @@ const BY_NAME: Partial<Record<GameErrorName, () => string>> = {
   SlotTaken: () => L('ช่องนี้มีของแล้ว', 'That slot is taken'),
   NotTradable: () => L('ของชิ้นนี้ขายไม่ได้', 'That item cannot be traded'),
   ListingGone: () => L('รายการนี้ขายไปแล้วหรือราคาสูงขึ้น', 'That listing is gone or costs more now'),
+  SeasonPaused: () => L('ซีซันหยุดชั่วคราว ลองใหม่ภายหลัง', 'The season is paused: try again later'),
+  NotCurrentSeason: () => L('ซีซันเปลี่ยนแล้ว: โหลดหน้าใหม่', 'The season changed: reload the page'),
 };
 
 /** the GameError a raw message names: "Error Code: NoRuns" (program log) or {"Custom":6021} (status) */

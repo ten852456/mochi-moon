@@ -91,6 +91,27 @@ check('a ghost is marked on chain, in the reader’s language', ghost === `⛓ G
 check('a bot keeps its AI name', withLang('en', () => displayName(`AI · ${thName}`)) === `AI · ${enName}`);
 check('in Thai the ghost reads Thai', withLang('th', () => displayName(`Ghost · ${enName}`)) === `⛓ ผี · ${thName}`);
 
+// the Seasons admin tab offers each role only the calls the program lets it make (season.rs); the program decides,
+// this keeps the screen honest
+{
+  const { actionsFor } = await import('../src/web/admin/seasons');
+  const { PublicKey } = await import('@solana/web3.js');
+  const k = (n: number) => new PublicKey(new Uint8Array(32).fill(n));
+  const cfg = { admin: k(1), pending: k(0), operator: k(2), current: 3, next: 4, count: 4, notice: 86400 };
+  const row = (id: number, state: number, start = 0, end = 2e9) => ({ id, legacy: false, state, start, end, sim: 23, layout: 4, tower: 1, activated: 0, paused: 0, ended: 0, pausedSecs: 0, admin: k(1) });
+  const now = 1e9;
+  const adminOnly = ['schedule_season', 'unschedule_season', 'cancel_season', 'set_season_end', 'resume_season'];
+  const op = [...actionsFor('operator', row(3, 2), cfg, now), ...actionsFor('operator', row(3, 3), cfg, now), ...actionsFor('operator', row(4, 1, now + 99), cfg, now)];
+  check('the operator is offered only pause, never an admin call', JSON.stringify(op) === JSON.stringify(['pause_season']), op.join(','));
+  check('a stranger: nothing on a running season before its end', actionsFor('anyone', row(3, 2), cfg, now).length === 0);
+  check('a stranger: the crank once the end came', JSON.stringify(actionsFor('anyone', row(3, 2, 0, now - 1), cfg, now)) === JSON.stringify(['end_season']));
+  check('a stranger: starts the queued season only at its start', actionsFor('anyone', row(4, 1, now + 99), cfg, now).length === 0 && actionsFor('anyone', row(4, 1, now - 1), cfg, now).includes('activate_season'));
+  check('an ended or cancelled season offers nothing, to anyone', (['admin', 'operator', 'anyone'] as const).every((r) => actionsFor(r, row(3, 4), cfg, now).length === 0 && actionsFor(r, row(2, 5), cfg, now).length === 0));
+  check('the admin: the lifecycle calls of each state', JSON.stringify(actionsFor('admin', row(3, 2), cfg, now)) === JSON.stringify(['pause_season', 'set_season_end', 'end_season']) && actionsFor('admin', row(4, 1, now + 99), cfg, now).includes('activate_season'));
+  check('a legacy season offers nothing', actionsFor('admin', { ...row(3, 2), legacy: true }, cfg, now).length === 0);
+  check('admin-only calls stay admin-only', (['operator', 'anyone', 'pending'] as const).every((r) => [row(3, 2), row(3, 3), row(4, 1), row(5, 0)].every((x) => actionsFor(r, x, cfg, now).every((a) => !adminOnly.includes(a)))));
+}
+
 if (fails) {
   console.error(`${fails} chain UI check(s) failed`);
   process.exit(1);

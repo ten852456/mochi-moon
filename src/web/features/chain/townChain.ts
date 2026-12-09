@@ -118,12 +118,12 @@ async function sendTown(ops: (FarmOpReq | { op: 'hatch'; slot: number })[], quie
   const rolls = ops.some((o) => o.op === 'hatch' || ROLLING_OPS.has(o.op)) || turnNeedsRoll(f, season);
   const profile = profilePda(), mon = monumentPda(season);
   if (!rolls) {
-    await c.sendSession([c.ix('farm_act', [...u32le(data.length), ...data], [c.Rd(c.session.publicKey, true), c.W(profile), c.Rd(c.seasonPda()), c.W(mon)])], undefined, { quiet });
+    await c.sendSession([c.ix('farm_act', [...u32le(data.length), ...data], [c.Rd(c.session.publicKey, true), c.W(profile), c.Rd(c.seasonPda()), c.W(mon), c.Rd(c.configPda())])], undefined, { quiet });
     return readProfile();
   }
   const from = Number(f.season ?? f.pouredSeason ?? 0);
   const prev = turnNeedsRoll(f, season) ? monumentPda(from) : mon;
-  const keys = () => [c.W(c.session.publicKey, true), c.W(profile), c.Rd(c.seasonPda()), c.Rd(mon), c.Rd(prev), ...c.vrfTail()];
+  const keys = () => [c.W(c.session.publicKey, true), c.W(profile), c.Rd(c.seasonPda()), c.Rd(mon), c.Rd(prev), ...c.vrfTail(), c.Rd(c.configPda())];
   const req = dv(before).getUint32(P.pendReq, true) + 1;
   const pending = before[P.pendState] === 1;
   // one wait on screen: the request and its VRF answer (chainUi's busy layer); `quiet`: in the background (the town

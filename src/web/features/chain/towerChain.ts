@@ -314,7 +314,7 @@ function chainCrack(id: number): Promise<CrackOut> {
 async function crackWait(id: number): Promise<CrackOut> {
   await townSettled();
   const c = parts();
-  const keys = async () => [c.W(c.session.publicKey, true), c.W(c.towerPda()), c.W(c.profilePda()), await boardOrNone(c.cfg.season), ...c.vrfTail()];
+  const keys = async () => [c.W(c.session.publicKey, true), c.W(c.towerPda()), c.W(c.profilePda()), await boardOrNone(c.cfg.season), ...c.vrfTail(), c.Rd(c.configPda())];
   let s = storeOf(await readTower());
   let req = s.crack.req;
   if (s.crack.state === 0) {
@@ -438,7 +438,7 @@ async function countedClimbRun(body: ClimbReq, onStatus: (s: string) => void): P
   const tw = c.towerPda();
   const eggsBefore = (await chainFarm()).eggs.length;
   let t = await readTower();
-  const lockKeys = () => [c.W(c.session.publicKey, true), c.W(tw), c.Rd(c.profilePda()), c.Rd(c.seasonPda()), ...c.vrfTail()];
+  const lockKeys = () => [c.W(c.session.publicKey, true), c.W(tw), c.Rd(c.profilePda()), c.Rd(c.seasonPda()), ...c.vrfTail(), c.Rd(c.configPda())];
   if (t[T.state] !== TS.SEEDING && t[T.state] !== TS.CLIMBING) {
     const idx = body.heroes.map(heroIndex);
     if (idx.some((h) => h < 0) || new Set(idx).size !== 3) throw new Error('pick 3 different heroes');

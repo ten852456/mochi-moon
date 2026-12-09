@@ -24,10 +24,13 @@ export const marketPda = (shard: number) => parts().pda([parts().enc('market'), 
 interface Row { shard: number; slot: number; nonce: number; t: number; price: number; kind: number; seller: string; item: Uint8Array }
 const rowId = (r: Row) => `${r.shard}:${r.slot}:${r.nonce}`;
 
+/** whether the market's shards exist on this network (made once by the Game Admin, then delegated to the TEE) */
+let shardsMade = true;
 async function readListings(): Promise<Row[]> {
   const c = parts();
   const keys = Array.from({ length: MARKET_SHARDS }, (_, i) => marketPda(i));
   const accs = await c.game.getMultipleAccountsInfo(keys, 'confirmed');
+  shardsMade = accs.some((a) => !!a);
   const out: Row[] = [];
   accs.forEach((a, shard) => {
     if (!a) return;
@@ -76,7 +79,8 @@ async function view(): Promise<MarketView> {
     return { key, listed: all.length, ...(offer ? { offer } : {}) };
   });
   return {
-    open: true, fee: FEE, balance: farm.stardust, unit: 'stardust',
+    // no shard on this network yet: the market is shown closed (listing or buying would fail)
+    open: shardsMade, fee: FEE, balance: farm.stardust, unit: 'stardust',
     products,
     mine: {
       moonstone: st.moon.tradable,

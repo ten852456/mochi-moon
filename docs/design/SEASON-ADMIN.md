@@ -371,6 +371,35 @@ Left (phase 1b / 2):
   board too (activation needs it) and ends the running devnet season only with `--take-over`; `season-monument` can
   only complete a season still being set up (a running season gets no new monument or board).
 
+## 11. Ending a season: runbook (devnet first; the same on mainnet)
+
+The order the program needs, who signs, and the wait that keeps players' runs. Every step is an existing instruction,
+signed by the Game Admin as in `onchain/scripts/devnet-e2e.mts` (its "season end" steps). Nothing here is a new
+program behaviour.
+
+1. **Announce** the end (in the game and the channel) at least the Config's `min_end_notice` (24 h) ahead if it
+   comes before the season's planned `end`; at the planned end no notice is needed.
+2. **`end_season`** (Solana, the Game Admin). From now no new run, pick or action (`season_active`); runs that
+   already ENDED can still be archived (`finish_run` has no season check).
+3. **Grace period: 24–48 h.** Players who open the game archive their ended run (the browser does it at connect,
+   with the wallet's signature when the browser key has expired), so it is paid into the town and its Hero Book entry
+   and Seal offers are kept. A run still in progress at the end is lost when its Player is finalized.
+4. **`close_season`** (TEE, the Game Admin): freezes the ranking and builds the Merkle root of the rewards. A run
+   archived after this still pays the town but adds no ranking row (phase 1.3 fix).
+5. **`issue_proof`** for each ranked player (TEE): their (rank, reward, proof), private to them.
+6. **`finalize_player`** for every Player of the season (TEE): an unarchived run is cancelled (no reward), secrets
+   are scrubbed, then commit + undelegate. **Do this only after the grace period**: it is the step that ends
+   archiving.
+7. **`publish_root`** (TEE): scrub the ranking, publish the root only; **`clear_pool`** per shard (TEE): delete the
+   ghosts, commit + undelegate.
+8. **Players**: `claim_reward` on Solana with their proof (any time after the root is published, once);
+   `close_player` (anyone may call it) returns the season accounts' rent to the player.
+9. **Next season**: create, set up, delegate and activate it (`devnet-e2e.mts --ui`, or the admin dashboard). The
+   browser follows the Config; `devnet-status.mts` checks the result.
+
+Season 1 on devnet (started 2026-12-09) ends on 2027-01-08 03:30 UTC: by this runbook, `finalize_player` and
+`clear_pool` not before 2027-01-09.
+
 ## Decisions for the owner (answered 2026-12-09: see the top)
 
 1. A + B with the single pointer (recommended), or something else?

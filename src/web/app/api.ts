@@ -1,3 +1,4 @@
+import { chainOn } from '../features/chain/chainMode';
 import type { CosSlot, EggKind, Rarity, Wear } from '../../sim/cosmetics';
 import type { Build, CombatResult, Line } from '../../sim/types';
 
@@ -379,8 +380,8 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 const qs = (o: Record<string, string | number | undefined>) =>
   new URLSearchParams(Object.entries(o).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== '').map(([k, v]) => [k, String(v)])).toString();
 
-/** chain mode (?chain=1): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
-const chainMode = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('chain') === '1';
+/** chain mode (the default on /play; `?chain=0` = the server game): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
+const chainMode = chainOn;
 const town = () => import('../features/chain/townChain');
 /** chain mode: the Tower and the Hero Book live in the wallet's Tower account (features/chain/towerChain.ts) */
 const towerC = () => import('../features/chain/towerChain');

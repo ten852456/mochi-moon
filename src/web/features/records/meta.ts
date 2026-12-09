@@ -4,6 +4,7 @@
  * (404) or the server is down, so the screens show local data or nothing instead of breaking.
  * Responses are read loosely (several field names accepted) so small shape changes on the server don't break the UI.
  */
+import { chainOn } from '../chain/chainMode';
 import { EGG_KINDS, type EggKind } from '../../../sim/cosmetics';
 import { L, getLang } from '../../../shared/i18n';
 import type { Build } from '../../../sim/types';
@@ -297,9 +298,9 @@ export interface Leaderboard {
   chain?: { note: string; private?: boolean };
 }
 export async function getLeaderboard(period: Period): Promise<Leaderboard | null> {
-  // chain mode (?chain=1): the Tower board comes from the chain, not the server (loaded only then: it pulls in web3;
-  // the Ranked board is read by ui.ts from boardChain.ts)
-  if (period === 'tower' && typeof location !== 'undefined' && new URLSearchParams(location.search).get('chain') === '1') {
+  // chain mode (the default on /play): the Tower board comes from the chain, not the server (loaded only then: it
+  // pulls in web3; the Ranked board is read by ui.ts from boardChain.ts)
+  if (period === 'tower' && chainOn()) {
     return import('../chain/rankChain').then((m) => m.chainTowerLeaderboard()).catch((e) => { console.warn('[chain] leaderboard', e); return null; });
   }
   const j = await call('/api/leaderboard?period=' + period + '&playerId=' + encodeURIComponent(playerId()));

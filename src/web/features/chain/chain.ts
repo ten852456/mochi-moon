@@ -1,5 +1,5 @@
 /**
- * On-chain mode (opt-in with `?chain=1`): the authoritative run lives in the `mochi-game` program (onchain/programs/mochi-game),
+ * On-chain mode (the default on /play; `?chain=0` = the server game): the authoritative run lives in the `mochi-game` program (onchain/programs/mochi-game),
  * whose rules are the Rust port of src/sim (bit-exact, sim v22). Randomness: onchain/docs/RANDOMNESS.md.
  *
  * Wallets: the owner is Phantom (or a burner key with `&wallet=burner`). A new wallet approves twice (Phantom shows
@@ -146,7 +146,7 @@ export class StaleState extends Error {}
 /** forget queued local actions (after a resync the local state they were built on is gone) */
 export const chainDropQueue = () => { queue.length = 0; };
 
-/** chain mode is opt-in (`?chain=1`); without it /play is the normal server game that live players use */
+/** chain mode is the default on /play (chainMode.ts); `?chain=0` opens the old server game */
 
 let cfg: ChainConfig | null = null;
 let base: Connection;
@@ -847,7 +847,28 @@ export class NotEnoughSol extends Error {
 async function checkFunds(cost: SetupCost): Promise<void> {
   lastCost = cost;
   const have = await within(base.getBalance(owner, 'confirmed'), 30_000, 'Solana RPC (balance)');
+  noSol = have < cost.need ? { wallet: owner.toBase58(), have, need: cost.need } : null;
   if (have < cost.need) throw new NotEnoughSol(have, cost);
+}
+
+// ---------- a new player's SOL (the connect screen's first-time help, chainUi.ts) ----------
+/** the last setup step stopped for want of SOL (lamports): the connect screen shows what to do; null once paid */
+let noSol: { wallet: string; have: number; need: number } | null = null;
+export const chainNoSol = () => noSol;
+/** the network is a test network (devnet or a local validator): its SOL is free, from a faucet or an airdrop */
+export const chainTestNet = () => !!cfg && (cfg.mode !== 'tee' || /devnet|localhost|127\.0\.0\.1/.test(cfg.rpc));
+/**
+ * Ask the network for free test SOL for the wallet that needs it (devnet / local only; devnet's airdrop is rate
+ * limited and often refuses: the screen then points to faucet.solana.com). Resolves with the new balance.
+ */
+export async function chainAirdrop(lamports = 1_000_000_000): Promise<number> {
+  if (!noSol || !chainTestNet()) throw new Error('no test SOL on this network');
+  const pk = new PublicKey(noSol.wallet);
+  const sig = await within(base.requestAirdrop(pk, lamports), 30_000, 'Solana RPC (airdrop)');
+  await within(base.confirmTransaction(sig, 'confirmed'), 60_000, 'Solana RPC (airdrop)');
+  const have = await base.getBalance(pk, 'confirmed');
+  noSol = { ...noSol, have };
+  return have;
 }
 
 /** a Player's owner and season (Player layout; the status is OFF.status) */

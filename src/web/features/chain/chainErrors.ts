@@ -64,5 +64,9 @@ export function friendlyChainError(raw: string): string {
   if (/no randomness answer/i.test(raw)) return L('ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ', 'The randomness oracle (VRF) has not answered yet: press again to keep waiting');
   if (/failed to fetch|networkerror|fetch failed|ECONNREFUSED/i.test(raw)) return L('ติดต่อเครือข่ายไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่', 'Cannot reach the network: check your connection and try again');
   if (/User rejected|rejected the request/i.test(raw)) return L('ยกเลิกใน wallet แล้ว', 'Cancelled in your wallet');
+  if (/\b429\b|too many requests|rate limit/i.test(raw)) return L('เครือข่ายมีคนใช้มาก รอสักครู่แล้วลองใหม่', 'The network is busy: wait a moment and try again');
+  if (/TEE login: no answer|TEE auth|devnet-tee/i.test(raw)) return L('เข้าสู่ระบบ MagicBlock TEE ไม่ได้ตอนนี้ ลองใหม่อีกครั้ง', 'Could not log in to the MagicBlock TEE right now: try again');
+  if (/: no answer after \d+ s$/.test(raw.trim())) return L('เครือข่ายตอบช้า ลองใหม่อีกครั้ง', 'The network is slow to answer: try again');
+  if (/\b50[0-4]\b|bad gateway|service unavailable/i.test(raw)) return L('เครือข่ายขัดข้องชั่วคราว ลองใหม่อีกครั้ง', 'The network is having a problem: try again');
   return raw;
 }

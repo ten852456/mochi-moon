@@ -20,6 +20,7 @@ import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-en
 import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
 import type * as Chain from '../features/chain/chain';
+import { friendlyChainError } from '../features/chain/chainErrors';
 import { chainOn } from '../features/chain/chainMode';
 import type * as Board from '../features/chain/boardChain';
 import type * as ChainUi from '../features/chain/chainUi';
@@ -66,7 +67,8 @@ import { radarHTML } from '../ui/heroStats';
 import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/shop/coach';
 import { saveBuildCard, type BuildCardImage } from '../features/run-end/shareCard';
 import * as FU from '../features/town/farmUI';
-import { FINDS } from '../../sim/farm';
+import { FINDS, stardustMult } from '../../sim/farm';
+import { runStardust } from '../../shared/rewards';
 import * as VU from '../features/town/vaultUI';
 import * as RM from '../features/town/roomsUI';
 import * as TH from '../features/town/townHud';
@@ -148,7 +150,7 @@ let rankedAsk: 'idle' | 'loading' | 'error' = 'idle';
 let rankedGen = 0;
 /** the hero-pick launch animation is playing (a re-render must not allow a second start) */
 let launching = false;
-/** on-chain mode (opt-in: ?chain=1): connection state; the hero choices of a run being started (from the chain's VRF) */
+/** on-chain mode (the default on /play; ?chain=0 = the server game): connection state; the hero choices of a run being started (from the chain's VRF) */
 let C: typeof Chain;
 let CU: typeof ChainUi;
 let CB: typeof Board;
@@ -863,6 +865,8 @@ const startRules = (): RulesId => (sprintOk() ? pickRules : 'classic');
 /** the town's rank pill: tier and Moon Points, one tap to the leaderboard (asks the server once a minute at most) */
 let rankAsked = 0;
 function rankPillHTML() {
+  // Moon Points are the server game's (its rating): chain mode shows the plain leaderboard button
+  if (chainOn()) return `<button class="rk-hudbtn" data-a="leaderboard" aria-label="${L('กระดานผู้นำ', 'Leaderboard')}">${icon('trophy')}<b>${L('กระดานผู้นำ', 'Leaderboard')}</b></button>`;
   if (Date.now() - rankAsked > 60_000) {
     rankAsked = Date.now();
     void RU.loadRank(M.playerId()).then((r) => {
@@ -909,7 +913,8 @@ function renderTown() {
         done ? `<button data-a="lastResults">${L('ผลรอบล่าสุด', 'Last run results')}</button>` : ''
       }<button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
     } else if (b.id === 'board') {
-      body += FU.feedHTML() + FU.monumentHTML();
+      // the town feed is the server game's news (its players' towns): not shown in chain mode
+      body += (chainOn() ? '' : FU.feedHTML()) + FU.monumentHTML();
       body += `<div class="actions"><button class="primary" data-a="leaderboard">${L('🏆 กระดานผู้นำ', '🏆 Leaderboard')}</button><button data-a="profile">${L('โปรไฟล์และประวัติ', 'Profile and history')}</button></div>`;
     } else if (b.id === 'tower') {
       askVault(['town']);
@@ -963,14 +968,18 @@ function renderTown() {
       <button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
   if (!b) popped = null;
-  // "While you were away": what the saved builds did (asked at most once a minute; the card is inside Today)
-  DC.loadDefense(() => {
-    if (view === 'town') render();
-  });
-  // the Moon Duel row (asked at most once a minute; hidden before the first run)
-  DU.loadDuel(() => {
-    if (view === 'town') render();
-  });
+  // "While you were away" and the Moon Duel row: the server game's (its saved builds, its fights); chain mode has
+  // neither (a duel moves town wood, so it needs trust: it waits for a port to the program), so it never asks
+  if (!chainOn()) {
+    // "While you were away": what the saved builds did (asked at most once a minute; the card is inside Today)
+    DC.loadDefense(() => {
+      if (view === 'town') render();
+    });
+    // the Moon Duel row (asked at most once a minute; hidden before the first run)
+    DU.loadDuel(() => {
+      if (view === 'town') render();
+    });
+  }
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   // the Today card counts the Tower's climbs left
   if (!towerAsked) {
@@ -981,7 +990,7 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!chainOn() && !!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail,
   );
@@ -2442,6 +2451,16 @@ function claimReward(r: R.RunState) {
     runId: r.id, hero: r.hero, wins: r.wins, losses: r.losses, days: r.log.length, conceded: !!r.conceded, at: Date.now(),
     bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn, mode: r.mode ?? 'casual', ...(r.rules ? { rules: r.rules } : {}),
   };
+  // chain mode: the program pays the run (finish_run, chainFinishUi), never the server. The end screen shows what it
+  // pays: the same formula (engine::farm::run_stardust / run_stardust_casual = runStardust × stardustMult)
+  if (chainOn()) {
+    const nth = Math.max(1, FU.farm?.casualRuns ?? 1);
+    const stardust = Math.round(runStardust('classic', r.wins, r.losses).stardust * stardustMult(r.mode ?? 'casual', nth));
+    M.rememberClaim(r.id, { stardust });
+    M.saveLocalRun({ ...summary, stardust });
+    pendingClaim.delete(r.id);
+    return;
+  }
   M.saveLocalRun(summary);
   // given up before its first fight: the server has no record of the run (it would answer 404), and there is
   // nothing to pay, so it is not claimed
@@ -2909,7 +2928,8 @@ function renderReplayDone() {
 function renderProfile() {
   if (!profileData && !profileLoading) {
     profileLoading = true;
-    void M.getProfile(M.playerId()).then((p) => {
+    // chain mode: the server knows nothing of this wallet: this browser's runs, plus the chain's card (chainProfileCard)
+    void (chainOn() ? Promise.resolve(null) : M.getProfile(M.playerId())).then((p) => {
       profileLoading = false;
       // the server may not have profiles yet: fall back to this browser's finished runs
       profileData = p && (p.runs || p.last.length) ? p : M.localProfile();
@@ -3967,7 +3987,7 @@ function onClick(ev: Event) {
     }
     case 'leaveReplay':
       if (replay?.id === CHAIN_LAST) {
-        // the chain run's last fight: back to the run (the page keeps its ?chain=1)
+        // the chain run's last fight: back to the run (the page keeps its address)
         replay = null;
         view = run ? phaseView(run) : 'town';
         break;
@@ -4506,7 +4526,7 @@ export function startUI(st: Stage) {
   render();
 }
 
-// ---------- on-chain mode (opt-in: ?chain=1) ----------
+// ---------- on-chain mode (the default on /play; ?chain=0 = the server game) ----------
 /** UI actions with a random outcome → their chain code and argument */
 const CHAIN_ROLL: Record<string, (n: number, arg: string) => [number, number]> = {
   reroll: () => [3, 0],
@@ -4693,12 +4713,12 @@ async function chainBoot(interactive = false, take = false) {
     if (st.pending) void chainPendingUi();
   } catch (e) {
     chainConn = e instanceof C.OtherTab || e instanceof C.NotLoggedIn ? 'off' : 'error';
-    if (chainConn === 'error') C.setChainStatus('error', (e as Error).message);
+    if (chainConn === 'error') C.setChainStatus('error', e instanceof C.NotEnoughSol ? (e as Error).message : friendlyChainError((e as Error).message));
     toast = e instanceof C.OtherTab
       ? L('กระเป๋านี้เล่นอยู่ในแท็บอื่น กดปุ่มมุมขวาบนเพื่อย้ายมาเล่นที่นี่', 'This wallet is playing in another tab: use the top-right button to play here')
       : e instanceof C.NotLoggedIn
         ? L('เชื่อมต่อ Phantom (ปุ่มมุมขวาบน) เพื่อเล่นบน chain', 'Connect Phantom (top right) to play on chain')
-        : L('เชื่อมต่อ chain ไม่ได้: ', 'Chain connection failed: ') + (e as Error).message;
+        : L('เชื่อมต่อ chain ไม่ได้: ', 'Chain connection failed: ') + friendlyChainError((e as Error).message);
   }
   render();
 }
@@ -4767,6 +4787,8 @@ export const guideHooks = {
   runActive,
   /** result of the fight on screen (null before any fight) */
   lastWon: () => last?.won ?? null,
+  /** chain mode: the wallet is connected and the game is playable (the guide waits for it, behind the wallet screen) */
+  chainReady: () => !chainOn() || chainConn === 'ready',
   setTutorialFight(on: boolean) {
     tutorialFight = on;
   },

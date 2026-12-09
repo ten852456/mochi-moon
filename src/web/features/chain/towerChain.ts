@@ -1,4 +1,4 @@
-// The Tower and the account store on chain, client side (chain mode, ?chain=1; program
+// The Tower and the account store on chain, client side (chain mode, the default on /play; program
 // onchain/programs/mochi-game/src/climb.rs + store.rs). The wallet's lasting Tower account holds the Hero Book (Saves
 // from on-chain Arena runs), the store (Seals, Kit, supplies, Moonstone, line rank, the Seal tray) and the season's
 // counted climbs; a season's public board holds the best climbs. The Tower screen, the Hero Book and the store work

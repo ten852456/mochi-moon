@@ -1,7 +1,7 @@
 /**
  * On-chain settings: a header button (🔗) on every screen that opens a window with what the on-chain version is and
  * where it stands, in or out of chain mode:
- *   - mode: the normal (server) game or the on-chain game (`?chain=1`), and a button to switch (the page reloads);
+ *   - mode: the normal (server) game or the on-chain game (the default; `?chain=0` = the server game), and a button to switch (the page reloads);
  *   - network: Solana cluster, RPC, TEE, program (explorer link), season, the game rules version;
  *   - wallet: in chain mode, the connection state and a way to the on-chain profile (session key, revoke, log out);
  *   - what is on chain today and what still runs on the server.
@@ -64,8 +64,9 @@ async function loadCfg(): Promise<C.ChainNet | null> {
 /** the same page with chain mode on or off (the page reloads; the server game's progress is untouched) */
 function switchUrl(on: boolean) {
   const u = new URL(location.href);
-  if (on) u.searchParams.set('chain', '1');
-  else u.searchParams.delete('chain');
+  // on chain is the default: switching on drops the flag (and an old `?chain=1`), off sets `?chain=0`
+  if (on) u.searchParams.delete('chain');
+  else u.searchParams.set('chain', '0');
   return u.toString();
 }
 

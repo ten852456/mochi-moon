@@ -91,6 +91,8 @@ export function marketHTML(): string {
   if (!m) return `<p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : L('ต่อเซิร์ฟเวอร์ไม่ได้', 'Cannot reach the server')}</p>`;
   // with Tower equipment on, equipment takes Kit's place in the words (Kit is not traded then)
   const gearOn = !!vault?.gear;
+  // chain mode: the market's accounts are not made on this network yet
+  if (!m.open && m.unit === 'stardust') return `<p class="muted">${L('ตลาดยังไม่เปิดบนเครือข่ายนี้', 'The market is not open on this network yet')}</p>`;
   if (!m.open)
     return `<p class="muted">${
       gearOn

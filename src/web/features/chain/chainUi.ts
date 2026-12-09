@@ -1,5 +1,5 @@
 /**
- * On-chain mode (opt-in with ?chain=1): a wallet button in the screen's top bar (network, wallet, SOL, connection
+ * On-chain mode (the default on /play; ?chain=0 = the server game): a wallet button in the screen's top bar (network, wallet, SOL, connection
  * state; Connect when logged out) and a profile window with what the chain holds for this player.
  * Self-contained DOM + CSS: the game's screens are not touched (the button moves itself into their bars).
  */
@@ -117,6 +117,10 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 #chain-gate .cg-msg{min-height:20px;margin:12px 0 0;font-size:12px;color:#b9addf;word-break:break-word}
 #chain-gate .cg-msg.err{color:#fca5a5}
 #chain-gate .cg-small{margin-top:10px;font-size:12px}
+#chain-gate .cg-sol{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 12px}
+#chain-gate .cg-sol code{padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.08);font-size:13px}
+#chain-gate .cg-alt{display:block;margin:10px 0;font-size:13px;color:#c4b5fd}
+#chain-gate [data-g="login"].ghost{margin-top:4px}
 #chain-gate .cg-small a,#chain-gate .cg-small button{color:#ab9ff2;background:none;border:0;padding:0;font:inherit;text-decoration:underline;cursor:pointer}
 #chain-gate .cg-net{display:inline-block;margin-top:14px;padding:3px 10px;border-radius:999px;background:rgba(171,159,242,.14);color:#ab9ff2;font-size:11px;letter-spacing:.04em}
 #chain-modal{position:fixed;inset:0;z-index:10000;background:radial-gradient(ellipse at 50% 20%,rgba(40,26,90,.55),rgba(8,5,20,.72));
@@ -509,6 +513,24 @@ function stepText(m: string): string {
   }
   return m;
 }
+/** the connect screen's test-SOL request: in flight, and what it answered */
+let airdropping = false, solNote = '', solErr = false;
+async function airdrop() {
+  if (airdropping) return;
+  airdropping = true;
+  solNote = '';
+  renderGate();
+  try {
+    const have = await C.chainAirdrop();
+    solNote = L(`ได้แล้ว: ตอนนี้มี ${(have / 1e9).toFixed(3)} SOL กด "ลองอีกครั้ง"`, `Done: the wallet has ${(have / 1e9).toFixed(3)} SOL now. Press "try again".`);
+    solErr = false;
+  } catch {
+    solNote = L('ตอนนี้ขอ SOL ทดสอบไม่ได้ (จำกัดจำนวนครั้ง) ใช้ faucet.solana.com แทน', 'Test SOL is not available right now (rate limited): use faucet.solana.com instead');
+    solErr = true;
+  }
+  airdropping = false;
+  renderGate();
+}
 function renderGate() {
   const st = C.chainStatus();
   const show = gateShown();
@@ -539,6 +561,22 @@ function renderGate() {
       : `<a class="cg-go" href="https://phantom.app/download" target="_blank" rel="noopener">${WALLET_ICON}${L('ติดตั้ง Phantom', 'Install Phantom')}</a>`;
     if (st.state === 'error') { msg = st.msg; err = true; }
     else if (!hasPhantom) msg = L('ติดตั้ง Phantom แล้วโหลดหน้านี้ใหม่', 'Install Phantom, then reload this page');
+    // a new wallet without the SOL its accounts cost: say how much, and where test SOL comes from
+    const need = st.state === 'error' ? C.chainNoSol() : null;
+    if (need) {
+      const f = (n: number) => (n / 1e9).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+      text = L(
+        `กระเป๋านี้ต้องมีประมาณ ${f(need.need)} SOL เพื่อเริ่ม (ค่าเก็บข้อมูลบัญชีเกม ส่วนใหญ่ได้คืนตอนจบซีซันหรือเก็บไว้ในบัญชีของคุณ) ตอนนี้มี ${f(need.have)} SOL`,
+        `This wallet needs about ${f(need.need)} SOL to start (storage rent for your game accounts: most of it comes back at season end or stays in your accounts). It has ${f(need.have)} SOL.`,
+      );
+      const test = C.chainTestNet();
+      btn = `<div class="cg-sol"><code title="${esc(need.wallet)}">${esc(short(need.wallet))}</code><button class="ghost small" data-g="copy">${L('คัดลอกที่อยู่', 'Copy address')}</button></div>
+        ${test ? `<button class="cg-go" data-g="airdrop"${airdropping ? ' disabled' : ''}>${airdropping ? `<span class="cg-spin" aria-hidden="true"></span>${L('กำลังขอ SOL ทดสอบ…', 'Asking for test SOL…')}` : L('รับ SOL ทดสอบฟรี 1 SOL', 'Get 1 free test SOL')}</button>
+        <a class="cg-alt" href="https://faucet.solana.com" target="_blank" rel="noopener">${L('หรือขอที่ faucet.solana.com (เลือก Devnet)', 'or get it at faucet.solana.com (choose Devnet)')}</a>` : ''}
+        <button class="${test ? 'ghost' : 'cg-go'}" data-g="login">${L('มี SOL แล้ว ลองอีกครั้ง', 'I have SOL now: try again')}</button>`;
+      msg = solNote || (test ? L('Phantom: Settings → Developer Settings → Testnet Mode → Solana Devnet', 'Phantom: Settings → Developer Settings → Testnet Mode → Solana Devnet') : '');
+      err = !!solNote && solErr;
+    }
   }
   gate.innerHTML = `<div class="cg-card" role="dialog" aria-modal="true" aria-labelledby="cg-h">
     <div class="cg-moon" aria-hidden="true">🌙</div>
@@ -562,6 +600,11 @@ function mountGate() {
     if (g === 'login') handlers.login();
     else if (g === 'take') handlers.take();
     else if (g === 'reset') { C.chainResetBrowser(); location.reload(); }
+    else if (g === 'airdrop') void airdrop();
+    else if (g === 'copy') {
+      const w = C.chainNoSol()?.wallet;
+      if (w) void navigator.clipboard?.writeText(w).then(() => { solNote = L('คัดลอกที่อยู่แล้ว', 'Address copied'); solErr = false; renderGate(); }, () => {});
+    }
   });
   // the game's keyboard shortcuts stay off behind the gate (Tab stays inside it)
   const block = (e: KeyboardEvent) => {

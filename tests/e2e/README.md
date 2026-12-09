@@ -90,6 +90,11 @@ console errors" and "no failed requests" for what it did.
   gone after it. With no saved build (the duel answer is patched) the row says how to get one and leads to the
   Arena; a brand-new player has no row; a player with two saved builds gets the list to pick from. Every row, the
   list and the rematch line are checked to be inside the Today card, over nothing, with finger-sized buttons.
+- `e2e-daily.mjs` (fresh server; `VP=phone,desk` = 390x844 and 1280x800, English): Moon Gift, the daily reward. A
+  new player's Today card has the Moon Gift row (chest, dot, day 1/7, +40 wood, Claim); one tap opens the week
+  window with day 1's stamp animation and what it paid, the wood is in the town, the window fits the screen, Escape
+  closes it, the row turns done with tomorrow's gift; a second claim through the API is 409; after a reload it stays
+  claimed and "see the week" opens the window with the countdown and no Claim button.
 - `e2e-replay.mjs`: the next run in one tap, at 1280x800 (English), 844x390 and 390x844 (Thai): a new player's town
   has no shortcut; a finished Casual run's end screen reads result, earnings, one next goal, Play again, all on the
   first screen, and one tap lands in the day-1 shop with the same hero; the town's shortcut (beside Play on wide

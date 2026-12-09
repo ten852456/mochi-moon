@@ -24,6 +24,8 @@ g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain-local.json
 
 const C = await import('../../../src/web/features/chain/chain');
 const R = await import('../../../src/web/features/chain/runChain');
+// the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
+R.setChainQueue(C.chainQueue);
 const { simulate } = await import('../../../src/sim/combat');
 type RS = import('../../../src/sim/run').RunState;
 
@@ -45,7 +47,7 @@ try {
   const choices = begun.choices;
   check('run start waits for the VRF answer; hero choices come from the chain', choices.length === 3, `${choices.join(', ')} in ${Date.now() - t0} ms`);
   check('the day-1 shop (card bonuses) of every offered hero is shown before the pick', choices.every((h) => (begun.preview[h] ?? []).filter(Boolean).length === 5 && begun.preview[h].some((o) => (o?.bonus ?? []).length > 0)));
-  adopt(await C.chainPickHero(0));
+  adopt((await C.chainPickHero(0)).run);
   check('hero pick: the run starts on chain with the first offered hero', run!.hero === choices[0] && run!.day === 1 && run!.phase === 'shop');
   check('the shop the run starts with = the previewed day-1 shop of that hero', JSON.stringify(run!.shop) === JSON.stringify(begun.preview[choices[0]]));
   let fights = 0, fightsOk = 0, rolls = 0, detSynced = 0, detChecks = 0;

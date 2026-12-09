@@ -14,6 +14,8 @@ import { LINE_NAME, lineLabel } from '../../../sim/skills';
 import { LINES } from '../../../sim/types';
 import { noteText, runBestText, type FinishRunResult, type FightNote, type LbEntry, type Leaderboard, type Period, type Profile, type RunSummary, type Scout } from './meta';
 import { esc } from '../../ui/html';
+import { buildCardHTML } from '../../ui/depthUI';
+import { WIN_TARGET } from '../../../sim/run';
 import { feedbackBtnHTML } from '../../app/feedback';
 import { eggsGotHTML } from '../town/eggs';
 import * as RK from '../../../shared/rank';
@@ -23,6 +25,21 @@ export { esc } from '../../ui/html';
 
 const heroName = (id: string) => HEROES_BY_ID[id]?.name ?? id;
 const replayHref = (id: string) => `?replay=${encodeURIComponent(id)}`;
+/** chain mode: the final build of the player's best finished run (public on chain once that run is over) */
+const lbWatch = (e: LbEntry) => (e.build ? ` <button class="lb-watch small ghost" data-a="lbBuild" data-i="${e.rank}">${L('▶ ดู build', '▶ Build')}</button>` : '');
+/** The build card of a board row (chain mode): the final build of that player's best finished Ranked run. */
+export function lbBuildModal(e: LbEntry, art: (hero: string, cls?: string) => string): string {
+  const b = e.build;
+  if (!b) return '';
+  const card = buildCardHTML({
+    hero: b.hero, heroArt: art(b.hero, ''), player: displayName(e.name), won: (e.wins ?? 0) >= WIN_TARGET, wins: e.wins ?? 0, losses: e.losses ?? 0,
+    winTarget: WIN_TARGET, skills: b.skills, relics: b.relics ?? [], log: [], rating: e.score, ratingLabel: L('คะแนนรอบ', 'run score'),
+  });
+  return `<div class="modal" data-a="lbBuildClose"><div class="modal-box" role="dialog" aria-label="${esc(L('build ที่เปิดเผย', 'Disclosed build'))}">
+    <div class="modal-h"><b>#${e.rank} ${esc(displayName(e.name))}</b> <span class="muted small">${L('build สุดท้ายของรอบที่ดีที่สุด (เปิดเผยหลังจบรอบ)', 'final build of the best run (public once the run is over)')}</span>
+      <button class="small ghost" data-a="lbBuildClose">${L('ปิด ✕', 'Close ✕')}</button></div>
+    ${card}</div></div>`;
+}
 
 /** Tiny decorative stars + moon for page headers (pure CSS shapes, aria-hidden). */
 const sky = () => `<div class="mm-sky" aria-hidden="true"><i class="mm-moon"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="s4"></i><i class="s5"></i></div>`;
@@ -308,8 +325,9 @@ function heroUse(p: Profile) {
   return [...m.entries()].sort((a, b) => b[1].runs - a[1].runs).slice(0, 3);
 }
 
-export function profilePage(p: Profile | null, name: string, loading: boolean, art: (hero: string, cls?: string) => string = () => '') {
-  const head = `<div class="actions page-nav"><button class="ghost" data-a="town">${L('← กลับเมือง', '← Back to town')}</button><button class="ghost" data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
+export function profilePage(p: Profile | null, name: string, loading: boolean, art: (hero: string, cls?: string) => string = () => '', extra = '') {
+  // `extra`: a card under the buttons (chain mode: what the chain holds for this player)
+  const head = `<div class="actions page-nav"><button class="ghost" data-a="town">${L('← กลับเมือง', '← Back to town')}</button><button class="ghost" data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>${extra}`;
   if (!p) return `<div class="page page-profile"><div class="page-side">${head}<section class="mm-card">${sky()}<h2>${L('โปรไฟล์', 'Profile')}</h2><p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : L('ยังไม่มีข้อมูล', 'No data yet')}</p></section></div></div>`;
   const runRow = (r: RunSummary) => `<li>
       <div class="mm-run-main"><b>${esc(heroName(r.hero))}</b> <span class="${r.wins >= 8 ? 'win' : ''}">${L('ชนะ', 'Wins')} ${r.wins}</span> <span class="muted">${L('แพ้', 'losses')} ${r.losses} · ${r.days} ${L('วัน', 'days')}${r.conceded ? L(' · ยอมแพ้', ' · gave up') : r.updated ? L(' · ปิดเพราะอัปเดต', ' · closed by an update') : ''}</span>
@@ -414,12 +432,13 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
   // Moon Points off (before MOON_START): the Ranked tab lists the season's best Ranked runs (wins / losses) and
   // says when the points start; no tier marks
   const gate = lb?.moon ?? RU.cachedRank()?.moon ?? null;
-  const off = period === 'moon' && gate?.on === false;
+  const onChain = !!lb?.chain;
+  const off = !onChain && period === 'moon' && gate?.on === false;
   const sp: Period = off ? 'day' : period;
   const dot = (e: LbEntry, size: number) => (e.card && !e.card.off ? RU.moonDot(e.card.tier, size) : '');
   let body: string;
   let mine = '';
-  if (lb && lb.entries.length) {
+  if (lb && (lb.entries.length || (onChain && lb.me))) {
     const top = lb.entries.slice(0, 3);
     const podium = `<div class="lb-podium rk-podium">${[top[1], top[0], top[2]]
       .map((e) =>
@@ -428,7 +447,7 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
               <span class="rk-av${e.card?.frame ? ' fr-' + e.card.frame : ''}">${e.hero && HEROES_BY_ID[e.hero] ? art(e.hero, 'tiny') : ''}${dot(e, 22)}</span>
               <span class="lb-pname${e.card?.tier === 'king' ? ' gold' : ''}">${esc(displayName(e.name))}${e.me ? you : ''}</span>
               ${titleLine(e)}
-              <span class="lb-pwins">${scoreOf(sp, e)}</span><i class="lb-step">${e.rank}</i></div>`
+              <span class="lb-pwins">${scoreOf(sp, e)}</span>${lbWatch(e)}<i class="lb-step">${e.rank}</i></div>`
           : '<div class="lb-pod empty"></div>',
       )
       .join('')}</div>`;
@@ -438,16 +457,16 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
           .map(
             (e) => `<div class="lb-row${e.me ? ' me' : ''}" role="listitem"><span class="lb-rank">${e.rank}</span>${dot(e, 22) || '<span></span>'}
               <span class="lb-name"><b>${esc(displayName(e.name))}${e.me ? you : ''}</b>${titleLine(e) || (e.hero ? `<small>${esc(heroName(e.hero))}</small>` : '')}</span>
-              <span class="lb-wl">${scoreOf(sp, e)}</span></div>`,
+              <span class="lb-wl">${scoreOf(sp, e)}${lbWatch(e)}</span></div>`,
           )
           .join('')}</div>`
       : '';
-    body = podium + table;
+    body = lb.entries.length ? podium + table : `<p class="muted">${lb.chain?.private ? '🔒 ' : ''}${esc(lb.chain?.note ?? '')}</p>`;
     const me = lb.entries.find((e) => e.me) ?? lb.me;
     if (me) {
       const goal = me.goal ? `<div class="rk-goal">${L(`อีก ${RU.pts(me.goal.need)} แต้มติด ${me.goal.place} อันดับแรก → ฉายา "${RU.titleText(me.goal.title)}"`, `${RU.pts(me.goal.need)} more points to reach the top ${me.goal.place} → title "${RU.titleText(me.goal.title)}"`)}</div>` : '';
       const tier = me.card && !me.card.off ? ` · ${esc(RU.tierText(me.card.tier, me.card.step))}` : '';
-      mine = `<div class="lb-mine rk-mine"><div class="rk-mine-row"><b class="lb-mine-r">#${me.rank}</b>${dot(me, 24)}
+      mine = `<div class="lb-mine rk-mine"><div class="rk-mine-row"><b class="lb-mine-r">${me.rank ? `#${me.rank}` : '–'}</b>${dot(me, 24)}
         <span class="rk-mine-who"><b>${L('คุณ', 'You')}${tier}</b>${titleLine(me)}</span><span class="lb-wl">${scoreOf(sp, me)}</span></div>${goal}</div>`;
     } else
       mine = `<div class="lb-mine rk-mine none"><span class="lb-mine-s">${
@@ -467,7 +486,9 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
         : ''
     }`;
   }
-  const rule = off
+  const rule = lb?.chain
+    ? `⛓ ${esc(lb.chain.note)}`
+    : off
     ? L('รอบแรงค์ที่ดีที่สุดของแต่ละคนในซีซั่นนี้: ชนะมากก่อน แพ้น้อยกว่าชนะเสมอ', "Each player's best Ranked run this season: most wins first, then fewest losses")
     : period === 'moon'
     ? L('แต้มจันทร์ของซีซั่นนี้ · 30 อันดับแรกที่ถึงจันทราสีเลือดคือราชันจันทรา', "This season's Moon Points · the top 30 with Blood Moon points are Moon Sovereigns")
@@ -479,7 +500,7 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
   <section class="mm-card">${sky()}<h2>${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</h2>
     <div class="mm-tabs" role="group" aria-label="${L('กระดาน', 'Board')}">${tabs}</div>
     <p class="muted small lb-rule">${rule}${count ? ' · ' + count : ''}</p>
-    ${off ? RU.moonOffHTML(gate) : period === 'moon' ? RU.pointsTableHTML(lb?.mult ?? null, 'compact') : ''}
+    ${onChain ? '' : off ? RU.moonOffHTML(gate) : period === 'moon' ? RU.pointsTableHTML(lb?.mult ?? null, 'compact') : ''}
   </section>
   </div>
   <section class="page-main glass lb-main">${body}${mine}</section></div>`;

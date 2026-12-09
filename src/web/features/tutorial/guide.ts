@@ -517,7 +517,21 @@ export function initGuide() {
   });
   if (new URLSearchParams(location.search).has('replay')) return;
   if (seen(GUIDE_KEY) || seen(TUTORIAL_KEY) || H.runActive()) return;
-  // the first visit: the short story first (watch or skip), then the guided game
-  if (prologueSeen()) startGuide();
-  else void playPrologue({ startCard: true }).then(() => startGuide());
+  // the first visit: the short story first (watch or skip), then the guided game. On chain both wait until the
+  // wallet is connected and the first-time name question is closed (the wallet screen sits on top of the game)
+  const begin = () => {
+    if (H.runActive()) return;
+    if (prologueSeen()) startGuide();
+    else void playPrologue({ startCard: true }).then(() => startGuide());
+  };
+  if (H.chainReady() && !document.getElementById('chain-modal') && !document.getElementById('chain-gate')) return begin();
+  // ready for 2 checks in a row: the name question opens a moment after the connect
+  let calm = 0;
+  const wait = window.setInterval(() => {
+    const gate = document.getElementById('chain-gate');
+    calm = H.chainReady() && !document.getElementById('chain-modal') && (!gate || gate.hidden) ? calm + 1 : 0;
+    if (calm < 2) return;
+    window.clearInterval(wait);
+    begin();
+  }, 750);
 }

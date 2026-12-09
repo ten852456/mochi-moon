@@ -3,6 +3,11 @@
 Status 2026-11-26: everything below is ready locally; nothing has been pushed and no Railway service exists yet.
 Do it only with the product owner's go-ahead.
 
+> **2026-12-03:** since the merge into the game, chain mode is opt-in in the normal build (`/play?chain=1`, or the 🔗
+> on-chain settings window in the header); there is no separate branch. Building the program: `onchain/README.md`
+> ("Build and deploy": devnet only takes SBPFv3 programs now). A test program with the current run rules is
+> `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS`.
+
 ## What it is
 The same server + client image as the live list game (Dockerfile), from branch `mochi-list-v2-onchain`. At `/play`
 (the default on this branch) the game runs on chain: rules in the `mochi-game` program on the MagicBlock TEE (devnet), all

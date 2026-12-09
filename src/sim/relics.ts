@@ -38,12 +38,14 @@ export const relicOffersAll = (seed: number, hero: string, day: number, owned: s
  * owned). Integer weights (sim v22): the weighted pick is exact in the on-chain Rust engine too.
  * v0.0.1 (design meeting 2026-11-26): offers stay random, but 1 of the 3 always fits the build (RELIC_LUCK); the
  * hero-line weight on the other two stays off (RELIC_WEIGHT), so the offer is still a surprise. sim v22 had both off.
- * The on-chain Rust engine (onchain/engine) still weights the line and has no RELIC_LUCK: see onchain/README.md.
+ * Both switches are generated into the on-chain Rust engine (onchain/engine/codegen.mts).
  */
 export const LINE_W = 13;
 export const OTHER_W = 10;
-const RELIC_LUCK = true;
-const RELIC_WEIGHT = false;
+export const RELIC_LUCK = true;
+export const RELIC_WEIGHT = false;
+/** lone wolf is offered only from the second relic day (sim v20: day 7, then RELIC_DAYS[1]) */
+export const LONEWOLF_DAY = RELIC_DAYS[1];
 
 export const RELICS: RelicDef[] = [
   // ⚔ hit

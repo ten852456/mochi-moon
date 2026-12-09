@@ -112,7 +112,7 @@ export const MOD_NAME: Record<ModId, { th: string; en: string }> = {
   crumbling: { th: 'พังทลาย', en: 'Crumbling' },
 };
 /** what each modifier does to the floor's enemy (or to the fight) [I]; soft = rules 3 (the three hardest are lighter) */
-function modStart(m: ModId, s: SideStart, fight: { fatigueAt?: number }, soft = false) {
+export function modStart(m: ModId, s: SideStart, fight: { fatigueAt?: number }, soft = false) {
   switch (m) {
     case 'armored': // direct hits deal 25% less; DoTs pass
       s.takeP = { ...s.takeP, hit: mulP(s.takeP?.hit ?? ONE, P(0.75)), ult: mulP(s.takeP?.ult ?? ONE, P(0.75)) };

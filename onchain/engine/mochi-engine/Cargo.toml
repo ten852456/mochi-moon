@@ -8,3 +8,9 @@ description = "Mochi Moon game engine (sim v12): integer-only, no heap, shared b
 name = "mochi_engine"
 
 [dependencies]
+# floor / ceil / sqrt without std (correctly rounded, the same on SBF and natively): the town engine (farm.rs)
+libm = "0.2"
+
+[features]
+# bench builds only: compute profile of a Tower fight through TProbe::clock / prof
+cuprof = []

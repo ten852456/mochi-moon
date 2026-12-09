@@ -160,7 +160,11 @@ type TF = Omit<Fighter, 'burns' | 'poisons'> & { w: number; burns: TDot[]; poiso
 interface MoveState { m: MonsterMove; cd: number; prog: number; times: number }
 interface UltState { u: MonsterUlt; cd: number; prog: number; wind: number; done: number }
 
-export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {}): TowerFightOut {
+/**
+ * opts.digest (tests only): called at the end of every tick with the full decision state as integers, so the Rust
+ * engine (onchain/engine/mochi-engine/src/tower_fight.rs) can be compared tick by tick. Layout: digestRow below.
+ */
+export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest?: (row: number[]) => void } = {}): TowerFightOut {
   const def = MONSTERS_BY_ID[input.monster];
   if (!def) throw new Error(`tower: no monster ${input.monster}`);
   if (!input.heroes.length || input.heroes.length > 3) throw new Error('tower: 1 to 3 heroes');
@@ -1072,6 +1076,27 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
     }
   }
 
+  /** test-only state row: per fighter (heroes, then the monster) 47 fields and 6 per block, then the monster's state */
+  function digestRow(): number[] {
+    const row = [t];
+    for (const f of ALL) {
+      row.push(
+        f.hp, f.shield, f.frozen, f.frozenTotal, f.slowT, f.slowP, f.slowTotal, f.charge, f.chargeHits,
+        sum(f.growth), f.growth.length, sum(f.thorns), f.thorns.length,
+        dps(f.burns), f.burns.length, dotLeft(f.burns), dps(f.poisons), f.poisons.length, dotLeft(f.poisons),
+        f.dodge, f.dodges, f.dealtTotal, f.hasteP, f.hasteT, f.woundP, f.woundT, f.ultDone ? 1 : 0,
+        f.shieldGot, f.hitsTaken, f.lineCasts, f.ctlLanded, f.bigHit, f.ultUntil, f.freezeN, f.delayN, f.ctlKeep,
+        f.ignoreFreeze ? 1 : 0, f.leechNext, f.thornsHeal, f.immuneUntil, f.lastFire,
+        f.flags.hits ?? 0, f.flags.counter ?? 0, f.flags.hitsTaken ?? 0, f.flags.raged ?? 0, f.healP ?? ONE, f.maxHp,
+      );
+      for (const b of f.blocks) row.push(b.prog, b.cd, b.trigAt, b.reactAt, b.rr, f.stats[b.idx].c + f.stats[b.idx].tc);
+    }
+    row.push(bar, barMax, lastFill, staggerT, breaks, hearts, raised.length, seen.foeHealed, seen.foeDodged);
+    for (const m of moves) row.push(m.prog, m.times);
+    for (const u of ults) row.push(u.prog, u.wind, u.done);
+    return row;
+  }
+
   // ---------- start ----------
   input.heroes.forEach((h, i) => {
     const f = H[i];
@@ -1166,7 +1191,11 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
 
     // the monster falling wins the floor even if the last hero fell on the same tick (fatigue, thorns): a double KO is
     // the team's, and no Spare Heart is spent on a fight that is already over (Codex review 2026-12-01)
-    if (M.hp <= 0) { end = 'clear'; break; }
+    if (M.hp <= 0) {
+      end = 'clear';
+      if (opts.digest) opts.digest(digestRow());
+      break;
+    }
     if (standing().length === 0 && hearts > 0) {
       // Spare Heart: the hero with the most max HP stands up (the earliest slot on a tie)
       const up = [...H].sort((a, b) => b.maxHp - a.maxHp || a.w - b.w)[0];
@@ -1178,7 +1207,12 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean } = {})
       raised.push(up.w);
       emit(up, { type: 'heart' });
     }
-    if (standing().length === 0) { end = 'wipe'; break; }
+    if (standing().length === 0) {
+      end = 'wipe';
+      if (opts.digest) opts.digest(digestRow());
+      break;
+    }
+    if (opts.digest) opts.digest(digestRow());
   }
   if (t > MAX_TICKS) t = MAX_TICKS;
   emit(null, { type: 'end', end });

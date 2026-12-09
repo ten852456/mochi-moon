@@ -76,8 +76,10 @@ jobs:
         with:
           workspaces: onchain
       - run: npm ci
-      - name: fights bit-exact (required)
-        run: RUNS=0 npm run ts-to-rust
-      - name: whole runs bit-exact (not required until run.rs is re-ported, see onchain/README.md)
-        continue-on-error: true
+      - name: fights + whole runs bit-exact (required)
         run: npm run ts-to-rust
+      # the Solana program (native build of its unit tests: names, the store, the VRF constants, ...); the SBF build
+      # and the validator e2e stay local (onchain/README)
+      - name: game program unit tests
+        working-directory: onchain
+        run: cargo test -p mochi-game

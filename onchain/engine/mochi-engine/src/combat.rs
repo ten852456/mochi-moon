@@ -1,4 +1,5 @@
-//! The fight, sim v22. A rule-for-rule port of arena-game-jj/src/sim/combat.ts (+ execNode in skills.ts and the
+//! The fight, sim v23 (Classic and Sprint rules: simulate_rules). A rule-for-rule port of arena-game-jj/src/sim/combat.ts
+//! (+ execNode in skills.ts and the
 //! hero hooks in heroes.ts): same order of operations, same integer formulas, minus everything that only feeds the UI
 //! (events, per-block stats, trace). State lives in fixed-size arrays inside one heap block (SBF frames are 4 KB).
 use crate::data::*;
@@ -12,12 +13,12 @@ pub const GROW_CAP: usize = 160;
 pub const THORNS_CAP: usize = 64;
 pub const DOTS_CAP: usize = 96;
 /// thorns that never wear off
-const PERM: i64 = u16::MAX as i64;
-const MAX_FREEZE_TICKS: i64 = 15;
-const SLOW_CAP_P: i64 = 500_000;
-const MAX_CHAIN: u8 = 8;
-const REACT_MIN: i64 = 5;
-const FREEZE_DR_DECAY: i64 = 6 * 10;
+pub(crate) const PERM: i64 = u16::MAX as i64;
+pub(crate) const MAX_FREEZE_TICKS: i64 = 15;
+pub(crate) const SLOW_CAP_P: i64 = 500_000;
+pub(crate) const MAX_CHAIN: u8 = 8;
+pub(crate) const REACT_MIN: i64 = 5;
+pub(crate) const FREEZE_DR_DECAY: i64 = 6 * 10;
 /// 0.5^n in ppm, same integer recurrence as combat.ts DR_P
 const DR_P: [i64; 24] = {
     let mut t = [0i64; 24];
@@ -30,7 +31,7 @@ const DR_P: [i64; 24] = {
     t
 };
 #[inline(always)]
-fn dr_of(n: i64) -> i64 {
+pub(crate) fn dr_of(n: i64) -> i64 {
     if (n as usize) < DR_P.len() { DR_P[n as usize] } else { 0 }
 }
 #[inline(always)]
@@ -80,10 +81,12 @@ pub struct Stack<const N: usize> {
     pub v: [u32; N],
     pub until: [u16; N],
     pub len: usize,
+    /// the sum of v (kept by every change: the fight reads it on every hit)
+    total: i64,
 }
 impl<const N: usize> Default for Stack<N> {
     fn default() -> Self {
-        Stack { v: [0; N], until: [0; N], len: 0 }
+        Stack { v: [0; N], until: [0; N], len: 0, total: 0 }
     }
 }
 impl<const N: usize> Stack<N> {
@@ -93,19 +96,17 @@ impl<const N: usize> Stack<N> {
         self.v[self.len] = v as u32;
         self.until[self.len] = until as u16;
         self.len += 1;
+        self.total += v;
     }
     #[inline(always)]
     pub fn pop(&mut self) -> (i64, i64) {
         self.len -= 1;
+        self.total -= self.v[self.len] as i64;
         (self.v[self.len] as i64, self.until[self.len] as i64)
     }
     #[inline(always)]
     pub fn sum(&self) -> i64 {
-        let mut s = 0i64;
-        for i in 0..self.len {
-            s += self.v[i] as i64;
-        }
-        s
+        self.total
     }
     /// damage still to come (DoT stacks: v = dps, until = ticks left)
     pub fn left(&self) -> i64 {
@@ -117,6 +118,7 @@ impl<const N: usize> Stack<N> {
     }
     /// remove item i keeping order
     pub fn remove(&mut self, i: usize) {
+        self.total -= self.v[i] as i64;
         for k in i..self.len - 1 {
             self.v[k] = self.v[k + 1];
             self.until[k] = self.until[k + 1];
@@ -136,15 +138,18 @@ impl<const N: usize> Stack<N> {
     /// DoT tick: every stack loses one second, spent ones go (order kept)
     pub fn tick_down(&mut self) {
         let mut w = 0;
+        let mut total = 0;
         for i in 0..self.len {
             let t = self.until[i] as i64 - 10;
             if t > 0 {
                 self.v[w] = self.v[i];
                 self.until[w] = t as u16;
+                total += self.v[i] as i64;
                 w += 1;
             }
         }
         self.len = w;
+        self.total = total;
     }
 }
 
@@ -255,7 +260,7 @@ struct Fire {
 }
 
 #[inline(always)]
-fn node(id: u8, v: u8) -> &'static Node {
+pub(crate) fn node(id: u8, v: u8) -> &'static Node {
     &SKILLS[id as usize].tree[v as usize]
 }
 /// connect bonus condition: a skill id, or a line
@@ -270,7 +275,7 @@ fn in_line(hero: u8, id: u8) -> bool {
     d.line == HERO_LINE[hero as usize] && d.line != LINE_NONE && (d.hero == 255 || d.hero == hero)
 }
 #[inline(always)]
-fn mul_all(ps: &[i64]) -> i64 {
+pub(crate) fn mul_all(ps: &[i64]) -> i64 {
     let mut a = ONE;
     for &p in ps {
         a = mul_p(a, p);
@@ -358,7 +363,7 @@ fn ult_level(b: &Build, lv2_lv3: usize) -> i64 {
 }
 
 /// Fills a zeroed fighter in place (combat.ts makeBlocks + makeFighter).
-fn init_fighter(f: &mut Fighter, b: &Build, day: usize, lv2_lv3: usize) {
+pub(crate) fn init_fighter(f: &mut Fighter, b: &Build, day: usize, lv2_lv3: usize) {
     let n = b.n as usize;
     let hero = b.hero;
     let bits = b.relic_bits();
@@ -1168,7 +1173,7 @@ impl Sim {
         for e in node(blk.id, blk.v).fx {
             let missed = tried > 0 && landed == 0;
             match *e {
-                Eff::Hit(h) => {
+                Eff::Hit(ref h) => {
                     if h.if_slowed && self.f[foe].slow_t <= 0 {
                         continue;
                     }

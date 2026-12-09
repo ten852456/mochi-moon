@@ -79,3 +79,10 @@
   .lb-podium { gap: 6px; }
   .lb-pname { font-size: 0.85rem; }
 }
+
+/* chain mode: the profile page's on-chain card (app/ui.ts chainProfileCard) */
+.chain-prof { padding: 14px 16px; margin-top: 10px; }
+.chain-prof h2 { margin: 0 0 4px; font-size: 1.1em; }
+.chain-prof .cp-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dashed rgba(185, 168, 255, 0.18); }
+.chain-prof .cp-row span { color: var(--muted); }
+.chain-prof button { margin-top: 10px; }

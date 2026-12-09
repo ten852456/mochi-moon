@@ -13,6 +13,7 @@ import { handleRankedOffer } from './routes/ranked';
 import { handleSprintStart } from './routes/sprint';
 import { handleDefenseGet, handleDefenseSeen } from './routes/defense';
 import { handleDuel, handleDuelGet } from './routes/duel';
+import { handleDailyClaim, handleDailyGet } from './routes/daily';
 import { handleTowerClimb, handleTowerCraft, handleTowerGet } from './routes/tower';
 import { handleMarketGet, handleMarketOp } from './routes/market';
 import { adminV51, recordStock } from './routes/telemetry';
@@ -153,6 +154,8 @@ const routes: Record<string, Route> = {
     if (done) logEvent({ e: 'duel_done', t: Date.now(), p: String((body as { playerId: string }).playerId).slice(0, 64), won: done.won, counted: done.counted, rematch: done.rematch });
     return r;
   },
+  'GET /api/daily': (req, q) => handleDailyGet(q, ipOf(req)),
+  'POST /api/daily': async (req) => handleDailyClaim(await readBody(req), ipOf(req)),
   'GET /api/vault': (_req, q) => handleVaultGet(q),
   'POST /api/vault': async (req) => handleVaultOps(await readBody(req)),
   'POST /api/ranked/offer': async (req) => handleRankedOffer(await readBody(req), ipOf(req)),

@@ -95,6 +95,17 @@ export interface DuelRec {
   practice: number;
   t: number;
 }
+/**
+ * A player's Moon Gift record (routes/daily.ts, src/shared/daily.ts): the Bangkok day of the last claim and how many
+ * claims in all (the track's step). Town economy only: nothing here enters a run or a Ranked fight.
+ */
+export interface DailyRec {
+  /** Bangkok day (YYYY-MM-DD) of the last claim */
+  day: string;
+  /** claims in all (never reset: a missed day only pauses the track) */
+  n: number;
+  t: number;
+}
 /** A player's defense record. Kept per owner: the saved build itself can be evicted (PER_DAY_CAP) or replaced. */
 export interface DefenseRec {
   /** every win / loss recorded for this owner, and how many of them the owner has been shown */
@@ -284,6 +295,8 @@ export interface Db {
   defense: Record<string, DefenseRec>;
   /** playerId → Moon Duel record: the day's counted duel and the streak (routes/duel.ts) */
   duels: Record<string, DuelRec>;
+  /** playerId → Moon Gift record: the day of the last daily claim and the claim count (routes/daily.ts) */
+  daily: Record<string, DailyRec>;
 }
 export interface TowerRec {
   season: string;
@@ -398,6 +411,13 @@ export function duelRec(r: unknown): DuelRec | null {
   };
 }
 
+/** A Moon Gift record from a store file: a day string and a whole claim count ≥ 1, else nothing. */
+export function dailyRec(r: unknown): DailyRec | null {
+  if (!isObj(r) || typeof r.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) return null;
+  if (!Number.isInteger(r.n) || (r.n as number) < 1) return null;
+  return { day: r.day, n: r.n as number, t: Number(r.t) || 0 };
+}
+
 function loadDb(): Db {
   let d: Partial<Db> = {};
   try {
@@ -438,6 +458,7 @@ function loadDb(): Db {
     seasons: Object.assign(Object.create(null), isObj(d.seasons) ? d.seasons : {}),
     defense: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.defense) ? d.defense : {}).flatMap(([k, r]) => (defenseRec(r) ? [[k, defenseRec(r)!]] : [])))),
     duels: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.duels) ? d.duels : {}).flatMap(([k, r]) => (duelRec(r) ? [[k, duelRec(r)!]] : [])))),
+    daily: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.daily) ? d.daily : {}).flatMap(([k, r]) => (dailyRec(r) ? [[k, dailyRec(r)!]] : [])))),
   };
 }
 
@@ -558,6 +579,9 @@ export function enforceCaps() {
   // defense records: one per owner, each with a short log (DEFENSE_LOG_CAP); the longest-untouched go first
   capRecord(db.defense, PLAYER_CAP, (x) => x.t);
   capDuels();
+  // a Moon Gift record goes only once both records its gift paid into (the town, and the player's stardust) are gone:
+  // dropped by age, it would give the day's gift again and send the track back to day 1
+  for (const k of Object.keys(db.daily)) if (!Object.hasOwn(db.farms, k) && !Object.hasOwn(db.players, k)) delete db.daily[k];
 }
 
 /**

@@ -6,6 +6,7 @@
 // Profiles (who brings what; Hero Book Saves only come from Classic runs, so a Save is the build at a run's end):
 //   casual   a 3-5 win Classic run (build of day 7, normal bot), no Kit, a D5 Seal on one hero, 1 Ration
 //   typical  a 6-8 win run (day 9, normal bot), Kit T1, C6 Seals of each hero's line, 2 Rations + 1 Spare Heart
+//   tester   the test account's Saves (routes/vault.ts: day 9 hard bots), Kit T2, C7 Seals: what the owner plays
 //   strong   a 10-win run (day 12, hard bot), Kit T2, C8 Seals, 2 Rations + 1 Spare Heart
 //   best     the strongest known teams (the 5 tuned archetypes and the best random trios found with --best), day 12
 //            hard bots, Kit T3 Attuned, C10 Seals (Late mutation), 2 Rations + 1 Spare Heart
@@ -31,11 +32,12 @@ for (const [k, arr] of [['--hp', TW.FLOOR_HP], ['--atk', TW.FLOOR_ATK]] as const
   arr.splice(0, arr.length, ...v);
 }
 
-type Profile = 'casual' | 'typical' | 'strong' | 'best';
+type Profile = 'casual' | 'typical' | 'tester' | 'strong' | 'best';
 interface Spec { day: number; tier: BotTier; kit?: 1 | 2 | 3; seal?: { grade: 'D' | 'C'; roll: number; mutated?: boolean }; sealsOn: number; ration: number; heart: number }
 const SPEC: Record<Profile, Spec> = {
   casual: { day: 7, tier: 'normal', seal: { grade: 'D', roll: 5 }, sealsOn: 1, ration: 1, heart: 0 },
   typical: { day: 9, tier: 'normal', kit: 1, seal: { grade: 'C', roll: 6 }, sealsOn: 3, ration: 2, heart: 1 },
+  tester: { day: 9, tier: 'hard', kit: 2, seal: { grade: 'C', roll: 7 }, sealsOn: 3, ration: 2, heart: 1 },
   strong: { day: 12, tier: 'hard', kit: 2, seal: { grade: 'C', roll: 8 }, sealsOn: 3, ration: 2, heart: 1 },
   best: { day: 12, tier: 'hard', kit: 3, seal: { grade: 'C', roll: 10, mutated: true }, sealsOn: 3, ration: 2, heart: 1 },
 };
@@ -46,10 +48,11 @@ const BEST: { heroes: string[]; seals?: Line[] }[] = [
   { heroes: ['knight', 'sage', 'berserker'], seals: ['shield', 'time', 'heal'] },
   { heroes: ['duelist', 'chrono', 'assassin'], seals: ['dodge', 'wind', 'hit'] },
   { heroes: ['knight', 'luckycat', 'pyro'], seals: ['shield', 'gold', 'burn'] },
-  // --best search, 2026-12-10 (day 12 hard, C10 Seals, Kit T3): the top trios
-  { heroes: ['knight', 'berserker', 'witch'] },
-  { heroes: ['berserker', 'knight', 'chrono'] },
-  { heroes: ['knight', 'berserker', 'sage'] },
+  // --best search on the 2026-12-10 floors (day 12 hard, C10 Seals, Kit T3; on the old floors every top trio cleared
+  // F20): the top 3, put in order by HP, each wearing its own line's Seal
+  { heroes: ['assassin', 'knight', 'thornguard'] },
+  { heroes: ['knight', 'pyro', 'thornguard'] },
+  { heroes: ['knight', 'thornguard', 'witch'] },
 ];
 
 /** Fisher-Yates with the sim's Rng */
@@ -131,11 +134,11 @@ if (flag('--best')) {
 }
 
 // ---------- the curve ----------
-const stats: Record<Profile, Stat> = { casual: newStat(), typical: newStat(), strong: newStat(), best: newStat() };
+const stats: Record<Profile, Stat> = { casual: newStat(), typical: newStat(), tester: newStat(), strong: newStat(), best: newStat() };
 const ids = HEROES.map((h) => h.id);
 for (let d = 0; d < days; d++) {
   const floors = TW.floorsFor(1, d);
-  for (const p of ['casual', 'typical', 'strong'] as Profile[])
+  for (const p of ['casual', 'typical', 'tester', 'strong'] as Profile[])
     for (let k = 0; k < nTeams; k++) {
       const r = new Rng(hashSeed('pick', p, d, k));
       const heroes = shuffle(r, [...ids]).slice(0, 3);
@@ -144,13 +147,13 @@ for (let d = 0; d < days; d++) {
     }
   for (let k = 0; k < BEST.length * 3; k++) {
     const a = BEST[k % BEST.length];
-    const tm = team('best', a.heroes, a.seals, hashSeed('tb', d, k), false);
+    const tm = team('best', a.heroes, a.seals, hashSeed('tb', d, k), !a.seals);
     record(stats.best, TW.climb(tm, floors, hashSeed('climb-best', d, k), { band: 'full' }));
   }
 }
 
 const out: Record<string, unknown> = { days, teams: nTeams, profiles: {} };
-console.log(`Tower curve: ${days} daily towers; ${nTeams} random teams a day for casual / typical / strong, ${BEST.length * 3} best teams a day (Full band, rules 2)`);
+console.log(`Tower curve: ${days} daily towers; ${nTeams} random teams a day for casual / typical / tester / strong, ${BEST.length * 3} best teams a day (Full band, rules 2)`);
 console.log('profile   median  p25  p75  p90   F5+   F10+  F15+  F20');
 for (const [p, st] of Object.entries(stats)) {
   const x = st.reached;

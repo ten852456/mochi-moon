@@ -15,7 +15,7 @@ import { MONSTERS } from '../../sim/monsters';
 import { RELIC_DAYS, RELIC_OFFER, RELICS } from '../../sim/relics';
 import * as R from '../../sim/run';
 import { EPIC, LINE_ICON, LINE_NAME, RARE, SKILL_LIST, SKILL_ROLE, VARIANTS } from '../../sim/skills';
-import { BAND_CAP, FLOOR_SCALE, KIT_MULT, KIT_T3_OFF, KIT_T3_ON, MOD_NAME, MODS, REST_EVERY, SEAL_D_SHARE, SEAL_MUTATION, TOWER_DAY, TOWER_FLOORS } from '../../sim/tower';
+import { BAND_CAP, FLOOR_ATK, FLOOR_HP, KIT_MULT, KIT_T3_OFF, KIT_T3_ON, MOD_NAME, MODS, REST_EVERY, SEAL_D_SHARE, SEAL_MUTATION, TOWER_DAY, TOWER_FLOORS } from '../../sim/tower';
 import { CHARM_FX, FAIR_TIER, FLOOR_CURVE, GEAR_BASE, LIGHT_MAX, LIGHT_STEP, SPECIAL_ODDS, SPECIAL_RANGE, SPECIAL_STEPS, ZONE_FLOORS, specialsOf } from '../../sim/towerGear';
 import { T } from '../../sim/tuning';
 import type { Line } from '../../sim/types';
@@ -106,7 +106,7 @@ export const wikiFacts = () => {
       crackMoon: V.CRACK_MOON, crackFailMax: V.CRACK_FAIL_MAX, overtimeC7: V.OVERTIME_HOURS_C7, glowMoon: V.GLOW_MOON,
     },
     tower: {
-      floors: TOWER_FLOORS, zone: ZONE_FLOORS, restEvery: REST_EVERY, day: TOWER_DAY, hpStep: pct(FLOOR_SCALE.hpStep), atkStep: pct(FLOOR_SCALE.atkStep),
+      floors: TOWER_FLOORS, zone: ZONE_FLOORS, restEvery: REST_EVERY, day: TOWER_DAY, growth: [5, 10, 15, 20].map((n) => ({ n, hp: FLOOR_HP[n - 1], atk: FLOOR_ATK[n - 1] })),
       curve: FLOOR_CURVE.map(pc), mods: MODS.map((m) => [MOD_NAME[m].th, MOD_NAME[m].en] as Pair), moonWeek: V.MOONSTONE_WEEK_CAP,
       bands: { fair: pc(BAND_CAP.fair - 1_000_000), full: pc(BAND_CAP.full - 1_000_000) },
       kit: { t1: pc(KIT_MULT[1] - 1_000_000), t2: pc(KIT_MULT[2] - 1_000_000), on: pc(KIT_T3_ON), off: pc(KIT_T3_OFF), uses: V.KIT_USES },

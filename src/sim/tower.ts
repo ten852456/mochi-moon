@@ -160,18 +160,22 @@ export interface Floor {
 export type TowerRules = 2 | 3;
 
 /**
- * Monster HP and damage × by floor, rules 2 (tower balance, 2026-12-10, docs/design/TOWER_BALANCE.md): F1-5 as before
- * (friendly), then steeper, the most from F11 on, and F20 a wall for the strongest teams. Tuned with
+ * Monster HP and damage × by floor, rules 2 (tower balance, 2026-12-10, docs/design/TOWER_BALANCE.md): F1-4 as before,
+ * the F5 Big Slime softer (it stopped half of the casual teams), then steeper: +6% a floor in F6-10, +5-6% in
+ * F11-15 from ×1.75, +6-7% in F16-19 from ×2.4, and F20 (×3.1) a wall that only the strongest teams pass. Tuned with
  * tools/sim/tower-curve.ts. Before: +5% HP and +3.5% damage a floor (×1.95 / ×1.67 on F20).
  */
-export const FLOOR_HP: number[] = [1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6, 1.65, 1.7, 1.75, 1.8, 1.85, 1.9, 1.95];
-export const FLOOR_ATK: number[] = [1, 1.035, 1.07, 1.105, 1.14, 1.175, 1.21, 1.245, 1.28, 1.315, 1.35, 1.385, 1.42, 1.455, 1.49, 1.525, 1.56, 1.595, 1.63, 1.665];
+export const FLOOR_HP: number[] = [1, 1.05, 1.1, 1.15, 0.9, 1.3, 1.36, 1.42, 1.48, 1.55, 1.75, 1.85, 1.95, 2.05, 2.15, 2.4, 2.55, 2.7, 2.85, 3.1];
+export const FLOOR_ATK: number[] = [1, 1.035, 1.07, 1.105, 0.95, 1.2, 1.25, 1.3, 1.35, 1.4, 1.5, 1.57, 1.64, 1.71, 1.78, 1.95, 2.03, 2.11, 2.19, 2.3];
 export const floorHpP = (n: number) => P(FLOOR_HP[Math.max(1, Math.min(TOWER_FLOORS, n)) - 1]);
 export const floorAtkP = (n: number) => P(FLOOR_ATK[Math.max(1, Math.min(TOWER_FLOORS, n)) - 1]);
-/** the first scale, kept for rules 3 (equipment, off): its FLOOR_CURVE (towerGear.ts) was tuned on top of it */
-export const GEAR_FLOOR_SCALE = { hpStep: 0.05, atkStep: 0.035 };
-const gearHpP = (n: number) => ONE + P(GEAR_FLOOR_SCALE.hpStep) * (n - 1);
-const gearAtkP = (n: number) => ONE + P(GEAR_FLOOR_SCALE.atkStep) * (n - 1);
+/**
+ * The first scale (tower fight v1), kept for two users: rules 3 (equipment, off), whose FLOOR_CURVE (towerGear.ts) was
+ * tuned on top of it, and the chain game until the Rust engine is re-ported (`floorsFor(…, { v1: true })`).
+ */
+export const V1_FLOOR_SCALE = { hpStep: 0.05, atkStep: 0.035 };
+const v1HpP = (n: number) => ONE + P(V1_FLOOR_SCALE.hpStep) * (n - 1);
+const v1AtkP = (n: number) => ONE + P(V1_FLOOR_SCALE.atkStep) * (n - 1);
 
 /** the daily modifier draw: F11-20 get 1 each, from a public seed; within a 5-floor block every modifier differs and no two punish the same archetype */
 export function drawMods(season: number | string, day: number): ModId[][] {
@@ -195,8 +199,10 @@ export function drawMods(season: number | string, day: number): ModId[][] {
 /**
  * Today's 20 floors: bosses on F5 / F10 / F15 / F20, a normal monster drawn from the floor's pool on the others (never
  * the same one twice in a row). Same season and day → the same floors, for everyone.
+ * `v1`: the floor scale of tower fight v1, for the chain game, whose Rust engine still has it (the program checks a
+ * climb with its own numbers; the browser replays it with these). Drop it when onchain/ is re-ported.
  */
-export function floorsFor(season: number | string, day: number, rules: TowerRules = 2): Floor[] {
+export function floorsFor(season: number | string, day: number, rules: TowerRules = 2, o: { v1?: boolean } = {}): Floor[] {
   const rng = new Rng(hashSeed('tower-floors-v2', season, day));
   const mods = drawMods(season, day);
   const out: Floor[] = [];
@@ -212,7 +218,9 @@ export function floorsFor(season: number | string, day: number, rules: TowerRule
     const c = FLOOR_CURVE[n - 1];
     out.push({
       n, mods: mods[n - 1], monster: id, kind: MONSTERS_BY_ID[id].kind,
-      ...(rules === 3 ? { hpP: scaleFloor(gearHpP(n), c), atkP: scaleFloor(gearAtkP(n), c), rules } : { hpP: floorHpP(n), atkP: floorAtkP(n) }),
+      ...(rules === 3
+        ? { hpP: scaleFloor(v1HpP(n), c), atkP: scaleFloor(v1AtkP(n), c), rules }
+        : o.v1 ? { hpP: v1HpP(n), atkP: v1AtkP(n) } : { hpP: floorHpP(n), atkP: floorAtkP(n) }),
     });
   }
   return out;

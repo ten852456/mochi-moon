@@ -23,7 +23,8 @@ import { T } from './tuning';
 import type { BlockStat, Build, DamageKind, Fx, Line, StatusKind } from './types';
 
 /** Bump when Tower fight rules or monster numbers change: saved climbs no longer replay the same. */
-export const TOWER_FIGHT_VERSION = 1;
+/** 2: the floor scale of 2026-12-10 (tower.ts FLOOR_HP / FLOOR_ATK; the Rust engine and the chain game still have v1) */
+export const TOWER_FIGHT_VERSION = 2;
 
 // ---------- rules [I] ----------
 /** an AoE move hits each hero standing for this share of its damage */

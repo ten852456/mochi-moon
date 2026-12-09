@@ -159,10 +159,19 @@ export interface Floor {
 /** 2 = Kit rules (live); 3 = equipment rules (nothing asks for them until every part is merged) */
 export type TowerRules = 2 | 3;
 
-/** monster scaling by floor [I] */
-export const FLOOR_SCALE = { hpStep: 0.05, atkStep: 0.035 };
-export const floorHpP = (n: number) => ONE + P(FLOOR_SCALE.hpStep) * (n - 1);
-export const floorAtkP = (n: number) => ONE + P(FLOOR_SCALE.atkStep) * (n - 1);
+/**
+ * Monster HP and damage × by floor, rules 2 (tower balance, 2026-12-10, docs/design/TOWER_BALANCE.md): F1-5 as before
+ * (friendly), then steeper, the most from F11 on, and F20 a wall for the strongest teams. Tuned with
+ * tools/sim/tower-curve.ts. Before: +5% HP and +3.5% damage a floor (×1.95 / ×1.67 on F20).
+ */
+export const FLOOR_HP: number[] = [1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6, 1.65, 1.7, 1.75, 1.8, 1.85, 1.9, 1.95];
+export const FLOOR_ATK: number[] = [1, 1.035, 1.07, 1.105, 1.14, 1.175, 1.21, 1.245, 1.28, 1.315, 1.35, 1.385, 1.42, 1.455, 1.49, 1.525, 1.56, 1.595, 1.63, 1.665];
+export const floorHpP = (n: number) => P(FLOOR_HP[Math.max(1, Math.min(TOWER_FLOORS, n)) - 1]);
+export const floorAtkP = (n: number) => P(FLOOR_ATK[Math.max(1, Math.min(TOWER_FLOORS, n)) - 1]);
+/** the first scale, kept for rules 3 (equipment, off): its FLOOR_CURVE (towerGear.ts) was tuned on top of it */
+export const GEAR_FLOOR_SCALE = { hpStep: 0.05, atkStep: 0.035 };
+const gearHpP = (n: number) => ONE + P(GEAR_FLOOR_SCALE.hpStep) * (n - 1);
+const gearAtkP = (n: number) => ONE + P(GEAR_FLOOR_SCALE.atkStep) * (n - 1);
 
 /** the daily modifier draw: F11-20 get 1 each, from a public seed; within a 5-floor block every modifier differs and no two punish the same archetype */
 export function drawMods(season: number | string, day: number): ModId[][] {
@@ -203,7 +212,7 @@ export function floorsFor(season: number | string, day: number, rules: TowerRule
     const c = FLOOR_CURVE[n - 1];
     out.push({
       n, mods: mods[n - 1], monster: id, kind: MONSTERS_BY_ID[id].kind,
-      ...(rules === 3 ? { hpP: scaleFloor(floorHpP(n), c), atkP: scaleFloor(floorAtkP(n), c), rules } : { hpP: floorHpP(n), atkP: floorAtkP(n) }),
+      ...(rules === 3 ? { hpP: scaleFloor(gearHpP(n), c), atkP: scaleFloor(gearAtkP(n), c), rules } : { hpP: floorHpP(n), atkP: floorAtkP(n) }),
     });
   }
   return out;

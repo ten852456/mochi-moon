@@ -36,7 +36,7 @@ to 10 listings per player. Market items work only in the Tower, never in the Are
 
 1. **Three tabs** like Albion: **Buy** · **Sell** · **My listings (n/10)**. One job per tab, short lists on a phone.
 2. **Category chips** (All / Materials / Seals / Equipment or Kit) with counts, a **search box** (name, line, effect),
-   and a compact filter row: **rarity**, **seller** (players / bots), **max price**, **sort** (cheapest, priciest,
+   and a compact filter row: **rarity**, **best offer from** (players / bots: "Buy" always takes the cheapest offer, so the filter is on who sells it at that price; a player listing undercut by a bot shows as "N listed" on the bot's row), **max price**, **sort** (cheapest, priciest,
    newest listing, most listed). "Reset" appears when any filter is on.
 3. **Price first**: every row ends in one big price with the currency icon, and under the name "N listed · from a
    player/bot". Rarity is a coloured chip (Common / Rare / Unique) so the eye finds the good stuff.

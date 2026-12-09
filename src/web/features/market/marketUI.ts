@@ -249,13 +249,13 @@ function buyHTML(m: MarketView): string {
     <details class="mk-more"${wideScreen() || ui.rarity !== 'any' || ui.from !== 'any' || ui.max.trim() || ui.sort !== 'cheap' ? ' open' : ''}><summary>${L('ตัวกรองและการเรียง', 'Filters & sort')}</summary>
     <div class="mk-filters">
       <label><span>${L('ความหายาก', 'Rarity')}</span><select data-mkt="rarity">${opt('any', L('ทุกระดับ', 'Any'), ui.rarity)}${(['common', 'rare', 'unique'] as Rarity[]).map((r) => opt(r, RARITY_WORD[r](), ui.rarity)).join('')}</select></label>
-      <label><span>${L('ผู้ขาย', 'Seller')}</span><select data-mkt="from">${opt('any', L('ทุกคน', 'Anyone'), ui.from)}${opt('player', L('ผู้เล่น', 'Players'), ui.from)}${opt('bot', L('บอท', 'Bots'), ui.from)}</select></label>
+      <label><span>${L('ราคาดีสุดจาก', 'Best offer from')}</span><select data-mkt="from">${opt('any', L('ทุกคน', 'Anyone'), ui.from)}${opt('player', L('ผู้เล่น', 'Players'), ui.from)}${opt('bot', L('บอท', 'Bots'), ui.from)}</select></label>
       <label><span>${L('ราคาไม่เกิน', 'Max price')}</span><input type="text" inputmode="decimal" class="mk-max" data-mkt="max" value="${esc(ui.max)}" placeholder="${inStardust() ? '50' : '1.00'}" aria-label="${esc(L('ราคาสูงสุด', 'Highest price'))}"></label>
       <label><span>${L('เรียง', 'Sort')}</span><select data-mkt="sort">${opt('cheap', L('ถูกสุดก่อน', 'Cheapest'), ui.sort)}${opt('dear', L('แพงสุดก่อน', 'Priciest'), ui.sort)}${opt('new', L('ตั้งขายล่าสุด', 'Newest'), ui.sort)}${opt('listed', L('ตั้งขายมากสุด', 'Most listed'), ui.sort)}</select></label>
       <button class="small ghost mk-reset" data-a="mktReset"${filtersOn() ? '' : ' hidden'}>${L('ล้างตัวกรอง', 'Reset')}</button>
     </div></details>`;
   const shown = forSale
-    .filter((p) => (ui.cat === 'all' || catOf(p.key) === ui.cat) && (ui.rarity === 'any' || rarityOf(p.key) === ui.rarity) && (ui.from === 'any' || p.offer!.from === ui.from))
+    .filter((p) => (ui.cat === 'all' || catOf(p.key) === ui.cat) && (ui.rarity === 'any' || rarityOf(p.key) === ui.rarity) && (ui.from === 'any' || p.offer!.from === ui.from)) // "Buy" takes the best offer only, so the filter is on who that is
     .sort((a, b) => {
       const pa = a.offer!.price;
       const pb = b.offer!.price;

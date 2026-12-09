@@ -1458,8 +1458,10 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     let seat = pl.seat as usize;
     ghost_set_mut(pool, seat).add(pl.run_no, hero, end, &pl.journal[..len]);
     let score = wins as u32 * 100 + core::cmp::max(hp, 0) as u32;
-    // the leaderboard counts Ranked runs only (meta.ts: a casual run never sets the best)
-    if pl.mode == MODE_RANKED && score > pl.best_score {
+    // the leaderboard counts Ranked runs only (meta.ts: a casual run never sets the best). A ranking closed by
+    // close_season is frozen: its Merkle root is over its rows, so a run archived later (finish_run has no season
+    // check) gets its rewards but no row; one more row would break every proof issued from that root.
+    if pl.mode == MODE_RANKED && score > pl.best_score && rk.closed == 0 {
         // strictly greater: an equal score later never replaces the first one (tie → first achieved)
         pl.best_score = score;
         pl.best_slot = slot;

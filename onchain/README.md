@@ -197,18 +197,28 @@ cd onchain/scripts && npm install
 node chain-setup-devnet.mjs ../../src/client/public/chain.json   # new devnet season (7 days) for the client
 node chain-setup.mjs <out.json>                                  # same on a local validator
 node devnet-e2e.mjs                                              # end to end on devnet + TEE (town included)
-cd ../.. && npx tsx onchain/scripts/devnet-e2e.mts                # same for the test program (42/42 on 2026-12-08)
+cd ../.. && npx tsx onchain/scripts/devnet-e2e.mts [--take-over]  # same for the test program (42/42 on 2026-12-08, before
+                                                                 #   the season lifecycle; needs the Config and the Game Admin
+                                                                 #   key; --take-over ENDS the running season)
 WALLET=<keypair.json> npx tsx onchain/scripts/devnet-cost-report.mts  # wait, CU and fee per player action
                                                                  #   → onchain/docs/devnet-cost.json
-npx tsx season-monument.mts                                      # the monument of a season made before monuments
-node session-test.mjs <program id>                               # session key rules (local validator)
+npx tsx season-monument.mts                                      # a queued season's missing monument / Tower board (+ TEE)
 npx tsx onchain/scripts/season-e2e.mts prepare                   # season lifecycle + authority, adversarial: prints the
 npx tsx onchain/scripts/season-e2e.mts run                       #   validator command, then 97 checks (97/97 on 2026-12-09)
 ```
 
-Not yet moved to the season lifecycle (they still call the removed `init_season`, so they fail against this build):
-`devnet-e2e.mts`, `session-test.mjs`, `season-monument.mts`, `engine/bench/local-e2e.mts`, `engine/bench/cost-e2e.mts`
-(docs/design/SEASON-ADMIN.md, phase 1b).
+Every script that makes a season goes through `scripts/season-lifecycle.mjs` (the Config, then create → set up →
+schedule → end the running season → activate). One season runs at a time: on a local validator each of
+`session-test.mjs`, `engine/bench/local-e2e.mts` and `engine/bench/cost-e2e.mts` ENDS the running local season for its
+own (run `chain-setup.mjs` again to play). Local results on 2026-12-09 (one validator, in this order):
+`session-test.mjs` 16/16, `local-e2e.mts` 51/51, `game-e2e.mts` 78/78 (with `chain-setup.mjs` + `local-vrf.mjs`; the
+run before had 68 checks), `client-e2e.mts` 10/10, `cost-e2e.mts` 32/32.
+
+```bash
+node onchain/scripts/session-test.mjs [program] [rpc]           # session key rules (local validator)
+npx tsx onchain/engine/bench/local-e2e.mts [rpc]                 # randomness: request + apply, TS replay, S1-S8
+npx tsx onchain/engine/bench/cost-e2e.mts [rpc]                  # player cost, season end, claim, close_player
+```
 
 ### Play everything on a local validator (no TEE, no VRF oracle)
 

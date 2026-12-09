@@ -288,13 +288,37 @@ Done:
 
 Left (phase 1b / 2):
 
-- Move `devnet-e2e.mts`, `session-test.mjs`, `season-monument.mts`, `engine/bench/local-e2e.mts` and
-  `engine/bench/cost-e2e.mts` to the lifecycle (they still call `init_season`); then the local e2e (68/68 before).
+- ~~Move the five test scripts to the lifecycle~~: done in phase 1.1 (below).
 - Browser: read `Config.current_season` instead of `chain.json`'s season; a "season paused / changed" state.
 - Dashboard: create and set up a season (the secret must never be in the browser: operator script or a TEE call).
 - Runs on a TEE: `check_current` reads the base-layer Config and Season from the ephemeral rollup (cloned, read
   only); pause propagation delay there is risk 2 above, not yet measured on devnet.
 - Devnet rollout (phase 6) waits for the owner.
+
+### Phase 1.1 status (2026-12-09, local only)
+
+- `scripts/season-lifecycle.mjs`: the lifecycle for scripts (Config, create → set up → schedule → end the running
+  season → activate, the end), one place for the account orders. `chain-setup.mjs` uses it.
+- Moved to it: `session-test.mjs`, `engine/bench/local-e2e.mts`, `engine/bench/cost-e2e.mts` (run, all pass),
+  `devnet-e2e.mts`, `season-monument.mts` (type-checked, not run: they write to devnet).
+- Local results, one validator: `session-test` 16/16, `local-e2e` 51/51, `game-e2e` 78/78 (the old 68/68 suite, grown
+  since), `client-e2e` 10/10, `cost-e2e` 32/32; program tests 22/22.
+- Found and fixed on the way:
+  - **phase 1 bug**: the browser sent `delegate`'s Config in the wrong position (after the accounts the `#[delegate]`
+    macro appends; it goes right after the validator). Every TEE delegation would have failed. The local build never
+    delegates, so the local e2e could not see it; a program test (`delegate_account_order`) now pins the order.
+  - older than this work, in the scripts: since 2026-12-06 (`184aa50`) only `ui.ts` connects the run's action queue to
+    the chain, so `game-e2e` (and the other client scripts) sent no buys or relic picks; `local-e2e` and
+    `session-test` predated the town Profile / Tower in `begin_run`, `request_action`, `apply`, `finish_run` and
+    `pick_hero`, and Ranked runs needing a ticket after the day's free one; `session-test` still called the removed
+    `set_salt` and `fight`; `game-e2e` expected the board name passed to `finish_run` (since 2026-12-08 it is the
+    claimed name#TAG) and matched refusals on the player's translated text (it now matches the program's own error,
+    kept by the client as `raw`).
+- Flow differences: one season at a time, so each local test season ends the running one; a season ends with
+  `end_season` (the admin, now) where the scripts used `set_season_end(now + a few s)`, which now needs the Config's
+  notice; `devnet-e2e` takes the next id from the Config, uses the Game Admin key, sets up and delegates the Tower
+  board too (activation needs it) and ends the running devnet season only with `--take-over`; `season-monument` can
+  only complete a season still being set up (a running season gets no new monument or board).
 
 ## Decisions for the owner (answered 2026-12-09: see the top)
 

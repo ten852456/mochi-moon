@@ -4,7 +4,7 @@
 //   - a pending action request (pend_state 1)                → local_apply(random 32 bytes, req)
 // and every Profile and Tower (stage 1 / 3):
 //   - a town request waiting for its roll (Profile pend_state 1) → local_farm_apply(random 32 bytes, req)
-//     (the previous season's monument is passed as this season's: a local season never turns over)
+//     (a town turning over from the season before passes that season's monument: chain-setup.mjs's prevSeason)
 //   - a counted Tower climb waiting for its seed (Tower state 1)  → local_tower_seed(random 32 bytes, climb_no)
 //   - a Seal's Crack step waiting for its roll (store crack_state 1) → local_crack_apply(random 32 bytes, req)
 // with fresh crypto randomness, signed by the season admin. On devnet / mainnet the VRF program does this.
@@ -36,6 +36,7 @@ const PROF = { pendReq: 8 + 100, pendState: 8 + 116 };
 const TOW = { climbNo: 8 + 100, state: 8 + 142, crackReq: 8 + 2576 + 24, crackState: 8 + 2576 + 65 };
 const tboard = pda([Buffer.from('tboard'), u32(cfg.season)]);
 const monument = pda([Buffer.from('monument'), u32(cfg.season)]);
+const prevMonument = cfg.prevSeason ? pda([Buffer.from('monument'), u32(cfg.prevSeason)]) : monument;
 const ofKind = (disc) => c.getProgramAccounts(PROGRAM, { filters: [{ memcmp: { offset: 0, bytes: disc.toString('base64'), encoding: 'base64' } }] }).catch(() => []);
 async function send(name, data, keys) {
   const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), new TransactionInstruction({ programId: PROGRAM, keys, data: Buffer.concat([disc(name), ...data]) }));
@@ -75,7 +76,10 @@ for (;;) {
     const key = `town:${pubkey}:${d.readUInt32LE(PROF.pendReq)}`;
     if (answered.has(key)) continue;
     answered.add(key);
-    await send('local_farm_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(PROF.pendReq))], [R(admin.publicKey, true), W(pubkey), R(season), W(monument), R(monument)]).then(() => console.log('answered town request', key)).catch((e) => console.error(key, e.message));
+    // the program checks the previous monument only on a season turn: try this season's, then the season before's
+    const apply = (prev) => send('local_farm_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(PROF.pendReq))], [R(admin.publicKey, true), W(pubkey), R(season), W(monument), R(prev)]);
+    await apply(monument).catch((e) => (prevMonument.equals(monument) ? Promise.reject(e) : apply(prevMonument)))
+      .then(() => console.log('answered town request', key)).catch((e) => console.error(key, e.message));
   }
   for (const { pubkey, account } of await ofKind(TOWER_DISC)) {
     const d = account.data;

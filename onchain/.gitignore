@@ -10,3 +10,10 @@ engine/diff/runs-*.txt
 .local-season.json
 engine/diff/farm-*.txt
 engine/diff/tower-*.txt
+
+# season-e2e.mts test keys and genesis accounts (local validator only)
+.season-e2e/
+# local validator: upgrade authority (Config) and game admin keys (chain-setup.mjs)
+.local-upgrade.json
+.local-admin.json
+.local-operator.json

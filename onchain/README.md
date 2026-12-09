@@ -202,7 +202,13 @@ WALLET=<keypair.json> npx tsx onchain/scripts/devnet-cost-report.mts  # wait, CU
                                                                  #   → onchain/docs/devnet-cost.json
 npx tsx season-monument.mts                                      # the monument of a season made before monuments
 node session-test.mjs <program id>                               # session key rules (local validator)
+npx tsx onchain/scripts/season-e2e.mts prepare                   # season lifecycle + authority, adversarial: prints the
+npx tsx onchain/scripts/season-e2e.mts run                       #   validator command, then 97 checks (97/97 on 2026-12-09)
 ```
+
+Not yet moved to the season lifecycle (they still call the removed `init_season`, so they fail against this build):
+`devnet-e2e.mts`, `session-test.mjs`, `season-monument.mts`, `engine/bench/local-e2e.mts`, `engine/bench/cost-e2e.mts`
+(docs/design/SEASON-ADMIN.md, phase 1b).
 
 ### Play everything on a local validator (no TEE, no VRF oracle)
 
@@ -215,12 +221,17 @@ cargo-build-sbf --manifest-path programs/mochi-game/Cargo.toml --arch v3 --featu
 #    build never calls it, but Anchor 1.0 checks that the `vrf_program` account is an executable program), and any
 #    executable at MagicBlock's program id Magic11111111111111111111111111111111111111 (the season-end instructions
 #    name it; a local build's commit is a no-op), e.g. the same .so again: --bpf-program Magic111…111 target/local/mochi_game.so
+#    The program is loaded UPGRADEABLE with a local upgrade authority: only that key may make the Config (init_config
+#    checks the program's upgrade authority). Its pubkey (made once): node onchain/scripts/chain-setup.mjs --authority
 solana-test-validator --rpc-port 18899 --faucet-port 18905 --dynamic-port-range 18910-18990 --reset \
-  --bpf-program <program id> target/local/mochi_game.so \
+  --upgradeable-program <program id> target/local/mochi_game.so <local upgrade authority pubkey> \
   --clone-upgradeable-program Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz --url https://api.devnet.solana.com   --ledger ~/mochi-ledger --limit-ledger-size 20000000
 #    keep the ledger on disk: in WSL /tmp is in memory (3.9 GB) and the ledger filled it in ~20 min, which stopped the
 #    validator ("Failed to fetch" in the game). Without --reset (and with the same --ledger) it resumes the old state.
-# 3. a season (7 days) with its ranking, pool, monument and Tower board; writes src/web/public/chain-local.json
+# 3. the Config (first run), then the next season (7 days) with its ranking, pool, monument and Tower board, through
+#    the season lifecycle (create → set up → schedule → end the running one → activate); writes
+#    src/web/public/chain-local.json. Keys: onchain/.local-{upgrade,admin,operator,season}.json (git-ignored).
+#    A re-run ends the running season and starts the next (ids 1, 2, 3, …).
 node onchain/scripts/chain-setup.mjs <program id> http://127.0.0.1:18899
 # 4. keep this running: it answers run, town and Tower randomness
 node onchain/scripts/local-vrf.mjs

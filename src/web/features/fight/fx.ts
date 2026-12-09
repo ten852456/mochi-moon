@@ -887,11 +887,17 @@ export class FxLayer {
     if (this.still) return;
     // an ultimate is bigger than any skill: every particle of it is drawn U times its skill size
     const U = phase === 'land' ? 1.6 : 1.3;
-    // the landing is timed for ULT_LAND ms; at 4x the release is shorter and the replay does not wait, so every life
-    // and delay shrinks with it and nothing spills over the next events (the charge already runs on `ms`)
+    // the landing is timed for ULT_LAND ms; at 4x the release is shorter and the replay does not wait, so every
+    // particle is retimed to fit inside `ms` (delay + life ≤ ms; one that would start after it is dropped) and
+    // nothing spills over the next events (the charge already runs on `ms`)
     const T = phase === 'land' ? Math.min(1, ms / ULT_LAND) : 1;
-    const P = (key: string, px: number, py: number, vx: number, vy: number, life: number, s0: number, s1: number, o: Parameters<FxLayer['p']>[8] = NO) =>
-      this.p(key, px, py, vx / T, vy / T, life * T, s0 * U, s1 * U, T < 1 && o.delay ? { ...o, delay: o.delay * T } : o);
+    const P = (key: string, px: number, py: number, vx: number, vy: number, life: number, s0: number, s1: number, o: Parameters<FxLayer['p']>[8] = NO) => {
+      if (T >= 1) return this.p(key, px, py, vx, vy, life, s0 * U, s1 * U, o);
+      const d = (o.delay ?? 0) * T;
+      if (d >= ms - 40) return;
+      const l = Math.min(life * T, ms - d);
+      this.p(key, px, py, (vx * life) / l, (vy * life) / l, l, s0 * U, s1 * U, { ...o, delay: d });
+    };
     const top = y - 120;
     const ring = (cx: number, cy: number, s1: number, tint: number, life = 420, delay = 0) =>
       P('fx_ring', cx, cy, 0, 0, life, 0.5, s1, { tint, a: 0.95, delay });
@@ -1008,7 +1014,7 @@ export class FxLayer {
           P('fx_ice', fx + rnd(-50, 50), fy - 140 - rnd(0, 40), 0, rnd(0.4, 0.5), 320, 1.6, 1.4, { rot: Math.PI, delay: j * 30 });
         ring(fx, fy, 5, 0x9df0ff, 480, 260);
         glow(fx, fy, 6, 0xbff4ff, 600, 260);
-        this.flakes(fx, fy, 8, (v) => v * T);
+        if (T >= 1) this.flakes(fx, fy, 8, (v) => v); // slow drifting flakes: skipped in a quick release
         break;
       case 'chrono': // a storm: a whirlwind travels to the foe and lifts it
         for (let j = 0; j < 4; j++) {

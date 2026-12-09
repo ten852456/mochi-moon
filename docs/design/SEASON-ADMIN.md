@@ -394,11 +394,23 @@ program behaviour.
    ghosts, commit + undelegate.
 8. **Players**: `claim_reward` on Solana with their proof (any time after the root is published, once);
    `close_player` (anyone may call it) returns the season accounts' rent to the player.
-9. **Next season**: create, set up, delegate and activate it (`devnet-e2e.mts --ui`, or the admin dashboard). The
-   browser follows the Config; `devnet-status.mts` checks the result.
+9. **Next season**: create, set up, delegate and activate it: `/admin` → Seasons → New season with the Game Admin
+   wallet (about 4 wallet approvals and 0.06 SOL; a setup that stops part-way is continued from the same card), or
+   `devnet-e2e.mts --ui`. The browser follows the Config; `devnet-status.mts` checks the result.
 
 Season 1 on devnet (started 2026-12-09) ends on 2027-01-08 03:30 UTC: by this runbook, `finalize_player` and
 `clear_pool` not before 2027-01-09.
+
+## 12. Checkpoint (2026-12-09, work paused)
+
+Paused by the owner here. Done and on the branch: the Config and the season lifecycle in the program (deployed to the
+devnet test program), the browser following the Config, the admin page's lifecycle buttons and New season card, the
+runbook (§11), `devnet-new-season.mts`. Not done: phases 1.4–1.6, Moon Duel on chain, the market shards on devnet,
+a dedicated devnet RPC.
+
+Devnet at the pause: Season 1 Ended, Season 2 Cancelled, Season 3 not started (maybe a Draft): **no season runs**.
+To resume: a dedicated devnet RPC (the public one rate-limits by IP), then
+`RPC=<url> ADMIN_KEY=… DEVNET_KEYS=… npx tsx onchain/scripts/devnet-new-season.mts --id 3 --days 30`.
 
 ## Decisions for the owner (answered 2026-12-09: see the top)
 

@@ -4,18 +4,21 @@
 // preview (instruction, accounts, arguments) to confirm before the wallet signs.
 //
 // Security: none of this screen is. The program checks every signer and state on chain (season.rs); a button that is
-// shown or hidden here only saves a failed transaction. Creating and setting up a season (its committed secret) stays
-// a script for now: phase 2.
+// shown or hidden here only saves a failed transaction. The Game Admin creates and sets up a season here too
+// (seasonSetup.ts: the committed secret, the accounts, the TEE hand-over, the start).
+// Buffer for web3.js and the instruction data, before @solana/web3.js (the game page gets it from chain.ts)
+import '../features/chain/chainPolyfill';
 import { Connection, PublicKey, Transaction, TransactionInstruction, type AccountMeta } from '@solana/web3.js';
 import { esc } from '../ui/html';
+import { readSetupForm, runSetup, setupCardHTML, type SetupPhantom } from './seasonSetup';
 import { isConfig, isGameSeason, isLegacySeason, readConfig, readGameSeason, readLegacySeason, S, SEASON_STATES as STATES, type ConfigView, type SeasonRow } from '../features/chain/seasonConfig';
 
-interface Phantom {
+interface Phantom extends SetupPhantom {
   publicKey?: PublicKey;
   connect(): Promise<{ publicKey: PublicKey }>;
   signTransaction(tx: Transaction): Promise<Transaction>;
 }
-interface Net { rpc: string; program: string; mode?: string }
+interface Net { rpc: string; program: string; mode?: string; tee?: string; validator?: string }
 
 const LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 
@@ -174,10 +177,11 @@ export async function seasonsTab(rerender: (html: string) => void): Promise<stri
     </section>
     <section class="card"><h2>Seasons</h2>
     ${rows.length ? `<table><thead><tr><th>Id</th><th>State</th><th>Start</th><th>End</th><th>Pinned at activation</th><th>Started</th><th>Calls</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<p class="note">No season yet.</p>'}
-    <p class="note">Creating and setting up a season (its committed secret, ranking, pool, monument, Tower board) is a script for now.</p></section>
+    ${role === 'admin' && s.cfg ? '' : '<p class="note">The Game Admin creates and sets up seasons here (connect that wallet).</p>'}
+    <div data-season-slot></div></section>
+    ${role === 'admin' && s.cfg ? setupCardHTML(s.cfg, s.rows, s.now) : ''}
     <section class="card"><h2>Who may change what</h2>
-    <table><thead><tr><th>Setting</th><th>Who</th><th>How</th></tr></thead><tbody>${SETTINGS.map(([a, b, c]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td>${esc(c)}</td></tr>`).join('')}</tbody></table></section>
-    <div data-season-slot></div>`;
+    <table><thead><tr><th>Setting</th><th>Who</th><th>How</th></tr></thead><tbody>${SETTINGS.map(([a, b, c]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td>${esc(c)}</td></tr>`).join('')}</tbody></table></section>`;
   // after the caller puts the html on the page (a macrotask: a microtask could run before that)
   setTimeout(() => bind(s, rerender), 0);
   return html;
@@ -193,6 +197,31 @@ function bind(s: Snap, rerender: (html: string) => void) {
     status = '';
     void again();
   });
+  // the Game Admin's new season (or the Draft's continuation): seasonSetup.ts
+  document.querySelector<HTMLButtonElement>('[data-setup-go]')?.addEventListener('click', async (e) => {
+    const go = e.currentTarget as HTMLButtonElement;
+    const card = go.closest('section')!;
+    const out = card.querySelector<HTMLElement>('[data-setup-log]')!;
+    const lines: string[] = [];
+    const log = (l: string) => { lines.push(l); out.hidden = false; out.textContent = lines.join('\n'); };
+    go.disabled = true;
+    try {
+      // read the chain again on every press: a press that stopped part-way may have made the season already (Draft)
+      const f = await snapshot();
+      if (!f.cfg) throw new Error('no Config');
+      const o = readSetupForm(card, f.cfg, f.rows);
+      if (typeof o === 'string') { log(o); go.disabled = false; return; }
+      if (o.draft) log(`Season ${o.draft.id} is a Draft already: continuing its setup (what is done is skipped).`);
+      const id = await runSetup({ c: f.c, program: f.program, config: f.config, cfg: f.cfg, rows: f.rows, net: net!, wallet: wallet!, phantom: phantom!, log }, o);
+      status = `Season ${id} set up${o.activate ? ' and started' : ' and scheduled'}.`;
+      void again();
+    } catch (err) {
+      log(`Stopped: ${(err as Error).message}`);
+      log('Nothing after this step was sent. Press the button again to continue from here (what is done is skipped).');
+      go.disabled = false;
+      go.textContent = 'Continue setup';
+    }
+  });
   document.querySelectorAll<HTMLButtonElement>('[data-season-act]').forEach((b) =>
     b.addEventListener('click', async () => {
       const name = b.dataset.seasonAct!, id = Number(b.dataset.id);
@@ -201,6 +230,7 @@ function bind(s: Snap, rerender: (html: string) => void) {
       if (name === 'set_season_end' && !b.dataset.end) {
         slot.innerHTML = `<section class="card"><h2>New end · season ${id}</h2><p class="note">Later: any time. Earlier: at least the Config's notice from now, and never before now.</p>
           <p><input type="datetime-local" data-season-end> <button data-season-next>Preview</button> <button data-season-cancel>Cancel</button></p></section>`;
+        slot.scrollIntoView({ behavior: 'smooth', block: 'center' });
         slot.querySelector('[data-season-cancel]')!.addEventListener('click', () => { slot.innerHTML = ''; });
         slot.querySelector('[data-season-next]')!.addEventListener('click', () => {
           const v = (slot.querySelector('[data-season-end]') as HTMLInputElement).value;
@@ -215,10 +245,13 @@ function bind(s: Snap, rerender: (html: string) => void) {
       const endTs = b.dataset.end ? Number(b.dataset.end) : undefined;
       const { ix, args } = await buildIx(s, name, id, endTs);
       slot.innerHTML = preview(name, id, ix, args);
+      // the confirmation is right under the list: in view, and nothing is sent before "Sign and send"
+      slot.scrollIntoView({ behavior: 'smooth', block: 'center' });
       slot.querySelector('[data-season-cancel]')!.addEventListener('click', () => { slot.innerHTML = ''; });
       slot.querySelector('[data-season-go]')!.addEventListener('click', async () => {
         try {
           status = `Sending ${name}…`;
+          (slot.querySelector('[data-season-go]') as HTMLButtonElement).disabled = true;
           const tx = new Transaction().add(ix);
           tx.feePayer = wallet!;
           tx.recentBlockhash = (await s.c.getLatestBlockhash('confirmed')).blockhash;

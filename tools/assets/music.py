@@ -322,12 +322,10 @@ def defeat():
 
 # file formats: the calm long beds in mono (the mix is built to sound the same in mono; phone speakers are mono),
 # battle / victory / defeat in stereo; sizes kept near the old files (MP3 is the fallback for browsers without Vorbis)
+# only the ambient night bed is still made here; town, shop, battle, victory and defeat come from music_sf.py
+# (recorded instruments, 2026-12-09). Their synth versions above are kept as the source of their phrases.
 PIECES = {
-    "town": (town, dict(q_ogg=0, mp3_kbps=32, ar=32000, ch=1, mp3_ar=24000)),
     "ambient": (ambient, dict(q_ogg=-1, mp3_kbps=24, ar=22050, ch=1, target=-30.0)),
-    "shop": (shop, dict(q_ogg=0, mp3_kbps=40, ar=32000, ch=1)),
-    "victory": (victory, dict(q_ogg=0, mp3_kbps=56, ar=32000)),
-    "defeat": (defeat, dict(q_ogg=1, mp3_kbps=64)),
 }
 
 if __name__ == "__main__":

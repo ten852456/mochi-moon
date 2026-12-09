@@ -20,6 +20,8 @@ import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { hashSeed } from '../../../sim/rng';
 import { TPS } from '../../../sim/combat';
+import { music } from '../../art/audio';
+import { towerMusic } from '../../art/assets';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import { MONSTERS_BY_ID, type MonsterKind } from '../../../sim/monsters';
 import { MOD_NAME, REST_EVERY, SEAL_DEFS, TOWER_FLOORS, fightSecs, replayFloor, type FloorLog, type ModId, type Token } from '../../../sim/tower';
@@ -399,7 +401,9 @@ export class TowerScene extends Phaser.Scene {
       // every floor from F1: the team walks out through the door after a clear and the camera climbs to the next
       const floors = show.climb.climb.floors;
       for (let i = 0; i < floors.length; i++) {
-        // the first climb into a new zone (F1, F6, F11, F16) shows its intro first (story/story.ts)
+        // each zone has its own music; the first climb into a new zone (F1, F6, F11, F16) shows its intro first
+        // (story/story.ts: the loop waits during the intro and the zone's piece starts after it)
+        music(towerMusic(floors[i].n));
         await zoneIntro(floors[i].n);
         if (gen !== this.gen) return;
         await this.playRoom(floors[i].n, gen, i < floors.length - 1);
@@ -412,6 +416,7 @@ export class TowerScene extends Phaser.Scene {
   watchFloor(n: number) {
     if (!this.show || n < 1 || n > this.show.climb.climb.floors.length) return;
     this.cancel();
+    music(towerMusic(n));
     const gen = this.gen;
     void this.guard(async () => {
       await this.playRoom(n, gen);

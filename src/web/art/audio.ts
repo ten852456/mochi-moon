@@ -511,7 +511,13 @@ const decodedTracks: string[] = []; // keep at most two decoded loops in memory
  * heard): the next fight continues where the last one stopped, from the start of that bar, unless it has been more
  * than RESUME_FOR ms (a new session).
  */
-const BAR_SECONDS: Partial<Record<MusicTrack, number>> = { battle: (4 * 60) / 152, tower: (4 * 60) / 140 };
+const BAR_SECONDS: Partial<Record<MusicTrack, number>> = {
+  battle: (4 * 60) / 160,
+  tower_garden: (4 * 60) / 132,
+  tower_gate: (4 * 60) / 136,
+  tower_lanterns: (4 * 60) / 126,
+  tower_summit: (4 * 60) / 150,
+};
 const RESUME_FOR = 10 * 60 * 1000;
 const resume: Partial<Record<MusicTrack, { pos: number; when: number }>> = {};
 /** town: two passes, then 30-120 s of its ambient bed (research: pauses help), then town again */

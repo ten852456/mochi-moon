@@ -1,7 +1,7 @@
 // Player cost and season-end cleanup on a LOCAL validator: the player acts through the UI's own chain client
 // (chain.ts, the code the browser runs), the season admin and a stranger send the program's instructions directly.
-// Its own seasons (own admin, ended on purpose), served to the client by a stubbed config fetch: the shared local season
-// and src/web/public/chain-local.json are not touched. It answers its seasons' randomness itself (local_vrf /
+// Its own seasons (ended on purpose), served to the client by a stubbed config fetch: src/web/public/chain-local.json
+// is not touched, but one season runs at a time, so making them ENDS the shared local season (run chain-setup.mjs again). It answers its seasons' randomness itself (local_vrf /
 // local_apply), as onchain/scripts/local-vrf.mjs does for the shared season.
 // Needs: a validator with mochi-game built with `--features local`, and an executable account at the MagicBlock program
 // id (the season-end instructions name it; in a local build their commit is a no-op): onchain/README.md "Local".
@@ -35,8 +35,11 @@ const realFetch = globalThis.fetch;
 g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain-local.json') ? Promise.resolve(new Response(JSON.stringify(cfgNow))) : realFetch(u, o));
 
 const { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } = await import('@solana/web3.js');
+const { lifecycle, localKeys } = await import('../../scripts/season-lifecycle.mjs');
 const C = await import('../../../src/web/features/chain/chain');
 const R = await import('../../../src/web/features/chain/runChain');
+// the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
+R.setChainQueue(C.chainQueue);
 const SC = await import('../../../src/web/features/chain/setupCost');
 type RS = import('../../../src/sim/run').RunState;
 type Kp = InstanceType<typeof Keypair>;
@@ -52,7 +55,6 @@ const disc = (n: string) => sha(`global:${n}`).subarray(0, 8);
 const u8 = (n: number) => Buffer.from([n & 255]);
 const u16 = (n: number) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
 const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
-const i64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
 const pda = (...s: Buffer[]) => PublicKey.findProgramAddressSync(s, PROGRAM)[0];
 const W = (pubkey: Pk, isSigner = false) => ({ pubkey, isSigner, isWritable: true });
 const Rd = (pubkey: Pk, isSigner = false) => ({ pubkey, isSigner, isWritable: false });
@@ -78,19 +80,18 @@ const fund = async (k: Pk, lamports: number) => { await c.confirmTransaction(awa
 const exists = async (k: Pk) => !!(await c.getAccountInfo(k, 'confirmed'));
 const sol = (l: number) => (l / 1e9).toFixed(6);
 
-// ---- seasons (own admin) ----
-const admin = Keypair.generate();
+// ---- seasons: through the season lifecycle (onchain/scripts/season-lifecycle.mjs), by the local Game Admin (the
+// Config allows one admin and one running season: each new season here ends the one before, the shared local season
+// included; the program is loaded upgradeable with the local upgrade authority, onchain/README "Local validator") ----
+const { upgrade, admin, operator } = localKeys();
 await fund(admin.publicKey, 20e9);
+await fund(upgrade.publicKey, 2e9);
+const LC = lifecycle(c, PROGRAM, { send: (ixs: Ix[], signers: Kp[]) => send(signers, ixs) });
+await LC.ensureConfig(upgrade, admin, operator);
 type Season = { id: number; season: Pk; ss: Pk; rank: Pk; pool: Pk };
 async function makeSeason(): Promise<Season> {
-  const id = (Math.random() * 4e9) >>> 0, secret = crypto.randomBytes(32), now = Math.floor(Date.now() / 1000);
-  const s: Season = { id, season: pda(Buffer.from('season'), u32(id)), ss: pda(Buffer.from('season_secret'), u32(id)), rank: pda(Buffer.from('ranking'), u32(id)), pool: pda(Buffer.from('pool'), u32(id), u16(0)) };
-  await send([admin], [mk('init_season', [u32(id), i64(now - 600), i64(now + 7 * 86400), sha(secret)], [W(admin.publicKey, true), W(s.season), sys])]);
-  await send([admin], [mk('init_season_secret', [u32(id)], [W(admin.publicKey, true), Rd(s.season), W(s.ss), sys])]);
-  await send([admin], [mk('set_season_secret', [secret], [W(admin.publicKey, true), Rd(s.season), W(s.ss)])]);
-  await send([admin], [mk('init_ranking', [u32(id)], [W(admin.publicKey, true), W(s.rank), sys])]);
-  await send([admin], [mk('init_pool', [u32(id), u16(0)], [W(admin.publicKey, true), W(s.pool), sys])]);
-  return s;
+  const s = await LC.startSeason(admin, { start: Math.floor(Date.now() / 1000) - 600, days: 7 });
+  return { id: s.id, season: s.season, ss: s.ss, rank: s.ranking, pool: s.pool };
 }
 const playerOf = (s: Season, o: Pk) => pda(Buffer.from('player'), u32(s.id), o.toBuffer());
 const secretOf = (s: Season, o: Pk) => pda(Buffer.from('secret'), u32(s.id), o.toBuffer());
@@ -248,8 +249,9 @@ try {
   for (const k of [B, X, stranger]) await fund(k.publicKey, 1e9);
   await send([B], [initPlayerIx(cur, B.publicKey)]);
   check('close_player during the season is refused', !!(await fails(() => send([stranger], [closeIx(cur, stranger.publicKey, B.publicKey)]))));
-  await send([admin], [mk('set_season_end', [i64(Math.floor(Date.now() / 1000) + 3)], [Rd(admin.publicKey, true), W(cur.season)])]);
-  await sleep(5000);
+  // the admin ends the season now (end_season; an earlier end_ts through set_season_end needs the Config's notice)
+  await LC.send([LC.ix.end(admin.publicKey, cur.id)], [admin]);
+  await sleep(2000);
   {
     const e = await fails(() => send([X], [initPlayerIx(cur, X.publicKey)]));
     check('init_player for an ended season is refused (SeasonOver)', /SeasonOver|0x17|custom program error/.test(e) && !(await exists(playerOf(cur, X.publicKey))), e.slice(0, 100));

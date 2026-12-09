@@ -1,4 +1,5 @@
-// mochi-game v22, request + apply randomness: end to end + security tests on a LOCAL validator.
+// mochi-game v22, request + apply randomness: end to end + security tests on a LOCAL validator (program loaded
+// upgradeable with the local upgrade authority; its season comes through the season lifecycle).
 // Program built with feature "local": the admin answers VRF requests (local_vrf / local_apply) and VRF timeouts are
 // 20 slots. What it proves (onchain/docs/RANDOMNESS.md):
 //  E2E  real runs through the program; at run end the TS sim replays every run from the revealed secret + the public
@@ -27,6 +28,7 @@ import {
   reroll, rerollRelic, sell, toBuild, toggleLock, wish, type RunState,
 } from '../../../src/sim/run';
 import { encodeState } from '../diff/run-gen.mts';
+import { lifecycle, localKeys } from '../../scripts/season-lifecycle.mjs';
 
 const rpc = process.argv[2] ?? 'http://127.0.0.1:18899';
 const c = new Connection(rpc, 'confirmed');
@@ -108,29 +110,40 @@ function buildOf(b: Buffer): Build {
   return { hero: HEROES[b[0]].id, skills, ...(relics.length ? { relics } : {}) };
 }
 
-// ---------- season ----------
-const admin = Keypair.generate();
+// ---------- season: the lifecycle (onchain/scripts/season-lifecycle.mjs): the Config once (the validator loads the
+// program upgradeable with the local upgrade authority: onchain/README "Local validator"), then a new season that
+// replaces the running one (one season at a time). The admin is the local Game Admin (it also answers randomness).
+const { upgrade, admin, operator } = localKeys();
 await fund(admin);
-const SEASON = (Math.random() * 4e9) >>> 0, SHARD = 0;
+await fund(upgrade);
+const LC = lifecycle(c, PROGRAM);
+await LC.ensureConfig(upgrade, admin, operator);
+const SHARD = 0;
 const seasonSecret = crypto.randomBytes(32);
+const now = Math.floor(Date.now() / 1000);
+const S0 = await LC.startSeason(admin, {
+  secret: seasonSecret, start: now - 600, days: 7,
+  setup: async (id: number) => {
+    await LC.send([LC.ix.initSecretAccount(admin.publicKey, id)], [admin]);
+    check('season secret that does not match the published commitment is refused', !!(await fails(() => LC.send([LC.ix.setSecret(admin.publicKey, id, crypto.randomBytes(32))], [admin]))));
+    await LC.send([LC.ix.setSecret(admin.publicKey, id, seasonSecret)], [admin]);
+    await LC.send([LC.ix.initRanking(admin.publicKey, id), LC.ix.initPool(admin.publicKey, id, SHARD), LC.ix.initMonument(admin.publicKey, id), LC.ix.initBoard(admin.publicKey, id)], [admin]);
+  },
+});
+const SEASON = S0.id;
 const seasonPda = pda(Buffer.from('season'), u32(SEASON)), ssPda = pda(Buffer.from('season_secret'), u32(SEASON));
 const rankPda = pda(Buffer.from('ranking'), u32(SEASON)), poolPda = pda(Buffer.from('pool'), u32(SEASON), u16(SHARD));
-const now = Math.floor(Date.now() / 1000);
-await send([admin], 'init_season', [u32(SEASON), i64(now - 600), i64(now + 7 * 86400), sha(seasonSecret)], [W(admin.publicKey, true), W(seasonPda), sys]);
-await send([admin], 'init_season_secret', [u32(SEASON)], [W(admin.publicKey, true), R(seasonPda), W(ssPda), sys]);
-check('season secret that does not match the published commitment is refused', !!(await fails(() => send([admin], 'set_season_secret', [crypto.randomBytes(32)], [W(admin.publicKey, true), R(seasonPda), W(ssPda)]))));
-await send([admin], 'set_season_secret', [seasonSecret], [W(admin.publicKey, true), R(seasonPda), W(ssPda)]);
-await send([admin], 'init_ranking', [u32(SEASON)], [W(admin.publicKey, true), W(rankPda), sys]);
-await send([admin], 'init_pool', [u32(SEASON), u16(SHARD)], [W(admin.publicKey, true), W(poolPda), sys]);
 const identity = PublicKey.findProgramAddressSync([Buffer.from('identity')], PROGRAM)[0];
 const vrfTail = [W(QUEUE), R(identity), R(VRF), R(SYSVAR_SLOT_HASHES_PUBKEY), sys];
 
-type Who = { owner: Keypair; pl: PublicKey; sec: PublicKey };
-const who = (o: Keypair): Who => ({ owner: o, pl: pda(Buffer.from('player'), u32(SEASON), o.publicKey.toBuffer()), sec: pda(Buffer.from('secret'), u32(SEASON), o.publicKey.toBuffer()) });
+type Who = { owner: Keypair; pl: PublicKey; sec: PublicKey; profile: PublicKey };
+const who = (o: Keypair): Who => ({ owner: o, pl: pda(Buffer.from('player'), u32(SEASON), o.publicKey.toBuffer()), sec: pda(Buffer.from('secret'), u32(SEASON), o.publicKey.toBuffer()), profile: pda(Buffer.from('profile'), o.publicKey.toBuffer()) });
 const keysPS = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), W(w.sec), R(seasonPda)];
-const keysReq = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), R(w.sec), R(poolPda), R(rankPda), R(seasonPda), ...vrfTail];
-const keysApply = (w: Who) => [R(admin.publicKey, true), R(seasonPda), W(w.pl), W(w.sec), W(poolPda), W(rankPda)];
-const keysFinish = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), W(w.sec), W(poolPda), W(rankPda), R(seasonPda)];
+// account lists as the browser sends them (src/web/features/chain/chain.ts keysReq / keysFinish): the wallet's Profile
+// (town) and Tower take part in a run since stage 1 / 3
+const keysReq = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), R(w.sec), R(poolPda), R(rankPda), R(w.profile), R(seasonPda), ...vrfTail];
+const keysApply = (w: Who) => [R(admin.publicKey, true), R(seasonPda), W(w.pl), W(w.sec), W(poolPda), W(rankPda), W(w.profile)];
+const keysFinish = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), W(w.sec), W(poolPda), W(rankPda), W(w.profile), R(seasonPda), W(pda(Buffer.from('tower'), w.owner.publicKey.toBuffer()))];
 const cus: Record<string, number[]> = {};
 const cu = (k: string, v: number) => (cus[k] ??= []).push(v);
 
@@ -139,15 +152,25 @@ async function setup(o: Keypair) {
   const w = who(o);
   await send([o], 'init_player', [u32(SEASON), u16(SHARD)], [W(o.publicKey, true), W(w.pl), W(w.sec), sys, R(seasonPda)]);
   await send([o], 'join_pool', [], [W(o.publicKey, true), W(w.pl), W(poolPda)]);
+  // the wallet's town (pick_hero reads it: the moonlit roll's daily cap) and Tower (finish_run records the Hero Book)
+  const tower = pda(Buffer.from('tower'), o.publicKey.toBuffer());
+  await send([o], 'init_profile', [], [W(o.publicKey, true), W(w.profile), sys]);
+  await send([o], 'init_tower', [], [W(o.publicKey, true), W(tower), sys]);
+  // Ranked runs: the day's free one + tickets. This test plays more than one Ranked run a wallet, so it crafts the
+  // day's 4 tickets in the town (farm_act craft, 30 wood + 20 ore each) from resources the local admin grants
+  // (local_grant, feature "local" only)
+  await send([admin], 'local_grant', [u32(0), u32(120), u32(80), u32(0), u8(0), u8(0), u8(255), u8(1)], [R(admin.publicKey, true), R(seasonPda), W(tower), W(w.profile)]);
+  const craft = Buffer.from([3, 4]);
+  await send([o], 'farm_act', [u32(craft.length), craft], [R(o.publicKey, true), W(w.profile), R(seasonPda), W(pda(Buffer.from('monument'), u32(SEASON))), R(LC.config)]);
   return w;
 }
 /** begin_run + the (local) VRF answer + pick_hero; returns the run's VRF output */
 async function startRun(w: Who, pick: number) {
-  cu('begin_run (request)', await send([w.owner], 'begin_run', [], [W(w.owner.publicKey, true), W(w.pl), W(w.sec), R(ssPda), R(seasonPda), ...vrfTail]));
+  cu('begin_run (request)', await send([w.owner], 'begin_run', [], [W(w.owner.publicKey, true), W(w.pl), W(w.sec), R(ssPda), R(seasonPda), W(w.profile), ...vrfTail]));
   const d = await getP(w.pl);
   const vrf = crypto.randomBytes(32);
   cu('vrf callback (run)', await send([admin], 'local_vrf', [vrf, u32(d.readUInt32LE(L.run_no))], [W(admin.publicKey, true), R(seasonPda), W(w.pl), W(w.sec), R(ssPda)]));
-  cu('pick_hero', await send([w.owner], 'pick_hero', [u8(pick)], keysPS(w)));
+  cu('pick_hero', await send([w.owner], 'pick_hero', [u8(pick)], [...keysPS(w), W(w.profile)]));
   return vrf;
 }
 type Logged = { kind: 'det'; code: number; a: number; b: number } | { kind: 'rand'; code: number; a: number; b: number; req: number; fight?: { opp: Build; seed: number; day: number } };
@@ -264,7 +287,9 @@ async function toShop(w: Who) {
 
 // ---------- security tests on a fresh run of A ----------
 await startRun(A, 0);
-const tick = async () => send([admin], 'set_season_end', [i64(now + 7 * 86400)], [R(admin.publicKey, true), W(seasonPda)]); // any tx: advances slots
+let ticks = 0;
+// any tx: advances slots (a later end is always allowed; one more second each time, so no two are the same)
+const tick = async () => LC.send([LC.ix.setEnd(admin.publicKey, SEASON, S0.end + ++ticks)], [admin]);
 async function simRaw(ixs: TransactionInstruction[], payer: Keypair, sigVerify: boolean) {
   const tx = await txOf(payer.publicKey, ixs);
   if (sigVerify) tx.sign(payer);
@@ -285,7 +310,11 @@ async function simRaw(ixs: TransactionInstruction[], payer: Keypair, sigVerify: 
 }
 
 // two fights: day 3, gold for rerolls (day 1 has no reroll)
-for (let k = 0; k < 2; k++) await randomAct(A, [], 10);
+// (a fight can lead into a relic day or a last chance first: back to the shop before each)
+for (let k = 0; k < 2; k++) {
+  check(`(setup) in the shop for fight ${k + 1} of 2`, await toShop(A));
+  await randomAct(A, [], 10);
+}
 
 // S1: simulate requests without committing
 const dS1 = runBytes(await getP(A.pl));
@@ -305,7 +334,7 @@ for (const [code, name] of s1codes) {
 // S2: preview a fight by simulating the callback with a forged VRF signer + guessed randomness
 await send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A));
 const reqF = (await getP(A.pl)).readUInt32LE(L.pend_req);
-const forged = [R(VRF_ID, true), W(A.pl), W(A.sec), W(poolPda), W(rankPda)];
+const forged = [R(VRF_ID, true), W(A.pl), W(A.sec), W(poolPda), W(rankPda), W(A.profile)];
 const outcomes = new Set<string>();
 let forgedRan = 0;
 for (let k = 0; k < 6; k++) {
@@ -317,7 +346,7 @@ const dReal = await getP(A.pl);
 const real = runBytes(dReal).toString('hex') + dReal.readUInt32LE(L.last_seed);
 check('S2 forged-callback simulations run (the preview path exists) but each guessed randomness gives another fight; none is the real one',
   forgedRan === 6 && outcomes.size === forgedRan && !outcomes.has(real), `${forgedRan} simulated, ${outcomes.size} different outcomes, real one not among them`);
-check('S2 a real (non-simulated) callback can not be signed by the player as the VRF identity', !!(await fails(() => send([A.owner], 'apply_random', [crypto.randomBytes(32), u32(reqF)], [R(A.owner.publicKey, true), W(A.pl), W(A.sec), W(poolPda), W(rankPda)]))));
+check('S2 a real (non-simulated) callback can not be signed by the player as the VRF identity', !!(await fails(() => send([A.owner], 'apply_random', [crypto.randomBytes(32), u32(reqF)], [R(A.owner.publicKey, true), W(A.pl), W(A.sec), W(poolPda), W(rankPda), W(A.profile)]))));
 
 // S3 / S5 / S4: one request at a time, duplicates, replays
 let d = await getP(A.pl);
@@ -358,7 +387,7 @@ const stranger = Keypair.generate();
 await fund(stranger);
 check('S7 a stranger cannot request on another player\'s account', !!(await fails(() => send([stranger], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A, stranger.publicKey)))));
 check('S7 a stranger cannot play deterministic actions on it', !!(await fails(() => send([stranger], 'act', [u8(4), i8(0), i8(0)], keysPS(A, stranger.publicKey)))));
-check('S7 the player cannot answer randomness (local_apply is admin-only, stands in for the VRF identity)', !!(await fails(() => send([A.owner], 'local_apply', [crypto.randomBytes(32), u32(1)], [R(A.owner.publicKey, true), R(seasonPda), W(A.pl), W(A.sec), W(poolPda), W(rankPda)]))));
+check('S7 the player cannot answer randomness (local_apply is admin-only, stands in for the VRF identity)', !!(await fails(() => send([A.owner], 'local_apply', [crypto.randomBytes(32), u32(1)], [R(A.owner.publicKey, true), R(seasonPda), W(A.pl), W(A.sec), W(poolPda), W(rankPda), W(A.profile)]))));
 const sk = Keypair.generate();
 await fund(sk);
 await send([A.owner], 'set_session', [sk.publicKey.toBuffer(), i64(Math.floor(Date.now() / 1000) + 3600)], [R(A.owner.publicKey, true), W(A.pl)]);

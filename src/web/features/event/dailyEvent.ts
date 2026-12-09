@@ -13,6 +13,8 @@ import './dailyEvent.css';
 
 let view: EventView | null = null;
 let asking = false;
+/** the redraw + ask again at the end of the day (one at a time) */
+let turnTimer: ReturnType<typeof setTimeout> | null = null;
 /** when the answer arrived (this device's clock) and the server's clock in it: the time left counts from those */
 let gotAt = 0;
 let serverNow = 0;
@@ -36,6 +38,13 @@ export function loadEvent(onChange: () => void) {
       gotAt = Date.now();
       // the day ends at endsAt on the server's clock: count down from the server's now, whatever this device's clock says
       serverNow = Number.isFinite(v.now) ? v.now : gotAt;
+      // a page left open across midnight: when the day ends, redraw (the old card goes) and ask for the new day's event
+      if (turnTimer) clearTimeout(turnTimer);
+      turnTimer = setTimeout(() => {
+        turnTimer = null;
+        onChange();
+        loadEvent(onChange);
+      }, Math.min(2 ** 31 - 1, Math.max(1000, endsAtLocal() - Date.now() + 1000)));
       onChange();
     },
     () => {

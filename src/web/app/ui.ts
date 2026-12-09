@@ -3161,6 +3161,14 @@ async function doFight() {
     res = await api.fight(body as Parameters<typeof api.fight>[0]);
     fightWait = false;
     M.rememberFromFight(res);
+    // the Daily Event the server fights this run under is the run's from now on (it refuses a stale or made-up claim,
+    // e.g. a run picked days before its first fight): the shop and the chip follow it
+    const srvEvent = cleanEvent(res.event);
+    if (srvEvent) r.event = srvEvent;
+    else if (r.event) {
+      delete r.event;
+      toast = L('อีเวนต์ของรอบนี้หมดเวลาแล้ว รอบนี้เล่นตามกฎปกติ', "This run's event has expired: the run plays by the usual rules");
+    }
     if (res.shiny && !r.shiny) {
       r.shiny = true;
       toast = L(`✦ ${HEROES_BY_ID[r.hero].name} ของคุณเป็นร่างแสงจันทร์! (โอกาส 1 ใน 1024) ทุกคนที่เจอคุณจะเห็น`, `✦ Your ${HEROES_BY_ID[r.hero].name} is MOONLIT! (1 in 1024) Everyone who meets your build sees it`);

@@ -157,10 +157,14 @@ try {
   await refused('drop_pick of a paid Ranked offer is refused', () => P.sendSession([P.ix('drop_pick', [], keysP())]));
 
   // ---------------- Ranked run ----------------
-  const picked = await C.chainPickHero(0);
+  // a hero this wallet does not own when one is offered: its run goes to the Hero Book as a pending build (book_run),
+  // so the store's "not owned" refusal below always has its case
+  const ownedNow = (await TC.chainFarm()).owned;
+  const pick1 = Math.max(0, rk.choices.findIndex((h) => !ownedNow.includes(h)));
+  const picked = await C.chainPickHero(pick1);
   adopt(picked.run);
-  check('hero pick starts the Ranked run', run!.hero === rk.choices[0] && run!.day === 1 && run!.phase === 'shop', `${run!.hero}${picked.shiny ? ' (moonlit!)' : ''}`);
-  await refused('a second pick on a started run is refused', () => C.chainPickHero(1));
+  check('hero pick starts the Ranked run', run!.hero === rk.choices[pick1] && run!.day === 1 && run!.phase === 'shop', `${run!.hero}${picked.shiny ? ' (moonlit!)' : ''}`);
+  await refused('a second pick on a started run is refused', () => C.chainPickHero(pick1 === 1 ? 0 : 1));
   await refused('begin_run during a run is refused', () => P.sendSession([P.ix('begin_run', [], [P.W(P.session.publicKey, true), P.W(playerPda), P.W(secretPda), P.Rd(ssPda), P.Rd(P.seasonPda()), P.W(P.profilePda()), ...P.vrfTail()])]));
   const before = (await TC.chainFarm()).stardust;
   const t0 = Date.now();
@@ -206,11 +210,19 @@ try {
 
   // ---------------- no ticket left: Ranked refused, Casual still works (the reported UI bug) ----------------
   farm = await TC.chainFarm();
-  if (farm.runsLeft === 0) {
-    await refused('no ticket: Ranked start is refused (NoRuns)', () => C.chainBeginRun('ranked'), /NoRuns|0x17|custom program error/i);
-    const stNo = await C.chainState();
-    check('the refused Ranked start leaves the player idle (nothing stuck)', stNo?.status === 0, `status ${stNo?.status}`);
-  } else check('no ticket case (skipped: the run refunded its ticket)', true, `runsLeft ${farm.runsLeft}`);
+  // a Ranked run with 7+ wins gives its ticket back (farm.ts runEnded): spend what is left on Ranked runs conceded on
+  // day 1 (0 wins: no ticket back), so the no-ticket case always runs
+  for (let k = 0; k < 4 && farm.runsLeft > 0; k++) {
+    await C.chainBeginRun('ranked');
+    adopt((await C.chainPickHero(0)).run);
+    R.concede(run!);
+    await C.chainFinish();
+    farm = await TC.chainFarm();
+  }
+  check('(setup) no run left: the free run and any ticket back spent', farm.runsLeft === 0, `runsLeft ${farm.runsLeft}`);
+  await refused('no ticket: Ranked start is refused (NoRuns)', () => C.chainBeginRun('ranked'), /NoRuns|0x17|custom program error/i);
+  const stNo = await C.chainState();
+  check('the refused Ranked start leaves the player idle (nothing stuck)', stNo?.status === 0, `status ${stNo?.status}`);
   const cas2 = await C.chainBeginRun('casual');
   check('no ticket: Casual still starts', cas2.mode === 'casual' && cas2.choices.length > 0, cas2.choices.join(', '));
   adopt((await C.chainPickHero(0)).run);
@@ -222,9 +234,10 @@ try {
   check('Casual run plays and finishes', (await C.chainState())?.status === 0 && r2.ok === r2.fights, `${r2.fights} fights, ${run!.wins} wins`);
   check('Casual pays stardust (half rate)', farm2.stardust > sdBefore, `${sdBefore} → ${farm2.stardust}`);
   check('Casual never touches the leaderboard', (await C.chainProfile())!.bestScore === bestBefore, `best ${bestBefore}`);
-  // a quick casual concede on day 1 (edge: ends with 0 wins)
-  await C.chainBeginRun('casual');
-  adopt((await C.chainPickHero(0)).run);
+  // a quick casual concede on day 1 (edge: ends with 0 wins); a hero not owned when offered (a pending Hero Book build)
+  const cas3 = await C.chainBeginRun('casual');
+  const owned3 = (await TC.chainFarm()).owned;
+  adopt((await C.chainPickHero(Math.max(0, cas3.choices.findIndex((h) => !owned3.includes(h))))).run);
   R.concede(run!);
   await step('Casual concede on day 1 then finish (0 wins)', async () => { await C.chainFinish(); const st = await C.chainState(); if (st?.status !== 0) throw new Error(`status ${st?.status}`); return 'idle'; });
 
@@ -257,6 +270,15 @@ try {
   }
   await refused('Seal: claim an id that does not exist (all-or-nothing)', () => TW.chainVaultOps([{ op: 'claim', id: '999' }]));
   vault = await TW.chainVault();
+  // no Seal from the run (under 3 wins, no offer): a test Seal (local_grant), so the Seal ops and the worn Seal of the
+  // counted climb always run
+  await step('(setup) a Seal for the Seal ops: the run\'s, or a test Seal (local_grant, C dodge)', async () => {
+    if (vault.seals.length) return `the run's: ${vault.seals.length} seals`;
+    await grant(0, [0, 0, 0], 0, { line: 1, grade: 1, roll: 8 });
+    vault = await TW.chainVault();
+    if (!vault.seals.length) throw new Error('no Seal after local_grant');
+    return `granted: ${vault.seals.length} seals`;
+  });
   const seal = vault.seals[0];
   const hero = Object.keys(vault.saves)[0] ?? 'nimbus';
   if (seal) {

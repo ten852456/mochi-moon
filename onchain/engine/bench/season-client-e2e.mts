@@ -8,13 +8,16 @@
 // Checks:
 //   connect binds Config.current; a pause (by the TEE Operator) shows, and refuses new actions while an ended run is
 //   still archived; resume is the admin's; a new season shows to a page still on the old one, the old season refuses
-//   new actions, reconnecting moves to the new season and archives the old season's ended run; a Config that can't be
+//   new actions, reconnecting moves to the new season and archives the old season's ended run; an old run whose
+//   browser key expired is archived with the wallet's own signature; a run archived after close_season leaves the
+//   frozen ranking untouched; a Config that can't be
 //   read (no Config at that program, RPC down) stops the connect, never a fallback; a season that is over takes no new
 //   wallet, and a wallet already in it may still connect.
 //   npx tsx onchain/engine/bench/season-client-e2e.mts
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-import { Connection, Keypair, PublicKey } from '@solana/web3.js';
+import { createHash } from 'node:crypto';
+import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, type AccountMeta } from '@solana/web3.js';
 import { lifecycle, localKeys } from '../../scripts/season-lifecycle.mjs';
 
 const store = new Map<string, string>();
@@ -24,6 +27,10 @@ g.history = { replaceState() {} };
 g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k), key: () => null, get length() { return store.size; } };
 Object.defineProperty(g.localStorage, 'keys', { value: () => [...store.keys()] });
 g.window = globalThis;
+// the wallet path listens for the tab coming back (chain.ts wireWallet): nothing to listen to here
+g.addEventListener ??= () => {};
+g.removeEventListener ??= () => {};
+g.document ??= { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
 const net0 = JSON.parse(fs.readFileSync(new URL('../../../src/web/public/chain-local.json', import.meta.url), 'utf8')) as { rpc: string; program: string };
 const PLANTED = 424242;
 let served: Record<string, unknown> = { ...net0, season: PLANTED };
@@ -41,6 +48,22 @@ const LC = lifecycle(conn, PROGRAM);
 const { admin, operator } = localKeys();
 const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
 const pda = (...s: Buffer[]) => PublicKey.findProgramAddressSync(s, PROGRAM)[0];
+const i64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
+const progIx = (name: string, args: Buffer[], keys: AccountMeta[]) => new TransactionInstruction({ programId: PROGRAM, keys, data: Buffer.concat([createHash('sha256').update(`global:${name}`).digest().subarray(0, 8), ...args]) });
+async function sendKp(kp: Keypair, ixs: TransactionInstruction[]) {
+  const tx = new Transaction().add(...ixs);
+  tx.feePayer = kp.publicKey;
+  tx.recentBlockhash = (await conn.getLatestBlockhash('confirmed')).blockhash;
+  tx.sign(kp);
+  const r = await conn.confirmTransaction(await conn.sendRawTransaction(tx.serialize()), 'confirmed');
+  if (r.value.err) throw new Error(JSON.stringify(r.value.err));
+}
+/** a Phantom stand-in signing with a local key (the page's wallet path: owner and browser key differ) */
+const phantomOf = (kp: Keypair) => ({
+  isPhantom: true, publicKey: kp.publicKey, connect: async () => ({ publicKey: kp.publicKey }), disconnect: async () => {}, on() {},
+  signTransaction: async (tx: Transaction) => { tx.partialSign(kp); return tx; },
+  signAllTransactions: async (txs: Transaction[]) => { for (const t of txs) t.partialSign(kp); return txs; },
+});
 const PL_STATUS = 8 + 253;
 const playerStatus = async (season: number, owner: string) => (await conn.getAccountInfo(pda(Buffer.from('player'), u32(season), new PublicKey(owner).toBuffer()), 'confirmed'))?.data[PL_STATUS];
 
@@ -69,9 +92,9 @@ async function seasonViewWhere(f: (v: NonNullable<ReturnType<typeof C.chainSeaso
 }
 /** a town action that only the current, Active season takes (farm_act: craft one ticket; the season is checked first) */
 const farmProbe = () => { const P = C.chainParts()!; const d = [3, 1]; return P.sendSession([P.ix('farm_act', [...P.u32(d.length), ...d], [P.Rd(P.session.publicKey, true), P.W(P.profilePda()), P.Rd(P.seasonPda()), P.W(P.pda([P.enc('monument'), P.u32(P.cfg.season)])), P.Rd(P.configPda())])]); };
-/** a Casual run begun, picked and conceded on day 1: status ENDED (3), not archived */
-async function endedRun() {
-  await C.chainBeginRun('casual');
+/** a run begun, picked and conceded on day 1: status ENDED (3), not archived */
+async function endedRun(mode: 'casual' | 'ranked' = 'casual') {
+  await C.chainBeginRun(mode);
   const run = C.runOf((await C.chainPickHero(0)).run, 'ui');
   R.concede(run);
   await C.chainFlush();
@@ -125,6 +148,36 @@ try {
   check('this browser\'s season moved on', store.get('arena.chain.season') === String(B));
   await refused('the new season takes town actions (the probe gets past the season check to the town rules)', farmProbe, (c) => !!c && !SEASON_CODES.has(c));
 
+  // ---------- season B: two ended runs, archived only once B is over and its ranking frozen ----------
+  check('(setup) a Ranked run in season B ended on day 1, not archived (its score would enter the ranking)', (await endedRun('ranked')) === 3);
+  // a Phantom-like wallet (the owner is not the browser's key) whose key on B runs out before its run is archived
+  const ownerKp = Keypair.generate();
+  g.phantom = { solana: phantomOf(ownerKp) };
+  g.location = new URL('http://localhost/play/?chain=1&net=local');
+  await C.chainConnect(undefined, false, true);
+  const ph = C.chainInfo()!;
+  check('(setup) a Phantom-like wallet in B: its own owner, a separate browser key', ph.phantom && ph.owner === ownerKp.publicKey.toBase58() && ph.session !== ph.owner && ph.season === B);
+  check('(setup) its Casual run in B ended, not archived', (await endedRun()) === 3);
+  const chainNow = async () => (await conn.getBlockTime(await conn.getSlot('confirmed'))) ?? Math.floor(Date.now() / 1000);
+  const expiry = (await chainNow()) + 3;
+  await sendKp(ownerKp, [progIx('set_session', [new PublicKey(ph.session).toBuffer(), i64(expiry)], [{ pubkey: ownerKp.publicKey, isSigner: true, isWritable: false }, { pubkey: pda(Buffer.from('player'), u32(B), ownerKp.publicKey.toBuffer()), isSigner: false, isWritable: true }])]);
+  while ((await chainNow()) <= expiry) await new Promise((r) => setTimeout(r, 500));
+  // ---------- season C; B's ranking frozen (close_season) before either run is archived ----------
+  const Cn = (await LC.startSeason(admin, { start: Math.floor(Date.now() / 1000) - 60, days: 1 })).id;
+  const rankB = LC.accounts(B).ranking;
+  await LC.send([progIx('close_season', [u32(B)], [{ pubkey: admin.publicKey, isSigner: true, isWritable: false }, { pubkey: LC.accounts(B).season, isSigner: false, isWritable: false }, { pubkey: rankB, isSigner: false, isWritable: true }])], [admin]);
+  const rankBefore = Buffer.from((await conn.getAccountInfo(rankB, 'confirmed'))!.data);
+  check('(setup) B is closed: its ranking frozen, the Merkle root set', rankBefore[8 + 9] === 1);
+  await C.chainConnect(undefined, false, true);
+  check('expired key: reconnecting archives the old run with the wallet\'s own signature', C.chainInfo()!.season === Cn && (await playerStatus(B, ownerKp.publicKey.toBase58())) === 0 && C.chainOldRunsLeft().length === 0, `status ${await playerStatus(B, ownerKp.publicKey.toBase58())}, left ${C.chainOldRunsLeft().join(',')}`);
+  // back to the burner wallet
+  delete g.phantom;
+  g.location = new URL('http://localhost/play/?chain=1&net=local&wallet=burner');
+  await C.chainConnect(undefined, false, true);
+  check('the Ranked run of the closed season is archived at reconnect (status idle)', C.chainInfo()!.owner === me && (await playerStatus(B, me)) === 0 && C.chainOldRunsLeft().length === 0, `status ${await playerStatus(B, me)}`);
+  const rankAfter = Buffer.from((await conn.getAccountInfo(rankB, 'confirmed'))!.data);
+  check('a run archived after close_season leaves the frozen ranking untouched (nothing after the root)', rankBefore.equals(rankAfter), `used ${rankBefore[8 + 8]} → ${rankAfter[8 + 8]}`);
+
   // ---------- the Config can't be read: no fallback ----------
   served = { ...net0, season: B, program: Keypair.generate().publicKey.toBase58() };
   await unavailable('a program with no Config: the connect stops (not set up), whatever the file says', () => C.chainConnect(), 'noconfig');
@@ -133,7 +186,7 @@ try {
   served = { ...net0, season: PLANTED };
 
   // ---------- a season that is over ----------
-  await LC.send([LC.ix.end(admin.publicKey, B)], [admin]);
+  await LC.send([LC.ix.end(admin.publicKey, Cn)], [admin]);
   const mine = store.get('arena.chain.burner')!;
   store.delete('arena.chain.burner');
   await unavailable('over: a new wallet is not let in (no account made in an ended season)', () => C.chainConnect(), 'over');
@@ -141,7 +194,7 @@ try {
   store.set('arena.chain.burner', mine);
   // the other wallet held this "tab": take the game back, as the page's "Play here" does
   await C.chainConnect(undefined, false, true);
-  check('over: a wallet already in the season still connects (to see and archive)', C.chainInfo()!.season === B && C.chainSeason()?.phase === 'over');
+  check('over: a wallet already in the season still connects (to see and archive)', C.chainInfo()!.season === Cn && C.chainSeason()?.phase === 'over');
 } catch (e) {
   check('season client flow', false, rawOf(e).slice(0, 400));
 }

@@ -230,9 +230,11 @@ try {
     if (C.chainQueued()) await C.chainFlush();
     if ((await C.chainState())?.status === 3) await C.chainFinish('cost e2e');
     const p = await C.chainProfile();
-    check(`Ranked run played and finished (${k.publicKey.toBase58().slice(0, 6)})`, n > 0 && (await C.chainState())?.status === 0, `${n} fights, ${run!.wins} wins, best ${p?.bestScore}`);
+    // every run must play and finish; they are reported as one check (how many it takes to score is the VRF's)
+    rankedRuns.push([n > 0 && (await C.chainState())?.status === 0, `${k.publicKey.toBase58().slice(0, 6)}: ${n} fights, ${run!.wins} wins, best ${p?.bestScore}`]);
     return (p?.bestScore ?? 0) > 0;
   };
+  const rankedRuns: [boolean, string][] = [];
   let RK: Kp | null = (await ranked1(A)) ? A : null;
   const extra: Kp[] = [];
   for (let i = 0; i < 3 && !RK; i++) {
@@ -241,6 +243,7 @@ try {
     extra.push(k);
     if (await ranked1(k)) RK = k;
   }
+  check(`Ranked runs played and finished until one scored (${rankedRuns.length} of at most 4)`, rankedRuns.every((r) => r[0]), rankedRuns.map((r) => r[1]).join(' · '));
   const ranked = !!RK;
   if (!ranked) check('a Ranked run scored (needed for the claim checks)', false, '4 runs, none scored');
 

@@ -1,23 +1,31 @@
 // mochi-game (sim v22) on devnet + the MagicBlock TEE, end to end, with the REAL VRF oracle:
-//   admin: season (+ committed season secret), season secret, ranking, pool → `delegate` kinds 2/3/4 → TEE:
-//          `set_permission` kinds 2/3/4 (no members) → set_season_secret
+//   admin (the Game Admin named by the Config): create_season (+ committed season secret), season secret, ranking,
+//          pool, monument, Tower board → `delegate` kinds 2/3/4/6/9 → TEE: `set_permission` kinds 2 (no members),
+//          3/4/6/9 (public) → set_season_secret → schedule_season → activate_season (season lifecycle,
+//          docs/design/SEASON-ADMIN.md; one season runs at a time: a running one is ended only with --take-over)
 //   player: the UI's own client (src/web/features/chain/chain.ts, burner wallet = owner + session key): init + `delegate` kinds
 //          0/1, `set_permission` kinds 0/1, join_pool, runs with every random action through request + VRF callback
 //   privacy: who can read Player / RunSecret / SeasonSecret (private) and Pool / Ranking (public) on the TEE;
 //          post-round disclosure (owner 2026-12-04): mid-run, nothing of the run is readable by a stranger (accounts,
 //          transactions, logs); after finish_run the board row (name, score, wins, losses, final build) is public;
 //          the last fight replays from the private Player while the run lasts, and is gone after finish_run
-//   season end: set_season_end → close_season → issue_proof (read privately) → finalize_player / publish_root /
+//   season end: end_season (the admin, now) → close_season → issue_proof (read privately) → finalize_player / publish_root /
 //          clear_pool (commit + undelegate) → accounts back on Solana, scrubbed → claim_reward (forged / real / twice)
-// Keys: admin = WSL ~/.config/solana/id.json; throwaway keys are SAVED to DEVNET_KEYS before any SOL moves.
-//   DEVNET_KEYS=<file> npx tsx onchain/scripts/devnet-e2e.mts          → full test, result in onchain/docs/devnet-e2e.json
-//   DEVNET_KEYS=<file> npx tsx onchain/scripts/devnet-e2e.mts --ui     → only a 30-day season for the UI (writes
-//                                                                         src/web/public/chain.json)
+// Keys: admin = the Game Admin, WSL ~/.config/solana/mochi-game-admin.json (ADMIN_KEY=<file>); never the upgrade
+// authority. The Config must exist (made once by the upgrade authority, init_config: not by this script). Throwaway
+// keys are SAVED to DEVNET_KEYS before any SOL moves.
+//   DEVNET_KEYS=<file> npx tsx onchain/scripts/devnet-e2e.mts [--take-over]       → full test, result in
+//                                                                    onchain/docs/devnet-e2e.json
+//   DEVNET_KEYS=<file> npx tsx onchain/scripts/devnet-e2e.mts --ui [--take-over]  → only a 30-day season for the UI
+//                                                                    (writes src/web/public/chain.json)
+// --take-over: END the running season (the UI's) so this one can start; without it the script stops before any SOL
+// moves when a season runs.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import bs58 from 'bs58';
 import { ed25519 } from '@noble/curves/ed25519';
 import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { lifecycle, STATE } from './season-lifecycle.mjs';
 
 const UI = process.argv.includes('--ui');
 const BASE = 'https://api.devnet.solana.com', TEE = 'https://devnet-tee.magicblock.app';
@@ -29,7 +37,7 @@ const PERMISSION_PROGRAM = new PublicKey('ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz
 const MAGIC_VAULT = new PublicKey('MagicVau1t999999999999999999999999999999999');
 const MAGIC_PROGRAM = new PublicKey('Magic11111111111111111111111111111111111111');
 const MAGIC_CONTEXT = new PublicKey('MagicContext1111111111111111111111111111111');
-const ADMIN_KEY = process.env.ADMIN_KEY ?? '\\\\wsl.localhost\\Ubuntu-26.04\\home\\user\\.config\\solana\\id.json';
+const ADMIN_KEY = process.env.ADMIN_KEY ?? '\\\\wsl.localhost\\Ubuntu-26.04\\home\\user\\.config\\solana\\mochi-game-admin.json';
 const admin = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(ADMIN_KEY, 'utf8'))));
 const KEYS = process.env.DEVNET_KEYS;
 if (!KEYS) throw new Error('set DEVNET_KEYS=<file> (throwaway test keys are kept there)');
@@ -37,7 +45,16 @@ const saved = fs.existsSync(KEYS) ? JSON.parse(fs.readFileSync(KEYS, 'utf8')) : 
 const kp = (x?: number[]) => (x ? Keypair.fromSecretKey(Uint8Array.from(x)) : Keypair.generate());
 const burner = kp(UI ? undefined : saved.burner), stranger = kp(saved.stranger);
 const seasonSecret = crypto.randomBytes(32);
-const SEASON = Math.floor(Math.random() * 4e9) + 1, SHARD = 0;
+// the season lifecycle: the next id from the Config; a running season stays unless --take-over
+const TAKE_OVER = process.argv.includes('--take-over');
+const LC = lifecycle(new Connection(BASE, 'confirmed'), PROGRAM);
+const cfg0 = await LC.readConfig();
+if (!cfg0) throw new Error('no Config on this program: the upgrade authority makes it once (init_config), then run this again');
+if (!cfg0.admin.equals(admin.publicKey)) throw new Error(`ADMIN_KEY is not the Config's Game Admin (${cfg0.admin.toBase58()})`);
+const running = cfg0.current ? await LC.readSeason(cfg0.current) : null;
+const CURRENT = running && (running.state === STATE.ACTIVE || running.state === STATE.PAUSED) ? cfg0.current : 0;
+if (CURRENT && !TAKE_OVER) throw new Error(`season ${CURRENT} is running: pass --take-over to END it for this test's season`);
+const SEASON = cfg0.count + 1, SHARD = 0;
 fs.writeFileSync(KEYS, JSON.stringify({ ...saved, ...(UI ? {} : { burner: [...burner.secretKey] }), stranger: [...stranger.secretKey], [`season_${SEASON}`]: seasonSecret.toString('hex') }));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -62,16 +79,22 @@ const poolPda = pdaOf([Buffer.from('pool'), u32(SEASON), u16(SHARD)]);
 const playerPda = pdaOf([Buffer.from('player'), u32(SEASON), burner.publicKey.toBuffer()]);
 const secretPda = pdaOf([Buffer.from('secret'), u32(SEASON), burner.publicKey.toBuffer()]);
 const monPda = pdaOf([Buffer.from('monument'), u32(SEASON)]);
+const boardPda = pdaOf([Buffer.from('tboard'), u32(SEASON)]);
+const configPda = LC.config;
 const profilePda = pdaOf([Buffer.from('profile'), burner.publicKey.toBuffer()]);
-const K = { PLAYER: 0, SECRET: 1, SEASON_SECRET: 2, POOL: 3, RANKING: 4, PROFILE: 5, MONUMENT: 6 };
+const K = { PLAYER: 0, SECRET: 1, SEASON_SECRET: 2, POOL: 3, RANKING: 4, PROFILE: 5, MONUMENT: 6, BOARD: 9 };
 const kindArgs = (k: number) => [u8(k), u32(SEASON), u16(SHARD)];
+// the season secret's delegation and permission name the Season and the Config (only the Game Admin or the TEE
+// Operator, while it is set up); the Config sits after the validator, before the accounts #[delegate] appends
+// (lib.rs test delegate_account_order)
 const delegateIx = (payer: PublicKey, kind: number, acc: PublicKey, seasonAcc?: PublicKey) => mk('delegate', kindArgs(kind), [
   R(payer, true), R(seasonAcc ?? PROGRAM),
   W(pdaOf([Buffer.from('buffer'), acc.toBuffer()])), W(pdaOf([Buffer.from('delegation'), acc.toBuffer()], DLP)), W(pdaOf([Buffer.from('delegation-metadata'), acc.toBuffer()], DLP)),
-  W(acc), R(VALIDATOR), R(PROGRAM), R(DLP), sys,
+  W(acc), R(VALIDATOR), R(seasonAcc ? configPda : PROGRAM), R(PROGRAM), R(DLP), sys,
 ]);
 const permissionIx = (payer: PublicKey, kind: number, acc: PublicKey, seasonAcc?: PublicKey) => mk('set_permission', kindArgs(kind), [
   W(payer, true), R(seasonAcc ?? PROGRAM), W(acc), W(pdaOf([Buffer.from('permission:'), acc.toBuffer()], PERMISSION_PROGRAM)), R(PERMISSION_PROGRAM), W(MAGIC_VAULT), R(MAGIC_PROGRAM),
+  R(seasonAcc ? configPda : PROGRAM),
 ]);
 const commitTail = () => [R(MAGIC_PROGRAM), W(MAGIC_CONTEXT)];
 
@@ -136,32 +159,50 @@ const fails = async (f: () => Promise<unknown>) => { try { await f(); return '';
 
 // ---------- build every admin instruction BEFORE any SOL moves ----------
 const start = now() - 600, end = now() + (UI ? 30 * 86400 : 3600);
+const A = admin.publicKey;
 const adminIxs = {
-  season: mk('init_season', [u32(SEASON), i64(start), i64(end), sha(seasonSecret)], [W(admin.publicKey, true), W(seasonPda), sys]),
-  ss: mk('init_season_secret', [u32(SEASON)], [W(admin.publicKey, true), R(seasonPda), W(ssPda), sys]),
-  ranking: mk('init_ranking', [u32(SEASON)], [W(admin.publicKey, true), W(rankPda), sys]),
-  pool: mk('init_pool', [u32(SEASON), u16(SHARD)], [W(admin.publicKey, true), W(poolPda), sys]),
-  monument: mk('init_monument', [u32(SEASON)], [W(admin.publicKey, true), W(monPda), sys]),
-  delegates: [delegateIx(admin.publicKey, K.SEASON_SECRET, ssPda, seasonPda), delegateIx(admin.publicKey, K.POOL, poolPda), delegateIx(admin.publicKey, K.RANKING, rankPda), delegateIx(admin.publicKey, K.MONUMENT, monPda)],
-  perms: [permissionIx(admin.publicKey, K.SEASON_SECRET, ssPda, seasonPda), permissionIx(admin.publicKey, K.POOL, poolPda), permissionIx(admin.publicKey, K.RANKING, rankPda), permissionIx(admin.publicKey, K.MONUMENT, monPda)],
-  setSecret: mk('set_season_secret', [seasonSecret], [R(admin.publicKey, true), R(seasonPda), W(ssPda)]),
+  season: LC.ix.create(A, SEASON, start, end, sha(seasonSecret)),
+  ss: LC.ix.initSecretAccount(A, SEASON),
+  ranking: LC.ix.initRanking(A, SEASON),
+  pool: LC.ix.initPool(A, SEASON, SHARD),
+  monument: LC.ix.initMonument(A, SEASON),
+  board: LC.ix.initBoard(A, SEASON),
+  delegates: [delegateIx(A, K.SEASON_SECRET, ssPda, seasonPda), delegateIx(A, K.POOL, poolPda), delegateIx(A, K.RANKING, rankPda), delegateIx(A, K.MONUMENT, monPda), delegateIx(A, K.BOARD, boardPda)],
+  perms: [permissionIx(A, K.SEASON_SECRET, ssPda, seasonPda), permissionIx(A, K.POOL, poolPda), permissionIx(A, K.RANKING, rankPda), permissionIx(A, K.MONUMENT, monPda), permissionIx(A, K.BOARD, boardPda)],
+  setSecret: LC.ix.setSecret(A, SEASON, seasonSecret),
+  schedule: LC.ix.schedule(A, SEASON),
+  endCurrent: CURRENT ? LC.ix.end(A, CURRENT) : null,
+  activate: LC.ix.activate(A, SEASON, cfg0.current),
 };
 const base = conn(BASE);
 const tee = { admin: conn(`${TEE}?token=${await token(admin)}`), stranger: conn(`${TEE}?token=${await token(stranger)}`), owner: conn(`${TEE}?token=${await token(burner)}`) };
 console.log('program', PROGRAM.toBase58(), 'season', SEASON, 'admin', admin.publicKey.toBase58(), 'balance', (await base.getBalance(admin.publicKey)) / LAMPORTS_PER_SOL);
 
 // ---------- admin setup ----------
-await step('admin: season (+ season secret commitment), season secret, ranking, pool, monument on Solana', async () => {
+await step('admin: create_season (Draft, + season secret commitment), season secret, ranking, pool, monument, Tower board on Solana', async () => {
   await send(base, [admin], [adminIxs.season, adminIxs.ss], 'init');
-  await send(base, [admin], [adminIxs.ranking, adminIxs.pool, adminIxs.monument], 'init');
+  await send(base, [admin], [adminIxs.ranking, adminIxs.pool, adminIxs.monument, adminIxs.board], 'init');
   return 'ok';
 });
-await step('admin: `delegate` kinds 2 (season secret), 3 (pool), 4 (ranking), 6 (monument) → TEE', () => send(base, [admin], adminIxs.delegates, 'delegate'));
-await step('admin: `set_permission` kind 2 (no members), 3/4/6 (public) on the TEE + set_season_secret', () => waitFor(async () => {
-  await send(tee.admin, [admin], adminIxs.perms, 'permission');
+await step('admin: `delegate` kinds 2 (season secret), 3 (pool), 4 (ranking), 6 (monument), 9 (Tower board) → TEE', async () => {
+  await send(base, [admin], adminIxs.delegates.slice(0, 3), 'delegate');
+  await send(base, [admin], adminIxs.delegates.slice(3), 'delegate');
+  return 'ok';
+});
+await step('admin: `set_permission` kind 2 (no members), 3/4/6/9 (public) on the TEE + set_season_secret', () => waitFor(async () => {
+  await send(tee.admin, [admin], adminIxs.perms.slice(0, 3), 'permission');
+  await send(tee.admin, [admin], adminIxs.perms.slice(3), 'permission');
   await send(tee.admin, [admin], [adminIxs.setSecret], 'season_secret');
   return 'ok';
 }, 180_000, 4000));
+await step(`admin: schedule_season → ${CURRENT ? `end_season ${CURRENT} (--take-over) → ` : ''}activate_season (Config: current ${SEASON})`, async () => {
+  await send(base, [admin], [adminIxs.schedule], 'lifecycle');
+  if (adminIxs.endCurrent) await send(base, [admin], [adminIxs.endCurrent], 'lifecycle');
+  await send(base, [admin], [adminIxs.activate], 'lifecycle');
+  const cfg = await LC.readConfig();
+  if (cfg?.current !== SEASON) throw new Error('Config.current ' + cfg?.current);
+  return 'active';
+});
 if (UI) {
   const cfgPath = new URL('../../src/web/public/chain.json', import.meta.url);
   fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58(), season: SEASON, shard: SHARD }, null, 2) + '\n');
@@ -182,6 +223,8 @@ const uiCfg = { mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(
 g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain.json') ? Promise.resolve(new Response(JSON.stringify(uiCfg))) : realFetch(u, o));
 const C = await import('../../src/web/features/chain/chain');
 const Rn = await import('../../src/web/features/chain/runChain');
+// the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
+Rn.setChainQueue(C.chainQueue);
 const T = await import('../../src/web/features/chain/townChain');
 const TW = await import('../../src/web/features/chain/towerChain');
 const CB = await import('../../src/web/features/chain/boardChain');
@@ -228,7 +271,7 @@ if (connected) {
     return 'working, fast shift';
   });
   await step('town: farm_act refuses a rolling op (collect needs the VRF request)', async () => {
-    const e = await fails(() => send(tee.owner, [burner], [mk('farm_act', [u32(2), Buffer.from([2, 255])], [R(burner.publicKey, true), W(profilePda), R(seasonPda), W(monPda)])], 'act'));
+    const e = await fails(() => send(tee.owner, [burner], [mk('farm_act', [u32(2), Buffer.from([2, 255])], [R(burner.publicKey, true), W(profilePda), R(seasonPda), W(monPda), R(configPda)])], 'act'));
     if (!e) throw new Error('ACCEPTED');
     return 'refused';
   });
@@ -436,14 +479,14 @@ await step('privacy: a stranger cannot play on the player (signer check)', async
   return 'refused';
 });
 await step('privacy: a stranger cannot work in the town (farm_act signer check)', async () => {
-  const e = await fails(() => send(tee.stranger, [stranger], [mk('farm_act', [u32(3), Buffer.from([0, 1, 1])], [R(stranger.publicKey, true), W(profilePda), R(seasonPda), W(monPda)])], 'stranger'));
+  const e = await fails(() => send(tee.stranger, [stranger], [mk('farm_act', [u32(3), Buffer.from([0, 1, 1])], [R(stranger.publicKey, true), W(profilePda), R(seasonPda), W(monPda), R(configPda)])], 'stranger'));
   if (!e) throw new Error('ACCEPTED');
   return 'refused';
 });
 
 // ---------- season end ----------
-const newEnd = now() + 30;
-await step('season end: set_season_end (now + 30 s)', () => send(base, [admin], [mk('set_season_end', [i64(newEnd)], [R(admin.publicKey, true), W(seasonPda)])], 'season_end'));
+// the Game Admin ends the season now (an earlier end_ts through set_season_end needs the Config's 24 h notice)
+await step('season end: end_season (the Game Admin, now)', () => send(base, [admin], [LC.ix.end(admin.publicKey, SEASON)], 'season_end'));
 await step('season end: close_season on the TEE after the end (Merkle root)', () => waitFor(() => send(tee.admin, [admin], [mk('close_season', [u32(SEASON)], [R(admin.publicKey, true), R(seasonPda), W(rankPda)])], 'close'), 240_000, 4000));
 let proof: { rank: number; reward: number; proof: number[][] } | null = null;
 await step('season end: issue_proof → the player reads it privately (owner token)', async () => {

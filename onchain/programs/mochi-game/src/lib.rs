@@ -2480,6 +2480,30 @@ mod tests {
 
     /// [2, 0, 0, 0] = bincode of MagicBlockInstruction::ScheduleCommitAndUndelegate (what the SDK's
     /// `commit_and_undelegate_accounts` sends)
+    /// `delegate`'s account order as clients must send it: the #[delegate] macro puts its buffer / record / metadata
+    /// before the delegated PDA and appends owner program, delegation program and system program AFTER every field of
+    /// the struct, so the Config sits between the validator and those (chain.ts delegateIx, devnet-e2e.mts).
+    #[test]
+    fn delegate_account_order() {
+        use anchor_lang::ToAccountMetas;
+        let k = |i: u8| Pubkey::new_from_array([i; 32]);
+        let metas = crate::accounts::Delegate {
+            payer: k(1),
+            season_acc: Some(k(2)),
+            buffer_pda: k(3),
+            delegation_record_pda: k(4),
+            delegation_metadata_pda: k(5),
+            pda: k(6),
+            validator: Some(k(7)),
+            config: Some(k(8)),
+            owner_program: k(9),
+            delegation_program: k(10),
+            system_program: k(11),
+        }
+        .to_account_metas(None);
+        assert_eq!(metas.iter().map(|m| m.pubkey.to_bytes()[0]).collect::<Vec<_>>(), (1..=11).collect::<Vec<u8>>());
+    }
+
     #[test]
     fn commit_undelegate_encoding() {
         let b = bincode::serialize(&magicblock_magic_program_api::instruction::MagicBlockInstruction::ScheduleCommitAndUndelegate).unwrap();

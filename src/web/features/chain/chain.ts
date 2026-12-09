@@ -268,10 +268,12 @@ function delegateIx(kind: number, acc: PublicKey, shard?: number): TransactionIn
     W(pda([enc('delegation-metadata'), acc.toBytes()], DLP)),
     W(acc),
     Rd(new PublicKey(cfg!.validator!)),
+    // config: none (only the season secret's delegation is checked against it). The program's own fields come
+    // before the ones the #[delegate] macro appends (owner program, delegation program, system program).
     Rd(prog()),
+    Rd(prog()), // owner_program
     Rd(DLP),
     Rd(SystemProgram.programId),
-    Rd(prog()), // config: none (only a season account's delegation is checked against it)
   ]);
 }
 function permissionIx(kind: number, acc: PublicKey, shard?: number): TransactionInstruction {

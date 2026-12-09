@@ -1,0 +1,81 @@
+// Daily Event card (src/sim/events.ts, docs/design/daily-event.md): today's "micro season" rule, shown in the town's
+// Today card, on the hero pick (Casual) and as a chip in the shop of a run that plays under one. The server says which
+// day it is (GET /api/event, once and again when the day turns); the rule itself is the sim's, so the text is too.
+// Off chain only: chain runs have no event (the Rust engine plays the plain fight).
+import { L } from '../../../shared/i18n';
+import { eventText, type DailyEvent } from '../../../sim/events';
+import { HEROES_BY_ID } from '../../../sim/heroes';
+import { lineLabel } from '../../../sim/skills';
+import { api, type EventView } from '../../app/api';
+import { chainOn } from '../chain/chainMode';
+import { esc } from '../../ui/html';
+import './dailyEvent.css';
+
+let view: EventView | null = null;
+let asking = false;
+/** when the answer arrived (this device's clock) and the server's clock in it: the time left counts from those */
+let gotAt = 0;
+let serverNow = 0;
+
+/** today's event as the server said it (null: not asked yet, offline, or chain mode) */
+export function todayEvent(): DailyEvent | null {
+  if (chainOn() || !view) return null;
+  return Date.now() < endsAtLocal() ? view.event : null;
+}
+const endsAtLocal = () => (view ? gotAt + (view.endsAt - serverNow) : 0);
+
+/** ask once, and again once the game day has turned; `onChange` redraws when the answer is in */
+export function loadEvent(onChange: () => void) {
+  if (chainOn() || asking) return;
+  if (view && Date.now() < endsAtLocal()) return;
+  asking = true;
+  api.dailyEvent().then(
+    (v) => {
+      asking = false;
+      view = v;
+      gotAt = Date.now();
+      // the day ends at endsAt on the server's clock: count down from the server's now, whatever this device's clock says
+      serverNow = Number.isFinite(v.now) ? v.now : gotAt;
+      onChange();
+    },
+    () => {
+      asking = false; // offline: no card, the next draw asks again
+    },
+  );
+}
+
+/** "5h 20m" / "12m" until the day ends */
+export function timeLeft(): string {
+  const ms = Math.max(0, endsAtLocal() - Date.now());
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.floor((ms % 3_600_000) / 60_000);
+  return h > 0 ? L(`${h} ชม. ${m} นาที`, `${h}h ${m}m`) : L(`${Math.max(1, m)} นาที`, `${Math.max(1, m)}m`);
+}
+
+/** the event's icon, name and effect in the current language */
+export function eventLine(ev: DailyEvent) {
+  const t = eventText(ev, (id) => HEROES_BY_ID[id]?.name ?? id, (l) => lineLabel(l));
+  return { icon: t.icon, name: L(t.th.name, t.en.name), fx: L(t.th.fx, t.en.fx) };
+}
+
+/**
+ * The card. `where`: 'town' (the Today card's top row: today's event and the time left), 'pick' (one line on the hero
+ * pick, Casual: the run about to start plays under it), 'run' (a chip in the shop's HUD of a run with an event: the run
+ * keeps its own event; a tap says the effect).
+ */
+export function eventCardHTML(where: 'town' | 'pick' | 'run', ev: DailyEvent | null = todayEvent()): string {
+  if (!ev) return '';
+  const e = eventLine(ev);
+  if (where === 'run')
+    return `<button class="dev-chip" data-a="eventInfo" title="${esc(`${e.name}: ${e.fx}`)}" aria-label="${esc(L(`อีเวนต์ของรอบนี้: ${e.name}: ${e.fx}`, `This run's event: ${e.name}: ${e.fx}`))}"><i aria-hidden="true">${e.icon}</i><span>${esc(e.name)}</span></button>`;
+  if (where === 'pick') {
+    const keep = L('รอบที่เริ่มวันนี้ใช้กฎนี้จนจบรอบ · แรงค์ไม่มีอีเวนต์', 'A run started today keeps this rule to its end · Ranked has no event');
+    return `<p class="dev-pickline" title="${esc(keep)}"><i aria-hidden="true">${e.icon}</i> <b>${esc(e.name)}</b> <span>${esc(e.fx)}</span></p>`;
+  }
+  const today = view && ev.day === view.event.day;
+  const sub = today ? L(`เหลือ ${timeLeft()} · ใช้กับรอบทั่วไปและ Sprint (ไม่ใช่แรงค์)`, `${timeLeft()} left · Casual and Sprint runs (not Ranked)`) : '';
+  return `<div class="dev-card dev-${where}" role="note" aria-label="${esc(L('อีเวนต์วันนี้', "Today's event"))}">
+    <span class="dev-ic" aria-hidden="true">${e.icon}</span>
+    <span class="dev-t"><small>${L('อีเวนต์วันนี้', "Today's event")}</small><b>${esc(e.name)}</b><span class="dev-fx">${esc(e.fx)}</span>${sub ? `<small class="dev-sub">${sub}</small>` : ''}</span>
+  </div>`;
+}

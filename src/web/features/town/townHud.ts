@@ -36,6 +36,8 @@ export interface TownHudCtx {
   rank: string;
   /** "play again" beside Play: the last hero and mode in one tap (null = no finished run, or one tap cannot start it) */
   again: { art: string; hero: string; label: string; note: string } | null;
+  /** today's Daily Event card (features/event/dailyEvent.ts), the Today card's first row ('' = none) */
+  event: string;
 }
 
 const bname = (b: string) => BUILDING_BY_ID[b]?.name ?? b;
@@ -172,7 +174,7 @@ function todayHTML(ctx: TownHudCtx): string {
   const duel = ctx.duel?.html ? ctx.duel : null;
   return `<section class="tn-card tn-today" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
     <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span></div>
-    ${note}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? `${duel && !duel.done ? duel.html : ''}${open.map(rowHTML).join('')}${duel?.done ? duel.html : ''}${rows.filter((r) => r.done).map(rowHTML).join('')}` : FU.loadStateHTML()}
+    ${note}${ctx.event}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? `${duel && !duel.done ? duel.html : ''}${open.map(rowHTML).join('')}${duel?.done ? duel.html : ''}${rows.filter((r) => r.done).map(rowHTML).join('')}` : FU.loadStateHTML()}
   </section>`;
 }
 

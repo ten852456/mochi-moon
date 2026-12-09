@@ -1,6 +1,7 @@
 import { chainOn } from '../features/chain/chainMode';
 import type { CosSlot, EggKind, Rarity, Wear } from '../../sim/cosmetics';
 import type { Build, CombatResult, Line } from '../../sim/types';
+import type { DailyEvent } from '../../sim/events';
 
 /** AI opponent difficulty (same values as `BotTier` in src/sim/bot.ts). */
 export type AiTier = 'easy' | 'normal' | 'hard';
@@ -35,6 +36,8 @@ export interface FightResponse {
   offline?: boolean;
   /** name cards for the VS intro (title, rank, badges; cosmetic); opp is null for an AI */
   cards?: { me?: unknown; opp?: unknown | null };
+  /** the Daily Event the fight was fought under (src/sim/events.ts): replay it with eventFightOpts */
+  event?: DailyEvent;
 }
 
 /** GET /api/defense: fights this player's saved builds fought while the player was away */
@@ -87,6 +90,18 @@ export interface ReplayRecord {
   b: { name: string; build: Build; ai: boolean; tier?: AiTier };
   winner: number;
   v: number;
+  /** the Daily Event the fight was fought under (src/sim/events.ts) */
+  event?: DailyEvent;
+}
+
+/** GET /api/event: today's Daily Event, when the game day ends (ms) and tomorrow's */
+export interface EventView {
+  event: DailyEvent;
+  day: number;
+  endsAt: number;
+  /** the server's clock when it answered (the time left counts from it) */
+  now: number;
+  next: DailyEvent;
 }
 
 export interface ScoutResponse {
@@ -390,9 +405,11 @@ const marketC = () => import('../features/chain/marketChain');
 /** what a store op answers (chain mode has no Tower equipment yet, so never `gearRes` there) */
 type VaultOpsOut = VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[]; gearRes?: import('../../shared/gear').GearOpOut['res'] };
 export const api = {
-  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number; rules?: 'sprint' }) =>
+  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number; rules?: 'sprint'; event?: DailyEvent }) =>
     req<FightResponse>('/api/fight', { method: 'POST', body: JSON.stringify(body) }),
   replay: (id: string) => req<ReplayRecord>('/api/replay/' + encodeURIComponent(id)),
+  /** today's Daily Event (public; the same for everyone) */
+  dailyEvent: () => req<EventView>('/api/event'),
   /** line mix of the player builds the next fight could meet */
   scout: (q: { day: number; rating: number; runId?: string; playerId?: string }) => req<ScoutResponse>('/api/scout?' + qs(q)),
   /** record a finished run once (idempotent per runId) and get the ผงดาว reward + totals */

@@ -295,6 +295,30 @@ Left (phase 1b / 2):
   only); pause propagation delay there is risk 2 above, not yet measured on devnet.
 - Devnet rollout (phase 6) waits for the owner.
 
+### Phase 1.2 status (2026-12-09, local only): the Config is the game's season
+
+- The browser reads `Config.current_season` at every connect (`src/web/features/chain/seasonConfig.ts` parses the
+  Config and GameSeason for the game and /admin alike; a test pins the parsers to `season.rs`'s field order).
+  `chain.json` names the network only; an old `season` in it is ignored.
+- No fallback: no Config, a Config that names no season, a season account that is not the named GameSeason, or an RPC
+  that does not answer stops the connect with the reason. A season that is over takes no new wallet (init_player would
+  refuse it) but lets a wallet already in it connect (to see results, archive an ended run).
+- The page keeps the season it connected to (PDAs never change under an action in flight). It reads the Config again
+  every minute, when the tab comes back and on any refusal naming the season (SeasonOver, SeasonPaused,
+  NotCurrentSeason, BadSeasonState), and shows a banner: paused, over, or "season N has started" with a button that
+  reconnects. Reconnecting binds the new season, clears this browser's per-season data, and archives a run of the old
+  season that ended but was not archived (`finish_run` has no season check).
+- `local-vrf.mjs` follows the Config and answers each Player in its own season; `chain-setup.mjs` / `devnet-e2e.mts`
+  no longer write a season into the network files.
+- Tests: `season-client-e2e.mts` 27/27 (bind, pause by the operator, refusals re-read the Config, archive while
+  paused, resume admin-only, a new season under an open page, old season refuses, reconnect + old run archived, no
+  Config, RPC down, over for a new and an existing wallet); `chain-ui-check` +14 (phases, parsers, layouts).
+- Not changed (program): `finish_run` books the run into the lasting Tower with no season check, so an old season's
+  run archived after the switch still adds its Hero Book entry and Seal offers. Low risk (the run was played in its
+  season); listed for review.
+- Rollout order this creates: the web build with this client needs the devnet Config and an Active season first;
+  before them, chain mode on devnet says "not set up on this network".
+
 ### Phase 1.1 status (2026-12-09, local only)
 
 - `scripts/season-lifecycle.mjs`: the lifecycle for scripts (Config, create → set up → schedule → end the running

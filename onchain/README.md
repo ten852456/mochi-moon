@@ -209,15 +209,24 @@ npx tsx onchain/scripts/season-e2e.mts run                       #   validator c
 
 Every script that makes a season goes through `scripts/season-lifecycle.mjs` (the Config, then create → set up →
 schedule → end the running season → activate). One season runs at a time: on a local validator each of
-`session-test.mjs`, `engine/bench/local-e2e.mts` and `engine/bench/cost-e2e.mts` ENDS the running local season for its
-own (run `chain-setup.mjs` again to play). Local results on 2026-12-09 (one validator, in this order):
-`session-test.mjs` 16/16, `local-e2e.mts` 51/51, `game-e2e.mts` 78/78 (with `chain-setup.mjs` + `local-vrf.mjs`; the
-run before had 68 checks), `client-e2e.mts` 10/10, `cost-e2e.mts` 32/32.
+`session-test.mjs`, `engine/bench/local-e2e.mts`, `engine/bench/cost-e2e.mts` and `engine/bench/season-client-e2e.mts`
+ENDS the running local season for its own (run `chain-setup.mjs` again to play). Local results on 2026-12-09 (one
+validator): `session-test.mjs` 16/16, `local-e2e.mts` 51/51, `game-e2e.mts` 74–78 (random branches; with
+`chain-setup.mjs` + `local-vrf.mjs`), `client-e2e.mts` 10/10, `cost-e2e.mts` 32–33, `season-client-e2e.mts` 27/27.
+
+**The game's season is the Config's.** The browser reads `Config.current_season` at every connect (and every minute,
+on a refusal that names the season, and when the tab comes back); `chain.json` / `chain-local.json` only say where the
+game is (RPC, TEE, program, shard), and a `season` left in one is ignored. No Config, no season, or a season it cannot
+read: the game does not start (no fallback). A page keeps the season it connected to (an action in flight never
+changes accounts under it) and shows a banner when the season is paused, over, or replaced; reconnecting moves to the
+new season and archives a run of the old one that already ended. `local-vrf.mjs` follows the Config too.
 
 ```bash
 node onchain/scripts/session-test.mjs [program] [rpc]           # session key rules (local validator)
 npx tsx onchain/engine/bench/local-e2e.mts [rpc]                 # randomness: request + apply, TS replay, S1-S8
 npx tsx onchain/engine/bench/cost-e2e.mts [rpc]                  # player cost, season end, claim, close_player
+npx tsx onchain/engine/bench/season-client-e2e.mts               # the browser client across pause / resume / a new
+                                                                 #   season / no Config / RPC down / season over
 ```
 
 ### Play everything on a local validator (no TEE, no VRF oracle)
@@ -240,7 +249,8 @@ solana-test-validator --rpc-port 18899 --faucet-port 18905 --dynamic-port-range 
 #    validator ("Failed to fetch" in the game). Without --reset (and with the same --ledger) it resumes the old state.
 # 3. the Config (first run), then the next season (7 days) with its ranking, pool, monument and Tower board, through
 #    the season lifecycle (create → set up → schedule → end the running one → activate); writes
-#    src/web/public/chain-local.json. Keys: onchain/.local-{upgrade,admin,operator,season}.json (git-ignored).
+#    src/web/public/chain-local.json (the network only: the game reads the season from the Config). Keys:
+#    onchain/.local-{upgrade,admin,operator,season}.json (git-ignored).
 #    A re-run ends the running season and starts the next (ids 1, 2, 3, …).
 node onchain/scripts/chain-setup.mjs <program id> http://127.0.0.1:18899
 # 4. keep this running: it answers run, town and Tower randomness

@@ -159,6 +159,8 @@ let chainPreview: Record<string, (R.Offer | null)[]> | null = null;
 /** the coming run's cosmetic seed (chain): the offered heroes are shown with the look the run will have */
 let chainLook = 0;
 let chainStarting = false;
+/** no automatic chain offer draw before this time (ms): set when one fails */
+let chainOfferRetryAt = 0;
 /** the arena mode of the hero offer on chain (a paid Ranked offer is kept until a hero is picked) */
 let chainChoiceMode: Chain.ChainMode = 'casual';
 /** Ranked on chain: the player pressed "draw" (a ticket is only spent on purpose, never by opening the tab) */
@@ -615,12 +617,15 @@ function tipFor(key: string): string {
 
 /** Hero portrait: the chibi as inline SVG (look 0 = the class's designed look), breathing with CSS. Cached. */
 const heroSvgs: Record<string, string> = {};
-function heroArt(id: string, cls = '', seed = 0) {
-  // the player's own heroes wear their saved town look, as the arena draws them (combatScene: myLook)
-  const look = myLook(id, seed);
+/** Any hero in exactly look `look` (other players' heroes: the leaderboard, Moon Duel's builds). */
+function heroArt(id: string, cls = '', look = 0) {
   const k = lookKey(id, look);
   heroSvgs[k] ??= renderChibi(rollLook(id, look));
   return `<span class="hero-art ${cls}" role="img" aria-label="${HEROES_BY_ID[id]?.name ?? id}">${heroSvgs[k]}</span>`;
+}
+/** One of the player's own heroes: its saved town look when it has one, as the arena draws it (combatScene: myLook). */
+function myHeroArt(id: string, cls = '', seed = 0) {
+  return heroArt(id, cls, myLook(id, seed));
 }
 
 function streakText(s: number) {
@@ -887,7 +892,7 @@ function renderTown() {
     // the Tower has its own header (towerUI.ts), so its one-line description would only repeat it
     // the Tower has its own header; the Hero Hall opens on its heroes (owner 2026-12-03: what you have, at once)
     let body = b.id === 'tower' || b.id === 'hall' ? '' : `<p>${b.desc}</p>`;
-    if (b.id === 'lumber' || b.id === 'mine' || b.id === 'shrine') body += FU.landmarkHTML(b.id, (h) => heroArt(h, 'small'));
+    if (b.id === 'lumber' || b.id === 'mine' || b.id === 'shrine') body += FU.landmarkHTML(b.id, (h) => myHeroArt(h, 'small'));
     if (b.id === 'arena') {
       body += FU.arenaGateHTML();
       if (runActive()) {
@@ -928,14 +933,14 @@ function renderTown() {
     } else if (b.id === 'hall') {
       askVault(['town']);
       // what you have first (owner 2026-12-03), then the Seals, the profile and finds
-      body += FU.hallFarmHTML(VU.vault?.saves ?? {}, (h) => heroArt(h, 'small')) + VU.hallVaultHTML();
+      body += FU.hallFarmHTML(VU.vault?.saves ?? {}, (h) => myHeroArt(h, 'small')) + VU.hallVaultHTML();
       body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
       body += FU.findsHTML();
       body += `<p class="muted">${L(
         `ฮีโร่ทั้งหมด ${HEROES.length} ตัว · แต่ละรอบสุ่มให้เลือก ${R.HERO_CHOICES} ตัวจากคนละสาย`,
         `${HEROES.length} heroes · each run offers ${R.HERO_CHOICES} at random, from different styles`,
       )}</p><div class="heroes">${HEROES.map(
-        (h) => `<div class="card line-${h.line}">${heroArt(h.id, 'small')}<div class="nm">${h.name}</div><div class="tag">${lineLabel(h.line)}</div>
+        (h) => `<div class="card line-${h.line}">${myHeroArt(h.id, 'small')}<div class="nm">${h.name}</div><div class="tag">${lineLabel(h.line)}</div>
           <div class="desc"><b>${L('วิธีเล่น:', 'Play style:')}</b> ${h.style}</div>
           <div class="desc"><b>${L('ความสามารถ:', 'Passive:')}</b> ${h.passive}</div>
           <div class="desc">${ultHTML(h)}</div>
@@ -976,7 +981,7 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!chainOn() && !!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!chainOn() && !!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail,
   );
@@ -988,7 +993,7 @@ const waitingDay = (r: R.RunState) => (r.phase === 'lastchance' || r.phase === '
 function townRunDay(): TH.TownHudCtx['runDay'] {
   if (!runActive()) return null;
   const r = run!;
-  return { day: waitingDay(r), wins: r.wins, target: R.winTargetOf(r), mins: DS.dayMinutes(), hero: HEROES_BY_ID[r.hero]?.name ?? '', art: heroArt(r.hero, 'tiny') };
+  return { day: waitingDay(r), wins: r.wins, target: R.winTargetOf(r), mins: DS.dayMinutes(), hero: HEROES_BY_ID[r.hero]?.name ?? '', art: myHeroArt(r.hero, 'tiny') };
 }
 
 /**
@@ -1000,7 +1005,7 @@ function townAgain(): TH.TownHudCtx['again'] {
   if (run || chainOn()) return null;
   const plan = replayNow();
   if (plan?.go !== 'start') return null;
-  return { art: heroArt(plan.hero, 'tiny'), hero: HEROES_BY_ID[plan.hero].name, label: plan.label, note: plan.note };
+  return { art: myHeroArt(plan.hero, 'tiny'), hero: HEROES_BY_ID[plan.hero].name, label: plan.label, note: plan.note };
 }
 
 /**
@@ -1096,7 +1101,9 @@ function heroOffer(): string[] {
   // (a waiting Casual offer must not block the Ranked draw the player asked for: chainBeginRun drops it first)
   if (chainChoices && chainChoiceMode !== pickMode && !(pickMode === 'ranked' && chainRankedAsk)) return [];
   const want = pickMode === 'casual' || (chainRankedAsk && !FU.outOfRuns());
-  if ((!chainChoices || chainChoiceMode !== pickMode) && want && chainConn === 'ready' && !chainStarting && !runActive()) {
+  // after a failed draw, wait before the next automatic one: every render calls this, and an error renders
+  const resting = Date.now() < chainOfferRetryAt;
+  if ((!chainChoices || chainChoiceMode !== pickMode) && want && chainConn === 'ready' && !chainStarting && !resting && !runActive()) {
     chainStarting = true;
     const mode = pickMode;
     void C.chainBeginRun(mode).then(
@@ -1106,7 +1113,14 @@ function heroOffer(): string[] {
         chainTownChanged();
         render();
       },
-      (e) => { chainStarting = false; chainRankedAsk = false; toast = (e as Error).message; chainTownChanged(); render(); },
+      (e) => {
+        chainStarting = false; chainRankedAsk = false; toast = (e as Error).message;
+        chainOfferRetryAt = Date.now() + 30_000;
+        // a Ranked draw may have dropped the Casual offer (drop_pick) before it failed: that offer is gone on chain
+        if (chainChoiceMode === 'casual' && mode === 'ranked') chainChoices = null;
+        chainTownChanged();
+        render();
+      },
     );
   }
   return chainChoiceMode === pickMode ? chainChoices ?? [] : [];
@@ -1181,7 +1195,7 @@ function renderTitle() {
         <div class="pk-face pk-front">
           <span class="pk-shine" aria-hidden="true"></span>
           <span class="pk-own">${ownWord(h.id)}</span>
-          ${heroArt(h.id, '', look(h.id))}
+          ${myHeroArt(h.id, '', look(h.id))}
           <b class="pk-nm">${h.name}</b>
           <span class="pk-tag">${lineLabel(h.line)}</span>
           ${pickStatusHTML(h.id)}
@@ -1267,7 +1281,7 @@ function allHeroesStripHTML(): string {
   const order = { have: 0, trial: 1, none: 2 } as const;
   const list = [...HEROES].sort((a, b) => order[heroOwnState(a.id)] - order[heroOwnState(b.id)]);
   const chips = list
-    .map((h) => `<span class="pk-chip own-${heroOwnState(h.id)}" title="${esc(`${h.name} · ${ownWord(h.id)}`)}">${heroArt(h.id, 'tiny', 0)}<small>${esc(h.name)}</small></span>`)
+    .map((h) => `<span class="pk-chip own-${heroOwnState(h.id)}" title="${esc(`${h.name} · ${ownWord(h.id)}`)}">${myHeroArt(h.id, 'tiny', 0)}<small>${esc(h.name)}</small></span>`)
     .join('');
   const n = FU.farm.owned.length;
   return `<div class="pk-all glass"><b>${L(`ฮีโร่ทั้งหมด · มีแล้ว ${n}/${HEROES.length}`, `All heroes · yours ${n}/${HEROES.length}`)}</b><div class="pk-chips">${chips}</div><button class="small ghost" data-a="goto" data-i="hall">${L('ปลดที่หอฮีโร่', 'Unlock in the Hero Hall')}</button></div>`;
@@ -2903,7 +2917,7 @@ function renderProfile() {
       if (view === 'profile') render();
     });
   }
-  return P.profilePage(profileData, M.serverName() ?? playerName(), profileLoading, heroArt, chainProfileCard());
+  return P.profilePage(profileData, M.serverName() ?? playerName(), profileLoading, myHeroArt, chainProfileCard());
 }
 /** chain mode: the profile page's card of what the chain holds (best score, runs, wallet); read once per visit */
 let chainProf: Chain.ChainProfile | null = null;
@@ -4611,7 +4625,7 @@ async function chainBoot(interactive = false, take = false) {
       CB = board;
       R.setChainQueue(chain.chainQueue);
       ui.mountChainUi();
-      ui.setChainHandlers({ login: () => void chainBoot(true), logout: chainLogout, take: () => void chainBoot(true, true) });
+      ui.setChainHandlers({ login: () => void chainBoot(true), logout: () => chainLogout(), take: () => void chainBoot(true, true) });
       ui.setBusyQuiet(() => view === 'fighting');
       // a collect's lucky-find roll landed after the town already showed the collect: the finds, then the town again
       C.onChainFound((ids) => {
@@ -4624,6 +4638,8 @@ async function chainBoot(interactive = false, take = false) {
       });
       // the wallet's name#TAG (chosen once at its first connect) is the player's name in this mode
       ui.setOnNamed((n) => { store(NAME_KEY, n); if (view === 'title' || view === 'profile') render(); });
+      // the town actions shown at once have all landed: show the chain's town in place of the prediction
+      C.onChainTownConfirmed(() => { void FU.reloadFarm(() => { if (view === 'town') render(); }); });
       // a town action shown at once was refused when it reached the chain: say so, show the chain's town again
       C.onChainSyncFail((msg) => {
         toast = L('เชนไม่รับการกระทำล่าสุดในเมือง: ', 'The chain refused your last town action: ') + FU.errText(new Error(msg));
@@ -4631,7 +4647,8 @@ async function chainBoot(interactive = false, take = false) {
         render();
       });
       // Phantom disconnected the site: log out here too (the gate covers the game until a wallet connects again)
-      C.onWalletGone(() => { void chainLogout(); });
+      // the wallet went away by itself: stop the game, keep this browser's session key (connecting again resumes)
+      C.onWalletGone(() => { void chainLogout(true); });
     } catch (e) {
       chainConn = 'error';
       toast = L('\u0e42\u0e2b\u0e25\u0e14 chain \u0e44\u0e21\u0e48\u0e2a\u0e33\u0e40\u0e23\u0e47\u0e08 \u0e01\u0e23\u0e38\u0e13\u0e32\u0e42\u0e2b\u0e25\u0e14\u0e2b\u0e19\u0e49\u0e32\u0e43\u0e2b\u0e21\u0e48', 'Could not load chain mode. Please reload the page.');
@@ -4681,13 +4698,13 @@ async function chainBoot(interactive = false, take = false) {
   }
   render();
 }
-async function chainLogout() {
-  await C.chainLogout();
+async function chainLogout(walletGone = false) {
+  await C.chainLogout({ walletGone });
   chainConn = 'off';
   run = null;
   chainChoices = null;
   view = 'town';
-  toast = L('ออกจากระบบแล้ว', 'Logged out');
+  toast = walletGone ? L('wallet ตัดการเชื่อมต่อ: เข้าสู่ระบบอีกครั้งเพื่อเล่นต่อ', 'Wallet disconnected: log in again to carry on') : L('ออกจากระบบแล้ว', 'Logged out');
   render();
 }
 async function chainStart(hero: string) {

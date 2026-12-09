@@ -9,7 +9,7 @@ import * as F from '../../../sim/farm';
 import * as C from '../../../sim/cosmetics';
 import type { FarmOpReq, FarmView } from '../../app/api';
 import * as V from '../../../shared/vault';
-import { chainFound, chainParts, chainQuietRoll, chainSyncFail, chainTrack } from './chain';
+import { chainFound, chainParts, chainQuietRoll, chainSyncFail, chainTownConfirmed, chainTrack, setTownTail, townSettled } from './chain';
 import { chainOvertime, chainOvertimeSeals } from './towerChain';
 import { encodeTownOps, farmOfBytes, FARM_SIZE, ROLLING_OPS, variantOf } from './farmBytes';
 
@@ -155,10 +155,8 @@ async function sendTown(ops: (FarmOpReq | { op: 'hatch'; slot: number })[], quie
 const u32le = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
 
 // ---------- plain actions at once: the town shows the result, the chain confirms behind it ----------
-/** background town sends, one after the other (each one's result is already on screen) */
-let townTail: Promise<unknown> = Promise.resolve();
+/** background town sends still on their way (the queue itself: chain.ts townSettled) */
 let townPending = 0;
-const townSettled = () => townTail.catch(() => {});
 
 /**
  * The game's own rules (sim/farm.ts applyOp, which the program ports) on a copy of the town: the reason a refused
@@ -206,7 +204,8 @@ export async function chainFarmOps(ops: FarmOpReq[]): Promise<FarmView> {
     const view = viewOf(guess.farm, guess.stardust, await readMonument(season), season, await chainOvertimeSeals());
     const findsBefore = { ...(before.finds ?? {}) };
     townPending++;
-    townTail = townSettled()
+    let ok = true;
+    setTownTail(townSettled()
       .then(() => sendTown(ops, true))
       .then((p) => {
         if (!rolling) return;
@@ -215,8 +214,12 @@ export async function chainFarmOps(ops: FarmOpReq[]): Promise<FarmView> {
         for (const x of F.FINDS) for (let k = findsBefore[x.id] ?? 0; k < (f.finds?.[x.id] ?? 0); k++) found.push(x.id);
         if (found.length) chainFound(found);
       })
-      .catch((e) => chainSyncFail((e as Error).message))
-      .finally(() => { townPending--; });
+      .catch((e) => { ok = false; chainSyncFail((e as Error).message); })
+      .finally(() => {
+        townPending--;
+        // the town on screen was a prediction: once the last send behind it lands, show what the chain holds
+        if (ok && !townPending) chainTownConfirmed();
+      }));
     return { ...view, ...(overtimeGot ? { overtimeGot } : {}) };
   }
   // Overtime: on the day's first collect, each working hero who wears a Seal adds its morning hours (sent first: the
@@ -241,6 +244,7 @@ export async function chainFarmOps(ops: FarmOpReq[]): Promise<FarmView> {
 }
 
 export async function chainHatch(slot: number): Promise<{ got: string; rarity: C.Rarity; dupe: number; farm: FarmView }> {
+  if (townPending) await chainTrack('send', townSettled, 'earlier town action');
   const season = parts().cfg.season;
   const p = await sendTown([{ op: 'hatch', slot }]);
   const d = dv(p);

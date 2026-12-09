@@ -1,5 +1,5 @@
-//! Mochi Moon game program. The authoritative rules are `mochi-engine` (bit-exact with the TS game, sim v22 /
-//! run v14); this program adds what only the chain can enforce:
+//! Mochi Moon game program. The authoritative rules are `mochi-engine` (bit-exact with the TS game, sim v23 /
+//! run v15, Classic rules only); this program adds what only the chain can enforce:
 //! - the secret seed lifecycle (onchain/docs/RANDOMNESS.md): one VRF request per run, the secret in a `RunSecret`
 //!   account nobody can read (zero-member permission), a public commitment at run start, the secret revealed at run
 //!   end; every roll (shop, rerolls, bonuses, stars, wishes, relics, marks, fight seed, opponent) comes from it
@@ -53,7 +53,8 @@ pub const POOL_MAGIC: u32 = 0x4D50_4F31; // "MPO1"
 pub const RANK_MAGIC: u32 = 0x4D52_4B31; // "MRK1"
 pub const SECRET_MAGIC: u32 = 0x4D53_4331; // "MSC1"
 pub const SSECRET_MAGIC: u32 = 0x4D53_5331; // "MSS1"
-/// layout 4 = sim v22 / run v14 (RunState 184 B, 93-byte builds, 7-byte ghost skills, RunSecret)
+/// Player / Pool account layout (RunState 184 B, 93-byte builds, 7-byte ghost skills, RunSecret); the fight rules are
+/// checked apart, by SIM_VERSION (sim v23: a Classic fight is computed exactly as in v22)
 pub const LAYOUT: u16 = 6;
 pub const BUILD_BYTES: usize = core::mem::size_of::<Build>();
 /// a VRF request that got no callback for this many slots may be re-sent (same run, output never seen)
@@ -101,6 +102,11 @@ pub const VRF_IDENTITY_BUMP: u8 = 255;
 /// The VRF program's scoped identity for this program (["identity", this program], VRF program): the only signer
 /// our VRF callbacks accept. The SDK's `#[vrf_callback]` derives it on every callback; here it is a constant.
 pub const VRF_SCOPED_IDENTITY: Pubkey = pubkey!("Ca8vDCEQQmG1EsPLNDrZr9SZCzyEoaQcdM6Es7XLmtUh");
+/// The only key that may open a season (and with it a pool, ranking, board, monument: their `has_one = admin`). An open
+/// `init_season` let any wallet make its own season, and every new season gives a Tower record a fresh bank and fresh
+/// first clears (climb.rs roll_record). The devnet test program's upgrade authority; a local build (`--features
+/// local`, whose scripts make a new admin each run) leaves it open. Another deployment changes it with its program id.
+pub const SEASON_ADMIN: Pubkey = pubkey!("DcU6JyYwc8c4hbZooiM9dTkN2QNtNowjWQB2pByDdBvm");
 
 #[ephemeral]
 #[program]
@@ -111,6 +117,8 @@ pub mod mochi_game {
 
     /// `secret_commit` = sha256(season secret): fixes the season secret before any run starts (RANDOMNESS.md §2)
     pub fn init_season(ctx: Context<InitSeason>, id: u32, start_ts: i64, end_ts: i64, secret_commit: [u8; 32]) -> Result<()> {
+        #[cfg(not(feature = "local"))]
+        require_keys_eq!(ctx.accounts.admin.key(), SEASON_ADMIN, GameError::NotOwner);
         ctx.accounts.season.secret_commit = secret_commit;
         require!(end_ts > start_ts, GameError::BadTime);
         let s = &mut ctx.accounts.season;
@@ -477,9 +485,11 @@ pub mod mochi_game {
         start_run(&mut pl, hero, sx.rs);
         // the moonlit (shiny) roll (routes/farm.ts startRunGate): once per run, at most SHINY_ROLLS_PER_DAY a day,
         // 1 in 1024, from the run's private secret. The wallet's Profile comes as the first remaining account (the
-        // town's day counter and its moonlit heroes); choices[3] = 1 marks this run's hero moonlit.
+        // town's day counter and its moonlit heroes); choices[3] = 1 marks this run's hero moonlit. It is required:
+        // left out, the roll would rest on the TEE's empty simulation to keep the 5-a-day cap.
         pl.choices[3] = 0;
-        if let Some(acc) = ctx.remaining_accounts.first() {
+        {
+            let acc = ctx.remaining_accounts.first().ok_or(GameError::BadAccount)?;
             let mut p = view_mut::<Profile>(acc)?;
             town::check_profile_of(&p, &pl.owner)?;
             let now = town::now_ms()?;
@@ -834,6 +844,10 @@ pub mod mochi_game {
     /// owner: approve a session key for the Tower (as set_profile_session)
     pub fn set_tower_session(ctx: Context<TowerOwner>, key: Pubkey, expiry: i64) -> Result<()> {
         climb::do_set_tower_session(ctx, key, expiry)
+    }
+    /// owner: forget the Tower's session key at once (log out sends it with revoke_session / revoke_profile_session)
+    pub fn revoke_tower_session(ctx: Context<TowerOwner>) -> Result<()> {
+        climb::do_revoke_tower_session(ctx)
     }
     /// TEE, owner or session key: lock a team (with its worn Seals and Kit, the supply rule and the supplies taken)
     /// for a counted climb (spends a banked climb) and ask the VRF for its seed

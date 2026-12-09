@@ -64,7 +64,7 @@ step('Rust engine vs TS: cargo test (fights, runs, ghost storage, towns, Tower c
 const rel = (f: string) => path.relative(path.join(engine, 'mochi-engine'), f).split(path.sep).join('/');
 const bytesFile = path.join(engine, 'diff', 'farm-bytes.txt');
 const env = { MOCHI_DIFF: rel(casesFile), MOCHI_RUNS: rel(runsFile), MOCHI_FARM: rel(farmFile), MOCHI_FARM_BYTES: rel(bytesFile), MOCHI_TOWER: rel(towerFile) };
-const cargoArgs = ['test', '--release', '-p', 'mochi-engine', '--test', 'diff', ...(withRuns ? ['--test', 'run_diff', '--test', 'ghost_roundtrip', '--test', 'farm_diff', '--test', 'tower_diff'] : []), '--', '--nocapture'];
+const cargoArgs = ['test', '--release', '-p', 'mochi-engine', '--test', 'diff', ...(withRuns ? ['--test', 'run_diff', '--test', 'ghost_roundtrip', '--test', 'farm_diff', '--test', 'tower_diff', '--test', 'tower_chunk', '--test', 'tower_scan'] : []), '--', '--nocapture'];
 const hasCargo = spawnSync('cargo --version', { stdio: 'ignore', shell: true }).status === 0;
 // Windows without Visual Studio's linker: the GNU toolchain links on its own (rustup toolchain install stable-x86_64-pc-windows-gnu)
 const gnu = process.platform === 'win32' && hasCargo && /windows-gnu/.test(spawnSync('rustup toolchain list', { encoding: 'utf8', shell: true }).stdout ?? '');

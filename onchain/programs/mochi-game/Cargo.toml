@@ -1,7 +1,7 @@
 [package]
 name = "mochi-game"
 version = "0.1.0"
-description = "Mochi Moon on-chain game (sim v22): real engine, secret seed (VRF), zero-copy state, phase guards, batching, compressed ghosts"
+description = "Mochi Moon on-chain game (sim v23): real engine, secret seed (VRF), zero-copy state, phase guards, batching, compressed ghosts"
 edition = "2021"
 
 [lib]

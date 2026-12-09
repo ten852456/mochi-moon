@@ -5,7 +5,7 @@
 import { PublicKey } from '@solana/web3.js';
 import type { Line } from '../../../sim/types';
 import type { MarketOpReq, MarketView, VaultView } from '../../app/api';
-import { chainParts } from './chain';
+import { chainParts, townSettled } from './chain';
 import { chainFarm } from './townChain';
 import { chainVault, itemNo, kitOf, le16, le32, readTower, sealOf, storeOf } from './towerChain';
 
@@ -99,6 +99,7 @@ const parseId = (id: string) => {
 };
 
 export async function chainMarketOp(body: MarketOpReq): Promise<OpOut> {
+  await townSettled();
   const c = parts();
   const signer = c.Rd(c.session.publicKey, true);
   const done = async (extra: Partial<OpOut>): Promise<OpOut> => {
@@ -138,8 +139,9 @@ export async function chainMarketOp(body: MarketOpReq): Promise<OpOut> {
       const row = (await readListings()).find((r) => r.shard === shard && r.slot === slot && r.nonce === nonce);
       if (!row || row.price > body.max) throw new Error('the offer changed: look again');
       const sellerProfile = c.pda([c.enc('profile'), new PublicKey(row.seller).toBytes()]);
-      await c.sendSession([c.ix('market_buy', [...le16(slot), ...le32(nonce), ...le32(body.max)], [
-        signer, c.W(c.towerPda()), c.W(c.profilePda()), c.W(marketPda(shard)), c.W(sellerProfile),
+      // a buy pays stardust out of the Profile: the wallet signs it (program market.rs do_buy), not the session key
+      await c.sendOwner(c.game, [c.ix('market_buy', [...le16(slot), ...le32(nonce), ...le32(body.max)], [
+        c.Rd(c.owner, true), c.W(c.towerPda()), c.W(c.profilePda()), c.W(marketPda(shard)), c.W(sellerProfile),
       ])]);
       return done({ bought: { key: keyOf(row.kind, row.item), price: row.price, from: 'player' } });
     }

@@ -248,7 +248,8 @@ pub fn do_farm_request(ctx: Context<FarmRequest>, ops: Vec<u8>) -> Result<()> {
     let (owner, req) = {
         let mut p = profile_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
         require!(p.pend_state == PEND_NONE, GameError::Pending);
-        require!(ops.len() <= PEND_BYTES, GameError::BatchSize);
+        // pend_len is a u8: a batch of exactly PEND_BYTES would be stored as 0 and applied as nothing
+        require!(ops.len() < PEND_BYTES, GameError::BatchSize);
         let (acts, n) = decode_batch(&ops)?;
         let f = Farm::from_bytes(&p.farm);
         check_monument(&*ctx.accounts.monument.load()?, sid)?;

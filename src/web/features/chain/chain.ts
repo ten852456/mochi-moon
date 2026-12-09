@@ -38,6 +38,7 @@ import { BONUS_KINDS } from '../../../sim/links';
 import { RELICS, RELIC_DAYS } from '../../../sim/relics';
 import { costText, SESSION_LOW, SESSION_TOP_UP, setupCost, SIZES, sol, type Acct, type SetupCost } from './setupCost';
 import { friendlyChainError } from './chainErrors';
+import { L } from '../../../shared/i18n';
 
 export interface ChainConfig {
   mode?: 'local' | 'tee';
@@ -250,7 +251,7 @@ const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda(
 const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), W(towerPda())];
 const tee = () => cfg!.mode === 'tee';
 /** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
-export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, pda, enc, u32, u16, seasonPda, profilePda, towerPda, slicePda, boardPda } : null);
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, profilePda, towerPda, slicePda, boardPda } : null);
 
 /** `delegate` / `set_permission` kinds (program K_*) */
 const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8;
@@ -391,6 +392,10 @@ export const chainFound = (ids: string[]) => foundFn(ids);
 let syncFail: (msg: string) => void = (m) => console.error('[chain] background action failed:', m);
 export const onChainSyncFail = (f: (msg: string) => void) => { syncFail = f; };
 export const chainSyncFail = (msg: string) => syncFail(msg);
+/** the town's background sends all landed: the UI reads the town again (the chain's, in place of the prediction) */
+let townConfirmedFn: () => void = () => {};
+export const onChainTownConfirmed = (f: () => void) => { townConfirmedFn = f; };
+export const chainTownConfirmed = () => townConfirmedFn();
 let rolledInAction = false;
 let failedInAction = false;
 function busySig(sig: string) { busy.sig = sig; busyEmit(); }
@@ -527,7 +532,7 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   const burner = new URLSearchParams(location.search).get('wallet') === 'burner';
   const say = (state: ChainStatus, msg: string) => { console.info('[chain] step:', msg || state); setChainStatus(state, msg); onStatus(msg); };
   if (ph && !burner) {
-    say('connecting', 'connecting Phantom…');
+    say('connecting', L('กำลังเชื่อมต่อ Phantom…', 'connecting Phantom…'));
     phantom = ph;
     try {
       owner = (await within(ph.connect(silent ? { onlyIfTrusted: true } : undefined), silent ? 15_000 : 120_000, 'Phantom connect (open / unlock Phantom)')).publicKey;
@@ -536,18 +541,7 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
       setChainStatus('loggedout');
       throw silent ? new NotLoggedIn('not logged in') : e;
     }
-    ph.on?.('accountChanged', () => location.reload());
-    // the site disconnected in Phantom (or Phantom locked it out): the game stops until a wallet connects again
-    ph.on?.('disconnect', () => { if (phantom === ph && !loggingOut) walletGone(); });
-    // Phantom sends no event (and keeps isConnected true) when the site is removed in its Connected apps: when the
-    // player comes back to this tab, ask Phantom silently whether the site is still trusted (as a page load does)
-    const recheck = () => {
-      if (phantom !== ph) { removeEventListener('focus', recheck); document.removeEventListener('visibilitychange', recheck); return; }
-      if (document.visibilityState !== 'visible' || loggingOut) return;
-      ph.connect({ onlyIfTrusted: true }).catch(() => { if (phantom === ph && !loggingOut) walletGone(); });
-    };
-    addEventListener('focus', recheck);
-    document.addEventListener('visibilitychange', recheck);
+    wireWallet(ph);
     session = loadKey(sessionStore(owner), true)!;
   } else {
     phantom = null;
@@ -560,7 +554,7 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   }
   if (tee()) {
     const url = cfg!.tee!.startsWith('/') ? `${location.origin}${cfg!.tee}` : cfg!.tee!;
-    say('connecting', 'logging in to the MagicBlock TEE…');
+    say('connecting', L('กำลังเข้าสู่ระบบ MagicBlock TEE…', 'logging in to the MagicBlock TEE…'));
     game = new Connection(`${url}?token=${await within(teeToken(url), 30_000, 'TEE login')}`, 'confirmed');
   } else {
     game = base;
@@ -570,7 +564,7 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   }
   const burnerOwner = owner.equals(session.publicKey);
   rate = 0;
-  say('connecting', 'looking for your accounts…');
+  say('connecting', L('กำลังหาบัญชีของคุณ…', 'looking for your accounts…'));
   const [pInfo, profInfo, towerInfo] = await within(base.getMultipleAccountsInfo([playerPda(), profilePda(), towerPda()], 'confirmed'), 30_000, 'Solana RPC (accounts)');
   const fresh = !pInfo, noProfile = !profInfo, noTower = !towerInfo;
   // the game key's SOL: topped up only when it runs low (a key kept from an earlier season or visit still has its SOL)
@@ -603,8 +597,9 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   if (setup.length || tower.length) {
     const cost = setupCost({ rate: await rentRate(), make: made, delegate: tee() ? made : [], topUp, txs: [setup, tower].filter((t) => t.length).length, refund: old.reduce((s, o) => s + o.lamports, 0) });
     await checkFunds(cost);
-    const what = [fresh ? 'your season account' : '', noProfile ? 'your town' : '', noTower ? 'your Tower' : '', topUp ? `${sol(topUp)} SOL for this browser's game key` : ''].filter(Boolean).join(', ');
-    say('approve', `approve in your wallet: ${what || 'set up'} (${sol(cost.total)} SOL${old.length ? `, ${sol(old.reduce((s, o) => s + o.lamports, 0))} back from your last season` : ''})`);
+    const what = [fresh ? L('บัญชีซีซัน', 'your season account') : '', noProfile ? L('เมืองของคุณ', 'your town') : '', noTower ? L('หอคอยของคุณ', 'your Tower') : '', topUp ? L(`${sol(topUp)} SOL สำหรับกุญแจเกมของเบราว์เซอร์นี้`, `${sol(topUp)} SOL for this browser's game key`) : ''].filter(Boolean).join(', ');
+    const back = old.length ? sol(old.reduce((s, o) => s + o.lamports, 0)) : '';
+    say('approve', L(`อนุมัติใน wallet: ${what || 'ตั้งค่า'} (${sol(cost.total)} SOL${back ? `, ได้คืน ${back} จากซีซันที่แล้ว` : ''})`, `approve in your wallet: ${what || 'set up'} (${sol(cost.total)} SOL${back ? `, ${back} back from your last season` : ''})`));
     await sendOwnerAll(base, [setup, tower]);
   }
   const waitPlayer = async (what: string) => {
@@ -615,9 +610,9 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     return q;
   };
   let p: Uint8Array | null = null;
-  if (fresh || burnerOwner) p = await waitPlayer(tee() ? 'waiting for your account on the TEE…' : 'reading your account…');
+  if (fresh || burnerOwner) p = await waitPlayer(tee() ? L('กำลังรอบัญชีของคุณบน TEE…', 'waiting for your account on the TEE…') : L('กำลังอ่านบัญชีของคุณ…', 'reading your account…'));
   else {
-    say('connecting', 'reading your account…');
+    say('connecting', L('กำลังอ่านบัญชีของคุณ…', 'reading your account…'));
     for (let i = 0; i < 3 && !(p = await player()); i++) await sleep(1000);
   }
   // owner approval 2 (game RPC; first time / new browser key / after expiry): approve this browser's key on the season
@@ -645,12 +640,12 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     approve.push(ix('set_tower_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(tw)]));
     if (tee()) approve.push(permissionIx(K_TOWER, tw));
     if (tee()) {
-      say('connecting', 'waiting for your Tower on the TEE…');
+      say('connecting', L('กำลังรอหอคอยของคุณบน TEE…', 'waiting for your Tower on the TEE…'));
       for (let i = 0; i < 60 && !(await game.getAccountInfo(tw, 'confirmed').catch(() => null)); i++) await sleep(1500);
     }
   }
   if (approve.length) {
-    if (!burnerOwner) say('approve', 'approve in your wallet: let this browser play for 7 days');
+    if (!burnerOwner) say('approve', L('อนุมัติใน wallet: ให้เบราว์เซอร์นี้เล่นได้ 7 วัน', 'approve in your wallet: let this browser play for 7 days'));
     await sendOwner(game, approve);
     if (!live && !burnerOwner) p = await waitPlayer('reading your account…');
   }
@@ -774,12 +769,21 @@ const SLICES_KEY = 'arena.chain.slices';
  */
 export async function chainBeginRun(mode: ChainMode = 'ranked'): Promise<{ choices: string[]; preview: Record<string, (Offer | null)[]>; lookSeed: number; mode: ChainMode }> {
   let p = (await player())!;
+  // the last run ended but its finish_run did not land (a failed send, a closed tab): archive it first. Without this
+  // the draw below waited 120 s for an offer that could never come, and the hero screen asked again on every render.
+  if (p[OFF.status] === ST.ENDED && !p[OFF.pendState]) {
+    setChainStatus('sending', L('กำลังจบรอบที่แล้วบนเชน…', 'finishing your last run on chain…'));
+    await chainFinish();
+    p = (await player())!;
+  }
+  if (p[OFF.status] === ST.FINAL) throw new Error(L('ซีซันนี้ปิดแล้วสำหรับบัญชีของคุณ', 'this season is closed for your account'));
+  if (p[OFF.status] !== ST.IDLE && p[OFF.status] !== ST.PICK && p[OFF.status] !== ST.WAIT_VRF) throw new Error(L('รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่', 'your last run is not finished on chain yet: try again in a moment'));
   if (p[OFF.status] === ST.PICK && modeOf(p) === 'casual' && mode === 'ranked') {
     await sendSession([ix('drop_pick', [], keysP())]);
     p = (await player())!;
   }
   if (p[OFF.status] === ST.IDLE) {
-    setChainStatus('sending', 'rolling your run on chain…');
+    setChainStatus('sending', L('กำลังสุ่มรอบของคุณบนเชน…', 'rolling your run on chain…'));
     await sendSession([ix(mode === 'casual' ? 'begin_casual' : 'begin_run', [], keysBegin())]);
   }
   p = await waitRandom((q) => q[OFF.status] === ST.PICK, () => ix('retry_vrf', [], keysBegin()), 'run start');
@@ -866,7 +870,7 @@ export async function chainRoll(code: number, a = 0, b = 0, what = 'rolling on c
 
 /** A request sent before (e.g. before a reload) still waits: wait for its answer, return the run after it. */
 export async function chainWaitPending(): Promise<Uint8Array> {
-  setChainStatus('sending', 'waiting for your last action on chain…');
+  setChainStatus('sending', L('กำลังรอการกระทำล่าสุดบนเชน…', 'waiting for your last action on chain…'));
   const p = await waitRandom((q) => q[OFF.pendState] === 0, () => ix('retry_request', [], keysReq()), 'last action');
   setChainStatus('ready');
   return p.slice(OFF.run, OFF.run + 184);
@@ -907,12 +911,16 @@ export const nameKey = (name: string) => sha256(enc(name).map((b) => (b >= 65 &&
 const claimPda = (name: string, tag: number) => pda([enc('name'), nameKey(name), Uint8Array.of(tag & 0xff, tag >> 8)]);
 /** "name#1A2B" */
 export const tagged = (name: string, tag: number) => `${name}#${tag.toString(16).toUpperCase().padStart(4, '0')}`;
+/** zero-width and bidi format characters: the program's board::invisible refuses the same list */
+const INVISIBLE: [number, number][] = [[0xad, 0xad], [0x34f, 0x34f], [0x61c, 0x61c], [0x115f, 0x1160], [0x17b4, 0x17b5], [0x180b, 0x180f], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x206f], [0x3164, 0x3164], [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0xffa0, 0xffa0], [0xfff0, 0xfff8], [0xe0000, 0xe0fff]];
+const invisibleChar = (c: number) => INVISIBLE.some(([a, b]) => c >= a && c <= b);
 /** a name the program accepts (board::check_base_name), with this game's length limit; null = fine, else why not */
 export function nameProblem(name: string): string | null {
   if (!name) return 'empty';
   if (name.trim() !== name) return 'space at an end';
   // Rust char::is_control: U+0000-001F and U+007F-009F
   if ([...name].some((ch) => { const c = ch.codePointAt(0)!; return ch === '#' || c < 0x20 || (c >= 0x7f && c <= 0x9f); })) return 'no # or control characters';
+  if ([...name].some((ch) => invisibleChar(ch.codePointAt(0)!))) return 'no invisible or text-direction characters';
   if ([...name].length > NAME_CHARS || enc(name).length > NAME_BASE_BYTES) return 'too long';
   return null;
 }
@@ -947,9 +955,14 @@ export async function chainClaimName(name: string): Promise<string> {
     if (await base.getAccountInfo(claimPda(name, tag), 'confirmed')) continue;
     const data = [...u32(enc(name).length), ...enc(name), tag & 0xff, tag >> 8, ...nameKey(name)];
     await sendOwner(base, [ix('claim_name', data, [W(owner, true), W(pnamePda(owner)), W(claimPda(name, tag)), Rd(SystemProgram.programId)])]);
-    names.delete(owner.toBase58());
-    const got = await chainMyName();
-    if (got) return got;
+    // the claim landed: wait for the RPC to show it, never send a second claim because a read lagged behind
+    for (let k = 0; k < 20; k++) {
+      names.delete(owner.toBase58());
+      const got = await chainMyName();
+      if (got) return got;
+      await sleep(500);
+    }
+    throw new Error(L('บันทึกชื่อแล้ว อีกสักครู่จะขึ้นที่นี่', 'your name is saved: it shows here in a moment'));
   }
   throw new Error('no free tag found for that name: try another name');
 }
@@ -986,7 +999,35 @@ export async function chainState(): Promise<ChainStart | null> {
 }
 
 /** set by the UI: the wallet went away (Phantom disconnected this site) */
+/**
+ * The town's background sends (townChain: an action shown at once, confirmed behind), one after the other. Every
+ * other send that reads or writes the Profile (hatch, Overtime, the store, the Tower, the market) waits for them
+ * first, so it never builds on a town the chain has not caught up with.
+ */
+let townTail: Promise<unknown> = Promise.resolve();
+export const townSettled = () => townTail.catch(() => {});
+export const setTownTail = (p: Promise<unknown>) => { townTail = p; };
 let walletGone: () => void = () => {};
+/**
+ * The wallet's events, wired ONCE per Phantom object (a log out and log in again gets the same object: wiring on
+ * every connect piled the handlers up, and each pile fired walletGone and a silent connect again).
+ */
+let wiredWallet: Phantom | null = null;
+function wireWallet(ph: Phantom) {
+  if (wiredWallet === ph) return;
+  wiredWallet = ph;
+  ph.on?.('accountChanged', () => { if (phantom === ph) location.reload(); });
+  // the site disconnected in Phantom (or Phantom locked it out): the game stops until a wallet connects again
+  ph.on?.('disconnect', () => { if (phantom === ph && !loggingOut) walletGone(); });
+  // Phantom sends no event (and keeps isConnected true) when the site is removed in its Connected apps: when the
+  // player comes back to this tab, ask Phantom silently whether the site is still trusted (as a page load does)
+  const recheck = () => {
+    if (phantom !== ph || document.visibilityState !== 'visible' || loggingOut) return;
+    ph.connect({ onlyIfTrusted: true }).catch(() => { if (phantom === ph && !loggingOut) walletGone(); });
+  };
+  addEventListener('focus', recheck);
+  document.addEventListener('visibilitychange', recheck);
+}
 export const onWalletGone = (f: () => void) => { walletGone = f; };
 
 // ---------------- what the chain UI shows (chainUi.ts) ----------------
@@ -1024,7 +1065,7 @@ export interface ChainProfile {
   status: string;
   run: { hero: string; day: number; wins: number; losses: number; hp: number; gold: number; phase: string } | null;
 }
-const STATUS_NAMES = ['idle', 'picking a hero', 'in a run', 'run ended', 'season finalized', 'waiting for randomness'];
+const STATUS_NAMES = () => [L('ว่าง', 'idle'), L('กำลังเลือกฮีโร่', 'picking a hero'), L('อยู่ในรอบ', 'in a run'), L('รอบจบแล้ว', 'run ended'), L('ปิดซีซันแล้ว', 'season finalized'), L('รอผลสุ่ม', 'waiting for randomness')];
 
 /** Everything the profile window shows, read from the chain (the session key can read the private account). */
 export async function chainProfile(): Promise<ChainProfile | null> {
@@ -1042,7 +1083,7 @@ export async function chainProfile(): Promise<ChainProfile | null> {
     player: playerPda().toBase58(), program: cfg.program, season: cfg.season,
     ownerSol: ownerSol / 1e9, sessionSol: sessionSol / 1e9,
     runsStarted: dv ? dv.getUint32(OFF.runNo, true) : 0, bestScore: dv ? dv.getUint32(OFF.bestScore, true) : 0,
-    status: p ? STATUS_NAMES[p[OFF.status]] ?? '?' : 'no account yet',
+    status: p ? STATUS_NAMES()[p[OFF.status]] ?? '?' : L('ยังไม่มีบัญชี', 'no account yet'),
     run: run ? { hero: run.hero, day: run.day, wins: run.wins, losses: run.losses, hp: run.hp, gold: run.gold, phase: run.phase } : null,
   };
 }
@@ -1050,7 +1091,13 @@ export async function chainProfile(): Promise<ChainProfile | null> {
 /** Owner revokes this browser's session key (wallet popup); the next action asks for a new approval. */
 export async function chainRevoke(): Promise<void> {
   if (!cfg || !owner || !session || owner.equals(session.publicKey)) throw new Error('nothing to revoke (burner wallet)');
-  await sendOwner(game, [ix('revoke_session', [], [Rd(owner, true), W(playerPda())])]);
+  await sendOwner(game, await revokeIxs());
+}
+/** the owner's three revokes: the season's Player, the Profile (town), the Tower (store, market) */
+async function revokeIxs(): Promise<TransactionInstruction[]> {
+  const out = [ix('revoke_session', [], [Rd(owner, true), W(playerPda())]), ix('revoke_profile_session', [], [Rd(owner, true), W(profilePda())])];
+  if (await game.getAccountInfo(towerPda(), 'confirmed').catch(() => null)) out.push(ix('revoke_tower_session', [], [Rd(owner, true), W(towerPda())]));
+  return out;
 }
 
 export const explorerUrl = (addr: string, kind: 'address' | 'tx' = 'address') =>
@@ -1062,13 +1109,27 @@ export const explorerUrl = (addr: string, kind: 'address' | 'tx' = 'address') =>
  * again (on any browser) continues it after approving a new session key.
  */
 let loggingOut = false;
-export async function chainLogout(): Promise<void> {
+/**
+ * `walletGone`: the wallet went away by itself (disconnected, locked, or a silent re-check on coming back to the tab
+ * failed), not the player's own log out: nothing can sign a revoke, and this browser KEEPS its session key, its SOL
+ * and the remembered login, so connecting again carries on without a new approval.
+ */
+export async function chainLogout(opts: { walletGone?: boolean } = {}): Promise<void> {
   if (loggingOut) return;
   loggingOut = true;
-  try { await logoutNow(); } finally { loggingOut = false; }
+  try { await logoutNow(!opts.walletGone); } finally { loggingOut = false; }
 }
-async function logoutNow(): Promise<void> {
-  if (cfg && session && owner && !owner.equals(session.publicKey)) {
+async function logoutNow(forget: boolean): Promise<void> {
+  // the session key stays valid on chain for up to 7 days unless revoked: ask the wallet once (best effort: a
+  // refused or failed approval still logs out, and the key is forgotten in this browser below)
+  if (forget && cfg && session && owner && phantom && !owner.equals(session.publicKey)) {
+    try {
+      await within(sendOwner(game, await revokeIxs()), 120_000, 'revoke the session key');
+    } catch (e) {
+      console.warn('[chain] the session key was not revoked', e);
+    }
+  }
+  if (forget && cfg && session && owner && !owner.equals(session.publicKey)) {
     try {
       const bal = await base.getBalance(session.publicKey);
       const fee = 5000;
@@ -1088,7 +1149,7 @@ async function logoutNow(): Promise<void> {
   releaseTab?.();
   releaseTab = null;
   tabLockFor = '';
-  for (const k of [...mine, 'arena.chain.key', 'arena.chain.teeToken', LOGIN_KEY]) {
+  for (const k of forget ? [...mine, 'arena.chain.key', 'arena.chain.teeToken', LOGIN_KEY] : []) {
     try { localStorage.removeItem(k); } catch { /* private mode */ }
   }
   phantom = null;

@@ -7,7 +7,12 @@ MagicBlock's production terms first.
 > **Sim v23 (2026-12-08, Moon Sprint):** the TS sim has per-run rules (`src/sim/rules.ts`); a build of a Moon Sprint
 > run carries a mark and its ultimate reaches Lv2 with 1 line skill at Lv3 (Classic: 3). The Rust fight engine takes
 > this as a parameter, `simulate_rules(a, b, [sprint_a, sprint_b], …)`; `simulate` is the Classic call and the stored
-> `Build` layout is unchanged, so the program and its accounts are as before (chain mode plays Classic only). Fights
+> `Build` layout is unchanged (chain mode plays Classic only), but `SIM_VERSION` went 22 → 23, and the program checks
+> it on every Player and Pool (`player_mut`, `check_pool`): an upgrade built from this branch makes the accounts of a
+> v22 season fail with `SimVersion`, so it needs a new season and a new `chain.json` (a Classic fight itself is
+> computed exactly as in v22). **The devnet test program (below) was built at `07cdaf2`, sim v22**: it does not have
+> this branch's v23 nor the review fixes of 2026-12-09 (season admin, wallet-only `market_buy`,
+> `revoke_tower_session`, `pick_hero` Profile required, names, the 256-byte batch, no listing mid-climb). Fights
 > are bit-exact for both rules: 2,000 / 2,000 cases, 1,256 of them with a Sprint build (`RUNS=0 npm run ts-to-rust`).
 > `run.rs` has the Classic run rules (next note) and does not know the Sprint run rules.
 >
@@ -92,7 +97,11 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   the Season account; the other kinds pass the program id for "none"). Permissions: Player and Profile = owner +
   session key, Tower = owner + session key; Monument, Tower board, market, Pool and Ranking = public; all others no
   members.
-- **admin / season:** `init_season` (+ season secret commitment), `init_season_secret`, `delegate` + `set_permission`
+- **admin / season:** `init_season` (+ season secret commitment; only `SEASON_ADMIN` may sign it, the devnet test
+  program's upgrade authority: an open `init_season` let any wallet make seasons, and each new season gives a Tower
+  record a fresh banked climb and fresh first clears; a `--features local` build leaves it open for its scripts' new
+  admins; another deployment changes the constant; run one season at a time, as the Tower record follows the season
+  it is used with), `init_season_secret`, `delegate` + `set_permission`
   (kind 2), `set_season_secret` (TEE, must match the commitment), `set_season_end`, `init_pool`, `init_ranking`,
   `delegate` + `set_permission` (kinds 3, 4), `init_monument` + `delegate` + `set_permission` (kind 6),
   `init_tower_board` + `delegate` + `set_permission` (kind 9; `scripts/season-monument.mts` makes both)
@@ -138,7 +147,10 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
 - **market (stage 4, src/market.rs):** `init_market(shard)` (any payer, 4 shards ["market", shard], public, kind 10),
   `market_list(kind, id, price)` (1 Moonstone, 2 Seal, 3 Kit; the item leaves the store; 10 a player),
   `market_cancel(slot, nonce)`, `market_buy(slot, nonce, max)` (the buyer's stardust; the seller's Profile gets the
-  price less the 10% fee, burned). Prices are whole stardust, 1-100,000.
+  price less the 10% fee, burned; **the wallet signs a buy, never the session key**: a copied session key could buy
+  its holder's own overpriced listing). Prices are whole stardust, 1-100,000. Nothing is listed while a counted climb
+  is locked (`FightInProgress`). Log out sends `revoke_session`, `revoke_profile_session` and `revoke_tower_session`
+  in one wallet approval.
 - **season end:** `close_season`, `issue_proof`, `finalize_player` (scrub Player + RunSecret, commit back to Solana),
   `publish_root`, `clear_pool`, then players `claim_reward` with their Merkle proof; `close_player(season)` (Solana,
   anyone: a FINAL Player + its RunSecret are closed, everything they hold goes to the owner in their seeds; the

@@ -19,7 +19,7 @@ import { hashSeed } from '../../../sim/rng';
 import * as TW from '../../../sim/tower';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView, TowerView, VaultOpReq, VaultView } from '../../app/api';
-import { buildOf, chainBusyNote, chainEnsureSlices, chainParts, chainTrack } from './chain';
+import { buildOf, chainBusyNote, chainEnsureSlices, chainParts, chainTrack, townSettled } from './chain';
 import { chainFarm } from './townChain';
 
 /** Tower offsets (8-byte discriminator + climb.rs Tower, 3,664 B; the store at 2,576, the band scores at 3,624) */
@@ -176,6 +176,7 @@ export async function chainOvertimeSeals(): Promise<{ seals: SealView[]; ready: 
 }
 /** the day's Overtime (sent before the day's first collect) */
 export async function chainOvertime(): Promise<void> {
+  await townSettled();
   const c = parts();
   await c.sendSession([c.ix('overtime', [], [c.Rd(c.session.publicKey, true), c.W(c.towerPda()), c.W(c.profilePda())])]);
 }
@@ -290,6 +291,7 @@ function encodeOp(o: VaultOpReq): number[] {
   }
 }
 async function storeAct(bytes: number[]): Promise<void> {
+  await townSettled();
   const c = parts();
   await c.sendSession([c.ix('store_act', [...le32(bytes.length), ...bytes], [c.Rd(c.session.publicKey, true), c.W(c.towerPda()), c.W(c.profilePda())])]);
 }
@@ -310,6 +312,7 @@ function chainCrack(id: number): Promise<CrackOut> {
   return chainTrack('random', () => crackWait(id), 'crack');
 }
 async function crackWait(id: number): Promise<CrackOut> {
+  await townSettled();
   const c = parts();
   const keys = async () => [c.W(c.session.publicKey, true), c.W(c.towerPda()), c.W(c.profilePda()), await boardOrNone(c.cfg.season), ...c.vrfTail()];
   let s = storeOf(await readTower());
@@ -429,6 +432,7 @@ function countedClimb(body: ClimbReq, onStatus: (s: string) => void): Promise<To
   return chainTrack('send', () => countedClimbRun(body, (s) => { chainBusyNote(s); onStatus(s); }), 'tower climb');
 }
 async function countedClimbRun(body: ClimbReq, onStatus: (s: string) => void): Promise<TowerClimbView> {
+  await townSettled();
   const c = parts();
   await chainEnsureSlices(onStatus);
   const tw = c.towerPda();

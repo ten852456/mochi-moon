@@ -40,10 +40,16 @@ pub fn unpack_build(o: &[u8]) -> Build {
 /// the chosen part of a name: what is left of NAME_MAX after "#" and 4 hex digits
 pub const NAME_BASE_MAX: usize = NAME_MAX - 5;
 
-/// A name a player may choose: 1..=NAME_BASE_MAX bytes of UTF-8, no '#', no control character, no space at either end.
+/// A name a player may choose: 1..=NAME_BASE_MAX bytes of UTF-8, no '#', no control character, no invisible or
+/// direction character (a name could otherwise look exactly like another player's), no space at either end.
 pub fn check_base_name(name: &[u8]) -> bool {
     let Ok(s) = core::str::from_utf8(name) else { return false };
-    !s.is_empty() && name.len() <= NAME_BASE_MAX && s.trim() == s && !s.chars().any(|c| c == '#' || c.is_control())
+    !s.is_empty() && name.len() <= NAME_BASE_MAX && s.trim() == s && !s.chars().any(|c| c == '#' || c.is_control() || invisible(c))
+}
+
+/// zero-width and bidi format characters (the web client's nameProblem refuses the same list)
+pub fn invisible(c: char) -> bool {
+    matches!(c as u32, 0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFF8 | 0xE0000..=0xE0FFF)
 }
 
 /// What a name is unique under: sha256 of it with ASCII letters in lower case ("Mochi" and "mochi" are one name; Thai
@@ -114,6 +120,9 @@ mod tests {
         assert!(check_base_name(b"Mochi"));
         assert!(check_base_name("มอนจิ 2".as_bytes()));
         assert!(!check_base_name(b""));
+        assert!(!check_base_name("Mochi\u{200B}".as_bytes()), "zero-width space");
+        assert!(!check_base_name("Mo\u{202E}chi".as_bytes()), "right-to-left override");
+        assert!(!check_base_name("\u{FEFF}Mochi".as_bytes()), "byte order mark");
         assert!(!check_base_name(b"a#b"));
         assert!(!check_base_name(b" Mochi"));
         assert!(!check_base_name(b"Mo\nchi"));

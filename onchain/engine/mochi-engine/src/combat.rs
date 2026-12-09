@@ -1,4 +1,5 @@
-//! The fight, sim v22. A rule-for-rule port of arena-game-jj/src/sim/combat.ts (+ execNode in skills.ts and the
+//! The fight, sim v23 (Classic and Sprint rules: simulate_rules). A rule-for-rule port of arena-game-jj/src/sim/combat.ts
+//! (+ execNode in skills.ts and the
 //! hero hooks in heroes.ts): same order of operations, same integer formulas, minus everything that only feeds the UI
 //! (events, per-block stats, trace). State lives in fixed-size arrays inside one heap block (SBF frames are 4 KB).
 use crate::data::*;

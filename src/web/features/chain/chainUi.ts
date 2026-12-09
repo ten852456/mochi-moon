@@ -562,13 +562,17 @@ async function askName() {
     <label class="cn-field"><input id="cn-name" maxlength="${C.NAME_CHARS}" autocomplete="off" spellcheck="false" placeholder="${L('ชื่อ', 'Name')}" aria-label="${L('ชื่อ', 'Name')}"><span aria-hidden="true">#????</span></label>
     <div class="cn-err" role="alert"></div>
     <div class="note">${L(`บันทึกบน Solana${ph ? ' (อนุมัติใน wallet ครั้งเดียว)' : ''} · ค่าเก็บข้อมูลประมาณ 0.003 SOL`, `Saved on Solana${ph ? ' (one wallet approval)' : ''} · about 0.003 SOL of storage rent`)}</div>
-    <div class="actions"><button class="primary" data-x="save" disabled>${L('บันทึกชื่อบนเชน', 'Save my name on chain')}</button></div>
+    <div class="actions"><button class="primary" data-x="save" disabled>${L('บันทึกชื่อบนเชน', 'Save my name on chain')}</button><button class="ghost" data-x="later">${L('ไว้ทีหลัง', 'Later')}</button><button class="ghost" data-x="logout">${L('ออกจากระบบ', 'Log out')}</button></div>
   </div>`;
   document.body.appendChild(modal);
+  // not now: the next connect asks again; log out: leave this wallet (the name is asked at its next connect)
+  const leave = () => { closeModal(); naming = false; };
+  modal.querySelector('[data-x="later"]')!.addEventListener('click', leave);
+  modal.querySelector('[data-x="logout"]')!.addEventListener('click', () => { leave(); void handlers.logout(); });
   const input = modal.querySelector<HTMLInputElement>('#cn-name')!;
   const err = modal.querySelector<HTMLElement>('.cn-err')!;
   const save = modal.querySelector<HTMLButtonElement>('[data-x="save"]')!;
-  const why = (w: string | null) => (w === 'too long' ? L(`ชื่อยาวเกินไป (อักษรอังกฤษได้ ${C.NAME_CHARS} ตัว อักษรไทยได้ 14 ตัว)`, `Too long (up to ${C.NAME_CHARS} Latin letters, 14 Thai letters)`) : w === 'space at an end' ? L('ไม่เว้นวรรคหน้าหรือท้ายชื่อ', 'No space at the start or end') : w === 'empty' ? '' : w ? L('ใช้ # หรืออักขระควบคุมไม่ได้', 'No # or control characters') : '');
+  const why = (w: string | null) => (w === 'too long' ? L(`ชื่อยาวเกินไป (อักษรอังกฤษได้ ${C.NAME_CHARS} ตัว อักษรไทยได้ 14 ตัว)`, `Too long (up to ${C.NAME_CHARS} Latin letters, 14 Thai letters)`) : w === 'space at an end' ? L('ไม่เว้นวรรคหน้าหรือท้ายชื่อ', 'No space at the start or end') : w === 'empty' ? '' : w?.startsWith('no invisible') ? L('ใช้อักขระที่มองไม่เห็นหรืออักขระกำหนดทิศทางข้อความไม่ได้', 'No invisible or text-direction characters') : w ? L('ใช้ # หรืออักขระควบคุมไม่ได้', 'No # or control characters') : '');
   input.addEventListener('input', () => {
     const w = C.nameProblem(input.value);
     err.textContent = why(w);

@@ -185,7 +185,7 @@ fn game_day(now_ms: i64) -> u32 {
     core::cmp::max(0, (now_ms - CLOCK_EPOCH_MS).div_euclid(DAY_MS)) as u32
 }
 
-fn check_tower(t: &Tower) -> Result<()> {
+pub fn check_tower(t: &Tower) -> Result<()> {
     require!(t.magic == TOWER_MAGIC && t.layout == TOWER_LAYOUT, GameError::BadLayout);
     Ok(())
 }
@@ -342,6 +342,14 @@ pub fn do_set_tower_session(ctx: Context<TowerOwner>, key: Pubkey, expiry: i64) 
     require_keys_eq!(t.owner, ctx.accounts.owner.key(), GameError::NotOwner);
     t.session_key = key;
     t.session_expiry = expiry;
+    Ok(())
+}
+pub fn do_revoke_tower_session(ctx: Context<TowerOwner>) -> Result<()> {
+    let mut t = ctx.accounts.tower.load_mut()?;
+    check_tower(&t)?;
+    require_keys_eq!(t.owner, ctx.accounts.owner.key(), GameError::NotOwner);
+    t.session_key = Pubkey::default();
+    t.session_expiry = 0;
     Ok(())
 }
 

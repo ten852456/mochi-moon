@@ -65,6 +65,9 @@ pub fn do_list(ctx: Context<MarketSell>, kind: u8, id: u16, price: u32) -> Resul
     require!((1..=PRICE_MAX).contains(&price), GameError::BadArgs);
     let mut t = a.tower.load_mut()?;
     climb::tower_signer(&t, &a.signer)?;
+    // nothing leaves the store while a counted climb is locked: the climb keeps its gear's bonus and wears it at the
+    // end (store.rs wear skips an item that is gone), so a Kit sold mid-climb would give its bonus for free
+    require!(t.state == climb::TS_IDLE || t.state == climb::TS_DONE, GameError::FightInProgress);
     let mut m = shard_mut(&a.market)?;
     let seller = t.owner;
     require!(m.slots.iter().filter(|l| l.kind != LK_EMPTY && l.seller == seller).count() < LISTINGS_PER_PLAYER, GameError::StoreFull);
@@ -94,7 +97,10 @@ pub fn do_cancel(ctx: Context<MarketSell>, slot: u16, nonce: u32) -> Result<()> 
 pub fn do_buy(ctx: Context<MarketBuy>, slot: u16, nonce: u32, max: u32) -> Result<()> {
     let a = &ctx.accounts;
     let mut t = a.tower.load_mut()?;
-    climb::tower_signer(&t, &a.signer)?;
+    // the wallet itself, never the session key: a copied session key could otherwise buy its holder's own overpriced
+    // listing and move up to PRICE_MAX stardust a listing out of this Profile
+    climb::check_tower(&t)?;
+    require_keys_eq!(a.signer.key(), t.owner, GameError::NotOwner);
     let mut m = shard_mut(&a.market)?;
     let k = slot as usize;
     require!(k < SLOTS && m.slots[k].kind != LK_EMPTY && m.slots[k].nonce == nonce && m.slots[k].price <= max, GameError::ListingGone);

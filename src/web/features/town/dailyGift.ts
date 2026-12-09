@@ -32,6 +32,22 @@ export const giftWaiting = () => !!data && !data.claimed && !nextDayPassed();
 /** the Bangkok day turned since the view arrived: ask again */
 const nextDayPassed = () => !!data && Date.now() - gotAt >= data.turnIn;
 
+let turnTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * A town left open across Bangkok midnight: when the day turns, draw again (the draw asks for the new day's view, so
+ * the new gift can be claimed without another tap). One timer at a time; a little after the turn, so the server's day
+ * has turned too.
+ */
+function turnAt(onChange: () => void) {
+  if (turnTimer) clearTimeout(turnTimer);
+  if (!data) return;
+  turnTimer = setTimeout(() => {
+    turnTimer = null;
+    askedAt = 0;
+    onChange();
+  }, Math.min(data.turnIn + 2_000, 2 ** 31 - 1));
+}
+
 /** Ask the server (at most once a minute, or at once when the day turned); `onChange` runs when the answer is in. */
 export function loadDaily(onChange: () => void) {
   const now = Date.now();
@@ -41,6 +57,7 @@ export function loadDaily(onChange: () => void) {
     (d) => {
       data = d;
       gotAt = Date.now();
+      turnAt(onChange);
       onChange();
     },
     () => {
@@ -92,6 +109,7 @@ export async function claimGift(onChange: () => void): Promise<string> {
     data = r;
     gotAt = Date.now();
     askedAt = gotAt;
+    turnAt(onChange);
     last = { step: r.paidStep, got: r.got, swapped: !!r.swapped };
     open = true;
     fresh = true;

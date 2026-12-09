@@ -295,6 +295,34 @@ Left (phase 1b / 2):
   only); pause propagation delay there is risk 2 above, not yet measured on devnet.
 - Devnet rollout (phase 6) waits for the owner.
 
+### Phase 1.3 status (2026-12-09, local only): tests settled, `finish_run` across seasons
+
+- **Program fix (confirmed by a test first):** `archive` (in `finish_run`) wrote a row into the season's ranking even
+  after `close_season` froze it and set its Merkle root. `season-client-e2e` showed it (`used 0 → 1` on a closed
+  ranking): every proof issued from that root breaks for ranks that shift, and `publish_root` waits on
+  `issued >= used`. Now a closed ranking takes no new row; the run is still archived and pays its town rewards. One
+  line in `lib.rs` (archive); no layout or SIM_VERSION change.
+- **`finish_run` across seasons, reviewed:**
+  - no double rewards: it needs status ENDED and leaves IDLE, so a run is archived once; `finalize_player` sets FINAL
+    (an unarchived run is cancelled there, never paid twice);
+  - old season, late archive: the town rewards (stardust, eggs, ticket back) and the Tower's Hero Book entry and Seal
+    offers (`book_run` → `store::on_run_end`, once per archive) still come. Recommendation: keep. The run was played
+    in its season, and refusing it would strand earned rewards. The ranking is the only season-bound record, and it is
+    now protected. A late archive counts toward today's town caps (eggs per day), which is harmless;
+  - it stops working once the season's pool shard is cleared (`clear_pool` undelegates it) or the Player is finalized:
+    the wind-down should leave players time after the end.
+- **Archive recovery (client):** at every connect the client reads the wallet's Player in the season it played last
+  and the 3 before the current one, from the chain (not this browser's memory). An ended, unarchived run is archived
+  with the browser's key while that season still approves it, else with the wallet's own signature (`finish_run`
+  accepts the owner): an expired key never strands it. If that fails, the page says so and the next connect retries.
+  Tested: a Phantom-like wallet whose key expired (wallet signs), and a run archived after `close_season`.
+- **Tests settled:** `game-e2e` forces its random branches (a hero the wallet doesn't own when offered, so the Hero Book
+  "not owned" case runs; any run left spent, so the no-ticket case runs; a test Seal when the run gave none) → 80/80
+  (79 when the run's roll gives no store Seal offer to claim; a 0-score run, rare, gives one check fewer). `cost-e2e`
+  reports its "Ranked until one scores" runs as one check (every run still asserted) → 32/32.
+- **Results:** `season-e2e` 97/97, `season-client-e2e` 34/34, `game-e2e` 80/80 (×3), `client-e2e` 10/10, `local-e2e`
+  51/51, `session-test` 16/16, `cost-e2e` 32/32 (×2), program tests 22/22, engine tests pass.
+
 ### Phase 1.2 status (2026-12-09, local only): the Config is the game's season
 
 - The browser reads `Config.current_season` at every connect (`src/web/features/chain/seasonConfig.ts` parses the
@@ -313,9 +341,8 @@ Left (phase 1b / 2):
 - Tests: `season-client-e2e.mts` 27/27 (bind, pause by the operator, refusals re-read the Config, archive while
   paused, resume admin-only, a new season under an open page, old season refuses, reconnect + old run archived, no
   Config, RPC down, over for a new and an existing wallet); `chain-ui-check` +14 (phases, parsers, layouts).
-- Not changed (program): `finish_run` books the run into the lasting Tower with no season check, so an old season's
-  run archived after the switch still adds its Hero Book entry and Seal offers. Low risk (the run was played in its
-  season); listed for review.
+- `finish_run` books the run into the lasting Tower with no season check, so an old season's run archived after the
+  switch still adds its Hero Book entry and Seal offers: reviewed in phase 1.3 (kept).
 - Rollout order this creates: the web build with this client needs the devnet Config and an Active season first;
   before them, chain mode on devnet says "not set up on this network".
 

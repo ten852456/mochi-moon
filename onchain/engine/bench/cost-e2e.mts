@@ -146,7 +146,7 @@ async function connectAs(k: Kp) {
 
 try {
   cur = await makeSeason();
-  cfgNow = { mode: 'local', rpc, program: PROGRAM_ID, season: cur.id, shard: 0 };
+  cfgNow = { mode: 'local', rpc, program: PROGRAM_ID, shard: 0 };
   const rate = (await c.getMinimumBalanceForRentExemption(0)) / 128;
   console.log(`season ${cur.id} · rent ${rate} lamports/byte on this validator`);
 
@@ -299,7 +299,7 @@ try {
   await connectAs(A);
   const keep = { burner: ls['arena.chain.burner'], slices: ls['arena.chain.slices'] };
   cur = await makeSeason();
-  cfgNow = { mode: 'local', rpc, program: PROGRAM_ID, season: cur.id, shard: 0 };
+  cfgNow = { mode: 'local', rpc, program: PROGRAM_ID, shard: 0 };
   {
     const pa = (await c.getAccountInfo(playerOf(old, A.publicKey)))!.lamports, sa = (await c.getAccountInfo(secretOf(old, A.publicKey)))!.lamports;
     const b0 = await bal(A.publicKey);

@@ -205,8 +205,8 @@ await step(`admin: schedule_season → ${CURRENT ? `end_season ${CURRENT} (--tak
 });
 if (UI) {
   const cfgPath = new URL('../../src/web/public/chain.json', import.meta.url);
-  fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58(), season: SEASON, shard: SHARD }, null, 2) + '\n');
-  console.log('UI season', SEASON, 'until', new Date(end * 1000).toISOString(), '→ src/web/public/chain.json');
+  fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58(), shard: SHARD }, null, 2) + '\n');
+  console.log('UI network → src/web/public/chain.json; season', SEASON, '(the Config names it) until', new Date(end * 1000).toISOString());
   process.exit(results.every((r) => r.ok) ? 0 : 1);
 }
 
@@ -219,7 +219,7 @@ g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: st
 Object.defineProperty(g.localStorage, 'keys', { value: () => [...store.keys()] });
 g.window = globalThis;
 const realFetch = globalThis.fetch;
-const uiCfg = { mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58(), season: SEASON, shard: SHARD };
+const uiCfg = { mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58(), shard: SHARD };
 g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain.json') ? Promise.resolve(new Response(JSON.stringify(uiCfg))) : realFetch(u, o));
 const C = await import('../../src/web/features/chain/chain');
 const Rn = await import('../../src/web/features/chain/runChain');

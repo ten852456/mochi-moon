@@ -135,6 +135,12 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   season `2208955428` (until 2027-01-03; the season before, `2133844153`, has the old account sizes and no longer
   works, and so do the 2 towns the old program made). Devnet end-to-end on it 28/28 (the town, a real-VRF run whose 10 fights replay
   identically in the TS game, the ticket gate, privacy, season end, claim).
+  2026-12-09 (owner: "deploy to Devnet", SOL approved): upgraded to 1,341,312 B, the build of branch
+  feat/onchain-names (season lifecycle phases 1-1.3, player names). Config `BxJqFfjgskkq4RsRA8rrzyv7kTHfZz2LHbvyrnc4qPcC`:
+  Game Admin `3TKxphcT…`, TEE Operator `9fm4bA2Z…`, 24 h minimum notice for an earlier end. Season 1
+  (`5VP9f2zF…`) Active until 2027-01-08 (sim v23 pinned); the legacy season `2208955428` counts as ended. The
+  Moon Market shards are not made on devnet yet. Cost: 0.42 SOL (upgrade) + 0.06 SOL (season 1 setup) + 0.30
+  SOL moved to the two role wallets.
 - **Town on chain (stage 1, 2026-12-03, test program only):** one lasting `Profile` per wallet (fresh start on
   chain; the player pays its rent) holds the town, resources, hero unlocks, tickets, free runs, stamps, lucky finds,
   mastery, eggs, hatching machines, owned and worn looks, and stardust. Rust port of `src/sim/farm.ts` +
@@ -233,6 +239,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-09: devnet rollout of the season lifecycle (owner approved the SOL): test program `CVDW5q…` upgraded (1,341,312 B), Config made (Game Admin, TEE Operator, 24 h notice), season 1 created, delegated to the TEE and activated until 2027-01-08. New `onchain/scripts/devnet-config.mjs` (makes the Config) and `devnet-status.mts` (read-only check of Config, season and setup accounts). The web build is not published.
 - 2026-12-09: season lifecycle, phase 1.3 (branch feat/onchain-names; owner: "Complete Phase 1.3, then commit, push, and deploy to Devnet"). Program fix: a run archived after `close_season` no longer writes into the frozen ranking (it broke the season's reward proofs; found by a test first). The browser archives an earlier season's ended run at connect, with the wallet's own signature when the browser key has expired. Random test branches forced: `game-e2e` 80/80, `cost-e2e` 32/32; `season-e2e` 97/97, `season-client-e2e` 34/34, `client-e2e` 10/10, `local-e2e` 51/51, `session-test` 16/16.
 - 2026-12-09: season lifecycle, phase 1.2 (branch feat/onchain-names, local only, **not pushed, not deployed**; owner: "Phase 1.2 — Config as the single source of truth"). The browser game plays the season the on-chain Config names (`current_season`), read at every connect and watched while playing; `chain.json` names the network only. No fallback when the Config can't be read. Banners for paused / over / a new season; reconnecting archives the old season's ended run. Local: `season-client-e2e` 27/27, `game-e2e` 74/74, `client-e2e` 10/10, `local-e2e` 51/51, `session-test` 16/16, `cost-e2e` 33/33, `chain-ui-check` +14 checks. Devnet chain mode needs the Config and an Active season before this web build goes out.
 - 2026-12-09: season lifecycle, phase 1.1 (branch feat/onchain-names, local only, **not pushed, not deployed**; owner: "Proceed with Phase 1.1: Test Script Migration and Local End-to-End Verification"). The test scripts make their seasons through the lifecycle (new `onchain/scripts/season-lifecycle.mjs`); local results on one validator: `session-test` 16/16, `local-e2e` 51/51, `game-e2e` 78/78 (the old 68/68 suite, grown since), `client-e2e` 10/10, `cost-e2e` 32/32, program tests 22/22; `devnet-e2e` and `season-monument` updated, not run (devnet). Fixed: the browser's `delegate` sent the Config in the wrong place (a phase 1 bug; every TEE delegation would have failed; now pinned by a program test), and older script drift (run actions not queued since 2026-12-06, the town Profile / Tower missing from run calls, tickets for extra Ranked runs, the claimed board name, refusals matched on translated text). `session-test` lost one check: `set_salt` no longer exists.

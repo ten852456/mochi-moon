@@ -17,7 +17,7 @@ import { chainPopup } from './fightChain';
 import { ArenaLife, HeroIdle } from './idle';
 import { IMAGES, SKILL_ICON_IDS, skillIcon } from '../../art/assets';
 import { hud } from './hud';
-import { FxLayer, fxPlan, reducedMotion } from './fx';
+import { FxLayer, ULT_LAND, fxPlan, reducedMotion } from './fx';
 import { artRes, perf } from '../../app/perf';
 import { FighterFx, type FighterState } from './fighterFx';
 import { WHOLE, fightView, type FightView } from './stageView';
@@ -45,7 +45,7 @@ const KO_SIDE = 60;
 const FALLEN = 175;
 /** the ultimate highlight: charge and land in real ms, the same at every fight speed */
 const ULT_CHARGE = 1200;
-const ULT_LAND = 480;
+
 /** width of the victory / defeat banner art in world units */
 const BANNER_W = 300;
 export const SPEED_KEY = 'mochi.speed';

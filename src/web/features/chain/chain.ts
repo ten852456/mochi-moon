@@ -691,24 +691,54 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolPda())])]);
     p = await player();
   }
-  // the season this browser played before: a run there that ended after the browser last saw it is archived there
-  // (finish_run has no season check, so its result and its Hero Book entry are not lost to the season change)
-  if (prevSeason && prevSeason !== cfg.season) await finishOldRun(prevSeason).catch((e) => console.warn('[chain] the last season\'s run was not archived', e));
+  // earlier seasons: a run there that ended but was never archived is archived now (finish_run has no season check,
+  // so its rewards and its Hero Book entry are not lost to the season change). Found from the chain, not from this
+  // browser's memory: retried at every connect until it lands or the season is wound up (finalize_player).
+  await archiveOldRuns(prevSeason, burnerOwner);
   try { localStorage.setItem(LOGIN_KEY, '1'); } catch { /* private mode */ }
   startSeasonWatch();
   say('ready', '');
   return startOf(p!);
 }
 
-/** archive an ended run of an earlier season (best effort: the session key may have expired there) */
-async function finishOldRun(season: number): Promise<void> {
-  const a = await game.getAccountInfo(playerPdaOf(season), 'confirmed');
-  if (!a) return;
-  const q = new Uint8Array(a.data);
-  if (q[OFF.status] !== ST.ENDED || q[OFF.pendState] !== 0) return;
+let oldRunsLeft: number[] = [];
+/** earlier seasons whose ended run could not be archived at the last connect (the UI says so; the next connect retries) */
+export const chainOldRunsLeft = () => oldRunsLeft;
+/**
+ * The seasons before this one where the wallet may have an ended, unarchived run: the one this browser played last and
+ * the 3 before the current (ids only grow). Each is archived with this browser's key while that season's account still
+ * approves it, else with the wallet itself (finish_run takes the owner too): an expired key never strands a run.
+ */
+async function archiveOldRuns(prev: number, burnerOwner: boolean): Promise<void> {
+  const now = cfg!.season;
+  const ids = [...new Set([prev, now - 1, now - 2, now - 3])].filter((x) => x > 0 && x !== now);
+  oldRunsLeft = [];
+  if (!ids.length) return;
+  const accs = await game.getMultipleAccountsInfo(ids.map(playerPdaOf), 'confirmed').catch(() => ids.map(() => null));
+  for (const [i, a] of accs.entries()) {
+    const q = a ? new Uint8Array(a.data) : null;
+    if (!q || q[OFF.status] !== ST.ENDED || q[OFF.pendState] !== 0) continue;
+    const season = ids[i];
+    try {
+      await finishOldRun(season, q, burnerOwner);
+      console.info('[chain] archived the run that ended in season', season);
+    } catch (e) {
+      console.warn(`[chain] the run that ended in season ${season} was not archived (retried at the next connect)`, e);
+      oldRunsLeft.push(season);
+    }
+  }
+}
+async function finishOldRun(season: number, q: Uint8Array, burnerOwner: boolean): Promise<void> {
   const pool = pda([enc('pool'), u32(season), u16(cfg!.shard)]), rank = pda([enc('ranking'), u32(season)]);
-  await sendSession([ix('finish_run', [], [Rd(session.publicKey, true), W(playerPdaOf(season)), W(secretPdaOf(season)), W(pool), W(rank), W(profilePda()), Rd(seasonPdaOf(season)), W(towerPda())])]);
-  console.info('[chain] archived the run that ended in season', season);
+  const finish = (signer: PublicKey) => ix('finish_run', [], [Rd(signer, true), W(playerPdaOf(season)), W(secretPdaOf(season)), W(pool), W(rank), W(profilePda()), Rd(seasonPdaOf(season)), W(towerPda())]);
+  const keyLive = new PublicKey(q.subarray(OFF.sessionKey, OFF.sessionKey + 32)).equals(session.publicKey) && Number(dvOf(q).getBigInt64(OFF.sessionExpiry, true)) > Date.now() / 1000 + 60;
+  if (burnerOwner || keyLive) {
+    await sendSession([finish(session.publicKey)]);
+    return;
+  }
+  // this browser's key ran out there (or that season was played from another browser): the wallet signs it once
+  setChainStatus('approve', L(`อนุมัติใน wallet: เก็บผลรอบที่จบแล้วของซีซัน ${season}`, `approve in your wallet: archive your finished run from season ${season}`));
+  await sendOwner(game, [finish(owner)]);
 }
 
 // ---------------- the season (Config.current_season), read at connect and watched while playing ----------------

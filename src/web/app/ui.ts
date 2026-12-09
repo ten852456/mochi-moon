@@ -4686,6 +4686,10 @@ async function chainBoot(interactive = false, take = false) {
     // the town asked before the wallet was connected (that read failed): read it again from the chain
     farmAsked = false;
     toast = L('เชื่อมต่อ chain แล้ว', 'Connected to the chain');
+    // a run that ended in an earlier season could not be archived (the wallet refused, the network failed): say so;
+    // the next connect tries again
+    const left = C.chainOldRunsLeft();
+    if (left.length) toast = L(`ยังเก็บผลรอบที่จบแล้วของซีซัน ${left.join(', ')} ไม่ได้: จะลองใหม่ตอนเชื่อมต่อครั้งหน้า`, `Your finished run from season ${left.join(', ')} is not archived yet: it is tried again at your next connect`);
     if (st.pending) void chainPendingUi();
   } catch (e) {
     chainConn = e instanceof C.OtherTab || e instanceof C.NotLoggedIn ? 'off' : 'error';

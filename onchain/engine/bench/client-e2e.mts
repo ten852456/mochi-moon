@@ -24,6 +24,8 @@ g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain-local.json
 
 const C = await import('../../../src/web/features/chain/chain');
 const R = await import('../../../src/web/features/chain/runChain');
+// the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
+R.setChainQueue(C.chainQueue);
 const { simulate } = await import('../../../src/sim/combat');
 type RS = import('../../../src/sim/run').RunState;
 

@@ -41,6 +41,8 @@ async function grant(stardust: number, res: [number, number, number], moon: numb
 }
 const C = await import('../../../src/web/features/chain/chain');
 const R = await import('../../../src/web/features/chain/runChain');
+// the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
+R.setChainQueue(C.chainQueue);
 const TC = await import('../../../src/web/features/chain/townChain');
 const TW = await import('../../../src/web/features/chain/towerChain');
 const MK = await import('../../../src/web/features/chain/marketChain');
@@ -57,7 +59,10 @@ async function refused(n: string, f: () => Promise<unknown>, want?: RegExp) {
     await f();
     check(n, false, 'it went through');
   } catch (e) {
-    check(n, !want || want.test(msg(e)), msg(e));
+    // the client shows the player a translated message and keeps the program's own text as `raw` (chain.ts friendlier):
+    // the expected error is matched against both
+    const raw = String((e as { raw?: string })?.raw ?? '');
+    check(n, !want || want.test(msg(e)) || want.test(raw), msg(e) + (raw ? ` [${(/Error Code: (\w+)/.exec(raw) ?? [])[1] ?? raw.slice(0, 60)}]` : ''));
   }
 }
 async function step(n: string, f: () => Promise<string | void>) {
@@ -169,7 +174,8 @@ try {
   // ---------------- replay = the last fight only, while the run lasts (from the private Player) ----------------
   const lf = await C.chainReadLastFight();
   check('last-fight replay: read back from the Player while the run lasts (as after a reload), same result in the TS sim', !!lf && lf.day > 0 && (simulate(lf.build, lf.opp, lf.seed, lf.day).winner === 0) === lf.won, lf ? `day ${lf.day}, ${lf.won ? 'won' : lf.draw ? 'draw' : 'lost'}` : 'none');
-  const nm = `e2e ${Math.random().toString(36).slice(2, 6)} ไทย`;
+  // the board name is the wallet's claimed name#TAG (claim_name, 2026-12-08): finish_run copies it to the board row
+  const nm = await C.chainClaimName(`e2e ${Math.random().toString(36).slice(2, 6)} ไทย`);
   const final1 = R.toBuild(run!);
   await finish(nm);
   const fin = await C.chainState();

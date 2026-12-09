@@ -37,6 +37,8 @@ W3.Connection.prototype.sendRawTransaction = async function (this: Conn, ...a: P
 const C = await import('../../src/web/features/chain/chain');
 const T = await import('../../src/web/features/chain/townChain');
 const Rn = await import('../../src/web/features/chain/runChain');
+// the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
+Rn.setChainQueue(C.chainQueue);
 type RS = import('../../src/sim/run').RunState;
 
 const actions: { action: string; ms: number; ok: boolean; note?: string }[] = [];

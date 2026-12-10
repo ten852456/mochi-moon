@@ -1,5 +1,6 @@
 /**
- * Buying by dragging a shop card into the skill list (mouse and pen; touch uses tap-to-select instead, see pick.ts).
+ * Buying by dragging a shop card into the skill list, or in the wide shop onto the skill row under the cards (mouse
+ * and pen; touch uses tap-to-select instead, see pick.ts).
  * - while the card is over the list, a gap opens at the cursor (a ghost row with the chain labels it would make;
  *   neighbours slide apart) and the floating card shows its price
  * - an upgrade card lights up the skill it levels instead (drop anywhere on the list)
@@ -63,6 +64,32 @@ function start(ev: PointerEvent, root: HTMLElement, card: HTMLElement, i: number
   let lx = x0;
   let ly = y0;
   const list = () => root.querySelector<HTMLElement>('.skilllist');
+  /** the wide shop's skill row under the cards: the drop target there while the full list (a sheet) is closed */
+  const row = () => (root.querySelector('.shop-wide.drawer-open') ? null : root.querySelector<HTMLElement>('.shop-wide .slot-row'));
+  /** the row: the gap at the pointer opens with the card's icon (a new skill), or the skill it levels lights up */
+  const rowAt = (el: HTMLElement) => {
+    const b = el.getBoundingClientRect();
+    overList = lx >= b.left && lx <= b.right && ly >= b.top && ly <= b.bottom + 10; // not over the stall above it
+    float?.classList.toggle('over', overList);
+    if (upIdx >= 0) {
+      el.querySelector(`.sr-slot[data-si="${upIdx}"]`)?.classList.toggle('up-target', overList);
+      return;
+    }
+    let p = -1;
+    if (overList) {
+      p = 0;
+      el.querySelectorAll<HTMLElement>('.sr-slot').forEach((s) => {
+        const sb = s.getBoundingClientRect();
+        if (sb.left + sb.width / 2 < lx) p++;
+      });
+    }
+    pos = p;
+    el.querySelectorAll<HTMLElement>('.sr-gap').forEach((g) => {
+      const on = Number(g.dataset.pos) === p;
+      g.classList.toggle('on', on);
+      if (on) g.style.setProperty('--ghost', `url("${skillIcon(o.id)}")`);
+    });
+  };
   const scroller = () => list()?.closest<HTMLElement>('.sv-sec') ?? null;
 
   const setGap = (p: number) => {
@@ -93,6 +120,8 @@ function start(ev: PointerEvent, root: HTMLElement, card: HTMLElement, i: number
     raf = 0;
     if (!active || !float) return;
     float.style.transform = `translate(${lx - 70}px, ${ly - 26}px)`;
+    const sr = row();
+    if (sr) return rowAt(sr);
     const l = list();
     const sec = scroller();
     const lb = (sec ?? l)?.getBoundingClientRect();
@@ -124,13 +153,14 @@ function start(ev: PointerEvent, root: HTMLElement, card: HTMLElement, i: number
       document.body.classList.add('no-select', 'shop-dragging');
       card.classList.add('drag-src');
       list()?.classList.add('dragging');
+      row()?.classList.add('sr-target');
       float = document.createElement('div');
       float.className = `drag-card${up ? ' up' : ''}`;
       float.setAttribute('aria-hidden', 'true');
       const name = esc(nodeOf({ id: o.id, v: o.v }).name);
       float.innerHTML =
         `<img src="${skillIcon(o.id)}" alt="" draggable="false"><span class="dc-t"><b>${name}</b><small>${
-          up ? L(`▲ อัปเกรด ${esc(SKILLS[o.id].name)}`, `▲ Upgrade ${esc(SKILLS[o.id].name)}`) : L('ปล่อยในรายการเพื่อซื้อ', 'Drop in your list to buy')
+          up ? L(`▲ อัปเกรด ${esc(SKILLS[o.id].name)}`, `▲ Upgrade ${esc(SKILLS[o.id].name)}`) : row() ? L('ปล่อยในแถว skill เพื่อซื้อ', 'Drop in your skill row to buy') : L('ปล่อยในรายการเพื่อซื้อ', 'Drop in your list to buy')
         }</small></span><span class="dc-price">${COIN}${price}</span>`;
       document.body.appendChild(float);
       if (upIdx >= 0) root.querySelector(`.skillrow[data-i="${upIdx}"]`)?.classList.add('hl', 'up-pulse');
@@ -144,6 +174,8 @@ function start(ev: PointerEvent, root: HTMLElement, card: HTMLElement, i: number
     document.body.classList.remove('no-select', 'shop-dragging');
     card.classList.remove('drag-src');
     list()?.classList.remove('dragging');
+    root.querySelector('.slot-row')?.classList.remove('sr-target');
+    root.querySelectorAll('.slot-row .sr-gap.on, .slot-row .up-target').forEach((el) => el.classList.remove('on', 'up-target'));
     root.querySelectorAll('.drop-up').forEach((el) => el.classList.remove('drop-up'));
   };
 
@@ -154,6 +186,13 @@ function start(ev: PointerEvent, root: HTMLElement, card: HTMLElement, i: number
     window.removeEventListener('pointercancel', end);
     if (raf) cancelAnimationFrame(raf);
     if (!active) return;
+    // the target where the pointer let go (the last frame may not have run since the last move)
+    if (e.type !== 'pointercancel') {
+      lx = e.clientX;
+      ly = e.clientY;
+      update();
+      if (raf) cancelAnimationFrame(raf);
+    }
     // swallow the click that follows a drag
     const stop = (c: Event) => {
       c.stopPropagation();
@@ -172,7 +211,7 @@ function start(ev: PointerEvent, root: HTMLElement, card: HTMLElement, i: number
       return;
     }
     // cancel: the gap closes, the card flies back to its place in the shop
-    setGap(-1);
+    if (gap) setGap(-1);
     if (!f) return;
     if (reduced()) return f.remove();
     const b = f.getBoundingClientRect();

@@ -369,9 +369,19 @@ body.map-dragged .tn-drag { opacity: 0; }
   #panel .tn-gear { margin-left: 0; width: 38px; height: 38px; border-radius: 12px; }
   .tn .town-slot { position: absolute; left: 0; right: 0; top: var(--tn-top); bottom: 0; }
   .tn-drag { display: none; }
-  .tn-card { position: absolute; top: calc(var(--tn-top) + 16px); max-height: calc(100% - var(--tn-top) - 140px); background: rgba(27, 20, 51, 0.94); border: 2px solid #43387a; padding: 14px 16px; }
-  .tn-today { left: 20px; width: 320px; }
-  .tn-idle { right: 20px; width: 290px; }
+  /* Today and Idle work: two chips at the top left; a chip opens its card under it, one at a time, and the map is
+     clear the rest of the time (UI audit 2026-12-10: two side panels covered three landmarks and said the same thing) */
+  .tn-fold { display: flex; gap: 8px; position: absolute; z-index: 3; left: 20px; top: calc(var(--tn-top) + 14px); }
+  #panel .tn-fold-b {
+    --fill: rgba(27, 20, 51, 0.92); --sh: 0 3px 0 var(--ink-deep); display: inline-flex; align-items: center; gap: 6px;
+    min-height: 40px; padding: 0 16px; border-radius: 14px; border: 2px solid #43387a; color: var(--m-cream); font-size: 15px; font-weight: 600;
+  }
+  #panel .tn-fold-b.on { --fill: var(--m-moon); color: var(--ink); border-color: var(--m-gold); }
+  .tn-fold-b .tn-count.lav { background: var(--m-lav); }
+  .tn-card { position: absolute; z-index: 3; top: calc(var(--tn-top) + 64px); left: 20px; width: 340px; max-height: calc(100% - var(--tn-top) - 170px); background: rgba(27, 20, 51, 0.96); border: 2px solid #43387a; padding: 14px 16px; box-shadow: 0 12px 30px rgba(8, 4, 24, 0.45); }
+  .tn:not([data-tab='today']) .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
+  /* a window open over the town (a landmark, the restore goals, the gift, the glossary on <body>): the chips and cards step away */
+  .tn:has(~ .modal) .tn-fold, .tn:has(~ .modal) .tn-card, body:has(> .modal) .tn-fold, body:has(> .modal) .tn-card { display: none; }
   .tn-nav { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); gap: 14px; align-items: center; }
   #panel .tn-n-town, #panel .tn-n-market { display: none; }
   .tn-n-tower { order: 1; }
@@ -403,10 +413,6 @@ body.map-dragged .tn-drag { opacity: 0; }
   .tn-play-l b { font: 500 25px Mitr, Kanit, sans-serif; }
   .tn-play-l small { font: 500 13px Kanit, sans-serif; }
 }
-@media (min-aspect-ratio: 1/1) and (max-width: 1100px) {
-  .tn-today { width: 290px; }
-  .tn-idle { width: 260px; }
-}
 /* short landscape (phones on their side): slim bar, the cards fold into two tabs, a smaller Play */
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) {
   body[data-view='town'] { --hh: 44px; --tn-top: 44px; }
@@ -419,11 +425,9 @@ body.map-dragged .tn-drag { opacity: 0; }
   #panel .tn-gear { width: 34px; height: 34px; }
   #panel .tn-rank .rk-hudbtn { min-height: 30px; padding: 0 8px; font-size: 12px; }
   #panel .tn-rank .rk-hudbtn small { display: none; }
-  .tn-fold { display: flex; gap: 6px; position: absolute; left: 10px; top: calc(var(--tn-top) + 8px); }
-  #panel .tn-fold-b { --fill: rgba(27, 20, 51, 0.92); --sh: 0 3px 0 var(--ink-deep); min-height: 32px; padding: 0 14px; border-radius: 12px; border: 2px solid #43387a; color: var(--m-cream); font-size: 13px; font-weight: 600; }
-  #panel .tn-fold-b.on { --fill: var(--m-moon); color: var(--ink); border-color: var(--m-gold); }
+  .tn-fold { left: 10px; top: calc(var(--tn-top) + 8px); }
+  #panel .tn-fold-b { min-height: 32px; padding: 0 14px; font-size: 13px; }
   .tn-card { top: calc(var(--tn-top) + 48px); left: 10px; right: auto; width: 310px; max-height: calc(100% - var(--tn-top) - 60px); padding: 8px 12px; }
-  .tn:not([data-tab='today']) .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
   .tn-nav { bottom: 10px; left: auto; right: 12px; transform: none; gap: 8px; }
   #panel .tn-nav-i { height: 44px; padding: 0 14px; font-size: 14px; border-radius: 14px; }
   #panel .tn-play { height: 60px; padding: 0 22px; border-radius: 18px; }
@@ -443,7 +447,7 @@ body.map-dragged .tn-drag { opacity: 0; }
 /* zoom (layout.ts + townWorld.ts): the +/− buttons */
 /* side by side: at 44 px a column took more of the map's free area (the farthest zoom got smaller, its labels under
    11 px on a phone) and on wide screens stood taller than the nav beside it */
-.tn-zoom { position: absolute; z-index: 2; right: 10px; top: 100px; display: flex; flex-direction: row; gap: 6px; }
+.tn-zoom { position: absolute; z-index: 4; /* above an open Today / Idle card (z 3) */ right: 10px; top: 100px; display: flex; flex-direction: row; gap: 6px; }
 #panel .tn-zoom button {
   --fill: rgba(21, 14, 39, 0.85); --sh: 0 2px 0 var(--ink-deep); position: relative; width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 13px;
   border: 2px solid #43387a; color: var(--m-cream); font: 600 22px/1 Kanit, system-ui, sans-serif; display: grid; place-items: center;
@@ -466,11 +470,12 @@ body.map-dragged .tn-drag { opacity: 0; }
 .tw-land { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .tw-night { position: absolute; inset: 0; }
 
-/* wide screens: the Today card ends above the Hall's name. The map covers the slot by its height, so the Hall label sits
-   at ~52% of the slot's height whatever the window; the card stops just above half and scrolls inside if it must
-   (its finished rows sink to the bottom). It used to run over the label at 1280x720. */
+
+/* wide screens: Today opened by itself (first steps) ends above the Hall's name. The map covers the slot by its height,
+   so the Hall label sits at ~52% of the slot's height whatever the window; the card (under the chips) stops just above
+   it and scrolls inside if it must. A card the player opened may go lower. */
 @media (min-aspect-ratio: 1/1) and (min-height: 521px) {
-  .tn .tn-today { max-height: calc((100dvh - var(--tn-top)) * 0.5 - 30px); }
+  .tn.tn-auto .tn-today { max-height: calc((100dvh - var(--tn-top)) * 0.5 - 78px); }
 }
 
 /* the Dressing Room (features/town/roomsUI.ts) */

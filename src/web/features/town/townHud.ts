@@ -25,6 +25,8 @@ export interface TownHudCtx {
   marketOpen: boolean;
   /** phones: which card shows under the map; short landscape screens: which card is open (null = both folded) */
   tab: TownTab | null;
+  /** wide screens: Today opened by itself (first steps), not by the player: it stays clear of the Hall's label */
+  autoTab?: boolean;
   restoreOpen: boolean;
   /** the first-steps card (firstSteps.ts), shown inside Today */
   steps: string;
@@ -265,7 +267,8 @@ function restoreHTML(): string {
 export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): string {
   const open = ctx.tab ?? 'none';
   const todo = todayRows(ctx).filter((r) => !r.done).length;
-  return `<div class="tn" data-tab="${open}">
+  const idle = FU.farm ? FU.idleHeroes(FU.farm).length : 0;
+  return `<div class="tn${ctx.autoTab ? ' tn-auto' : ''}" data-tab="${open}">
     ${topHTML(ctx)}
     ${navHTML(ctx)}
     ${slot}
@@ -277,8 +280,8 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
       <button type="button" data-zoom="out" data-key-cap="−" aria-label="${esc(L('ซูมออก', 'Zoom out'))}" title="${esc(L('ซูมออก (−)', 'Zoom out (−)'))}">−</button>
     </div>
     <div class="tn-fold">
-      <button class="tn-fold-b${ctx.tab === 'today' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'today' ? '' : 'today'}">${L('วันนี้', 'Today')}${todo ? ` <span class="tn-count">${todo}</span>` : ''}</button>
-      <button class="tn-fold-b${ctx.tab === 'idle' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'idle' ? '' : 'idle'}">${L('งาน idle', 'Idle')}</button>
+      <button class="tn-fold-b${ctx.tab === 'today' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'today' ? '' : 'today'}" aria-expanded="${ctx.tab === 'today'}">📋 ${L('วันนี้', 'Today')}${todo ? ` <span class="tn-count">${todo}</span>` : ''}</button>
+      <button class="tn-fold-b${ctx.tab === 'idle' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'idle' ? '' : 'idle'}" aria-expanded="${ctx.tab === 'idle'}">⛏ ${L('งาน idle', 'Idle')}${idle ? ` <span class="tn-count lav" title="${esc(L(`ฮีโร่ว่าง ${idle} ตัว`, `${idle} idle hero${idle > 1 ? 'es' : ''}`))}">${idle}</span>` : ''}</button>
     </div>
     ${todayHTML(ctx)}${idleHTML(ctx)}
   </div>${ctx.restoreOpen ? restoreHTML() : ''}${detail}`;

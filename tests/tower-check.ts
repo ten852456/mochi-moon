@@ -57,6 +57,29 @@ const hard = (hero: string, seed: number): Build => {
   check('a Late mutation works ×1.5 from F11', TW.sealScale({ ...c7, timing: 'late', mutated: true }, 11) === P(1.5) && TW.sealScale({ ...c7, timing: 'late', mutated: true }, 10) === ONE);
 }
 
+// ---------- Seal link (a Seal grows with its line's skills in the wearer's build) ----------
+{
+  const b = (hero: string, ids: string[]): Build => ({ hero, skills: ids.map((id) => ({ id, v: '' })) });
+  const ice4 = b('witch', ['frost', 'icelance', 'glacier', 'frost', 'strike']);
+  const ice2 = b('witch', ['frost', 'icelance', 'strike', 'jab']);
+  const ice1 = b('witch', ['frost', 'strike', 'jab']);
+  check('link counts every copy of the line', TW.lineSkills(ice4, 'ice') === 4 && TW.lineSkills(ice4, 'hit') === 1);
+  check('link tiers: 0-1 skills none, 2-3 tier 1, 4+ tier 2', TW.sealLink(ice1, 'ice') === 0 && TW.sealLink(ice2, 'ice') === 1 && TW.sealLink(ice4, 'ice') === 2);
+  check('link multipliers are ×1 / ×1.25 / ×1.5', TW.SEAL_LINK_P[0] === ONE && TW.SEAL_LINK_P[1] === P(1.25) && TW.SEAL_LINK_P[2] === P(1.5));
+  // the climb hands the linked scale to the fight (a C7 Frost Seal on F1)
+  const team = (w: Build, band: TW.Band = 'full') => {
+    const t: TW.TowerTeam = {
+      heroes: [{ build: hard('knight', 3) }, { build: w, seal: { line: 'ice', grade: 'C', roll: 7, timing: 'early' } }, { build: hard('pyro', 4) }],
+      supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 },
+    };
+    return TW.climb(t, TW.floorsFor(1, 3), 99, { band, upTo: 1 }).floors[0].fight.seals?.[0]?.scale;
+  };
+  check('an unlinked Seal fights at its own scale', team(ice1) === ONE);
+  check('a tier-1 link fights ×1.25', team(ice2) === P(1.25));
+  check('a tier-2 link fights ×1.5', team(ice4) === P(1.5));
+  check('Pure band still has no Seals', team(ice4, 'pure') === undefined);
+}
+
 
 // ---------- monsters and floors ----------
 {

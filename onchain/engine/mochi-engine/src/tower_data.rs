@@ -45,6 +45,10 @@ pub const SEAL_COIN_STEP: i64 = 15000;
 pub const SEAL_COIN_MAX: i64 = 90000;
 pub const SEAL_D_SHARE: i64 = 600000;
 pub const SEAL_MUTATION: i64 = 1500000;
+/// Seal link: skills of the Seal's line in the wearer's build for tier 1, tier 2
+pub const SEAL_LINK_AT: [i64; 2] = [2, 4];
+/// Seal link multiplier by tier (0, 1, 2)
+pub const SEAL_LINK_P: [i64; 3] = [1000000, 1250000, 1500000];
 /// by Kit tier (0 = none)
 pub const KIT_MULT: [i64; 4] = [0, 1060000, 1120000, 1120000];
 pub const KIT_T3_ON: i64 = 90000;

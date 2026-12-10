@@ -24,7 +24,8 @@ import { music } from '../../art/audio';
 import { towerMusic } from '../../art/assets';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import { MONSTERS_BY_ID, type MonsterKind } from '../../../sim/monsters';
-import { MOD_NAME, REST_EVERY, SEAL_DEFS, TOWER_FLOORS, fightSecs, replayFloor, type FloorLog, type ModId, type Token } from '../../../sim/tower';
+import { MOD_NAME, REST_EVERY, SEAL_DEFS, SEAL_LINK_P, TOWER_FLOORS, fightSecs, replayFloor, type FloorLog, type ModId, type Token } from '../../../sim/tower';
+import { ONE } from '../../../sim/fixed';
 import type { TowerEvent, TowerFightOut } from '../../../sim/towerFight';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
 import { armOf } from './gearFacts';
@@ -2299,7 +2300,7 @@ export class TowerScene extends Phaser.Scene {
 function tokenText(k: Token): string {
   switch (k.k) {
     case 'fired':
-      return `✨ ${SEAL_DEFS[k.seal].name}${k.n > 1 ? ` ×${k.n}` : ''}`;
+      return `✨ ${SEAL_DEFS[k.seal].name}${k.n > 1 ? ` ×${k.n}` : ''}${k.link ? ` 🔗×${SEAL_LINK_P[k.link] / ONE}` : ''}`;
     case 'countered':
       return L(`⚠ โดนทาง ${modName(k.mod)}`, `⚠ Countered by ${modName(k.mod)}`);
     case 'supply':

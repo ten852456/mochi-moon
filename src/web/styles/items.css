@@ -11,6 +11,11 @@ button[data-item] { cursor: pointer; }
 .it-chip { display: inline-flex; align-items: center; gap: 3px; min-height: 26px; padding: 1px 8px 1px 2px; border-radius: 999px; font-size: 13px; line-height: 1; color: #fff4e4; background: #211a40; border: 2px solid var(--c, #ffd572); }
 .it-chip .it-seal, .it-chip .it-ic { width: 22px; height: 22px; }
 .it-seal .it-ic { width: 100%; height: 100%; }
+/* Seal link pill (sealLinkChip): dim dashed when unlinked, the line colour when linked, a glow at the top step */
+.it-link { display: inline-flex; align-items: center; gap: 2px; min-height: 22px; padding: 1px 7px 1px 4px; border-radius: 999px; font-size: 12px; line-height: 1; white-space: nowrap; color: #fff4e4; background: #211a40; border: 2px solid var(--c, #ffd572); }
+.it-link b { font-weight: 700; }
+.it-link.t0 { color: #a99bd6; border-style: dashed; border-color: #5d4f8f; }
+.it-link.t2 { background: color-mix(in srgb, var(--c, #ffd572) 30%, #211a40); box-shadow: 0 0 8px color-mix(in srgb, var(--c, #ffd572) 70%, transparent); }
 .it-stat { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; white-space: nowrap; }
 .it-stat b { color: #ffe3a3; font-weight: 600; }
 .it-w { color: #d4c8f7; }
@@ -41,6 +46,7 @@ button[data-item] { cursor: pointer; }
 .it-pick > small { width: 100%; text-align: right; font-size: 12px; color: #d4c8f7; }
 #panel .it-face { display: inline-flex; align-items: center; gap: 3px; min-height: 36px; padding: 2px 8px 2px 3px; border-radius: 12px; font-size: 12px; color: #fff4e4; --fill: #211a40; --sh: none; }
 #panel .it-face .tw-face { width: 28px; height: 28px; }
+.it-face-link { font-style: normal; font-weight: 700; font-size: 11px; padding: 1px 5px; margin-left: 2px; border-radius: 999px; color: #fff4e4; border: 1.5px solid var(--c, #ffd572); white-space: nowrap; }
 .it-more { grid-column: 1 / -1; }
 .it-more > summary { cursor: pointer; font-size: 13px; color: #d4c8f7; padding: 4px 0; }
 .it-more p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0; }

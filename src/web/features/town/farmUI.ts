@@ -95,12 +95,15 @@ export const rankedTickets = () => (farm ? farm.runsLeft : 0);
 const IMG = IMAGES as unknown as Record<string, string | undefined>;
 const ICON: Record<string, [string, string]> = {
   wood: ['resWood', '🪵'], ore: ['resOre', '🪨'], crystal: ['resCrystal', '💎'], ticket: ['ticket', '🎟️'],
-  stardust: ['stardust', '✨'], egg: ['egg', '🥚'], eggReady: ['eggCracking', '🐣'], monument: ['monument', '🗿'],
+  stardust: ['stardust', '✨'], moonstone: ['itemMoonstone', '🌙'], egg: ['egg', '🥚'], eggReady: ['eggCracking', '🐣'], monument: ['monument', '🗿'],
 };
+const CARD_RES = new Set(['wood', 'ore', 'crystal', 'ticket', 'stardust', 'moonstone']);
 export function resIcon(k: string, big = false) {
   const [key, emoji] = ICON[k] ?? ['', '•'];
   const src = IMG[key];
-  return src ? `<img class="ficon${big ? ' big' : ''}" src="${src}" alt="" aria-hidden="true">` : `<span class="ficon e${big ? ' big' : ''}" aria-hidden="true">${emoji}</span>`;
+  // a resource's picture opens its card anywhere (hover, long press, tap)
+  const card = CARD_RES.has(k) ? ` data-item="res:${k}"` : '';
+  return src ? `<img class="ficon${big ? ' big' : ''}"${card} src="${src}" alt="" aria-hidden="true">` : `<span class="ficon e${big ? ' big' : ''}"${card} aria-hidden="true">${emoji}</span>`;
 }
 const RES_NAME: Record<string, [string, string]> = {
   wood: ['ไม้', 'wood'], ore: ['แร่', 'ore'], crystal: ['คริสตัล', 'crystal'], stardust: ['ผงดาว', 'stardust'], ticket: ['ตั๋ว', 'tickets'],

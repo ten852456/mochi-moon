@@ -25,6 +25,9 @@ import { bossPortrait } from './bossPortrait';
 import { SLOT_WORD, TIER_COL } from './gearFacts';
 import { SLOT_ICON, climbGearHTML, gearAction, gearHome, gearOpen, gearScreenHTML, wornOn } from './gearUI';
 import { mobPortrait } from './mobArt';
+import { towerDropChance } from '../../../sim/cosmetics';
+import { TITLE_BY_ID, TOWER_TITLES } from '../../../shared/rank';
+import { BOSS_DROPS, DROP_ODDS } from '../../../shared/gear';
 import { type MobLook, mobLook } from './mobLooks';
 
 export let tower: TowerView | null = null;
@@ -234,6 +237,51 @@ registerCard('floor', ([n]): Card | null => {
   };
 });
 
+/**
+ * What beating a zone's boss pays, at the top of its zone: the season's first clear (a title, Moonstone on F10 and F20)
+ * and every counted climb (a chance at a Boss egg, the zone's ore, equipment when it is on, F20's weekly Moonstone).
+ * The lowest boss not beaten this season is the next goal; a beaten one shows its first-clear prizes as taken.
+ */
+function prizeHTML(t: TowerView, z: (typeof ZONES)[number], next: boolean) {
+  const n = z.bossFloor;
+  const got = t.firstClears.includes(n);
+  const boss = MONSTERS_BY_ID[z.boss];
+  // a chip opens its item's card (ref) or, without one, shows a plain tooltip
+  const chip = (ic: string, text: string, tip: string, cls = '', color = '', ref = '') =>
+    `<span class="tw-pz-chip${cls ? ` ${cls}` : ''}"${color ? ` style="--c:${color}"` : ''}${ref ? itemAttr(ref) : ` title="${esc(tip)}"`}>${ic}<b>${text}</b></span>`;
+  // the season's first clear
+  const first: string[] = [];
+  const title = TOWER_TITLES.find(([f]) => f === n)?.[1];
+  const td = title ? TITLE_BY_ID[title] : null;
+  if (td) first.push(chip(icon('crown'), esc(L(td.name.th, td.name.en)), L('ฉายาใหม่ ใส่โชว์ในโปรไฟล์และกระดานได้', 'a new title to wear on your profile and the board'), 'title', td.color, `title:${title}`));
+  if (t.rules.firstClearMoon.includes(n)) first.push(chip(resImg('moonstone'), L('หินจันทร์ ×1', 'Moonstone ×1'), L('ครั้งแรกในซีซั่นนี้ ไม่นับเพดานรายสัปดาห์', 'first time this season, outside the weekly cap'), 'moon', '', 'res:moonstone'));
+  // every counted climb that beats it
+  const every: string[] = [];
+  if (n === t.rules.moonFloor) every.push(chip(resImg('moonstone'), L('หินจันทร์ทุกสัปดาห์', 'Moonstone every week'), L(`ผ่าน F${n} ในการปีนนับผล ได้ 1 ก้อนต่อสัปดาห์`, `clear F${n} in a counted climb: 1 a week`), 'moon', '', 'res:moonstone'));
+  const egg = Math.round(towerDropChance(n, true) * 100);
+  every.push(chip(eggImg('boss', 'tw-pz-egg'), L(`ไข่บอส ${egg}%`, `Boss egg ${egg}%`), L('ไข่บอสออกชุดหายากบ่อยกว่าไข่อื่น', 'Boss eggs hatch rare looks more often than other eggs'), 'egg', '', 'egg:boss'));
+  const ore = Math.max(0, Math.min(n, t.rules.oreFloors) - (z.floor - 1)) * t.rules.orePerFloor;
+  if (ore) every.push(chip(resImg('ore'), L(`แร่ +${ore}`, `Ore +${ore}`), L(`แร่ ${t.rules.orePerFloor} ต่อชั้น ชั้น ${z.floor}-${Math.min(n, t.rules.oreFloors)}`, `${t.rules.orePerFloor} ore a floor, F${z.floor}-${Math.min(n, t.rules.oreFloors)}`), 'ore', '', 'res:ore'));
+  const d = BOSS_DROPS[n];
+  if (gearOpen() && d) {
+    const what = d.slot ? SLOT_WORD[d.slot]() : L('อุปกรณ์เลือกเอง', 'gear of your choice');
+    every.push(chip(d.slot ? SLOT_ICON[d.slot] : icon('shield'), `${what} T${d.tiers[0]}-T${d.tiers[1]}`, L(`โอกาส ${Math.round(DROP_ODDS * 100)}% · ได้แน่ทุก ${d.sure} ครั้งที่ผ่าน`, `${Math.round(DROP_ODDS * 100)}% chance · sure every ${d.sure} clears`), 'gear', TIER_COL[d.tiers[1]]));
+  }
+  const tag = got
+    ? `<span class="tw-pz-tag got">${icon('check')} ${L('ผ่านแล้วซีซั่นนี้', 'cleared this season')}</span>`
+    : next
+      ? `<span class="tw-pz-tag next">${icon('target')} ${L('เป้าหมายต่อไป', 'next goal')}</span>`
+      : '';
+  return `<div class="tw-prize${got ? ' got' : ''}${next ? ' next' : ''}">
+    <span class="tw-pz-boss"><img src="${bossPortrait(z.boss, 112)}" alt="" draggable="false"></span>
+    <div class="tw-pz-body">
+      <div class="tw-pz-head"><b>${L(`ชนะ ${boss ? esc(L(boss.name.th, boss.name.en)) : 'บอส'} · F${n}`, `Beat ${boss ? esc(L(boss.name.th, boss.name.en)) : 'the boss'} · F${n}`)}</b>${tag}</div>
+      ${first.length ? `<div class="tw-pz-row first"><small>${L('ครั้งแรกในซีซั่น', 'First clear')}</small>${first.join('')}</div>` : ''}
+      <div class="tw-pz-row"><small>${L('ทุกครั้งที่ผ่าน', 'Every clear')}</small>${every.join('')}</div>
+    </div>
+  </div>`;
+}
+
 /** today's floors by zone, the top zone first: F1 at the bottom, the boss at the end of each zone */
 function floorsHTML(t: TowerView) {
   const tile = (f: TowerView['floors'][number]) => {
@@ -252,10 +300,10 @@ function floorsHTML(t: TowerView) {
       ${done ? `<span class="tw-st">${done.cleared ? '✓' : '✗'}</span>` : ''}
     </div>`;
   };
+  const nextGoal = ZONES.find((z) => !t.firstClears.includes(z.bossFloor))?.bossFloor;
   const zones = [...ZONES].reverse().map((z) => {
     const fs = t.floors.filter((f) => f.n >= z.floor && f.n < z.floor + 5);
-    const first = t.firstClears.includes(z.bossFloor);
-    return `<div class="tw-zone" style="--z:${z.accent}"><div class="tw-zh"><b>${esc(L(z.name.th, z.name.en))}</b><small>${esc(L(z.tag.th, z.tag.en))}</small>${first ? `<span class="tw-zdone">${icon('check')} ${L('ผ่านแล้วซีซั่นนี้', 'cleared this season')}</span>` : ''}</div><div class="tw-row">${fs.map(tile).join('')}</div></div>`;
+    return `<div class="tw-zone" style="--z:${z.accent}"><div class="tw-zh"><b>${esc(L(z.name.th, z.name.en))}</b><small>${esc(L(z.tag.th, z.tag.en))}</small></div>${prizeHTML(t, z, z.bossFloor === nextGoal)}<div class="tw-row">${fs.map(tile).join('')}</div></div>`;
   });
   return `<section class="tw-box tw-map"><h4>${L('ชั้นของวันนี้', "Today's floors")} <small>${L('แตะชั้นเพื่อดูท่าและจุดอ่อน', 'tap a floor for its moves and weak lines')}</small></h4>
     <div class="tw-tower">${zones.join('')}</div></section>`;
@@ -564,6 +612,16 @@ function pipsHTML(c: TowerClimbView, upto: number, now = 0) {
 }
 
 /** beside the climb scene: where the climb is, the floor's monster and its lines, the team's order */
+/** the climb drawer's peek tab: the floor being watched (or how high it got) and its monster */
+export function climbPeekHTML(mode: string, n: number): string {
+  const c = last;
+  if (!c) return '';
+  const f = mode === 'room' ? c.climb.floors.find((x) => x.n === n) : undefined;
+  const k = f && lookOn(f, c);
+  const top = f ? `F${f.n}` : mode === 'tower' ? `F${c.climb.reached}` : '';
+  return `${top ? `<b class="tc-pk-n">${top}</b>` : ''}${k ? `<span class="tc-pk-mon">${monIcon(k)}</span>` : `<span class="tc-pk-mon">${icon('flag')}</span>`}`;
+}
+
 export function climbInfoHTML(mode: 'intro' | 'room' | 'tower' | string, n: number): string {
   const c = last;
   if (!c) return '';

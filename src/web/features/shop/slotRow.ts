@@ -213,6 +213,7 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
       };
       window.addEventListener('click', stop, { capture: true, once: true });
       setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
+      if (u.type !== 'pointercancel') moveSkill(d, u.clientX, u.clientY); // the target where it was let go
       const { i, to, sell } = d;
       const from = d.el.getBoundingClientRect();
       cleanup();

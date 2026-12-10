@@ -790,6 +790,7 @@ function render() {
     mountScout();
     watchMoreBelow();
     bindShopPages();
+    sheetInert();
   } else shopPage = 0;
   if (view === 'over') overAfterRender();
   else RF.stop();
@@ -4546,7 +4547,19 @@ function setDrawer(open: boolean, instant = false) {
   const d = root.querySelector<HTMLElement>('.sv-drawer .drawer-body');
   if (d) d.inert = !open;
   root.querySelectorAll<HTMLElement>('[data-a="drawer"]').forEach((b) => b.setAttribute('aria-expanded', String(open)));
+  sheetInert();
+  // a sheet takes the focus while open and gives it back to its List button
+  if (wideShop() || phoneShop()) (open ? root.querySelector<HTMLElement>('.drawer-x') : root.querySelector<HTMLElement>('.sr-more'))?.focus({ preventScroll: true });
   sfx(open ? 'pickup' : 'drop');
+}
+/** the list open as a sheet (phone, wide shop): everything behind it is out of reach (Tab, Enter) until it closes */
+function sheetInert() {
+  const root = $panel.querySelector<HTMLElement>('.shopv.shop2');
+  if (!root) return;
+  const on = drawerOpen && (wideShop() || phoneShop());
+  root.querySelectorAll<HTMLElement>(':scope > *:not(.stall-wrap), :scope > .stall-wrap > *:not(.sv-drawer), .sv-drawer > .slot-row').forEach((el) => {
+    el.inert = on;
+  });
 }
 
 export function startUI(st: Stage) {
@@ -4679,6 +4692,13 @@ export function startUI(st: Stage) {
     for (const q of [PHONE_Q, SHORT_Q, WIDE_Q])
       matchMedia(q).addEventListener?.('change', () => {
         if (view === 'shop') render();
+      });
+  // the town: crossing upright / wide / short landscape changes which card shows by itself (a card the player picked
+  // stays picked)
+  if (typeof matchMedia === 'function')
+    for (const q of ['(min-aspect-ratio: 1/1)', '(min-aspect-ratio: 1/1) and (max-height: 520px)'])
+      matchMedia(q).addEventListener?.('change', () => {
+        if (view === 'town' && !selected && !restoreOpen) render();
       });
   // the run-end screen puts what the run earned above its buttons on an upright screen (pages.ts runOverPage)
   if (typeof matchMedia === 'function')

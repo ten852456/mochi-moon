@@ -1058,8 +1058,9 @@ function renderTown() {
   const steps = FS.firstStepsHTML();
   // a sideways phone keeps both folded (an open card there reaches down over the zoom buttons)
   const tab = wideTown() && !townTabPicked ? (steps && !shortTown() ? 'today' : null) : townTab;
+  const autoTab = wideTown() && !townTabPicked && tab === 'today';
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail + (chainOn() ? '' : DG.giftModalHTML()),
   );
@@ -4510,6 +4511,8 @@ function shopKey(e: KeyboardEvent) {
   if (t?.closest?.('.vol-panel, .fb-sheet')) return;
   const k = keyName(e); // the physical key: R is R on a Thai layout too
   if ($panel.querySelector('.modal, .concede-box') || treeOpen || branchOpen !== null) return;
+  // the list open as a sheet (phone, wide shop): the shop behind it is dimmed, its keys wait
+  if (drawerOpen && (wideShop() || phoneShop())) return;
   const press = (sel: string) => {
     const b = $panel.querySelector<HTMLButtonElement>(sel);
     if (!b || b.disabled) return false;

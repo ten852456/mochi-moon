@@ -417,6 +417,11 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 .shopv.shop2.shop-wide .slot-row { flex-direction: row; align-items: center; gap: 12px; padding: 5px 14px; }
 .shopv.shop2.shop-wide .sr-head { flex: 0 1 auto; min-width: 0; max-width: 280px; gap: 10px; }
 .shopv.shop2.shop-wide .sr-body { flex: 1 1 auto; min-width: 0; }
+/* a narrow window: the heading on its own line, so eight slots and the jar keep their room */
+@media (max-width: 900px) {
+  .shopv.shop2.shop-wide .slot-row { flex-direction: column; align-items: stretch; gap: 4px; }
+  .shopv.shop2.shop-wide .sr-head { max-width: none; justify-content: space-between; }
+}
 #panel .shopv.shop2.shop-wide .sr-slot { flex-basis: 48px; }
 .shopv.shop2.shop-wide .sr-empty { flex-basis: 44px; }
 .shopv.shop2.shop-wide .sr-jar { width: 46px; height: 46px; }

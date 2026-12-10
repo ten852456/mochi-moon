@@ -471,6 +471,13 @@ body.map-dragged .tn-drag { opacity: 0; }
 .tw-night { position: absolute; inset: 0; }
 
 
+/* wide screens: Today opened by itself (first steps) ends above the Hall's name. The map covers the slot by its height,
+   so the Hall label sits at ~52% of the slot's height whatever the window; the card (under the chips) stops just above
+   it and scrolls inside if it must. A card the player opened may go lower. */
+@media (min-aspect-ratio: 1/1) and (min-height: 521px) {
+  .tn.tn-auto .tn-today { max-height: calc((100dvh - var(--tn-top)) * 0.5 - 78px); }
+}
+
 /* the Dressing Room (features/town/roomsUI.ts) */
 .town-box .wr-note { margin: 4px 0 10px; padding: 5px 10px; border-radius: 10px; background: rgba(255, 227, 163, 0.12); color: var(--m-moon); font-size: 0.88em; }
 .wr-note b { padding: 1px 9px; margin-right: 4px; border-radius: 999px; background: var(--m-moon); color: var(--ink-deep); }

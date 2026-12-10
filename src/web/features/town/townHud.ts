@@ -25,6 +25,8 @@ export interface TownHudCtx {
   marketOpen: boolean;
   /** phones: which card shows under the map; short landscape screens: which card is open (null = both folded) */
   tab: TownTab | null;
+  /** wide screens: Today opened by itself (first steps), not by the player: it stays clear of the Hall's label */
+  autoTab?: boolean;
   restoreOpen: boolean;
   /** the first-steps card (firstSteps.ts), shown inside Today */
   steps: string;
@@ -266,7 +268,7 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
   const open = ctx.tab ?? 'none';
   const todo = todayRows(ctx).filter((r) => !r.done).length;
   const idle = FU.farm ? FU.idleHeroes(FU.farm).length : 0;
-  return `<div class="tn" data-tab="${open}">
+  return `<div class="tn${ctx.autoTab ? ' tn-auto' : ''}" data-tab="${open}">
     ${topHTML(ctx)}
     ${navHTML(ctx)}
     ${slot}

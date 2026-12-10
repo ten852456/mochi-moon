@@ -78,6 +78,11 @@ const hard = (hero: string, seed: number): Build => {
   check('a tier-1 link fights ×1.25', team(ice2) === P(1.25));
   check('a tier-2 link fights ×1.5', team(ice4) === P(1.5));
   check('Pure band still has no Seals', team(ice4, 'pure') === undefined);
+  const chain: TW.TowerTeam = {
+    heroes: [{ build: hard('knight', 3) }, { build: ice4, seal: { line: 'ice', grade: 'C', roll: 7, timing: 'early' } }, { build: hard('pyro', 4) }],
+    supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 },
+  };
+  check('noLink (the chain game until its redeploy) fights unlinked', TW.climb(chain, TW.floorsFor(1, 3), 99, { band: 'full', upTo: 1, noLink: true }).floors[0].fight.seals?.[0]?.scale === ONE);
 }
 
 
@@ -104,6 +109,17 @@ const hard = (hero: string, seed: number): Build => {
   }
   check('no 5-floor block repeats a modifier or holds two hostile to the same archetype (60 days)', blockOk);
   check('monsters get stronger by floor', TW.floorHpP(20) > TW.floorHpP(1) && TW.floorAtkP(20) > TW.floorAtkP(1));
+  // tower balance 2026-12-10 (docs/design/TOWER_BALANCE.md): F1-5 no harder than v1, F6+ harder, F20 the top
+  const v1 = TW.floorsFor(1, 3, 2, { v1: true });
+  const now = TW.floorsFor(1, 3, 2);
+  const v1Hp = (n: number) => ONE + P(0.05) * (n - 1);
+  const v1Atk = (n: number) => ONE + P(0.035) * (n - 1);
+  check('v1 floors keep the first scale (+5% HP, +3.5% damage a floor) for the chain game', v1.every((f) => f.hpP === v1Hp(f.n) && f.atkP === v1Atk(f.n)));
+  check('the same monsters and modifiers with either scale', now.every((f, i) => f.monster === v1[i].monster && JSON.stringify(f.mods) === JSON.stringify(v1[i].mods)));
+  check('F1-5 are no harder than before (the friendly start)', now.slice(0, 5).every((f, i) => f.hpP <= v1[i].hpP && f.atkP <= v1[i].atkP));
+  check('F6-20 are harder than before, and F20 is the hardest floor', now.slice(5).every((f, i) => f.hpP > v1[i + 5].hpP && f.atkP > v1[i + 5].atkP) && now.every((f) => f.hpP <= now[19].hpP && f.atkP <= now[19].atkP));
+  check('the scale rises floor by floor from F5', now.slice(5).every((f, i) => f.hpP > now[i + 4].hpP && f.atkP > now[i + 4].atkP));
+  check('the floor tables have 20 numbers', TW.FLOOR_HP.length === TW.TOWER_FLOORS && TW.FLOOR_ATK.length === TW.TOWER_FLOORS);
 }
 
 // ---------- the 3-against-1 fight ----------
@@ -166,11 +182,12 @@ const fightOf = (heroes: string[], monster: string, o: Partial<TowerFightIn> = {
   }
   check('the stagger bar breaks and a staggered monster makes no moves', breaks > 0 && breaks === a.breaks && quietWhileStaggered, `${breaks} breaks`);
   // a timed ultimate: its wind-up is interrupted by a break somewhere in a few fights; HP ultimates fire at their share
+  // (the Big Slime at its old F5 size: on today's softer F5 it often falls before its first wind-up)
   let interrupted = 0;
   let hpUlt = true;
   let hpUlts = 0;
   for (let s = 0; s < 10; s++) {
-    const slime = towerFight({ heroes: trio(['knight', 'luckycat', 'chrono']), monster: 'bigslime', foe: { hpP: TW.floorHpP(5), atkP: TW.floorAtkP(5) }, day: TW.TOWER_DAY, seed: s });
+    const slime = towerFight({ heroes: trio(['knight', 'luckycat', 'chrono']), monster: 'bigslime', foe: { hpP: P(1.2), atkP: P(1.14) }, day: TW.TOWER_DAY, seed: s });
     interrupted += slime.events.filter((e) => e.type === 'interrupt').length;
     const r = fightOf(['assassin', 'witch', 'duelist'], s % 2 ? 'golem' : 'hydra', { seed: 50 + s });
     const def = MONSTERS_BY_ID[s % 2 ? 'golem' : 'hydra'];

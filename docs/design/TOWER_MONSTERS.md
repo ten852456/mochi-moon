@@ -39,7 +39,7 @@ still standing heal to full and **the fallen stay down**.
 A monster has HP and a list of moves (`monsters.ts`): each move has a cooldown, a target and effects (hit, burn,
 poison, freeze, slow, a shield or heal on itself, thorns on itself). Units are shares of a hero's base HP on the
 Tower day, × two global knobs in `towerFight.ts`: `MONSTER_HP` ×2.2 and `MONSTER_ATK` ×3 [I]. Floor scale: HP +5% and
-damage +3.5% per floor [I]. Freeze, slow and delay from heroes work on monsters under the Arena's control caps.
+damage +3.5% per floor [I] (since 2026-12-10 a steeper table, `TOWER_BALANCE.md`). Freeze, slow and delay from heroes work on monsters under the Arena's control caps.
 
 | Kind | Floors | Weak / resisted lines | Ultimate |
 |---|---|---|---|

@@ -38,6 +38,10 @@ const S = {
   climbGear: 1004, climbTake: 1028, overtimeDay: 1044, size: 1048,
 };
 const BUILD = 93, SAVE = 3 + BUILD, NH = 10;
+/** the program's floor numbers: tower fight v1 until onchain/ is re-ported (the server game has the 2026-12-10 balance) */
+const CHAIN_FLOORS = { v1: true };
+/** the program has no Seal link until it is rebuilt from onchain/ (tower.rs seal_link is ported): drop with that redeploy */
+const CHAIN_CLIMB = { noLink: true } as const;
 const TS = { IDLE: 0, SEEDING: 1, CLIMBING: 2, DONE: 3 } as const;
 const BANK_MAX = 3, ORE_PER_FLOOR = 2, ORE_FLOORS = 15, FIRST_CLEARS = [5, 10, 15, 20];
 const CRAFTS_PER_DAY = 4, MOON_WEEK_CAP = 2, LINE_RANK_C = 30;
@@ -234,7 +238,7 @@ export async function chainTower(): Promise<TowerView> {
   return {
     season: String(season),
     day,
-    floors: TW.floorsFor(season, day, 2).map(floorView),
+    floors: TW.floorsFor(season, day, 2, CHAIN_FLOORS).map(floorView),
     left: leftOf(t, season, day),
     firstClears: FIRST_CLEARS.filter((_, k) => rec.firstClears & (1 << k)),
     craft: { cost: CRAFT_COST, perDay: CRAFTS_PER_DAY },
@@ -382,9 +386,9 @@ async function browserClimb(body: ClimbReq): Promise<TowerClimbView> {
     return { build: b, ...(body.taster ? {} : gearOf(st, h)) };
   });
   const team: TW.TowerTeam = { heroes: heroes as TW.TowerTeam['heroes'], supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 } };
-  const floors = TW.floorsFor(season, day, 2);
+  const floors = TW.floorsFor(season, day, 2, CHAIN_FLOORS);
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-  const climb = TW.climb(team, floors, seed, { band: 'full', ...(body.taster ? { upTo: 1 } : {}) });
+  const climb = TW.climb(team, floors, seed, { ...CHAIN_CLIMB, band: 'full', ...(body.taster ? { upTo: 1 } : {}) });
   try {
     if (body.taster) localStorage.setItem(TASTER_KEY, '1');
     else localStorage.setItem(PRACTICE_KEY, JSON.stringify({ day, n: practiceUsed(day) + 1 }));
@@ -500,8 +504,8 @@ async function climbView(t: Uint8Array, eggsBefore: number): Promise<TowerClimbV
   const d = dv(t);
   const season = d.getUint32(T.climbSeason, true), day = d.getUint32(T.climbDay, true), seed = d.getUint32(T.seed, true);
   const team = teamOf(t);
-  const floors = TW.floorsFor(season, day, 2);
-  const climb = TW.climb(team, floors, seed, { band: 'full' });
+  const floors = TW.floorsFor(season, day, 2, CHAIN_FLOORS);
+  const climb = TW.climb(team, floors, seed, { ...CHAIN_CLIMB, band: 'full' });
   if (climb.reached !== t[T.reached]) console.error('[chain] tower: the browser replay reached', climb.reached, 'the chain', t[T.reached]);
   const farm = await chainFarm();
   const got = t[T.eggsGot];

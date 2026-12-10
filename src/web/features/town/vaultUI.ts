@@ -16,6 +16,7 @@ import { costHTML, farm } from './farmUI';
 import { autoCompare, buildBtn, compareBtn } from './buildView';
 import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealLinkChip, sealOn, sealRef, towerStatsHTML } from './itemCards';
 import { sealLink } from '../../../sim/tower';
+import { chainOn } from '../chain/chainMode';
 import { setGearOn, setMarketOpen } from './itemFacts';
 import { ACTION, linkX, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
 
@@ -70,7 +71,7 @@ function claimBtn(o: SealOfferView, v: VaultView) {
 /** a new Seal not worn yet: put it on a hero, the run's hero first when it has none (the suggested one is highlighted) */
 /** the Seal link a hero's kept build would give this Seal (0 = none or no build) */
 const linkTier = (h: string, line: Line) => {
-  const b = vault?.saves[h]?.build;
+  const b = chainOn() ? undefined : vault?.saves[h]?.build;
   return b ? sealLink(b, line) : 0;
 };
 /** a small "🔗×1.5" on a hero button when the Seal would link with that hero's build */

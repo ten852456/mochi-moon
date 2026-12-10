@@ -90,6 +90,13 @@ export const rowDragging = () => !!drag?.on;
 
 export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
   const row = () => root.querySelector<HTMLElement>('.slot-row');
+  /** the wide shop: the stall is right above the row, so drop targets keep to the row and the jar themselves */
+  const wide = () => !!row()?.closest('.shop-wide');
+  /** a release at (x, y) on the row (a reorder there counts; off it nothing moves) */
+  const onRow = (x: number, y: number) => {
+    const rb = row()?.getBoundingClientRect();
+    return !!rb && x >= rb.left && x <= rb.right && y >= rb.top - 10 && y <= rb.bottom + 10;
+  };
   const touchPt = (e: TouchEvent) => e.changedTouches[0];
 
   root.addEventListener(
@@ -168,10 +175,14 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
       return;
     }
     if (e.cancelable) e.preventDefault();
+    const p = touchPt(e);
+    if (!cancelled) moveSkill(d, p.clientX, p.clientY); // the target where the finger left
     const { i, to, sell } = d;
     const from = d.el.getBoundingClientRect();
+    // the wide shop: a reorder needs the finger on the row when it lifts (the phone's row has open space round it)
+    const off = wide() && !sell && !onRow(p.clientX, p.clientY);
     cleanup();
-    if (cancelled) return;
+    if (cancelled || off) return;
     if (sell) hooks.onSell(i, from);
     else if (to !== i) hooks.onReorder(i, to);
   };
@@ -218,10 +229,9 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
       const { i, to, sell } = d;
       const from = d.el.getBoundingClientRect();
       // a reorder needs the drop on the row (let go over the stall or the hero: nothing changes); the jar is its own target
-      const rb = row()?.getBoundingClientRect();
-      const onRow = !!rb && u.clientX >= rb.left && u.clientX <= rb.right && u.clientY >= rb.top - 10 && u.clientY <= rb.bottom + 10;
+      const here = onRow(u.clientX, u.clientY);
       cleanup();
-      if (u.type === 'pointercancel' || (!sell && !onRow)) return;
+      if (u.type === 'pointercancel' || (!sell && !here)) return;
       if (sell) hooks.onSell(i, from);
       else if (to !== i) hooks.onReorder(i, to);
     };
@@ -256,7 +266,8 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     d.el.style.transform = `translate(${x - d.x0}px, ${y - d.y0}px) scale(1.15)`;
     const jar = r.querySelector<HTMLElement>('.sr-jar');
     const jb = jar?.getBoundingClientRect();
-    d.sell = !!jb && x >= jb.left - 10 && x <= jb.right + 10 && y >= jb.top - 24 && y <= jb.bottom + 24;
+    const up = wide() ? 4 : 24; // the wide shop's stall starts just above the jar
+    d.sell = !!jb && x >= jb.left - 10 && x <= jb.right + 10 && y >= jb.top - up && y <= jb.bottom + 24;
     jar?.classList.toggle('over', d.sell);
     let to = 0;
     d.centres.forEach((c, k) => {

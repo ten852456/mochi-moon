@@ -791,7 +791,11 @@ function render() {
     watchMoreBelow();
     bindShopPages();
     sheetInert();
-  } else shopPage = 0;
+  } else {
+    shopPage = 0;
+    const hdr = document.querySelector<HTMLElement>('body > header, #app > header');
+    if (hdr?.inert) hdr.inert = false;
+  }
   if (view === 'over') overAfterRender();
   else RF.stop();
   if (view === 'profile') {
@@ -4565,6 +4569,9 @@ function sheetInert() {
   root.querySelectorAll<HTMLElement>(':scope > *:not(.stall-wrap), :scope > .stall-wrap > *:not(.sv-drawer), .sv-drawer > .slot-row').forEach((el) => {
     el.inert = on;
   });
+  // the page header (shown above the shop on tall screens) waits too
+  const hdr = document.querySelector<HTMLElement>('body > header, #app > header');
+  if (hdr) hdr.inert = on;
   // a redraw (a move or a sale in the list) replaced the focused button: back to the same one, else to Close
   const body = root.querySelector<HTMLElement>('.sv-drawer .drawer-body');
   if (on && body && !body.contains(document.activeElement) && sheetFocus) {

@@ -223,6 +223,29 @@
 .tw-zh b { color: var(--z); }
 .tw-zh small { color: #d4c8f7; font-size: 12px; }
 .tw-zdone { margin-left: auto; font-size: 12px; color: #b2ebcb; }
+.tw-prize { display: flex; align-items: center; gap: 10px; margin: 2px 0 7px; padding: 7px 10px 7px 7px; border-radius: 12px; border: 2px solid color-mix(in srgb, var(--z) 55%, transparent); background: linear-gradient(100deg, color-mix(in srgb, var(--z) 26%, #1a1236), #1a1236 75%); }
+.tw-prize.next { border-color: #ffd572; box-shadow: 0 0 0 2px rgba(255, 213, 114, 0.25), 0 0 16px rgba(255, 213, 114, 0.35); }
+.tw-pz-boss { flex: none; width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--z) 45%, #2a2050), #140e2a 72%); border: 2px solid var(--z); overflow: hidden; }
+.tw-pz-boss img, .tw-pz-boss canvas { width: 52px; height: 52px; object-fit: contain; }
+.tw-prize.got .tw-pz-boss { filter: saturate(0.6); }
+.tw-pz-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tw-pz-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; }
+.tw-pz-head b { color: #fff4e4; }
+.tw-pz-tag { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.tw-pz-tag svg { width: 12px; height: 12px; }
+.tw-pz-tag.next { background: #ffd572; color: #3a2508; }
+.tw-pz-tag.got { background: rgba(178, 235, 203, 0.16); color: #b2ebcb; }
+.tw-pz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tw-pz-row > small { min-width: 74px; font-size: 11px; color: #d4c8f7; }
+.tw-pz-chip { --c: #c6c1e8; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 3px; border-radius: 999px; font-size: 12px; background: #211a40; border: 2px solid var(--c); color: #fff4e4; white-space: nowrap; }
+.tw-pz-chip .it-ic, .tw-pz-chip .eggimg { width: 18px; height: 18px; object-fit: contain; }
+.tw-pz-chip svg { width: 15px; height: 15px; color: var(--c); }
+.tw-pz-chip.moon { --c: #9ccbff; }
+.tw-pz-chip.egg { --c: #ff9ad0; }
+.tw-pz-chip.ore { --c: #b8c1cf; }
+.tw-pz-chip.title b { color: var(--c); }
+.tw-prize.got .tw-pz-row.first .tw-pz-chip { opacity: 0.55; border-style: dashed; }
+.tw-prize.got .tw-pz-row.first .tw-pz-chip::after { content: '✓'; color: #b2ebcb; font-weight: 800; }
 .tw-mname { font-size: 11px; opacity: 1; overflow: visible; white-space: normal; line-height: 1.3; }
 .tw-mod { font-size: 11px; }
 .tw-fn { font-size: 11px; opacity: 1; }
@@ -257,7 +280,7 @@
 
 /* not open yet / no team yet */
 .tw-locked { align-items: center; text-align: center; }
-.tw-locked > img { width: 110px; }
+.tw-locked > img { width: 68px; }
 .tw-locked h4, .tw-locked p { margin: 0; }
 .tw-opens { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .tw-opens li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 14px; background: #352b63; }
@@ -281,6 +304,36 @@
 .tw-mate small { color: #d4c8f7; font-size: 11px; }
 .tw-mate .tw-face { width: 40px; height: 40px; }
 .tclimbv .fv-side { overflow-y: auto; }
+/* the climb's details in a drawer at the right edge, like the shop's skills: the fight takes the width, a tab peeks in,
+   pointing at it slides the panel out (tap on touch) */
+#panel .fightv.tclimbv.tc-peek { position: relative; display: block; height: 100%; }
+#panel .tclimbv.tc-peek .fv-arena { height: 100%; padding-right: 58px; align-items: center; }
+#panel .tclimbv.tc-peek .fv-slot { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 640 / 300; flex: 0 1 auto; align-self: stretch; }
+#panel .tclimbv.tc-peek .tc-drawer {
+  --peek: 52px;
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 12; width: min(360px, 80%); overflow: visible;
+  padding: 0; display: block;
+  transform: translateX(calc(100% - var(--peek)));
+  transition: transform 0.34s cubic-bezier(0.22, 1.15, 0.36, 1);
+  pointer-events: auto;
+}
+#panel .tclimbv.tc-peek.tc-open .tc-drawer { transform: none; box-shadow: -10px 0 30px rgba(8, 4, 24, 0.5); }
+#panel .tclimbv.tc-peek .tc-body { height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 12px calc(var(--peek) + 4px); }
+#panel .tclimbv.tc-peek .tc-body > .actions:last-child { margin-top: auto; }
+#panel .tclimbv.tc-peek .tc-body > .actions:last-child button { width: 100%; }
+#panel .tclimbv .tc-pk {
+  position: absolute; left: 0; top: 0; bottom: 0; z-index: 3; width: var(--peek); min-height: 0; margin: 0; padding: 14px 0;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; border: 0; border-radius: 18px 0 0 18px; cursor: pointer;
+  --fill: linear-gradient(90deg, #2c2366, rgba(34, 26, 78, 0.6)); --sh: none; color: var(--cream, #fff4e4); transition: opacity 0.2s;
+}
+#panel .tclimbv.tc-open .tc-pk { opacity: 0; pointer-events: none; }
+.tc-pk-n { font-size: 14px; font-weight: 800; color: #ffd56b; }
+.tc-pk-mon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #1a1444; box-shadow: 0 0 0 2px #c6c1e8; overflow: hidden; }
+.tc-pk-mon img { width: 36px; height: 36px; object-fit: contain; }
+.tc-pk-mon svg { width: 20px; height: 20px; }
+.tc-pk-arrow { margin-top: auto; font-size: 16px; color: #c6c1e8; animation: pt-nudge 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { #panel .tclimbv.tc-peek .tc-drawer { transition: none; } .tc-pk-arrow { animation: none; } }
+
 /* the climb has its own columns in simple mode too (arenaux.css lays a duel's side panel under the arena) */
 @media (min-aspect-ratio: 1/1) {
   body:not(.info-detail) .fightv.tclimbv { grid-template-columns: minmax(0, 1.9fr) minmax(230px, 1fr); grid-template-rows: minmax(0, 1fr); }
@@ -357,3 +410,14 @@
 /* the key cap sits in the button's corner, not on a line of its own */
 #panel .tw .tw-cta { position: relative; }
 #panel .tw .tw-cta > .kb-hint { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); margin: 0; }
+
+/* team picker: Remove all, the "need 3" line, drag and drop */
+.tw-hbtns { margin-left: auto; display: inline-flex; gap: 6px; }
+.tw-need3 { margin: 8px 0 0; color: #ff6b7a; font-weight: 700; }
+.tw-bar .tw-warn { color: #ff6b7a; }
+.tw [draggable='true'] { cursor: grab; }
+.tw .drag-src { opacity: 0.45; }
+.tw-dragging [data-drop-slot], .tw-dragging [data-drop-bench] { outline: 2px dashed rgba(255, 213, 107, 0.55); outline-offset: 2px; }
+.tw-dragging .drop-on { outline: 3px solid #ffd56b; outline-offset: 2px; background-color: rgba(255, 213, 107, 0.08); }
+.tw-bench[data-drop-bench] { min-height: 44px; border-radius: 12px; }
+.tw-step h4 .tw-hbtns button { margin-left: 0; }

@@ -4,7 +4,8 @@
 // with TOWER_GEAR=on, Tower equipment T2+ never worn or upgraded, between players only: no bot sells or buys it);
 // bot traders always quote a buy and a sell price around the product's reference price (the median of recent trades,
 // or a seed price), so "Sell now" never fails. The seller pays a 10% fee (burned). Market items work only in the Tower.
-//   GET  /api/market?playerId=…   products with bid / ask / reference, my listings, what I can sell, my balance
+//   GET  /api/market?playerId=…   products with bid / ask / reference, cheapest listings, recent trades, my listings,
+//                                 what I can sell, my balance
 //   POST /api/market {playerId, op: 'sellNow' | 'buyNow' | 'list' | 'cancel', item?, key?, price?, id?}
 // Opens only with MOON_MARKET=on (the playtest server); live and staging stay closed.
 import { LINES, type Line } from '../../sim/types';
@@ -133,9 +134,15 @@ function marketView(playerId: string, now: number) {
   const products = [...keys].filter(validKey).sort().map((key) => {
     const q = quote(key, now);
     const asks = db.market.listings.filter((l) => l.key === key).sort((a, b) => a.price - b.price || a.t - b.t);
-    const last = [...db.market.trades].reverse().find((t) => t.key === key);
+    // the newest trades first (at most 5): the price history the item's sheet shows
+    const recent: number[] = [];
+    for (let i = db.market.trades.length - 1; i >= 0 && recent.length < 5; i--) if (db.market.trades[i].key === key) recent.push(db.market.trades[i].price);
     const o = bestOffer(key, playerId, now);
-    return { key, ...(q ? { ref: q.ref, bid: q.bid, botAsk: q.ask } : {}), listed: asks.length, ...(last ? { last: last.price } : {}), ...(o ? { offer: o } : {}) };
+    return {
+      key, ...(q ? { ref: q.ref, bid: q.bid, botAsk: q.ask } : {}), listed: asks.length, ...(recent.length ? { last: recent[0], recent } : {}), ...(o ? { offer: o } : {}),
+      // the order book the sheet shows (5 cheapest listing prices) and when the newest listing came (sort "newest")
+      ...(asks.length ? { asks: asks.slice(0, 5).map((l) => l.price), t: Math.max(...asks.map((l) => l.t)) } : {}),
+    };
   });
   return {
     open: MARKET_OPEN, fee: FEE, balance: v?.testBalance ?? V.TEST_BALANCE, products, mine,

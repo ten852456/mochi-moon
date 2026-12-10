@@ -12,11 +12,23 @@ import { holdRowHTML, holdToBuy, setHoldToBuy } from '../features/shop/buyMode';
 import { openFeedback } from '../app/feedback';
 import { device, needsReload, onPerf, perfMode, perfTier, setPerfMode, type PerfMode, type Tier } from '../app/perf';
 import { openLayer } from './layers';
+import { chainOn } from '../features/chain/chainMode';
 
 const TIER_NAME: Record<Tier, [string, string]> = { high: ['สูง', 'High'], medium: ['กลาง', 'Medium'], low: ['ต่ำ', 'Low'] };
 const MODES: PerfMode[] = ['auto', 'high', 'medium', 'low'];
 
 /** Graphics quality: auto / high / medium / low (perf.ts). */
+/**
+ * The server game on /play (chosen with "Play without a wallet"): a way to the on-chain game. The on-chain game has
+ * its own switch back (features/chain/chainSettings.ts), loaded only there with the wallet code.
+ */
+function chainRowHTML() {
+  if (typeof location === 'undefined' || !/^\/play(\/|$)/.test(location.pathname) || chainOn()) return '';
+  const u = new URL(location.href);
+  u.searchParams.set('chain', '1');
+  return `<a class="vol-fb vol-chain" data-sfx="none" href="${u.toString().replace(/"/g, '&quot;')}">⛓ ${L('เล่นบนเชน (กระเป๋า Phantom · Solana Devnet)', 'Play on chain (Phantom wallet, Solana Devnet)')}</a>`;
+}
+
 function perfRowHTML() {
   const m = perfMode();
   const t = perfTier();
@@ -87,7 +99,8 @@ export function mountSoundPanel(onChange: () => void) {
       ${calmRowHTML()}
       ${holdRowHTML()}
       ${perfRowHTML()}
-      <button type="button" class="vol-fb" data-sfx="none" data-feedback>💬 ${L('ส่งความเห็น / แจ้งปัญหา', 'Send feedback / report a problem')}</button>`;
+      <button type="button" class="vol-fb" data-sfx="none" data-feedback>💬 ${L('ส่งความเห็น / แจ้งปัญหา', 'Send feedback / report a problem')}</button>
+      ${chainRowHTML()}`;
   };
 
   panel.addEventListener('input', (ev) => {

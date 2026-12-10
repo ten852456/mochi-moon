@@ -6,6 +6,7 @@
  */
 import { L } from '../../../shared/i18n';
 import { startHpOf, winTargetOf, type RunState } from '../../../sim/run';
+import { modeBadgeHTML, runModeOf } from '../arena/modeMoon';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -33,9 +34,10 @@ export function moonSvg(day: number) {
 /**
  * The top band: HP, Day, Wins (+ rating, streak). `extra` goes on the right (give-up button). `gold` (a coin pill)
  * shows only on a phone held upright, where the band is the one compact HUD row (shop3.css). `size` ("one fight,
- * about 2 min") shows only on a phone held sideways, where the hero panel has no room for it (daySize.css).
+ * about 2 min") shows only on a phone held sideways, where the hero panel has no room for it (daySize.css). `event`:
+ * the run's Daily Event chip (features/event/dailyEvent.ts; hidden on a phone held upright).
  */
-export function hudHTML(r: RunState, streak: string, extra: string, gold = '', size = '') {
+export function hudHTML(r: RunState, streak: string, extra: string, gold = '', size = '', event = '') {
   const START_HP = startHpOf(r);
   const WIN_TARGET = winTargetOf(r);
   const pct = Math.max(0, Math.min(100, (r.hp / START_HP) * 100));
@@ -50,9 +52,11 @@ export function hudHTML(r: RunState, streak: string, extra: string, gold = '', s
     <div class="hud-chip hud-day" data-hud="day" aria-label="${L('วันที่', 'Day')} ${r.day}">${moonSvg(r.day)}<span class="hud-k">${L('วันที่', 'Day')}</span><b class="hud-n">${r.day}</b></div>
     <div class="hud-chip hud-wins" data-hud="wins" aria-label="${L(`ชนะ ${r.wins} จาก ${WIN_TARGET}`, `${r.wins} of ${WIN_TARGET} wins`)}">
       <span class="hud-stars">${stars}</span><b class="hud-n">${r.wins}</b><small class="hud-of">/${WIN_TARGET}</small></div>
+    ${modeBadgeHTML(runModeOf(r))}
     <span class="pill hud-rate"><small>${L('คะแนน', 'Rating')}</small> <b>${r.rating}</b></span>
     ${streak ? `<span class="pill streak">${streak}</span>` : ''}
     ${size ? `<span class="pill hud-size">${size}</span>` : ''}
+    ${event ? `<span class="hud-event">${event}</span>` : ''}
     ${gold ? `<span class="hud-gold">${gold}</span>` : ''}
     <span class="stats-right">${extra}</span>
   </div>`;

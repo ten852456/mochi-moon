@@ -17,6 +17,10 @@ body[data-view='title'] #panel { padding: 0; }
 
 /* top bar: back + name */
 .pk-top { position: absolute; top: 12px; left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: center; z-index: 5; }
+/* the bar spans the width but holds only the back button and the name: let taps through its empty middle (on short
+   screens the mode moon and its chip sit under it) */
+.pk-top { pointer-events: none; }
+.pk-top > * { pointer-events: auto; }
 .pk-top .back { width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 18px; background: rgba(20, 14, 50, 0.6); }
 .pk-top .name { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 6px 4px 14px; border-radius: 999px;
   background: rgba(20, 14, 50, 0.6); border: 1px solid var(--moon-line); color: var(--lav); }

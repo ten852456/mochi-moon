@@ -310,7 +310,9 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
    and while dragging a readout above it (chains + / − and the one-line firing timeline)
    ========================================================================== */
 .slot-row { display: none; }
-@media (max-aspect-ratio: 1/1) and (max-width: 640px) {
+/* a phone held upright, and the wide shop (the same tests as ui.ts PHONE_Q and WIDE_Q, so the row shows exactly when
+   ui.ts renders one of the two) */
+@media (max-aspect-ratio: 1/1) and (max-width: 640px), (min-aspect-ratio: 1001/1000) and (min-height: 501px) and (min-width: 900px) {
   #panel .shopv.shop2 .peek-tab { display: none; }
   .slot-row { display: flex; flex-direction: column; gap: 4px; position: relative; padding: 6px 10px 8px; }
   .sr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #d4c8f7; min-height: 28px; }
@@ -357,7 +359,7 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
   .drag-card.sr-float { padding: 4px 10px 4px 4px; gap: 4px; rotate: -4deg; }
   .drag-card.sr-float .dc-t { display: none; }
   .sr-float.drop { opacity: 0; transition: opacity 0.16s; }
-  .shopv.shop2 .carousel .card.offer.drag-src { opacity: 0.45; }
+  .shopv.shop2 .carousel .card.offer.drag-src, .shopv.shop2.shop-wide .stall .card.offer.drag-src { opacity: 0.45; }
 }
 /* the one-line firing timeline */
 .mini-tl { font-size: 12px; color: #fff4e4; }
@@ -371,3 +373,64 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   #panel .shopv.shop2 .sr-slot, .sr-gap, .mt-ico, .sr-jar { transition: none; }
 }
+
+/* ==========================================================================
+   The wide shop (PC, tablet; ui.ts wideShop → .shop-wide), from the UI audit of 2026-12-10: no drawer at the edge.
+   One column beside the hero: the cards (Reroll and Pick for me in their header), your skills as the round-slot row
+   under them (drag to reorder or sell, drop a card on it to buy), and Fight on the same line as the row, under the
+   hero (a whole bar under the row left too little room for two rows of cards at 1280x720). "List ▴" opens the full list (chains,
+   firing order) as a sheet in the middle; ✕, Esc or a press outside closes it.
+   ========================================================================== */
+.shopv.shop2.shop-wide {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'top top' 'side stall' 'fight mine';
+  row-gap: 8px;
+}
+.shopv.shop2.shop-wide > .stall-wrap { display: contents; }
+.shopv.shop2.shop-wide .sv-shop.stall { grid-area: stall; padding-right: 14px; }
+.shopv.shop2.shop-wide .stall-awning { margin-right: -14px; }
+/* a smaller bunny and header: the room goes to the two rows of cards */
+.shopv.shop2.shop-wide .stall-awning { height: 22px; }
+.shopv.shop2.shop-wide .stall-head { margin-top: 10px; }
+.shopv.shop2.shop-wide .keeper-bun { width: 60px; height: 60px; margin-top: -4px; }
+.shopv.shop2.shop-wide .keeper-say { margin-bottom: 14px; }
+.shopv.shop2.shop-wide .keeper { flex: 0 1 auto; }
+.shopv.shop2.shop-wide .stall-head .next-step { flex: 1 1 auto; min-width: 0; margin: 0 0 6px; }
+.shopv.shop2.shop-wide .stall .card.offer .buy { min-height: 36px; }
+
+/* your skills: the row of round slots */
+.shopv.shop2.shop-wide .sv-drawer {
+  grid-area: mine; position: relative; inset: auto; z-index: 4; width: auto; padding: 0; border-radius: 20px;
+  transform: none !important; transition: none; --peek: 0px; background: #1b1433; box-shadow: 0 4px 0 var(--ink-deep);
+}
+/* one line: "Your skills 2/3" and List on the left, the slots, the jar */
+.shopv.shop2.shop-wide .slot-row { flex-direction: row; align-items: center; gap: 12px; padding: 5px 14px; }
+.shopv.shop2.shop-wide .sr-head { flex: 0 1 auto; min-width: 0; max-width: 280px; gap: 10px; }
+.shopv.shop2.shop-wide .sr-body { flex: 1 1 auto; min-width: 0; }
+#panel .shopv.shop2.shop-wide .sr-slot { flex-basis: 48px; }
+.shopv.shop2.shop-wide .sr-empty { flex-basis: 44px; }
+.shopv.shop2.shop-wide .sr-jar { width: 46px; height: 46px; }
+.shopv.shop2.shop-wide .sr-head { font-size: 13px; }
+#panel .shopv.shop2.shop-wide .sr-slot { cursor: grab; }
+#panel .shopv.shop2.shop-wide .sr-slot:hover { box-shadow: 0 0 0 3px #ffe3a3, 0 3px 0 var(--ink-deep); }
+.shopv.shop2.shop-wide .sr-dragging .sr-slot, body.shop-dragging .shopv.shop2.shop-wide .sr-slots { cursor: grabbing; }
+.shopv.shop2.shop-wide .sr-target { box-shadow: inset 0 0 0 2px rgba(255, 227, 163, 0.5); border-radius: 20px; }
+
+/* the full list: a sheet in the middle of the screen, over a dimmed shop */
+.shopv.shop2.shop-wide .sv-drawer .drawer-body { display: none; }
+.shopv.shop2.shop-wide.drawer-open .sv-drawer .drawer-body {
+  display: flex; position: fixed; z-index: 50; left: 50%; top: calc(var(--hh, 56px) + 16px); bottom: 16px; width: min(560px, calc(100vw - 32px));
+  transform: translateX(-50%); padding: 12px; border-radius: 24px; background: var(--paper) 0 0 / 240px repeat, #221a4e;
+  border: 3px solid var(--ink-deep); box-shadow: 0 5px 0 var(--ink-deep), 0 24px 60px rgba(8, 4, 24, 0.6);
+  animation: sheet-pop 0.22s cubic-bezier(0.22, 1.15, 0.36, 1) both;
+}
+.shopv.shop2.shop-wide.drawer-open .sv-drawer { z-index: 40; } /* above the fight bar: the dim covers it too */
+.shopv.shop2.shop-wide.drawer-open .sv-drawer::before { content: ''; position: fixed; inset: 0; z-index: 49; background: rgba(10, 6, 30, 0.55); pointer-events: none; }
+.shopv.shop2.shop-wide.drawer-open .sv-shop.stall::after { opacity: 0; }
+@keyframes sheet-pop { from { opacity: 0; transform: translateX(-50%) translateY(16px) scale(0.97); } }
+
+/* Fight (and home) under the hero, beside the skill row */
+.shopv.shop2.shop-wide > .sv-fight { grid-area: fight; flex-direction: row; align-items: stretch; gap: 8px; padding: 6px; border-radius: 20px; }
+.shopv.shop2.shop-wide .sv-fight .fightbtn { flex: 1 1 auto; min-height: 50px; }
+.shopv.shop2.shop-wide .sv-fight .fightbtn small.warn-empty, .shopv.shop2.shop-wide .sv-fight .fightbtn small.slot-up { font-size: 11px; }
+@media (prefers-reduced-motion: reduce) { .shopv.shop2.shop-wide.drawer-open .sv-drawer .drawer-body { animation: none; } }

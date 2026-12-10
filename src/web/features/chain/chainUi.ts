@@ -4,6 +4,7 @@
  * Self-contained DOM + CSS: the game's screens are not touched (the button moves itself into their bars).
  */
 import * as C from './chain';
+import { serverGameUrl } from './chainMode';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { L } from '../../../shared/i18n';
 
@@ -120,6 +121,11 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 #chain-gate .cg-sol{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 12px}
 #chain-gate .cg-sol code{padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.08);font-size:13px}
 #chain-gate .cg-alt{display:block;margin:10px 0;font-size:13px;color:#c4b5fd}
+#chain-gate .cg-or{display:flex;align-items:center;gap:10px;margin:14px 0 10px;color:#9d90c9;font-size:12px}
+#chain-gate .cg-or::before,#chain-gate .cg-or::after{content:'';flex:1;height:1px;background:rgba(255,255,255,.14)}
+#chain-gate .cg-free{display:inline-flex;align-items:center;justify-content:center;min-width:220px;padding:10px 18px;border-radius:999px;border:1.5px solid rgba(255,226,160,.55);color:var(--moon,#ffe2a0);font-weight:600;text-decoration:none}
+#chain-gate .cg-free:hover,#chain-gate .cg-free:focus-visible{background:rgba(255,226,160,.1)}
+#chain-gate .cg-freenote{color:#b9addf}
 #chain-gate [data-g="login"].ghost{margin-top:4px}
 #chain-gate .cg-small a,#chain-gate .cg-small button{color:#ab9ff2;background:none;border:0;padding:0;font:inherit;text-decoration:underline;cursor:pointer}
 #chain-gate .cg-net{display:inline-block;margin-top:14px;padding:3px 10px;border-radius:999px;background:rgba(171,159,242,.14);color:#ab9ff2;font-size:11px;letter-spacing:.04em}
@@ -585,6 +591,9 @@ function renderGate() {
     ${btn}
     <div class="cg-msg${err ? ' err' : ''}" role="status">${esc(msg.length > 180 ? `${msg.slice(0, 180)}…` : msg)}</div>
     ${stuck ? `<div class="cg-small"><button data-g="reset">${L('ค้างอยู่? ล้างข้อมูลเชนของเบราว์เซอร์นี้แล้วเริ่มใหม่', 'Stuck? Forget this browser’s chain data and start over')}</button></div>` : ''}
+    <div class="cg-or"><span>${L('หรือ', 'or')}</span></div>
+    <a class="cg-free" href="${esc(serverGameUrl())}" data-g="server">${L('เล่นแบบไม่ใช้กระเป๋า', 'Play without a wallet')}</a>
+    <div class="cg-small cg-freenote">${L('ฟรี ไม่ต้องสมัคร ความคืบหน้าเก็บบนเซิร์ฟเวอร์ของเกม กลับมาเล่นบนเชนได้จากปุ่มตั้งค่า 🎚️ ในเกม', 'Free, no sign-up. Your progress is kept on the game’s server. You can come back to on-chain play from the 🎚️ settings in the game.')}</div>
     <span class="cg-net">${net}</span>
   </div>`;
   const go = gate.querySelector<HTMLElement>('[data-g="login"],[data-g="take"]');

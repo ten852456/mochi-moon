@@ -14,6 +14,7 @@ import type { Build, Line } from '../../../sim/types';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from '../town/farmUI';
+import { buildBtn } from '../town/buildView';
 import { baseHp, heroFace, hpGear, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, supplyIcon, type Card } from '../town/itemCards';
 import { ONLY_TOWER, STAT, SUPPLY_NAME, gearPct, gearText, kitFx, kitName, lineWord, resFacts, ruleFacts, supplyFx, towerGear, type SupplyId } from '../town/itemFacts';
 import { setVault, stashHTML, vault } from '../town/vaultUI';
@@ -128,6 +129,7 @@ function unownedHTML(): string {
 const FRONT_LINES = new Set<string>(['shield', 'heal', 'poison', 'dodge']);
 /** Auto preset: the 3 best Saves (most wins), a sturdy hero in front, auto supplies */
 function autoTeam() {
+  autoDone = true;
   const r = roster().sort((a, b) => (vault!.saves[b].wins - vault!.saves[a].wins) || (a < b ? -1 : 1)).slice(0, 3);
   const tank = r.findIndex((h) => FRONT_LINES.has(HEROES_BY_ID[h]?.line ?? ''));
   pick = tank > 0 ? [r[tank], ...r.filter((_, i) => i !== tank)] : r;
@@ -144,6 +146,68 @@ let tab: TowerTab = 'climb';
 let showResult = false;
 /** the team slot a tap on a bench hero replaces (a full team) */
 let slot = -1;
+/** Auto filled the team once: after that an empty team stays empty (Remove all, or ✕ on each) */
+let autoDone = false;
+
+// ---------- drag and drop (mouse): a hero onto a team slot (swap / put in), or a team hero onto the bench (out) ----------
+let redraw: () => void = () => {};
+/** ui.ts gives its render, for the changes made by a drop (they come from drag events, not an action) */
+export const onTeamChange = (fn: () => void) => {
+  redraw = fn;
+};
+let dragH = '';
+/** a hero dropped on team slot `n` (0 front): a team hero swaps places, a bench hero goes in (replacing whoever is there) */
+function dropOnSlot(h: string, n: number) {
+  const at = pick.indexOf(h);
+  const next = [...pick];
+  if (at >= 0) {
+    if (n >= next.length) next.push(...next.splice(at, 1));
+    else [next[at], next[n]] = [next[n], next[at]];
+  } else if (n < next.length) next[n] = h;
+  else if (next.length < 3) next.push(h);
+  pick = next;
+  slot = -1;
+}
+let dragBound = false;
+function bindTeamDrag() {
+  if (dragBound) return;
+  dragBound = true;
+  const zone = (e: Event) => (e.target as Element | null)?.closest?.<HTMLElement>('.tw [data-drop-slot], .tw [data-drop-bench]') ?? null;
+  const clear = () => document.querySelectorAll('.tw .drop-on, .tw .drag-src').forEach((x) => x.classList.remove('drop-on', 'drag-src'));
+  document.addEventListener('dragstart', (e) => {
+    const el = (e.target as Element | null)?.closest?.<HTMLElement>('.tw [data-drag-h]');
+    if (!el) return;
+    dragH = el.dataset.dragH ?? '';
+    e.dataTransfer?.setData('text/plain', dragH);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    el.classList.add('drag-src');
+    el.closest('.tw')?.classList.add('tw-dragging');
+  });
+  document.addEventListener('dragover', (e) => {
+    const z = dragH ? zone(e) : null;
+    if (!z) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    if (!z.classList.contains('drop-on')) {
+      document.querySelectorAll('.tw .drop-on').forEach((x) => x.classList.remove('drop-on'));
+      z.classList.add('drop-on');
+    }
+  });
+  document.addEventListener('drop', (e) => {
+    const z = dragH ? zone(e) : null;
+    if (!z) return;
+    e.preventDefault();
+    if (z.dataset.dropSlot !== undefined) dropOnSlot(dragH, Number(z.dataset.dropSlot));
+    else pick = pick.filter((x) => x !== dragH);
+    dragH = '';
+    redraw();
+  });
+  document.addEventListener('dragend', () => {
+    dragH = '';
+    clear();
+    document.querySelectorAll('.tw-dragging').forEach((x) => x.classList.remove('tw-dragging'));
+  });
+}
 
 const lineOf = (h: string) => (HEROES_BY_ID[h]?.line ?? 'none') as Line;
 const lineImg = (l: string) => `<img class="tw-lic" src="${lineIcon(l as LineIconId)}" alt="">`;
@@ -287,22 +351,24 @@ function teamHTML(t: TowerView) {
   if (!vault || !farm) return `<div class="tw-box"><p class="muted">${L('กำลังโหลดสมุดฮีโร่…', 'Loading your Hero Book…')}</p></div>`;
   const r = roster();
   if (r.length < 3) return needHTML();
-  if (!pick.length) autoTeam();
+  if (!pick.length && !autoDone) autoTeam();
+  bindTeamDrag();
   const cards = [0, 1, 2]
     .map((i) => {
       const [pid, pth, pen] = POS[i];
       const h = pick[i];
       const pos = `<span class="tw-pos"${itemAttr(`rule:${pid}`)}>${L(pth, pen)}</span>`;
-      if (!h) return `<div class="tw-card empty">${pos}<span class="tw-plus">＋</span><small>${L('เลือกฮีโร่จากด้านล่าง', 'pick a hero below')}</small></div>`;
+      if (!h) return `<div class="tw-card empty" data-drop-slot="${i}">${pos}<span class="tw-plus">＋</span><small>${L('เลือกหรือลากฮีโร่จากด้านล่าง', 'pick or drag a hero from below')}</small></div>`;
       const s = sealOn(h);
       const k = kitOn(h);
       const l = lineOf(h);
       const move = (d: number, label: string, title: string) =>
         `<button class="tw-ib" data-a="towerMove" data-h="${esc(h)}" data-n="${d}" aria-label="${esc(title)}" ${i + d < 0 || i + d >= pick.length ? 'disabled' : ''}>${label}</button>`;
-      return `<div class="tw-card${slot === i ? ' sel' : ''}" style="--pa:var(--p-${l})">
+      return `<div class="tw-card${slot === i ? ' sel' : ''}" style="--pa:var(--p-${l})" draggable="true" data-drag-h="${esc(h)}" data-drop-slot="${i}">
         ${pos}
         <button class="tw-ib x" data-a="towerPick" data-h="${esc(h)}" aria-label="${esc(L(`เอา${name(h)}ออก`, `Remove ${name(h)}`))}">✕</button>
         <button class="tw-who" data-a="towerSlot" data-n="${i}" aria-pressed="${slot === i}" aria-label="${esc(L(`เปลี่ยน${name(h)}`, `Swap ${name(h)}`))}">${heroFace(h)}<b class="tw-name">${esc(name(h))}</b><span class="tw-line">${lineImg(l)}${esc(lineWord(l))}</span></button>
+        ${buildBtn(h)}
         ${towerStatsHTML(h)}
         <span class="tw-gear">${s ? sealChip(s) : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${L('ตรา', 'Seal')}</button>`}${gearOpen() ? (['weapon', 'armour', 'charm'] as const).map((sl) => { const g = wornOn(h, sl); return g ? `<span class="it-chip" style="--c:${TIER_COL[g.tier]}">${SLOT_ICON[sl]}<b>T${g.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${SLOT_WORD[sl]()}</button>`; }).join('') : k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ Kit</button>`}</span>
         <small class="tw-hint">${posHint(i, t)}</small>
@@ -315,13 +381,14 @@ function teamHTML(t: TowerView) {
     .map((h) => {
       const l = lineOf(h);
       const hp = baseHp(h);
-      return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}">${heroFace(h)}<span><b>${esc(name(h))}</b><small>${lineImg(l)}${esc(lineWord(l))}${hp ? ` · ${icon('heart')}${gearText(hp, hpGear(h))}` : ''}</small></span></button>`;
+      return `<button class="tw-bench-h" style="--pa:var(--p-${l})" data-a="towerPick" data-h="${esc(h)}" draggable="true" data-drag-h="${esc(h)}">${heroFace(h)}<span><b>${esc(name(h))}</b><small>${lineImg(l)}${esc(lineWord(l))}${hp ? ` · ${icon('heart')}${gearText(hp, hpGear(h))}` : ''}</small></span></button>`;
     })
     .join('');
   const tip = slot >= 0 ? L(`แตะฮีโร่ด้านล่างเพื่อใส่แทน${name(pick[slot] ?? '')}`, `Tap a hero below to replace ${name(pick[slot] ?? '')}`) : pick.length < 3 ? L('แตะฮีโร่เพื่อใส่ทีม', 'Tap a hero to add it') : L('ตัวสำรอง: แตะตัวในทีมก่อน แล้วแตะตัวที่จะใส่แทน', 'Bench: tap a team hero, then the one to put in its place');
-  return `<section class="tw-box tw-step"><h4><span class="tw-num">1</span>${L('จัดทีมและลำดับ', 'Team and order')} <button class="small" data-a="towerAuto" data-key="a">${icon('sparkle')} ${L('จัดให้', 'Auto')}</button></h4>
+  return `<section class="tw-box tw-step"><h4><span class="tw-num">1</span>${L('จัดทีมและลำดับ', 'Team and order')} <span class="tw-hbtns"><button class="small danger" data-a="towerClear" ${pick.length ? '' : 'disabled'}>✕ ${L('เอาออกทั้งหมด', 'Remove all')}</button><button class="small" data-a="towerAuto" data-key="a">${icon('sparkle')} ${L('จัดให้', 'Auto')}</button></span></h4>
     <div class="tw-cards">${cards}</div>
-    ${bench ? `<p class="tw-sub">${tip}</p><div class="tw-bench">${bench}</div>` : ''}
+    ${pick.length < 3 ? `<p class="tw-need3" role="status">${L(`ต้องมีฮีโร่อย่างน้อย 3 ตัวจึงจะปีนต่อได้ (ตอนนี้ ${pick.length}/3)`, `You need at least 3 heroes to continue (${pick.length}/3 now)`)}</p>` : ''}
+    ${bench ? `<p class="tw-sub">${tip} · ${L('ลากวางได้: ลากสลับที่ในทีม หรือลากลงตัวสำรองเพื่อเอาออก', 'Drag and drop works too: swap places in the team, or drag a team hero to the bench to take it out')}</p><div class="tw-bench" data-drop-bench>${bench}</div>` : ''}
     ${unownedHTML()}
   </section>`;
 }
@@ -357,7 +424,7 @@ function climbHTML(t: TowerView) {
       ${t.left.taster ? `<button class="tw-cta" data-a="towerTaster" data-key="Enter" ${busy || loading ? 'disabled' : ''}><b>${L('ลองปีน 1 ชั้นฟรี', 'Try 1 floor free')}</b><small>${L('ไม่เสียอะไร ยืม build ของบอทได้', 'costs nothing, borrows bot builds')}</small></button>` : `<button class="tw-cta" data-a="enterArena" data-key="Enter"><b>${L('ไปสนามประลอง', 'To the Arena')}</b><small>${L('เก็บ build ให้ครบ 3 ตัว', 'keep 3 builds')}</small></button>`}</div></div>`;
   const ready = pick.length === 3 && pick.every((h) => r.includes(h)) && !busy && !stale && !loading;
   const more = 3 - pick.length;
-  const warn = more > 0 ? L(`เลือกฮีโร่อีก ${more} ตัว`, `Pick ${more} more hero${more > 1 ? 'es' : ''}`) : '';
+  const warn = more > 0 ? L(`ต้องมีฮีโร่ 3 ตัวจึงจะเริ่มได้: เลือกอีก ${more} ตัว`, `You need 3 heroes to start: pick ${more} more`) : '';
   const worn = [gearOpen() ? (pick.some((h) => (['weapon', 'armour', 'charm'] as const).some((s) => wornOn(h, s))) ? L('อุปกรณ์ −1', 'equipment −1') : '') : pick.some((h) => kitOn(h)) ? `Kit −${t.rules.kitWear}` : '', pick.some((h) => sealOn(h)) ? L(`ตรา −${t.rules.sealWear}`, `Seal −${t.rules.sealWear}`) : ''].filter(Boolean).join(' · ');
   const cost = t.left.counted ? L(`นับผล: ใช้ 1 จาก ${t.left.counted} ครั้ง${worn ? ` · สึก ${worn}` : ''} · ได้แร่ ${t.rules.orePerFloor} ต่อชั้น (ถึง F${t.rules.oreFloors}) · ผ่าน F${t.rules.moonFloor} ได้หินจันทร์`, `Counted: uses 1 of ${t.left.counted}${worn ? ` · wear ${worn}` : ''} · ${t.rules.orePerFloor} ore a floor (to F${t.rules.oreFloors}) · Moonstone for F${t.rules.moonFloor}`) : L('ปีนนับผลหมดแล้ววันนี้ ได้เพิ่มพรุ่งนี้ 1 ครั้ง · ฝึกได้ฟรี', 'No counted climbs left today, 1 more tomorrow · practice is free');
   return `<div class="tw-bar">${warn ? `<p class="tw-warn">${warn}</p>` : `<p class="tw-costline">${cost}</p>`}
@@ -739,6 +806,11 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
       slot = slot === n ? -1 : n;
       return '';
     }
+    case 'towerClear':
+      pick = [];
+      autoDone = true;
+      slot = -1;
+      return '';
     case 'towerAuto':
       autoTeam();
       slot = -1;

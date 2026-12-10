@@ -70,6 +70,7 @@ import * as FU from '../features/town/farmUI';
 import { FINDS, stardustMult } from '../../sim/farm';
 import { runStardust } from '../../shared/rewards';
 import * as VU from '../features/town/vaultUI';
+import * as BV from '../features/town/buildView';
 import * as RM from '../features/town/roomsUI';
 import * as TH from '../features/town/townHud';
 import * as TU from '../features/tower/towerUI';
@@ -594,6 +595,13 @@ function upDeltaHTML(owned: SkillInstance, v: string) {
 }
 
 function tipFor(key: string): string {
+  // a skill of a Hero Book build (kept or waiting): b:<hero>:<k|p>:<index>
+  if (key.startsWith('b:')) {
+    const [, h, w, i] = key.split(':');
+    const s = (w === 'p' ? VU.vault?.pending : VU.vault?.saves)?.[h];
+    const k = s?.build.skills[Number(i)];
+    return s && k ? tipBody(k, '', bonusTotals(s.build.skills, Number(i)).on) : '';
+  }
   const r = run;
   if (!r) return '';
   const [kind, n] = [key[0], Number(key.slice(2))];
@@ -677,6 +685,8 @@ function arenaUp(then: () => void): boolean {
   return false;
 }
 
+// a hero dropped in the Tower's team picker redraws the screen
+TU.onTeamChange(() => render());
 function render() {
   if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && !arenaUp(render)) return;
   // leaving the hero select resets it: the next visit deals the 3 cards again, nothing open
@@ -731,7 +741,7 @@ function render() {
   const boxKeep = box0 ? { b: box0.dataset.b, top: box0.scrollTop, open: [...box0.querySelectorAll('details')].map((d) => d.open) } : null;
   // the town's Today / idle cards keep their scroll through a redraw (the open town refreshes its farm now and then)
   const cardKeep = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].map((e) => [e.className, e.scrollTop] as const);
-  $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML();
+  $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML() + BV.buildPopHTML();
   toast = '';
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
   for (const [cls, top] of cardKeep) {
@@ -3539,9 +3549,19 @@ function onClick(ev: Event) {
     if (a !== 'towerClimb') render();
     return;
   }
+  if (a.startsWith('book')) {
+    // the build popup closes from its button or the dark backdrop, not from clicks inside it
+    if (a === 'bookClose' && el.classList.contains('modal') && ev.target !== el) return;
+    if (BV.bookAction(a, el.dataset.i ?? '')) {
+      render();
+      return;
+    }
+  }
   if (a.startsWith('vault')) {
     (el as HTMLButtonElement).disabled = true;
     void VU.vaultAction(a, el).then((msg) => {
+      // keeping or dropping a waiting build ends its compare popup
+      if (a === 'vaultKeep' || a === 'vaultDrop') BV.closeBuildPop();
       if (msg) toast = msg;
       if (a === 'vaultClaim') sfx('pickup');
       render();
@@ -4080,7 +4100,8 @@ function onHover(ev: PointerEvent) {
   const tt = (ev.target as Element).closest?.('[data-ttxt]') as HTMLElement | null;
   if (tt) return showTip('raw:' + tt.dataset.ttxt, ev.clientX, ev.clientY);
   const el = (ev.target as Element).closest?.('[data-tip]') as HTMLElement | SVGElement | null;
-  if (el && view === 'shop') showTip(el.dataset.tip!, ev.clientX, ev.clientY);
+  // the shop's cards and skills; a Hero Book build's skills on any screen
+  if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:'))) showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   else hideTip();
 }
 
@@ -4094,7 +4115,7 @@ function onPointerDown(ev: PointerEvent) {
   const tt = (ev.target as Element).closest?.('[data-ttxt]') as HTMLElement | null;
   if (tt) return showTip('raw:' + tt.dataset.ttxt, ev.clientX, ev.clientY);
   const el = (ev.target as Element).closest?.('[data-tip]') as HTMLElement | null;
-  if (el && view === 'shop' && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
+  if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:')) && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   hideTip();
 }
 

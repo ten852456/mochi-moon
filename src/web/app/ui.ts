@@ -137,8 +137,12 @@ let stage!: Stage;
 let selected: string | null = null;
 /** the building whose window already played its pop-in (re-renders while it is open do not replay it) */
 let popped: string | null = null;
-/** town screen: the card under the map (phones) / the open card (short landscape screens), the restore window */
-let townTab: TH.TownTab | null = typeof matchMedia === 'function' && matchMedia('(max-height: 520px) and (min-aspect-ratio: 1/1)').matches ? null : 'today';
+/** town screen: the card under the map (phones) / the open card (wide screens: a chip opens it), the restore window */
+let townTab: TH.TownTab | null = 'today';
+/** the player picked a card (or closed it) on a wide screen; until then Today opens by itself while the first steps
+ * run and the map stays clear after (UI audit 2026-12-10: two side panels covered the Hall, the Mine and the Board) */
+let townTabPicked = false;
+const wideTown = () => typeof matchMedia === 'function' && matchMedia('(min-aspect-ratio: 1/1)').matches;
 let restoreOpen = false;
 let run: R.RunState | null = null;
 let view: View = 'title';
@@ -1049,8 +1053,11 @@ function renderTown() {
     });
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
+  const steps = FS.firstStepsHTML();
+  // a sideways phone keeps both folded (an open card there reaches down over the zoom buttons)
+  const tab = wideTown() && !townTabPicked ? (steps && !shortShop() ? 'today' : null) : townTab;
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail + (chainOn() ? '' : DG.giftModalHTML()),
   );
@@ -1817,6 +1824,9 @@ const phoneShop = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).
 /** a phone on its side: the stall is too short for two rows of cards, so a page is one row of 3 (shop2.css) */
 const SHORT_Q = '(orientation: landscape) and (max-height: 500px)';
 const shortShop = () => typeof matchMedia === 'function' && matchMedia(SHORT_Q).matches;
+/** any other screen (PC, tablet): one column of cards, the skill row under them, the fight bar under that, and the
+ * full skill list as a sheet on demand (shop2.css .shop-wide) */
+const wideShop = () => !phoneShop() && !shortShop();
 /** keyboard shortcut badge (desktop only, CSS) */
 const kbd = (k: string) => `<kbd class="kb-hint" aria-hidden="true">${k}</kbd>`;
 
@@ -1945,9 +1955,21 @@ function renderShop() {
   resetHints();
   const nOwn = r.skills.length;
   const nPick = pickForMeOn(r) ? planPicks(r, tipIds).steps.length : 0;
-  // One screen, no page scroll: hero + fight on the left, the bunny's stall (cards) in the middle, and the skill list
-  // in a drawer that slides in from the right after a buy (or from "My skills"). Cards are bought by holding them.
-  return `<div class="shopv shop2${drawerOpen ? ' drawer-open' : ''}">
+  const wide = wideShop();
+  // the next-step line: its own row under the bunny; on a wide screen beside the bunny (the room goes to the cards)
+  const nextStep = nextStepHTML(r, r.shop.some((o) => !!o && tipIds.includes(o.id)));
+  // the fight bar: under the hero on a phone / sideways phone; on a wide screen under the cards and skills, so the
+  // eye goes cards → your skills → Fight in one column (UI audit 2026-12-10: Fight sat far from the shop)
+  const fightBar = `<div class="sv-fight">
+      ${fightWait ? `<button class="primary fightbtn finding" data-a="fight" disabled aria-busy="true"><span class="fb-find" role="status">⚔ ${L('กำลังหาคู่ต่อสู้…', 'Finding an opponent…')}</span></button>` : `<button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>`}
+      <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>
+      ${chainOn() && r.day > 1 ? `<button class="ghost small" data-a="chainLast" title="${esc(L('ดูไฟต์ล่าสุดของรอบนี้อีกครั้ง (ดูได้จนจบรอบ)', 'Watch the last fight of this run again (until the run is over)'))}">▶ ${L('ไฟต์ล่าสุด', 'Last fight')}</button>` : ''}
+      ${rerollHTML(r, 'fb-reroll')}
+      ${pickForMeHTML(r, nPick, 'fb-pick')}
+    </div>`;
+  // One screen, no page scroll: the hero on the left, the bunny's stall (cards) beside it. Wide: the skill row and the
+  // fight bar under the cards, the full list a sheet (List ▴). Sideways phone: the list in a drawer at the right edge.
+  return `<div class="shopv shop2${wide ? ' shop-wide' : ''}${drawerOpen ? ' drawer-open' : ''}">
   ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold), DS.sizeText(DS.dayMinutes()), DE.eventCardHTML('run', cleanEvent(r.event)))}
   ${runPathHTML(r, DS.dayMinutes())}
   <aside class="sv-side">
@@ -1959,13 +1981,7 @@ function renderShop() {
       <div class="sv-sub sv-ult">${ultProgressHTML(r)}</div>${relicsHTML(r.relics)}${D.markCountHTML(r.skills, r.wishMarks ?? 0)}
     </div>
     <div class="mm-scout-slot sv-scout"></div>
-    <div class="sv-fight">
-      ${fightWait ? `<button class="primary fightbtn finding" data-a="fight" disabled aria-busy="true"><span class="fb-find" role="status">⚔ ${L('กำลังหาคู่ต่อสู้…', 'Finding an opponent…')}</span></button>` : `<button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>`}
-      <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>
-      ${chainOn() && r.day > 1 ? `<button class="ghost small" data-a="chainLast" title="${esc(L('ดูไฟต์ล่าสุดของรอบนี้อีกครั้ง (ดูได้จนจบรอบ)', 'Watch the last fight of this run again (until the run is over)'))}">▶ ${L('ไฟต์ล่าสุด', 'Last fight')}</button>` : ''}
-      ${rerollHTML(r, 'fb-reroll')}
-      ${pickForMeHTML(r, nPick, 'fb-pick')}
-    </div>
+    ${wide ? '' : fightBar}
   </aside>
 
   <div class="stall-wrap">
@@ -1973,10 +1989,11 @@ function renderShop() {
       <div class="stall-awning" aria-hidden="true"></div>
       <div class="sv-h stall-head">
         ${keeperHTML(r)}
+        ${wide ? nextStep : ''}
         <div class="stall-tools">${goldPillHTML(r.gold)}
           ${pickForMeHTML(r, nPick)}${rerollHTML(r)}</div>
       </div>
-      ${nextStepHTML(r, r.shop.some((o) => !!o && tipIds.includes(o.id)))}
+      ${wide ? '' : nextStep}
       <p class="sv-note info-det">${holdToBuy() ? L('<b>กดค้าง</b>ที่การ์ดเพื่อซื้อ', '<b>Hold</b> a card to buy it') : L('<b>แตะ</b>การ์ดเพื่อซื้อ (เข้าช่องท้าย) · ลากลงรายการเพื่อเลือกช่อง', '<b>Tap</b> a card to buy it (goes last) · drag it into your list to pick the spot')} · ${L('การ์ด <b>▲</b> = อัปเกรด', 'a <b>▲</b> card = an upgrade')} · 🔓 ${L('ล็อกไว้ถึงพรุ่งนี้ฟรี', 'lock until tomorrow for free')}${nLocked ? L(` (ล็อกอยู่ ${nLocked})`, ` (${nLocked} locked)`) : ''}${finePointer() ? ` · ${L('คีย์ลัด: <kbd>1</kbd>–<kbd>5</kbd> ซื้อ <kbd>R</kbd> สุ่ม <kbd>Space</kbd> สู้', 'keys: <kbd>1</kbd>–<kbd>5</kbd> buy, <kbd>R</kbd> reroll, <kbd>Space</kbd> fight')}` : ''}</p>
       ${tipLineHTML(r)}
       ${shopPagesHTML([...shop.filter(Boolean), slotCard(r), wishCard(r)])}
@@ -2022,6 +2039,7 @@ function renderShop() {
       </div>
     </aside>
   </div>
+  ${wide ? fightBar : ''}
   ${daySplashHTML(r)}
   </div>`;
 }
@@ -3836,6 +3854,7 @@ function onClick(ev: Event) {
       break;
     case 'townTab':
       townTab = arg === 'today' || arg === 'idle' ? arg : null;
+      townTabPicked = wideTown();
       break;
     case 'townRestore':
       restoreOpen = true;
@@ -4436,7 +4455,8 @@ function bindDrawerPeek() {
   const inDrawer = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.shopv.shop2 .sv-drawer');
   $panel.addEventListener('pointerover', (ev) => {
     // not on a phone-shaped window: the drawer there is a full sheet that would cover the slot row being pointed at
-    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || performance.now() < peekBlockedUntil || phoneShop()) return;
+    // only on a sideways phone, where the list still peeks in at the edge; a wide shop opens it with its List button
+    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || performance.now() < peekBlockedUntil || !shortShop()) return;
     clearTimeout(closeT);
     if (!drawerOpen && !dragging && !shopDragging) setDrawer(true);
   });
@@ -4663,15 +4683,16 @@ export function startUI(st: Stage) {
         holding.card.classList.remove('holding');
         holding = null;
       }
-      if (!drawerOpen) setDrawer(true, true);
+      // a wide shop drops the card on the skill row under the cards (shopdrag.ts); elsewhere the list opens for it
+      if (!drawerOpen && !wideShop()) setDrawer(true, true);
       showHints($panel, run, -1);
       sfx('pickup');
     },
     onBuy: (i, pos) => dragBuy(i, pos),
   });
-  // the phone's row of round slots: touch drag to reorder / sell, drop a held card on a gap to buy it there
+  // the row of round slots (phone and wide shop): drag to reorder / sell, drop a held card on a gap to buy it there
   initSlotRow($panel, {
-    enabled: () => view === 'shop' && !!run && phoneShop() && !busy,
+    enabled: () => view === 'shop' && !!run && (phoneShop() || wideShop()) && !busy,
     cardDrag: () => !holdToBuy(),
     run: () => (view === 'shop' ? run : null),
     why: (i) => (run && view === 'shop' ? offerWhy(run, i) : '-'),

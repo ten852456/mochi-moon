@@ -1,6 +1,7 @@
 /**
  * The phone's build row (design board Shop-ux, frame 3): the skills as round slots in one row under the shop, with
- * thin gaps between them and the coin jar at the end. Touch only (the row shows on a phone held upright):
+ * thin gaps between them and the coin jar at the end. It shows on a phone held upright and in the wide shop (PC,
+ * tablet), where a mouse drags a skill the same way and shop cards drop on it through shopdrag.ts. Touch:
  * - drag a skill sideways in the row to reorder it; while dragging, the labels above the row say which chains form
  *   (+ green) and break (− red) and a one-line firing timeline moves with the order
  * - drag a skill onto the coin jar to sell it
@@ -175,6 +176,54 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
   };
   root.addEventListener('touchend', end, { passive: false });
   root.addEventListener('touchcancel', end, { passive: false });
+
+  // a mouse or pen (the wide shop): drag a skill to reorder it or onto the jar to sell it; a click without moving
+  // is the details (ui.ts onClick). Shop cards are dragged onto the row by shopdrag.ts.
+  root.addEventListener('pointerdown', (e) => {
+    if (drag || e.pointerType === 'touch' || e.button !== 0 || !hooks.enabled()) return;
+    const slot = (e.target as HTMLElement).closest<HTMLElement>('.slot-row .sr-slot');
+    if (!slot) return;
+    e.preventDefault(); // no text selection, no native drag
+    const si = Number(slot.dataset.si);
+    const d: Extract<Drag, { kind: 'skill' }> = { kind: 'skill', i: si, el: slot, x0: e.clientX, y0: e.clientY, on: false, to: si, sell: false, selling: false, step: 0, centres: [] };
+    drag = d;
+    const pid = e.pointerId;
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== pid || drag !== d) return;
+      if (!d.on) {
+        if (Math.hypot(m.clientX - d.x0, m.clientY - d.y0) <= MOVE_PX) return;
+        startSkill(d);
+      }
+      moveSkill(d, m.clientX, m.clientY);
+    };
+    const up = (u: PointerEvent) => {
+      if (u.pointerId !== pid) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (drag !== d) return;
+      if (!d.on) {
+        drag = null; // a plain click: ui.ts opens the details
+        return;
+      }
+      // the click that follows a drag is not a details click
+      const stop = (c: Event) => {
+        c.stopPropagation();
+        c.preventDefault();
+      };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
+      const { i, to, sell } = d;
+      const from = d.el.getBoundingClientRect();
+      cleanup();
+      if (u.type === 'pointercancel') return;
+      if (sell) hooks.onSell(i, from);
+      else if (to !== i) hooks.onReorder(i, to);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
 
   // ---- a skill ----
   function startSkill(d: Extract<Drag, { kind: 'skill' }>) {

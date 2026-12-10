@@ -310,7 +310,8 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
    and while dragging a readout above it (chains + / − and the one-line firing timeline)
    ========================================================================== */
 .slot-row { display: none; }
-@media (max-aspect-ratio: 1/1) and (max-width: 640px) {
+/* a phone held upright, and the wide shop (every screen but a sideways phone: ui.ts wideShop) */
+@media (max-aspect-ratio: 1/1) and (max-width: 640px), (min-height: 501px) {
   #panel .shopv.shop2 .peek-tab { display: none; }
   .slot-row { display: flex; flex-direction: column; gap: 4px; position: relative; padding: 6px 10px 8px; }
   .sr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #d4c8f7; min-height: 28px; }
@@ -371,3 +372,75 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   #panel .shopv.shop2 .sr-slot, .sr-gap, .mt-ico, .sr-jar { transition: none; }
 }
+
+/* ==========================================================================
+   The wide shop (PC, tablet; ui.ts wideShop → .shop-wide), from the UI audit of 2026-12-10: no drawer at the edge.
+   One column beside the hero: the cards, your skills as the round-slot row under them (drag to reorder or sell,
+   drop a card on it to buy), then one bar with Reroll, Pick for me and Fight. "List ▴" opens the full list (chains,
+   firing order) as a sheet in the middle; ✕, Esc or a press outside closes it.
+   ========================================================================== */
+.shopv.shop2.shop-wide {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'top top' 'side stall' 'side mine' 'side fight';
+  row-gap: 8px;
+}
+.shopv.shop2.shop-wide > .stall-wrap { display: contents; }
+.shopv.shop2.shop-wide .sv-shop.stall { grid-area: stall; padding-right: 14px; }
+.shopv.shop2.shop-wide .stall-awning { margin-right: -14px; }
+/* Reroll and Pick for me live in the bar under the skills (one place for every button that moves the day on) */
+#panel .shopv.shop2.shop-wide .stall-tools .reroll, #panel .shopv.shop2.shop-wide .stall-tools .pickme { display: none; }
+/* a smaller bunny and header: the room goes to the two rows of cards */
+.shopv.shop2.shop-wide .stall-awning { height: 22px; }
+.shopv.shop2.shop-wide .stall-head { margin-top: 10px; }
+.shopv.shop2.shop-wide .keeper-bun { width: 60px; height: 60px; margin-top: -4px; }
+.shopv.shop2.shop-wide .keeper-say { margin-bottom: 14px; }
+.shopv.shop2.shop-wide .keeper { flex: 0 1 auto; }
+.shopv.shop2.shop-wide .stall-head .next-step { flex: 1 1 auto; min-width: 0; margin: 0 0 6px; }
+.shopv.shop2.shop-wide .stall .card.offer .buy { min-height: 36px; }
+/* two equal rows whatever a card holds: a card's own minimum is 0 (overflow), its text gives way, the price stays */
+.shopv.shop2.shop-wide .stall .card.offer { overflow: hidden; }
+/* …so the key badge and the ▲ badge sit just inside its top edge instead of over it */
+.shopv.shop2.shop-wide .stall .card.offer > .kb-hint { top: 2px; }
+.shopv.shop2.shop-wide .stall .card.offer .up-badge { top: 4px; right: 44px; }
+/* the page arrows and dots: in the header beside the gold, not a row of their own under the cards */
+.shopv.shop2.shop-wide .stall .pg-nav { position: absolute; top: 34px; right: 100px; gap: 6px; }
+.shopv.shop2.shop-wide .stall-head { padding-right: 150px; }
+.shopv.shop2.shop-wide .stall-tools { position: absolute; top: 30px; right: 14px; }
+
+/* your skills: the row of round slots */
+.shopv.shop2.shop-wide .sv-drawer {
+  grid-area: mine; position: relative; inset: auto; z-index: 4; width: auto; padding: 0; border-radius: 20px;
+  transform: none !important; transition: none; --peek: 0px; background: #1b1433; box-shadow: 0 4px 0 var(--ink-deep);
+}
+/* one line: "Your skills 2/3" and List on the left, the slots, the jar */
+.shopv.shop2.shop-wide .slot-row { flex-direction: row; align-items: center; gap: 12px; padding: 5px 14px; }
+.shopv.shop2.shop-wide .sr-head { flex: 0 1 auto; min-width: 0; max-width: 280px; gap: 10px; }
+.shopv.shop2.shop-wide .sr-body { flex: 1 1 auto; min-width: 0; }
+#panel .shopv.shop2.shop-wide .sr-slot { flex-basis: 48px; }
+.shopv.shop2.shop-wide .sr-empty { flex-basis: 44px; }
+.shopv.shop2.shop-wide .sr-jar { width: 46px; height: 46px; }
+.shopv.shop2.shop-wide .sr-head { font-size: 13px; }
+#panel .shopv.shop2.shop-wide .sr-slot { cursor: grab; }
+#panel .shopv.shop2.shop-wide .sr-slot:hover { box-shadow: 0 0 0 3px #ffe3a3, 0 3px 0 var(--ink-deep); }
+.shopv.shop2.shop-wide .sr-dragging .sr-slot, body.shop-dragging .shopv.shop2.shop-wide .sr-slots { cursor: grabbing; }
+.shopv.shop2.shop-wide .sr-target { box-shadow: inset 0 0 0 2px rgba(255, 227, 163, 0.5); border-radius: 20px; }
+
+/* the full list: a sheet in the middle of the screen, over a dimmed shop */
+.shopv.shop2.shop-wide .sv-drawer .drawer-body { display: none; }
+.shopv.shop2.shop-wide.drawer-open .sv-drawer .drawer-body {
+  display: flex; position: fixed; z-index: 50; left: 50%; top: calc(var(--hh, 56px) + 16px); bottom: 16px; width: min(560px, calc(100vw - 32px));
+  transform: translateX(-50%); padding: 12px; border-radius: 24px; background: var(--paper) 0 0 / 240px repeat, #221a4e;
+  border: 3px solid var(--ink-deep); box-shadow: 0 5px 0 var(--ink-deep), 0 24px 60px rgba(8, 4, 24, 0.6);
+  animation: sheet-pop 0.22s cubic-bezier(0.22, 1.15, 0.36, 1) both;
+}
+.shopv.shop2.shop-wide.drawer-open .sv-drawer { z-index: 40; } /* above the fight bar: the dim covers it too */
+.shopv.shop2.shop-wide.drawer-open .sv-drawer::before { content: ''; position: fixed; inset: 0; z-index: 49; background: rgba(10, 6, 30, 0.55); pointer-events: none; }
+.shopv.shop2.shop-wide.drawer-open .sv-shop.stall::after { opacity: 0; }
+@keyframes sheet-pop { from { opacity: 0; transform: translateX(-50%) translateY(16px) scale(0.97); } }
+
+/* the bar: Reroll · Pick for me · FIGHT · home */
+.shopv.shop2.shop-wide > .sv-fight { grid-area: fight; flex-direction: row; align-items: stretch; gap: 8px; padding: 6px; border-radius: 20px; }
+.shopv.shop2.shop-wide .sv-fight .fb-reroll { display: flex; order: -2; flex: 0 0 auto; align-items: center; gap: 6px; padding: 0 16px; font-size: 15px; }
+#panel .shopv.shop2.shop-wide .sv-fight .pickme.fb-pick { display: inline-flex; order: -1; flex: 0 0 auto; padding: 0 16px; font-size: 15px; }
+.shopv.shop2.shop-wide .sv-fight .fightbtn { flex: 1 1 auto; min-height: 50px; }
+@media (prefers-reduced-motion: reduce) { .shopv.shop2.shop-wide.drawer-open .sv-drawer .drawer-body { animation: none; } }

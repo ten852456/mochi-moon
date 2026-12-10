@@ -124,6 +124,7 @@ button.small { padding: 3px 10px; font-size: 0.88em; }
 /* v5.1 Tower (features/tower/towerUI.ts) */
 .tlog { margin: 4px 0 8px; padding-left: 18px; font-size: 0.9em; }
 .tlog li { margin: 3px 0; }
+.tlog .tw-linked { color: #ffe3a3; font-weight: 700; white-space: nowrap; }
 .vbright { padding: 0 6px; border-radius: 999px; background: linear-gradient(90deg, #f6d365, #fda085); color: #2b1a00; font-weight: 700; font-size: 0.85em; }
 .vglow { padding: 0 6px; border-radius: 999px; background: rgba(180, 160, 255, 0.25); font-size: 0.85em; }
 /* v5.1 onboarding: the first-steps card (features/tutorial/firstSteps.ts) */

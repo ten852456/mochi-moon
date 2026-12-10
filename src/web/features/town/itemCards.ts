@@ -12,11 +12,12 @@ import { esc } from '../../ui/html';
 import { icon } from '../../ui/icons';
 import { simulate } from '../../../sim/combat';
 import { ONE } from '../../../sim/fixed';
-import { TOWER_DAY } from '../../../sim/tower';
-import type { Line } from '../../../sim/types';
+import { SEAL_LINK_AT, TOWER_DAY, lineSkills, sealLink } from '../../../sim/tower';
+import type { Build, Line } from '../../../sim/types';
 import { gearFx, type GearSet } from '../../../sim/towerGear';
-import { STAT, gearText, kitFacts, resFacts, ruleFacts, sealFacts, sealGrade, sealName, supplyFacts, towerGear, type Facts, type ResId, type RuleId, type SealLike, type SupplyId } from './itemFacts';
+import { STAT, gearText, kitFacts, lineWord, linkX, resFacts, ruleFacts, sealFacts, sealGrade, sealName, supplyFacts, towerGear, type Facts, type ResId, type RuleId, type SealLike, type SupplyId } from './itemFacts';
 import { vault } from './vaultUI';
+import { chainOn } from '../chain/chainMode';
 import { EGG_TABLE, RARITIES, type EggKind } from '../../../sim/cosmetics';
 import { TITLE_BY_ID, isTitle } from '../../../shared/rank';
 import { eggFrom, eggImg, eggName } from './eggs';
@@ -49,6 +50,23 @@ export const itemAttr = (ref: string, button = false) => ` data-item="${esc(ref)
 export const itemHint = (ref: string) => ` data-item="${esc(ref)}"`;
 /** a Seal chip: icon and grade ("C7") */
 export const sealChip = (s: SealRef) => `<span class="it-chip"${itemAttr(sealRef(s))} aria-label="${esc(`${sealName(s)} ${sealGrade(s)}`)}" style="--c:${LINE_COLORS[s.line]}">${sealIcon(s.line)}<b>${sealGrade(s)}</b></span>`;
+/**
+ * The Seal link pill (src/sim/tower.ts sealLink): how many skills of the Seal's line the wearer's build holds, and the
+ * multiplier it gives. Unlinked shows the count toward the first step (dimmed), so the player sees what to aim for.
+ */
+export function sealLinkChip(build: Build | undefined, line: Line): string {
+  // the chain game has no link until the program is redeployed (towerChain.ts CHAIN_CLIMB)
+  if (!build || chainOn()) return '';
+  const n = lineSkills(build, line);
+  const t = sealLink(build, line);
+  const [a, b] = SEAL_LINK_AT;
+  const w = lineWord(line);
+  const label = t ? linkX(t) : `${n}/${a}`;
+  const say = t
+    ? L(`ลิงก์ตรา ${linkX(t)}: build มี skill สาย${w} ${n} ใบ${t === 1 ? ` (${b} ใบได้ ${linkX(2)})` : ''}`, `Seal link ${linkX(t)}: ${n} ${w} skills in the build${t === 1 ? ` (${b} for ${linkX(2)})` : ''}`)
+    : L(`ยังไม่ลิงก์: build มี skill สาย${w} ${n} ใบ (${a} ใบได้ ${linkX(1)})`, `Not linked: ${n} ${w} skills in the build (${a} for ${linkX(1)})`);
+  return `<span class="it-link t${t}"${itemAttr('rule:link')} title="${esc(say)}" aria-label="${esc(say)}" style="--c:${LINE_COLORS[line]}">🔗<b>${esc(label)}</b></span>`;
+}
 /** a small stat: icon, word, value */
 export const statHTML = (k: 'hp' | 'atk', value: string) => `<span class="it-stat"${itemAttr(`rule:${k}`)}>${icon(STAT[k].icon)}<span class="it-w">${STAT[k].word()}</span> <b>${esc(value)}</b></span>`;
 

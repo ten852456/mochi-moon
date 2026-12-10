@@ -11,7 +11,7 @@ import { MAX_TICKS, TPS, hpFor } from '../../../sim/combat';
 import { ONE, mulP } from '../../../sim/fixed';
 import { lineLabel } from '../../../sim/skills';
 import { CASUAL_TICKET_WINS, FREE_BANK, FREE_RUNS, RANKED_REFUND_WINS, TICKET_COST, TICKET_CRAFT_CAP, TICKET_HOLD } from '../../../sim/farm';
-import { BAND_CAP, KIT_MULT, KIT_T3_OFF, KIT_T3_ON, RATION_BELOW, RATION_HEAL, SEAL_C7, SEAL_MUTATION, TOWER_DAY, kitMult, sealScale, type TowerKit, type TowerSeal } from '../../../sim/tower';
+import { BAND_CAP, KIT_MULT, KIT_T3_OFF, KIT_T3_ON, RATION_BELOW, RATION_HEAL, SEAL_C7, SEAL_LINK_AT, SEAL_LINK_P, SEAL_MUTATION, TOWER_DAY, kitMult, sealScale, type TowerKit, type TowerSeal } from '../../../sim/tower';
 import { ALLY_SHARE, BAR_RESIST, BAR_WEAK, BAR_WINDUP, BREAK_SEAL, FATIGUE_MONSTER, HEART_HP, STAGGER_TAKE, STAGGER_TICKS, TOWER_FATIGUE } from '../../../sim/towerFight';
 import type { Line } from '../../../sim/types';
 
@@ -147,6 +147,7 @@ export function sealFacts(s: SealLike & { bright?: number }): Facts {
       ...(s.mutated
         ? [L(`กลายพันธุ์: แรงขึ้น ×${SEAL_MUTATION / ONE} บน${early ? 'ชั้น 1-10' : 'ชั้น 11-20'}`, `Mutated: ×${SEAL_MUTATION / ONE} on floors ${early ? '1-10' : '11-20'}`)]
         : []),
+      sealLinkLine(s.line),
       L(`ในเมือง: ฮีโร่ที่ใส่และทำงานอยู่ ได้ผลผลิตเพิ่ม ${overtimeHours(s)} ชม. ทุกเช้า`, `In the town: a working hero who wears it brings ${overtimeHours(s)} h more output each morning`),
       L(`ปีนนับผลสึก 1 ครั้ง (ใหม่ใช้ได้ ${SEAL_USES[s.grade]}) · ฝึกไม่สึก`, `A counted climb wears 1 use (${SEAL_USES[s.grade]} when new) · practice wears nothing`),
     ],
@@ -157,6 +158,15 @@ export function sealFacts(s: SealLike & { bright?: number }): Facts {
       L('เข้าคลังตราเองทันที ฟรี (คลังครบ 30 แล้วรอในถาด)', 'Goes straight into your Seal stash, free (with 30 it waits in the tray)'),
     ],
   };
+}
+/** "Link: 2+ Ice skills in the wearer's build ×1.25 · 4+ ×1.5" (src/sim/tower.ts sealLink) */
+export const linkX = (tier: 1 | 2) => `×${SEAL_LINK_P[tier] / ONE}`;
+export function sealLinkLine(line?: Line): string {
+  const w = line ? lineWord(line) : '';
+  const [a, b] = SEAL_LINK_AT;
+  return line
+    ? L(`ลิงก์: build ของคนใส่มี skill สาย${w} ${a}+ ใบ ตราแรง ${linkX(1)} · ${b}+ ใบ ${linkX(2)}`, `Link: ${a}+ ${w} skills in the wearer's build make it ${linkX(1)} · ${b}+ make it ${linkX(2)}`)
+    : L(`ลิงก์: build ของคนใส่มี skill สายเดียวกับตรา ${a}+ ใบ ตราแรง ${linkX(1)} · ${b}+ ใบ ${linkX(2)}`, `Link: ${a}+ skills of the Seal's line in the wearer's build make it ${linkX(1)} · ${b}+ make it ${linkX(2)}`);
 }
 export function kitFacts(k: TowerKit): Facts {
   return {
@@ -233,14 +243,24 @@ export const ACTION = {
 };
 
 // ---------- the Tower's rules, one card each ----------
-export type RuleId = 'stagger' | 'weak' | 'front' | 'middle' | 'back' | 'carry' | 'fatigue' | 'share' | 'counted' | 'practice' | 'pure' | 'fair' | 'full' | 'hp' | 'atk';
-export const RULE_IDS: RuleId[] = ['stagger', 'weak', 'front', 'middle', 'back', 'carry', 'fatigue', 'share', 'counted', 'practice', 'pure', 'fair', 'full', 'hp', 'atk'];
+export type RuleId = 'stagger' | 'weak' | 'front' | 'middle' | 'back' | 'carry' | 'fatigue' | 'share' | 'counted' | 'practice' | 'pure' | 'fair' | 'full' | 'hp' | 'atk' | 'link';
+export const RULE_IDS: RuleId[] = ['stagger', 'weak', 'front', 'middle', 'back', 'carry', 'fatigue', 'share', 'counted', 'practice', 'pure', 'fair', 'full', 'hp', 'atk', 'link'];
 export function ruleFacts(id: RuleId, restEvery = 5): Facts {
   switch (id) {
     case 'hp':
       return { name: STAT.hp.word(), does: [L('พลังชีวิตในหอเวท คิดจาก build ในสมุดฮีโร่ แล้วบวก Kit', 'HP in the Tower: from the Hero Book build, then the Kit on top'), L('ล้มเมื่อเหลือ 0', 'At 0 the hero falls')], where: ONLY_TOWER() };
     case 'atk':
       return { name: STAT.atk.word(), does: [L('คูณดาเมจทุกอย่างของฮีโร่ 100% คือ build เปล่าๆ', "Multiplies all of the hero's damage; 100% is the build alone"), L('Kit เพิ่มได้ รวมแล้วไม่เกิน 130%', 'Kit raises it, up to 130% in all')], where: ONLY_TOWER() };
+    case 'link':
+      return {
+        name: L('ลิงก์ตรา', 'Seal link'),
+        does: [
+          sealLinkLine(),
+          L('นับทุกใบใน build ที่เก็บไว้ในสมุดฮีโร่ (ใบซ้ำก็นับ)', 'Every copy in the Hero Book build counts'),
+          L('ใส่ตราให้ฮีโร่ที่ build เล่นสายเดียวกัน เช่น ตราน้ำแข็งกับ build น้ำแข็ง', 'Give a Seal to the hero whose build plays its line, e.g. the Ice Seal to an ice build'),
+        ],
+        where: ONLY_TOWER(),
+      };
     case 'stagger':
       return {
         name: L('เสียหลัก', 'Stagger'),

@@ -3,7 +3,7 @@
 // order the player sets (front, middle, back) by towerFight.ts. Mini bosses on F5 / F15, grand bosses on F10 / F20.
 // HP carries from floor to floor; after every 5th floor the heroes still standing heal to full (the fallen stay down).
 // Seals fire when the monster's stagger bar breaks (towerFight.ts BREAK_SEAL); Shield, Mend, Tick and Coin work
-// around the fight as before.
+// around the fight as before. A Seal links with its line's skills in the wearer's build (sealLink: ×1.25 / ×1.5).
 // PvE and off-chain: no Rust port, and combat.ts / the Arena are unchanged. Deterministic: integers (ppm) and Rng only.
 // Numbers marked [I] are first guesses for the harness (tools/sim/tower.ts) to tune.
 import { MAX_TICKS, TPS, simulate, type SideStart } from './combat';
@@ -13,6 +13,7 @@ import { BOSS_OF, MONSTERS_BY_ID, normalsFor, type MonsterKind } from './monster
 import { Rng, hashSeed } from './rng';
 import { towerFight, type BreakSeal, type FightEnd, type TowerFightIn } from './towerFight';
 import { FLOOR_CURVE, gearFx, lightP, scaleFloor, type GearFx, type GearSet } from './towerGear';
+import { SKILLS } from './skills';
 import type { Build, Line } from './types';
 
 export const TOWER_FLOORS = 20;
@@ -74,6 +75,21 @@ export function sealScale(s: TowerSeal, floor: number): number {
   if (s.grade === 'D') k = mulP(k, SEAL_D_SHARE);
   if (s.mutated && (s.timing === 'early' ? floor <= 10 : floor >= 11)) k = mulP(k, SEAL_MUTATION);
   return k;
+}
+
+// ---------- Seal link (owner 2026-12-10, "Seals as synergy") ----------
+/**
+ * A Seal links with the skills of its own line in the wearer's build: SEAL_LINK_AT[0]+ skills of that line = tier 1,
+ * SEAL_LINK_AT[1]+ = tier 2. A linked Seal works × SEAL_LINK_P[tier] on top of sealScale. Tower only (Arena equality).
+ */
+export const SEAL_LINK_AT = [2, 4] as const;
+export const SEAL_LINK_P = [ONE, P(1.25), P(1.5)] as const;
+export type SealLinkTier = 0 | 1 | 2;
+/** skills of `line` in the build (every copy counts) */
+export const lineSkills = (b: Build, line: Line) => b.skills.filter((k) => SKILLS[k.id]?.line === line).length;
+export function sealLink(b: Build, line: Line): SealLinkTier {
+  const n = lineSkills(b, line);
+  return n >= SEAL_LINK_AT[1] ? 2 : n >= SEAL_LINK_AT[0] ? 1 : 0;
 }
 
 // ---------- Kit and bands ----------
@@ -247,7 +263,8 @@ export const RATION_HEAL = P(0.3);
 export const RATION_BELOW = P(0.5);
 
 export type Token =
-  | { k: 'fired'; seal: Line; n: number }
+  /** link = the Seal's link tier (sealLink) when it is linked */
+  | { k: 'fired'; seal: Line; n: number; link?: 1 | 2 }
   | { k: 'countered'; mod: ModId }
   | { k: 'supply'; what: 'ration' | 'spareHeart'; hero: string }
   /** the monster's stagger bar broke n times */
@@ -305,6 +322,11 @@ export interface ClimbOpts {
   upTo?: number;
   /** guiding lantern steps per 5-floor zone (towerGear.ts): weaker monsters; never passed for a board column */
   light?: readonly number[];
+  /**
+   * no Seal link: the chain game, until the devnet program is rebuilt with tower.rs `seal_link` (the program checks a
+   * climb with its own engine; the browser replays it with this). Drop it with that redeploy.
+   */
+  noLink?: boolean;
 }
 
 /** Seals that fire on a break (the others work around the fight) */
@@ -341,6 +363,14 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
   let reached = 0;
   const last = Math.min(o.upTo ?? TOWER_FLOORS, floors.length);
   const holder = (line: Line) => M.findIndex((_, i) => seals[i]?.line === line);
+  // Seal link: each Seal × its tier's multiplier (from the wearer's build, fixed for the climb)
+  const tier = M.map((m, i): SealLinkTier => (seals[i] && !o.noLink ? sealLink(m.h.build, seals[i]!.line) : 0));
+  const link = tier.map((t) => SEAL_LINK_P[t]);
+  /** the token's link mark: the best tier among the Seals of that line */
+  const linked = (line: Line) => {
+    const t = Math.max(0, ...M.map((_, i) => (seals[i]?.line === line ? tier[i] : 0)));
+    return t ? { link: t as 1 | 2 } : {};
+  };
   const alive = () => M.filter((m) => m.hp > 0);
 
   for (const fl of floors.slice(0, last)) {
@@ -358,7 +388,7 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
         tokens.push({ k: 'supply', what: 'ration', hero: m.h.build.hero });
       }
     }
-    const k = (i: number) => sealScale(seals[i]!, n);
+    const k = (i: number) => mulP(sealScale(seals[i]!, n), link[i]);
     const frontI = M.findIndex((m) => m.hp > 0);
     const heroes = M.map((m, i) => {
       const s = seals[i];
@@ -368,12 +398,12 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
         const c = Math.min(mulP(SEAL_C7.coinMax, k(i)), mulP(SEAL_C7.coinStep, k(i)) * cleanFloors);
         // rules 2 clamps Kit and Coin together; with equipment the Seal works on top of it
         start.atkP = m.fx ? mulP(m.atkP, ONE + c) : Math.min(cap, mulP(m.atkP, ONE + c));
-        tokens.push({ k: 'fired', seal: 'gold', n: Math.round((c * 100) / ONE) });
+        tokens.push({ k: 'fired', seal: 'gold', n: Math.round((c * 100) / ONE), ...(tier[i] ? { link: tier[i] as 1 | 2 } : {}) });
       }
       // Tick: the holder's top skill starts charged
       if (s?.line === 'time' && m.hp > 0) {
         start.topP = mulP(SEAL_C7.tick, k(i));
-        tokens.push({ k: 'fired', seal: 'time', n: Math.round((start.topP * 100) / ONE) });
+        tokens.push({ k: 'fired', seal: 'time', n: Math.round((start.topP * 100) / ONE), ...(tier[i] ? { link: tier[i] as 1 | 2 } : {}) });
       }
       return { build: m.h.build, start, ...(m.fx && Object.keys(m.fx.fight).length ? { gear: m.fx.fight } : {}), ...(m.hp <= 0 ? { down: true } : {}) };
     });
@@ -382,7 +412,7 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
     if (si >= 0 && M[si].hp > 0 && frontI >= 0) {
       const sh = Math.max(1, mulP(mulP(M[frontI].maxHp, SEAL_C7.shield), k(si)));
       heroes[frontI].start.shield = sh;
-      tokens.push({ k: 'fired', seal: 'shield', n: sh });
+      tokens.push({ k: 'fired', seal: 'shield', n: sh, ...(tier[si] ? { link: tier[si] as 1 | 2 } : {}) });
     }
     const fight: { fatigueAt?: number } = {};
     const light = lightP(o.light, n);
@@ -411,7 +441,7 @@ export function climb(team: TowerTeam, floors: Floor[], seed: number, o: ClimbOp
       tokens.push({ k: 'supply', what: 'spareHeart', hero: M[w].h.build.hero });
     }
     if (r.breaks) tokens.push({ k: 'break', n: r.breaks });
-    for (const [line, times] of Object.entries(r.sealsFired)) tokens.push({ k: 'fired', seal: line as Line, n: times });
+    for (const [line, times] of Object.entries(r.sealsFired)) tokens.push({ k: 'fired', seal: line as Line, n: times, ...linked(line as Line) });
     // what the floor's modifiers blocked
     const s = r.seen;
     for (const m of fl.mods) {

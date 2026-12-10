@@ -144,6 +144,13 @@ Tick and Coin work around the fight.
 
 All × the Seal's grade, roll and mutation as before (`sealScale`).
 
+### Seal link (owner, 2026-12-10: "Seals as synergy")
+
+A Seal links with the skills of its own line in the wearer's Hero Book build: **2+ skills of that line = ×1.25, 4+ =
+×1.5** on top of `sealScale` (`sealLink`, `SEAL_LINK_AT`, `SEAL_LINK_P`; every copy counts). It teaches "give the Frost
+Seal to your ice build". The climb log marks a linked Seal's tokens (`link: 1 | 2`); the Tower team, Hero Book and Hero
+Hall show a 🔗 pill (dim `n/2` until linked). Ported to `tower.rs` (`seal_link`); the fight itself is unchanged.
+
 ## The climb
 
 - 20 floors, one fight each. **HP carries.** After F5, F10 and F15 the heroes still standing heal to full; **the

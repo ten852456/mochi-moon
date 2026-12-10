@@ -15,8 +15,8 @@ import * as M from '../records/meta';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from '../town/farmUI';
 import { buildBtn } from '../town/buildView';
-import { baseHp, heroFace, hpGear, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, supplyIcon, type Card } from '../town/itemCards';
-import { ONLY_TOWER, STAT, SUPPLY_NAME, gearPct, gearText, kitFx, kitName, lineWord, resFacts, ruleFacts, supplyFx, towerGear, type SupplyId } from '../town/itemFacts';
+import { baseHp, heroFace, hpGear, itemAttr, kitOn, sealOn, towerStatsHTML, kitIcon, kitRef, registerCard, resImg, sealChip, sealIcon, sealLinkChip, supplyIcon, type Card } from '../town/itemCards';
+import { ONLY_TOWER, STAT, SUPPLY_NAME, gearPct, gearText, kitFx, kitName, lineWord, linkX, resFacts, ruleFacts, supplyFx, towerGear, type SupplyId } from '../town/itemFacts';
 import { setVault, stashHTML, vault } from '../town/vaultUI';
 import { ZONES } from '../story/storyData';
 import { CRAFT_IDS, type CraftId } from '../../../shared/craft';
@@ -418,7 +418,7 @@ function teamHTML(t: TowerView) {
         <button class="tw-who" data-a="towerSlot" data-n="${i}" aria-pressed="${slot === i}" aria-label="${esc(L(`เปลี่ยน${name(h)}`, `Swap ${name(h)}`))}">${heroFace(h)}<b class="tw-name">${esc(name(h))}</b><span class="tw-line">${lineImg(l)}${esc(lineWord(l))}</span></button>
         ${buildBtn(h)}
         ${towerStatsHTML(h)}
-        <span class="tw-gear">${s ? sealChip(s) : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}">＋ ${L('ตรา', 'Seal')}</button>`}${gearOpen() ? (['weapon', 'armour', 'charm'] as const).map((sl) => { const g = wornOn(h, sl); return g ? `<span class="it-chip" style="--c:${TIER_COL[g.tier]}">${SLOT_ICON[sl]}<b>T${g.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}" data-s="${sl}">＋ ${SLOT_WORD[sl]()}</button>`; }).join('') : k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}">＋ Kit</button>`}</span>
+        <span class="tw-gear">${s ? sealChip(s) + sealLinkChip(vault?.saves[h]?.build, s.line) : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}">＋ ${L('ตรา', 'Seal')}</button>`}${gearOpen() ? (['weapon', 'armour', 'charm'] as const).map((sl) => { const g = wornOn(h, sl); return g ? `<span class="it-chip" style="--c:${TIER_COL[g.tier]}">${SLOT_ICON[sl]}<b>T${g.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}" data-s="${sl}">＋ ${SLOT_WORD[sl]()}</button>`; }).join('') : k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}">＋ Kit</button>`}</span>
         <small class="tw-hint">${posHint(i, t)}</small>
         <span class="tw-ctl">${move(-1, '◀', L('ไปข้างหน้า', 'Move forward'))}${move(1, '▶', L('ไปข้างหลัง', 'Move back'))}</span>
       </div>`;
@@ -502,7 +502,7 @@ function tokenText(k: TowerToken): string {
         gold: [`ดาเมจ +${k.n}%`, `+${k.n}% damage`],
       };
       const w = what[k.seal] ?? ['', ''];
-      return `✦ ${esc(s)}: ${L(w[0], w[1])}`;
+      return `✦ ${esc(s)}: ${L(w[0], w[1])}${k.link ? ` <span class="tw-linked">🔗${linkX(k.link)}</span>` : ''}`;
     }
     case 'break':
       return L(`💫 เสียหลัก ${k.n} ครั้ง`, `💫 staggered ${k.n}×`);
@@ -704,7 +704,7 @@ export function climbInfoHTML(mode: 'intro' | 'room' | 'tower' | string, n: numb
       ? `<p class="tw-why">${c.climb.reached ? L(`ถึง F${c.climb.reached}`, `Reached F${c.climb.reached}`) : L('ยังไม่ผ่านชั้นแรก', 'Floor 1 not cleared')}</p>`
       : '';
   const team = c.team.heroes
-    .map((h, i) => `<span class="tw-mate"><small>${L(POS[i][1], POS[i][2])}</small>${heroFace(h.build.hero)}<b>${esc(name(h.build.hero))}</b><span class="tw-gear">${h.seal ? sealChip(h.seal) : ''}${h.kit ? `<span class="it-chip"${itemAttr(kitRef(h.kit))} style="--c:#ffd572">${kitIcon(h.kit.tier)}<b>T${h.kit.tier}</b></span>` : ''}</span></span>`)
+    .map((h, i) => `<span class="tw-mate"><small>${L(POS[i][1], POS[i][2])}</small>${heroFace(h.build.hero)}<b>${esc(name(h.build.hero))}</b><span class="tw-gear">${h.seal ? sealChip(h.seal) + sealLinkChip(h.build, h.seal.line) : ''}${h.kit ? `<span class="it-chip"${itemAttr(kitRef(h.kit))} style="--c:#ffd572">${kitIcon(h.kit.tier)}<b>T${h.kit.tier}</b></span>` : ''}</span></span>`)
     .join('');
   return `<p class="mm-versus"><b>${L('หอเวท', 'Tower')}</b> · ${kind}</p>${pipsHTML(c, done ? 20 : Math.max(0, n - 1), f ? n : 0)}${monBox}<div class="tw-mates">${team}</div>`;
 }

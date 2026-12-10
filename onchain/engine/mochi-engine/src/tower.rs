@@ -168,6 +168,17 @@ pub fn seal_scale(s: &TowerSeal, floor: i64) -> i64 {
     }
     k
 }
+/// Seal link (tower.ts sealLink): the multiplier from the skills of the Seal's line in the wearer's build
+pub fn seal_link(b: &Build, line: u8) -> i64 {
+    let mut n = 0;
+    for k in &b.skills[..b.n as usize] {
+        if SKILLS[k.id as usize].line == line {
+            n += 1;
+        }
+    }
+    let tier = if n >= SEAL_LINK_AT[1] { 2 } else if n >= SEAL_LINK_AT[0] { 1 } else { 0 };
+    SEAL_LINK_P[tier]
+}
 pub fn kit_mult(tier: u8, line: u8, hero: u8) -> i64 {
     if tier == 0 {
         return ONE;
@@ -271,7 +282,10 @@ pub fn floor_begin(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &m
     let cap = BAND_CAP[c.band as usize];
     let seals = seals_of(team, c.band);
     let holder = |line: u8| (0..3).find(|&i| matches!(seals[i], Some(s) if s.line == line));
-    let k = |i: usize| seal_scale(seals[i].as_ref().unwrap(), n);
+    let k = |i: usize| {
+        let s = seals[i].as_ref().unwrap();
+        mul_p(seal_scale(s, n), seal_link(&team.heroes[i].build, s.line))
+    };
     let mut used_supply = false;
     // Ration at the floor start: one Ration heals every hero standing under half HP
     let low: [bool; 3] = core::array::from_fn(|i| c.hp[i] > 0 && c.hp[i] * ONE < RATION_BELOW * c.max_hp[i]);
@@ -346,7 +360,10 @@ pub fn floor_end(team: &Team, floors: &[Floor; TOWER_FLOORS], c: &mut ClimbState
     let n = fl.n as i64;
     let seals = seals_of(team, c.band);
     let holder = |line: u8| (0..3).find(|&i| matches!(seals[i], Some(s) if s.line == line));
-    let k = |i: usize| seal_scale(seals[i].as_ref().unwrap(), n);
+    let k = |i: usize| {
+        let s = seals[i].as_ref().unwrap();
+        mul_p(seal_scale(s, n), seal_link(&team.heroes[i].build, s.line))
+    };
     let mut used_supply = c.floor_supply;
     c.floor_supply = false;
     c.hp = r.hp;

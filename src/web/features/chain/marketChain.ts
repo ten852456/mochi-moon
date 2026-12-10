@@ -76,7 +76,9 @@ async function view(): Promise<MarketView> {
         Object.assign(offer, { uses: s.uses, timing: s.timing, ...(s.mutated ? { mutated: true } : {}), ...(s.bright ? { bright: s.bright } : {}), ...(s.crack ? { crack: s.crack } : {}) });
       } else if (best.kind === LK.KIT) offer.uses = kitOf(best.item.subarray(0, 8)).uses;
     }
-    return { key, listed: all.length, ...(offer ? { offer } : {}) };
+    // the order book the item's sheet shows (5 cheapest prices) and the newest listing's time (sort "newest")
+    const asks = all.map((r) => r.price).sort((x, y) => x - y).slice(0, 5);
+    return { key, listed: all.length, ...(offer ? { offer } : {}), ...(all.length ? { asks, t: Math.max(...all.map((r) => r.t)) } : {}) };
   });
   return {
     // no shard on this network yet: the market is shown closed (listing or buying would fail)

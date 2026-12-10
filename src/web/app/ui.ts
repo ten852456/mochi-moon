@@ -46,11 +46,12 @@ import { checkUndo, dropUndo, holdUndo, offerUndo, snapshot, takeUndo } from '..
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNewsList, nextStepHTML, runPathHTML } from '../features/shop/runPath';
 import * as DS from '../features/shop/daySize';
+import * as MM from '../features/arena/modeMoon';
 import { planPicks } from '../features/shop/pickForMe';
 import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
 import { clearPick, goToPick, picked } from '../features/shop/pick';
 import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
-import { skillIcon } from '../art/assets';
+import { skillIcon, towerMusic } from '../art/assets';
 import { L, getLang } from '../../shared/i18n';
 import { MARKS_EN } from '../i18n/i18n_en';
 import { chipText, displayName, onLang, runErr, withLang } from '../i18n/lang';
@@ -77,6 +78,7 @@ import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
 import * as DC from '../features/town/defenseCard';
 import * as DU from '../features/town/duelCard';
+import * as DG from '../features/town/dailyGift';
 import * as DE from '../features/event/dailyEvent';
 import { cleanEvent, eventFightOpts, type DailyEvent } from '../../sim/events';
 import { esc } from '../ui/html';
@@ -202,7 +204,7 @@ function onEnterView(v: View) {
       voice('welcome');
     }
   } else if (v === 'towerClimb') {
-    music('battle');
+    music(towerMusic(1)); // the climb switches to each zone's piece as it reaches it (towerScene)
   } else if (v === 'title') {
     music('town');
     if (!runActive() && !heroPrompted) {
@@ -647,6 +649,8 @@ let previewHero: string | null = null;
 let pickFocus: string | null = null;
 /** hero select: the cards were already dealt in (the deal animation plays once per visit) */
 let pickDealt = false;
+/** the screens of a run: the arena shows the run's mode (render) */
+const RUN_VIEWS = new Set<View>(['shop', 'relic', 'fighting', 'result', 'lastchance', 'mark', 'over']);
 const runActive = () => !!run && (run.phase === 'shop' || run.phase === 'relic' || run.phase === 'lastchance' || run.phase === 'mark');
 /**
  * Where Play (and a tap on the arena) leads: a run in progress where it was left; a finished run whose end screen was
@@ -685,6 +689,7 @@ function render() {
   if (view !== 'title') {
     pickDealt = false;
     pickFocus = null;
+    MM.resetMoon();
   }
   if (view !== 'shop') drawerOpen = false;
   scene?.setPodium(view === 'title'); // hero select: the hero stands forward on a platform
@@ -700,6 +705,9 @@ function render() {
   // low run HP: the screen edges glow red in the shop (the fight has its own red vignette)
   const hpFrac = run && runActive() && view === 'shop' ? run.hp / R.startHpOf(run) : 1;
   document.body.classList.toggle('low-hp', hpFrac <= 0.3);
+  // the arena's sky and moon follow the mode: a run's own on its screens, on the hero select the mode the moon shows
+  const runMode = run && RUN_VIEWS.has(view) ? MM.runModeOf(run) : null;
+  scene?.setSky(runMode ?? (view === 'title' ? moonMode() : 'classic'));
   document.body.classList.toggle('crit', hpFrac <= 0.15);
   const logoEl = document.querySelector<HTMLElement>('header .logo');
   if (logoEl) {
@@ -748,6 +756,7 @@ function render() {
   }
   IC.keepItemCard($panel);
   clearPick($panel);
+  if (view === 'town' && selected === 'market') MK.marketAfterRender($panel);
   if (view === 'shop' && run) {
     syncChains($panel, run);
     hudAfterRender($panel, run);
@@ -861,9 +870,40 @@ let pickMode: 'casual' | 'ranked' = fetchStore('mochi.mode') === 'ranked' ? 'ran
 const RULES_KEY = 'mochi.rules';
 let pickRules: RulesId = fetchStore(RULES_KEY) === 'classic' ? 'classic' : 'sprint';
 /** a Sprint can start here: Casual only, never on chain (the program plays Classic), never the guided first run (its steps are written for Classic) */
-const sprintOk = () => pickMode === 'casual' && !chainOn() && !seedPick && !tutorialFight && !document.querySelector('.gd-root');
+const sprintPossible = () => !chainOn() && !seedPick && !tutorialFight && !document.querySelector('.gd-root');
+const sprintOk = () => pickMode === 'casual' && sprintPossible();
 /** the rules the next run starts with */
 const startRules = (): RulesId => (sprintOk() ? pickRules : 'classic');
+/** the arena mode the moon shows on the hero select: Ranked, or the Casual run's size (Sprint / Classic) */
+const moonMode = (): MM.MoonMode => (runActive() ? MM.runModeOf(run!) : pickMode === 'ranked' ? 'ranked' : startRules());
+/** a mode picked on the moon: Ranked or Casual, and the Casual run's size; a new mode deals new heroes */
+function setMoonMode(m: MM.MoonMode) {
+  if (m === moonMode()) return;
+  pickMode = m === 'ranked' ? 'ranked' : 'casual';
+  store('mochi.mode', pickMode);
+  if (m !== 'ranked' && sprintPossible()) {
+    pickRules = m;
+    store(RULES_KEY, pickRules);
+  }
+  // a Ranked offer shown earlier may have been used in another tab: check it again (same offer = no re-render)
+  if (pickMode === 'ranked' && rankedSeed !== null && rankedAsk !== 'loading') askRankedOffer();
+  pickDealt = false;
+  pickFocus = null;
+}
+const moonName = MM.modeName;
+const moonMeta = (m: MM.MoonMode) =>
+  m === 'ranked'
+    ? L(`ชนะ ${RULES.classic.winTarget} · ตั๋ว ${FU.rankedTickets()} ใบ`, `${RULES.classic.winTarget} wins · ${FU.rankedTickets()} tickets`)
+    : L(`ชนะ ${RULES[m].winTarget} · ~${DS.runMinutes(m, DS.dayMinutes())} นาที`, `${RULES[m].winTarget} wins · ~${DS.runMinutes(m, DS.dayMinutes())} min`);
+/** the cards on the moon: Sprint only where a Sprint can start (off chain, not the guided first run) */
+function moonCards(): MM.ModeCard[] {
+  const casual = L('ทั่วไป', 'Casual');
+  const cards: MM.ModeCard[] = [];
+  if (sprintPossible()) cards.push({ id: 'sprint', tag: casual, name: moonName('sprint'), meta: moonMeta('sprint'), desc: L('ฟรี เล่นได้ไม่จำกัด · ได้ของวิเศษตั้งแต่วันแรก', 'Free, unlimited · a relic on day 1') });
+  cards.push({ id: 'classic', tag: casual, name: moonName('classic'), meta: moonMeta('classic'), desc: L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust'), extraHTML: sprintPossible() ? `<small class="amm-note">${DS.classicOnlyText()}</small>` : '' });
+  cards.push({ id: 'ranked', tag: L('ซีซัน', 'Season'), name: moonName('ranked'), meta: moonMeta('ranked'), desc: L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes'), extraHTML: RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank()) });
+  return cards;
+}
 /** the town's rank pill: tier and Moon Points, one tap to the leaderboard (asks the server once a minute at most) */
 let rankAsked = 0;
 function rankPillHTML() {
@@ -981,6 +1021,10 @@ function renderTown() {
     DU.loadDuel(() => {
       if (view === 'town') render();
     });
+    // the Moon Gift row (the daily reward; asked at most once a minute, at once when the day turned)
+    DG.loadDaily(() => {
+      if (view === 'town') render();
+    });
     // today's Daily Event (asked once, and again when the game day turns)
     DE.loadEvent(() => {
       if (view === 'town' || view === 'title') render();
@@ -996,9 +1040,9 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
-    detail,
+    detail + (chainOn() ? '' : DG.giftModalHTML()),
   );
 }
 
@@ -1183,18 +1227,9 @@ function renderTitle() {
   }
   if (!vaultAsked) askVault(['title']); // the first-runs offer guarantee reads the store
   const offered = runActive() ? [] : heroOffer().map((id) => HEROES_BY_ID[id]);
-  // arena modes (farm): Casual is free, Ranked costs a ticket
+  // arena modes (farm): Casual is free, Ranked costs a ticket; the moon above the heroes picks one (modeMoon.ts)
   const noRuns = !runActive() && pickMode === 'ranked' && FU.outOfRuns();
-  const tickets = FU.rankedTickets();
-  const modeTabs = runActive()
-    ? ''
-    : `<div class="mode-tabs" role="tablist">
-      <button role="tab" class="mode casual${pickMode === 'casual' ? ' on' : ''}" aria-selected="${pickMode === 'casual'}" data-a="pickMode" data-i="casual" data-key="c"><b>${L('ทั่วไป', 'Casual')}</b><small>${L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust')}</small></button>
-      <button role="tab" class="mode ranked${pickMode === 'ranked' ? ' on' : ''}" aria-selected="${pickMode === 'ranked'}" data-a="pickMode" data-i="ranked" data-key="r"><b>${L('แรงค์', 'Ranked')} ${FU.resIcon('ticket')}×${tickets}</b><small>${L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes')}</small>${RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank())}</button>
-    </div>`;
-  // the size of a Casual run: Sprint (5 wins) or Classic (10 wins), each with its length at this player's own pace
-  const rulesTab = (id: RulesId, key: string) => `<button role="tab" class="rules-tab${pickRules === id ? ' on' : ''}" aria-selected="${pickRules === id}" data-a="pickRules" data-i="${id}" data-key="${key}" aria-label="${esc(DS.rulesChoiceText(id, DS.dayMinutes()))}"><b>${DS.rulesName(id)}</b><small>${L(`ชนะ ${RULES[id].winTarget}`, `${RULES[id].winTarget} wins`)} · ${L(`~${DS.runMinutes(id, DS.dayMinutes())} นาที`, `~${DS.runMinutes(id, DS.dayMinutes())} min`)}</small></button>`;
-  const rulesTabs = !runActive() && sprintOk() ? `<div class="rules-tabs" role="tablist" aria-label="${esc(L('ความยาวของรอบ', 'Run length'))}">${rulesTab('sprint', 's')}${rulesTab('classic', 'l')}</div><p class="rules-note">${DS.classicOnlyText()}</p>` : '';
+  const mode = moonMode();
   const shown = runActive() ? rulesOf(run) : RULES[startRules()];
   const look = pickLook;
   // the arena fills the screen; 3 cards are dealt over it. Tap one → it flips to its details and slides aside while
@@ -1240,29 +1275,28 @@ function renderTitle() {
     `แพ้เสียเลือด ${R.damageFor(1)}–${R.LOSS_CAP} ตามวัน · สู้กับ build ของผู้เล่นอื่นในวันเดียวกัน`,
     `a loss costs ${R.damageFor(1)}–${R.LOSS_CAP} HP depending on the day · you fight other players’ builds from the same day`,
   );
-  return `<div class="pickv${pickFocus ? ' has-focus' : ''}${deal ? ' deal' : ''}">
-  ${stageSlot(true, 'pick-stage bleed')}
+  // the arena's slot sits beside .pickv, not in it: the moon zoom scales .pickv, and layout.ts would read a scaled slot
+  return `${stageSlot(true, 'pick-stage bleed')}<div class="pickv${pickFocus ? ' has-focus' : ''}${deal ? ' deal' : ''}"${MM.pickvAttrs(mode)}>
   <div class="pk-veil" aria-hidden="true"></div>
   <div class="pk-top">
     <button class="ghost back" data-a="town" data-key="Escape" aria-label="${esc(L('กลับเมือง', 'Back to town'))}">←</button>
     ${chainOn() ? '' : `<label class="name"><span aria-hidden="true">✏</span> <input id="name" maxlength="24" value="${esc(fetchStore(NAME_KEY) ?? '')}" placeholder="${L('ชื่อของคุณ', 'Your name')}" aria-label="${esc(L('ชื่อของคุณ', 'Your name'))}"></label>`}
   </div>
-  <div class="pk-head${rulesTabs ? ' has-choice' : ''}">
+  <div class="pk-head${runActive() ? '' : ' has-moon'}">
+    ${runActive() ? '' : MM.moonButtonHTML(mode, moonName(mode), moonMeta(mode))}
     <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
-    ${rulesTabs}
     <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${shown.winTarget}`, `${shown.winTarget} wins`)} <span class="sep">·</span> ❤ ${shown.startHp} HP</p>
     <p class="pk-rules-full info-det">${esc(rules)}</p>
     ${runActive() ? '' : DE.eventCardHTML('pick', startEvent(pickMode))}
     ${!runActive() && FU.farm ? `<p class="pk-mine"><span class="own-have">${L(`มีแล้ว ${FU.farm.owned.length}/${HEROES.length}`, `Yours ${FU.farm.owned.length}/${HEROES.length}`)}</span><span class="own-trial">${L(`ทดลองเล่น ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`, `Trial ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`)}</span></p>` : ''}
   </div>
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
-  ${modeTabs ? `<div class="pk-modes">${modeTabs}</div>` : ''}
   <div class="pk-cards">${cards}${noRuns && !offered.length ? noTicketHTML() : ''}${!noRuns && !runActive() && !chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}${!runActive() && chainOn() && !offered.length ? chainDrawHTML(noRuns) : ''}</div>
   ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
-  <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${rulesTabs && pickRules === 'sprint' ? L('เริ่มสปรินต์', 'Start Sprint') : L('เริ่ม!', 'Start!')} ▶</button>
+  <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${mode === 'sprint' ? L('เริ่มสปรินต์', 'Start Sprint') : mode === 'ranked' ? L('เริ่มแรงค์', 'Start Ranked') : L('เริ่ม!', 'Start!')} ▶</button>
   <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}
-  </div>`;
+  </div>${runActive() ? '' : MM.moonViewHTML(moonCards(), mode)}`;
 }
 
 /** Hero select on chain with no offer shown: drawing (VRF on its way), or Ranked waiting for the player to spend a ticket */
@@ -2261,7 +2295,7 @@ function renderFighting() {
     const wins = Math.max(0, run.wins - (last.won ? 1 : 0));
     const hearts = lastHearts;
     const stars = Array.from({ length: R.winTargetOf(run) }, (_, i) => `<i class="${i < wins ? 'on' : ''}"></i>`).join('');
-    top = `<span class="fv-day">${L('วันที่', 'Day')} ${lastDay}</span>
+    top = `${MM.modeBadgeHTML(MM.runModeOf(run))}<span class="fv-day">${L('วันที่', 'Day')} ${lastDay}</span>
       <span class="fv-stars" role="img" aria-label="${esc(L(`ชนะ ${wins} จาก ${R.winTargetOf(run)}`, `${wins} of ${R.winTargetOf(run)} wins`))}">${stars}<small>${wins}/${R.winTargetOf(run)}</small></span>
       <span class="fv-hearts" aria-label="${esc(L(`หัวใจ ${hearts} จาก ${R.startHpOf(run)}`, `Hearts ${hearts} of ${R.startHpOf(run)}`))}">❤ ${hearts}/${R.startHpOf(run)}</span>`;
   }
@@ -3501,6 +3535,23 @@ function onClick(ev: Event) {
     else render();
     return;
   }
+  // Moon Gift (features/town/dailyGift.ts): claim (the Today row or the window), open the week, close
+  if (a === 'giftClaim') {
+    (el as HTMLButtonElement).disabled = true;
+    void DG.claimGift(() => {
+      if (view === 'town') render();
+    }).then((msg) => {
+      if (msg) toast = msg;
+      else sfx('pickup');
+      if (view === 'town') render();
+    });
+    return;
+  }
+  if (a === 'giftOpen') {
+    DG.openGift();
+    render();
+    return;
+  }
   if (a === 'duelGo') return void duelGo({ build: el.dataset.i ?? '' });
   if (a === 'duelRematch') return void duelGo({ rematch: Number(el.dataset.i) });
   if (a === 'duelPlay') {
@@ -3522,6 +3573,8 @@ function onClick(ev: Event) {
     return;
   }
   if (a.startsWith('mkt')) {
+    // tabs, chips, the item's sheet and the confirm steps only change the view
+    if (MK.marketUi(a, el)) return render();
     (el as HTMLButtonElement).disabled = true;
     void MK.marketAction(a, el).then((msg) => {
       if (msg) toast = msg;
@@ -3609,7 +3662,7 @@ function onClick(ev: Event) {
   }
   if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && performance.now() - shelfMovedAt < SHELF_SETTLE_MS) return;
   // the tree window closes from its button or a click on the dark backdrop, not from clicks inside it
-  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose') && el.classList.contains('modal') && ev.target !== el) return;
+  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose') && el.classList.contains('modal') && ev.target !== el) return;
   const arg = el.dataset.i ?? '';
   const n = Number(arg);
   let err: string | null = null;
@@ -3659,6 +3712,18 @@ function onClick(ev: Event) {
       // a Ranked offer shown earlier may have been used in another tab: check it again (same offer = no re-render)
       if (pickMode === 'ranked' && rankedSeed !== null && rankedAsk !== 'loading') askRankedOffer();
       break;
+    case 'moonOpen':
+      if (launching || runActive()) return;
+      if (pickFocus) pickFocusDom(null);
+      MM.openMoon($panel, render);
+      return;
+    case 'moonPick':
+    case 'moonClose': {
+      if (launching) return;
+      const want: MM.MoonMode = a === 'moonPick' && (arg === 'sprint' || arg === 'classic' || arg === 'ranked') ? arg : moonMode();
+      MM.closeMoon($panel, () => setMoonMode(want), render);
+      return;
+    }
     case 'chainDraw':
       if (pickMode === 'ranked' && !FU.outOfRuns()) chainRankedAsk = true;
       break;
@@ -3691,6 +3756,9 @@ function onClick(ev: Event) {
     case 'townClose':
       selected = null;
       restoreOpen = false;
+      break;
+    case 'giftClose':
+      DG.closeGift();
       break;
     case 'townTab':
       townTab = arg === 'today' || arg === 'idle' ? arg : null;
@@ -4415,6 +4483,12 @@ export function startUI(st: Stage) {
     if (view === 'town') render();
   };
   $panel.addEventListener('click', onClick);
+  // the market's search, filters and price box (data-mkt): typing filters in place, a select renders again
+  for (const type of ['input', 'change'] as const)
+    $panel.addEventListener(type, (e) => {
+      const t = e.target as HTMLInputElement | HTMLSelectElement;
+      if (t.dataset?.mkt && MK.marketInput(t, type)) render();
+    });
   // town: a drag on the map pans it and must not tap a building; HTML bubbles follow the map
   setPanHooks({ start: () => (st.town.input.enabled = false), end: () => (st.town.input.enabled = true) });
   const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.worldRect(id));

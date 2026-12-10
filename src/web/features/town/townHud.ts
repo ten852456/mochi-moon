@@ -32,6 +32,10 @@ export interface TownHudCtx {
   away: string;
   /** the Moon Duel row (duelCard.ts): after the first steps while open, under the open rows once done (null = none) */
   duel: { html: string; done: boolean } | null;
+  /** the Moon Gift row (dailyGift.ts; server game only): it takes the day card's place in Today (null = the day card) */
+  gift: Row | null;
+  /** today's Moon Gift waits: a dot on the phone nav's town button while Today is not the open card */
+  giftDot: boolean;
   /** the rank pill (tier, Moon Points; a button to the leaderboard), in the top bar */
   rank: string;
   /** "play again" beside Play: the last hero and mode in one tap (null = no finished run, or one tap cannot start it) */
@@ -75,7 +79,7 @@ function topHTML(ctx: TownHudCtx): string {
 }
 
 // ---------- Today ----------
-interface Row { icon: string; t: string; sub: string; btn?: string; done?: boolean }
+export interface Row { icon: string; t: string; sub: string; btn?: string; done?: boolean }
 const rowHTML = (r: Row) =>
   `<div class="tn-row${r.done ? ' done' : ''}">${r.done ? CHECK : `<span class="tn-ri">${r.icon}</span>`}<span class="tn-rt">${r.t}<small>${r.sub}</small></span>${r.done ? '' : (r.btn ?? '')}</div>`;
 /** a row's button; `row` names the row for the today_tap event (app/retention.ts) */
@@ -94,6 +98,7 @@ function todayRows(ctx: TownHudCtx): Row[] {
       sub: `${sizeText(rd.mins)} · ${L('หยุดหลังไฟต์ไหนก็ได้', 'stop after any fight')}`,
       btn: `<button class="tn-act pink" data-today="run" data-daycard="today" data-a="enterArena">${L('เล่นต่อ', 'Continue')}</button>`,
     });
+  if (ctx.gift) rows.push(ctx.gift);
   // collect
   const ready = FU.readyTotal();
   const readyKinds = (['wood', 'ore', 'crystal'] as const).filter((k) => ready[k] > 0);
@@ -139,6 +144,9 @@ function todayRows(ctx: TownHudCtx): Row[] {
         ? { icon: '🗼', t: L(`หอเวท: ปีนได้อีก ${tower.left.counted} ครั้ง`, `Tower: ${tower.left.counted} climb${tower.left.counted > 1 ? 's' : ''} left`), sub: L('ได้แร่และขึ้นกระดานหอ', 'pays ore, counts on the Tower board'), btn: act('tower', 'goto', L('ปีน', 'Climb'), 'lav', 'tower') }
         : { icon: '', done: true, t: L('ปีนหอเวทครบแล้ว', 'Tower climbs done'), sub: L(`ฝึกได้อีก ${tower.left.practice} ครั้ง`, `${tower.left.practice} practice left`) },
     );
+  // the daily gift (server game) is the second row (one tap, then it sinks with the done rows); it takes the day
+  // card's place (its window tells the day card's count too)
+  if (ctx.gift) return rows;
   // the day card: any collect or run stamps today
   rows.push(
     f.stampedToday
@@ -222,7 +230,7 @@ function navHTML(ctx: TownHudCtx): string {
   const idleOn = ctx.tab === 'idle';
   const rd = ctx.runDay;
   return `<nav class="tn-nav" aria-label="${esc(L('เมนูเมือง', 'Town menu'))}">
-    <button class="tn-nav-i tn-n-town${idleOn ? ' cur' : ''}" data-a="townTab" data-i="${idleOn ? 'today' : 'idle'}" aria-pressed="${idleOn}">${ICON.home}<span>${L('เมือง · idle', 'Town · idle')}</span></button>
+    <button class="tn-nav-i tn-n-town${idleOn ? ' cur' : ''}" data-a="townTab" data-i="${idleOn ? 'today' : 'idle'}" aria-pressed="${idleOn}">${ICON.home}<span>${L('เมือง · idle', 'Town · idle')}</span>${ctx.giftDot && idleOn ? `<i class="dg-dot" aria-label="${esc(L('มีของขวัญรอรับ', 'a gift waits'))}"></i>` : ''}</button>
     <button class="tn-nav-i tn-n-hero" data-a="goto" data-i="hall" data-key="h">${ICON.hero}<span>${L('ฮีโร่', 'Heroes')}</span></button>
     <button class="tn-play" data-a="enterArena"${rd ? ' data-daycard="play"' : ''} data-key="Enter" aria-label="${esc(rd ? `${L('เล่นต่อ', 'Continue')}: ${dayLine(rd.day, rd.wins, rd.mins, rd.target)}` : ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
       <span class="tn-play-s">${ctx.running ? L('ต่อ', 'Go') : L('เล่น', 'Play')}</span>

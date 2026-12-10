@@ -68,6 +68,28 @@ export interface DuelView {
   /** my saved builds to pick from: the last day of each of my newest runs */
   builds: { id: string; day: number; hero: string; line: Line; skills: number; shiny?: boolean }[];
 }
+/** GET /api/daily: the Moon Gift, the daily reward (routes/daily.ts, shared/daily.ts) */
+export interface DailyView {
+  day: string;
+  /** today's gift is claimed */
+  claimed: boolean;
+  /** claims in all */
+  n: number;
+  /** the step (0-based) the next claim pays, and its week of the track */
+  step: number;
+  week: number;
+  steps: number;
+  gifts: import('../../shared/daily').Gift[];
+  /** ms until the next gift opens (Bangkok midnight) */
+  turnIn: number;
+}
+/** POST /api/daily: what the claim added, and the view after it */
+export interface DailyClaim extends DailyView {
+  got: import('../../shared/daily').Gift;
+  paidStep: number;
+  /** a full ticket bag: the ticket came as its craft materials */
+  swapped?: true;
+}
 /** POST /api/duel: one duel, and the view after it */
 export interface DuelResult extends DuelView {
   counted: boolean;
@@ -367,6 +389,8 @@ export interface MarketView {
   balance: number;
   products: {
     key: string; ref?: number; bid?: number; botAsk?: number; listed: number; last?: number;
+    /** the newest trade prices first (at most 5); the 5 cheapest listing prices; when the newest listing came (ms) */
+    recent?: number[]; asks?: number[]; t?: number;
     /** what "Buy now" takes for me: the cheapest offer that is not mine */
     offer?: { from: 'bot' | 'player'; id?: string; price: number; uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number; crack?: number } & Partial<MarketGear>;
   }[];
@@ -445,6 +469,8 @@ export const api = {
   duel: (playerId: string) => req<DuelView>('/api/duel?' + qs({ playerId })),
   /** `build`: one of my saved builds (a duel); `rematch`: a lost defense entry's number (the server picks my side) */
   duelGo: (playerId: string, pick: { build: string } | { rematch: number }) => req<DuelResult>('/api/duel', { method: 'POST', body: JSON.stringify({ playerId, ...pick }) }),
+  daily: (playerId: string) => req<DailyView>('/api/daily?' + qs({ playerId })),
+  dailyClaim: (playerId: string) => req<DailyClaim>('/api/daily', { method: 'POST', body: JSON.stringify({ playerId }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),
 };

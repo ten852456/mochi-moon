@@ -36,6 +36,10 @@ unaffected. **JJ still reviews this diff** (CLAUDE.md: JJ reviews `src/sim/**`);
 
 ## Deferred on-chain work (a later task)
 
+What is merged needs no on-chain change. `npm run ts-to-rust` on the merged set (in a throwaway copy) left
+`data.rs`, `farm_data.rs` and `tower_data.rs` identical, apart from line endings. The engine was bit-exact over 2,000
+fights, runs, towns and Tower climbs (sim v23). The deployed program matches `main`.
+
 1. **#126 and the Rust engine.** Before or with #126: run `npm run ts-to-rust`. It regenerates
    `onchain/engine/mochi-engine/src/tower_data.rs` (Tower fight v1 → v2, `FLOOR_HP_P`) and runs the parity tests. Then
    bump the Tower fight version, have JJ review, `anchor build`, and redeploy the program to devnet.

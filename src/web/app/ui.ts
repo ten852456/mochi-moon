@@ -1829,8 +1829,8 @@ const phoneShop = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).
 const SHORT_Q = '(orientation: landscape) and (max-height: 500px)';
 const shortShop = () => typeof matchMedia === 'function' && matchMedia(SHORT_Q).matches;
 /** a landscape screen taller than a sideways phone and at least 900px wide (PC, tablet; a narrower window keeps the
- * edge drawer: eight slots, the jar and the fight bar need the room): one column of cards, the skill row under them, the
- * fight bar under that, and the full skill list as a sheet on demand (shop3.css .shop-wide, same query) */
+ * edge drawer: eight slots and the jar need the room): the cards beside the hero, the skill row under them with Fight
+ * beside it, and the full skill list as a sheet on demand (shop3.css .shop-wide, same query) */
 const WIDE_Q = '(min-aspect-ratio: 1/1) and (min-height: 501px) and (min-width: 900px)';
 const wideShop = () => typeof matchMedia === 'function' && matchMedia(WIDE_Q).matches && !phoneShop();
 /** keyboard shortcut badge (desktop only, CSS) */
@@ -1964,8 +1964,8 @@ function renderShop() {
   const wide = wideShop();
   // the next-step line: its own row under the bunny; on a wide screen beside the bunny (the room goes to the cards)
   const nextStep = nextStepHTML(r, r.shop.some((o) => !!o && tipIds.includes(o.id)));
-  // the fight bar: under the hero on a phone / sideways phone; on a wide screen under the cards and skills, so the
-  // eye goes cards → your skills → Fight in one column (UI audit 2026-12-10: Fight sat far from the shop)
+  // the fight bar: under the hero on a phone / sideways phone; on a wide screen its own grid cell on the skill row's
+  // line, so Fight sits right beside your skills (UI audit 2026-12-10: Fight sat far from the shop)
   const fightBar = `<div class="sv-fight">
       ${fightWait ? `<button class="primary fightbtn finding" data-a="fight" disabled aria-busy="true"><span class="fb-find" role="status">⚔ ${L('กำลังหาคู่ต่อสู้…', 'Finding an opponent…')}</span></button>` : `<button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>`}
       <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>

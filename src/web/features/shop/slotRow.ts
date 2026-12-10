@@ -217,8 +217,11 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
       if (u.type !== 'pointercancel') moveSkill(d, u.clientX, u.clientY); // the target where it was let go
       const { i, to, sell } = d;
       const from = d.el.getBoundingClientRect();
+      // a reorder needs the drop on the row (let go over the stall or the hero: nothing changes); the jar is its own target
+      const rb = row()?.getBoundingClientRect();
+      const onRow = !!rb && u.clientX >= rb.left && u.clientX <= rb.right && u.clientY >= rb.top - 10 && u.clientY <= rb.bottom + 10;
       cleanup();
-      if (u.type === 'pointercancel') return;
+      if (u.type === 'pointercancel' || (!sell && !onRow)) return;
       if (sell) hooks.onSell(i, from);
       else if (to !== i) hooks.onReorder(i, to);
     };
@@ -318,7 +321,9 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     // above the finger, so the gap it would land in stays in sight
     if (d.float) d.float.style.transform = `translate(${x - 34}px, ${y - 96}px)`;
     const rb = el.getBoundingClientRect();
-    d.over = x >= rb.left && x <= rb.right && y >= rb.top - 30 && y <= rb.bottom + 10;
+    // a phone has room above the row; in the wide shop the stall is right above it, so the target is the row itself
+    const above = el.closest('.shop-wide') ? 0 : 30;
+    d.over = x >= rb.left && x <= rb.right && y >= rb.top - above && y <= rb.bottom + 10;
     d.float?.classList.toggle('over', d.over);
     const up = upgradeOf(r, o);
     if (up) {

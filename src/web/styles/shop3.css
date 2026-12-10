@@ -376,20 +376,19 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 
 /* ==========================================================================
    The wide shop (PC, tablet; ui.ts wideShop → .shop-wide), from the UI audit of 2026-12-10: no drawer at the edge.
-   One column beside the hero: the cards, your skills as the round-slot row under them (drag to reorder or sell,
-   drop a card on it to buy), then one bar with Reroll, Pick for me and Fight. "List ▴" opens the full list (chains,
+   One column beside the hero: the cards (Reroll and Pick for me in their header), your skills as the round-slot row
+   under them (drag to reorder or sell, drop a card on it to buy), and Fight on the same line as the row, under the
+   hero (a whole bar under the row left too little room for two rows of cards at 1280x720). "List ▴" opens the full list (chains,
    firing order) as a sheet in the middle; ✕, Esc or a press outside closes it.
    ========================================================================== */
 .shopv.shop2.shop-wide {
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: 'top top' 'side stall' 'side mine' 'side fight';
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'top top' 'side stall' 'fight mine';
   row-gap: 8px;
 }
 .shopv.shop2.shop-wide > .stall-wrap { display: contents; }
 .shopv.shop2.shop-wide .sv-shop.stall { grid-area: stall; padding-right: 14px; }
 .shopv.shop2.shop-wide .stall-awning { margin-right: -14px; }
-/* Reroll and Pick for me live in the bar under the skills (one place for every button that moves the day on) */
-#panel .shopv.shop2.shop-wide .stall-tools .reroll, #panel .shopv.shop2.shop-wide .stall-tools .pickme { display: none; }
 /* a smaller bunny and header: the room goes to the two rows of cards */
 .shopv.shop2.shop-wide .stall-awning { height: 22px; }
 .shopv.shop2.shop-wide .stall-head { margin-top: 10px; }
@@ -398,10 +397,6 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 .shopv.shop2.shop-wide .keeper { flex: 0 1 auto; }
 .shopv.shop2.shop-wide .stall-head .next-step { flex: 1 1 auto; min-width: 0; margin: 0 0 6px; }
 .shopv.shop2.shop-wide .stall .card.offer .buy { min-height: 36px; }
-/* the page arrows and dots: in the header beside the gold, not a row of their own under the cards */
-.shopv.shop2.shop-wide .stall .pg-nav { position: absolute; top: 34px; right: 100px; gap: 6px; }
-.shopv.shop2.shop-wide .stall-head { padding-right: 230px; } /* the pager (~110px) and the gold beside it */
-.shopv.shop2.shop-wide .stall-tools { position: absolute; top: 30px; right: 14px; }
 
 /* your skills: the row of round slots */
 .shopv.shop2.shop-wide .sv-drawer {
@@ -434,9 +429,8 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 .shopv.shop2.shop-wide.drawer-open .sv-shop.stall::after { opacity: 0; }
 @keyframes sheet-pop { from { opacity: 0; transform: translateX(-50%) translateY(16px) scale(0.97); } }
 
-/* the bar: Reroll · Pick for me · FIGHT · home */
+/* Fight (and home) under the hero, beside the skill row */
 .shopv.shop2.shop-wide > .sv-fight { grid-area: fight; flex-direction: row; align-items: stretch; gap: 8px; padding: 6px; border-radius: 20px; }
-.shopv.shop2.shop-wide .sv-fight .fb-reroll { display: flex; order: -2; flex: 0 0 auto; align-items: center; gap: 6px; padding: 0 16px; font-size: 15px; }
-#panel .shopv.shop2.shop-wide .sv-fight .pickme.fb-pick { display: inline-flex; order: -1; flex: 0 0 auto; padding: 0 16px; font-size: 15px; }
 .shopv.shop2.shop-wide .sv-fight .fightbtn { flex: 1 1 auto; min-height: 50px; }
+.shopv.shop2.shop-wide .sv-fight .fightbtn small.warn-empty, .shopv.shop2.shop-wide .sv-fight .fightbtn small.slot-up { font-size: 11px; }
 @media (prefers-reduced-motion: reduce) { .shopv.shop2.shop-wide.drawer-open .sv-drawer .drawer-body { animation: none; } }

@@ -280,7 +280,7 @@
 
 /* not open yet / no team yet */
 .tw-locked { align-items: center; text-align: center; }
-.tw-locked > img { width: 110px; }
+.tw-locked > img { width: 68px; }
 .tw-locked h4, .tw-locked p { margin: 0; }
 .tw-opens { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .tw-opens li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 14px; background: #352b63; }

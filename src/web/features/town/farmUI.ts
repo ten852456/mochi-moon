@@ -673,6 +673,6 @@ export function nextFullIn(): number | null {
 export function tickWork(root: ParentNode) {
   root.querySelectorAll<HTMLElement>('[data-left-at]').forEach((el) => {
     const ms = Number(el.dataset.leftAt) - Date.now();
-    el.textContent = ms > 0 ? fmtDur(ms) : L('ครบแล้ว', 'full');
+    el.textContent = ms > 0 ? fmtDur(ms) : (el.dataset.leftDone ?? L('ครบแล้ว', 'full'));
   });
 }

@@ -6,6 +6,7 @@
  */
 import { L } from '../../../shared/i18n';
 import { startHpOf, winTargetOf, type RunState } from '../../../sim/run';
+import { modeBadgeHTML, runModeOf } from '../arena/modeMoon';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -50,6 +51,7 @@ export function hudHTML(r: RunState, streak: string, extra: string, gold = '', s
     <div class="hud-chip hud-day" data-hud="day" aria-label="${L('วันที่', 'Day')} ${r.day}">${moonSvg(r.day)}<span class="hud-k">${L('วันที่', 'Day')}</span><b class="hud-n">${r.day}</b></div>
     <div class="hud-chip hud-wins" data-hud="wins" aria-label="${L(`ชนะ ${r.wins} จาก ${WIN_TARGET}`, `${r.wins} of ${WIN_TARGET} wins`)}">
       <span class="hud-stars">${stars}</span><b class="hud-n">${r.wins}</b><small class="hud-of">/${WIN_TARGET}</small></div>
+    ${modeBadgeHTML(runModeOf(r))}
     <span class="pill hud-rate"><small>${L('คะแนน', 'Rating')}</small> <b>${r.rating}</b></span>
     ${streak ? `<span class="pill streak">${streak}</span>` : ''}
     ${size ? `<span class="pill hud-size">${size}</span>` : ''}

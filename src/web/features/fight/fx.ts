@@ -98,6 +98,9 @@ export function fxPlan(k: Pick<SkillInstance, 'id' | 'v'>): Required<SkillFx> {
 
 // ------------------------------------------------------------------ textures
 
+/** how long an ultimate's landing lasts at normal speeds (ms); FxLayer.ult times its 'land' effects for it */
+export const ULT_LAND = 480;
+
 const TR = 4; // texture pixels per world unit (the camera zooms ×2; ×4 keeps them crisp when scaled up)
 /** every particle is drawn this much bigger than its texture's world size */
 const PS = 1.35;
@@ -340,6 +343,28 @@ function makeFxArt(scene: Phaser.Scene) {
     c.fillStyle = '#ffffff';
     c.fill();
   });
+  // a gold koban coin (the lucky cat's ultimate rains them)
+  art(scene, 'fx_coin', 14, 16, (c) => {
+    c.beginPath();
+    c.ellipse(7, 8, 6, 7.2, 0, 0, Math.PI * 2);
+    const g = c.createLinearGradient(2, 1, 12, 15);
+    g.addColorStop(0, '#fff3b0');
+    g.addColorStop(0.5, '#ffd24a');
+    g.addColorStop(1, '#e09a1e');
+    c.fillStyle = g;
+    c.fill();
+    c.lineWidth = 1;
+    c.strokeStyle = '#a8681a';
+    c.stroke();
+    c.beginPath();
+    c.ellipse(7, 8, 3.6, 4.8, 0, 0, Math.PI * 2);
+    c.strokeStyle = 'rgba(168,104,26,0.7)';
+    c.stroke();
+    c.beginPath();
+    c.ellipse(5.2, 5, 1.2, 2.2, -0.4, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(255,255,255,0.8)';
+    c.fill();
+  });
   art(scene, 'fx_moon', 14, 14, (c) => {
     c.beginPath();
     c.arc(7, 7, 6, 0, Math.PI * 2);
@@ -451,6 +476,9 @@ const MAX = 200;
 const X = 0, Y = 1, VX = 2, VY = 3, G = 4, VR = 5, S0 = 6, S1 = 7, A = 8, T0 = 9, LIFE = 10, SWAY = 11, PH = 12, FADEIN = 13;
 const NF = 14;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+/** blend colour a toward b by t (0..1), 0xRRGGBB */
+const mix = (a: number, b: number, t: number) =>
+  [16, 8, 0].reduce((o: number, sh) => o | (Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t) << sh), 0);
 const TAU = Math.PI * 2;
 
 export { reducedMotion };
@@ -596,27 +624,32 @@ export class FxLayer {
    * One effect. x, y = the fighter's chest; dir = +1 if the effect should lean right (caster on the left).
    * k = intensity (0.7 small hit … 1.7 huge hit). lm = life multiplier (fast forward), cm = count multiplier.
    */
-  play(kind: FxKind, x: number, y: number, dir: number, k: number, lm: number, cm: number) {
+  play(kind: FxKind, x: number, y: number, dir: number, k: number, lm: number, cm: number, col?: number) {
     if (this.still) return;
     const n = (base: number) => Math.max(1, Math.round(base * k * cm));
     const L = (ms: number) => ms * lm;
+    // the skill's line colour on the hit itself (owner 2026-12-10: attacks change colour by skill); kept light so
+    // the slash still reads as a bright cut
+    const lt = col === undefined ? undefined : mix(col, 0xffffff, 0.35);
     switch (kind) {
       case 'slash': {
-        this.p('fx_slash', x - dir * 6, y - 4, dir * 0.02, 0, L(260), 0.7 * k, 1.35 * k, { rot: dir > 0 ? Math.PI - 0.5 : -0.5 });
+        if (col !== undefined) this.p('fx_glow', x, y, 0, 0, L(240), 0.8 * k, 1.8 * k, { tint: col, a: 0.6, add: true });
+        this.p('fx_slash', x - dir * 6, y - 4, dir * 0.02, 0, L(260), 0.7 * k, 1.35 * k, { rot: dir > 0 ? Math.PI - 0.5 : -0.5, tint: lt });
         this.stars(x, y, n(4), k, L);
         break;
       }
       case 'multi': {
+        if (col !== undefined) this.p('fx_glow', x, y, 0, 0, L(320), 0.8 * k, 2 * k, { tint: col, a: 0.55, add: true });
         for (let j = 0; j < 3; j++)
           this.p('fx_slash', x + rnd(-8, 8), y + (j - 1) * 14, dir * 0.02, 0, L(220), 0.6 * k, 1.1 * k, {
-            rot: (dir > 0 ? Math.PI : 0) + (j - 1) * 0.5, delay: L(j * 90),
+            rot: (dir > 0 ? Math.PI : 0) + (j - 1) * 0.5, delay: L(j * 90), tint: lt,
           });
         this.stars(x, y, n(5), k, L);
         break;
       }
       case 'impact': {
-        this.p('fx_ring', x, y, 0, 0, L(340), 0.4, 2.2 * k, { tint: 0xfff0b8, a: 0.95 });
-        this.p('fx_glow', x, y, 0, 0, L(200), 0.6 * k, 1.2 * k, { tint: 0xffe6a8, a: 0.45 });
+        this.p('fx_ring', x, y, 0, 0, L(340), 0.4, 2.2 * k, { tint: lt ?? 0xfff0b8, a: 0.95 });
+        this.p('fx_glow', x, y, 0, 0, L(200), 0.6 * k, 1.2 * k, { tint: col ?? 0xffe6a8, a: 0.45 });
         this.stars(x, y, n(7), k * 1.15, L);
         break;
       }
@@ -842,6 +875,170 @@ export class FxLayer {
       this.p('fx_star', x + Math.cos(a) * 6, y + Math.sin(a) * 6, Math.cos(a) * v, Math.sin(a) * v - 0.03, L(rnd(380, 480)), rnd(0.8, 1.1) * Math.min(k, 1.4), 0.3, {
         g: 0.00022, vr: rnd(-0.012, 0.012),
       });
+    }
+  }
+
+  /**
+   * A hero's own ultimate effect (owner 2026-12-10: each ultimate has its own look). 'charge' plays on the caster
+   * while the cut-in shows (over `ms`), 'land' on the foe at the release. x, y = caster chest; fx = foe x; dir = +1
+   * if the foe is to the right. col = the hero's line colour.
+   */
+  ult(hero: string, phase: 'charge' | 'land', x: number, y: number, fx: number, dir: number, col: number, ms: number) {
+    if (this.still) return;
+    // an ultimate is bigger than any skill: every particle of it is drawn U times its skill size
+    const U = phase === 'land' ? 1.6 : 1.3;
+    // the landing is timed for ULT_LAND ms; at 4x the release is shorter and the replay does not wait, so every
+    // particle is retimed to fit inside `ms` (delay + life ≤ ms; one that would start after it is dropped) and
+    // nothing spills over the next events (the charge already runs on `ms`)
+    const T = phase === 'land' ? Math.min(1, ms / ULT_LAND) : 1;
+    const P = (key: string, px: number, py: number, vx: number, vy: number, life: number, s0: number, s1: number, o: Parameters<FxLayer['p']>[8] = NO) => {
+      if (T >= 1) return this.p(key, px, py, vx, vy, life, s0 * U, s1 * U, o);
+      const d = (o.delay ?? 0) * T;
+      if (d >= ms - 40) return;
+      const l = Math.min(life * T, ms - d);
+      this.p(key, px, py, (vx * life) / l, (vy * life) / l, l, s0 * U, s1 * U, { ...o, delay: d });
+    };
+    const top = y - 120;
+    const ring = (cx: number, cy: number, s1: number, tint: number, life = 420, delay = 0) =>
+      P('fx_ring', cx, cy, 0, 0, life, 0.5, s1, { tint, a: 0.95, delay });
+    const glow = (cx: number, cy: number, s1: number, tint: number, life = 500, delay = 0) =>
+      P('fx_glow', cx, cy, 0, 0, life, s1 * 0.4, s1, { tint, a: 0.7, add: true, delay });
+    if (phase === 'charge') {
+      switch (hero) {
+        case 'assassin': // a dark moon rises behind the caster, shadows gather
+          P('fx_moon', x - dir * 10, y - 60, 0, -0.01, ms, 1.2, 3.4, { tint: 0x7a4d9e, a: 0.9, solid: true });
+          for (let j = 0; j < 8; j++) {
+            const a = rnd(0, TAU);
+            P('fx_spark', x + Math.cos(a) * 70, y + Math.sin(a) * 60, -Math.cos(a) * 0.08, -Math.sin(a) * 0.07, ms * 0.7, 1.2, 0.3, { tint: 0x9b6bd1, delay: rnd(0, ms * 0.3) });
+          }
+          break;
+        case 'duelist': // the blade traces a ring of petals around the caster
+          for (let j = 0; j < 10; j++) {
+            const a = (j / 10) * TAU;
+            P('fx_spark', x + Math.cos(a) * 54, y + Math.sin(a) * 46, -Math.sin(a) * 0.05, Math.cos(a) * 0.04, ms * 0.8, 0.8, 1.3, { tint: 0x9effc0, delay: j * (ms / 20), vr: 0.01, add: true });
+          }
+          break;
+        case 'knight': // a shield dome forms
+          P('fx_bubble', x, y + 4, 0, 0, ms, 1.2, 2.6, { a: 0.9, solid: true, tint: 0xcfe4ff });
+          P('fx_moon', x, y - 90, 0, 0, ms, 0.4, 2.2, { solid: true });
+          break;
+        case 'berserker': // a red-pink aura of rising arrows: refusing to fall
+          for (let j = 0; j < 9; j++)
+            P('fx_arrow', x + rnd(-40, 40), y + rnd(20, 50), 0, rnd(-0.12, -0.08), ms * 0.6, 1.2, 0.8, { tint: 0xff7aa8, delay: rnd(0, ms * 0.5) });
+          glow(x, y + 10, 4, 0xff5a8a, ms);
+          break;
+        case 'pyro': // a sun swells above the caster
+          P('fx_orb', x, top, 0, 0, ms, 0.6, 3.4, { tint: 0xffa040, solid: true });
+          glow(x, top, 6, 0xff8a30, ms);
+          for (let j = 0; j < 6; j++)
+            P('fx_flame', x + rnd(-30, 30), y + rnd(10, 40), 0, -0.08, ms * 0.6, 1.4, 0.4, { delay: rnd(0, ms * 0.5), sway: 3 });
+          break;
+        case 'thornguard': // a thorn ring grows around the caster
+          P('fx_thornring', x, y + 8, 0, 0, ms, 0.5, 1.3, { tint: 0xc49cff, solid: true, vr: 0.003 });
+          break;
+        case 'witch': // frost gathers into a crown of shards
+          for (let j = 0; j < 8; j++) {
+            const a = -Math.PI / 2 + (j - 3.5) * 0.32;
+            P('fx_ice', x + Math.cos(a) * 60, y - 30 + Math.sin(a) * 50, 0, 0, ms, 0.4, 1.4, { rot: a + Math.PI / 2, delay: j * (ms / 24), solid: true });
+          }
+          this.flakes(x, y, 6, () => ms);
+          break;
+        case 'chrono': // a whirlwind spins up around the caster
+          for (let j = 0; j < 4; j++)
+            P('fx_swirl', x, y + 44 - j * 18, 0, 0, ms, 0.5 + j * 0.15, 0.9 + j * 0.2, { tint: 0xe4ffb8, a: 0.75, delay: j * 60 });
+          break;
+        case 'luckycat': // the paw beckons: coins spin up around the cat
+          for (let j = 0; j < 8; j++) {
+            const a = (j / 8) * TAU;
+            P('fx_coin', x + Math.cos(a) * 50, y + Math.sin(a) * 40, -Math.sin(a) * 0.06, Math.cos(a) * 0.05 - 0.02, ms * 0.8, 1.1, 1.4, { delay: j * (ms / 16), vr: 0.01 });
+          }
+          break;
+        case 'sage': // a great clock turns behind the turtle, slower and slower
+          P('fx_gear', x, y - 86, 0, 0, ms, 0.8, 2, { tint: 0xe0dcff, a: 0.85, vr: -0.004, solid: true });
+          ring(x, y + 6, 3.4, 0xb4b8ff, ms);
+          break;
+      }
+      return;
+    }
+    // ---- land: on the foe
+    const fy = y;
+    switch (hero) {
+      case 'assassin': // the shadow strikes: a giant X and a flurry of dark cuts
+        for (const r of [Math.PI / 4, -Math.PI / 4])
+          P('fx_slash', fx, fy, 0, 0, 380, 1.4, 3.4, { rot: r, tint: 0xd8a8ff, solid: true });
+        for (let j = 0; j < 6; j++)
+          P('fx_slash', fx + rnd(-20, 20), fy + rnd(-30, 30), 0, 0, 200, 0.8, 1.6, { rot: rnd(0, TAU), tint: 0xff9ac0, delay: 120 + j * 45 });
+        glow(fx, fy, 5, 0x6a3d9a);
+        break;
+      case 'duelist': // a dance of thrusts from every side
+        for (let j = 0; j < 9; j++) {
+          const a = (j / 9) * TAU;
+          P('fx_slash', fx + Math.cos(a) * 14, fy + Math.sin(a) * 12, 0, 0, 240, 0.8, 1.6, { rot: a, tint: 0xc8ffd8, delay: j * 55 });
+          P('fx_spark', fx + rnd(-34, 34), fy + rnd(-34, 24), rnd(-0.05, 0.05), rnd(-0.06, -0.02), 700, 1, 0.3, { tint: 0x9effc0, add: true, delay: 200 + j * 30, sway: 3 });
+        }
+        break;
+      case 'knight': // the fortress slams down: a shockwave of shields and falling stars
+        glow(fx, fy, 4, 0x9ccbff, 600);
+        ring(fx, fy, 4, 0x9ccbff, 620);
+        ring(fx, fy, 3, 0xffffff, 520, 80);
+        P('fx_burst', fx, fy, 0, 0, 520, 0.6, 1.6, { tint: 0xd8ecff, vr: 0.004, a: 0.85 });
+        for (let j = 0; j < 8; j++)
+          P('fx_star', fx + rnd(-50, 50), fy - 100 - rnd(0, 40), 0, rnd(0.25, 0.35), 380, 1.4, 1, { delay: j * 35, vr: 0.02 });
+        break;
+      case 'berserker': // a roar: a pink shockwave and hearts sucked back into the berserker
+        ring(x, y, 5.5, 0xff7aa8, 480);
+        for (let j = 0; j < 8; j++) {
+          const sx = fx + rnd(-30, 30);
+          const sy = fy + rnd(-30, 30);
+          P('fx_heart', sx, sy, (x - sx) / 500, (y - sy) / 500, 500, 1, 0.6, { delay: j * 40 });
+        }
+        P('fx_burst', x, y, 0, 0, 500, 1, 3, { tint: 0xff9ab8, vr: 0.004, a: 0.9 });
+        break;
+      case 'pyro': { // the sun falls on the foe: impact, a pillar of fire
+        P('fx_orb', x, top, (fx - x) / 220, (fy - top) / 220, 220, 3.4, 2.4, { tint: 0xffa040, solid: true });
+        for (let j = 0; j < 14; j++)
+          P('fx_flame', fx + rnd(-30, 30), fy + rnd(0, 40), rnd(-0.01, 0.01), rnd(-0.16, -0.08), rnd(600, 900), rnd(1.6, 2.4), 0.4, { delay: 200 + rnd(0, 250), sway: 3 });
+        glow(fx, fy, 7, 0xff7a30, 700, 200);
+        ring(fx, fy, 5, 0xffc070, 420, 200);
+        break;
+      }
+      case 'thornguard': // a line of poison thorns bursts from the ground up to the foe
+        for (let j = 0; j < 7; j++) {
+          const sx = x + ((fx - x) * (j + 1)) / 7;
+          P('fx_spike', sx, fy + 40, 0, -0.02, 420, 0.4, 1.8 + j * 0.1, { rot: 0, tint: 0xc49cff, delay: j * 45 });
+        }
+        P('fx_thornring', fx, fy + 8, 0, 0, 600, 0.8, 1.5, { tint: 0xa77cf0, vr: -0.004, delay: 300 });
+        break;
+      case 'witch': // an ice age: shards rain on the foe, a freezing burst
+        for (let j = 0; j < 10; j++)
+          P('fx_ice', fx + rnd(-50, 50), fy - 140 - rnd(0, 40), 0, rnd(0.4, 0.5), 320, 1.6, 1.4, { rot: Math.PI, delay: j * 30 });
+        ring(fx, fy, 5, 0x9df0ff, 480, 260);
+        glow(fx, fy, 6, 0xbff4ff, 600, 260);
+        if (T >= 1) this.flakes(fx, fy, 8, (v) => v); // slow drifting flakes: skipped in a quick release
+        break;
+      case 'chrono': // a storm: a whirlwind travels to the foe and lifts it
+        for (let j = 0; j < 4; j++) {
+          P('fx_swirl', x, fy + 44 - j * 18, (fx - x) / 300, 0, 300, 0.9 + j * 0.2, 1.1 + j * 0.2, { tint: 0xe4ffb8, a: 0.85 });
+          P('fx_swirl', fx, fy + 44 - j * 18, 0, -0.03, 520, 1.1 + j * 0.2, 1.4 + j * 0.25, { tint: 0xe4ffb8, a: 0.9, delay: 280 + j * 30 });
+        }
+        for (let j = 0; j < 8; j++)
+          P('fx_line', fx + rnd(-40, 40), fy + rnd(-40, 40), 0, -0.2, 260, 1, 1.2, { rot: -Math.PI / 2, tint: 0xd8f5a2, add: true, delay: 300 + j * 30 });
+        break;
+      case 'luckycat': // a rain of coins on the foe and a golden starburst
+        for (let j = 0; j < 16; j++)
+          P('fx_coin', fx + rnd(-60, 60), fy - 120 - rnd(0, 60), rnd(-0.02, 0.02), rnd(0.3, 0.42), 420, 1.2, 1.2, { delay: j * 28, vr: rnd(-0.03, 0.03) });
+        P('fx_burst', fx, fy, 0, 0, 500, 0.6, 1.8, { vr: 0.004, a: 0.8, delay: 480 });
+        glow(fx, fy, 4, 0xffd66b, 600, 480);
+        break;
+      case 'sage': // time stops: the clock closes on the foe, a frozen ring
+        P('fx_gear', fx, fy - 86, 0, 0, 800, 2.2, 1.6, { tint: 0xe0dcff, a: 0.9, vr: 0.006 });
+        glow(fx, fy, 5, 0xb4b8ff, 700);
+        P('fx_ring', fx, fy, 0, 0, 520, 4.4, 1.4, { tint: 0xe0e0ff, a: 0.95 });
+        P('fx_ring', fx, fy, 0, 0, 520, 3.4, 1, { tint: 0xb4b8ff, a: 0.95, delay: 120 });
+        break;
+      default:
+        ring(fx, fy, 5, col, 480);
+        glow(fx, fy, 6, col);
     }
   }
 

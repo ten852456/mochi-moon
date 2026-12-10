@@ -777,7 +777,8 @@ function render() {
     syncChains($panel, run);
     hudAfterRender($panel, run);
     checkUndo(run); // another action since the buy / sell: its undo is gone
-    holdUndo(!!treeOpen); // a skill tree over the shop stops the undo's clock (and hides the toast) until it closes
+    // a skill tree or the list sheet over the shop stops the undo's clock (and hides the toast) until it closes
+    holdUndo(!!treeOpen || (drawerOpen && (wideShop() || phoneShop())));
   } else {
     resetChains();
     dropUndo();
@@ -4484,7 +4485,8 @@ function bindDrawerPeek() {
       if (view === 'shop' && drawerOpen && !dragging && !shopDragging && !$panel.querySelector('.sv-drawer:hover')) setDrawer(false);
     }, 280);
   });
-  $panel.addEventListener('pointerdown', (ev) => {
+  // the whole screen outside the list (the page header above the shop too) closes it
+  document.addEventListener('pointerdown', (ev) => {
     if (view !== 'shop' || !drawerOpen || inDrawer(ev.target)) return;
     if ((ev.target as HTMLElement).closest('.modal, .day-splash')) return;
     setDrawer(false);
@@ -4557,6 +4559,7 @@ function setDrawer(open: boolean, instant = false) {
   if (d) d.inert = !open;
   root.querySelectorAll<HTMLElement>('[data-a="drawer"]').forEach((b) => b.setAttribute('aria-expanded', String(open)));
   sheetInert();
+  holdUndo(!!treeOpen || (open && (wideShop() || phoneShop())));
   // a sheet takes the focus while open and gives it back to its List button
   if (wideShop() || phoneShop()) (open ? root.querySelector<HTMLElement>('.drawer-x') : root.querySelector<HTMLElement>('.sr-more'))?.focus({ preventScroll: true });
   sfx(open ? 'pickup' : 'drop');

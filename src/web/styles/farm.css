@@ -380,8 +380,8 @@ body.map-dragged .tn-drag { opacity: 0; }
   .tn-fold-b .tn-count.lav { background: var(--m-lav); }
   .tn-card { position: absolute; z-index: 3; top: calc(var(--tn-top) + 64px); left: 20px; width: 340px; max-height: calc(100% - var(--tn-top) - 170px); background: rgba(27, 20, 51, 0.96); border: 2px solid #43387a; padding: 14px 16px; box-shadow: 0 12px 30px rgba(8, 4, 24, 0.45); }
   .tn:not([data-tab='today']) .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
-  /* a window open over the town (a landmark, the restore goals, the gift): the chips and cards step away */
-  .tn:has(~ .modal) .tn-fold, .tn:has(~ .modal) .tn-card { display: none; }
+  /* a window open over the town (a landmark, the restore goals, the gift, the glossary on <body>): the chips and cards step away */
+  .tn:has(~ .modal) .tn-fold, .tn:has(~ .modal) .tn-card, body:has(> .modal) .tn-fold, body:has(> .modal) .tn-card { display: none; }
   .tn-nav { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); gap: 14px; align-items: center; }
   #panel .tn-n-town, #panel .tn-n-market { display: none; }
   .tn-n-tower { order: 1; }

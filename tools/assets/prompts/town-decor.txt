@@ -1,0 +1,25 @@
+# Town decorations (2026-12-10): small props for the empty ground between the landmarks (owner: "add something to the
+# town", in the Codex style because it has depth). One Codex run makes the four, two landmark sprites attached as
+# style references (on magenta, made from td-market.webp and td-hall.webp):
+#   codex exec --skip-git-repo-check -s workspace-write --enable image_generation -C <scratch> "<PROMPT>" -i ref-td-market.png ref-td-hall.png
+# Raw PNGs go to tools/assets/.cache/raw/decor/deco-<id>.png, then: python tools/assets/images.py --decor
+
+PROMPT:
+The attached images are game sprites of buildings in a cozy isometric moon-night town (lavender/indigo palette, cream,
+pastel pink, moon gold, thick dark plum #3a2b33 outlines, soft painted shading with depth, cute mochi-bunny details), on
+a flat #ff00ff magenta background. Make 4 NEW square images, one per prop below, each a small decoration of the SAME
+family: same camera angle (3/4 isometric from above), same outline weight, same soft shading and light from the upper
+left, standing on the SAME flat pure #ff00ff magenta background (no ground tile, no base, no shadow on the background,
+no text, no border, nothing else in the picture). Each prop is centred and fills about 80% of the picture. Big simple
+shapes that still read when the picture is only 40 pixels wide. No magenta or hot pink inside the prop (pastel pink is
+fine). Use your image generation tool once per image and save them as deco-fountain.png, deco-sakura.png,
+deco-bench.png and deco-sign.png in the working folder. Then reply with a one-line list.
+1. deco-fountain: a round stone moon fountain for the town square: a lavender-stone basin with a cream rim, pale blue
+   water, a small crescent-moon statue with a sitting mochi bunny on top in the middle, a gentle water arc, two lily
+   pads, a few pink flowers at the foot.
+2. deco-sakura: a small cherry-blossom tree: a short curved brown trunk, a big round fluffy crown of pastel pink
+   blossoms with lighter pink highlights, a few petals falling, a tiny paper lantern hanging from one branch.
+3. deco-bench: a little wooden park bench in cream-painted wood with a lavender cushion, a round flower bed next to it
+   with pink and lavender flowers and green leaves, a small glowing mushroom lamp.
+4. deco-sign: a wooden signpost with three arrow boards (blank boards, no letters) on a post, a small moon-gold lantern
+   hanging from the top, a crescent-moon ornament on the post top, a tuft of grass and flowers at its foot.

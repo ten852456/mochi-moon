@@ -374,6 +374,8 @@ export interface MarketView {
   balance: number;
   products: {
     key: string; ref?: number; bid?: number; botAsk?: number; listed: number; last?: number;
+    /** the newest trade prices first (at most 5); the 5 cheapest listing prices; when the newest listing came (ms) */
+    recent?: number[]; asks?: number[]; t?: number;
     /** what "Buy now" takes for me: the cheapest offer that is not mine */
     offer?: { from: 'bot' | 'player'; id?: string; price: number; uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number; crack?: number } & Partial<MarketGear>;
   }[];

@@ -62,6 +62,13 @@ fights, runs, towns and Tower climbs (sim v23). The deployed program matches `ma
 - Equipment is strong: a test team climbed F14 without it and F20 with T2–T3 pieces.
 - The sim tool scores Sprint against Classic's 10-win targets, so every Sprint hero shows "missed". That is a tool bug.
 
+## After the merge: follow-up fixes (PR on `fix/playtest-followup`)
+
+- Landscape phones (844×390): the hero pick's title bar (`.pk-top`) lay over the mode moon and its chip, so the mode
+  could not be changed there. The bar now passes taps through outside its back button and name field.
+- e2e scripts: the mode is picked on the moon (`session.pickMode`); `e2e.mjs`, `e2e-day`, `e2e-run-carry` and
+  `e2e-retention` updated. `e2e-sprint.mjs` still checks the old run-length tabs (`.rules-tab`) and needs a rewrite.
+
 ## Running the playtest server
 
 The market and Tower equipment are off unless switched on. A closed playtest server sets:

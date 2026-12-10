@@ -583,10 +583,10 @@ async function run(vp, { ranked = false, full = false } = {}) {
     await s.p.waitForTimeout(700);
     ok(`${L}: hero pick: deals 3 hero cards`, (await s.count('.pk-card')) === 3);
     // the mode is picked on the moon: read the Ranked card there, then take it (or Classic for a Casual run)
+    await s.fits('hero pick'); // before the moon opens: its zoom is larger than the screen (clipped, not scrollable)
     await s.pickMode('ranked', { keepOpen: true });
     if (MOON_ON) ok(`${L}: hero pick: the Ranked card shows the Moon Points table`, (await s.count('.amm-ranked .rk-strip .rk-sc')) === 5, await s.text('.amm-ranked'));
     else ok(`${L}: hero pick: the Ranked card says Moon Points start next season`, (await s.has('.amm-ranked .rk-strip-off')) && /ซีซั่นหน้า/.test(await s.text('.amm-ranked')), await s.text('.mode.ranked'));
-    await s.fits('hero pick');
     await s.shot('pick-ranked');
     await s.pickMode(ranked ? 'ranked' : 'classic');
     await s.waitFor('.pk-card', 4000);

@@ -78,6 +78,7 @@ import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
 import * as DC from '../features/town/defenseCard';
 import * as DU from '../features/town/duelCard';
+import * as DG from '../features/town/dailyGift';
 import { esc } from '../ui/html';
 import * as IC from '../features/town/itemCards';
 import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
@@ -1018,6 +1019,10 @@ function renderTown() {
     DU.loadDuel(() => {
       if (view === 'town') render();
     });
+    // the Moon Gift row (the daily reward; asked at most once a minute, at once when the day turned)
+    DG.loadDaily(() => {
+      if (view === 'town') render();
+    });
   }
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   // the Today card counts the Tower's climbs left
@@ -1029,9 +1034,9 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting() },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
-    detail,
+    detail + (chainOn() ? '' : DG.giftModalHTML()),
   );
 }
 
@@ -3497,6 +3502,23 @@ function onClick(ev: Event) {
     else render();
     return;
   }
+  // Moon Gift (features/town/dailyGift.ts): claim (the Today row or the window), open the week, close
+  if (a === 'giftClaim') {
+    (el as HTMLButtonElement).disabled = true;
+    void DG.claimGift(() => {
+      if (view === 'town') render();
+    }).then((msg) => {
+      if (msg) toast = msg;
+      else sfx('pickup');
+      if (view === 'town') render();
+    });
+    return;
+  }
+  if (a === 'giftOpen') {
+    DG.openGift();
+    render();
+    return;
+  }
   if (a === 'duelGo') return void duelGo({ build: el.dataset.i ?? '' });
   if (a === 'duelRematch') return void duelGo({ rematch: Number(el.dataset.i) });
   if (a === 'duelPlay') {
@@ -3607,7 +3629,7 @@ function onClick(ev: Event) {
   }
   if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && performance.now() - shelfMovedAt < SHELF_SETTLE_MS) return;
   // the tree window closes from its button or a click on the dark backdrop, not from clicks inside it
-  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose') && el.classList.contains('modal') && ev.target !== el) return;
+  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose') && el.classList.contains('modal') && ev.target !== el) return;
   const arg = el.dataset.i ?? '';
   const n = Number(arg);
   let err: string | null = null;
@@ -3701,6 +3723,9 @@ function onClick(ev: Event) {
     case 'townClose':
       selected = null;
       restoreOpen = false;
+      break;
+    case 'giftClose':
+      DG.closeGift();
       break;
     case 'townTab':
       townTab = arg === 'today' || arg === 'idle' ? arg : null;

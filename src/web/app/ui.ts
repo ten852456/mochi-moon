@@ -777,8 +777,7 @@ function render() {
     syncChains($panel, run);
     hudAfterRender($panel, run);
     checkUndo(run); // another action since the buy / sell: its undo is gone
-    // a skill tree or the list sheet over the shop stops the undo's clock (and hides the toast) until it closes
-    holdUndo(!!treeOpen || (drawerOpen && (wideShop() || phoneShop())));
+    holdUndo(!!treeOpen); // a skill tree over the shop stops the undo's clock (and hides the toast) until it closes
   } else {
     resetChains();
     dropUndo();
@@ -1063,7 +1062,8 @@ function renderTown() {
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   const steps = FS.firstStepsHTML();
   // a sideways phone keeps both folded (an open card there reaches down over the zoom buttons)
-  const tab = wideTown() && !townTabPicked ? (steps && !shortTown() ? 'today' : null) : townTab;
+  // (a town that could not load opens Today too: its Retry is there)
+  const tab = wideTown() && !townTabPicked ? ((steps || FU.farmLoadFailed()) && !shortTown() ? 'today' : null) : townTab;
   const autoTab = wideTown() && !townTabPicked && tab === 'today';
   return TH.townScreenHTML(
     { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
@@ -1836,7 +1836,7 @@ const shortShop = () => typeof matchMedia === 'function' && matchMedia(SHORT_Q).
 /** a landscape screen taller than a sideways phone and at least 900px wide (PC, tablet; a narrower window keeps the
  * edge drawer: eight slots and the jar need the room): the cards beside the hero, the skill row under them with Fight
  * beside it, and the full skill list as a sheet on demand (shop3.css .shop-wide, same query) */
-const WIDE_Q = '(min-aspect-ratio: 1/1) and (min-height: 501px) and (min-width: 900px)';
+const WIDE_Q = '(min-aspect-ratio: 1001/1000) and (min-height: 501px) and (min-width: 900px)'; // wider than square: the upright rules (max-aspect-ratio: 1/1) never apply
 const wideShop = () => typeof matchMedia === 'function' && matchMedia(WIDE_Q).matches && !phoneShop();
 /** keyboard shortcut badge (desktop only, CSS) */
 const kbd = (k: string) => `<kbd class="kb-hint" aria-hidden="true">${k}</kbd>`;
@@ -4487,7 +4487,9 @@ function bindDrawerPeek() {
   });
   // the whole screen outside the list (the page header above the shop too) closes it
   document.addEventListener('pointerdown', (ev) => {
-    if (view !== 'shop' || !drawerOpen || inDrawer(ev.target)) return;
+    // a sheet (phone, wide shop): only its body counts as inside (the dimmed slot row under it is outside)
+    const inside = wideShop() || phoneShop() ? !!(ev.target as HTMLElement | null)?.closest?.('.shopv.shop2 .sv-drawer .drawer-body') : inDrawer(ev.target);
+    if (view !== 'shop' || !drawerOpen || inside) return;
     if ((ev.target as HTMLElement).closest('.modal, .day-splash')) return;
     setDrawer(false);
     // the wide shop's list is a sheet over a dimmed shop: the press that closes it does not also press what is under it
@@ -4559,7 +4561,6 @@ function setDrawer(open: boolean, instant = false) {
   if (d) d.inert = !open;
   root.querySelectorAll<HTMLElement>('[data-a="drawer"]').forEach((b) => b.setAttribute('aria-expanded', String(open)));
   sheetInert();
-  holdUndo(!!treeOpen || (open && (wideShop() || phoneShop())));
   // a sheet takes the focus while open and gives it back to its List button
   if (wideShop() || phoneShop()) (open ? root.querySelector<HTMLElement>('.drawer-x') : root.querySelector<HTMLElement>('.sr-more'))?.focus({ preventScroll: true });
   sfx(open ? 'pickup' : 'drop');

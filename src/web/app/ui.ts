@@ -4789,6 +4789,9 @@ export const guideHooks = {
   lastWon: () => last?.won ?? null,
   /** chain mode: the wallet is connected and the game is playable (the guide waits for it, behind the wallet screen) */
   chainReady: () => !chainOn() || chainConn === 'ready',
+  chainOn,
+  /** chain mode: the connected wallet (the story and the guide are remembered per wallet), null before the connect */
+  chainWallet: (): string | null => (chainOn() && C ? (C.chainInfo()?.owner ?? null) : null),
   setTutorialFight(on: boolean) {
     tutorialFight = on;
   },

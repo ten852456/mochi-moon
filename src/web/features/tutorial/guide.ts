@@ -17,7 +17,7 @@ import { track } from '../../app/track';
 import { chains, hasChain, partnerOffer, tutorialPair, tutorialSeed } from './guidePlan';
 import { showTutorial } from './tutorial';
 import { TUTORIAL_KEY } from './tutorialSlides';
-import { playPrologue, prologueSeen, replayZone, seenZones } from '../story/story';
+import { playPrologue, prologueSeen, replayZone, seenZones, setStoryScope } from '../story/story';
 import './guide.css';
 import { openLayer } from '../../ui/layers';
 
@@ -227,9 +227,11 @@ let waitSince = 0;
 let scrollTries = 0;
 let lastScroll = 0;
 
+/** '' = this browser (the server game); chain mode: ':' + the wallet (a new wallet is a new player: see initGuide) */
+let scope = '';
 function store(v: string) {
   try {
-    localStorage.setItem(GUIDE_KEY, v);
+    localStorage.setItem(GUIDE_KEY + scope, v);
   } catch {
     /* storage blocked: the guide is offered again next visit */
   }
@@ -516,22 +518,29 @@ export function initGuide() {
     redrawHelp?.();
   });
   if (new URLSearchParams(location.search).has('replay')) return;
-  if (seen(GUIDE_KEY) || seen(TUTORIAL_KEY) || H.runActive()) return;
-  // the first visit: the short story first (watch or skip), then the guided game. On chain both wait until the
-  // wallet is connected and the first-time name question is closed (the wallet screen sits on top of the game)
+  // the first visit: the short story first (watch or skip), then the guided game
   const begin = () => {
     if (H.runActive()) return;
     if (prologueSeen()) startGuide();
     else void playPrologue({ startCard: true }).then(() => startGuide());
   };
-  if (H.chainReady() && !document.getElementById('chain-modal') && !document.getElementById('chain-gate')) return begin();
-  // ready for 2 checks in a row: the name question opens a moment after the connect
+  if (!H.chainOn()) {
+    if (seen(GUIDE_KEY) || seen(TUTORIAL_KEY) || H.runActive()) return;
+    return begin();
+  }
+  // chain mode: per wallet (a new wallet is a new player, even in a browser that saw the story), and only once the
+  // wallet is connected and the first-time name question is closed (the wallet screen sits on top of the game).
+  // Ready for 2 checks in a row: the name question opens a moment after the connect.
   let calm = 0;
   const wait = window.setInterval(() => {
     const gate = document.getElementById('chain-gate');
-    calm = H.chainReady() && !document.getElementById('chain-modal') && (!gate || gate.hidden) ? calm + 1 : 0;
-    if (calm < 2) return;
+    const wallet = H.chainWallet();
+    calm = H.chainReady() && wallet && !document.getElementById('chain-modal') && (!gate || gate.hidden) ? calm + 1 : 0;
+    if (calm < 2 || !wallet) return;
     window.clearInterval(wait);
+    scope = ':' + wallet;
+    setStoryScope(wallet);
+    if (seen(GUIDE_KEY + scope) || H.runActive()) return;
     begin();
   }, 750);
 }

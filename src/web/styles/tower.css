@@ -410,3 +410,14 @@
 /* the key cap sits in the button's corner, not on a line of its own */
 #panel .tw .tw-cta { position: relative; }
 #panel .tw .tw-cta > .kb-hint { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); margin: 0; }
+
+/* team picker: Remove all, the "need 3" line, drag and drop */
+.tw-hbtns { margin-left: auto; display: inline-flex; gap: 6px; }
+.tw-need3 { margin: 8px 0 0; color: #ff6b7a; font-weight: 700; }
+.tw-bar .tw-warn { color: #ff6b7a; }
+.tw [draggable='true'] { cursor: grab; }
+.tw .drag-src { opacity: 0.45; }
+.tw-dragging [data-drop-slot], .tw-dragging [data-drop-bench] { outline: 2px dashed rgba(255, 213, 107, 0.55); outline-offset: 2px; }
+.tw-dragging .drop-on { outline: 3px solid #ffd56b; outline-offset: 2px; background-color: rgba(255, 213, 107, 0.08); }
+.tw-bench[data-drop-bench] { min-height: 44px; border-radius: 12px; }
+.tw-step h4 .tw-hbtns button { margin-left: 0; }

@@ -59,7 +59,11 @@ export const kitOn = (h: string) => vault?.kit?.find((k) => k.on === h);
 const hpCache = new Map<string, number>();
 export function baseHp(h: string): number | null {
   const s = vault?.saves[h];
-  if (!s) return null;
+  return s ? saveHp(s) : null;
+}
+/** the same for any kept or waiting build (the Hero Book's compare) */
+export function saveHp(s: { hero: string; runId: string; at: number; build: import('../../../sim/types').Build }): number | null {
+  const h = s.hero;
   const key = `${h}:${s.runId}:${s.at}`;
   let v = hpCache.get(key);
   if (v === undefined) {

@@ -18,6 +18,26 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.10',
+    date: '2026-12-09',
+    th: [
+      'เกมบน Solana: หน้าเล่นเปิดเป็นเกมบนเชนแล้ว ต่อกระเป๋า Phantom เพื่อเล่น (devnet ใช้ SOL ทดสอบฟรี) · เกมเดิมของคุณยังอยู่ที่ /play?chain=0',
+      'Moon Sprint: รอบ Casual แบบสั้น ชนะ 5 ครั้ง ประมาณ 14 นาที (แบบ Classic 10 ชนะยังเลือกได้)',
+      'Moon Duel: วันละครั้ง ส่ง build ที่เซฟไว้ไปสู้กับผู้เล่นอื่น ได้ไม้เข้าเมือง และแก้มือคนที่มาชนะคุณได้',
+      '"ขณะที่คุณไม่อยู่": เมืองบอกว่า build ที่เซฟไว้ไปสู้กับใครมาบ้าง',
+      'จบรอบแล้วกด "เล่นอีกรอบ" ได้ในทีเดียว บอกเป้าหมายถัดไปที่ใกล้ที่สุด และพักรอบไว้เล่นต่อทีหลังได้',
+      'วิกิของเกมที่ /wiki · มือถือแนวตั้งจัดหน้าใหม่ไม่ทับกัน · ปุ่มย้อนกลับปิดหน้าต่างได้ · ตัวหนังสือในฉากอ่านง่ายขึ้น',
+    ],
+    en: [
+      'The game on Solana: the play page now opens the on-chain game; connect a Phantom wallet to play (devnet, free test SOL) · your old game stays at /play?chain=0',
+      'Moon Sprint: a short Casual run, 5 wins in about 14 minutes (the 10-win Classic is still there)',
+      'Moon Duel: once a day, send a saved build against another player for wood in your town, and rematch whoever beat your defense',
+      '"While you were away": the town tells you what your saved builds did',
+      'Play again in one tap after a run, the nearest next goal, and leave a run to finish it later',
+      'A game wiki at /wiki · upright phones no longer overlap · Back closes windows · scene text is easier to read',
+    ],
+  },
+  {
     v: '0.0.9',
     date: '2026-12-02',
     th: [

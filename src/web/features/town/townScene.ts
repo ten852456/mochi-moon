@@ -9,7 +9,7 @@ import { isBigText, onBigText } from '../../ui/textSize';
 import { L } from '../../../shared/i18n';
 import type { FarmView } from '../../app/api';
 import { reducedMotion } from '../fight/fx';
-import { DECO, NEST, TH, TW, W, H, iso, LAYOUT } from './townIso';
+import { DECO, NEST, PROPS_AT, TH, TW, W, H, iso, LAYOUT } from './townIso';
 import { TOWN_TEX, bakeTownArt } from './townIsoArt';
 import { DEPTH, TownLife } from './townLife';
 import { BAKE_RES, bakedScale } from '../../art/rig';
@@ -23,7 +23,7 @@ export const townReady = new Promise<TownScene>((r) => (resolveTown = r));
 
 const FONT = 'Kanit, sans-serif';
 /** on-map width per landmark sprite (world units) */
-const WIDTH: Record<string, number> = { mine: 92, shrine: 86, lumber: 92, hall: 92, arena: 118, board: 88, tower: 62, market: 90, hatch: 108, wardrobe: 92 };
+const WIDTH: Record<string, number> = { mine: 92, shrine: 86, lumber: 92, hall: 92, arena: 118, board: 88, tower: 38, market: 90, hatch: 108, wardrobe: 92 };
 const PRODUCER: Record<string, 'wood' | 'ore' | 'crystal'> = { lumber: 'wood', mine: 'ore', shrine: 'crystal' };
 const RES_KEY = { wood: 'resWood', ore: 'resOre', crystal: 'resCrystal' } as const;
 const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
@@ -91,6 +91,7 @@ export class TownScene extends Phaser.Scene {
     this.load.image(TOWN_TEX.nest, img.tdNest);
     this.load.image(TOWN_TEX.hatchEgg, img.tdHatchEgg);
     for (const k of Object.values(RES_KEY)) this.load.image(k, img[k]);
+    for (const id of new Set(PROPS_AT.map((p) => p.id))) this.load.image(`deco_${id}`, img[`deco${id[0].toUpperCase()}${id.slice(1)}`]);
     // real art for any other TOWN_TEX key goes here (load it under the same key and the painted one is skipped)
   }
 
@@ -107,6 +108,15 @@ export class TownScene extends Phaser.Scene {
       if (d.baked) continue;
       const key = DECO_KEY[d.kind];
       this.add.image(d.x, d.y, key).setOrigin(0.5, 0.95).setScale(bakedScale(this, key, d.scale * (this.textures.getFrame(key).width / BAKE_RES))).setDepth(DEPTH.world + d.y);
+    }
+
+    // painted props between the landmarks: sorted by their feet like the other decorations
+    for (const p of PROPS_AT) {
+      const [x, y] = iso(p.at[0], p.at[1]);
+      const key = `deco_${p.id}`;
+      if (!this.textures.exists(key)) continue;
+      const img = this.add.image(x, y + 6, key).setOrigin(0.5, 0.9).setDepth(DEPTH.world + y + 6);
+      img.setScale(p.w / img.width);
     }
 
     for (const b of BUILDINGS) {

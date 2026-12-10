@@ -118,6 +118,10 @@ console errors" and "no failed requests" for what it did.
   Sprint (3 / 8 / 18 / 33 / 50 / 80 by wins, no flawless bonus); the end screen has no crown (a clear wears the
   bolt); "Play again" starts another Sprint with the same hero; a second player chooses Classic and starts as
   before (no day-1 relic, 16 HP, wins of 10, the first relic on day 2).
+- `e2e-event.mjs` (`VP=desktop,phone`): the Daily Event, at 1280x800 (English) and 390x844 (Thai), for a player who
+  finished a run before: the town's Today card starts with today's event and the time left; the Casual hero pick says
+  it in one line (Ranked does not); a Casual run keeps it, the wide shop shows its chip (a tap says the effect) and
+  the upright phone's HUD leaves it out; day 1 sends the event and the server fights under the same one.
   Every other script's player has Classic chosen (`lib.mjs` writes `mochi.rules`), so their Casual runs are the
   10-win ones they were written for.
   The `pick_for_me`, `run_leave` and `day_card_tap` events are read from what the page posts. `VP=` picks viewports.

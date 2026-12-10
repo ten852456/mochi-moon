@@ -79,6 +79,8 @@ import * as FS from '../features/tutorial/firstSteps';
 import * as DC from '../features/town/defenseCard';
 import * as DU from '../features/town/duelCard';
 import * as DG from '../features/town/dailyGift';
+import * as DE from '../features/event/dailyEvent';
+import { cleanEvent, eventFightOpts, type DailyEvent } from '../../sim/events';
 import { esc } from '../ui/html';
 import * as IC from '../features/town/itemCards';
 import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
@@ -1023,6 +1025,10 @@ function renderTown() {
     DG.loadDaily(() => {
       if (view === 'town') render();
     });
+    // today's Daily Event (asked once, and again when the game day turns)
+    DE.loadEvent(() => {
+      if (view === 'town' || view === 'title') render();
+    });
   }
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   // the Today card counts the Tower's climbs left
@@ -1034,7 +1040,7 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting() },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail + (chainOn() ? '' : DG.giftModalHTML()),
   );
@@ -1185,7 +1191,15 @@ function heroOffer(): string[] {
 function day1Shop(id: string): (R.Offer | null)[] {
   if (chainOn()) return chainPreview?.[id] ?? [];
   const seed = offerSeed();
-  return seed === null ? [] : R.newRun(id, seed, 'preview').shop;
+  return seed === null ? [] : R.newRun(id, seed, 'preview', undefined, undefined, startEvent(pickMode)).shop;
+}
+/**
+ * The Daily Event (features/event/dailyEvent.ts) a new run of this mode plays under: today's, for a Casual or Sprint
+ * run off chain. Never Ranked (arena equality), never chain mode (the program plays the plain fight), never the guided
+ * first run. The run keeps it to its end; its first fight tells the server, which checks it is today's.
+ */
+function startEvent(mode: RP.ArenaMode): DailyEvent | null {
+  return mode === 'casual' && !chainOn() && !seedPick && !FS.beforeFirstRun() ? DE.todayEvent() : null;
 }
 function day1HTML(id: string) {
   const shop = day1Shop(id).filter((o): o is R.Offer => !!o);
@@ -1273,6 +1287,7 @@ function renderTitle() {
     <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
     <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${shown.winTarget}`, `${shown.winTarget} wins`)} <span class="sep">·</span> ❤ ${shown.startHp} HP</p>
     <p class="pk-rules-full info-det">${esc(rules)}</p>
+    ${runActive() ? '' : DE.eventCardHTML('pick', startEvent(pickMode))}
     ${!runActive() && FU.farm ? `<p class="pk-mine"><span class="own-have">${L(`มีแล้ว ${FU.farm.owned.length}/${HEROES.length}`, `Yours ${FU.farm.owned.length}/${HEROES.length}`)}</span><span class="own-trial">${L(`ทดลองเล่น ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`, `Trial ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`)}</span></p>` : ''}
   </div>
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
@@ -1387,6 +1402,7 @@ function startHero(id: string): 'ok' | 'wait' | 'no' {
   }
   const mode = pickMode;
   const rules = startRules();
+  const event = startEvent(mode);
   // a Sprint has a relic on day 1: the server deals that offer (the run's relic seed is the server's), asked while the hero steps in
   type SprintOffer = { relics: string[]; re: string[][] } | null;
   const offer: Promise<SprintOffer> = rules === 'sprint'
@@ -1400,11 +1416,16 @@ function startHero(id: string): 'ok' | 'wait' | 'no' {
     seedPick = null;
     pickFocus = null;
     pickDealt = false;
-    run = R.newRun(id, seed, uid(), undefined, rules);
+    run = R.newRun(id, seed, uid(), undefined, rules, event);
     run.mode = mode; // arena mode (farm): the server records it on day 1
     // no answer = no day-1 relic (the server would refuse a relic it did not deal): the shop opens
     if (rules === 'sprint') R.setRelicOffer(run, dealt?.relics ?? [], dealt?.re ?? []);
-    track('run_start', { hero: id, mode, rules });
+    track('run_start', { hero: id, mode, rules, ...(event ? { event: event.kind } : {}) });
+    if (event) {
+      // said once as the run starts (the upright phone's shop has no room for the chip)
+      const e = DE.eventLine(event);
+      toast = L(`${e.icon} อีเวนต์ของรอบนี้ · ${e.name}: ${e.fx}`, `${e.icon} This run's event · ${e.name}: ${e.fx}`);
+    }
     heroVoice(id, 'pick', true); // the hero greets you in its own voice (sim v21)
     view = phaseView(run); // the day-1 shop; a Sprint's day-1 relic first
     saveRun();
@@ -1917,7 +1938,7 @@ function renderShop() {
   // One screen, no page scroll: hero + fight on the left, the bunny's stall (cards) in the middle, and the skill list
   // in a drawer that slides in from the right after a buy (or from "My skills"). Cards are bought by holding them.
   return `<div class="shopv shop2${drawerOpen ? ' drawer-open' : ''}">
-  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold), DS.sizeText(DS.dayMinutes()))}
+  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold), DS.sizeText(DS.dayMinutes()), DE.eventCardHTML('run', cleanEvent(r.event)))}
   ${runPathHTML(r, DS.dayMinutes())}
   <aside class="sv-side">
     ${stageSlot(true, 'sv-slot')}
@@ -3169,18 +3190,27 @@ async function doFight() {
   if (view === 'shop') render();
   try {
     // playerId lets the server keep a profile for this browser (extra field; older servers ignore it)
-    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed, ...(r.rules ? { rules: r.rules } : {}) } : {}) };
+    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed, ...(r.rules ? { rules: r.rules } : {}), ...(r.event ? { event: r.event } : {}) } : {}) };
     tutorialFight = false;
     res = await api.fight(body as Parameters<typeof api.fight>[0]);
     fightWait = false;
     M.rememberFromFight(res);
+    // the Daily Event the server fights this run under is the run's from now on (it refuses a stale or made-up claim,
+    // e.g. a run picked days before its first fight): the shop and the chip follow it
+    const srvEvent = cleanEvent(res.event);
+    if (srvEvent) r.event = srvEvent;
+    else if (r.event) {
+      delete r.event;
+      toast = L('อีเวนต์ของรอบนี้หมดเวลาแล้ว รอบนี้เล่นตามกฎปกติ', "This run's event has expired: the run plays by the usual rules");
+    }
     if (res.shiny && !r.shiny) {
       r.shiny = true;
       toast = L(`✦ ${HEROES_BY_ID[r.hero].name} ของคุณเป็นร่างแสงจันทร์! (โอกาส 1 ใน 1024) ทุกคนที่เจอคุณจะเห็น`, `✦ Your ${HEROES_BY_ID[r.hero].name} is MOONLIT! (1 in 1024) Everyone who meets your build sees it`);
     }
     if (import.meta.env.DEV) {
       // the browser can re-run the exact fight from the seed — this is what makes replays shareable
-      const local = simulate(build, res.opponent.build, res.seed, r.day);
+      const local = simulate(build, res.opponent.build, res.seed, r.day, eventFightOpts(res.event, build, res.opponent.build));
+      delete local.left;
       if (JSON.stringify(local) !== JSON.stringify(res.result)) console.warn('[arena] client/server sim mismatch');
     }
   } catch (err) {
@@ -3238,9 +3268,11 @@ async function doFight() {
     console.warn(missedDay ? '[arena] the server missed an earlier day of this run, fighting a local AI' : '[arena] server unavailable, fighting a local AI', err);
     const seed = hashSeed(r.seed, 'offline', r.day, Date.now());
     const opp = randomAiBuild(r.day, seed, r.day <= 2 ? 'easy' : 'normal', r.day <= 2 ? r.hero : undefined, rulesOf(r).id);
-    const result = simulate(build, opp, seed, r.day);
+    // the run's Daily Event holds against the local AI too (the same rule as the server's fights)
+    const result = simulate(build, opp, seed, r.day, eventFightOpts(r.event, build, opp));
+    delete result.left;
     res = {
-      seed, day: r.day, result, won: result.winner === 0, rating: r.rating, offline: true,
+      seed, day: r.day, result, won: result.winner === 0, rating: r.rating, offline: true, ...(r.event ? { event: r.event } : {}),
       // Thai like the server's AI names (shown through displayName)
       opponent: { name: `AI · ${withLang('th', () => HEROES_BY_ID[opp.hero].name)}`, ai: true, build: opp, rating: r.rating },
     };
@@ -3303,7 +3335,7 @@ function playLast() {
   const build = lastBuild!;
   beginLog(res.result, [build, res.opponent.build]);
   // the server sends only events; re-run the same fight here to get per-tick cooldowns for the clock-wipe
-  const traced = simulate(build, res.opponent.build, res.seed, lastDay, { trace: true });
+  const traced = simulate(build, res.opponent.build, res.seed, lastDay, { trace: true, ...eventFightOpts(res.event, build, res.opponent.build) });
   const shown = traced.winner === res.result.winner ? { ...res.result, trace: traced.trace } : res.result;
   scene.play(
     {
@@ -3429,7 +3461,8 @@ function playReplay() {
   }
   // recomputed locally from the seed (a Tower part also from its start state)
   const t = f.tower;
-  const result = simulate(f.a.build, f.b.build, f.seed, f.day, { trace: true, ...(t ? { start: t.start, ...(t.stopAt ? { stopAt: t.stopAt } : {}), ...(t.fatigueAt ? { fatigueAt: t.fatigueAt } : {}) } : {}) });
+  // a fight fought under a Daily Event replays with the same rule (both sides)
+  const result = simulate(f.a.build, f.b.build, f.seed, f.day, { trace: true, ...(t ? { start: t.start, ...(t.stopAt ? { stopAt: t.stopAt } : {}), ...(t.fatigueAt ? { fatigueAt: t.fatigueAt } : {}) } : eventFightOpts(cleanEvent(f.event), f.a.build, f.b.build)) });
   replayResult = result;
   namesFn = () => replayNames(f);
   names = namesFn();
@@ -3733,6 +3766,15 @@ function onClick(ev: Event) {
     case 'townRestore':
       restoreOpen = true;
       break;
+    case 'eventInfo': {
+      // the shop's event chip: the run's Daily Event in words
+      const ev = run && cleanEvent(run.event);
+      if (ev) {
+        const e = DE.eventLine(ev);
+        toast = `${e.icon} ${e.name}: ${e.fx}`;
+      }
+      break;
+    }
     case 'goto':
       // a building link from another screen (the hero pick's Hero Hall link) goes to the town first
       if (view !== 'town') view = 'town';

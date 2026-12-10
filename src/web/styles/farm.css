@@ -447,7 +447,7 @@ body.map-dragged .tn-drag { opacity: 0; }
 /* zoom (layout.ts + townWorld.ts): the +/− buttons */
 /* side by side: at 44 px a column took more of the map's free area (the farthest zoom got smaller, its labels under
    11 px on a phone) and on wide screens stood taller than the nav beside it */
-.tn-zoom { position: absolute; z-index: 2; right: 10px; top: 100px; display: flex; flex-direction: row; gap: 6px; }
+.tn-zoom { position: absolute; z-index: 4; /* above an open Today / Idle card (z 3) */ right: 10px; top: 100px; display: flex; flex-direction: row; gap: 6px; }
 #panel .tn-zoom button {
   --fill: rgba(21, 14, 39, 0.85); --sh: 0 2px 0 var(--ink-deep); position: relative; width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 13px;
   border: 2px solid #43387a; color: var(--m-cream); font: 600 22px/1 Kanit, system-ui, sans-serif; display: grid; place-items: center;

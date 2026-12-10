@@ -4490,7 +4490,8 @@ function bindDrawerPeek() {
     // a sheet (phone, wide shop): only its body counts as inside (the dimmed slot row under it is outside)
     const inside = wideShop() || phoneShop() ? !!(ev.target as HTMLElement | null)?.closest?.('.shopv.shop2 .sv-drawer .drawer-body') : inDrawer(ev.target);
     if (view !== 'shop' || !drawerOpen || inside) return;
-    if ((ev.target as HTMLElement).closest('.modal, .day-splash')) return;
+    // windows, the day card and the Undo toast float above the sheet: a press on them is theirs
+    if ((ev.target as HTMLElement).closest?.('.modal, .day-splash, .undo-toast')) return;
     setDrawer(false);
     // the wide shop's list is a sheet over a dimmed shop: the press that closes it does not also press what is under it
     if (wideShop()) {

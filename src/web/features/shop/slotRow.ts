@@ -159,6 +159,7 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
         return;
       }
       if (e.cancelable) e.preventDefault(); // no click after a pick-up
+      if (!cancelled && d.moved) moveCard(d, touchPt(e).clientX, touchPt(e).clientY); // the target where the finger left
       const from = d.card.getBoundingClientRect();
       const { i, pos, over, moved } = d;
       cleanup();

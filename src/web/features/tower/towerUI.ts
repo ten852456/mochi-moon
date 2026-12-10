@@ -418,7 +418,7 @@ function teamHTML(t: TowerView) {
         <button class="tw-who" data-a="towerSlot" data-n="${i}" aria-pressed="${slot === i}" aria-label="${esc(L(`เปลี่ยน${name(h)}`, `Swap ${name(h)}`))}">${heroFace(h)}<b class="tw-name">${esc(name(h))}</b><span class="tw-line">${lineImg(l)}${esc(lineWord(l))}</span></button>
         ${buildBtn(h)}
         ${towerStatsHTML(h)}
-        <span class="tw-gear">${s ? sealChip(s) : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${L('ตรา', 'Seal')}</button>`}${gearOpen() ? (['weapon', 'armour', 'charm'] as const).map((sl) => { const g = wornOn(h, sl); return g ? `<span class="it-chip" style="--c:${TIER_COL[g.tier]}">${SLOT_ICON[sl]}<b>T${g.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ ${SLOT_WORD[sl]()}</button>`; }).join('') : k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear">＋ Kit</button>`}</span>
+        <span class="tw-gear">${s ? sealChip(s) : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}">＋ ${L('ตรา', 'Seal')}</button>`}${gearOpen() ? (['weapon', 'armour', 'charm'] as const).map((sl) => { const g = wornOn(h, sl); return g ? `<span class="it-chip" style="--c:${TIER_COL[g.tier]}">${SLOT_ICON[sl]}<b>T${g.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}" data-s="${sl}">＋ ${SLOT_WORD[sl]()}</button>`; }).join('') : k ? `<span class="it-chip"${itemAttr(kitRef(k))} style="--c:#ffd572">${kitIcon(k.tier)}<b>T${k.tier}</b></span>` : `<button class="tw-slot" data-a="towerTab" data-i="gear" data-h="${h}">＋ Kit</button>`}</span>
         <small class="tw-hint">${posHint(i, t)}</small>
         <span class="tw-ctl">${move(-1, '◀', L('ไปข้างหน้า', 'Move forward'))}${move(1, '▶', L('ไปข้างหลัง', 'Move back'))}</span>
       </div>`;
@@ -851,7 +851,7 @@ export async function towerAction(a: string, el: HTMLElement): Promise<string> {
   switch (a) {
     case 'towerTab':
       if (i === 'climb' || i === 'floors' || i === 'gear' || i === 'board') tab = i;
-      if (i === 'gear') gearHome();
+      if (i === 'gear') gearHome(el.dataset.h, el.dataset.s);
       slot = -1;
       return '';
     case 'towerNext':

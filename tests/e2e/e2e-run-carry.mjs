@@ -31,7 +31,7 @@ async function startRun(s, mode) {
   await s.open();
   await s.waitView('town');
   await s.tap('.tn-play[data-a="enterArena"]', 1200);
-  if (mode === 'ranked') await s.tap('[data-a="pickMode"][data-i="ranked"]', 2500);
+  if (mode === 'ranked') await s.pickMode('ranked');
   await s.waitFor('.pk-card', 6000);
   await s.p.waitForTimeout(700);
   await s.tap('.pk-card', 800);

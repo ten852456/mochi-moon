@@ -100,7 +100,7 @@ for (const vp of (process.env.VP ?? 'phone,desktop').split(',').map((k) => VIEWP
     await s.waitView('title');
     await s.waitFor('.pk-card', 4000);
     await s.p.waitForTimeout(700);
-    if (await s.visible('[data-a="pickMode"][data-i="casual"]')) await s.tap('[data-a="pickMode"][data-i="casual"]', 1200);
+    await s.pickMode('classic');
     await s.waitFor('.pk-card', 4000);
     await s.p.waitForTimeout(600);
     await s.tap('.pk-card', 900);

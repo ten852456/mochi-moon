@@ -209,7 +209,7 @@ async function flow(vp) {
     await s.p.locator('.re-other[data-a="home"]').first().click({ force: true, timeout: 3000 }).catch(() => {});
     await s.p.waitForTimeout(1200);
     await s.waitFor('.pk-card', 5000);
-    await s.tap('[data-a="pickMode"][data-i="ranked"]', 2500);
+    await s.pickMode('ranked');
     await s.waitFor('.pk-card', 5000);
     await s.p.waitForTimeout(700);
     await s.tap('.pk-card', 900);

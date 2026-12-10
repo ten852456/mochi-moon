@@ -1,5 +1,10 @@
 # Promo videos (Facebook / Instagram)
 
+**Round 2 (current):** real game footage only, no AI video. `stage.ts` picks fights from the real engine,
+`record-v2.mjs` captures them and the Tower, town, pick and shop at device pixel ratio 2, and the Remotion project in
+[`remotion/`](remotion/README.md) cuts two directions on the beat of the game's music. The round-1 tools below
+(`record.mjs`, `tela.mjs`, `assemble.mjs`) are kept for reference; the owner turned the tela shots down (morphing).
+
 Short videos for Reels / Story (9:16, 1080×1920) and the feed (4:5, 1080×1350), cut from the real game plus shots that
 [tela](https://github.com/sfumato-ai/tela) makes from the game's own painted art. The ideas, hooks, Thai text and
 captions are in [`docs/promo/CONTENT-PLAN.md`](../../docs/promo/CONTENT-PLAN.md).

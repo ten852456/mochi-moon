@@ -73,7 +73,7 @@ export const mkdirp = (d) => (fs.mkdirSync(d, { recursive: true }), d);
 
 /**
  * Records the page with the DevTools screencast (full device-pixel frames, sharper than Playwright's recordVideo).
- * start(name) … stop() writes <dir>/<name>.mp4 at 30 fps (frames held for their real on-screen time) and
+ * start(name) … stop() writes <dir>/<name>.mp4 at fmt.fps (default 30) (frames held for their real on-screen time) and
  * <name>.json with the marks taken while it ran (seconds from the clip start).
  */
 export async function screencast(page, dir, fmt) {
@@ -104,15 +104,16 @@ export async function screencast(page, dir, fmt) {
       // a 30 fps image sequence: each output frame links the newest screencast frame at its time
       const seq = mkdirp(path.join(c.tmp, 'seq'));
       const first = c.frames[0].t;
-      const total = c.frames.at(-1).t - first + 1 / 30;
+      const fps = fmt.fps ?? 30;
+      const total = c.frames.at(-1).t - first + 1 / fps;
       let j = 0;
-      for (let k = 0; k * (1 / 30) < total; k++) {
-        const t = first + k / 30;
+      for (let k = 0; k * (1 / fps) < total; k++) {
+        const t = first + k / fps;
         while (j + 1 < c.frames.length && c.frames[j + 1].t <= t) j++;
         fs.linkSync(c.frames[j].file, path.join(seq, `${String(k).padStart(6, '0')}.jpg`));
       }
       const out = path.join(dir, `${c.name}.mp4`);
-      run('ffmpeg', ['-y', '-v', 'error', '-framerate', '30', '-i', path.join(seq, '%06d.jpg'), '-vf', `scale=${fmt.w}:${fmt.h}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-crf', '14', '-preset', 'medium', '-r', '30', out]);
+      run('ffmpeg', ['-y', '-v', 'error', '-framerate', String(fps), '-i', path.join(seq, '%06d.jpg'), '-vf', `scale=${fmt.w}:${fmt.h}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-crf', String(fmt.crf ?? 14), '-preset', 'medium', '-r', String(fps), out]);
       const shift = c.frames[0].t - c.t0; // marks are wall-clock from start(); the video starts at the first frame
       fs.writeFileSync(path.join(dir, `${c.name}.json`), JSON.stringify({ frames: c.frames.length, seconds: +(c.frames.at(-1).t - first).toFixed(2), marks: c.marks.map((m) => ({ ...m, t: +(m.t - shift).toFixed(2) })) }, null, 1));
       fs.rmSync(c.tmp, { recursive: true, force: true });

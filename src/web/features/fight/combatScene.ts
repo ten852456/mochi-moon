@@ -11,7 +11,7 @@ import { SKILLS, nodeOf } from '../../../sim/skills';
 import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '../../../sim/types';
 import { hashSeed } from '../../../sim/rng';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, lookKey, myLook } from '../../art/chibi';
-import { drawArenaBackdrop } from '../town/townArt';
+import { bakeArenaSky, drawArenaBackdrop, type ArenaSky } from '../town/townArt';
 import { L } from '../../../shared/i18n';
 import { chainPopup } from './fightChain';
 import { ArenaLife, HeroIdle } from './idle';
@@ -321,8 +321,19 @@ export class CombatScene extends Phaser.Scene {
     return i === 0 ? Math.max(POS[0], v.x + FALLEN) : Math.min(POS[1], v.x + v.w - FALLEN);
   }
 
+  /** the arena's sky layer and the mode it shows (setSky) */
+  private skyImg: Phaser.GameObjects.Image | null = null;
+  private sky: ArenaSky = 'classic';
   private drawBackground() {
-    drawArenaBackdrop(this, W, H, GROUND, artRes());
+    this.skyImg = drawArenaBackdrop(this, W, H, GROUND, artRes(), this.sky);
+  }
+
+  /** The arena mode's sky and moon (Sprint teal dawn, Classic plum night, Ranked eclipse): baked the first time. */
+  setSky(sky: ArenaSky) {
+    if (sky === this.sky) return;
+    this.sky = sky;
+    if (!this.skyImg?.active) return; // drawn with this sky when the scene is made
+    this.skyImg.setTexture(bakeArenaSky(this, W, sky, artRes()));
   }
 
   /** Shop / menu: show our hero standing alone. */

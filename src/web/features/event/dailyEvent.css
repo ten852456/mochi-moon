@@ -1,0 +1,23 @@
+/* Daily Event (dailyEvent.ts): the card in the town's Today card and on the hero pick, and the chip in the shop */
+.dev-card {
+  display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; margin: 0 0 6px;
+  border-radius: 12px; border: 2px solid #ffd9a0; background: linear-gradient(135deg, rgba(255, 217, 160, 0.16), rgba(212, 200, 247, 0.1));
+  color: #fff7e8; text-align: left;
+}
+.dev-ic { flex: none; width: 34px; height: 34px; display: grid; place-items: center; font-size: 22px; border-radius: 50%; background: rgba(255, 217, 160, 0.22); }
+.dev-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.3; }
+.dev-t > small { font-size: 11px; letter-spacing: 0.02em; color: #ffd9a0; }
+.dev-t > b { font-size: 14px; font-weight: 600; color: var(--m-moon); }
+.dev-fx { font-size: 12.5px; overflow-wrap: anywhere; }
+.dev-t > small.dev-sub { color: var(--m-lav); letter-spacing: 0; margin-top: 2px; }
+.dev-pickline { margin: 4px auto 0; max-width: 560px; font-size: 12.5px; line-height: 1.35; color: #fff2d6; overflow-wrap: anywhere; }
+.dev-pickline b { color: var(--m-moon); font-weight: 600; }
+.dev-pickline i { font-style: normal; }
+#panel .dev-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  border: 1.5px solid #ffd9a0; background: rgba(255, 217, 160, 0.16); color: #fff2d6; font-size: 12px; line-height: 1.5;
+  min-height: 0; box-shadow: none; cursor: pointer;
+}
+.dev-chip i { font-style: normal; }
+/* the phone held upright has one tight HUD row: the chip is left out there (the pick and the run's first toast say it) */
+@media (max-aspect-ratio: 1/1) and (max-width: 640px) { .shopv .hud .hud-event { display: none; } }

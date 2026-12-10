@@ -142,7 +142,7 @@ const CONFETTI = Array.from({ length: 18 }, (_, i) => `<i class="c${i % 5}" styl
 
 function rewardBlock(d: OverData) {
   if (d.reward === undefined)
-    return `<div class="re-dust pending"><img class="mm-dust-img" src="${IMAGES.stardust}" alt="" aria-hidden="true"><span>${L('กำลังนับผงดาว…', 'Counting stardust…')}</span></div>`;
+    return `<div class="re-dust pending"><img class="mm-dust-img" data-item="res:stardust" src="${IMAGES.stardust}" alt="" aria-hidden="true"><span>${L('กำลังนับผงดาว…', 'Counting stardust…')}</span></div>`;
   const got = d.reward?.stardust ?? 0;
   if (!d.reward && d.total === null) return '';
   const t = d.rewardAt;
@@ -154,7 +154,7 @@ function rewardBlock(d: OverData) {
     ? L(`อีก ${now.next.at - total} ผงดาว ได้ฉายา «${now.next.name}»`, `${now.next.at - total} more stardust to «${now.next.name}»`)
     : L('ได้ฉายาสูงสุดแล้ว!', 'Top title reached!');
   return `<div class="re-dust re-in" ${at(t)}>
-    <img class="mm-dust-img" src="${IMAGES.stardust}" alt="" aria-hidden="true">
+    <img class="mm-dust-img" data-item="res:stardust" src="${IMAGES.stardust}" alt="" aria-hidden="true">
     <div class="re-dust-main">
       ${d.reward ? `<div class="mm-reward-n">+<b data-count="${got}" data-at="${t}" data-dur="700">${got}</b> <small>${L('ผงดาว', 'stardust')}</small></div>` : ''}
       <div class="re-title-row"><span class="re-title">${esc(now.name)}</span><span class="re-total">${L('รวม', 'total')} <b data-count="${total}" data-from="${total - got}" data-at="${t + 250}" data-dur="800">${total}</b></span></div>
@@ -331,7 +331,7 @@ export function profilePage(p: Profile | null, name: string, loading: boolean, a
   if (!p) return `<div class="page page-profile"><div class="page-side">${head}<section class="mm-card">${sky()}<h2>${L('โปรไฟล์', 'Profile')}</h2><p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : L('ยังไม่มีข้อมูล', 'No data yet')}</p></section></div></div>`;
   const runRow = (r: RunSummary) => `<li>
       <div class="mm-run-main"><b>${esc(heroName(r.hero))}</b> <span class="${r.wins >= 8 ? 'win' : ''}">${L('ชนะ', 'Wins')} ${r.wins}</span> <span class="muted">${L('แพ้', 'losses')} ${r.losses} · ${r.days} ${L('วัน', 'days')}${r.conceded ? L(' · ยอมแพ้', ' · gave up') : r.updated ? L(' · ปิดเพราะอัปเดต', ' · closed by an update') : ''}</span>
-        ${r.stardust !== undefined ? `<span class="mm-chipdust"><img src="${IMAGES.stardust}" alt="${L('ผงดาว', 'stardust')}" width="18" height="18"> ${r.stardust}</span>` : ''}</div>
+        ${r.stardust !== undefined ? `<span class="mm-chipdust"><img data-item="res:stardust" src="${IMAGES.stardust}" alt="${L('ผงดาว', 'stardust')}" width="18" height="18"> ${r.stardust}</span>` : ''}</div>
       ${runBestText(r) ? `<div class="muted small">${esc(runBestText(r)!)}</div>` : ''}
       ${r.bestFightId ? `<a class="mm-btn ghost small" href="${replayHref(r.bestFightId)}">${L('▶ replay ไฟต์เด่น', '▶ Best fight replay')}</a>` : ''}
     </li>`;
@@ -389,7 +389,7 @@ export function profilePage(p: Profile | null, name: string, loading: boolean, a
     ${rename}
     ${p.local ? `<p class="muted small">${L('ข้อมูลจากเครื่องนี้ (เซิร์ฟเวอร์ยังไม่มีโปรไฟล์)', 'From this device (the server has no profile yet)')}</p>` : ''}
     ${stats}
-    <p class="pf-dust"><img src="${IMAGES.stardust}" alt="" aria-hidden="true" width="18" height="18"> ${L(`ผงดาว ${p.stardust}`, `Stardust ${p.stardust}`)} · ${L(`ชนะรวม ${p.wins}`, `${p.wins} total wins`)}</p>
+    <p class="pf-dust"><img data-item="res:stardust" src="${IMAGES.stardust}" alt="" aria-hidden="true" width="18" height="18"> ${L(`ผงดาว ${p.stardust}`, `Stardust ${p.stardust}`)} · ${L(`ชนะรวม ${p.wins}`, `${p.wins} total wins`)}</p>
   </section>
   ${profileLadder(rk)}
   ${titles}

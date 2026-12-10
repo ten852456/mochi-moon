@@ -186,6 +186,13 @@ function start(ev: PointerEvent, root: HTMLElement, card: HTMLElement, i: number
     window.removeEventListener('pointercancel', end);
     if (raf) cancelAnimationFrame(raf);
     if (!active) return;
+    // the target where the pointer let go (the last frame may not have run since the last move)
+    if (e.type !== 'pointercancel') {
+      lx = e.clientX;
+      ly = e.clientY;
+      update();
+      if (raf) cancelAnimationFrame(raf);
+    }
     // swallow the click that follows a drag
     const stop = (c: Event) => {
       c.stopPropagation();

@@ -143,6 +143,8 @@ let townTab: TH.TownTab | null = 'today';
  * run and the map stays clear after (UI audit 2026-12-10: two side panels covered the Hall, the Mine and the Board) */
 let townTabPicked = false;
 const wideTown = () => typeof matchMedia === 'function' && matchMedia('(min-aspect-ratio: 1/1)').matches;
+/** the town's short landscape layout (farm.css: min-aspect-ratio 1/1 and max-height 520px): both cards stay folded */
+const shortTown = () => typeof matchMedia === 'function' && matchMedia('(min-aspect-ratio: 1/1) and (max-height: 520px)').matches;
 let restoreOpen = false;
 let run: R.RunState | null = null;
 let view: View = 'title';
@@ -1055,7 +1057,7 @@ function renderTown() {
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   const steps = FS.firstStepsHTML();
   // a sideways phone keeps both folded (an open card there reaches down over the zoom buttons)
-  const tab = wideTown() && !townTabPicked ? (steps && !shortShop() ? 'today' : null) : townTab;
+  const tab = wideTown() && !townTabPicked ? (steps && !shortTown() ? 'today' : null) : townTab;
   return TH.townScreenHTML(
     { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
@@ -4473,6 +4475,18 @@ function bindDrawerPeek() {
     if (view !== 'shop' || !drawerOpen || inDrawer(ev.target)) return;
     if ((ev.target as HTMLElement).closest('.modal, .day-splash')) return;
     setDrawer(false);
+    // the wide shop's list is a sheet over a dimmed shop: the press that closes it does not also press what is under it
+    if (wideShop()) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const stop = (c: Event) => {
+        c.stopPropagation();
+        c.preventDefault();
+      };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      // its click comes right after the release; nothing later is swallowed
+      window.addEventListener('pointerup', () => setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50), { once: true });
+    }
   }, { capture: true });
 }
 

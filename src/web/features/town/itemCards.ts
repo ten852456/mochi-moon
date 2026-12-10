@@ -7,7 +7,7 @@
 import { L } from '../../../shared/i18n';
 import { SEAL_USES, KIT_USES } from '../../../shared/vault';
 import { IMAGES, LINE_COLORS, lineIcon } from '../../art/assets';
-import { renderChibi, rollLook } from '../../art/chibi';
+import { lookKey, myLook, renderChibi, rollLook } from '../../art/chibi';
 import { esc } from '../../ui/html';
 import { icon } from '../../ui/icons';
 import { simulate } from '../../../sim/combat';
@@ -30,9 +30,15 @@ export const supplyIcon = (id: SupplyId) => img(id === 'ration' ? IMAGES.itemRat
 const RES_IMG: Record<ResId, string> = { moonstone: IMAGES.itemMoonstone, wood: IMAGES.resWood, ore: IMAGES.resOre, crystal: IMAGES.resCrystal, stardust: IMAGES.stardust, ticket: IMAGES.ticket };
 export const resImg = (id: ResId) => img(RES_IMG[id]).replace('<img ', `<img${itemHint(`res:${id}`)} `);
 
-/** a hero's chibi portrait (inline SVG, the class's designed look), cached */
+/**
+ * One of the player's own heroes as a chibi portrait (inline SVG): the looks it wears (the town's wardrobe), else the
+ * class's designed look. Cached by hero + worn look, so a new outfit draws a new portrait.
+ */
 const faces: Record<string, string> = {};
-export const heroFace = (h: string) => `<span class="tw-face" aria-hidden="true">${(faces[h] ??= renderChibi(rollLook(h, 0)))}</span>`;
+export const heroFace = (h: string) => {
+  const seed = myLook(h, 0);
+  return `<span class="tw-face" aria-hidden="true">${(faces[lookKey(h, seed)] ??= renderChibi(rollLook(h, seed)))}</span>`;
+};
 
 // ---------- refs ----------
 type SealRef = SealLike & { uses?: number; bright?: number; on?: string };

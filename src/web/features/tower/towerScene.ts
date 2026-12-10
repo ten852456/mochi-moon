@@ -27,6 +27,7 @@ import type { TowerEvent, TowerFightOut } from '../../../sim/towerFight';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
 import { armOf } from './gearFacts';
 import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId } from '../../art/assets';
+import { floorTone } from './towerTone';
 import { FxLayer, calmCamera, fxPlan, type FxKind } from '../fight/fx';
 import { fightSfx, heroVoice, sfx } from '../../art/audio';
 import { ART, ROOM, paintTowerArt } from './towerArt';
@@ -84,6 +85,8 @@ const MON = 3;
 const roomTop = (n: number) => ROOF + (TOWER_FLOORS - n) * RH;
 const roomMid = (n: number) => roomTop(n) + RH / 2;
 const floorAt = (y: number) => TOWER_FLOORS - Math.floor((y - ROOF) / RH);
+/** the floor position at a height, with fractions (a floor's middle is its number): the Tower's tone there (towerTone.ts) */
+const toneAt = (y: number) => floorTone(TOWER_FLOORS + 0.5 - (y - ROOF) / RH);
 const heroName = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 const modName = (m: ModId) => L(MOD_NAME[m].th, MOD_NAME[m].en);
 const monName = (k: MobLook) => (MONSTERS_BY_ID[k.id] ? L(k.name.th, k.name.en) : '');
@@ -619,8 +622,18 @@ export class TowerScene extends Phaser.Scene {
   // ---------- drawing (painted mock art, towerArt.ts) ----------
 
   private drawSky() {
+    // the sky darkens as the tower rises: its own night low down, dark emerald in the middle, crimson at the top
+    // (bands a quarter floor high, each a gradient between the tones at its edges)
     const g = this.add.graphics().setDepth(0);
-    g.fillGradientStyle(0x0e0a24, 0x0e0a24, 0x3a2a6a, 0x3a2a6a, 1).fillRect(-1600, -400, W + 3200, WORLD_H + 400);
+    const step = RH / 4;
+    const x0 = -1600;
+    const sw = W + 3200;
+    g.fillStyle(toneAt(BASE).sky, 1).fillRect(x0, BASE, sw, WORLD_H - BASE);
+    for (let y = -400; y < BASE; y += step) {
+      const top = toneAt(y).sky;
+      const bottom = toneAt(Math.min(BASE, y + step)).sky;
+      g.fillGradientStyle(top, top, bottom, bottom, 1).fillRect(x0, y, sw, Math.min(step, BASE - y) + 1);
+    }
     let s = 11;
     const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
     // stars: one baked dot as Images (a Graphics with 320 circles is re-triangulated every frame in WebGL)
@@ -639,11 +652,12 @@ export class TowerScene extends Phaser.Scene {
       const a = 0.25 + rnd() * 0.6;
       const x = -1200 + rnd() * 3040;
       const y = rnd() * BASE;
-      this.add.image(x, y, 'tw_star').setDisplaySize(1, 1).setScale(((1.5 + rnd() * 3.5) * 2) / 16).setAlpha(a).setDepth(0);
+      this.add.image(x, y, 'tw_star').setDisplaySize(1, 1).setScale(((1.5 + rnd() * 3.5) * 2) / 16).setAlpha(a).setDepth(0).setTint(toneAt(y).star);
     }
     // soft clouds drifting past the tower
     for (let i = 0; i < 14; i++) {
-      const c = this.add.ellipse(-900 + rnd() * 2440, 300 + rnd() * (BASE - 600), 260 + rnd() * 300, 60 + rnd() * 40, 0xb9a8f0, 0.08).setDepth(0.5);
+      const cy = 300 + rnd() * (BASE - 600);
+      const c = this.add.ellipse(-900 + rnd() * 2440, cy, 260 + rnd() * 300, 60 + rnd() * 40, toneAt(cy).cloud, 0.08).setDepth(0.5);
       this.tweens.add({ targets: c, x: c.x + 120 + rnd() * 120, duration: 9000 + rnd() * 6000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
   }
@@ -651,7 +665,7 @@ export class TowerScene extends Phaser.Scene {
   private drawRoofAndGround() {
     this.add.image(CX - ART.ground.w / 2, BASE, 'tw_ground').setOrigin(0, 0).setDisplaySize(ART.ground.w, ART.ground.h).setDepth(1);
     // the roof's balcony rim sits on the top floor
-    this.roof = this.add.image(CX - ART.roof.w / 2, ROOF + 10 - (ART.roof.h - 30), 'tw_roof').setOrigin(0, 0).setDisplaySize(ART.roof.w, ART.roof.h).setDepth(19);
+    this.roof = this.add.image(CX - ART.roof.w / 2, ROOF + 10 - (ART.roof.h - 30), 'tw_roof').setOrigin(0, 0).setDisplaySize(ART.roof.w, ART.roof.h).setDepth(19).setTint(floorTone(TOWER_FLOORS).shell);
   }
 
   private drawRoom(n: number) {
@@ -674,7 +688,7 @@ export class TowerScene extends Phaser.Scene {
   /** the outer wall of a floor, seen in the tower view (covers the room while zoomed out) */
   private drawShell(n: number) {
     const y = roomTop(n);
-    const wall = this.add.image(TX - 18, y, `tw_shell${n % 3}`).setOrigin(0, 0).setDisplaySize(ART.shell.w, ART.shell.h);
+    const wall = this.add.image(TX - 18, y, `tw_shell${n % 3}`).setOrigin(0, 0).setDisplaySize(ART.shell.w, ART.shell.h).setTint(floorTone(n).shell);
     const wins = [TX + 110, CX, TX + RW - 110].map((x) => this.add.image(x, y + 112, 'tw_win_off').setDisplaySize(ART.win.w, ART.win.h));
     const label = this.add.text(TX - 34, roomMid(n), `F${n}`, { fontFamily: FONT, fontSize: '64px', color: '#ffe3a3', stroke: '#1d1612', strokeThickness: 8 }).setOrigin(1, 0.5);
     const info = this.add.text(TX + RW + 34, roomMid(n), '', { fontFamily: FONT, fontSize: '44px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 7 }).setOrigin(0, 0.5);

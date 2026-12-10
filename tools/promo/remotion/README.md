@@ -38,3 +38,13 @@ witch:ice/poison`, and a variety montage of modes, Tower zones and bosses, town,
 with a camera (source point at the frame centre + zoom), a `clip` that cuts away the site header and the fight
 buttons, and a blurred copy of the same frame behind a wide band. After rendering, loudness goes to −14 LUFS with
 `ffmpeg -af loudnorm=I=-14:TP=-1.5`. Remotion has its own licence (free for individuals and small teams).
+
+## Round 5: Thai voiceover
+
+`Hype5x916` / `Hype5x45` are the round-4 cut with one more beat on the end card. The voice is Gemini TTS
+(`gemini-3.8-flash-tts`, voice Achird, 1.12x tempo, the customer-video skill's setup): `voice/vo.mjs` voices each line
+of `voice/lines-v5.json` and Gemini ASR listens to it back (lines that come back wrong get a reading spelling, e.g.
+"โม-จิ มูน" for Mochi Moon). Render the cut with `--props=props-nobgm.json` (its audio is then the game's sound effects
+only) and mix with `mix-vo.mjs`: music ducked under the voice (sidechain), plus `-nobgm` (voice + effects) and
+`-novoice` (music + effects), each two-pass loudness-normalised to -14 LUFS / -1.5 dBTP. The script is
+`voice/script-v5.txt`.

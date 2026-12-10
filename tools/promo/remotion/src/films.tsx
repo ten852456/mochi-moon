@@ -290,3 +290,6 @@ export const HYPE4: Shot[] = [
   },
   { id: 'D9-end', dur: b(71) - b(66), card: 'end2', sfx: [{ f: 6, file: 'sfx/champion.mp3', v: 0.7 }, { f: 14, file: 'sfx/stardust.mp3', v: 0.5 }] },
 ];
+
+/** Round 5: the v4 cut with one more beat on the end card, so the voiceover's last line ("Mochi Moon, play free") fits */
+export const HYPE5: Shot[] = HYPE4.map((s) => (s.id === 'D9-end' ? { ...s, dur: b(72) - b(66) } : s));

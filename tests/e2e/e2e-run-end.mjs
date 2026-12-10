@@ -187,9 +187,8 @@ async function scenario(view, lang, won, opts = {}) {
   }
   // the screen's own feedback button (💬, feedbackBtnHTML) is the one emoji that stays
   const emo = await p.evaluate(() => {
-    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest('[data-fb], script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
-    let t = '';
-    while (w.nextNode()) t += w.currentNode.textContent;
+    let t = document.body.innerText;
+    for (const b of document.querySelectorAll('[data-fb]')) t = t.replace(b.innerText, '');
     return (t.match(/[\u{1F300}-\u{1FAFF}]/gu) ?? []).join(' ');
   });
   ok(`${label}: no emoji left`, !emo, emo);

@@ -12,3 +12,5 @@ for (const f of frames) {
   await renderStill({ serveUrl, composition, frame: f, output: path.join(out, `${comp}-${String(f).padStart(4, '0')}.png`), chromiumOptions: { gl: 'angle' } });
   console.log('still', f);
 }
+// the bundle is a full copy of public/ in the temp folder: remove it
+fs.rmSync(serveUrl, { recursive: true, force: true });

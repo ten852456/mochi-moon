@@ -1,6 +1,6 @@
 // The two directions. Timelines are written in beats of the game's own music (battle.mp3 160 bpm from bar 12,
 // town.mp3 72 bpm from bar 0; grids measured with librosa: phase 0.02 s / 0.025 s, 100% / 81% onset match).
-import { type Shot, TALL, WIDE } from './engine';
+import { type Half, type Shot, TALL, WIDE } from './engine';
 
 const B160 = 11.25; // frames per beat at 160 bpm, 30 fps
 const b = (n: number) => Math.round(n * B160);
@@ -322,3 +322,21 @@ export const HYPE5_EN: Shot[] = HYPE5.map((s) => {
   if (s.split) out.split = [{ ...s.split[0], label: SPLIT_EN[0] }, { ...s.split[1], label: SPLIT_EN[1] }];
   return out;
 });
+
+/** the English cut on footage recorded with the game in English (captures under public/rec-en/, same names) */
+const toEn = (src?: Shot['src']) => (src ? { ...src, file: src.file.replace(/^rec\//, 'rec-en/') } : src);
+/**
+ * Start times on the English captures: each replay loads a little faster (its ult / result marks come 0.1–0.5 s
+ * earlier), and the English Tower climb went its own way (zone 2 at 67 s, the team cleared F10), so the Tower beats
+ * point at the same moments in that climb: zone intros, the Big Mama Slime fight, the Gate Golem fight.
+ */
+const EN_T0: Record<string, number> = {
+  'D1-hook': 7.45, 'D4-loop-fight': 12.6, 'D8-payoff-ko': 15.86,
+  'E2-zone1': 5.55, 'E3-boss': 61.2, 'E4-zone2': 68.4, 'E5-golem': 127.2,
+};
+export const HYPE5_ENUI: Shot[] = HYPE5_EN.map((s) => ({
+  ...s,
+  src: toEn(s.src),
+  ...(EN_T0[s.id] !== undefined ? { t0: EN_T0[s.id] } : {}),
+  ...(s.split ? { split: s.split.map((h) => ({ ...h, src: toEn(h.src)!, t0: 5.45 })) as [Half, Half] } : {}),
+}));

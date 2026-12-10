@@ -48,3 +48,8 @@ of `voice/lines-v5.json` and Gemini ASR listens to it back (lines that come back
 only) and mix with `mix-vo.mjs`: music ducked under the voice (sidechain), plus `-nobgm` (voice + effects) and
 `-novoice` (music + effects), each two-pass loudness-normalised to -14 LUFS / -1.5 dBTP. The script is
 `voice/script-v5.txt`.
+
+English cut on English game footage: record with `PROMO_OUT=<folder> node tools/promo/record-v2.mjs --serve --lang en ...`
+(staged replay names in English), hard-link the captures into `public/rec-en/`, render `Hype5enui916` / `Hype5enui45`
+(start times for the English captures in `EN_T0`), mix with the English lines, and run `voice/thai-check.mjs` on frame
+contact sheets to catch leftover Thai.

@@ -44,6 +44,8 @@ let server = null;
 let BASE = A.base;
 if (A.serve) {
   BASE = `http://localhost:${A.port}`;
+  // a server left on the port from an earlier run would answer instead (another admin token: no test player)
+  if (await fetch(BASE + '/api/version').then((r) => r.ok, () => false)) throw new Error(`port ${A.port} is already in use: stop that server first`);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mochi-promo-data-'));
   server = spawn('npm start', { cwd: REPO, shell: true, env: { ...process.env, PORT: A.port, DATA_DIR: data, TEST_TOOLS: 'on', TOWER_GEAR: 'on', MOON_MARKET: 'on', ADMIN_TOKEN: TOKEN }, stdio: 'ignore' });
   for (let i = 0; i < 80; i++) {
@@ -106,7 +108,8 @@ async function session(viewName, { testPlayer = true } = {}) {
   if (testPlayer) {
     await p.goto(BASE + '/play?chain=0', { waitUntil: 'load' });
     await p.waitForTimeout(1200);
-    await fetch(BASE + '/api/admin/test-player', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOKEN }, body: JSON.stringify({ playerId: pid }) });
+    const tp = await fetch(BASE + '/api/admin/test-player', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOKEN }, body: JSON.stringify({ playerId: pid }) });
+    if (!tp.ok) throw new Error(`test player: HTTP ${tp.status}`);
     await p.reload({ waitUntil: 'load' });
     await p.waitForTimeout(2500);
     for (const sel of ['.st-skip', '.gd-skip', '[data-a="townClose"]']) if (await s.visible(sel)) await s.tap(sel, 600);

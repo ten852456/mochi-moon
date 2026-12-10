@@ -51,7 +51,7 @@ import { planPicks } from '../features/shop/pickForMe';
 import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
 import { clearPick, goToPick, picked } from '../features/shop/pick';
 import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
-import { skillIcon } from '../art/assets';
+import { skillIcon, towerMusic } from '../art/assets';
 import { L, getLang } from '../../shared/i18n';
 import { MARKS_EN } from '../i18n/i18n_en';
 import { chipText, displayName, onLang, runErr, withLang } from '../i18n/lang';
@@ -201,7 +201,7 @@ function onEnterView(v: View) {
       voice('welcome');
     }
   } else if (v === 'towerClimb') {
-    music('battle');
+    music(towerMusic(1)); // the climb switches to each zone's piece as it reaches it (towerScene)
   } else if (v === 'title') {
     music('town');
     if (!runActive() && !heroPrompted) {

@@ -44,6 +44,8 @@ try {
   let lastDay = 0;
   for (let guard = 0; guard < FIGHTS * 12 && fights < FIGHTS; guard++) {
     const v = await s.view();
+    // a script stuck on one screen says where (and leaves a screenshot)
+    if (guard && guard % 40 === 0) { console.log(`guard ${guard}: ${fights} fights, on ${v}`); await s.shot(`guard-${guard}-${v}`); }
     if (v === 'town') { runs++; lastDay = 0; await startRun(); continue; }
     if (v === 'title') { await s.tap('.pk-card', 900); await s.tap('.pk-start', 1800); continue; }
     if (v === 'over') {

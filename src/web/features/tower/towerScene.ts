@@ -32,7 +32,7 @@ import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId }
 import { floorTone } from './towerTone';
 import { FxLayer, calmCamera, fxPlan, type FxKind } from '../fight/fx';
 import { fightSfx, heroVoice, sfx } from '../../art/audio';
-import { ART, ROOM, paintTowerArt } from './towerArt';
+import { ART, ROOM, ROOM_LOOKS, paintTowerArt, roomKey, zoneOf } from './towerArt';
 import { CUT, CUT_NONE, RIG_H, makeRig, type BossRig } from './bossRig';
 import { type MobLook, mobLook } from './mobLooks';
 import { zoneIntro } from '../story/story';
@@ -676,14 +676,15 @@ export class TowerScene extends Phaser.Scene {
   private drawRoom(n: number) {
     const y = roomTop(n);
     const boss = n % 5 === 0;
-    this.add.image(TX, y, boss ? 'tw_room_boss' : 'tw_room').setOrigin(0, 0).setDisplaySize(ART.room.w, ART.room.h).setDepth(2);
+    const look = ROOM_LOOKS[zoneOf(n)]; // each 5-floor zone has its own room look (towerArt ROOM_LOOKS)
+    this.add.image(TX, y, roomKey(zoneOf(n), boss)).setOrigin(0, 0).setDisplaySize(ART.room.w, ART.room.h).setDepth(2);
     // lantern flames flicker
     for (const l of ROOM.lanterns) {
-      const flame = this.add.circle(TX + l.x, y + l.y + 6, 4, 0xfff1c8).setDepth(3).setBlendMode(Phaser.BlendModes.ADD);
-      const halo = this.add.circle(TX + l.x, y + l.y + 6, 16, 0xffa94d, 0.25).setDepth(3).setBlendMode(Phaser.BlendModes.ADD);
+      const flame = this.add.circle(TX + l.x, y + l.y + 6, 4, look.flame).setDepth(3).setBlendMode(Phaser.BlendModes.ADD);
+      const halo = this.add.circle(TX + l.x, y + l.y + 6, 16, look.halo, 0.25).setDepth(3).setBlendMode(Phaser.BlendModes.ADD);
       this.tweens.add({ targets: [flame, halo], scale: 1.25, alpha: '-=0.08', duration: 360 + (n % 5) * 50, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
-    const head = this.add.text(TX + 30, y + 22, '', { fontFamily: FONT, fontSize: '13px', color: '#ffe3a3', stroke: '#1d1612', strokeThickness: 3 }).setDepth(9);
+    const head = this.add.text(TX + 30, y + 22, '', { fontFamily: FONT, fontSize: '13px', color: look.head, stroke: '#1d1612', strokeThickness: 3 }).setDepth(9);
     const dark = this.add.graphics().setDepth(8);
     const lock = this.add.text(CX, y + RH / 2, '', { fontFamily: FONT, fontSize: '16px', color: '#cfc6ff' }).setOrigin(0.5).setDepth(9);
     const status = this.add.text(TX + RW - 30, y + 22, '', { fontFamily: FONT, fontSize: '15px', color: '#8fdcb0', stroke: '#1d1612', strokeThickness: 3, fontStyle: 'bold' }).setOrigin(1, 0).setDepth(9);
@@ -2249,8 +2250,9 @@ export class TowerScene extends Phaser.Scene {
   private drawPanel(g: Phaser.GameObjects.Graphics) {
     if (!this.cards.length) return;
     const rt = roomTop(this.roomN);
-    g.fillStyle(0x0e0a1e, 0.94).fillRect(TX - 40, rt + RH, RW + 80, 52);
-    g.lineStyle(1, 0xffd56b, 0.35).lineBetween(TX - 40, rt + RH, TX + RW + 40, rt + RH);
+    const look = ROOM_LOOKS[zoneOf(this.roomN)];
+    g.fillStyle(look.panel, 0.94).fillRect(TX - 40, rt + RH, RW + 80, 52);
+    g.lineStyle(1, look.panelLine, 0.5).lineBetween(TX - 40, rt + RH, TX + RW + 40, rt + RH);
     const tags = [L('หน้า', 'Front'), L('กลาง', 'Mid'), L('หลัง', 'Back')];
     const it = this.intent;
     this.cards.forEach((c, i) => {
@@ -2258,8 +2260,8 @@ export class TowerScene extends Phaser.Scene {
       if (!h) return;
       const hot = !!it && it.targets.includes(i) && !h.down;
       const ready = h.ult >= 100 && h.ult <= 100;
-      g.fillStyle(h.down ? 0x1a1626 : 0x221a3e, 0.95).fillRoundedRect(c.x, c.y, CARD_W, 44, 7);
-      g.lineStyle(hot ? 2 : 1.5, hot ? 0xff4d6a : ready ? 0xffd56b : h.down ? 0x4a4560 : 0x6b5fa8, hot ? 0.6 + 0.4 * Math.abs(Math.sin(this.time.now / 130)) : 0.9).strokeRoundedRect(c.x, c.y, CARD_W, 44, 7);
+      g.fillStyle(h.down ? 0x1a1626 : look.card, 0.95).fillRoundedRect(c.x, c.y, CARD_W, 44, 7);
+      g.lineStyle(hot ? 2 : 1.5, hot ? 0xff4d6a : ready ? 0xffd56b : h.down ? 0x4a4560 : look.cardLine, hot ? 0.6 + 0.4 * Math.abs(Math.sin(this.time.now / 130)) : 0.9).strokeRoundedRect(c.x, c.y, CARD_W, 44, 7);
       c.portrait.setAlpha(h.down ? 0.35 : 1);
       if (h.down) c.portrait.setTint(0x777777);
       else c.portrait.clearTint();

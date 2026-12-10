@@ -13,6 +13,7 @@ import * as M from '../records/meta';
 import { nWins } from '../records/records';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
+import { autoCompare, buildBtn, compareBtn } from './buildView';
 import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealOn, sealRef, towerStatsHTML } from './itemCards';
 import { setGearOn, setMarketOpen } from './itemFacts';
 import { ACTION, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
@@ -195,7 +196,7 @@ export function bookHTML(): string {
     const [seal, kit] = [sealOn(h), kitOn(h)];
     const cur = s ? L(`ชนะ ${s.wins} แพ้ ${s.losses} (${s.mode === 'ranked' ? 'แรงค์' : 'ทั่วไป'})`, `${s.wins} W ${s.losses} L (${s.mode})`) : L('ยังไม่มี', 'none yet');
     const ask = p ? replaceAsk(h, s, p, owned.includes(h)) : '';
-    return `<div class="vsave">${heroFace(h)}<b>${esc(name(h))}</b> <span class="small">${cur}</span>${s ? `${towerStatsHTML(h)}<span class="tw-gear">${seal ? sealChip(seal) : ''}${kit ? `<span class="it-chip"${itemAttr(kitRef(kit))} style="--c:#ffd572">${kitIcon(kit.tier)}<b>T${kit.tier}</b></span>` : ''}</span>` : ''}${ask}</div>`;
+    return `<div class="vsave">${heroFace(h)}<b>${esc(name(h))}</b> ${s ? buildBtn(h) : `<span class="small">${cur}</span>`}${s ? `${towerStatsHTML(h)}<span class="tw-gear">${seal ? sealChip(seal) : ''}${kit ? `<span class="it-chip"${itemAttr(kitRef(kit))} style="--c:#ffd572">${kitIcon(kit.tier)}<b>T${kit.tier}</b></span>` : ''}</span>` : ''}${ask}</div>`;
   };
   return `<div class="fvault"><h4>${L('สมุดฮีโร่', 'Hero Book')} <small class="muted">${L('build ที่เก็บไว้ของฮีโร่แต่ละตัว ใช้เป็นทีมในหอเวท', 'one kept build per hero: your Tower roster')}</small></h4>${heroes.map(row).join('')}</div>`;
 }
@@ -203,10 +204,11 @@ export function bookHTML(): string {
 function replaceAsk(h: string, s: VaultView['saves'][string] | undefined, p: VaultView['pending'][string], owned: boolean) {
   if (!owned)
     return `<p class="small">${L(`รอบล่าสุด (ชนะ ${p.wins}) รอไว้ · รับ ${esc(name(h))} ที่หอฮีโร่ก่อนจึงจะเก็บได้`, `The last run (${nWins(p.wins)}) is waiting · adopt ${esc(name(h))} in the Hero Hall to keep it`)}</p>`;
-  const q = s
-    ? L(`แทน build ของ ${esc(name(h))} (ชนะ ${s.wins}) ด้วยรอบนี้ (ชนะ ${p.wins})?`, `Replace ${esc(name(h))}'s Save (${nWins(s.wins)}) with this run (${nWins(p.wins)})?`)
-    : L(`เก็บรอบนี้ (ชนะ ${p.wins}) เป็น build ของ ${esc(name(h))}?`, `Keep this run (${nWins(p.wins)}) as ${esc(name(h))}'s Save?`);
-  return `<p class="vask small">${q} <button class="small primary" data-a="vaultKeep" data-i="${esc(h)}">${s ? L('แทนที่', 'Replace') : L('เก็บ', 'Keep')}</button><button class="small" data-a="vaultDrop" data-i="${esc(h)}">${s ? L('เก็บของเดิม', 'Keep the old one') : L('ไม่เก็บ', 'Skip')}</button></p>`;
+  // a kept build is replaced only through the compare popup (2 steps: compare, then confirm)
+  if (s)
+    return `<p class="vask small">${L(`มี build ใหม่ (ชนะ ${p.wins}) รอเทียบกับ build ที่เก็บไว้ (ชนะ ${s.wins})`, `A new build (${nWins(p.wins)}) waits to be compared with the kept one (${nWins(s.wins)})`)} ${compareBtn(h)}<button class="small" data-a="vaultDrop" data-i="${esc(h)}">${L('เก็บของเดิม', 'Keep the old one')}</button></p>`;
+  const q = L(`เก็บรอบนี้ (ชนะ ${p.wins}) เป็น build ของ ${esc(name(h))}?`, `Keep this run (${nWins(p.wins)}) as ${esc(name(h))}'s Save?`);
+  return `<p class="vask small">${q} <button class="small primary" data-a="vaultKeep" data-i="${esc(h)}">${L('เก็บ', 'Keep')}</button><button class="small" data-a="vaultDrop" data-i="${esc(h)}">${L('ไม่เก็บ', 'Skip')}</button></p>`;
 }
 export const hallVaultHTML = () => trayHTML() + stashHTML() + bookHTML();
 
@@ -248,7 +250,10 @@ export function receiptHTML(hero: string, runId: string, r: M.FinishRunResult | 
   }
   if (r.lightCore) parts.push(`<p>✓ ${L('ได้แกนแสง 1 อัน: ใช้ทำโคมนำทางที่หอคอย', 'Got 1 light core: it makes a guiding lantern in the Tower')}</p>`);
   if (r.saved) parts.push(`<p>✓ ${L(`เก็บ build นี้ลงสมุดฮีโร่ของ ${esc(name(hero))} แล้ว`, `Saved to ${esc(name(hero))}'s Hero Book page`)}</p>`);
-  else if (v?.pending[hero]?.runId === runId) parts.push(replaceAsk(hero, v.saves[hero], v.pending[hero], (farm?.owned ?? []).includes(hero)));
+  else if (v?.pending[hero]?.runId === runId) {
+    autoCompare(hero, runId);
+    parts.push(replaceAsk(hero, v.saves[hero], v.pending[hero], (farm?.owned ?? []).includes(hero)));
+  }
   return parts.length ? `<div class="re-vault fvault">${parts.join('')}</div>` : '';
 }
 

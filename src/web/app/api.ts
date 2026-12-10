@@ -1,5 +1,7 @@
+import { chainOn } from '../features/chain/chainMode';
 import type { CosSlot, EggKind, Rarity, Wear } from '../../sim/cosmetics';
 import type { Build, CombatResult, Line } from '../../sim/types';
+import type { DailyEvent } from '../../sim/events';
 
 /** AI opponent difficulty (same values as `BotTier` in src/sim/bot.ts). */
 export type AiTier = 'easy' | 'normal' | 'hard';
@@ -34,6 +36,8 @@ export interface FightResponse {
   offline?: boolean;
   /** name cards for the VS intro (title, rank, badges; cosmetic); opp is null for an AI */
   cards?: { me?: unknown; opp?: unknown | null };
+  /** the Daily Event the fight was fought under (src/sim/events.ts): replay it with eventFightOpts */
+  event?: DailyEvent;
 }
 
 /** GET /api/defense: fights this player's saved builds fought while the player was away */
@@ -64,6 +68,28 @@ export interface DuelView {
   /** my saved builds to pick from: the last day of each of my newest runs */
   builds: { id: string; day: number; hero: string; line: Line; skills: number; shiny?: boolean }[];
 }
+/** GET /api/daily: the Moon Gift, the daily reward (routes/daily.ts, shared/daily.ts) */
+export interface DailyView {
+  day: string;
+  /** today's gift is claimed */
+  claimed: boolean;
+  /** claims in all */
+  n: number;
+  /** the step (0-based) the next claim pays, and its week of the track */
+  step: number;
+  week: number;
+  steps: number;
+  gifts: import('../../shared/daily').Gift[];
+  /** ms until the next gift opens (Bangkok midnight) */
+  turnIn: number;
+}
+/** POST /api/daily: what the claim added, and the view after it */
+export interface DailyClaim extends DailyView {
+  got: import('../../shared/daily').Gift;
+  paidStep: number;
+  /** a full ticket bag: the ticket came as its craft materials */
+  swapped?: true;
+}
 /** POST /api/duel: one duel, and the view after it */
 export interface DuelResult extends DuelView {
   counted: boolean;
@@ -86,6 +112,18 @@ export interface ReplayRecord {
   b: { name: string; build: Build; ai: boolean; tier?: AiTier };
   winner: number;
   v: number;
+  /** the Daily Event the fight was fought under (src/sim/events.ts) */
+  event?: DailyEvent;
+}
+
+/** GET /api/event: today's Daily Event, when the game day ends (ms) and tomorrow's */
+export interface EventView {
+  event: DailyEvent;
+  day: number;
+  endsAt: number;
+  /** the server's clock when it answered (the time left counts from it) */
+  now: number;
+  next: DailyEvent;
 }
 
 export interface ScoutResponse {
@@ -345,10 +383,14 @@ export interface MarketGear {
 }
 export interface MarketView {
   open: boolean;
+  /** chain mode: prices and the balance are whole stardust (the server's prototype: cents of test money) */
+  unit?: 'stardust';
   fee: number;
   balance: number;
   products: {
     key: string; ref?: number; bid?: number; botAsk?: number; listed: number; last?: number;
+    /** the newest trade prices first (at most 5); the 5 cheapest listing prices; when the newest listing came (ms) */
+    recent?: number[]; asks?: number[]; t?: number;
     /** what "Buy now" takes for me: the cheapest offer that is not mine */
     offer?: { from: 'bot' | 'player'; id?: string; price: number; uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number; crack?: number } & Partial<MarketGear>;
   }[];
@@ -377,36 +419,49 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 const qs = (o: Record<string, string | number | undefined>) =>
   new URLSearchParams(Object.entries(o).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== '').map(([k, v]) => [k, String(v)])).toString();
 
+/** chain mode (the default on /play; `?chain=0` = the server game): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
+const chainMode = chainOn;
+const town = () => import('../features/chain/townChain');
+/** chain mode: the Tower and the Hero Book live in the wallet's Tower account (features/chain/towerChain.ts) */
+const towerC = () => import('../features/chain/towerChain');
+const marketC = () => import('../features/chain/marketChain');
+
+/** what a store op answers (chain mode has no Tower equipment yet, so never `gearRes` there) */
+type VaultOpsOut = VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[]; gearRes?: import('../../shared/gear').GearOpOut['res'] };
 export const api = {
-  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number; rules?: 'sprint' }) =>
+  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number; rules?: 'sprint'; event?: DailyEvent }) =>
     req<FightResponse>('/api/fight', { method: 'POST', body: JSON.stringify(body) }),
   replay: (id: string) => req<ReplayRecord>('/api/replay/' + encodeURIComponent(id)),
+  /** today's Daily Event (public; the same for everyone) */
+  dailyEvent: () => req<EventView>('/api/event'),
   /** line mix of the player builds the next fight could meet */
   scout: (q: { day: number; rating: number; runId?: string; playerId?: string }) => req<ScoutResponse>('/api/scout?' + qs(q)),
   /** record a finished run once (idempotent per runId) and get the ผงดาว reward + totals */
   finishRun: (body: FinishRunRequest) => req<FinishRunResponse>('/api/run/finish', { method: 'POST', body: JSON.stringify(body) }),
   profile: (playerId: string) => req<ProfileResponse>('/api/profile?' + qs({ playerId })),
-  farm: (playerId: string) => req<FarmView>('/api/farm?' + qs({ playerId })),
+  farm: (playerId: string) => (chainMode() ? town().then((t) => t.chainFarm()) : req<FarmView>('/api/farm?' + qs({ playerId }))),
   /** one visit: ops applied in order, all-or-nothing */
-  farmOps: (playerId: string, ops: FarmOpReq[]) => req<FarmView>('/api/farm', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
+  farmOps: (playerId: string, ops: FarmOpReq[]) =>
+    chainMode() ? town().then((t) => t.chainFarmOps(ops)) : req<FarmView>('/api/farm', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   feed: () => req<{ rows: FeedRow[] }>('/api/feed'),
-  vault: (playerId: string) => req<VaultView>('/api/vault?' + qs({ playerId })),
+  vault: (playerId: string) => (chainMode() ? towerC().then((t) => t.chainVault()) : req<VaultView>('/api/vault?' + qs({ playerId }))),
   /** v5.1 account store ops, all-or-nothing (a claim pays stardust and crystal) */
-  vaultOps: (playerId: string, ops: VaultOpReq[]) => req<VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[]; gearRes?: import('../../shared/gear').GearOpOut['res'] }>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
+  vaultOps: (playerId: string, ops: VaultOpReq[]): Promise<VaultOpsOut> => chainMode() ? towerC().then((t) => t.chainVaultOps(ops)) : req<VaultOpsOut>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   /** sim v23: the day-1 relic offer of this player's next Moon Sprint (the same one until a Sprint starts with it) */
   sprintStart: (playerId: string, hero: string) => req<{ relics: string[]; re: string[][] }>('/api/sprint/start', { method: 'POST', body: JSON.stringify({ playerId, hero }) }),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
-  tower: (playerId: string) => req<TowerView>('/api/tower?' + qs({ playerId })),
+  tower: (playerId: string) => (chainMode() ? towerC().then((t) => t.chainTower()) : req<TowerView>('/api/tower?' + qs({ playerId }))),
   towerClimb: (body: { playerId: string; heroes: string[]; supplyRule: 'auto' | 'heartsOnly' | 'none'; supplies: { ration: number; spareHeart: number }; counted: boolean; taster?: boolean }) =>
-    req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
+    chainMode() ? towerC().then((t) => t.chainTowerClimb(body)) : req<TowerClimbView>('/api/tower/climb', { method: 'POST', body: JSON.stringify(body) }),
   towerCraft: (playerId: string, item: import('../../shared/craft').CraftId) =>
-    req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),
-  market: (playerId: string) => req<MarketView>('/api/market?' + qs({ playerId })),
+    chainMode() ? towerC().then((t) => t.chainTowerCraft(item)) : req<{ item: string; left: TowerView['left']; res: { wood: number; ore: number; crystal: number }; vault: VaultView }>('/api/tower/craft', { method: 'POST', body: JSON.stringify({ playerId, item }) }),
+  market: (playerId: string) => (chainMode() ? marketC().then((m) => m.chainMarket()) : req<MarketView>('/api/market?' + qs({ playerId }))),
   marketOp: (playerId: string, body: MarketOpReq) =>
-    req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(
+    chainMode() ? marketC().then((m) => m.chainMarketOp(body)) : req<{ market: MarketView; vault: VaultView; sold?: { key: string; price: number; fee: number }; bought?: { key: string; price: number; from: string }; listed?: string; cancelled?: string }>(
       '/api/market', { method: 'POST', body: JSON.stringify({ playerId, ...body }) }),
-  hatch: (playerId: string, slot: number) => req<{ got: string; rarity: Rarity; dupe: number; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId, slot }) }),
+  hatch: (playerId: string, slot: number) =>
+    chainMode() ? town().then((t) => t.chainHatch(slot)) : req<{ got: string; rarity: Rarity; dupe: number; farm: FarmView }>('/api/farm/hatch', { method: 'POST', body: JSON.stringify({ playerId, slot }) }),
   /** what this player's saved builds did against other players' runs (not shown yet, and the latest few) */
   defense: (playerId: string) => req<DefenseView>('/api/defense?' + qs({ playerId })),
   /** the player read the card: results up to these totals are no longer new */
@@ -414,6 +469,8 @@ export const api = {
   duel: (playerId: string) => req<DuelView>('/api/duel?' + qs({ playerId })),
   /** `build`: one of my saved builds (a duel); `rematch`: a lost defense entry's number (the server picks my side) */
   duelGo: (playerId: string, pick: { build: string } | { rematch: number }) => req<DuelResult>('/api/duel', { method: 'POST', body: JSON.stringify({ playerId, ...pick }) }),
+  daily: (playerId: string) => req<DailyView>('/api/daily?' + qs({ playerId })),
+  dailyClaim: (playerId: string) => req<DailyClaim>('/api/daily', { method: 'POST', body: JSON.stringify({ playerId }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),
 };

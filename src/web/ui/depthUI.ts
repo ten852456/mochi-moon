@@ -243,27 +243,43 @@ export interface BuildCardData {
   relics: string[];
   log: { day: number; won: boolean; draw?: boolean }[];
   rating: number;
+  /** what `rating` is, if not the rating (chain board: the run's score) */
+  ratingLabel?: string;
 }
+/**
+ * A build's skill tiles (the Build Card's): icon, name, level and branch, rarity, ★, mark. `diff` tags a tile by its
+ * skill id (the Hero Book's compare: what the other build lacks, or has at a lower level).
+ */
+export function buildSkillTiles(skills: SkillInstance[], diff?: (k: SkillInstance) => 'new' | 'up' | 'gone' | '', tip?: (i: number) => string) {
+  return skills
+    .map((k, i) => {
+      const r = rarityOf(k.id, k.v);
+      const st = k.star ?? 0;
+      const branch = k.v ? SKILLS[k.id].tree[k.v[0] as 'a' | 'b'].style ?? '' : '';
+      const d = diff?.(k) ?? '';
+      const tag = d === 'new' ? L('ใหม่', 'new') : d === 'up' ? L('▲ สูงกว่า', '▲ higher') : d === 'gone' ? L('จะหายไป', 'goes') : '';
+      return `<li class="bc-sk rar-${r}${st >= R.STAR_MAX ? ' st3' : ''}${d ? ` bd-${d}` : ''}"${tip ? ` data-tip="${esc(tip(i))}"` : ''}>${st >= R.STAR_MAX ? artOr(DEPTH_FILES.star3Burst, '', 'bc-burst') : ''}
+        <img class="skill-icon" src="${skillIcon(k.id)}" alt="">
+        <span class="bc-nm">${esc(nodeOf(k).name)}</span>
+        <span class="bc-meta">Lv${lvOf(k.v)}${branch ? ` · ${esc(branch)}` : ''}</span>
+        <span class="bc-tags">${tag ? `<span class="bd-tag">${tag}</span>` : ''}${r !== 'common' ? `<span class="bc-rar">${rarityName(r)}</span>` : ''}${starPips(st)}${markBadge(k, false)}</span>
+      </li>`;
+    })
+    .join('');
+}
+/** a build's relics as the Build Card shows them (or "No relics") */
+export function buildRelicsHTML(ids: string[]) {
+  return ids.length
+    ? ids.map((id) => `<span class="bc-relic" data-codex="relic:${esc(id)}" data-ttxt="${esc(relicTip(id))}">${relicMedal(id, 'sm')}<span>${esc(relicName(id))}</span></span>`).join('')
+    : `<span class="muted small">${L('ไม่มีของวิเศษ', 'No relics')}</span>`;
+}
+
 /** The collector's summary of a finished run: hero, skills with branch / rarity / ★ / mark, relics and the W/L log. */
 export function buildCardHTML(d: BuildCardData) {
   const h = HEROES_BY_ID[d.hero];
   const lv = ultLevel({ hero: d.hero, skills: d.skills });
-  const tiles = d.skills
-    .map((k) => {
-      const r = rarityOf(k.id, k.v);
-      const st = k.star ?? 0;
-      const branch = k.v ? SKILLS[k.id].tree[k.v[0] as 'a' | 'b'].style ?? '' : '';
-      return `<li class="bc-sk rar-${r}${st >= R.STAR_MAX ? ' st3' : ''}">${st >= R.STAR_MAX ? artOr(DEPTH_FILES.star3Burst, '', 'bc-burst') : ''}
-        <img class="skill-icon" src="${skillIcon(k.id)}" alt="">
-        <span class="bc-nm">${esc(nodeOf(k).name)}</span>
-        <span class="bc-meta">Lv${lvOf(k.v)}${branch ? ` · ${esc(branch)}` : ''}</span>
-        <span class="bc-tags">${r !== 'common' ? `<span class="bc-rar">${rarityName(r)}</span>` : ''}${starPips(st)}${markBadge(k, false)}</span>
-      </li>`;
-    })
-    .join('');
-  const relics = d.relics.length
-    ? d.relics.map((id) => `<span class="bc-relic">${relicMedal(id, 'sm')}<span>${esc(relicName(id))}</span></span>`).join('')
-    : `<span class="muted small">${L('ไม่มีของวิเศษ', 'No relics')}</span>`;
+  const tiles = buildSkillTiles(d.skills);
+  const relics = buildRelicsHTML(d.relics);
   const log = d.log.map((x) => `<i class="bc-day ${x.won ? 'w' : x.draw ? 'd' : 'l'}" title="${L('วัน', 'Day')} ${x.day}: ${x.won ? L('ชนะ', 'won') : x.draw ? L('เสมอ', 'draw') : L('แพ้', 'lost')}">${x.won ? '✓' : x.draw ? '=' : '✗'}</i>`).join('');
   const stars = d.skills.reduce((n, k) => n + (k.star ?? 0), 0);
   const epics = d.skills.filter((k) => rarityOf(k.id, k.v) === 'epic').length;
@@ -271,7 +287,7 @@ export function buildCardHTML(d: BuildCardData) {
   return `<figure class="bc-card${d.won ? ' won' : ''}" aria-label="${esc(L('การ์ด build', 'Build card'))}">
     <div class="bc-top"><span class="bc-brand">Mochi Moon · ${L('การ์ด build', 'Build card')}</span><span class="bc-rec"><b>${d.wins}</b>–${d.losses}${d.won ? ' 👑' : ''}</span></div>
     <div class="bc-hero">${d.heroArt}<div><b class="bc-hn">${esc(h?.name ?? d.hero)}</b><span class="bc-hl">${h ? `${esc(LINE_NAME[h.line])} · ★ ${esc(h.ult.name)} ${lv ? `Lv${lv}` : L('ล็อก', 'locked')}` : ''}</span>
-      <span class="bc-sum">${L(`★ ${stars} · ◆ ${epics} · ตรา ${marks}`, `★ ${stars} · ◆ ${epics} · marks ${marks}`)}</span><span class="bc-pl">${esc(d.player)} · ${L('คะแนน', 'rating')} ${d.rating}</span></div></div>
+      <span class="bc-sum">${L(`★ ${stars} · ◆ ${epics} · ตรา ${marks}`, `★ ${stars} · ◆ ${epics} · marks ${marks}`)}</span><span class="bc-pl">${esc(d.player)} · ${esc(d.ratingLabel ?? L('คะแนน', 'rating'))} ${d.rating}</span></div></div>
     <ol class="bc-skills">${tiles}</ol>
     <div class="bc-relics">${relics}</div>
     <div class="bc-log" aria-label="${esc(L('ผลแต่ละวัน', 'Each day'))}">${log}</div>

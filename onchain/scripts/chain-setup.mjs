@@ -1,37 +1,51 @@
-// Local on-chain mode for the real UI (sim v22): creates a season (7 days) with its committed season secret, the
-// ranking and pool shard 0 on a LOCAL validator running mochi-game built with `--features local`, and writes
-//   src/web/public/chain-local.json   (rpc, program, season, shard) for the UI (`?chain=1&net=local`)
-//   onchain/.local-season.json           (admin key + season) for local-vrf.mjs, which answers the randomness
-// Run from arena-game-jj:  node onchain/scripts/chain-setup.mjs [program] [rpc]
+// Local on-chain mode for the real UI: starts the next season (7 days) through the season lifecycle
+// (docs/design/SEASON-ADMIN.md, season-lifecycle.mjs) on a LOCAL validator running mochi-game built with
+// `--features local`, and writes
+//   src/web/public/chain-local.json   (rpc, program, shard) for the UI (`?chain=1&net=local`; the UI reads the season
+//                                     from the Config, never from this file)
+//   onchain/.local-season.json        (game admin key + season) for local-vrf.mjs, which answers the randomness
+// Run from the repo root:
+//   node onchain/scripts/chain-setup.mjs --authority    makes (once) and prints the local upgrade authority key, for
+//                                                       the validator's --upgradeable-program (README "Local validator")
+//   node onchain/scripts/chain-setup.mjs [program] [rpc]
+// The first run makes the Config (only the program's upgrade authority may: onchain/.local-upgrade.json) and names a
+// local Game Admin (onchain/.local-admin.json; the operator key, onchain/.local-operator.json, is not used locally).
+// Every run then: create → set up (season secret, ranking, pool shard 0, monument, Tower board) → schedule → end the
+// running season, if any → activate.
 import fs from 'node:fs';
+import { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from '@solana/web3.js';
+import { lifecycle, localKeys } from './season-lifecycle.mjs';
 import crypto from 'node:crypto';
-import { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from '@solana/web3.js';
 
+const { upgrade, admin, operator } = localKeys();
+if (process.argv[2] === '--authority') {
+  console.log(upgrade.publicKey.toBase58());
+  process.exit(0);
+}
 const [programId = '7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r', rpc = 'http://127.0.0.1:18899'] = process.argv.slice(2);
 const PROGRAM = new PublicKey(programId);
 const c = new Connection(rpc, 'confirmed');
-const admin = Keypair.generate();
-const sha = (...x) => crypto.createHash('sha256').update(Buffer.concat(x.map((y) => Buffer.from(y)))).digest();
-const disc = (n) => sha('global:' + n).subarray(0, 8);
-const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
+for (const k of [upgrade, admin]) if ((await c.getBalance(k.publicKey)) < 2e9) await c.confirmTransaction(await c.requestAirdrop(k.publicKey, 10e9), 'confirmed');
+
+const L = lifecycle(c, PROGRAM);
+// a 60 s notice for an earlier end on a local validator (devnet / mainnet: 24 h)
+if (!(await L.readConfig())) console.log('Config made · game admin', (await L.ensureConfig(upgrade, admin, operator, 60)).admin.toBase58());
+else await L.ensureConfig(upgrade, admin, operator);
+const s = await L.startSeason(admin, { days: 7 });
+const season = s.id, shard = 0, current = s.previous;
+
+// the Moon Market's shards (market.rs MARKET_SHARDS; made once, for every season)
 const u16 = (n) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
-const i64 = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
-const pda = (s) => PublicKey.findProgramAddressSync(s, PROGRAM)[0];
-const season = Math.floor(Math.random() * 4e9) + 1, shard = 0;
-const W = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: true });
-const R = (pubkey) => ({ pubkey, isSigner: false, isWritable: false });
-const send = (name, data, keys) => sendAndConfirmTransaction(c, new Transaction().add(new TransactionInstruction({ programId: PROGRAM, keys, data: Buffer.concat([disc(name), ...data]) })), [admin]);
-await c.confirmTransaction(await c.requestAirdrop(admin.publicKey, 10e9), 'confirmed');
-const now = Math.floor(Date.now() / 1000);
-const sys = R(SystemProgram.programId);
-const seasonPda = pda([Buffer.from('season'), u32(season)]), ssPda = pda([Buffer.from('season_secret'), u32(season)]);
-const seasonSecret = crypto.randomBytes(32);
-await send('init_season', [u32(season), i64(now - 3600), i64(now + 7 * 86400), sha(seasonSecret)], [W(admin.publicKey, true), W(seasonPda), sys]);
-await send('init_season_secret', [u32(season)], [W(admin.publicKey, true), R(seasonPda), W(ssPda), sys]);
-await send('set_season_secret', [seasonSecret], [W(admin.publicKey, true), R(seasonPda), W(ssPda)]);
-await send('init_ranking', [u32(season)], [W(admin.publicKey, true), W(pda([Buffer.from('ranking'), u32(season)])), sys]);
-await send('init_pool', [u32(season), u16(shard)], [W(admin.publicKey, true), W(pda([Buffer.from('pool'), u32(season), u16(shard)])), sys]);
+for (let m = 0; m < 4; m++) {
+  const acc = PublicKey.findProgramAddressSync([Buffer.from('market'), u16(m)], PROGRAM)[0];
+  if (!(await c.getAccountInfo(acc))) {
+    const data = Buffer.concat([crypto.createHash('sha256').update('global:init_market').digest().subarray(0, 8), u16(m)]);
+    const keys = [{ pubkey: admin.publicKey, isSigner: true, isWritable: true }, { pubkey: acc, isSigner: false, isWritable: true }, { pubkey: SystemProgram.programId, isSigner: false, isWritable: false }];
+    await sendAndConfirmTransaction(c, new Transaction().add(new TransactionInstruction({ programId: PROGRAM, keys, data })), [admin]);
+  }
+}
 const cfgPath = new URL('../../src/web/public/chain-local.json', import.meta.url);
-fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'local', rpc, program: programId, season, shard }, null, 2) + '\n');
-fs.writeFileSync(new URL('../.local-season.json', import.meta.url), JSON.stringify({ rpc, program: programId, season, shard, admin: [...admin.secretKey] }));
-console.log('season', season, 'ready · wrote', cfgPath.pathname, '+ onchain/.local-season.json · now run: node onchain/scripts/local-vrf.mjs');
+fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'local', rpc, program: programId, shard }, null, 2) + '\n');
+// prevSeason: local-vrf.mjs passes its monument when a town turns over from it into this season
+fs.writeFileSync(new URL('../.local-season.json', import.meta.url), JSON.stringify({ rpc, program: programId, season, prevSeason: current, shard, admin: [...admin.secretKey] }));
+console.log('season', season, current ? `(after season ${current}, now ended)` : '', 'active · wrote', cfgPath.pathname, '+ onchain/.local-season.json · now run: node onchain/scripts/local-vrf.mjs');

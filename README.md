@@ -20,7 +20,9 @@ npm run build && npm start   # the way it is hosted: one server that also serves
 
 Pages: `/` landing, `/play` the game, `/wiki` the game wiki, `/playtest` the guide for playtesters, `/admin` back
 office (needs `ADMIN_TOKEN`). Chain mode is opt-in:
-`/play?chain=1` (devnet, see `onchain/README.md`).
+`/play?chain=1` (devnet, see `onchain/README.md`). In chain mode the game stays covered until a Phantom wallet
+connects (and again after logging out or disconnecting); a new wallet picks a name once (`Name#1A2B`, unique, kept
+on chain), shown on the leaderboard and on its ghost.
 
 ## Layout
 

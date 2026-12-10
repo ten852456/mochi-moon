@@ -1,6 +1,6 @@
 import { randomAiBuild } from '../../sim/bot';
 import * as EG from '../features/town/eggs';
-import { cdTicks, simCarries, simulate } from '../../sim/combat';
+import { SIM_VERSION, cdTicks, simCarries, simulate } from '../../sim/combat';
 import { HEROES, HEROES_BY_ID, inLine, lineAffinity, ultGain, ultLevel, ultLv2Need, ultRuleText } from '../../sim/heroes';
 import { RULES, rulesOf, type RulesId } from '../../sim/rules';
 import { explain, reflectEvents, skillDamage, type Explanation } from '../../sim/explain';
@@ -20,7 +20,10 @@ import { cardBlob, saveCard, shareCard, type CardData } from '../features/run-en
 import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
 import type * as Chain from '../features/chain/chain';
+import { friendlyChainError } from '../features/chain/chainErrors';
 import { chainOn } from '../features/chain/chainMode';
+import type * as Board from '../features/chain/boardChain';
+import type * as ChainUi from '../features/chain/chainUi';
 
 import { GROUP_ICON, RELICS_BY_ID, relicFitsBuild, relicHint, relicText } from '../../sim/relics';
 import { T } from '../../sim/tuning';
@@ -43,11 +46,12 @@ import { checkUndo, dropUndo, holdUndo, offerUndo, snapshot, takeUndo } from '..
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNewsList, nextStepHTML, runPathHTML } from '../features/shop/runPath';
 import * as DS from '../features/shop/daySize';
+import * as MM from '../features/arena/modeMoon';
 import { planPicks } from '../features/shop/pickForMe';
 import { initSlotRow, pickableCard, slotRowHTML } from '../features/shop/slotRow';
 import { clearPick, goToPick, picked } from '../features/shop/pick';
 import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
-import { skillIcon } from '../art/assets';
+import { skillIcon, towerMusic } from '../art/assets';
 import { L, getLang } from '../../shared/i18n';
 import { MARKS_EN } from '../i18n/i18n_en';
 import { chipText, displayName, onLang, runErr, withLang } from '../i18n/lang';
@@ -64,7 +68,10 @@ import { radarHTML } from '../ui/heroStats';
 import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/shop/coach';
 import { saveBuildCard, type BuildCardImage } from '../features/run-end/shareCard';
 import * as FU from '../features/town/farmUI';
+import { FINDS, stardustMult } from '../../sim/farm';
+import { runStardust } from '../../shared/rewards';
 import * as VU from '../features/town/vaultUI';
+import * as BV from '../features/town/buildView';
 import * as RM from '../features/town/roomsUI';
 import * as TH from '../features/town/townHud';
 import * as TU from '../features/tower/towerUI';
@@ -72,6 +79,9 @@ import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
 import * as DC from '../features/town/defenseCard';
 import * as DU from '../features/town/duelCard';
+import * as DG from '../features/town/dailyGift';
+import * as DE from '../features/event/dailyEvent';
+import { cleanEvent, eventFightOpts, type DailyEvent } from '../../sim/events';
 import { esc } from '../ui/html';
 import * as IC from '../features/town/itemCards';
 import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
@@ -101,6 +111,8 @@ const pendingClaim = new Set<string>();
 let profileData: M.Profile | null = null;
 let profileLoading = false;
 let lbPeriod: M.Period = 'moon';
+/** chain mode: the board row whose disclosed build is shown (its rank), or null */
+let lbBuildRank: number | null = null;
 /** the player chose a leaderboard tab: it stays on the next visits */
 let lbPicked = false;
 /** this player has a Ranked run: Moon Points, a Ranked run in this browser's history, or one in progress */
@@ -143,8 +155,10 @@ let rankedAsk: 'idle' | 'loading' | 'error' = 'idle';
 let rankedGen = 0;
 /** the hero-pick launch animation is playing (a re-render must not allow a second start) */
 let launching = false;
-/** on-chain mode (opt-in: ?chain=1): connection state; the hero choices of a run being started (from the chain's VRF) */
+/** on-chain mode (the default on /play; ?chain=0 = the server game): connection state; the hero choices of a run being started (from the chain's VRF) */
 let C: typeof Chain;
+let CU: typeof ChainUi;
+let CB: typeof Board;
 let chainConn: 'off' | 'connecting' | 'ready' | 'error' = chainOn() ? 'connecting' : 'off';
 let chainChoices: string[] | null = null;
 /** their day-1 shops (published by the program with the choices) */
@@ -152,6 +166,12 @@ let chainPreview: Record<string, (R.Offer | null)[]> | null = null;
 /** the coming run's cosmetic seed (chain): the offered heroes are shown with the look the run will have */
 let chainLook = 0;
 let chainStarting = false;
+/** no automatic chain offer draw before this time (ms): set when one fails */
+let chainOfferRetryAt = 0;
+/** the arena mode of the hero offer on chain (a paid Ranked offer is kept until a hero is picked) */
+let chainChoiceMode: Chain.ChainMode = 'casual';
+/** Ranked on chain: the player pressed "draw" (a ticket is only spent on purpose, never by opening the tab) */
+let chainRankedAsk = false;
 let last: FightResponse | null = null;
 let lastDay = 0;
 let lastDamage = 0;
@@ -185,7 +205,7 @@ function onEnterView(v: View) {
       voice('welcome');
     }
   } else if (v === 'towerClimb') {
-    music('battle');
+    music(towerMusic(1)); // the climb switches to each zone's piece as it reaches it (towerScene)
   } else if (v === 'title') {
     music('town');
     if (!runActive() && !heroPrompted) {
@@ -579,6 +599,13 @@ function upDeltaHTML(owned: SkillInstance, v: string) {
 }
 
 function tipFor(key: string): string {
+  // a skill of a Hero Book build (kept or waiting): b:<hero>:<k|p>:<index>
+  if (key.startsWith('b:')) {
+    const [, h, w, i] = key.split(':');
+    const s = (w === 'p' ? VU.vault?.pending : VU.vault?.saves)?.[h];
+    const k = s?.build.skills[Number(i)];
+    return s && k ? tipBody(k, '', bonusTotals(s.build.skills, Number(i)).on) : '';
+  }
   const r = run;
   if (!r) return '';
   const [kind, n] = [key[0], Number(key.slice(2))];
@@ -604,10 +631,15 @@ function tipFor(key: string): string {
 
 /** Hero portrait: the chibi as inline SVG (look 0 = the class's designed look), breathing with CSS. Cached. */
 const heroSvgs: Record<string, string> = {};
+/** Any hero in exactly look `look` (other players' heroes: the leaderboard, Moon Duel's builds). */
 function heroArt(id: string, cls = '', look = 0) {
   const k = lookKey(id, look);
   heroSvgs[k] ??= renderChibi(rollLook(id, look));
   return `<span class="hero-art ${cls}" role="img" aria-label="${HEROES_BY_ID[id]?.name ?? id}">${heroSvgs[k]}</span>`;
+}
+/** One of the player's own heroes: its saved town look when it has one, as the arena draws it (combatScene: myLook). */
+function myHeroArt(id: string, cls = '', seed = 0) {
+  return heroArt(id, cls, myLook(id, seed));
 }
 
 function streakText(s: number) {
@@ -625,6 +657,8 @@ let previewHero: string | null = null;
 let pickFocus: string | null = null;
 /** hero select: the cards were already dealt in (the deal animation plays once per visit) */
 let pickDealt = false;
+/** the screens of a run: the arena shows the run's mode (render) */
+const RUN_VIEWS = new Set<View>(['shop', 'relic', 'fighting', 'result', 'lastchance', 'mark', 'over']);
 const runActive = () => !!run && (run.phase === 'shop' || run.phase === 'relic' || run.phase === 'lastchance' || run.phase === 'mark');
 /**
  * Where Play (and a tap on the arena) leads: a run in progress where it was left; a finished run whose end screen was
@@ -657,12 +691,15 @@ function arenaUp(then: () => void): boolean {
   return false;
 }
 
+// a hero dropped in the Tower's team picker redraws the screen
+TU.onTeamChange(() => render());
 function render() {
   if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && !arenaUp(render)) return;
   // leaving the hero select resets it: the next visit deals the 3 cards again, nothing open
   if (view !== 'title') {
     pickDealt = false;
     pickFocus = null;
+    MM.resetMoon();
   }
   if (view !== 'shop') drawerOpen = false;
   scene?.setPodium(view === 'title'); // hero select: the hero stands forward on a platform
@@ -678,6 +715,9 @@ function render() {
   // low run HP: the screen edges glow red in the shop (the fight has its own red vignette)
   const hpFrac = run && runActive() && view === 'shop' ? run.hp / R.startHpOf(run) : 1;
   document.body.classList.toggle('low-hp', hpFrac <= 0.3);
+  // the arena's sky and moon follow the mode: a run's own on its screens, on the hero select the mode the moon shows
+  const runMode = run && RUN_VIEWS.has(view) ? MM.runModeOf(run) : null;
+  scene?.setSky(runMode ?? (view === 'title' ? moonMode() : 'classic'));
   document.body.classList.toggle('crit', hpFrac <= 0.15);
   const logoEl = document.querySelector<HTMLElement>('header .logo');
   if (logoEl) {
@@ -711,7 +751,7 @@ function render() {
   const boxKeep = box0 ? { b: box0.dataset.b, top: box0.scrollTop, open: [...box0.querySelectorAll('details')].map((d) => d.open) } : null;
   // the town's Today / idle cards keep their scroll through a redraw (the open town refreshes its farm now and then)
   const cardKeep = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].map((e) => [e.className, e.scrollTop] as const);
-  $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML();
+  $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML() + BV.buildPopHTML();
   toast = '';
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
   for (const [cls, top] of cardKeep) {
@@ -726,6 +766,7 @@ function render() {
   }
   IC.keepItemCard($panel);
   clearPick($panel);
+  if (view === 'town' && selected === 'market') MK.marketAfterRender($panel);
   if (view === 'shop' && run) {
     syncChains($panel, run);
     hudAfterRender($panel, run);
@@ -839,12 +880,45 @@ let pickMode: 'casual' | 'ranked' = fetchStore('mochi.mode') === 'ranked' ? 'ran
 const RULES_KEY = 'mochi.rules';
 let pickRules: RulesId = fetchStore(RULES_KEY) === 'classic' ? 'classic' : 'sprint';
 /** a Sprint can start here: Casual only, never on chain (the program plays Classic), never the guided first run (its steps are written for Classic) */
-const sprintOk = () => pickMode === 'casual' && !chainOn() && !seedPick && !tutorialFight && !document.querySelector('.gd-root');
+const sprintPossible = () => !chainOn() && !seedPick && !tutorialFight && !document.querySelector('.gd-root');
+const sprintOk = () => pickMode === 'casual' && sprintPossible();
 /** the rules the next run starts with */
 const startRules = (): RulesId => (sprintOk() ? pickRules : 'classic');
+/** the arena mode the moon shows on the hero select: Ranked, or the Casual run's size (Sprint / Classic) */
+const moonMode = (): MM.MoonMode => (runActive() ? MM.runModeOf(run!) : pickMode === 'ranked' ? 'ranked' : startRules());
+/** a mode picked on the moon: Ranked or Casual, and the Casual run's size; a new mode deals new heroes */
+function setMoonMode(m: MM.MoonMode) {
+  if (m === moonMode()) return;
+  pickMode = m === 'ranked' ? 'ranked' : 'casual';
+  store('mochi.mode', pickMode);
+  if (m !== 'ranked' && sprintPossible()) {
+    pickRules = m;
+    store(RULES_KEY, pickRules);
+  }
+  // a Ranked offer shown earlier may have been used in another tab: check it again (same offer = no re-render)
+  if (pickMode === 'ranked' && rankedSeed !== null && rankedAsk !== 'loading') askRankedOffer();
+  pickDealt = false;
+  pickFocus = null;
+}
+const moonName = MM.modeName;
+const moonMeta = (m: MM.MoonMode) =>
+  m === 'ranked'
+    ? L(`ชนะ ${RULES.classic.winTarget} · ตั๋ว ${FU.rankedTickets()} ใบ`, `${RULES.classic.winTarget} wins · ${FU.rankedTickets()} tickets`)
+    : L(`ชนะ ${RULES[m].winTarget} · ~${DS.runMinutes(m, DS.dayMinutes())} นาที`, `${RULES[m].winTarget} wins · ~${DS.runMinutes(m, DS.dayMinutes())} min`);
+/** the cards on the moon: Sprint only where a Sprint can start (off chain, not the guided first run) */
+function moonCards(): MM.ModeCard[] {
+  const casual = L('ทั่วไป', 'Casual');
+  const cards: MM.ModeCard[] = [];
+  if (sprintPossible()) cards.push({ id: 'sprint', tag: casual, name: moonName('sprint'), meta: moonMeta('sprint'), desc: L('ฟรี เล่นได้ไม่จำกัด · ได้ของวิเศษตั้งแต่วันแรก', 'Free, unlimited · a relic on day 1') });
+  cards.push({ id: 'classic', tag: casual, name: moonName('classic'), meta: moonMeta('classic'), desc: L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust'), extraHTML: sprintPossible() ? `<small class="amm-note">${DS.classicOnlyText()}</small>` : '' });
+  cards.push({ id: 'ranked', tag: L('ซีซัน', 'Season'), name: moonName('ranked'), meta: moonMeta('ranked'), desc: L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes'), extraHTML: RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank()) });
+  return cards;
+}
 /** the town's rank pill: tier and Moon Points, one tap to the leaderboard (asks the server once a minute at most) */
 let rankAsked = 0;
 function rankPillHTML() {
+  // Moon Points are the server game's (its rating): chain mode shows the plain leaderboard button
+  if (chainOn()) return `<button class="rk-hudbtn" data-a="leaderboard" aria-label="${L('กระดานผู้นำ', 'Leaderboard')}">${icon('trophy')}<b>${L('กระดานผู้นำ', 'Leaderboard')}</b></button>`;
   if (Date.now() - rankAsked > 60_000) {
     rankAsked = Date.now();
     void RU.loadRank(M.playerId()).then((r) => {
@@ -874,7 +948,7 @@ function renderTown() {
     // the Tower has its own header (towerUI.ts), so its one-line description would only repeat it
     // the Tower has its own header; the Hero Hall opens on its heroes (owner 2026-12-03: what you have, at once)
     let body = b.id === 'tower' || b.id === 'hall' ? '' : `<p>${b.desc}</p>`;
-    if (b.id === 'lumber' || b.id === 'mine' || b.id === 'shrine') body += FU.landmarkHTML(b.id, (h) => heroArt(h, 'small'));
+    if (b.id === 'lumber' || b.id === 'mine' || b.id === 'shrine') body += FU.landmarkHTML(b.id, (h) => myHeroArt(h, 'small'));
     if (b.id === 'arena') {
       body += FU.arenaGateHTML();
       if (runActive()) {
@@ -891,7 +965,8 @@ function renderTown() {
         done ? `<button data-a="lastResults">${L('ผลรอบล่าสุด', 'Last run results')}</button>` : ''
       }<button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
     } else if (b.id === 'board') {
-      body += FU.feedHTML() + FU.monumentHTML();
+      // the town feed is the server game's news (its players' towns): not shown in chain mode
+      body += (chainOn() ? '' : FU.feedHTML()) + FU.monumentHTML();
       body += `<div class="actions"><button class="primary" data-a="leaderboard">${L('🏆 กระดานผู้นำ', '🏆 Leaderboard')}</button><button data-a="profile">${L('โปรไฟล์และประวัติ', 'Profile and history')}</button></div>`;
     } else if (b.id === 'tower') {
       askVault(['town']);
@@ -915,14 +990,14 @@ function renderTown() {
     } else if (b.id === 'hall') {
       askVault(['town']);
       // what you have first (owner 2026-12-03), then the Seals, the profile and finds
-      body += FU.hallFarmHTML(VU.vault?.saves ?? {}, (h) => heroArt(h, 'small')) + VU.hallVaultHTML();
+      body += FU.hallFarmHTML(VU.vault?.saves ?? {}, (h) => myHeroArt(h, 'small')) + VU.hallVaultHTML();
       body += `<div class="actions"><button class="primary" data-a="profile">${L('โปรไฟล์และประวัติของฉัน', 'My profile and history')}</button><button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
       body += FU.findsHTML();
       body += `<p class="muted">${L(
         `ฮีโร่ทั้งหมด ${HEROES.length} ตัว · แต่ละรอบสุ่มให้เลือก ${R.HERO_CHOICES} ตัวจากคนละสาย`,
         `${HEROES.length} heroes · each run offers ${R.HERO_CHOICES} at random, from different styles`,
       )}</p><div class="heroes">${HEROES.map(
-        (h) => `<div class="card line-${h.line}">${heroArt(h.id, 'small')}<div class="nm">${h.name}</div><div class="tag">${lineLabel(h.line)}</div>
+        (h) => `<div class="card line-${h.line}">${myHeroArt(h.id, 'small')}<div class="nm">${h.name}</div><div class="tag">${lineLabel(h.line)}</div>
           <div class="desc"><b>${L('วิธีเล่น:', 'Play style:')}</b> ${h.style}</div>
           <div class="desc"><b>${L('ความสามารถ:', 'Passive:')}</b> ${h.passive}</div>
           <div class="desc">${ultHTML(h)}</div>
@@ -945,14 +1020,26 @@ function renderTown() {
       <button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
   if (!b) popped = null;
-  // "While you were away": what the saved builds did (asked at most once a minute; the card is inside Today)
-  DC.loadDefense(() => {
-    if (view === 'town') render();
-  });
-  // the Moon Duel row (asked at most once a minute; hidden before the first run)
-  DU.loadDuel(() => {
-    if (view === 'town') render();
-  });
+  // "While you were away" and the Moon Duel row: the server game's (its saved builds, its fights); chain mode has
+  // neither (a duel moves town wood, so it needs trust: it waits for a port to the program), so it never asks
+  if (!chainOn()) {
+    // "While you were away": what the saved builds did (asked at most once a minute; the card is inside Today)
+    DC.loadDefense(() => {
+      if (view === 'town') render();
+    });
+    // the Moon Duel row (asked at most once a minute; hidden before the first run)
+    DU.loadDuel(() => {
+      if (view === 'town') render();
+    });
+    // the Moon Gift row (the daily reward; asked at most once a minute, at once when the day turned)
+    DG.loadDaily(() => {
+      if (view === 'town') render();
+    });
+    // today's Daily Event (asked once, and again when the game day turns)
+    DE.loadEvent(() => {
+      if (view === 'town' || view === 'title') render();
+    });
+  }
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   // the Today card counts the Tower's climbs left
   if (!towerAsked) {
@@ -963,9 +1050,9 @@ function renderTown() {
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
   return TH.townScreenHTML(
-    { heroArt: (h) => heroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!chainOn() && !!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain() },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab: townTab, restoreOpen, steps: FS.firstStepsHTML(), away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
-    detail,
+    detail + (chainOn() ? '' : DG.giftModalHTML()),
   );
 }
 
@@ -975,7 +1062,7 @@ const waitingDay = (r: R.RunState) => (r.phase === 'lastchance' || r.phase === '
 function townRunDay(): TH.TownHudCtx['runDay'] {
   if (!runActive()) return null;
   const r = run!;
-  return { day: waitingDay(r), wins: r.wins, target: R.winTargetOf(r), mins: DS.dayMinutes(), hero: HEROES_BY_ID[r.hero]?.name ?? '', art: heroArt(r.hero, 'tiny') };
+  return { day: waitingDay(r), wins: r.wins, target: R.winTargetOf(r), mins: DS.dayMinutes(), hero: HEROES_BY_ID[r.hero]?.name ?? '', art: myHeroArt(r.hero, 'tiny') };
 }
 
 /**
@@ -987,7 +1074,7 @@ function townAgain(): TH.TownHudCtx['again'] {
   if (run || chainOn()) return null;
   const plan = replayNow();
   if (plan?.go !== 'start') return null;
-  return { art: heroArt(plan.hero, 'tiny'), hero: HEROES_BY_ID[plan.hero].name, label: plan.label, note: plan.note };
+  return { art: myHeroArt(plan.hero, 'tiny'), hero: HEROES_BY_ID[plan.hero].name, label: plan.label, note: plan.note };
 }
 
 /**
@@ -1032,6 +1119,17 @@ function askRankedOffer() {
     },
   );
 }
+/** on chain the town (tickets, stardust, eggs) and the store change with each run start / finish: read them again now,
+ *  so the hero screen never shows a ticket that was already spent */
+function chainTownChanged() {
+  farmAsked = false;
+  vaultAsked = false;
+  void FU.loadFarm(() => render());
+}
+/** the finish_run of a run that just ended on chain, then the town read again */
+function chainFinishUi() {
+  void C.chainFinish(playerName()).then(chainTownChanged, (e) => { toast = (e as Error).message; render(); });
+}
 /** the Ranked offer was used up or refused: forget it and drop any answer still on its way */
 function dropRankedOffer() {
   rankedSeed = null;
@@ -1067,14 +1165,34 @@ function sealNeed(): string[] | undefined {
 }
 function heroOffer(): string[] {
   if (!chainOn()) return offerOf(offerSeed());
-  if (!chainChoices && chainConn === 'ready' && !chainStarting && !runActive()) {
+  // a paid Ranked offer stays on screen until a hero is picked; a free Casual one gives way when Ranked is drawn
+  if (chainChoices && chainChoiceMode === 'ranked') pickMode = 'ranked';
+  // (a waiting Casual offer must not block the Ranked draw the player asked for: chainBeginRun drops it first)
+  if (chainChoices && chainChoiceMode !== pickMode && !(pickMode === 'ranked' && chainRankedAsk)) return [];
+  const want = pickMode === 'casual' || (chainRankedAsk && !FU.outOfRuns());
+  // after a failed draw, wait before the next automatic one: every render calls this, and an error renders
+  const resting = Date.now() < chainOfferRetryAt;
+  if ((!chainChoices || chainChoiceMode !== pickMode) && want && chainConn === 'ready' && !chainStarting && !resting && !runActive()) {
     chainStarting = true;
-    void C.chainBeginRun().then(
-      (c) => { chainChoices = c.choices; chainPreview = c.preview; chainLook = c.lookSeed; chainStarting = false; render(); },
-      (e) => { chainStarting = false; toast = (e as Error).message; render(); },
+    const mode = pickMode;
+    void C.chainBeginRun(mode).then(
+      (c) => {
+        chainChoices = c.choices; chainPreview = c.preview; chainLook = c.lookSeed; chainChoiceMode = c.mode;
+        chainStarting = false; chainRankedAsk = false; pickDealt = false;
+        chainTownChanged();
+        render();
+      },
+      (e) => {
+        chainStarting = false; chainRankedAsk = false; toast = (e as Error).message;
+        chainOfferRetryAt = Date.now() + 30_000;
+        // a Ranked draw may have dropped the Casual offer (drop_pick) before it failed: that offer is gone on chain
+        if (chainChoiceMode === 'casual' && mode === 'ranked') chainChoices = null;
+        chainTownChanged();
+        render();
+      },
     );
   }
-  return chainChoices ?? [];
+  return chainChoiceMode === pickMode ? chainChoices ?? [] : [];
 }
 /**
  * The day-1 shop of an offered hero, card bonuses included: shown before the pick (intended gameplay information).
@@ -1083,7 +1201,15 @@ function heroOffer(): string[] {
 function day1Shop(id: string): (R.Offer | null)[] {
   if (chainOn()) return chainPreview?.[id] ?? [];
   const seed = offerSeed();
-  return seed === null ? [] : R.newRun(id, seed, 'preview').shop;
+  return seed === null ? [] : R.newRun(id, seed, 'preview', undefined, undefined, startEvent(pickMode)).shop;
+}
+/**
+ * The Daily Event (features/event/dailyEvent.ts) a new run of this mode plays under: today's, for a Casual or Sprint
+ * run off chain. Never Ranked (arena equality), never chain mode (the program plays the plain fight), never the guided
+ * first run. The run keeps it to its end; its first fight tells the server, which checks it is today's.
+ */
+function startEvent(mode: RP.ArenaMode): DailyEvent | null {
+  return mode === 'casual' && !chainOn() && !seedPick && !FS.beforeFirstRun() ? DE.todayEvent() : null;
 }
 function day1HTML(id: string) {
   const shop = day1Shop(id).filter((o): o is R.Offer => !!o);
@@ -1099,6 +1225,8 @@ const offerLook = (id: string) => {
   const seed = offerSeed();
   return seed === null ? 0 : R.lookFor(seed, id);
 };
+/** the look a hero card on the pick screen shows: the arena's preview must use the same one */
+const pickLook = (id: string) => (chainOn() || (pickMode === 'ranked' ? rankedSeed : nextSeed) != null ? offerLook(id) : 0);
 
 function renderTitle() {
   if (!runActive() && !RU.cachedRank() && Date.now() - rankAsked > 60_000) {
@@ -1109,20 +1237,11 @@ function renderTitle() {
   }
   if (!vaultAsked) askVault(['title']); // the first-runs offer guarantee reads the store
   const offered = runActive() ? [] : heroOffer().map((id) => HEROES_BY_ID[id]);
-  // arena modes (farm): Casual is free, Ranked costs a ticket
+  // arena modes (farm): Casual is free, Ranked costs a ticket; the moon above the heroes picks one (modeMoon.ts)
   const noRuns = !runActive() && pickMode === 'ranked' && FU.outOfRuns();
-  const tickets = FU.rankedTickets();
-  const modeTabs = runActive()
-    ? ''
-    : `<div class="mode-tabs" role="tablist">
-      <button role="tab" class="mode casual${pickMode === 'casual' ? ' on' : ''}" aria-selected="${pickMode === 'casual'}" data-a="pickMode" data-i="casual" data-key="c"><b>${L('ทั่วไป', 'Casual')}</b><small>${L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust')}</small></button>
-      <button role="tab" class="mode ranked${pickMode === 'ranked' ? ' on' : ''}" aria-selected="${pickMode === 'ranked'}" data-a="pickMode" data-i="ranked" data-key="r"><b>${L('แรงค์', 'Ranked')} ${FU.resIcon('ticket')}×${tickets}</b><small>${L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes')}</small>${RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank())}</button>
-    </div>`;
-  // the size of a Casual run: Sprint (5 wins) or Classic (10 wins), each with its length at this player's own pace
-  const rulesTab = (id: RulesId, key: string) => `<button role="tab" class="rules-tab${pickRules === id ? ' on' : ''}" aria-selected="${pickRules === id}" data-a="pickRules" data-i="${id}" data-key="${key}" aria-label="${esc(DS.rulesChoiceText(id, DS.dayMinutes()))}"><b>${DS.rulesName(id)}</b><small>${L(`ชนะ ${RULES[id].winTarget}`, `${RULES[id].winTarget} wins`)} · ${L(`~${DS.runMinutes(id, DS.dayMinutes())} นาที`, `~${DS.runMinutes(id, DS.dayMinutes())} min`)}</small></button>`;
-  const rulesTabs = !runActive() && sprintOk() ? `<div class="rules-tabs" role="tablist" aria-label="${esc(L('ความยาวของรอบ', 'Run length'))}">${rulesTab('sprint', 's')}${rulesTab('classic', 'l')}</div><p class="rules-note">${DS.classicOnlyText()}</p>` : '';
+  const mode = moonMode();
   const shown = runActive() ? rulesOf(run) : RULES[startRules()];
-  const look = (id: string) => (chainOn() || (pickMode === 'ranked' ? rankedSeed : nextSeed) != null ? offerLook(id) : 0);
+  const look = pickLook;
   // the arena fills the screen; 3 cards are dealt over it. Tap one → it flips to its details and slides aside while
   // that hero steps onto a platform in the arena, the radar slides in on the left and Start waits under the hero.
   // Focus / back are DOM class swaps (pickFocusDom), so the motion is never cut by a re-render; pickFocus only
@@ -1144,7 +1263,7 @@ function renderTitle() {
         <div class="pk-face pk-front">
           <span class="pk-shine" aria-hidden="true"></span>
           <span class="pk-own">${ownWord(h.id)}</span>
-          ${heroArt(h.id, '', look(h.id))}
+          ${myHeroArt(h.id, '', look(h.id))}
           <b class="pk-nm">${h.name}</b>
           <span class="pk-tag">${lineLabel(h.line)}</span>
           ${pickStatusHTML(h.id)}
@@ -1166,29 +1285,41 @@ function renderTitle() {
     `แพ้เสียเลือด ${R.damageFor(1)}–${R.LOSS_CAP} ตามวัน · สู้กับ build ของผู้เล่นอื่นในวันเดียวกัน`,
     `a loss costs ${R.damageFor(1)}–${R.LOSS_CAP} HP depending on the day · you fight other players’ builds from the same day`,
   );
-  return `<div class="pickv${pickFocus ? ' has-focus' : ''}${deal ? ' deal' : ''}">
-  ${stageSlot(true, 'pick-stage bleed')}
+  // the arena's slot sits beside .pickv, not in it: the moon zoom scales .pickv, and layout.ts would read a scaled slot
+  return `${stageSlot(true, 'pick-stage bleed')}<div class="pickv${pickFocus ? ' has-focus' : ''}${deal ? ' deal' : ''}"${MM.pickvAttrs(mode)}>
   <div class="pk-veil" aria-hidden="true"></div>
   <div class="pk-top">
     <button class="ghost back" data-a="town" data-key="Escape" aria-label="${esc(L('กลับเมือง', 'Back to town'))}">←</button>
-    <label class="name"><span aria-hidden="true">✏</span> <input id="name" maxlength="24" value="${esc(fetchStore(NAME_KEY) ?? '')}" placeholder="${L('ชื่อของคุณ', 'Your name')}" aria-label="${esc(L('ชื่อของคุณ', 'Your name'))}"></label>
+    ${chainOn() ? '' : `<label class="name"><span aria-hidden="true">✏</span> <input id="name" maxlength="24" value="${esc(fetchStore(NAME_KEY) ?? '')}" placeholder="${L('ชื่อของคุณ', 'Your name')}" aria-label="${esc(L('ชื่อของคุณ', 'Your name'))}"></label>`}
   </div>
-  <div class="pk-head${rulesTabs ? ' has-choice' : ''}">
+  <div class="pk-head${runActive() ? '' : ' has-moon'}">
+    ${runActive() ? '' : MM.moonButtonHTML(mode, moonName(mode), moonMeta(mode))}
     <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
-    ${rulesTabs}
     <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${shown.winTarget}`, `${shown.winTarget} wins`)} <span class="sep">·</span> ❤ ${shown.startHp} HP</p>
     <p class="pk-rules-full info-det">${esc(rules)}</p>
+    ${runActive() ? '' : DE.eventCardHTML('pick', startEvent(pickMode))}
     ${!runActive() && FU.farm ? `<p class="pk-mine"><span class="own-have">${L(`มีแล้ว ${FU.farm.owned.length}/${HEROES.length}`, `Yours ${FU.farm.owned.length}/${HEROES.length}`)}</span><span class="own-trial">${L(`ทดลองเล่น ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`, `Trial ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`)}</span></p>` : ''}
   </div>
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
-  ${modeTabs ? `<div class="pk-modes">${modeTabs}${noRuns ? `<p class="toast">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>` : ''}</div>` : ''}
-  <div class="pk-cards">${cards}${!runActive() && !chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}</div>
+  <div class="pk-cards">${cards}${noRuns && !offered.length ? noTicketHTML() : ''}${!noRuns && !runActive() && !chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}${!runActive() && chainOn() && !offered.length ? chainDrawHTML(noRuns) : ''}</div>
   ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
-  <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${rulesTabs && pickRules === 'sprint' ? L('เริ่มสปรินต์', 'Start Sprint') : L('เริ่ม!', 'Start!')} ▶</button>
+  <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${mode === 'sprint' ? L('เริ่มสปรินต์', 'Start Sprint') : mode === 'ranked' ? L('เริ่มแรงค์', 'Start Ranked') : L('เริ่ม!', 'Start!')} ▶</button>
   <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}
-  </div>`;
+  </div>${runActive() ? '' : MM.moonViewHTML(moonCards(), mode)}`;
 }
+
+/** Hero select on chain with no offer shown: drawing (VRF on its way), or Ranked waiting for the player to spend a ticket */
+const chainDrawHTML = (noRuns: boolean) =>
+  chainStarting || pickMode === 'casual'
+    ? `<p class="muted">${L('กำลังสุ่มฮีโร่บน chain…', 'Drawing your heroes on chain…')}</p>`
+    : noRuns
+      ? ''
+      : `<p><button class="primary" data-a="chainDraw">${L(`สุ่มฮีโร่แรงค์ (ใช้ตั๋ว 1 ใบ ${FU.resIcon('ticket')})`, `Draw Ranked heroes (uses 1 ${FU.resIcon('ticket')})`)}</button></p>`;
+
+/** Hero select, Ranked with no ticket left: shown where the cards would be (the way out is Casual, always free) */
+const noTicketHTML = () =>
+  `<p class="toast pk-noticket">${L('ไม่มีตั๋วแรงค์ · เล่นแบบทั่วไปได้ฟรี หรือทำตั๋วจากไม้และแร่ที่สนามประลอง (ได้ฟรีวันละ 1 ใบ)', 'No ranked tickets · play Casual for free, or craft one from wood and ore at the arena (1 free every day)')} <button class="primary" data-a="pickMode" data-i="casual">${L('เล่นแบบทั่วไป', 'Play Casual')}</button> <button data-a="town">${L('ไปเมือง', 'Go to town')}</button></p>`;
 
 // ---------- who is whose (owner 2026-12-03: the pick and the Hero Hall say it in the same words and colours) ----------
 /** have = owned · trial = today's free rotation (the Arena only) · none = not owned (a Ranked offer can still deal it) */
@@ -1218,7 +1349,7 @@ function allHeroesStripHTML(): string {
   const order = { have: 0, trial: 1, none: 2 } as const;
   const list = [...HEROES].sort((a, b) => order[heroOwnState(a.id)] - order[heroOwnState(b.id)]);
   const chips = list
-    .map((h) => `<span class="pk-chip own-${heroOwnState(h.id)}" title="${esc(`${h.name} · ${ownWord(h.id)}`)}">${heroArt(h.id, 'tiny', 0)}<small>${esc(h.name)}</small></span>`)
+    .map((h) => `<span class="pk-chip own-${heroOwnState(h.id)}" title="${esc(`${h.name} · ${ownWord(h.id)}`)}">${myHeroArt(h.id, 'tiny', 0)}<small>${esc(h.name)}</small></span>`)
     .join('');
   const n = FU.farm.owned.length;
   return `<div class="pk-all glass"><b>${L(`ฮีโร่ทั้งหมด · มีแล้ว ${n}/${HEROES.length}`, `All heroes · yours ${n}/${HEROES.length}`)}</b><div class="pk-chips">${chips}</div><button class="small ghost" data-a="goto" data-i="hall">${L('ปลดที่หอฮีโร่', 'Unlock in the Hero Hall')}</button></div>`;
@@ -1245,7 +1376,7 @@ function pickFocusDom(id: string | null) {
     c.classList.toggle('focused', on);
     c.setAttribute('aria-expanded', String(on));
   });
-  scene.idle(id, id && nextSeed != null ? R.lookFor(nextSeed, id) : 0);
+  scene.idle(id, id ? pickLook(id) : 0);
   const stats = root.querySelector<HTMLElement>('.pk-stats');
   const start = root.querySelector<HTMLElement>('.pk-start');
   if (id) {
@@ -1281,6 +1412,7 @@ function startHero(id: string): 'ok' | 'wait' | 'no' {
   }
   const mode = pickMode;
   const rules = startRules();
+  const event = startEvent(mode);
   // a Sprint has a relic on day 1: the server deals that offer (the run's relic seed is the server's), asked while the hero steps in
   type SprintOffer = { relics: string[]; re: string[][] } | null;
   const offer: Promise<SprintOffer> = rules === 'sprint'
@@ -1294,11 +1426,16 @@ function startHero(id: string): 'ok' | 'wait' | 'no' {
     seedPick = null;
     pickFocus = null;
     pickDealt = false;
-    run = R.newRun(id, seed, uid(), undefined, rules);
+    run = R.newRun(id, seed, uid(), undefined, rules, event);
     run.mode = mode; // arena mode (farm): the server records it on day 1
     // no answer = no day-1 relic (the server would refuse a relic it did not deal): the shop opens
     if (rules === 'sprint') R.setRelicOffer(run, dealt?.relics ?? [], dealt?.re ?? []);
-    track('run_start', { hero: id, mode, rules });
+    track('run_start', { hero: id, mode, rules, ...(event ? { event: event.kind } : {}) });
+    if (event) {
+      // said once as the run starts (the upright phone's shop has no room for the chip)
+      const e = DE.eventLine(event);
+      toast = L(`${e.icon} อีเวนต์ของรอบนี้ · ${e.name}: ${e.fx}`, `${e.icon} This run's event · ${e.name}: ${e.fx}`);
+    }
     heroVoice(id, 'pick', true); // the hero greets you in its own voice (sim v21)
     view = phaseView(run); // the day-1 shop; a Sprint's day-1 relic first
     saveRun();
@@ -1811,7 +1948,7 @@ function renderShop() {
   // One screen, no page scroll: hero + fight on the left, the bunny's stall (cards) in the middle, and the skill list
   // in a drawer that slides in from the right after a buy (or from "My skills"). Cards are bought by holding them.
   return `<div class="shopv shop2${drawerOpen ? ' drawer-open' : ''}">
-  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold), DS.sizeText(DS.dayMinutes()))}
+  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold), DS.sizeText(DS.dayMinutes()), DE.eventCardHTML('run', cleanEvent(r.event)))}
   ${runPathHTML(r, DS.dayMinutes())}
   <aside class="sv-side">
     ${stageSlot(true, 'sv-slot')}
@@ -1825,6 +1962,7 @@ function renderShop() {
     <div class="sv-fight">
       ${fightWait ? `<button class="primary fightbtn finding" data-a="fight" disabled aria-busy="true"><span class="fb-find" role="status">⚔ ${L('กำลังหาคู่ต่อสู้…', 'Finding an opponent…')}</span></button>` : `<button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>`}
       <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>
+      ${chainOn() && r.day > 1 ? `<button class="ghost small" data-a="chainLast" title="${esc(L('ดูไฟต์ล่าสุดของรอบนี้อีกครั้ง (ดูได้จนจบรอบ)', 'Watch the last fight of this run again (until the run is over)'))}">▶ ${L('ไฟต์ล่าสุด', 'Last fight')}</button>` : ''}
       ${rerollHTML(r, 'fb-reroll')}
       ${pickForMeHTML(r, nPick, 'fb-pick')}
     </div>
@@ -2167,7 +2305,7 @@ function renderFighting() {
     const wins = Math.max(0, run.wins - (last.won ? 1 : 0));
     const hearts = lastHearts;
     const stars = Array.from({ length: R.winTargetOf(run) }, (_, i) => `<i class="${i < wins ? 'on' : ''}"></i>`).join('');
-    top = `<span class="fv-day">${L('วันที่', 'Day')} ${lastDay}</span>
+    top = `${MM.modeBadgeHTML(MM.runModeOf(run))}<span class="fv-day">${L('วันที่', 'Day')} ${lastDay}</span>
       <span class="fv-stars" role="img" aria-label="${esc(L(`ชนะ ${wins} จาก ${R.winTargetOf(run)}`, `${wins} of ${R.winTargetOf(run)} wins`))}">${stars}<small>${wins}/${R.winTargetOf(run)}</small></span>
       <span class="fv-hearts" aria-label="${esc(L(`หัวใจ ${hearts} จาก ${R.startHpOf(run)}`, `Hearts ${hearts} of ${R.startHpOf(run)}`))}">❤ ${hearts}/${R.startHpOf(run)}</span>`;
   }
@@ -2378,6 +2516,16 @@ function claimReward(r: R.RunState) {
     runId: r.id, hero: r.hero, wins: r.wins, losses: r.losses, days: r.log.length, conceded: !!r.conceded, at: Date.now(),
     bestFightId: best?.fightId, bestText: best?.text, bestTextEn: best?.textEn, mode: r.mode ?? 'casual', ...(r.rules ? { rules: r.rules } : {}),
   };
+  // chain mode: the program pays the run (finish_run, chainFinishUi), never the server. The end screen shows what it
+  // pays: the same formula (engine::farm::run_stardust / run_stardust_casual = runStardust × stardustMult)
+  if (chainOn()) {
+    const nth = Math.max(1, FU.farm?.casualRuns ?? 1);
+    const stardust = Math.round(runStardust('classic', r.wins, r.losses).stardust * stardustMult(r.mode ?? 'casual', nth));
+    M.rememberClaim(r.id, { stardust });
+    M.saveLocalRun({ ...summary, stardust });
+    pendingClaim.delete(r.id);
+    return;
+  }
   M.saveLocalRun(summary);
   // given up before its first fight: the server has no record of the run (it would answer 404), and there is
   // nothing to pay, so it is not claimed
@@ -2827,7 +2975,7 @@ function renderReplayDone() {
         ? `<p class="small">${L('หมดเวลา: ตัวนี้ถอยให้ตัวถัดไปเข้า', 'Time ran out: this hero stepped back for the next one')}</p>`
         : ''
   }</div>
-  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button>${d?.build && d.practiceLeft > 0 && d.builds.some((b) => b.id === d.build) ? `<button data-a="duelGo" data-i="${esc(d.build)}">${L('ฝึกซ้อมอีกไฟต์', 'Practice again')}</button>` : ''}<button class="primary" data-a="leaveReplay" data-key="Enter">${d ? L('กลับเมือง', 'Back to town') : f.tower ? L('กลับหอเวท', 'Back to the Tower') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
+  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button>${d?.build && d.practiceLeft > 0 && d.builds.some((b) => b.id === d.build) ? `<button data-a="duelGo" data-i="${esc(d.build)}">${L('ฝึกซ้อมอีกไฟต์', 'Practice again')}</button>` : ''}<button class="primary" data-a="leaveReplay" data-key="Enter">${d ? L('กลับเมือง', 'Back to town') : f.tower ? L('กลับหอเวท', 'Back to the Tower') : f.id === CHAIN_LAST ? L('กลับไปที่รอบ', 'Back to your run') : L('เล่นเกมของคุณ', 'Play your own game')}</button></div>
   </div>
   <div class="rv-main glass">
   ${x ? P.fightHighlights(x) : ''}
@@ -2845,7 +2993,8 @@ function renderReplayDone() {
 function renderProfile() {
   if (!profileData && !profileLoading) {
     profileLoading = true;
-    void M.getProfile(M.playerId()).then((p) => {
+    // chain mode: the server knows nothing of this wallet: this browser's runs, plus the chain's card (chainProfileCard)
+    void (chainOn() ? Promise.resolve(null) : M.getProfile(M.playerId())).then((p) => {
       profileLoading = false;
       // the server may not have profiles yet: fall back to this browser's finished runs
       profileData = p && (p.runs || p.last.length) ? p : M.localProfile();
@@ -2853,21 +3002,42 @@ function renderProfile() {
       if (view === 'profile') render();
     });
   }
-  return P.profilePage(profileData, M.serverName() ?? playerName(), profileLoading, heroArt);
+  return P.profilePage(profileData, M.serverName() ?? playerName(), profileLoading, myHeroArt, chainProfileCard());
+}
+/** chain mode: the profile page's card of what the chain holds (best score, runs, wallet); read once per visit */
+let chainProf: Chain.ChainProfile | null = null;
+let chainProfAsked = 0;
+function chainProfileCard(): string {
+  if (!chainOn()) return '';
+  if (Date.now() - chainProfAsked > 15_000) {
+    chainProfAsked = Date.now();
+    void C.chainProfile().then((p) => { chainProf = p; if (view === 'profile') render(); }, () => {});
+  }
+  const p = chainProf;
+  const best = p ? `${Math.floor(p.bestScore / 100)} ${L('ชนะ', 'W')} · ${p.bestScore % 100} ${L('เลือด', 'HP')}` : '…';
+  return `<section class="mm-card chain-prof"><h2>⛓ ${L('บนเชน', 'On chain')}</h2>
+    <p class="muted small">${L('ข้อมูลด้านล่างหน้านี้เป็นสถิติที่เซิร์ฟเวอร์จดไว้ ส่วนนี้อ่านจากเชนโดยตรง', 'The stats below are the server’s records; this card is read from the chain itself')}</p>
+    <div class="cp-row"><span>${L('ดีที่สุดในซีซัน', 'Season best')}</span><b>${best}</b></div>
+    <div class="cp-row"><span>${L('รอบที่เริ่ม', 'Runs started')}</span><b>${p ? p.runsStarted : '…'}</b></div>
+    <div class="cp-row"><span>${L('กระเป๋า', 'Wallet')}</span><b>${p ? `${p.owner.slice(0, 4)}…${p.owner.slice(-4)}` : '…'}</b></div>
+    <button class="small" data-a="chainProfile">${L('เปิดโปรไฟล์บนเชน', 'Open the on-chain profile')}</button></section>`;
 }
 
 function renderLeaderboard() {
   if (!lbData && !lbLoading) {
     lbLoading = true;
     const period = lbPeriod;
-    void M.getLeaderboard(period).then((lb) => {
+    // chain mode: the live public board from chain data (Arena tabs); the Tower tab is unchanged
+    const read = chainOn() && period !== 'tower' ? CB.chainLeaderboard().catch(() => null) : M.getLeaderboard(period);
+    void read.then((lb) => {
       if (period !== lbPeriod) return;
       lbLoading = false;
       lbData = lb ?? { entries: [] };
       if (view === 'leaderboard') render();
     });
   }
-  return P.leaderboardPage(lbPeriod, lbData && lbData.entries.length ? lbData : null, lbLoading, M.localHistory(), heroArt);
+  const shown = lbBuildRank !== null ? lbData?.entries.find((e) => e.rank === lbBuildRank) : undefined;
+  return P.leaderboardPage(lbPeriod, lbData && (lbData.entries.length || lbData.chain) ? lbData : null, lbLoading, M.localHistory(), heroArt) + (shown ? P.lbBuildModal(shown, heroArt) : '');
 }
 
 /** Today's-arena scouting chip, placed above the fight button of the shop (the shop itself is not touched). */
@@ -2884,7 +3054,8 @@ function mountScout() {
   }
   const box = slot;
   const day = r.day;
-  void M.scout(day, r.rating, r.id, r.rules).then((s) => {
+  // chain mode: finished runs in the public pool only (never the server's builds)
+  void (chainOn() ? CB.chainScout(day).catch(() => null) : M.scout(day, r.rating, r.id, r.rules)).then((s) => {
     if (view === 'shop' && run?.day === day && box.isConnected) box.innerHTML = P.scoutChip(s, day);
   });
 }
@@ -3029,18 +3200,27 @@ async function doFight() {
   if (view === 'shop') render();
   try {
     // playerId lets the server keep a profile for this browser (extra field; older servers ignore it)
-    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed, ...(r.rules ? { rules: r.rules } : {}) } : {}) };
+    const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed, ...(r.rules ? { rules: r.rules } : {}), ...(r.event ? { event: r.event } : {}) } : {}) };
     tutorialFight = false;
     res = await api.fight(body as Parameters<typeof api.fight>[0]);
     fightWait = false;
     M.rememberFromFight(res);
+    // the Daily Event the server fights this run under is the run's from now on (it refuses a stale or made-up claim,
+    // e.g. a run picked days before its first fight): the shop and the chip follow it
+    const srvEvent = cleanEvent(res.event);
+    if (srvEvent) r.event = srvEvent;
+    else if (r.event) {
+      delete r.event;
+      toast = L('อีเวนต์ของรอบนี้หมดเวลาแล้ว รอบนี้เล่นตามกฎปกติ', "This run's event has expired: the run plays by the usual rules");
+    }
     if (res.shiny && !r.shiny) {
       r.shiny = true;
       toast = L(`✦ ${HEROES_BY_ID[r.hero].name} ของคุณเป็นร่างแสงจันทร์! (โอกาส 1 ใน 1024) ทุกคนที่เจอคุณจะเห็น`, `✦ Your ${HEROES_BY_ID[r.hero].name} is MOONLIT! (1 in 1024) Everyone who meets your build sees it`);
     }
     if (import.meta.env.DEV) {
       // the browser can re-run the exact fight from the seed — this is what makes replays shareable
-      const local = simulate(build, res.opponent.build, res.seed, r.day);
+      const local = simulate(build, res.opponent.build, res.seed, r.day, eventFightOpts(res.event, build, res.opponent.build));
+      delete local.left;
       if (JSON.stringify(local) !== JSON.stringify(res.result)) console.warn('[arena] client/server sim mismatch');
     }
   } catch (err) {
@@ -3098,9 +3278,11 @@ async function doFight() {
     console.warn(missedDay ? '[arena] the server missed an earlier day of this run, fighting a local AI' : '[arena] server unavailable, fighting a local AI', err);
     const seed = hashSeed(r.seed, 'offline', r.day, Date.now());
     const opp = randomAiBuild(r.day, seed, r.day <= 2 ? 'easy' : 'normal', r.day <= 2 ? r.hero : undefined, rulesOf(r).id);
-    const result = simulate(build, opp, seed, r.day);
+    // the run's Daily Event holds against the local AI too (the same rule as the server's fights)
+    const result = simulate(build, opp, seed, r.day, eventFightOpts(r.event, build, opp));
+    delete result.left;
     res = {
-      seed, day: r.day, result, won: result.winner === 0, rating: r.rating, offline: true,
+      seed, day: r.day, result, won: result.winner === 0, rating: r.rating, offline: true, ...(r.event ? { event: r.event } : {}),
       // Thai like the server's AI names (shown through displayName)
       opponent: { name: `AI · ${withLang('th', () => HEROES_BY_ID[opp.hero].name)}`, ai: true, build: opp, rating: r.rating },
     };
@@ -3163,7 +3345,7 @@ function playLast() {
   const build = lastBuild!;
   beginLog(res.result, [build, res.opponent.build]);
   // the server sends only events; re-run the same fight here to get per-tick cooldowns for the clock-wipe
-  const traced = simulate(build, res.opponent.build, res.seed, lastDay, { trace: true });
+  const traced = simulate(build, res.opponent.build, res.seed, lastDay, { trace: true, ...eventFightOpts(res.event, build, res.opponent.build) });
   const shown = traced.winner === res.result.winner ? { ...res.result, trace: traced.trace } : res.result;
   scene.play(
     {
@@ -3240,6 +3422,10 @@ async function openClimbShow() {
   if (view !== 'town' || !TU.tower) return;
   view = 'towerClimb';
   climbNow = '';
+  climbDrawer = false;
+  bindClimbDrawer();
+  // no team panel under the room (owner 2026-12-10: "try remove it"); the drawer lists the team
+  tower.teamPanel = false;
   render();
   tower.play(
     { climb: c, info: TU.tower.floors },
@@ -3261,9 +3447,13 @@ function renderTowerClimb() {
   // the eggs this climb dropped: shown once the whole tower is in view (after the floors played)
   const eggs = rw && t.mode === 'tower' ? EG.eggsGotHTML(rw.eggs ?? [], rw.eggsMissed ?? 0, 'tc-eggs') : '';
   const room = t.mode === 'room';
-  return `<div class="fightv tclimbv">
+  // the detail panel is a drawer like the shop's skills (owner 2026-12-10: "hide it and show when hover only"): the
+  // fight takes the width, a tab peeks in at the right edge, pointing at it (or tapping it) slides the panel out
+  return `<div class="fightv tclimbv tc-peek${climbDrawer ? ' tc-open' : ''}">
   <div class="fv-arena">${stageSlot(false, 'fv-slot')}</div>
-  <aside class="fv-side glass">
+  <aside class="fv-side glass tc-drawer" id="tc-drawer" aria-label="${esc(L('รายละเอียดการปีน', 'Climb details'))}">
+  <button class="tc-pk" data-a="tcDrawer" aria-expanded="${climbDrawer}" aria-controls="tc-drawer" title="${esc(L('รายละเอียดการปีน', 'Climb details'))}">${TU.climbPeekHTML(t.mode, t.roomN)}<span class="tc-pk-arrow" aria-hidden="true">◂</span></button>
+  <div class="tc-body">
   <div class="tw tc-info">${TU.climbInfoHTML(t.mode, t.roomN)}</div>
   <p id="tc-now" class="small">${esc(climbNow)}</p>${got ? `<p class="small">${got}</p>` : ''}${eggs}
   <div class="actions mm-speed">
@@ -3273,8 +3463,49 @@ function renderTowerClimb() {
   </div>
   ${t.mode === 'tower' ? `<p class="small muted">${L('ลากขึ้นลงเพื่อดูแต่ละชั้น · แตะชั้นที่มีไฟเพื่อดูไฟต์', 'Drag up and down to see each floor · tap a lit floor to watch its fight')}</p>` : ''}
   <div class="actions"><button class="primary" data-a="tcBack" data-key="Enter Escape">${t.mode === 'tower' ? L('ดูผลและรางวัล', 'Result and rewards') : L('ข้ามไปดูผล', 'Skip to the result')}</button></div>
+  </div>
   </aside>
   </div>`;
+}
+/** the climb's detail drawer: open while the mouse is on it, or after a tap on its tab (touch) */
+let climbDrawer = false;
+function setClimbDrawer(open: boolean) {
+  climbDrawer = open;
+  const v = $panel.querySelector('.tclimbv');
+  v?.classList.toggle('tc-open', open);
+  v?.querySelector('.tc-pk')?.setAttribute('aria-expanded', String(open));
+}
+let climbDrawerBound = false;
+function bindClimbDrawer() {
+  if (climbDrawerBound) return;
+  climbDrawerBound = true;
+  let closeT = 0;
+  const inDrawer = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.tclimbv .tc-drawer');
+  $panel.addEventListener('pointerover', (ev) => {
+    if (view !== 'towerClimb' || ev.pointerType !== 'mouse' || !inDrawer(ev.target)) return;
+    clearTimeout(closeT);
+    if (!climbDrawer) setClimbDrawer(true);
+  });
+  // the mouse away from it: back after a short grace (the page redraws during the climb, so this watches where the
+  // pointer is rather than waiting for it to leave the element)
+  document.addEventListener('pointermove', (ev) => {
+    if (view !== 'towerClimb' || ev.pointerType !== 'mouse' || !climbDrawer) return;
+    if (inDrawer(ev.target)) {
+      clearTimeout(closeT);
+      closeT = 0;
+      return;
+    }
+    if (closeT) return;
+    closeT = window.setTimeout(() => {
+      closeT = 0;
+      if (view === 'towerClimb' && climbDrawer && !$panel.querySelector('.tc-drawer:hover')) setClimbDrawer(false);
+    }, 280);
+  });
+  // touch: a press outside the open drawer puts it back
+  $panel.addEventListener('pointerdown', (ev) => {
+    if (view !== 'towerClimb' || !climbDrawer || inDrawer(ev.target)) return;
+    setClimbDrawer(false);
+  }, { capture: true });
 }
 
 function playReplay() {
@@ -3289,7 +3520,8 @@ function playReplay() {
   }
   // recomputed locally from the seed (a Tower part also from its start state)
   const t = f.tower;
-  const result = simulate(f.a.build, f.b.build, f.seed, f.day, { trace: true, ...(t ? { start: t.start, ...(t.stopAt ? { stopAt: t.stopAt } : {}), ...(t.fatigueAt ? { fatigueAt: t.fatigueAt } : {}) } : {}) });
+  // a fight fought under a Daily Event replays with the same rule (both sides)
+  const result = simulate(f.a.build, f.b.build, f.seed, f.day, { trace: true, ...(t ? { start: t.start, ...(t.stopAt ? { stopAt: t.stopAt } : {}), ...(t.fatigueAt ? { fatigueAt: t.fatigueAt } : {}) } : eventFightOpts(cleanEvent(f.event), f.a.build, f.b.build)) });
   replayResult = result;
   namesFn = () => replayNames(f);
   names = namesFn();
@@ -3362,6 +3594,23 @@ function onClick(ev: Event) {
     else render();
     return;
   }
+  // Moon Gift (features/town/dailyGift.ts): claim (the Today row or the window), open the week, close
+  if (a === 'giftClaim') {
+    (el as HTMLButtonElement).disabled = true;
+    void DG.claimGift(() => {
+      if (view === 'town') render();
+    }).then((msg) => {
+      if (msg) toast = msg;
+      else sfx('pickup');
+      if (view === 'town') render();
+    });
+    return;
+  }
+  if (a === 'giftOpen') {
+    DG.openGift();
+    render();
+    return;
+  }
   if (a === 'duelGo') return void duelGo({ build: el.dataset.i ?? '' });
   if (a === 'duelRematch') return void duelGo({ rematch: Number(el.dataset.i) });
   if (a === 'duelPlay') {
@@ -3383,6 +3632,8 @@ function onClick(ev: Event) {
     return;
   }
   if (a.startsWith('mkt')) {
+    // tabs, chips, the item's sheet and the confirm steps only change the view
+    if (MK.marketUi(a, el)) return render();
     (el as HTMLButtonElement).disabled = true;
     void MK.marketAction(a, el).then((msg) => {
       if (msg) toast = msg;
@@ -3392,6 +3643,11 @@ function onClick(ev: Event) {
   }
   if (a === 'climbShow') {
     void openClimbShow();
+    return;
+  }
+  if (a === 'tcDrawer') {
+    bindClimbDrawer();
+    setClimbDrawer(!climbDrawer);
     return;
   }
   if (a === 'tcSpeed') {
@@ -3433,9 +3689,19 @@ function onClick(ev: Event) {
     if (a !== 'towerClimb') render();
     return;
   }
+  if (a.startsWith('book')) {
+    // the build popup closes from its button or the dark backdrop, not from clicks inside it
+    if (a === 'bookClose' && el.classList.contains('modal') && ev.target !== el) return;
+    if (BV.bookAction(a, el.dataset.i ?? '')) {
+      render();
+      return;
+    }
+  }
   if (a.startsWith('vault')) {
     (el as HTMLButtonElement).disabled = true;
     void VU.vaultAction(a, el).then((msg) => {
+      // keeping or dropping a waiting build ends its compare popup
+      if (a === 'vaultKeep' || a === 'vaultDrop') BV.closeBuildPop();
       if (msg) toast = msg;
       if (a === 'vaultClaim') sfx('pickup');
       render();
@@ -3470,7 +3736,7 @@ function onClick(ev: Event) {
   }
   if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && performance.now() - shelfMovedAt < SHELF_SETTLE_MS) return;
   // the tree window closes from its button or a click on the dark backdrop, not from clicks inside it
-  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose') && el.classList.contains('modal') && ev.target !== el) return;
+  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose') && el.classList.contains('modal') && ev.target !== el) return;
   const arg = el.dataset.i ?? '';
   const n = Number(arg);
   let err: string | null = null;
@@ -3520,6 +3786,21 @@ function onClick(ev: Event) {
       // a Ranked offer shown earlier may have been used in another tab: check it again (same offer = no re-render)
       if (pickMode === 'ranked' && rankedSeed !== null && rankedAsk !== 'loading') askRankedOffer();
       break;
+    case 'moonOpen':
+      if (launching || runActive()) return;
+      if (pickFocus) pickFocusDom(null);
+      MM.openMoon($panel, render);
+      return;
+    case 'moonPick':
+    case 'moonClose': {
+      if (launching) return;
+      const want: MM.MoonMode = a === 'moonPick' && (arg === 'sprint' || arg === 'classic' || arg === 'ranked') ? arg : moonMode();
+      MM.closeMoon($panel, () => setMoonMode(want), render);
+      return;
+    }
+    case 'chainDraw':
+      if (pickMode === 'ranked' && !FU.outOfRuns()) chainRankedAsk = true;
+      break;
     case 'rankedRetry':
       if (rankedAsk === 'error') rankedAsk = 'idle';
       break;
@@ -3550,12 +3831,24 @@ function onClick(ev: Event) {
       selected = null;
       restoreOpen = false;
       break;
+    case 'giftClose':
+      DG.closeGift();
+      break;
     case 'townTab':
       townTab = arg === 'today' || arg === 'idle' ? arg : null;
       break;
     case 'townRestore':
       restoreOpen = true;
       break;
+    case 'eventInfo': {
+      // the shop's event chip: the run's Daily Event in words
+      const ev = run && cleanEvent(run.event);
+      if (ev) {
+        const e = DE.eventLine(ev);
+        toast = `${e.icon} ${e.name}: ${e.fx}`;
+      }
+      break;
+    }
     case 'goto':
       // a building link from another screen (the hero pick's Hero Hall link) goes to the town first
       if (view !== 'town') view = 'town';
@@ -3704,7 +3997,7 @@ function onClick(ev: Event) {
     case 'concedeYes':
       confirmConcede = false;
       R.concede(run!);
-      if (chainOn()) void C.chainFinish().catch((e) => { toast = (e as Error).message; render(); });
+      if (chainOn()) chainFinishUi();
       if (view === 'fighting') {
         scene.idle(null); // stop the replay
         busy = false;
@@ -3773,6 +4066,9 @@ function onClick(ev: Event) {
       profileData = null; // refresh on every visit
       view = 'profile';
       break;
+    case 'chainProfile':
+      void CU.openChainProfile();
+      return;
     case 'leaderboard':
       // the Ranked tab is empty for a player who never played Ranked: such a player lands on Today (runs of both
       // modes), until they pick a tab themselves
@@ -3822,8 +4118,18 @@ function onClick(ev: Event) {
       });
       return;
     }
+    case 'lbBuild':
+      lbBuildRank = n;
+      break;
+    case 'lbBuildClose':
+      lbBuildRank = null;
+      break;
+    case 'chainLast':
+      void watchChainLast();
+      return;
     case 'lbPeriod':
       if (arg !== 'moon' && arg !== 'day' && arg !== 'tower') return;
+      lbBuildRank = null;
       lbPeriod = arg;
       lbPicked = true;
       lbData = null;
@@ -3864,6 +4170,12 @@ function onClick(ev: Event) {
       return;
     }
     case 'leaveReplay':
+      if (replay?.id === CHAIN_LAST) {
+        // the chain run's last fight: back to the run (the page keeps its address)
+        replay = null;
+        view = run ? phaseView(run) : 'town';
+        break;
+      }
       history.replaceState(history.state, '', location.pathname);
       replay = null;
       duelOut = null;
@@ -3902,7 +4214,7 @@ function onPreview(ev: Event) {
   const id = card?.dataset.i;
   if (!id || id === previewHero) return;
   previewHero = id;
-  scene.idle(id, nextSeed != null ? R.lookFor(nextSeed, id) : 0);
+  scene.idle(id, pickLook(id));
   scene.react('pick');
   $panel.querySelectorAll('[data-a="start"]').forEach((b) => b.classList.toggle('previewing', b === card));
 }
@@ -3952,7 +4264,8 @@ function onHover(ev: PointerEvent) {
   const tt = (ev.target as Element).closest?.('[data-ttxt]') as HTMLElement | null;
   if (tt) return showTip('raw:' + tt.dataset.ttxt, ev.clientX, ev.clientY);
   const el = (ev.target as Element).closest?.('[data-tip]') as HTMLElement | SVGElement | null;
-  if (el && view === 'shop') showTip(el.dataset.tip!, ev.clientX, ev.clientY);
+  // the shop's cards and skills; a Hero Book build's skills on any screen
+  if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:'))) showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   else hideTip();
 }
 
@@ -3966,7 +4279,7 @@ function onPointerDown(ev: PointerEvent) {
   const tt = (ev.target as Element).closest?.('[data-ttxt]') as HTMLElement | null;
   if (tt) return showTip('raw:' + tt.dataset.ttxt, ev.clientX, ev.clientY);
   const el = (ev.target as Element).closest?.('[data-tip]') as HTMLElement | null;
-  if (el && view === 'shop' && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
+  if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:')) && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   hideTip();
 }
 
@@ -4245,6 +4558,12 @@ export function startUI(st: Stage) {
     if (view === 'town') render();
   };
   $panel.addEventListener('click', onClick);
+  // the market's search, filters and price box (data-mkt): typing filters in place, a select renders again
+  for (const type of ['input', 'change'] as const)
+    $panel.addEventListener(type, (e) => {
+      const t = e.target as HTMLInputElement | HTMLSelectElement;
+      if (t.dataset?.mkt && MK.marketInput(t, type)) render();
+    });
   // town: a drag on the map pans it and must not tap a building; HTML bubbles follow the map
   setPanHooks({ start: () => (st.town.input.enabled = false), end: () => (st.town.input.enabled = true) });
   const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.worldRect(id));
@@ -4398,7 +4717,7 @@ export function startUI(st: Stage) {
   render();
 }
 
-// ---------- on-chain mode (opt-in: ?chain=1) ----------
+// ---------- on-chain mode (the default on /play; ?chain=0 = the server game) ----------
 /** UI actions with a random outcome → their chain code and argument */
 const CHAIN_ROLL: Record<string, (n: number, arg: string) => [number, number]> = {
   reroll: () => [3, 0],
@@ -4408,8 +4727,28 @@ const CHAIN_ROLL: Record<string, (n: number, arg: string) => [number, number]> =
   relicReroll: () => [12, 0],
 };
 /** take the chain's run state (the chain decides; the UI keeps its own log, rating and id) */
+/** the replay id of a chain run's last fight (never a link: it exists only while the run lasts) */
+const CHAIN_LAST = 'chain-last';
+/**
+ * Chain mode: watch the last fight of the run in progress again (owner decision 2026-12-04: last fight only, while
+ * the run lasts). Read from the private Player (works after a reload), simulated again from its inputs.
+ */
+async function watchChainLast() {
+  if (busy || !run) return;
+  const f = await C.chainReadLastFight().catch(() => null);
+  if (!f) {
+    toast = L('ยังไม่มีไฟต์ให้ดูในรอบนี้', 'No fight to watch in this run yet');
+    render();
+    return;
+  }
+  const ghostName = f.ghost ? await C.chainGhostName().catch(() => null) : null;
+  const opp = ghostName ? `⛓ ${ghostName}` : `${f.ghost ? 'Ghost' : 'AI'} · ${HEROES_BY_ID[f.opp.hero]?.name ?? f.opp.hero}`;
+  replay = { id: CHAIN_LAST, day: f.day, seed: f.seed, a: { name: youName(), build: { ...f.build, look: R.lookOf(run) } }, b: { name: opp, build: f.opp, ai: !f.ghost }, winner: f.won ? 0 : f.draw ? -1 : 1, v: SIM_VERSION };
+  stage.show('combat');
+  playReplay();
+}
 function adoptChain(bytes: Uint8Array) {
-  const keep = run ? { id: run.id, log: run.log, rating: run.rating } : { id: uid(), log: [], rating: 1000 };
+  const keep = run ? { id: run.id, log: run.log, rating: run.rating, mode: run.mode ?? chainChoiceMode, ...(run.shiny ? { shiny: true } : {}) } : { id: uid(), log: [], rating: 1000, mode: chainChoiceMode };
   run = Object.assign(C.runOf(bytes, keep.id), keep);
   saveRun();
 }
@@ -4442,6 +4781,8 @@ async function chainFightUi(r: R.RunState, build: Build) {
     await chainResync();
     return;
   }
+  // a ghost: its player's name#TAG (public: the pool's seat owner and that wallet's name), read while the fight loads
+  const ghostName = f.ghost ? await C.chainGhostName().catch(() => null) : null;
   // replay what the chain fought: its build of the day (the local one can be stale, e.g. another device acted)
   if (JSON.stringify(f.build.skills) !== JSON.stringify(build.skills)) console.warn('[chain] the chain fought with another build than shown here (state changed elsewhere): replaying the chain build');
   // the chain's build has no cosmetic look (never stored on chain): keep the run's, so the battle shows the same
@@ -4452,11 +4793,14 @@ async function chainFightUi(r: R.RunState, build: Build) {
   if ((result.winner === 0) !== f.won) console.error('[chain] TS replay winner differs from the chain');
   const res: FightResponse = {
     seed: f.seed, day: f.day, result, won: f.won, rating: r.rating,
-    opponent: { name: `${f.ghost ? 'Ghost' : 'AI'} · ${withLang('th', () => HEROES_BY_ID[f.opp.hero].name)}`, ai: !f.ghost, build: f.opp, rating: r.rating },
+    // a ghost shows its player's name#TAG (that player's name also gives its look: the same ghost looks the same)
+    opponent: { name: ghostName ? `⛓ ${ghostName}` : `${f.ghost ? 'Ghost' : 'AI'} · ${withLang('th', () => HEROES_BY_ID[f.opp.hero].name)}`, ai: !f.ghost, build: f.opp, rating: r.rating },
   };
   last = res;
   r.log.push({ day: r.day, won: f.won, opp: res.opponent.name, ai: !f.ghost, ...(f.draw && !f.won ? { draw: true } : {}) });
   adoptChain(f.run);
+  // the run's last fight leaves it ENDED on chain: finish_run archives it (rewards, Hero Book, Seal offer)
+  if (run && (run.phase === 'won' || run.phase === 'dead')) chainFinishUi();
   const oppInfo = res.opponent;
   namesFn = () => [youName(), oppLabel(oppInfo)];
   names = namesFn();
@@ -4486,11 +4830,36 @@ async function chainPendingUi() {
 async function chainBoot(interactive = false, take = false) {
   if (!C) {
     try {
-      const [chain, ui] = await Promise.all([import('../features/chain/chain'), import('../features/chain/chainUi')]);
+      const [chain, ui, board] = await Promise.all([import('../features/chain/chain'), import('../features/chain/chainUi'), import('../features/chain/boardChain')]);
       C = chain;
+      CU = ui;
+      CB = board;
       R.setChainQueue(chain.chainQueue);
       ui.mountChainUi();
-      ui.setChainHandlers({ login: () => void chainBoot(true), logout: chainLogout, take: () => void chainBoot(true, true) });
+      ui.setChainHandlers({ login: () => void chainBoot(true), logout: () => chainLogout(), take: () => void chainBoot(true, true) });
+      ui.setBusyQuiet(() => view === 'fighting');
+      // a collect's lucky-find roll landed after the town already showed the collect: the finds, then the town again
+      C.onChainFound((ids) => {
+        toast = ids.map((id) => {
+          const x = FINDS.find((y) => y.id === id);
+          return x ? L(`✨ ของหายาก! ${x.th} (โอกาส 1 ใน ${Math.round(1 / x.odds)})`, `✨ Lucky find! ${x.en} (1 in ${Math.round(1 / x.odds)})`) : id;
+        }).join(' · ');
+        void FU.loadFarm(() => { if (view === 'town') render(); });
+        render();
+      });
+      // the wallet's name#TAG (chosen once at its first connect) is the player's name in this mode
+      ui.setOnNamed((n) => { store(NAME_KEY, n); if (view === 'title' || view === 'profile') render(); });
+      // the town actions shown at once have all landed: show the chain's town in place of the prediction
+      C.onChainTownConfirmed(() => { void FU.reloadFarm(() => { if (view === 'town') render(); }); });
+      // a town action shown at once was refused when it reached the chain: say so, show the chain's town again
+      C.onChainSyncFail((msg) => {
+        toast = L('เชนไม่รับการกระทำล่าสุดในเมือง: ', 'The chain refused your last town action: ') + FU.errText(new Error(msg));
+        void FU.loadFarm(() => { if (view === 'town') render(); });
+        render();
+      });
+      // Phantom disconnected the site: log out here too (the gate covers the game until a wallet connects again)
+      // the wallet went away by itself: stop the game, keep this browser's session key (connecting again resumes)
+      C.onWalletGone(() => { void chainLogout(true); });
     } catch (e) {
       chainConn = 'error';
       toast = L('\u0e42\u0e2b\u0e25\u0e14 chain \u0e44\u0e21\u0e48\u0e2a\u0e33\u0e40\u0e23\u0e47\u0e08 \u0e01\u0e23\u0e38\u0e13\u0e32\u0e42\u0e2b\u0e25\u0e14\u0e2b\u0e19\u0e49\u0e32\u0e43\u0e2b\u0e21\u0e48', 'Could not load chain mode. Please reload the page.');
@@ -4518,41 +4887,55 @@ async function chainBoot(interactive = false, take = false) {
   try {
     const st = await C.chainConnect((msg) => { if (msg) { toast = msg; render(); } }, !interactive, take);
     if (st.run) adoptChain(st.run);
+    // a run that ended while the page was away (closed after the last fight): archive it now
+    if (st.status === 3 && !st.pending) await C.chainFinish(playerName()).catch(() => { /* retried on the next connect */ });
     chainChoices = st.choices;
     chainPreview = st.preview;
     chainLook = st.lookSeed;
+    chainChoiceMode = st.mode;
     chainConn = 'ready';
+    // the town asked before the wallet was connected (that read failed): read it again from the chain
+    farmAsked = false;
     toast = L('เชื่อมต่อ chain แล้ว', 'Connected to the chain');
+    // a run that ended in an earlier season could not be archived (the wallet refused, the network failed): say so;
+    // the next connect tries again
+    const left = C.chainOldRunsLeft();
+    if (left.length) toast = L(`ยังเก็บผลรอบที่จบแล้วของซีซัน ${left.join(', ')} ไม่ได้: จะลองใหม่ตอนเชื่อมต่อครั้งหน้า`, `Your finished run from season ${left.join(', ')} is not archived yet: it is tried again at your next connect`);
     if (st.pending) void chainPendingUi();
   } catch (e) {
     chainConn = e instanceof C.OtherTab || e instanceof C.NotLoggedIn ? 'off' : 'error';
-    if (chainConn === 'error') C.setChainStatus('error', (e as Error).message);
+    if (chainConn === 'error') C.setChainStatus('error', e instanceof C.NotEnoughSol ? (e as Error).message : friendlyChainError((e as Error).message));
     toast = e instanceof C.OtherTab
       ? L('กระเป๋านี้เล่นอยู่ในแท็บอื่น กดปุ่มมุมขวาบนเพื่อย้ายมาเล่นที่นี่', 'This wallet is playing in another tab: use the top-right button to play here')
       : e instanceof C.NotLoggedIn
         ? L('เชื่อมต่อ Phantom (ปุ่มมุมขวาบน) เพื่อเล่นบน chain', 'Connect Phantom (top right) to play on chain')
-        : L('เชื่อมต่อ chain ไม่ได้: ', 'Chain connection failed: ') + (e as Error).message;
+        : L('เชื่อมต่อ chain ไม่ได้: ', 'Chain connection failed: ') + friendlyChainError((e as Error).message);
   }
   render();
 }
-async function chainLogout() {
-  await C.chainLogout();
+async function chainLogout(walletGone = false) {
+  await C.chainLogout({ walletGone });
   chainConn = 'off';
   run = null;
   chainChoices = null;
   view = 'town';
-  toast = L('ออกจากระบบแล้ว', 'Logged out');
+  toast = walletGone ? L('wallet ตัดการเชื่อมต่อ: เข้าสู่ระบบอีกครั้งเพื่อเล่นต่อ', 'Wallet disconnected: log in again to carry on') : L('ออกจากระบบแล้ว', 'Logged out');
   render();
 }
 async function chainStart(hero: string) {
   if (busy || !chainChoices?.includes(hero)) return;
   busy = true;
   try {
-    const bytes = await C.chainPickHero(chainChoices.indexOf(hero));
+    const picked = await C.chainPickHero(chainChoices.indexOf(hero));
     chainChoices = null;
     chainPreview = null;
     run = null;
-    adoptChain(bytes);
+    adoptChain(picked.run);
+    if (picked.shiny && run) {
+      (run as { shiny?: boolean }).shiny = true;
+      saveRun();
+      toast = L(`✦ ${HEROES_BY_ID[hero].name} ของคุณเป็นร่างแสงจันทร์! (โอกาส 1 ใน 1024)`, `✦ Your ${HEROES_BY_ID[hero].name} is MOONLIT! (1 in 1024)`);
+    }
     track('run_start', { hero, mode: 'chain' });
     heroVoice(hero, 'pick', true);
     view = 'shop';
@@ -4572,6 +4955,7 @@ async function chainResync() {
     chainChoices = st?.choices ?? null;
     chainPreview = st?.preview ?? null;
     chainLook = st?.lookSeed ?? 0;
+    chainChoiceMode = st?.mode ?? 'casual';
     if (st?.pending) {
       view = run ? phaseView(run) : 'title';
       void chainPendingUi();
@@ -4594,6 +4978,8 @@ export const guideHooks = {
   runActive,
   /** result of the fight on screen (null before any fight) */
   lastWon: () => last?.won ?? null,
+  /** chain mode: the wallet is connected and the game is playable (the guide waits for it, behind the wallet screen) */
+  chainReady: () => !chainOn() || chainConn === 'ready',
   setTutorialFight(on: boolean) {
     tutorialFight = on;
   },

@@ -24,7 +24,7 @@ const GAP = 3;
 const SIDE_X = [160, 480];
 const SIDE_LINE = [0x9fd3ff, 0xffaaaa];
 export const LINE_HEX: Record<string, number> = {
-  hit: 0xff9a9a, dodge: 0xb6f0c8, shield: 0x9ccbff, heal: 0xffb3d9, burn: 0xffb070, poison: 0xc49cff, ice: 0x9df0ff, wind: 0xd8f5a2, none: 0xc6c1e8,
+  hit: 0xff9a9a, dodge: 0xb6f0c8, shield: 0x9ccbff, heal: 0xffb3d9, burn: 0xffb070, poison: 0xc49cff, ice: 0x9df0ff, wind: 0xd8f5a2, gold: 0xffd66b, time: 0xb4b8ff, none: 0xc6c1e8,
 };
 const TOP = -Math.PI / 2;
 

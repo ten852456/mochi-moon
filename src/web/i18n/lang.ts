@@ -115,11 +115,13 @@ const heroByEnName = new Map(Object.entries(HEROES_EN).map(([id, h]) => [h.name,
 export function displayName(nm: string) {
   if (nm === 'คุณ' || nm === 'You') return L('คุณ', 'You');
   if (nm === 'ผู้เล่น' || nm === 'Player') return L('ผู้เล่น', 'Player');
-  const m = /^AI · (.+)$/.exec(nm);
+  // "AI · <hero>" (a bot), "Ghost · <hero>" (another player's run, on chain): the hero in the reader's language
+  const m = /^(AI|Ghost) · (.+)$/.exec(nm);
   if (m) {
-    const id = heroByThaiName.get(m[1]) ?? heroByEnName.get(m[1]);
+    const id = heroByThaiName.get(m[2]) ?? heroByEnName.get(m[2]);
     const h = id ? HEROES.find((x) => x.id === id) : null;
-    if (h) return `AI · ${h.name}`;
+    // a ghost is a real player's run, kept on chain (⛓): the program stores which kind, not whose
+    if (h) return `${m[1] === 'Ghost' ? L('⛓ ผี', '⛓ Ghost') : 'AI'} · ${h.name}`;
   }
   return nm;
 }

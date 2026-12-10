@@ -2,6 +2,7 @@
 // tickets), hero unlocks, the work egg and the season monument. Rules live in src/sim/farm.ts; the server decides
 // everything (src/server/routes/farm.ts) and this file only shows its answer and sends actions.
 import { api, type FarmBuilding, type FarmOpReq, type FarmView, type FeedRow } from '../../app/api';
+import { chainOn } from '../chain/chainMode';
 import { IMAGES } from '../../art/assets';
 import { COLOUR_SETS, RARITY_COLOUR, setMyWear } from '../../art/chibi';
 import * as C from '../../../sim/cosmetics';
@@ -45,7 +46,7 @@ const name = (h: string) => HEROES_BY_ID[h]?.name ?? h;
 export function loadFarm(onDone?: () => void): Promise<void> {
   const gen = actionGen;
   if (!loading) loadFailed = null; // a new try: the cards say "Loading…" again
-  const p = (loading ??= Promise.all([api.farm(M.playerId()), api.feed().catch(() => ({ rows: [] as FeedRow[] }))])
+  const p = (loading ??= Promise.all([api.farm(M.playerId()), (chainOn() ? Promise.resolve({ rows: [] as FeedRow[] }) : api.feed().catch(() => ({ rows: [] as FeedRow[] })))])
     .then(([f, fd]) => {
       feed = fd.rows;
       loadFailed = null;
@@ -94,12 +95,15 @@ export const rankedTickets = () => (farm ? farm.runsLeft : 0);
 const IMG = IMAGES as unknown as Record<string, string | undefined>;
 const ICON: Record<string, [string, string]> = {
   wood: ['resWood', '🪵'], ore: ['resOre', '🪨'], crystal: ['resCrystal', '💎'], ticket: ['ticket', '🎟️'],
-  stardust: ['stardust', '✨'], egg: ['egg', '🥚'], eggReady: ['eggCracking', '🐣'], monument: ['monument', '🗿'],
+  stardust: ['stardust', '✨'], moonstone: ['itemMoonstone', '🌙'], egg: ['egg', '🥚'], eggReady: ['eggCracking', '🐣'], monument: ['monument', '🗿'],
 };
+const CARD_RES = new Set(['wood', 'ore', 'crystal', 'ticket', 'stardust', 'moonstone']);
 export function resIcon(k: string, big = false) {
   const [key, emoji] = ICON[k] ?? ['', '•'];
   const src = IMG[key];
-  return src ? `<img class="ficon${big ? ' big' : ''}" src="${src}" alt="" aria-hidden="true">` : `<span class="ficon e${big ? ' big' : ''}" aria-hidden="true">${emoji}</span>`;
+  // a resource's picture opens its card anywhere (hover, long press, tap)
+  const card = CARD_RES.has(k) ? ` data-item="res:${k}"` : '';
+  return src ? `<img class="ficon${big ? ' big' : ''}"${card} src="${src}" alt="" aria-hidden="true">` : `<span class="ficon e${big ? ' big' : ''}"${card} aria-hidden="true">${emoji}</span>`;
 }
 const RES_NAME: Record<string, [string, string]> = {
   wood: ['ไม้', 'wood'], ore: ['แร่', 'ore'], crystal: ['คริสตัล', 'crystal'], stardust: ['ผงดาว', 'stardust'], ticket: ['ตั๋ว', 'tickets'],
@@ -515,7 +519,7 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
       ? L(`⏰ ล่วงเวลาจากตรา: `, `⏰ Seal Overtime: `) + Object.entries(farm.overtimeGot).map(([k, n]) => `${resIcon(k)}+${Math.round(n ?? 0)}`).join(' ')
       : '';
     if (farm.found?.length) {
-      void api.feed().then((fd) => (feed = fd.rows)).catch(() => {});
+      if (!chainOn()) void api.feed().then((fd) => (feed = fd.rows)).catch(() => {});
       return [...farm.found.map((id) => {
         const x = F.FINDS.find((y) => y.id === id);
         return x ? L(`✨ ของหายาก! ${x.th} (โอกาส 1 ใน ${Math.round(1 / x.odds)})`, `✨ Lucky find! ${x.en} (1 in ${Math.round(1 / x.odds)})`) : id;
@@ -669,6 +673,6 @@ export function nextFullIn(): number | null {
 export function tickWork(root: ParentNode) {
   root.querySelectorAll<HTMLElement>('[data-left-at]').forEach((el) => {
     const ms = Number(el.dataset.leftAt) - Date.now();
-    el.textContent = ms > 0 ? fmtDur(ms) : L('ครบแล้ว', 'full');
+    el.textContent = ms > 0 ? fmtDur(ms) : (el.dataset.leftDone ?? L('ครบแล้ว', 'full'));
   });
 }

@@ -4,6 +4,7 @@
  * (404) or the server is down, so the screens show local data or nothing instead of breaking.
  * Responses are read loosely (several field names accepted) so small shape changes on the server don't break the UI.
  */
+import { chainOn } from '../chain/chainMode';
 import { EGG_KINDS, type EggKind } from '../../../sim/cosmetics';
 import { L, getLang } from '../../../shared/i18n';
 import type { Build } from '../../../sim/types';
@@ -279,6 +280,8 @@ export interface LbEntry {
   card?: NameCard | null;
   /** pinned own row: points to the next title place */
   goal?: { place: number; title: TitleId; need: number };
+  /** chain mode: the final build of this player's best finished Ranked run (public once the run is over) */
+  build?: import('../../../sim/types').Build;
 }
 export interface Leaderboard {
   entries: LbEntry[];
@@ -291,8 +294,15 @@ export interface Leaderboard {
   mult?: number;
   /** Moon tab: Moon Points counting? (off before MOON_START: the rows are the season's best Ranked runs) */
   moon?: { on: boolean; start: number | null };
+  /** chain mode, Tower tab: read from the chain (features/chain/rankChain.ts); `note` says what the tab shows */
+  chain?: { note: string; private?: boolean };
 }
 export async function getLeaderboard(period: Period): Promise<Leaderboard | null> {
+  // chain mode (the default on /play): the Tower board comes from the chain, not the server (loaded only then: it
+  // pulls in web3; the Ranked board is read by ui.ts from boardChain.ts)
+  if (period === 'tower' && chainOn()) {
+    return import('../chain/rankChain').then((m) => m.chainTowerLeaderboard()).catch((e) => { console.warn('[chain] leaderboard', e); return null; });
+  }
   const j = await call('/api/leaderboard?period=' + period + '&playerId=' + encodeURIComponent(playerId()));
   if (!j) return null;
   const rows = (Array.isArray(j) ? j : j.entries ?? j.rows ?? j.top ?? j.leaderboard ?? []) as J[];

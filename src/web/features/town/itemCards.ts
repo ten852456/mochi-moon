@@ -17,6 +17,9 @@ import type { Line } from '../../../sim/types';
 import { gearFx, type GearSet } from '../../../sim/towerGear';
 import { STAT, gearText, kitFacts, resFacts, ruleFacts, sealFacts, sealGrade, sealName, supplyFacts, towerGear, type Facts, type ResId, type RuleId, type SealLike, type SupplyId } from './itemFacts';
 import { vault } from './vaultUI';
+import { EGG_TABLE, RARITIES, type EggKind } from '../../../sim/cosmetics';
+import { TITLE_BY_ID, isTitle } from '../../../shared/rank';
+import { eggFrom, eggImg, eggName } from './eggs';
 
 // ---------- icons ----------
 const img = (src: string, cls = '') => `<img class="it-ic${cls ? ` ${cls}` : ''}" src="${src}" alt="" aria-hidden="true" draggable="false">`;
@@ -25,7 +28,7 @@ export const sealIcon = (line: Line, cls = '') => `<span class="it-seal${cls ? `
 export const kitIcon = (tier: 1 | 2 | 3) => img(tier === 1 ? IMAGES.itemKit1 : tier === 2 ? IMAGES.itemKit2 : IMAGES.itemKit3);
 export const supplyIcon = (id: SupplyId) => img(id === 'ration' ? IMAGES.itemRation : IMAGES.itemHeart);
 const RES_IMG: Record<ResId, string> = { moonstone: IMAGES.itemMoonstone, wood: IMAGES.resWood, ore: IMAGES.resOre, crystal: IMAGES.resCrystal, stardust: IMAGES.stardust, ticket: IMAGES.ticket };
-export const resImg = (id: ResId) => img(RES_IMG[id]);
+export const resImg = (id: ResId) => img(RES_IMG[id]).replace('<img ', `<img${itemHint(`res:${id}`)} `);
 
 /** a hero's chibi portrait (inline SVG, the class's designed look), cached */
 const faces: Record<string, string> = {};
@@ -39,6 +42,11 @@ export const kitRef = (k: { tier: 1 | 2 | 3; line?: Line; uses?: number }) => `k
 
 /** attributes of an explained element; pass button = true when the element is already a button (it keeps its own tap) */
 export const itemAttr = (ref: string, button = false) => ` data-item="${esc(ref)}"${button ? '' : ' role="button" tabindex="0"'}`;
+/**
+ * A picture's own card (a resource or egg icon anywhere in the game): hover, long press or tap shows it. Not a button
+ * of its own: inside a button, a click still presses that button.
+ */
+export const itemHint = (ref: string) => ` data-item="${esc(ref)}"`;
 /** a Seal chip: icon and grade ("C7") */
 export const sealChip = (s: SealRef) => `<span class="it-chip"${itemAttr(sealRef(s))} aria-label="${esc(`${sealName(s)} ${sealGrade(s)}`)}" style="--c:${LINE_COLORS[s.line]}">${sealIcon(s.line)}<b>${sealGrade(s)}</b></span>`;
 /** a small stat: icon, word, value */
@@ -51,7 +59,11 @@ export const kitOn = (h: string) => vault?.kit?.find((k) => k.on === h);
 const hpCache = new Map<string, number>();
 export function baseHp(h: string): number | null {
   const s = vault?.saves[h];
-  if (!s) return null;
+  return s ? saveHp(s) : null;
+}
+/** the same for any kept or waiting build (the Hero Book's compare) */
+export function saveHp(s: { hero: string; runId: string; at: number; build: import('../../../sim/types').Build }): number | null {
+  const h = s.hero;
   const key = `${h}:${s.runId}:${s.at}`;
   let v = hpCache.get(key);
   if (v === undefined) {
@@ -121,6 +133,26 @@ const makers: Record<string, Maker> = {
     return { ...resFacts(r), icon: resImg(r), color: '#ffe3a3', ...(r === 'moonstone' && m ? { have: String(m.bound + m.tradable) } : {}) };
   },
   rule: ([id]) => ({ ...ruleFacts(id as RuleId), color: '#9ccbff' }),
+  egg: ([id]) => {
+    const k = (/^\d+$/.test(id) ? Number(id) : id) as EggKind;
+    const odds = EGG_TABLE[k];
+    if (!odds) return null;
+    const RARE: Record<string, [string, string]> = { common: ['ธรรมดา', 'Common'], rare: ['หายาก', 'Rare'], epic: ['มหากาพย์', 'Epic'], legendary: ['ตำนาน', 'Legendary'] };
+    return {
+      name: eggName(k),
+      icon: eggImg(k, 'big'),
+      color: '#ff9ad0',
+      sub: L('ไข่ ฟักเป็นชุดแต่งฮีโร่', 'Egg: hatches a hero look'),
+      does: [L('ฟักที่โรงฟักไข่ในเมือง ได้ชิ้นส่วนชุด 1 ชิ้น · ชิ้นที่มีแล้วกลายเป็นผงดาว', 'Hatch it at the Hatchery in town for one outfit part · a part you already own turns into stardust'), RARITIES.filter((r) => odds[r] > 0).map((r) => `${L(...RARE[r])} ${Math.round(odds[r] * 100)}%`).join(' · ')],
+      where: L('สวยอย่างเดียว ไม่มีผลกับพลัง', 'Looks only, never power'),
+      get: [eggFrom(k)],
+    };
+  },
+  title: ([id]) => {
+    if (!isTitle(id)) return null;
+    const t = TITLE_BY_ID[id];
+    return { name: L(t.name.th, t.name.en), icon: icon('crown'), color: t.color, sub: L('ฉายา', 'Title'), does: [L('ใส่โชว์ในโปรไฟล์และกระดานผู้นำ', 'Wear it on your profile and the leaderboard')], get: [L(t.how.th, t.how.en)] };
+  },
 };
 /** a screen's own kinds of card (the Tower: floors, heroes) */
 export function registerCard(kind: string, make: Maker) {
@@ -251,8 +283,9 @@ export function initItemCards() {
         return;
       }
     }
-    // a button keeps its own action; anything else opens (or closes) its card
-    if (el && !el.matches('button')) {
+    // a button keeps its own action, also when the picture under the pointer has a card; anything else opens (or
+    // closes) its card
+    if (el && !el.matches('button') && !(!el.hasAttribute('role') && el.closest('button'))) {
       const inner = (e.target as Element).closest('button');
       if (!inner || !el.contains(inner)) {
         e.stopPropagation();

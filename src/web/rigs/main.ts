@@ -5,7 +5,7 @@ import Phaser from 'phaser';
 import { ZOOM } from '../app/view';
 import { MONSTERS_BY_ID } from '../../sim/monsters';
 import { CUT, CUT_NONE, RIG_H, makeRig, type BossRig } from '../features/tower/bossRig';
-import { ROOM, paintTowerArt } from '../features/tower/towerArt';
+import { ROOM, paintTowerArt, roomKey } from '../features/tower/towerArt';
 
 const W = 640;
 const H = 300;
@@ -35,7 +35,7 @@ class RigPreview extends Phaser.Scene {
     cam.centerOn(W / 2, H / 2 - 10);
     cam.setBackgroundColor('#1b1433');
     for (const step = paintTowerArt(this); !step.next().done; );
-    this.add.image(TX, 0, 'tw_room_boss').setOrigin(0).setScale(1 / ZOOM);
+    this.add.image(TX, 0, roomKey('garden', true)).setOrigin(0).setScale(1 / ZOOM);
     for (const [i, x] of [300, 258, 218].entries()) this.heroes.push(this.add.circle(TX + x, FLOOR - 30, 16, [0xffb0c8, 0xb0e0ff, 0xffe3a3][i]).setDepth(6).setStrokeStyle(3, 0x1d1612));
     this.anchor = this.add.image(TX + 446, FLOOR + 8, '__DEFAULT').setVisible(true).setAlpha(1);
     this.anchor.setDisplaySize(1, 1).setAlpha(0.001);

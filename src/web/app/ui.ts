@@ -1826,9 +1826,10 @@ const phoneShop = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).
 /** a phone on its side: the stall is too short for two rows of cards, so a page is one row of 3 (shop2.css) */
 const SHORT_Q = '(orientation: landscape) and (max-height: 500px)';
 const shortShop = () => typeof matchMedia === 'function' && matchMedia(SHORT_Q).matches;
-/** any other screen (PC, tablet): one column of cards, the skill row under them, the fight bar under that, and the
- * full skill list as a sheet on demand (shop2.css .shop-wide) */
-const wideShop = () => !phoneShop() && !shortShop();
+/** a landscape screen taller than a sideways phone (PC, tablet): one column of cards, the skill row under them, the
+ * fight bar under that, and the full skill list as a sheet on demand (shop3.css .shop-wide, same query) */
+const WIDE_Q = '(min-aspect-ratio: 1/1) and (min-height: 501px)';
+const wideShop = () => typeof matchMedia === 'function' && matchMedia(WIDE_Q).matches && !phoneShop();
 /** keyboard shortcut badge (desktop only, CSS) */
 const kbd = (k: string) => `<kbd class="kb-hint" aria-hidden="true">${k}</kbd>`;
 
@@ -4457,13 +4458,14 @@ function bindDrawerPeek() {
   const inDrawer = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.shopv.shop2 .sv-drawer');
   $panel.addEventListener('pointerover', (ev) => {
     // not on a phone-shaped window: the drawer there is a full sheet that would cover the slot row being pointed at
-    // only on a sideways phone, where the list still peeks in at the edge; a wide shop opens it with its List button
-    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || performance.now() < peekBlockedUntil || !shortShop()) return;
+    // only where the list still peeks in at the edge (a sideways phone, a portrait tablet); the phone and the wide shop
+    // open it with their List button
+    if (view !== 'shop' || ev.pointerType !== 'mouse' || !inDrawer(ev.target) || performance.now() < peekBlockedUntil || phoneShop() || wideShop()) return;
     clearTimeout(closeT);
     if (!drawerOpen && !dragging && !shopDragging) setDrawer(true);
   });
   $panel.addEventListener('pointerout', (ev) => {
-    if (view !== 'shop' || ev.pointerType !== 'mouse' || !drawerOpen) return;
+    if (view !== 'shop' || ev.pointerType !== 'mouse' || !drawerOpen || phoneShop() || wideShop()) return; // a sheet stays until closed
     if (!inDrawer(ev.target) || inDrawer(ev.relatedTarget)) return;
     clearTimeout(closeT);
     // a short grace: the pointer may just cross the edge; never while a skill or card is being dragged
@@ -4484,8 +4486,16 @@ function bindDrawerPeek() {
         c.preventDefault();
       };
       window.addEventListener('click', stop, { capture: true, once: true });
-      // its click comes right after the release; nothing later is swallowed
-      window.addEventListener('pointerup', () => setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50), { once: true });
+      // its click comes right after the release (none after a cancel); nothing later is swallowed
+      const pid = ev.pointerId;
+      const done = (u: PointerEvent) => {
+        if (u.pointerId !== pid) return;
+        window.removeEventListener('pointerup', done);
+        window.removeEventListener('pointercancel', done);
+        setTimeout(() => window.removeEventListener('click', stop, { capture: true }), u.type === 'pointercancel' ? 0 : 50);
+      };
+      window.addEventListener('pointerup', done);
+      window.addEventListener('pointercancel', done);
     }
   }, { capture: true });
 }
@@ -4663,7 +4673,7 @@ export function startUI(st: Stage) {
   });
   // the phone carousel ↔ the 3 x 2 pages when the window crosses the phone shape (rotating, resizing)
   if (typeof matchMedia === 'function')
-    for (const q of [PHONE_Q, SHORT_Q])
+    for (const q of [PHONE_Q, SHORT_Q, WIDE_Q])
       matchMedia(q).addEventListener?.('change', () => {
         if (view === 'shop') render();
       });

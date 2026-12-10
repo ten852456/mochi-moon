@@ -310,9 +310,9 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
    and while dragging a readout above it (chains + / − and the one-line firing timeline)
    ========================================================================== */
 .slot-row { display: none; }
-/* a phone held upright, and the wide shop: every screen but a sideways phone (the same test as ui.ts SHORT_Q, so the
-   row shows exactly when ui.ts renders the phone or the wide shop) */
-@media not all and (orientation: landscape) and (max-height: 500px) {
+/* a phone held upright, and the wide shop (the same tests as ui.ts PHONE_Q and WIDE_Q, so the row shows exactly when
+   ui.ts renders one of the two) */
+@media (max-aspect-ratio: 1/1) and (max-width: 640px), (min-aspect-ratio: 1/1) and (min-height: 501px) {
   #panel .shopv.shop2 .peek-tab { display: none; }
   .slot-row { display: flex; flex-direction: column; gap: 4px; position: relative; padding: 6px 10px 8px; }
   .sr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #d4c8f7; min-height: 28px; }

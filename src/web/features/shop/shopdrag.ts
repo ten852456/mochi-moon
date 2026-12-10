@@ -69,7 +69,7 @@ function start(ev: PointerEvent, root: HTMLElement, card: HTMLElement, i: number
   /** the row: the gap at the pointer opens with the card's icon (a new skill), or the skill it levels lights up */
   const rowAt = (el: HTMLElement) => {
     const b = el.getBoundingClientRect();
-    overList = lx >= b.left - 10 && lx <= b.right + 10 && ly >= b.top - 40 && ly <= b.bottom + 10;
+    overList = lx >= b.left && lx <= b.right && ly >= b.top && ly <= b.bottom + 10; // not over the stall above it
     float?.classList.toggle('over', overList);
     if (upIdx >= 0) {
       el.querySelector(`.sr-slot[data-si="${upIdx}"]`)?.classList.toggle('up-target', overList);

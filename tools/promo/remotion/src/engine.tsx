@@ -1,7 +1,7 @@
 // Mochi Moon promo engine: real game captures only. Shot recipes adapted from video-shotcraft cards
 // (crash-zoom-punch, impact-feedback anime-impact, shot-transitions whip-pan / flash-cut, blur-slide,
 // slam-entrance score-slam, trailer-grammar trailer-bumper black beat). Parameters follow the demo sources.
-import type React from 'react';
+import React from 'react';
 import { AbsoluteFill, Audio, Freeze, Img, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { EASE, bezier, mix, ramp } from './Polish';
 
@@ -19,7 +19,15 @@ export const TALL = (file: string): Src => ({ file, w: 1080, h: 1920 });
 
 /** camera key: source point (x, y) at the frame centre, zoom = output px per source px */
 export type Cam = { f: number; x: number; y: number; z: number };
-export type Caption = { words: string[]; gold?: number[]; at?: number; pos?: 'top' | 'bottom' | 'mid'; size?: number; sub?: string; fast?: boolean };
+export type Caption = { words: string[]; gold?: number[]; at?: number; pos?: 'top' | 'bottom' | 'mid'; size?: number; sub?: string; fast?: boolean;
+  /** a solid backing plate behind the text (never fights the game's own headings) */
+  plate?: boolean;
+  /** readable on frame 0: no fade, only a small bounce */
+  instant?: boolean;
+  /** place the caption at this share of the height instead of pos */
+  y?: number };
+/** a sticker of the game's own art: centre (x, y) as shares of the frame, width as a share of the width */
+export type Sticker = { img: string; x: number; y: number; w: number; at?: number; rot?: number; flip?: boolean };
 /** a half of a split screen: its own capture, start and camera */
 export type Half = { src: Src; t0?: number; rate?: number; clip?: Shot['clip']; cam?: Cam[]; label: string; color: string };
 export type Shot = {
@@ -40,7 +48,9 @@ export type Shot = {
   freezeAt?: number;
   caption?: Caption;
   enter?: 'cut' | 'whip' | 'flash' | 'dip';
-  card?: 'end' | 'black';
+  card?: 'end' | 'black' | 'end2';
+  /** cute stickers of the game's own art that pop in (with a small sparkle burst) and bob */
+  stickers?: Sticker[];
   /** the core loop bar (pick → shop → auto-battle) with this step lit */
   loop?: number;
   /** split screen: two captures stacked (top / bottom), each with its own label (depth: one hero, two builds) */
@@ -170,15 +180,16 @@ const Framed: React.FC<{ s: Shot; f: number; W: number; H: number }> = ({ s, f, 
 export const CaptionView: React.FC<{ c: Caption; f: number; W: number; H: number }> = ({ c, f, W, H }) => {
   const at = c.at ?? 2;
   const size = c.size ?? Math.round(H * 0.058);
-  const top = { top: H > 1600 ? 0.13 : 0.06, mid: 0.42, bottom: H > 1600 ? 0.66 : 0.72 }[c.pos ?? 'top'];
+  const top = c.y ?? { top: H > 1600 ? 0.13 : 0.07, mid: 0.42, bottom: H > 1600 ? 0.66 : 0.72 }[c.pos ?? 'top'];
+  const bounce = c.instant ? 1 + 0.08 * Math.exp(-f / 3) * Math.cos(f * 0.9) : 1;
   // blur-slide: one progress p drives y, blur and opacity together; 4f between words, 14f per word (short film)
   return (
     <div style={{ position: 'absolute', left: W * 0.06, right: W * 0.06, top: H * top, textAlign: 'center', fontFamily: 'Mitr', fontWeight: 700, fontSize: size, lineHeight: 1.22, color: COLORS.cream }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: size * 0.28 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: size * 0.28, ...(c.plate ? { opacity: c.instant ? 1 : c.fast ? ramp(f, at, 4, EASE.out) : ramp(f, at, 8, EASE.out), width: 'fit-content', margin: '0 auto', background: 'rgba(27,16,53,.86)', borderRadius: size * 0.42, padding: `${size * 0.1}px ${size * 0.45}px ${size * 0.16}px`, boxShadow: `0 0 0 ${size * 0.06}px rgba(255,209,102,.55), 0 ${size * 0.15}px ${size * 0.4}px rgba(0,0,0,.35)`, transform: `scale(${bounce.toFixed(4)})` } : {}) }}>
         {c.words.map((w, i) => {
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed lists, never reordered
           if (w === '/') return <div key={i} style={{ flexBasis: '100%', height: 0 }} />;
-          const p = c.fast ? ramp(f, at + i, 5, EASE.snappy) : ramp(f, at + i * 4, 14, EASE.out);
+          const p = c.instant ? 1 : c.fast ? ramp(f, at + i, 5, EASE.snappy) : ramp(f, at + i * 4, 14, EASE.out);
           return (
             <span
               // biome-ignore lint/suspicious/noArrayIndexKey: fixed lists, never reordered
@@ -197,7 +208,7 @@ export const CaptionView: React.FC<{ c: Caption; f: number; W: number; H: number
         })}
       </div>
       {c.sub && (
-        <div style={{ marginTop: size * 0.3, fontWeight: 500, fontSize: size * 0.48, opacity: ramp(f, at + c.words.length * 4 + 4, 12, EASE.out), WebkitTextStroke: `${size * 0.06}px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>
+        <div style={{ marginTop: size * 0.3, fontWeight: 500, fontSize: size * 0.48, opacity: c.instant ? 1 : ramp(f, at + c.words.length * 4 + 4, 12, EASE.out), color: COLORS.gold, WebkitTextStroke: `${size * 0.06}px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>
           {c.sub}
         </div>
       )}
@@ -238,17 +249,53 @@ const EndCard: React.FC<{ f: number; W: number; H: number; cta: string; note: st
 };
 
 export const LOOP = ['เลือกฮีโร่', 'ซื้อสกิล', 'สู้อัตโนมัติ'];
+const LOOP_ICON = ['stickers/hero-witch.png', 'stickers/chest.png', 'stickers/hero-assassin.png'];
+/** a 4-point sparkle */
+const Spark: React.FC<{ x: number; y: number; r: number; o: number }> = ({ x, y, r, o }) => (
+  <svg width={r * 2} height={r * 2} viewBox="-10 -10 20 20" style={{ position: 'absolute', left: x - r, top: y - r, opacity: o, overflow: 'visible' }}>
+    <title>sparkle</title>
+    <path d="M0 -10 Q1.5 -1.5 10 0 Q1.5 1.5 0 10 Q-1.5 1.5 -10 0 Q-1.5 -1.5 0 -10Z" fill={COLORS.gold} stroke="#fff" strokeWidth="1" />
+  </svg>
+);
+
+/** stickers pop in (overshoot 8f), wobble once, then bob; a small sparkle burst on the pop (one per sticker) */
+const Stickers: React.FC<{ list: Sticker[]; f: number; W: number; H: number }> = ({ list, f, W, H }) => (
+  <>
+    {list.map((k) => {
+      const at = k.at ?? 0;
+      const p = ramp(f, at, 9, EASE.overshoot);
+      if (f < at) return null;
+      const t = f - at;
+      const bob = Math.sin(t * 0.22) * H * 0.004;
+      const rot = (k.rot ?? 0) + 8 * Math.exp(-t / 4) * Math.sin(t * 0.9);
+      const cx = k.x * W, cy = k.y * H, w = k.w * W;
+      return (
+        <React.Fragment key={`${k.img}-${k.x}-${k.y}`}>
+          <Img src={staticFile(k.img)} style={{ position: 'absolute', width: w, left: cx - w / 2, top: cy - w / 2 + bob, transform: `scale(${(k.flip ? -1 : 1) * p}, ${p}) rotate(${rot.toFixed(2)}deg)`, filter: `drop-shadow(0 ${H * 0.006}px 0 ${COLORS.ink}) drop-shadow(0 0 ${H * 0.004}px #fff)` }} />
+          {t < 14 &&
+            [0, 1, 2, 3, 4, 5].map((j) => {
+              const a = (j / 6) * Math.PI * 2 + 0.4;
+              const d = w * (0.45 + 0.45 * EASE.out(t / 14));
+              return <Spark key={j} x={cx + Math.cos(a) * d} y={cy + Math.sin(a) * d * 0.8} r={W * 0.018 * (1 - t / 16)} o={1 - t / 14} />;
+            })}
+        </React.Fragment>
+      );
+    })}
+  </>
+);
+
 /** the core loop, readable with the sound off: three steps, the current one lit and popped */
 const LoopBar: React.FC<{ step: number; f: number; W: number; H: number }> = ({ step, f, W, H }) => {
-  const size = Math.round(H * (H > 1600 ? 0.026 : 0.03));
+  const size = Math.round(H * (H > 1600 ? 0.021 : 0.026));
   return (
-    <div style={{ position: 'absolute', left: 0, right: 0, top: H * (H > 1600 ? 0.8 : 0.84), display: 'flex', justifyContent: 'center', alignItems: 'center', gap: W * 0.012, fontFamily: 'Mitr', fontWeight: 700, fontSize: size }}>
+    <div style={{ position: 'absolute', left: 0, right: 0, top: H * (H > 1600 ? 0.71 : 0.88), display: 'flex', justifyContent: 'center', alignItems: 'center', gap: W * 0.006, fontFamily: 'Mitr', fontWeight: 700, fontSize: size }}>
       {LOOP.map((t, i) => {
         const on = i === step;
         const pop = on ? 1 + 0.12 * (1 - ramp(f, 0, 10, EASE.out)) : 1;
         return (
-          <div key={t} style={{ display: 'flex', alignItems: 'center', gap: W * 0.012 }}>
-            <div style={{ whiteSpace: 'nowrap', transform: `scale(${pop.toFixed(3)})`, padding: `${size * 0.25}px ${size * 0.6}px`, borderRadius: 999, background: on ? COLORS.gold : 'rgba(27,16,53,.78)', color: on ? COLORS.ink : 'rgba(255,246,230,.7)', boxShadow: on ? `0 ${size * 0.12}px 0 #b07a1a` : 'none', border: on ? 'none' : '2px solid rgba(255,246,230,.25)' }}>
+          <div key={t} style={{ display: 'flex', alignItems: 'center', gap: W * 0.006 }}>
+            <div style={{ whiteSpace: 'nowrap', transform: `scale(${pop.toFixed(3)})`, padding: `${size * 0.25}px ${size * 0.45}px`, borderRadius: 999, background: on ? COLORS.gold : 'rgba(27,16,53,.78)', color: on ? COLORS.ink : 'rgba(255,246,230,.7)', boxShadow: on ? `0 ${size * 0.12}px 0 #b07a1a` : 'none', border: on ? 'none' : '2px solid rgba(255,246,230,.25)' }}>
+              <Img src={staticFile(LOOP_ICON[i])} style={{ height: size * 1.25, verticalAlign: 'middle', marginRight: size * 0.2, marginTop: -size * 0.2 }} />
               {i + 1} {t}
             </div>
             {i < LOOP.length - 1 && <div style={{ color: COLORS.cream, opacity: 0.8, WebkitTextStroke: `3px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>›</div>}
@@ -280,11 +327,50 @@ const Split: React.FC<{ s: Shot; f: number; W: number; H: number }> = ({ s, f, W
   );
 };
 
-const ShotView: React.FC<{ s: Shot; end: { cta: string; note: string; line: string } }> = ({ s, end }) => {
+/**
+ * end card v4 (about 2 s): logo slam at 3f, the heroes and bosses group photo pops up under it, the line, the button,
+ * and the real address under the button; everything stays above the Reels caption zone (y < 0.82 H on 9:16)
+ */
+const EndCard2: React.FC<{ f: number; W: number; H: number; cta: string; note: string; line: string; url?: string }> = ({ f, W, H, cta, line, url }) => {
+  const tall = H > 1600;
+  const slam = ramp(f, 1, 5, bezier(0.55, 0.055, 0.675, 0.19));
+  const settle = f >= 6 ? 1 + 0.06 * Math.exp(-(f - 6) / 3) * Math.cos((f - 6) * 0.9) : mix(2.4, 1, slam);
+  const t = f - 6;
+  const sy = t >= 0 && t < 14 ? 16 * Math.exp(-t / 2) * Math.cos(t * 2.9) : 0;
+  const logoW = W * (tall ? 0.74 : 0.6);
+  const logoTop = H * (tall ? 0.11 : 0.05);
+  const grp = ramp(f, 8, 10, EASE.overshoot);
+  const grpW = W * (tall ? 0.62 : 0.42);
+  const grpTop = H * (tall ? 0.29 : 0.3);
+  const u = H * (tall ? 0.034 : 0.04);
+  const btnTop = H * (tall ? 0.6 : 0.68);
+  return (
+    <AbsoluteFill style={{ background: COLORS.night, transform: `translateY(${sy.toFixed(1)}px)` }}>
+      <Img src={staticFile('bg-title.webp')} style={{ position: 'absolute', height: H, left: '50%', transform: 'translateX(-50%) scale(1.1)', filter: 'brightness(0.6)' }} />
+      <AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(27,16,53,.2), rgba(27,16,53,.85) 75%)' }} />
+      {f >= 6 && f < 8 && <AbsoluteFill style={{ background: '#fff', opacity: f === 6 ? 0.6 : 0.2 }} />}
+      <Img src={staticFile('logo.webp')} style={{ position: 'absolute', width: logoW, left: (W - logoW) / 2, top: logoTop, transform: `scale(${settle.toFixed(4)})`, opacity: f < 1 ? 0 : 1 }} />
+      <Img src={staticFile('stickers/group.png')} style={{ position: 'absolute', width: grpW, left: (W - grpW) / 2, top: grpTop + (1 - grp) * H * 0.05, transform: `scale(${grp.toFixed(3)})`, transformOrigin: '50% 100%', filter: `drop-shadow(0 ${H * 0.006}px 0 ${COLORS.ink})` }} />
+      <div style={{ position: 'absolute', left: 0, right: 0, top: btnTop - u * 2.1, textAlign: 'center', fontFamily: 'Mitr', fontWeight: 700, fontSize: u * 1.15, color: COLORS.cream, WebkitTextStroke: `${u * 0.12}px ${COLORS.ink}`, paintOrder: 'stroke fill', opacity: ramp(f, 12, 6, EASE.out) }}>{line}</div>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: btnTop, textAlign: 'center', fontFamily: 'Mitr' }}>
+        <div style={{ display: 'inline-block', transform: `scale(${ramp(f, 14, 8, EASE.overshoot).toFixed(3)})`, background: COLORS.gold, color: COLORS.ink, borderRadius: 999, padding: `${u * 0.3}px ${W * 0.08}px`, fontSize: u * 1.2, fontWeight: 700, boxShadow: `0 ${u * 0.15}px 0 #b07a1a, 0 ${u * 0.5}px ${u}px rgba(0,0,0,.35)` }}>{cta}</div>
+        {url && (
+          <div style={{ marginTop: u * 0.7, opacity: ramp(f, 18, 6, EASE.out) }}>
+            <div style={{ display: 'inline-block', background: 'rgba(27,16,53,.88)', border: '2px solid rgba(255,209,102,.7)', borderRadius: u * 0.5, padding: `${u * 0.25}px ${u * 0.6}px`, fontSize: u * 0.78, fontWeight: 600, color: COLORS.cream, letterSpacing: 0.3 }}>{url}</div>
+            <div style={{ marginTop: u * 0.35, fontSize: u * 0.66, fontWeight: 500, color: COLORS.cream, WebkitTextStroke: `${u * 0.08}px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>ไม่ต้องโหลด · มือถือและคอม · ลิงก์ในโพสต์</div>
+          </div>
+        )}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const ShotView: React.FC<{ s: Shot; end: { cta: string; note: string; line: string; url?: string } }> = ({ s, end }) => {
   const f = useCurrentFrame();
   const { width: W, height: H } = useVideoConfig();
   if (s.card === 'black') return <AbsoluteFill style={{ background: '#000' }} />;
   if (s.card === 'end') return <EndCard f={f} W={W} H={H} {...end} />;
+  if (s.card === 'end2') return <EndCard2 f={f} W={W} H={H} {...end} />;
   const sh = shakeAt(s, f);
   const impact = s.impact !== undefined && f >= s.impact && f < s.impact + 3;
   // whip-pan in: the shot arrives from the right over 8f with a directional smear (sharp after)
@@ -321,12 +407,13 @@ const ShotView: React.FC<{ s: Shot; end: { cta: string; note: string; line: stri
         <AbsoluteFill style={{ opacity: ramp(f, (s.caption.at ?? 2) - 2, 10, EASE.out), background: s.caption.pos === 'bottom' ? 'linear-gradient(0deg, rgba(27,16,53,.55) 0%, rgba(27,16,53,0) 42%)' : s.caption.pos === 'mid' ? 'none' : 'linear-gradient(180deg, rgba(27,16,53,.55) 0%, rgba(27,16,53,0) 34%)' }} />
       )}
       {s.loop !== undefined && <LoopBar step={s.loop} f={f} W={W} H={H} />}
+      {s.stickers && <Stickers list={s.stickers} f={f} W={W} H={H} />}
       {s.caption && <CaptionView c={s.caption} f={f} W={W} H={H} />}
     </AbsoluteFill>
   );
 };
 
-export const Film: React.FC<{ shots: Shot[]; music: string; musicFrom: number; musicVol?: number; end: { cta: string; note: string; line: string }; bgm?: boolean }> = ({ shots, music, musicFrom, musicVol = 0.85, end, bgm = true }) => {
+export const Film: React.FC<{ shots: Shot[]; music: string; musicFrom: number; musicVol?: number; end: { cta: string; note: string; line: string; url?: string }; bgm?: boolean }> = ({ shots, music, musicFrom, musicVol = 0.85, end, bgm = true }) => {
   const { durationInFrames } = useVideoConfig();
   let from = 0;
   return (

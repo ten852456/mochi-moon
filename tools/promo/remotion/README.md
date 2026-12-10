@@ -27,7 +27,11 @@ npx remotion render src/index.ts Hype916 out/hype-9x16.mp4
 npx remotion render src/index.ts Hype916 out/hype-9x16-nobgm.mp4 --props=props-nobgm.json
 ```
 
-Compositions: `Hype3x916`, `Hype3x45` (round 3, current: the hype cut with the genre in the first seconds, the core
+Compositions: `Hype4x916`, `Hype4x45` (round 4, current: round 3 plus a Thai-first hook readable on frame 0, the loop
+bar above the Reels caption zone, plated captions, a longer town shot, stickers of the game's chibi heroes and bosses
+cut from `src/web/public/assets/img/site/heroes.webp`, `monsters.webp`, `group-compact.webp`, `chest.webp`,
+`stardust.webp` into `public/stickers/`, and a 2 s end card with the live address from README / docs/FACTS.md);
+`Hype3x916`, `Hype3x45` (round 3: the hype cut with the genre in the first seconds, the core
 loop bar 1 pick → 2 shop → 3 auto-battle, a depth split screen of one hero with two builds from `stage.ts --pair
 witch:ice/poison`, and a variety montage of modes, Tower zones and bosses, town, Market, Daily Event and Moon Gift),
 `Hype916`, `Hype45` (round 2 direction A), `Cozy916`, `Cozy45` (round 2 direction B, "one day in Mochi Moon"). Shot lists live in `src/films.tsx` (frames written in beats); `src/engine.tsx` draws a shot from a capture

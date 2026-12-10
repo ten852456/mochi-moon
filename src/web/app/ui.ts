@@ -753,6 +753,7 @@ function render() {
   }
   IC.keepItemCard($panel);
   clearPick($panel);
+  if (view === 'town' && selected === 'market') MK.marketAfterRender($panel);
   if (view === 'shop' && run) {
     syncChains($panel, run);
     hudAfterRender($panel, run);
@@ -3517,6 +3518,8 @@ function onClick(ev: Event) {
     return;
   }
   if (a.startsWith('mkt')) {
+    // tabs, chips, the item's sheet and the confirm steps only change the view
+    if (MK.marketUi(a, el)) return render();
     (el as HTMLButtonElement).disabled = true;
     void MK.marketAction(a, el).then((msg) => {
       if (msg) toast = msg;
@@ -4413,6 +4416,12 @@ export function startUI(st: Stage) {
     if (view === 'town') render();
   };
   $panel.addEventListener('click', onClick);
+  // the market's search, filters and price box (data-mkt): typing filters in place, a select renders again
+  for (const type of ['input', 'change'] as const)
+    $panel.addEventListener(type, (e) => {
+      const t = e.target as HTMLInputElement | HTMLSelectElement;
+      if (t.dataset?.mkt && MK.marketInput(t, type)) render();
+    });
   // town: a drag on the map pans it and must not tap a building; HTML bubbles follow the map
   setPanHooks({ start: () => (st.town.input.enabled = false), end: () => (st.town.input.enabled = true) });
   const bubbles = () => view === 'town' && TH.placeBubbles($panel.querySelector('.tn-bubbles'), (id) => st.town.worldRect(id));

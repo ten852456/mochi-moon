@@ -35,6 +35,7 @@ import '../styles/modemoon.css'; // hero select: the mode moon, each mode's sky,
 import '../styles/tower.css'; // Magic Tower panel (after farm.css)
 import '../styles/gear.css'; // Tower equipment (after tower.css)
 import '../styles/items.css'; // item icons, rows and the explain card (after tower.css and the fight HUD)
+import '../styles/market.css'; // Moon Market screen (after items.css: its rows build on .it-row)
 import { initCodex } from '../ui/codex';
 import { mountFeedback } from '../app/feedback';
 import { chainOn } from '../features/chain/chainMode';

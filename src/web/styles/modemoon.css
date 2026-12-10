@@ -1,0 +1,139 @@
+/* ==========================================================================
+   Hero select: the mode moon (features/arena/modeMoon.ts)
+   - each arena mode has its own sky and moon, painted in the arena itself (townArt.ts bakeArenaSky, scene.setSky):
+     Sprint = teal dawn, Classic = the plum night, Ranked = a crimson night under an eclipse
+   - the moon above the heroes shows the mode; tapping it zooms the arena (HTML + canvas) into the moon, whose face
+     holds the mode cards; a pick zooms back out. Phases: body/.pickv/.amm-view [data-moon] = in | open | out
+   ========================================================================== */
+
+.pickv { --ma: #ffe3a3; --ma-ink: #150e27; }
+.pickv[data-mode='sprint'] { --ma: #9df0df; }
+.pickv[data-mode='ranked'] { --ma: #ffd572; }
+
+#panel .pickv[data-mode='sprint'] .pk-start, #panel .pickv[data-mode='ranked'] .pk-start { --fill: var(--ma); color: var(--ma-ink); }
+.pickv .pk-card.focused { --pk-ring: var(--ma); }
+
+/* ---- the moon and its pill, at the top of the head ---- */
+.pk-head.has-moon { display: flex; flex-direction: column; align-items: center; width: max-content; max-width: 94vw; }
+.amm-sky { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 4px; pointer-events: auto; }
+#panel .amm-moon > .kb-hint { display: none; }
+#panel .amm-moon {
+  position: relative; flex: none; width: clamp(52px, 9vh, 76px); height: clamp(52px, 9vh, 76px); min-width: 0; padding: 0;
+  border-radius: 50%; border: 0; cursor: pointer; overflow: visible;
+  --fill: radial-gradient(circle at 40% 35%, #fffaf0, #fff4e4 55%, #ffe3a3);
+  --sh: 0 0 34px rgba(255, 227, 163, 0.75);
+  animation: amm-pulse 2.6s ease-in-out infinite; transition: transform 0.25s ease;
+}
+#panel .amm-moon:hover:not(:disabled), #panel .amm-moon:focus-visible { transform: scale(1.1); }
+#panel .amm-moon .amm-crater { position: absolute; border-radius: 50%; background: rgba(214, 190, 150, 0.45); }
+.amm-crater.c1 { left: 20%; top: 24%; width: 20%; height: 20%; }
+.amm-crater.c2 { left: 58%; top: 52%; width: 15%; height: 15%; }
+.amm-crater.c3 { left: 36%; top: 66%; width: 9%; height: 9%; }
+#panel .amm-moon.amm-sprint { --fill: radial-gradient(circle at 40% 35%, #e9fff8, #9df0df 70%, #5cc7b4); --sh: 0 0 34px rgba(157, 240, 223, 0.8); }
+#panel .amm-moon.amm-sprint .amm-crater { background: rgba(31, 90, 87, 0.25); }
+#panel .amm-moon.amm-ranked {
+  --fill: radial-gradient(circle, #2a0f22 0 56%, #3a1230 60%, #ffd572 64%, #ffa05a 69%, rgba(255, 160, 90, 0) 71%);
+  --sh: 0 0 40px rgba(255, 190, 100, 0.8);
+}
+#panel .amm-moon.amm-ranked .amm-crater { background: rgba(255, 213, 114, 0.12); }
+#panel .amm-moon.amm-ranked::after {
+  content: ''; position: absolute; inset: -16px; border-radius: 50%; pointer-events: none;
+  border: 2px dashed rgba(255, 213, 114, 0.55); animation: amm-spin 30s linear infinite;
+}
+@keyframes amm-spin { to { transform: rotate(360deg); } }
+@keyframes amm-pulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.12); } }
+
+#panel .amm-chip {
+  display: inline-grid; grid-template-columns: auto auto; grid-template-areas: 'ico name' 'ico meta' 'ico hint';
+  align-items: center; column-gap: 8px; text-align: left; min-height: 0; padding: 6px 14px 6px 10px; border-radius: 16px;
+  --fill: rgba(10, 6, 24, 0.62); border: 2px solid var(--ma); color: var(--cream); cursor: pointer; line-height: 1.2;
+}
+#panel .amm-chip .amm-ico { grid-area: ico; width: 26px; height: 26px; color: var(--ma); }
+#panel .amm-chip b { grid-area: name; color: var(--ma); font-size: 16px; }
+#panel .amm-chip span { grid-area: meta; font-size: 13px; }
+#panel .amm-chip small { grid-area: hint; font-size: 11px; color: var(--lav, #d4c8f7); }
+
+/* ---- zoom: the arena (HTML and canvas) grows into the moon, then back ---- */
+.pickv[data-moon='in'] { animation: amm-zin 0.75s cubic-bezier(0.6, 0, 0.4, 1) forwards; transform-origin: var(--zx) var(--zy); }
+.pickv[data-moon='open'] { transform: scale(7); opacity: 0; visibility: hidden; transform-origin: var(--zx) var(--zy); }
+.pickv[data-moon='out'] { animation: amm-zout 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; transform-origin: var(--zx) var(--zy); }
+body[data-moon='in'] #stage-clip { animation: amm-zin 0.75s cubic-bezier(0.6, 0, 0.4, 1) forwards; }
+body[data-moon='open'] #stage-clip { transform: scale(7); opacity: 0; }
+body[data-moon='out'] #stage-clip { animation: amm-zout 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; }
+@keyframes amm-zin { to { transform: scale(7); opacity: 0; } }
+@keyframes amm-zout { from { transform: scale(7); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ---- the moon's face ---- */
+/* the night behind the moon while the arena is zoomed away (the panel is clear: the page's art would show) */
+#panel { transition: background-color 0.5s ease; }
+body[data-moon] #panel { background-color: #0d0820; }
+.amm-view { position: absolute; inset: 0; z-index: 12; display: flex; align-items: center; justify-content: center; overflow: hidden; transform-origin: var(--zx) var(--zy); }
+.amm-view[data-moon='in'] { animation: amm-min 0.75s cubic-bezier(0.6, 0, 0.4, 1) forwards; }
+.amm-view[data-moon='out'] { animation: amm-mout 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; pointer-events: none; }
+@keyframes amm-min { from { transform: scale(0.07); opacity: 0.4; } to { transform: none; opacity: 1; } }
+@keyframes amm-mout { from { transform: none; opacity: 1; } to { transform: scale(0.07); opacity: 0; } }
+.amm-face {
+  position: absolute; left: 50%; top: 50%; width: max(118vmin, 760px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff9ef, #fff4e4 45%, #f1dfc2 100%);
+  box-shadow: 0 0 120px rgba(255, 227, 163, 0.45);
+}
+.amm-face .amm-crater { position: absolute; border-radius: 50%; background: #f3e4cb; }
+.amm-face .c1 { left: 14%; top: 18%; width: 13%; height: 13%; }
+.amm-face .c2 { left: 70%; top: 68%; width: 10%; height: 10%; }
+.amm-face .c3 { left: 66%; top: 16%; width: 6%; height: 6%; }
+.amm-body { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; max-height: 100%; box-sizing: border-box; overflow-y: auto; }
+.amm-kicker { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: #6b5478; }
+.amm-h { margin: 0 0 14px; font-size: clamp(24px, 3.4vw, 38px); color: #3a2b48; }
+.amm-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(10px, 2vw, 24px); }
+#panel .amm-cards .amm-card {
+  --mc: #ffe3a3; position: relative; width: clamp(168px, 19vw, 236px); min-height: 0; padding: 40px 14px 16px; border-radius: 26px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; cursor: pointer; color: var(--cream);
+  border: 4px solid #3a2b48; --sh: 0 8px 0 #3a2b48; transition: transform 0.2s ease, box-shadow 0.2s ease;
+  --fill: radial-gradient(circle at 50% 14%, #fff4e4 0 22px, rgba(255, 227, 163, 0.4) 28px, transparent 110px), linear-gradient(180deg, #4d4290, #2a2150 70%, #150e27);
+}
+#panel .amm-cards .amm-card:hover:not(:disabled), #panel .amm-cards .amm-card:focus-visible { transform: translateY(-6px); }
+#panel .amm-cards .amm-card.on { --sh: 0 8px 0 #3a2b48, 0 0 0 6px var(--mc); }
+#panel .amm-cards .amm-card.amm-classic { --mc: #ffe3a3; color: var(--cream); --fill: radial-gradient(circle at 50% 14%, #fff4e4 0 22px, rgba(255, 227, 163, 0.4) 28px, transparent 110px), linear-gradient(180deg, #4d4290, #2a2150 70%, #150e27); }
+#panel .amm-cards .amm-card.amm-sprint { --mc: #9df0df; color: var(--cream); --fill: radial-gradient(circle at 80% 12%, rgba(157, 240, 223, 0.6) 0 24px, transparent 110px), linear-gradient(180deg, #2a6e69, #143c44 70%, #0b222b); }
+#panel .amm-cards .amm-card.amm-ranked { --mc: #ffd572; color: var(--cream); --fill: radial-gradient(circle at 50% 14%, #1a0a1c 0 22px, #ffd572 25px, rgba(255, 160, 90, 0.35) 32px, transparent 110px), linear-gradient(180deg, #6e2642, #3a1230 70%, #1a0a1c); }
+.amm-tag { position: absolute; top: 10px; left: 10px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(10, 6, 24, 0.55); color: var(--mc); }
+.amm-medal { display: flex; align-items: center; justify-content: center; width: clamp(56px, 9vh, 88px); aspect-ratio: 1; border-radius: 50%; background: rgba(10, 6, 24, 0.35); border: 3px solid var(--mc); color: var(--mc); }
+.amm-medal .amm-ico { width: 50%; height: 50%; }
+.amm-name { margin-top: 6px; font-family: Mitr, Kanit, sans-serif; font-weight: 500; font-size: clamp(20px, 2.4vw, 28px); color: var(--mc); }
+.amm-meta { font-size: 15px; }
+.amm-desc { font-size: 13px; line-height: 1.35; color: rgba(255, 244, 228, 0.85); }
+.amm-note { font-size: 11.5px; color: #d4c8f7; }
+#panel .amm-cards .amm-card .rk-strip, #panel .amm-card [class*='pts'] { margin-top: 4px; }
+#panel .amm-keep { margin-top: 16px; padding: 8px 22px; border-radius: 999px; border: 3px solid #3a2b48; --fill: #fff4e4; color: #3a2b48; font-weight: 600; }
+
+@media (max-height: 520px) {
+  #panel .amm-chip small { display: none; }
+  #panel .amm-moon { width: 44px; height: 44px; }
+  .amm-desc, .amm-note, .amm-kicker { display: none; }
+  #panel .amm-cards .amm-card { padding-top: 32px; }
+  .amm-h { margin-bottom: 6px; }
+  #panel .amm-keep { margin-top: 8px; }
+}
+@media (max-width: 620px) {
+  #panel .amm-cards .amm-card { width: min(100%, 300px); padding: 30px 12px 12px; }
+  .amm-medal { width: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #panel .amm-moon, #panel .amm-moon.amm-ranked::after { animation: none; }
+}
+
+
+/* the mode badge of a run (modeBadgeHTML): shop HUD and fight bar */
+.amm-badge {
+  display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 3px 10px 3px 7px; border-radius: 999px; line-height: 1.2;
+  font-size: 13px; background: rgba(10, 6, 24, 0.62); border: 2px solid currentColor; white-space: nowrap;
+}
+.amm-badge .amm-ico { width: 16px; height: 16px; }
+.amm-badge b { font-weight: 600; }
+.amm-badge.amm-sprint { color: #9df0df; }
+.amm-badge.amm-classic { color: #d4c8f7; }
+.amm-badge.amm-ranked { color: #ffd572; }
+@media (max-width: 720px), (max-height: 500px) {
+  .amm-badge { padding: 2px 6px; font-size: 11px; }
+  .amm-badge b { display: none; }
+}

@@ -1828,9 +1828,10 @@ const phoneShop = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).
 /** a phone on its side: the stall is too short for two rows of cards, so a page is one row of 3 (shop2.css) */
 const SHORT_Q = '(orientation: landscape) and (max-height: 500px)';
 const shortShop = () => typeof matchMedia === 'function' && matchMedia(SHORT_Q).matches;
-/** a landscape screen taller than a sideways phone (PC, tablet): one column of cards, the skill row under them, the
+/** a landscape screen taller than a sideways phone and at least 900px wide (PC, tablet; a narrower window keeps the
+ * edge drawer: eight slots, the jar and the fight bar need the room): one column of cards, the skill row under them, the
  * fight bar under that, and the full skill list as a sheet on demand (shop3.css .shop-wide, same query) */
-const WIDE_Q = '(min-aspect-ratio: 1/1) and (min-height: 501px)';
+const WIDE_Q = '(min-aspect-ratio: 1/1) and (min-height: 501px) and (min-width: 900px)';
 const wideShop = () => typeof matchMedia === 'function' && matchMedia(WIDE_Q).matches && !phoneShop();
 /** keyboard shortcut badge (desktop only, CSS) */
 const kbd = (k: string) => `<kbd class="kb-hint" aria-hidden="true">${k}</kbd>`;
@@ -4457,6 +4458,10 @@ function bindHoldBuy() {
  */
 function bindDrawerPeek() {
   let closeT = 0;
+  $panel.addEventListener('focusin', (ev) => {
+    const el = (ev.target as HTMLElement).closest?.<HTMLElement>('.sv-drawer .drawer-body [data-a]');
+    sheetFocus = el ? { a: el.dataset.a!, i: el.dataset.i } : (ev.target as HTMLElement).closest?.('.sv-drawer .drawer-body') ? sheetFocus : null;
+  });
   const inDrawer = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.shopv.shop2 .sv-drawer');
   $panel.addEventListener('pointerover', (ev) => {
     // not on a phone-shaped window: the drawer there is a full sheet that would cover the slot row being pointed at
@@ -4560,7 +4565,16 @@ function sheetInert() {
   root.querySelectorAll<HTMLElement>(':scope > *:not(.stall-wrap), :scope > .stall-wrap > *:not(.sv-drawer), .sv-drawer > .slot-row').forEach((el) => {
     el.inert = on;
   });
+  // a redraw (a move or a sale in the list) replaced the focused button: back to the same one, else to Close
+  const body = root.querySelector<HTMLElement>('.sv-drawer .drawer-body');
+  if (on && body && !body.contains(document.activeElement) && sheetFocus) {
+    const k = sheetFocus;
+    const same = [...body.querySelectorAll<HTMLButtonElement>(`[data-a="${k.a}"]`)].find((b) => b.dataset.i === k.i && !b.disabled);
+    (same ?? body.querySelector<HTMLElement>('.drawer-x'))?.focus({ preventScroll: true });
+  }
 }
+/** the control last focused inside the open list sheet (sheetInert puts the focus back there after a redraw) */
+let sheetFocus: { a: string; i: string | undefined } | null = null;
 
 export function startUI(st: Stage) {
   IC.initItemCards(); // before the keys: Esc closes an open item card first

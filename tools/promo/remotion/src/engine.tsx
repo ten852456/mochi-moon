@@ -19,7 +19,9 @@ export const TALL = (file: string): Src => ({ file, w: 1080, h: 1920 });
 
 /** camera key: source point (x, y) at the frame centre, zoom = output px per source px */
 export type Cam = { f: number; x: number; y: number; z: number };
-export type Caption = { words: string[]; gold?: number[]; at?: number; pos?: 'top' | 'bottom' | 'mid'; size?: number; sub?: string };
+export type Caption = { words: string[]; gold?: number[]; at?: number; pos?: 'top' | 'bottom' | 'mid'; size?: number; sub?: string; fast?: boolean };
+/** a half of a split screen: its own capture, start and camera */
+export type Half = { src: Src; t0?: number; rate?: number; clip?: Shot['clip']; cam?: Cam[]; label: string; color: string };
 export type Shot = {
   id: string;
   dur: number;
@@ -39,6 +41,10 @@ export type Shot = {
   caption?: Caption;
   enter?: 'cut' | 'whip' | 'flash' | 'dip';
   card?: 'end' | 'black';
+  /** the core loop bar (pick → shop → auto-battle) with this step lit */
+  loop?: number;
+  /** split screen: two captures stacked (top / bottom), each with its own label (depth: one hero, two builds) */
+  split?: [Half, Half];
   sfx?: { f: number; file: string; v?: number }[];
 };
 
@@ -172,14 +178,14 @@ export const CaptionView: React.FC<{ c: Caption; f: number; W: number; H: number
         {c.words.map((w, i) => {
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed lists, never reordered
           if (w === '/') return <div key={i} style={{ flexBasis: '100%', height: 0 }} />;
-          const p = ramp(f, at + i * 4, 14, EASE.out);
+          const p = c.fast ? ramp(f, at + i, 5, EASE.snappy) : ramp(f, at + i * 4, 14, EASE.out);
           return (
             <span
               // biome-ignore lint/suspicious/noArrayIndexKey: fixed lists, never reordered
               key={i}
               style={{
                 display: 'inline-block', opacity: p, transform: `translateY(${((1 - p) * size * 0.38).toFixed(1)}px)`,
-                filter: p >= 0.999 ? undefined : `blur(${((1 - p) * 18).toFixed(1)}px)`,
+                filter: p >= 0.999 || c.fast ? undefined : `blur(${((1 - p) * 18).toFixed(1)}px)`,
                 color: c.gold?.includes(i) ? COLORS.gold : COLORS.cream,
                 WebkitTextStroke: `${(size * 0.13).toFixed(1)}px ${COLORS.ink}`, paintOrder: 'stroke fill',
                 textShadow: `0 ${size * 0.07}px 0 ${COLORS.ink}, 0 ${size * 0.12}px ${size * 0.3}px rgba(20,8,40,.55)`,
@@ -231,6 +237,49 @@ const EndCard: React.FC<{ f: number; W: number; H: number; cta: string; note: st
   );
 };
 
+export const LOOP = ['เลือกฮีโร่', 'ซื้อสกิล', 'สู้อัตโนมัติ'];
+/** the core loop, readable with the sound off: three steps, the current one lit and popped */
+const LoopBar: React.FC<{ step: number; f: number; W: number; H: number }> = ({ step, f, W, H }) => {
+  const size = Math.round(H * (H > 1600 ? 0.026 : 0.03));
+  return (
+    <div style={{ position: 'absolute', left: 0, right: 0, top: H * (H > 1600 ? 0.8 : 0.84), display: 'flex', justifyContent: 'center', alignItems: 'center', gap: W * 0.012, fontFamily: 'Mitr', fontWeight: 700, fontSize: size }}>
+      {LOOP.map((t, i) => {
+        const on = i === step;
+        const pop = on ? 1 + 0.12 * (1 - ramp(f, 0, 10, EASE.out)) : 1;
+        return (
+          <div key={t} style={{ display: 'flex', alignItems: 'center', gap: W * 0.012 }}>
+            <div style={{ whiteSpace: 'nowrap', transform: `scale(${pop.toFixed(3)})`, padding: `${size * 0.25}px ${size * 0.6}px`, borderRadius: 999, background: on ? COLORS.gold : 'rgba(27,16,53,.78)', color: on ? COLORS.ink : 'rgba(255,246,230,.7)', boxShadow: on ? `0 ${size * 0.12}px 0 #b07a1a` : 'none', border: on ? 'none' : '2px solid rgba(255,246,230,.25)' }}>
+              {i + 1} {t}
+            </div>
+            {i < LOOP.length - 1 && <div style={{ color: COLORS.cream, opacity: 0.8, WebkitTextStroke: `3px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>›</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/** split screen: each half is a framed capture in its own box, with its label chip */
+const Split: React.FC<{ s: Shot; f: number; W: number; H: number }> = ({ s, f, W, H }) => {
+  const h = H / 2;
+  return (
+    <>
+      {s.split!.map((half, k) => {
+        const sub: Shot = { id: `${s.id}-${k}`, dur: s.dur, src: half.src, t0: half.t0, rate: half.rate, clip: half.clip, cam: half.cam };
+        const lp = ramp(f, 4 + k * 4, 8, EASE.overshoot);
+        return (
+          <div key={half.label} style={{ position: 'absolute', left: 0, top: k * h, width: W, height: h, overflow: 'hidden', borderTop: k ? `6px solid ${COLORS.night}` : undefined }}>
+            <Framed s={sub} f={f} W={W} H={h} />
+            <div style={{ position: 'absolute', left: W * 0.05, [k ? 'bottom' : 'top']: h * 0.06, transform: `scale(${lp.toFixed(3)})`, transformOrigin: 'left center', padding: `${H * 0.006}px ${W * 0.035}px`, borderRadius: 999, background: half.color, color: '#fff', fontFamily: 'Mitr', fontWeight: 700, fontSize: Math.round(H * 0.034), WebkitTextStroke: `${H * 0.003}px ${COLORS.ink}`, paintOrder: 'stroke fill', boxShadow: '0 6px 18px rgba(0,0,0,.35)' }}>
+              {half.label}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
 const ShotView: React.FC<{ s: Shot; end: { cta: string; note: string; line: string } }> = ({ s, end }) => {
   const f = useCurrentFrame();
   const { width: W, height: H } = useVideoConfig();
@@ -249,7 +298,9 @@ const ShotView: React.FC<{ s: Shot; end: { cta: string; note: string; line: stri
           filter: impact ? 'invert(1) grayscale(1) contrast(1.45)' : whip > 0.02 ? `blur(${(whip * 24).toFixed(1)}px)` : undefined,
         }}
       >
-        {s.freezeAt !== undefined && f >= s.freezeAt ? (
+        {s.split ? (
+          <Split s={s} f={f} W={W} H={H} />
+        ) : s.freezeAt !== undefined && f >= s.freezeAt ? (
           <Freeze frame={tf}>
             <Framed s={s} f={tf} W={W} H={H} />
           </Freeze>
@@ -269,6 +320,7 @@ const ShotView: React.FC<{ s: Shot; end: { cta: string; note: string; line: stri
         // a soft scrim behind the caption's band: busy game screens stay readable
         <AbsoluteFill style={{ opacity: ramp(f, (s.caption.at ?? 2) - 2, 10, EASE.out), background: s.caption.pos === 'bottom' ? 'linear-gradient(0deg, rgba(27,16,53,.55) 0%, rgba(27,16,53,0) 42%)' : s.caption.pos === 'mid' ? 'none' : 'linear-gradient(180deg, rgba(27,16,53,.55) 0%, rgba(27,16,53,0) 34%)' }} />
       )}
+      {s.loop !== undefined && <LoopBar step={s.loop} f={f} W={W} H={H} />}
       {s.caption && <CaptionView c={s.caption} f={f} W={W} H={H} />}
     </AbsoluteFill>
   );

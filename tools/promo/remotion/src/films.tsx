@@ -118,3 +118,88 @@ export const COZY: Shot[] = [
   },
   { id: 'B9-end', dur: c(4), card: 'end', sfx: [{ f: 12, file: 'sfx/stardust.mp3', v: 0.7 }] },
 ];
+
+const ROOM3 = { x: 20, y: 200, w: 2330, h: 1180 };
+const ARENA3 = { x: 0, y: 0, w: 2560, h: 1100 };
+/** a variety beat: 2 beats (0.75 s), one capture, a 1–3 word label that lands at once */
+const beat = (id: string, src: ReturnType<typeof t>, t0: number, cam: { x: number; y: number; z: number }, label: string[], gold: number[] = [], clip?: Shot['clip']): Shot => ({
+  id, dur: 0, src, t0, clip, enter: 'cut',
+  cam: [{ f: 0, ...cam }, { f: 23, ...cam, z: cam.z * 1.05 }],
+  caption: { words: label, gold, at: 0, pos: 'top', fast: true },
+});
+
+/**
+ * Round 3 (owner: keep the hype; say plainly what kind of game it is; show depth and variety). Genre line from the
+ * landing page (src/web/landing/landing.ts: "auto-battler สุดน่ารัก กับเมือง idle บนดวงจันทร์"); the loop from the
+ * README / page description: pick a hero, buy skills day by day, your build fights on its own.
+ */
+const H3: Shot[] = [
+  // hook + genre: the ultimate, and the genre on screen from the first frames
+  {
+    id: 'C1-hook-genre', dur: b(7), src: w('promo-witch'), clip: ARENA3, t0: 7.55,
+    cam: [{ f: 0, x: 1240, y: 600, z: 0.62 }, { f: 30, x: 1200, y: 640, z: 0.66 }],
+    punch: { at: 32, to: { x: 1760, y: 640, z: 1.3 } },
+    caption: { words: ['auto-battler', '/', 'สุดน่ารัก'], gold: [0], at: 2, pos: 'top' },
+    sfx: [{ f: 0, file: 'sfx/fight_start.mp3', v: 0.7 }, { f: 37, file: 'sfx/freeze.mp3', v: 0.9 }],
+  },
+  // the core loop, readable with the sound off: 1 pick → 2 shop → 3 auto-battle (the drop lands on step 3)
+  {
+    id: 'C2-loop-pick', dur: b(11) - b(7), src: t('pick'), t0: 0.55, enter: 'flash', loop: 0,
+    cam: [{ f: 0, x: 540, y: 1120, z: 1.12 }, { f: 45, x: 540, y: 1100, z: 1.18 }],
+    caption: { words: ['เลือกฮีโร่'], at: 2, pos: 'top' },
+    sfx: [{ f: 2, file: 'sfx/wish.mp3', v: 0.6 }],
+  },
+  {
+    id: 'C3-loop-shop', dur: b(16) - b(11), src: t('shop'), t0: 0.15, enter: 'whip', loop: 1,
+    cam: [{ f: 0, x: 430, y: 1080, z: 1.25 }],
+    caption: { words: ['ซื้อสกิล', '/', 'จัดบิลด์'], gold: [2], at: 2, pos: 'top' },
+    sfx: [{ f: 12, file: 'sfx/buy.mp3', v: 0.8 }],
+  },
+  {
+    id: 'C4-loop-fight', dur: b(21) - b(16), src: w('promo-pyro'), clip: ARENA3, t0: 12.95, enter: 'flash', loop: 2,
+    cam: [{ f: 0, x: 1500, y: 640, z: 0.8 }],
+    punch: { at: 12, to: { x: 1720, y: 560, z: 1.25 } },
+    caption: { words: ['บิลด์สู้เอง!'], gold: [0], at: 2, pos: 'top' },
+    sfx: [{ f: 0, file: 'sfx/burn.mp3', v: 0.9 }, { f: 18, file: 'sfx/ko.mp3', v: 0.8 }],
+  },
+  // depth: one hero, two builds, two different fights (same opponent, same seed)
+  {
+    id: 'C5-depth-split', dur: b(29) - b(21), enter: 'flash',
+    split: [
+      { src: w('promo-pairA'), t0: 5.6, clip: ARENA3, cam: [{ f: 0, x: 1240, y: 560, z: 0.62 }, { f: 90, x: 1240, y: 560, z: 0.7 }], label: 'สายน้ำแข็ง', color: '#4aa8ff' },
+      { src: w('promo-pairB'), t0: 5.6, clip: ARENA3, cam: [{ f: 0, x: 1240, y: 560, z: 0.62 }, { f: 90, x: 1240, y: 560, z: 0.7 }], label: 'สายพิษ', color: '#3fbf6a' },
+    ],
+    caption: { words: ['ฮีโร่เดียว', 'คนละบิลด์'], gold: [1], at: 6, pos: 'mid' },
+    sfx: [{ f: 0, file: 'sfx/hit.mp3', v: 0.6 }],
+  },
+  {
+    id: 'C6-depth-skills', dur: b(33) - b(29), src: t('book'), t0: 3.0, enter: 'whip',
+    cam: [{ f: 0, x: 540, y: 820, z: 1.08 }, { f: 45, x: 540, y: 800, z: 1.14 }],
+    caption: { words: ['43', 'สกิล', '·', '10', 'สาย'], gold: [0, 3], at: 2, pos: 'top' },
+  },
+  {
+    id: 'C7-depth-gear', dur: b(37) - b(33), src: t('gear'), t0: 1.4, enter: 'whip',
+    cam: [{ f: 0, x: 540, y: 900, z: 1.15 }, { f: 45, x: 540, y: 880, z: 1.22 }],
+    caption: { words: ['ทีมหอคอย', '/', '+', 'อุปกรณ์'], gold: [3], at: 2, pos: 'top' },
+  },
+  // variety: two beats each, one label
+  { ...beat('V1-modes', t('moon'), 1.6, { x: 540, y: 1000, z: 1.0 }, ['3', 'โหมดอารีน่า'], [0]), dur: b(39) - b(37), enter: 'flash' },
+  { ...beat('V2-zone1', t('tower'), 4.6, { x: 540, y: 900, z: 1.0 }, ['หอคอย', '4', 'โซน'], [1]), dur: b(41) - b(39) },
+  { ...beat('V3-boss', w('tower'), 63.4, { x: 1500, y: 860, z: 0.8 }, ['บอส', 'F5'], [1], ROOM3), dur: b(43) - b(41) },
+  { ...beat('V4-zone2', t('tower'), 75.4, { x: 540, y: 900, z: 1.0 }, ['โซนใหม่'], [0]), dur: b(45) - b(43) },
+  { ...beat('V5-golem', w('tower'), 141.5, { x: 1600, y: 880, z: 0.85 }, ['บอส', 'F10'], [1], ROOM3), dur: b(47) - b(45) },
+  { ...beat('V6-town', t('town'), 0.6, { x: 540, y: 1000, z: 1.12 }, ['เมืองของคุณ']), dur: b(49) - b(47) },
+  { ...beat('V7-market', t('market'), 1.6, { x: 540, y: 900, z: 1.02 }, ['ตลาด']), dur: b(51) - b(49) },
+  { ...beat('V8-event', t('event'), 0.4, { x: 540, y: 1300, z: 1.02 }, ['กติกาเปลี่ยน', 'ทุกวัน'], [1]), dur: b(53) - b(51) },
+  { ...beat('V9-gift', t('gift'), 1.3, { x: 540, y: 820, z: 1.04 }, ['ของขวัญรายวัน']), dur: b(55) - b(53) },
+  // payoff + end card (kept from v2)
+  {
+    id: 'C8-payoff-ko', dur: b(63) - b(55), src: w('promo-assassin'), clip: ARENA3, t0: 16.35, enter: 'flash',
+    cam: [{ f: 0, x: 1350, y: 580, z: 0.7 }, { f: 22, x: 1500, y: 560, z: 0.85 }],
+    impact: 22,
+    caption: { words: ['เลือดเหลือ', '5', '/', 'ยังชนะ!'], gold: [1], at: 40, pos: 'top' },
+    sfx: [{ f: 22, file: 'sfx/ko.mp3', v: 1 }, { f: 60, file: 'sfx/win.mp3', v: 0.8 }],
+  },
+  { id: 'C9-end', dur: b(71) - b(63), card: 'end', sfx: [{ f: 12, file: 'sfx/champion.mp3', v: 0.7 }] },
+];
+export const HYPE3 = H3;

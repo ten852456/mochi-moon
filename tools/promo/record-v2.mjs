@@ -13,7 +13,15 @@
 //   town     the built town (test player, Lv10) without the Today card: a slow look around
 //   pick     the hero pick dealing its cards and one opening
 //   shop     a day-1 shop: "Pick for me" buys
-// The server is local (--serve: port 18350, empty temp DATA_DIR, TEST_TOOLS=on, random ADMIN_TOKEN), stopped at the end.
+//   moon     the hero pick's moon: the Arena modes (Sprint / Classic / Ranked)
+//   book     the Hero Book (every hero) and one hero's saved build
+//   market   the Moon Market (MOON_MARKET=on on the local server only)
+//   gear     the Tower window's equipment page (TOWER_GEAR=on on the local server only)
+//   gift     Moon Gift: claim the day's gift (the week window opens)
+//   event    a Casual shop with the Daily Event chip opened
+//   wiki     the wiki's skills and lines page, scrolled
+// The server is local (--serve: port 18350, empty temp DATA_DIR, TEST_TOOLS=on, TOWER_GEAR=on, MOON_MARKET=on, random
+// ADMIN_TOKEN), stopped at the end.
 // Clips: <PROMO_OUT>/v2/rec/<view>/<scene>.mp4 + .json (marks in seconds from the clip start).
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -37,7 +45,7 @@ let BASE = A.base;
 if (A.serve) {
   BASE = `http://localhost:${A.port}`;
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mochi-promo-data-'));
-  server = spawn('npm start', { cwd: REPO, shell: true, env: { ...process.env, PORT: A.port, DATA_DIR: data, TEST_TOOLS: 'on', ADMIN_TOKEN: TOKEN }, stdio: 'ignore' });
+  server = spawn('npm start', { cwd: REPO, shell: true, env: { ...process.env, PORT: A.port, DATA_DIR: data, TEST_TOOLS: 'on', TOWER_GEAR: 'on', MOON_MARKET: 'on', ADMIN_TOKEN: TOKEN }, stdio: 'ignore' });
   for (let i = 0; i < 80; i++) {
     if (await fetch(BASE + '/api/version').then((r) => r.ok, () => false)) break;
     await new Promise((r) => setTimeout(r, 500));
@@ -62,7 +70,10 @@ async function session(viewName, { testPlayer = true } = {}) {
   const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--use-angle=d3d11', '--enable-gpu-rasterization', '--ignore-gpu-blocklist'] });
   const ctx = await browser.newContext({ viewport: v.viewport, deviceScaleFactor: v.dpr, isMobile: viewName === 'tall', hasTouch: viewName === 'tall', locale: A.lang === 'th' ? 'th-TH' : 'en-US' });
   const pid = 'promo' + crypto.randomBytes(5).toString('hex');
-  const keys = { 'mochi.pid': pid, 'mochi.lang': A.lang, 'mochi.rotateHint': '1', 'mochi.stopHint': '1', 'mm.story.prologue.v1': '1', 'mm.guide.v1': 'done', 'mochi.fb.asked': String(Date.now()), 'mochi.rules': 'classic' };
+  const keys = { 'mochi.pid': pid, 'mochi.lang': A.lang, 'mochi.rotateHint': '1', 'mochi.stopHint': '1', 'mm.story.prologue.v1': '1', 'mm.guide.v1': 'done', 'mochi.fb.asked': String(Date.now()), 'mochi.rules': 'classic',
+    // one finished run in this browser's history: the town and the hero pick show what a returning player sees
+    // (today's Daily Event, the news cards) instead of the first steps only
+    'mochi.history.v1': JSON.stringify([{ runId: 'promo-run', hero: 'witch', wins: 6, losses: 2, days: 8, at: Date.now() - 86_400_000 }]) };
   await ctx.addInitScript((kv) => {
     if (sessionStorage.getItem('promo.seeded')) return;
     sessionStorage.setItem('promo.seeded', '1');
@@ -169,6 +180,44 @@ for (const viewName of A.views.split(',')) {
     await s.p.waitForTimeout(2500);
     console.log(viewName, 'town', await s.rec.stop());
     await hide.evaluate((e) => e.remove());
+    await s.close();
+  }
+
+  /** one short town-based scene: steps are [selector, wait ms] pairs, recorded from the first step on */
+  const townScene = async (name, steps, hold = 2200) => {
+    if (!scenes.has(name)) return;
+    const s = await session(viewName);
+    let started = false;
+    for (const [sel, ms, rec] of steps) {
+      if (rec && !started) {
+        await s.rec.start(name);
+        started = true;
+      }
+      if (sel) await s.tap(sel, ms);
+      else await s.p.waitForTimeout(ms);
+    }
+    if (!started) await s.rec.start(name);
+    await s.p.waitForTimeout(hold);
+    console.log(viewName, name, await s.rec.stop());
+    await s.close();
+  };
+  await townScene('moon', [['[data-a="enterArena"]', 1800], ['', 300, true], ['[data-a="moonOpen"]', 1500]]);
+  await townScene('book', [['', 300, true], ['[data-a="goto"][data-i="hall"]', 1600], ['[data-a="bookView"][data-i="witch"]', 1500]]);
+  await townScene('market', [['', 300, true], ['[data-a="goto"][data-i="market"]', 2200]]);
+  await townScene('gear', [['[data-a="goto"][data-i="tower"]', 1500], ['', 200, true], ['[data-a="towerTab"][data-i="gear"]', 1500]]);
+  await townScene('gift', [['', 500, true], ['[data-a="giftClaim"]', 1800]]);
+  await townScene('event', [['', 300, true], ['', 1800], ['[data-a="enterArena"]', 2200], ['.pk-card', 1200], ['.pk-start', 2400], ['.day-splash .ds-card', 900], ['[data-a="eventInfo"]', 1800]]);
+  if (scenes.has('wiki')) {
+    const s = await session(viewName, { testPlayer: false });
+    await s.p.goto(`${BASE}/wiki#skills`, { waitUntil: 'load' });
+    await s.p.waitForTimeout(2000);
+    await s.rec.start('wiki');
+    for (let i = 0; i < 8; i++) {
+      await s.p.mouse.wheel(0, 260);
+      await s.p.waitForTimeout(350);
+    }
+    await s.p.waitForTimeout(800);
+    console.log(viewName, 'wiki', await s.rec.stop());
     await s.close();
   }
 

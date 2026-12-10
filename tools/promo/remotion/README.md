@@ -27,8 +27,10 @@ npx remotion render src/index.ts Hype916 out/hype-9x16.mp4
 npx remotion render src/index.ts Hype916 out/hype-9x16-nobgm.mp4 --props=props-nobgm.json
 ```
 
-Compositions: `Hype916`, `Hype45` (direction A, fast action), `Cozy916`, `Cozy45` (direction B, "one day in Mochi
-Moon"). Shot lists live in `src/films.tsx` (frames written in beats); `src/engine.tsx` draws a shot from a capture
+Compositions: `Hype3x916`, `Hype3x45` (round 3, current: the hype cut with the genre in the first seconds, the core
+loop bar 1 pick → 2 shop → 3 auto-battle, a depth split screen of one hero with two builds from `stage.ts --pair
+witch:ice/poison`, and a variety montage of modes, Tower zones and bosses, town, Market, Daily Event and Moon Gift),
+`Hype916`, `Hype45` (round 2 direction A), `Cozy916`, `Cozy45` (round 2 direction B, "one day in Mochi Moon"). Shot lists live in `src/films.tsx` (frames written in beats); `src/engine.tsx` draws a shot from a capture
 with a camera (source point at the frame centre + zoom), a `clip` that cuts away the site header and the fight
 buttons, and a blurred copy of the same frame behind a wide band. After rendering, loudness goes to −14 LUFS with
 `ffmpeg -af loudnorm=I=-14:TP=-1.5`. Remotion has its own licence (free for individuals and small teams).

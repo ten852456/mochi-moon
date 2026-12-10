@@ -212,6 +212,8 @@ export class TowerScene extends Phaser.Scene {
   private textKey = '';
   /** the team cards use the large layout: the HP number sits on a taller bar (small screens, Large text) */
   private cardBig = false;
+  /** the team panel under the room; the game's climb view turns it off (the heroes keep their HP lines over their heads) */
+  teamPanel = true;
   private fxl!: FxLayer;
   /** floor-level drawing under the fighters (shadows, target rings) and the team panel */
   private under!: Phaser.GameObjects.Graphics;
@@ -524,7 +526,7 @@ export class TowerScene extends Phaser.Scene {
     this.hover.clear();
     this.marker?.setAlpha(0);
     this.emit(`F${n} · ${monName(this.lookOn(fl))}${fl.kind !== 'normal' ? ' · ' + kindTag(fl.kind) : ''}`);
-    this.tY = roomMid(n) + CAM_DY;
+    this.tY = roomMid(n) + (this.teamPanel ? CAM_DY : 0);
     this.tZ = Z_ROOM;
     this.tweens.killTweensOf([this.shellLayer, this.roof]);
     this.tweens.add({ targets: [this.shellLayer, this.roof], alpha: 0, duration: 600, delay: 200 });
@@ -960,6 +962,10 @@ export class TowerScene extends Phaser.Scene {
 
   /** the team panel under the room: a card per hero with its portrait, HP, shield and ultimate */
   private makePanel() {
+    if (!this.teamPanel) {
+      this.cards = [];
+      return;
+    }
     const py = roomTop(this.roomN) + RH + 4;
     const x0 = CX - (3 * CARD_W + 2 * CARD_GAP) / 2;
     this.cards = this.heroes.map((h, i) => {

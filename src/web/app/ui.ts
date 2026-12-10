@@ -3412,6 +3412,10 @@ async function openClimbShow() {
   if (view !== 'town' || !TU.tower) return;
   view = 'towerClimb';
   climbNow = '';
+  climbDrawer = false;
+  bindClimbDrawer();
+  // no team panel under the room (owner 2026-12-10: "try remove it"); the drawer lists the team
+  tower.teamPanel = false;
   render();
   tower.play(
     { climb: c, info: TU.tower.floors },
@@ -3433,9 +3437,13 @@ function renderTowerClimb() {
   // the eggs this climb dropped: shown once the whole tower is in view (after the floors played)
   const eggs = rw && t.mode === 'tower' ? EG.eggsGotHTML(rw.eggs ?? [], rw.eggsMissed ?? 0, 'tc-eggs') : '';
   const room = t.mode === 'room';
-  return `<div class="fightv tclimbv">
+  // the detail panel is a drawer like the shop's skills (owner 2026-12-10: "hide it and show when hover only"): the
+  // fight takes the width, a tab peeks in at the right edge, pointing at it (or tapping it) slides the panel out
+  return `<div class="fightv tclimbv tc-peek${climbDrawer ? ' tc-open' : ''}">
   <div class="fv-arena">${stageSlot(false, 'fv-slot')}</div>
-  <aside class="fv-side glass">
+  <aside class="fv-side glass tc-drawer" id="tc-drawer" aria-label="${esc(L('รายละเอียดการปีน', 'Climb details'))}">
+  <button class="tc-pk" data-a="tcDrawer" aria-expanded="${climbDrawer}" aria-controls="tc-drawer" title="${esc(L('รายละเอียดการปีน', 'Climb details'))}">${TU.climbPeekHTML(t.mode, t.roomN)}<span class="tc-pk-arrow" aria-hidden="true">◂</span></button>
+  <div class="tc-body">
   <div class="tw tc-info">${TU.climbInfoHTML(t.mode, t.roomN)}</div>
   <p id="tc-now" class="small">${esc(climbNow)}</p>${got ? `<p class="small">${got}</p>` : ''}${eggs}
   <div class="actions mm-speed">
@@ -3445,8 +3453,49 @@ function renderTowerClimb() {
   </div>
   ${t.mode === 'tower' ? `<p class="small muted">${L('ลากขึ้นลงเพื่อดูแต่ละชั้น · แตะชั้นที่มีไฟเพื่อดูไฟต์', 'Drag up and down to see each floor · tap a lit floor to watch its fight')}</p>` : ''}
   <div class="actions"><button class="primary" data-a="tcBack" data-key="Enter Escape">${t.mode === 'tower' ? L('ดูผลและรางวัล', 'Result and rewards') : L('ข้ามไปดูผล', 'Skip to the result')}</button></div>
+  </div>
   </aside>
   </div>`;
+}
+/** the climb's detail drawer: open while the mouse is on it, or after a tap on its tab (touch) */
+let climbDrawer = false;
+function setClimbDrawer(open: boolean) {
+  climbDrawer = open;
+  const v = $panel.querySelector('.tclimbv');
+  v?.classList.toggle('tc-open', open);
+  v?.querySelector('.tc-pk')?.setAttribute('aria-expanded', String(open));
+}
+let climbDrawerBound = false;
+function bindClimbDrawer() {
+  if (climbDrawerBound) return;
+  climbDrawerBound = true;
+  let closeT = 0;
+  const inDrawer = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.tclimbv .tc-drawer');
+  $panel.addEventListener('pointerover', (ev) => {
+    if (view !== 'towerClimb' || ev.pointerType !== 'mouse' || !inDrawer(ev.target)) return;
+    clearTimeout(closeT);
+    if (!climbDrawer) setClimbDrawer(true);
+  });
+  // the mouse away from it: back after a short grace (the page redraws during the climb, so this watches where the
+  // pointer is rather than waiting for it to leave the element)
+  document.addEventListener('pointermove', (ev) => {
+    if (view !== 'towerClimb' || ev.pointerType !== 'mouse' || !climbDrawer) return;
+    if (inDrawer(ev.target)) {
+      clearTimeout(closeT);
+      closeT = 0;
+      return;
+    }
+    if (closeT) return;
+    closeT = window.setTimeout(() => {
+      closeT = 0;
+      if (view === 'towerClimb' && climbDrawer && !$panel.querySelector('.tc-drawer:hover')) setClimbDrawer(false);
+    }, 280);
+  });
+  // touch: a press outside the open drawer puts it back
+  $panel.addEventListener('pointerdown', (ev) => {
+    if (view !== 'towerClimb' || !climbDrawer || inDrawer(ev.target)) return;
+    setClimbDrawer(false);
+  }, { capture: true });
 }
 
 function playReplay() {
@@ -3584,6 +3633,11 @@ function onClick(ev: Event) {
   }
   if (a === 'climbShow') {
     void openClimbShow();
+    return;
+  }
+  if (a === 'tcDrawer') {
+    bindClimbDrawer();
+    setClimbDrawer(!climbDrawer);
     return;
   }
   if (a === 'tcSpeed') {

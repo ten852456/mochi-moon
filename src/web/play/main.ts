@@ -31,6 +31,7 @@ import '../styles/shop3.css'; // tap to buy + undo, day card, key hints, the pho
 import '../features/shop/daySize.css'; // day-sized runs: the size lines, Pick for me, Leave for now (after shop3.css)
 import '../styles/keys.css'; // keyboard play: where the key caps sit on each screen
 import '../styles/farm.css'; // idle town: resources, landmarks, eggs, monument (after the UX sheets: the town bar wins)
+import '../styles/modemoon.css'; // hero select: the mode moon, each mode's sky, the zoom into the moon
 import '../styles/tower.css'; // Magic Tower panel (after farm.css)
 import '../styles/gear.css'; // Tower equipment (after tower.css)
 import '../styles/items.css'; // item icons, rows and the explain card (after tower.css and the fight HUD)

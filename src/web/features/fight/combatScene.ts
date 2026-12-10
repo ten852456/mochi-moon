@@ -11,13 +11,13 @@ import { SKILLS, nodeOf } from '../../../sim/skills';
 import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '../../../sim/types';
 import { hashSeed } from '../../../sim/rng';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, lookKey, myLook } from '../../art/chibi';
-import { drawArenaBackdrop } from '../town/townArt';
+import { bakeArenaSky, drawArenaBackdrop, type ArenaSky } from '../town/townArt';
 import { L } from '../../../shared/i18n';
 import { chainPopup } from './fightChain';
 import { ArenaLife, HeroIdle } from './idle';
 import { IMAGES, SKILL_ICON_IDS, skillIcon } from '../../art/assets';
 import { hud } from './hud';
-import { FxLayer, fxPlan, reducedMotion } from './fx';
+import { FxLayer, ULT_LAND, fxPlan, reducedMotion } from './fx';
 import { artRes, perf } from '../../app/perf';
 import { FighterFx, type FighterState } from './fighterFx';
 import { WHOLE, fightView, type FightView } from './stageView';
@@ -45,7 +45,7 @@ const KO_SIDE = 60;
 const FALLEN = 175;
 /** the ultimate highlight: charge and land in real ms, the same at every fight speed */
 const ULT_CHARGE = 1200;
-const ULT_LAND = 480;
+
 /** width of the victory / defeat banner art in world units */
 const BANNER_W = 300;
 export const SPEED_KEY = 'mochi.speed';
@@ -321,8 +321,19 @@ export class CombatScene extends Phaser.Scene {
     return i === 0 ? Math.max(POS[0], v.x + FALLEN) : Math.min(POS[1], v.x + v.w - FALLEN);
   }
 
+  /** the arena's sky layer and the mode it shows (setSky) */
+  private skyImg: Phaser.GameObjects.Image | null = null;
+  private sky: ArenaSky = 'classic';
   private drawBackground() {
-    drawArenaBackdrop(this, W, H, GROUND, artRes());
+    this.skyImg = drawArenaBackdrop(this, W, H, GROUND, artRes(), this.sky);
+  }
+
+  /** The arena mode's sky and moon (Sprint teal dawn, Classic plum night, Ranked eclipse): baked the first time. */
+  setSky(sky: ArenaSky) {
+    if (sky === this.sky) return;
+    this.sky = sky;
+    if (!this.skyImg?.active) return; // drawn with this sky when the scene is made
+    this.skyImg.setTexture(bakeArenaSky(this, W, sky, artRes()));
   }
 
   /** Shop / menu: show our hero standing alone. */
@@ -934,6 +945,7 @@ export class CombatScene extends Phaser.Scene {
       });
       // no camera push-in (owner 2026-12-03: the zoom hid the fight); the banner (hud.cutIn) is the moment
       this.pose(side, 'cast');
+      this.fxl.ult(hero, 'charge', cx, cy, foe, side === 0 ? 1 : -1, col, charge);
       fightSfx('whoosh', { pitch: -8 });
       later(charge * 0.5, () => fightSfx('sizzle', { pitch: 4, vol: 0.6 }));
     }
@@ -951,6 +963,7 @@ export class CombatScene extends Phaser.Scene {
       this.tweens.add({ targets: glow, scale: 1.8, alpha: 0, duration: land, ease: 'Quad.Out' });
       this.tweens.add({ targets: dim, fillAlpha: 0, duration: land, delay: land * 0.4, ease: 'Quad.In' });
       this.shake(quick ? 4 : 9, quick ? 180 : 380);
+      this.fxl.ult(hero, 'land', cx, cy, foe, side === 0 ? 1 : -1, col, land);
       fightSfx('thump', { pitch: -4 });
       if (!quick) fightSfx('crack', { pitch: -10, vol: 0.8 });
     });
@@ -1485,7 +1498,7 @@ export class CombatScene extends Phaser.Scene {
     for (const kind of plan.c) this.fxl.play(kind, POS[e.side], CHEST, dir, 1, lm, cm);
     if (this.strip.isHasted(e.side, e.idx)) this.fxl.haste(POS[e.side], CHEST, dir);
     this.fxl.baseDelay = lead + antic + travel;
-    for (const kind of plan.t) this.fxl.play(kind, POS[foe], CHEST, dir, k, lm, cm);
+    for (const kind of plan.t) this.fxl.play(kind, POS[foe], CHEST, dir, k, lm, cm, color);
     this.fxl.baseDelay = 0;
   }
 

@@ -45,6 +45,11 @@ export const IMAGES = {
   tdHatch: `${BASE}img/td-hatch.webp`,
   tdHatchEgg: `${BASE}img/td-hatch-egg.webp`,
   tdWardrobe: `${BASE}img/td-wardrobe.webp`,
+  /** town decorations between the landmarks (features/town/townIso.ts PROPS_AT) */
+  decoFountain: `${BASE}img/deco-fountain.webp`,
+  decoSakura: `${BASE}img/deco-sakura.webp`,
+  decoBench: `${BASE}img/deco-bench.webp`,
+  decoSign: `${BASE}img/deco-sign.webp`,
   /** landmark looks by level (features/town/townLooks.ts; the plain td-<b> above is "complete", Lv5); loaded only when shown */
   tdLumberRuin: `${BASE}img/td-lumber-ruin.webp`,
   tdLumberRepaired: `${BASE}img/td-lumber-repaired.webp`,

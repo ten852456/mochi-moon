@@ -33,9 +33,13 @@ async function finishedRun(p, won, lang) {
     if (!(await p.locator('header [data-lang="en"]').isVisible().catch(() => false))) await tap('[data-a="townSettings"]:visible', 400);
     await tap('header [data-lang="en"]', 400);
   }
+  await p.waitForSelector('.tn-play[data-a="enterArena"]', { timeout: 8000 }).catch(() => {});
   await tap('.tn-play[data-a="enterArena"]', 900);
+  await p.waitForSelector('.pk-card', { timeout: 8000 }).catch(() => {});
+  await p.waitForTimeout(900); // the cards are dealt
   await tap('.pk-card', 900); // open a hero card (it flips, the hero steps onto the platform)
   await tap('.pk-start', 900);
+  await p.waitForFunction(() => !!localStorage.getItem('arena.run.v7'), null, { timeout: 8000 }).catch(() => {});
   await p.evaluate(({ won }) => {
     const k = 'arena.run.v7';
     const r = JSON.parse(localStorage.getItem(k));
@@ -74,6 +78,8 @@ async function scenario(view, lang, won, opts = {}) {
   // the post-run rating sheet would cover the run-end screen: only the `ask` scenario lets it show
   if (!opts.ask) await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
   await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1')); // the story plays before the guide (e2e-guide.mjs)
+  // the 10-win Classic run these checks were written for (a player who has not chosen starts a 5-win Sprint)
+  await ctx.addInitScript(() => { if (!localStorage.getItem('mochi.rules')) localStorage.setItem('mochi.rules', 'classic'); });
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
@@ -97,6 +103,8 @@ async function scenario(view, lang, won, opts = {}) {
     ok(`${label}: every star sits in the middle of its button`, off.length === 5 && off.every((d) => d <= 1), off.map((d) => d.toFixed(1)).join(','));
     const tops = await p.$$eval('.fb-sheet .fb-star', (bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
     ok(`${label}: the five stars line up`, new Set(tops).size === 1, tops.join(','));
+    const ctxLine = (await p.locator('.fb-sheet .fb-ctx').first().textContent().catch(() => '')) ?? '';
+    ok(`${label}: the sheet names the screen in words, not its id`, /run end|จบรอบ/.test(ctxLine) && !/run_end/.test(ctxLine), ctxLine);
     let sent = null;
     p.on('request', (r) => { if (r.url().endsWith('/api/feedback')) sent = r.postDataJSON(); });
     await p.locator('.fb-sheet .fb-star[data-n="4"]').click();
@@ -177,7 +185,14 @@ async function scenario(view, lang, won, opts = {}) {
     await p.waitForTimeout(300);
     ok(`${label}: Details folds again`, (await p.locator('.re-details').count()) === 0);
   }
-  ok(`${label}: no emoji left`, !(await p.evaluate(() => /[\u{1F300}-\u{1FAFF}]/u.test(document.body.innerText))));
+  // the screen's own feedback button (💬, feedbackBtnHTML) is the one emoji that stays
+  const emo = await p.evaluate(() => {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest('[data-fb], script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    let t = '';
+    while (w.nextNode()) t += w.currentNode.textContent;
+    return (t.match(/[\u{1F300}-\u{1FAFF}]/gu) ?? []).join(' ');
+  });
+  ok(`${label}: no emoji left`, !emo, emo);
   // leaving: one key or one tap starts the next run with the same hero, in the day-1 shop (Thai upright phone: "Other hero" → the hero pick)
   const next = async (how) => {
     await p.waitForTimeout(1200);

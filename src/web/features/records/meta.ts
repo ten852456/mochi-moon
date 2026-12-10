@@ -298,7 +298,7 @@ export interface Leaderboard {
   chain?: { note: string; private?: boolean };
 }
 export async function getLeaderboard(period: Period): Promise<Leaderboard | null> {
-  // chain mode (the default on /play): the Tower board comes from the chain, not the server (loaded only then: it
+  // chain mode (opt-in, /play?chain=1): the Tower board comes from the chain, not the server (loaded only then: it
   // pulls in web3; the Ranked board is read by ui.ts from boardChain.ts)
   if (period === 'tower' && chainOn()) {
     return import('../chain/rankChain').then((m) => m.chainTowerLeaderboard()).catch((e) => { console.warn('[chain] leaderboard', e); return null; });

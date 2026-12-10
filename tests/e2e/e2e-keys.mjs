@@ -36,8 +36,14 @@ async function desktop() {
     await s.p.locator('#name').press('Backspace');
     await s.p.evaluate(() => document.activeElement?.blur());
     const caps = await capsShown(s);
-    ok(`${L}: hero pick: the cards and mode tabs show their keys`, ['1', '2', '3', 'C', 'R'].every((c) => caps.includes(c)), caps.join(' '));
+    ok(`${L}: hero pick: the cards show their keys`, ['1', '2', '3'].every((c) => caps.includes(c)), caps.join(' '));
     await s.shot('pick-keys');
+    // the mode moon answers M (its cap is hidden: the moon is round); Esc keeps the mode
+    ok(`${L}: hero pick: the mode moon is on M`, (await s.count('.amm-moon[data-key="m"]')) === 1);
+    await key(s, 'm', 1400);
+    ok(`${L}: hero pick: M opens the mode cards`, (await s.count('.amm-card')) >= 2);
+    await key(s, 'Escape', 1400);
+    ok(`${L}: hero pick: Esc closes them and keeps the mode`, (await s.count('.amm-card')) === 0 && (await s.view()) === 'title');
     await key(s, '1', 900);
     ok(`${L}: hero pick: 1 opens the first hero, Start takes the focus`, (await s.has('.pickv.has-focus')) && (await s.p.evaluate(() => document.activeElement?.matches('.pk-start'))));
     await key(s, 'Escape', 700);

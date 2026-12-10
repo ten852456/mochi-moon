@@ -332,6 +332,14 @@
 .tc-pk-mon img { width: 36px; height: 36px; object-fit: contain; }
 .tc-pk-mon svg { width: 20px; height: 20px; }
 .tc-pk-arrow { margin-top: auto; font-size: 16px; color: #c6c1e8; animation: pt-nudge 1.6s ease-in-out infinite; }
+/* Speed / Skip / feedback on the scene, always in view (the drawer is closed on phones): bottom left of the arena */
+#panel .tclimbv .fv-arena { position: relative; }
+#panel .tclimbv .tc-ctl {
+  position: absolute; left: 8px; bottom: 8px; z-index: 11; display: flex; gap: 6px; align-items: center; pointer-events: auto;
+  padding: 4px; border-radius: 14px; background: rgba(21, 14, 39, 0.72);
+}
+#panel .tclimbv .tc-ctl button { min-height: 44px; min-width: 48px; }
+#panel .tclimbv .tc-ctl .speed-cycle { min-width: 64px; font-weight: 700; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { #panel .tclimbv.tc-peek .tc-drawer { transition: none; } .tc-pk-arrow { animation: none; } }
 
 /* the climb has its own columns in simple mode too (arenaux.css lays a duel's side panel under the arena) */

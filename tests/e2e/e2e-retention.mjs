@@ -94,6 +94,14 @@ for (const vp of (process.env.VP ?? 'phone,desktop').split(',').map((k) => VIEWP
     ok(`${L}: today_tap carries the row`, tap?.row === row, JSON.stringify(tap));
     await s.shot('town-today');
     if (await s.visible('button[data-a="townClose"]')) await s.tap('button[data-a="townClose"]:visible', 600);
+    // the first row is the Moon Gift: its week window opens over the town (Escape closes it)
+    // (a mouse resting on a resource picture may open its hover card too: Escape closes one window at a time)
+    await s.p.mouse.move(2, 2);
+    for (let i = 0; i < 4 && (await s.has('.modal[data-a="giftClose"]')); i++) {
+      await s.p.keyboard.press('Escape');
+      await s.p.waitForTimeout(600);
+    }
+    ok(`${L}: the Moon Gift window closes`, !(await s.has('.modal[data-a="giftClose"]')));
 
     // a Casual run: run_start with its mode; a buy and Undo
     await s.tap('[data-a="enterArena"]:visible', 1200);
@@ -131,7 +139,7 @@ for (const vp of (process.env.VP ?? 'phone,desktop').split(',').map((k) => VIEWP
     // nothing dropped, nothing personal
     await s.p.waitForTimeout(600);
     ok(`${L}: every batch was answered 200`, status.length >= 5 && status.every((x) => x === 200), status.join());
-    const FIELDS = ['e', 'screen', 'hero', 'src', 'lang', 'device', 'day', 'wins', 'tier', 'p50', 'p95', 'longtasks', 'secs', 'mem', 'mode', 'days_since_last', 'session_n', 'step', 'action', 'panel', 'row', 'run_day', '_p', '_v'];
+    const FIELDS = ['e', 'screen', 'hero', 'src', 'lang', 'device', 'day', 'wins', 'tier', 'p50', 'p95', 'longtasks', 'secs', 'mem', 'mode', 'rules', 'days_since_last', 'session_n', 'step', 'action', 'panel', 'row', 'run_day', '_p', '_v'];
     const odd = sent.flatMap((e) => Object.keys(e).filter((k) => !FIELDS.includes(k)));
     const long = sent.flatMap((e) => Object.entries(e).filter(([k, v]) => !k.startsWith('_') && typeof v === 'string' && !/^[\w.-]{1,24}$/.test(v)).map(([k, v]) => `${e.e}.${k}=${v}`));
     ok(`${L}: events carry only the allowed fields, as short words or numbers`, odd.length === 0 && long.length === 0, [...odd, ...long].join(' '));

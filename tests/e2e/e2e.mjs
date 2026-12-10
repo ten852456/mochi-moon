@@ -258,7 +258,7 @@ async function town(vp) {
     await s.p.locator('.vol-panel .vol-fb').scrollIntoViewIfNeeded().catch(() => {});
     await s.shot('settings-feedback-button');
     await s.tap('.vol-panel .vol-fb', 600);
-    ok(`${L}: town: Send feedback in the settings panel opens the form and says what goes with it`, (await s.visible('.fb-sheet .fb-card')) && !(await s.visible('.vol-panel')) && /town/.test(await s.text('.fb-sheet .fb-ctx')), await s.text('.fb-sheet .fb-ctx'));
+    ok(`${L}: town: Send feedback in the settings panel opens the form and says what goes with it`, (await s.visible('.fb-sheet .fb-card')) && !(await s.visible('.vol-panel')) && /town|เมือง/.test(await s.text('.fb-sheet .fb-ctx')), await s.text('.fb-sheet .fb-ctx'));
     await s.fits('feedback form');
     const fbFit = await s.p.evaluate(() => {
       const c = document.querySelector('.fb-sheet .fb-card').getBoundingClientRect();

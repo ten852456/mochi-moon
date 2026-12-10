@@ -75,13 +75,13 @@ console errors" and "no failed requests" for what it did.
 - `e2e-flow.mjs` (`ADMIN_TOKEN=… node e2e-flow.mjs <baseUrl> <outDir>`): first-session flow at the three viewports.
   The Today card's Tower row for a player whose Tower opened by a first Seal (given with the admin API): with under 3
   hero builds it says what a climb needs (n/3) and leads to the free floor, then to the Arena; with 3 builds it
-  counts the climbs left. And the screens' own feedback buttons: on a Tower climb and a fight while they play, on a
+  counts the climbs left. A Tower climb has Speed and Skip on the scene with its details drawer closed. And the screens' own feedback buttons: on a Tower climb and a fight while they play, on a
   fight's result where the header is folded away, and at the run end (on the screen, nothing over it, one tap opens
   the form, closing it leaves the game where it was). `VP=` picks viewports.
 - `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
   reveal, tap to skip, reduced motion, records, share card, the one next-goal card right above "Play again", the
   button's hero and mode, Details folded and opened, Enter / R / a tap start the same hero in the day-1 shop, "Other
-  hero" opens the pick, the rating sheet). The reward call is stubbed.
+  hero" opens the pick, the rating sheet, which names the screen in words). The reward call is stubbed.
 - `e2e-duel.mjs` (fresh server; `VP=phone,desk` = 390x844 and 1280x800, English): Moon Duel and the defense rematch.
   A player with a finished run and one saved build sees the Moon Duel row in Today (after the first steps), one tap
   fights today's duel in the fight scene, the result says what it paid (wood, the streak 1/7) and the server agrees;
@@ -110,9 +110,9 @@ console errors" and "no failed requests" for what it did.
   row, the Play button on wide screens) carries this player's own measured minutes and a tap opens the day-2 shop of
   the same run, whose fight the server takes; a Ranked shop and the guided tutorial's shop have no "Pick for me".
 - `e2e-sprint.mjs` (`VP=desktop,phone`): Moon Sprint, the 5-win Casual run, at 1280x800 (English) and 390x844
-  (Thai): the hero pick offers "Sprint · 5 wins · ~14 min" and "Classic · 10 wins · ~25 min" (Sprint until the
-  player chooses; one line under them says "Hero Book, crowns and Tower: Classic only"; nothing overlaps with a
-  card closed or open; Ranked has no choice); a Sprint starts on the day-1 relic the server dealt, with 8 HP and
+  (Thai): the hero pick's moon names the Sprint until the player chooses; a tap on it opens one card per mode
+  ("Sprint · 5 wins · ~14 min", "Classic · 10 wins · ~25 min" with "Hero Book, crowns and Tower: Classic only", and
+  Ranked); nothing overlaps with a card closed or open, and Ranked keeps the Casual run's size; a Sprint starts on the day-1 relic the server dealt, with 8 HP and
   9 gold, counts wins of 5 and asks 1 Lv3 for the ult's Lv2, and its run path ends in a bolt, not a crown; the
   whole run is played through the UI (Pick for me, Fight, Skip) and the server takes every fight and pays it as a
   Sprint (3 / 8 / 18 / 33 / 50 / 80 by wins, no flawless bonus); the end screen has no crown (a clear wears the
@@ -148,7 +148,7 @@ console errors" and "no failed requests" for what it did.
   result brings a card with the new results only. A brand-new player (a fight, no finished run) with results sees the
   first-steps card and no "While you were away".
 - `e2e-keys.mjs`: keyboard-only play (`docs/design/KEYBOARD.md`): a whole run at 1280x720 by keys (Enter = Play,
-  1-3 and Enter at the hero pick, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
+  1-3 and Enter at the hero pick, M opens the mode moon and Esc closes it, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
   fight and skip, Enter to go on and a held Enter that must not act twice, relics, the run end and play again), then
   an upright touch phone shows no key caps and the concede question answers Esc / Enter.
 - `e2e-back.mjs`: the browser's Back and the focus of windows (`src/web/ui/layers.ts`) at 1280x720 and 390x844

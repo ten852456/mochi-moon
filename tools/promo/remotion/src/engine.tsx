@@ -53,6 +53,8 @@ export type Shot = {
   stickers?: Sticker[];
   /** the core loop bar (pick → shop → auto-battle) with this step lit */
   loop?: number;
+  /** the loop bar's three labels (default: Thai) */
+  loopLabels?: string[];
   /** split screen: two captures stacked (top / bottom), each with its own label (depth: one hero, two builds) */
   split?: [Half, Half];
   sfx?: { f: number; file: string; v?: number }[];
@@ -285,11 +287,11 @@ const Stickers: React.FC<{ list: Sticker[]; f: number; W: number; H: number }> =
 );
 
 /** the core loop, readable with the sound off: three steps, the current one lit and popped */
-const LoopBar: React.FC<{ step: number; f: number; W: number; H: number }> = ({ step, f, W, H }) => {
+const LoopBar: React.FC<{ step: number; f: number; W: number; H: number; labels?: string[] }> = ({ step, f, W, H, labels = LOOP }) => {
   const size = Math.round(H * (H > 1600 ? 0.021 : 0.026));
   return (
     <div style={{ position: 'absolute', left: 0, right: 0, top: H * (H > 1600 ? 0.71 : 0.88), display: 'flex', justifyContent: 'center', alignItems: 'center', gap: W * 0.006, fontFamily: 'Mitr', fontWeight: 700, fontSize: size }}>
-      {LOOP.map((t, i) => {
+      {labels.map((t, i) => {
         const on = i === step;
         const pop = on ? 1 + 0.12 * (1 - ramp(f, 0, 10, EASE.out)) : 1;
         return (
@@ -298,7 +300,7 @@ const LoopBar: React.FC<{ step: number; f: number; W: number; H: number }> = ({ 
               <Img src={staticFile(LOOP_ICON[i])} style={{ height: size * 1.25, verticalAlign: 'middle', marginRight: size * 0.2, marginTop: -size * 0.2 }} />
               {i + 1} {t}
             </div>
-            {i < LOOP.length - 1 && <div style={{ color: COLORS.cream, opacity: 0.8, WebkitTextStroke: `3px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>›</div>}
+            {i < labels.length - 1 && <div style={{ color: COLORS.cream, opacity: 0.8, WebkitTextStroke: `3px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>›</div>}
           </div>
         );
       })}
@@ -331,7 +333,7 @@ const Split: React.FC<{ s: Shot; f: number; W: number; H: number }> = ({ s, f, W
  * end card v4 (about 2 s): logo slam at 3f, the heroes and bosses group photo pops up under it, the line, the button,
  * and the real address under the button; everything stays above the Reels caption zone (y < 0.82 H on 9:16)
  */
-const EndCard2: React.FC<{ f: number; W: number; H: number; cta: string; note: string; line: string; url?: string }> = ({ f, W, H, cta, line, url }) => {
+const EndCard2: React.FC<{ f: number; W: number; H: number; cta: string; note: string; line: string; url?: string }> = ({ f, W, H, cta, note, line, url }) => {
   const tall = H > 1600;
   const slam = ramp(f, 1, 5, bezier(0.55, 0.055, 0.675, 0.19));
   const settle = f >= 6 ? 1 + 0.06 * Math.exp(-(f - 6) / 3) * Math.cos((f - 6) * 0.9) : mix(2.4, 1, slam);
@@ -357,7 +359,7 @@ const EndCard2: React.FC<{ f: number; W: number; H: number; cta: string; note: s
         {url && (
           <div style={{ marginTop: u * 0.7, opacity: ramp(f, 18, 6, EASE.out) }}>
             <div style={{ display: 'inline-block', background: 'rgba(27,16,53,.88)', border: '2px solid rgba(255,209,102,.7)', borderRadius: u * 0.5, padding: `${u * 0.25}px ${u * 0.6}px`, fontSize: u * 0.78, fontWeight: 600, color: COLORS.cream, letterSpacing: 0.3 }}>{url}</div>
-            <div style={{ marginTop: u * 0.35, fontSize: u * 0.66, fontWeight: 500, color: COLORS.cream, WebkitTextStroke: `${u * 0.08}px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>ไม่ต้องโหลด · มือถือและคอม · ลิงก์ในโพสต์</div>
+            <div style={{ marginTop: u * 0.35, fontSize: u * 0.66, fontWeight: 500, color: COLORS.cream, WebkitTextStroke: `${u * 0.08}px ${COLORS.ink}`, paintOrder: 'stroke fill' }}>{note || 'ไม่ต้องโหลด · มือถือและคอม · ลิงก์ในโพสต์'}</div>
           </div>
         )}
       </div>
@@ -406,7 +408,7 @@ const ShotView: React.FC<{ s: Shot; end: { cta: string; note: string; line: stri
         // a soft scrim behind the caption's band: busy game screens stay readable
         <AbsoluteFill style={{ opacity: ramp(f, (s.caption.at ?? 2) - 2, 10, EASE.out), background: s.caption.pos === 'bottom' ? 'linear-gradient(0deg, rgba(27,16,53,.55) 0%, rgba(27,16,53,0) 42%)' : s.caption.pos === 'mid' ? 'none' : 'linear-gradient(180deg, rgba(27,16,53,.55) 0%, rgba(27,16,53,0) 34%)' }} />
       )}
-      {s.loop !== undefined && <LoopBar step={s.loop} f={f} W={W} H={H} />}
+      {s.loop !== undefined && <LoopBar step={s.loop} f={f} W={W} H={H} labels={s.loopLabels} />}
       {s.stickers && <Stickers list={s.stickers} f={f} W={W} H={H} />}
       {s.caption && <CaptionView c={s.caption} f={f} W={W} H={H} />}
     </AbsoluteFill>

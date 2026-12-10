@@ -73,9 +73,9 @@ const ASR_PROMPT =
   'English words read badly, glitches; empty if none)}';
 
 /** Gemini listens to a WAV file and says what it heard. */
-export async function transcribe(file, model = process.env.ASR_MODEL || 'gemini-3.8-flash') {
+export async function transcribe(file, model = process.env.ASR_MODEL || 'gemini-3.8-flash', prompt = ASR_PROMPT) {
   const json = await generate(model, {
-    contents: [{ parts: [{ inlineData: { mimeType: 'audio/wav', data: readFileSync(file).toString('base64') } }, { text: ASR_PROMPT }] }],
+    contents: [{ parts: [{ inlineData: { mimeType: 'audio/wav', data: readFileSync(file).toString('base64') } }, { text: prompt }] }],
     generationConfig: { responseMimeType: 'application/json' },
   });
   return JSON.parse(json.candidates[0].content.parts[0].text);

@@ -293,3 +293,32 @@ export const HYPE4: Shot[] = [
 
 /** Round 5: the v4 cut with one more beat on the end card, so the voiceover's last line ("Mochi Moon, play free") fits */
 export const HYPE5: Shot[] = HYPE4.map((s) => (s.id === 'D9-end' ? { ...s, dur: b(72) - b(66) } : s));
+
+/** English text for the round-5 cut (same shots, same timing): shot id → caption words (and gold word indexes) */
+const EN: Record<string, { words: string[]; gold?: number[]; sub?: string }> = {
+  'D1-hook': { words: ['Build', 'a', 'cute', 'team', '/', 'it', 'fights', 'on', 'its', 'own!'], gold: [2], sub: 'auto-battler' },
+  'D2-loop-pick': { words: ['10', 'heroes'], gold: [0] },
+  'D3-loop-shop': { words: ['Buy', 'skills,', 'make', 'a', 'build'], gold: [4] },
+  'D4-loop-fight': { words: ['Your', 'build', 'fights', 'itself!'], gold: [3] },
+  'D5-depth-split': { words: ['One', 'hero,', 'two', 'builds'], gold: [2] },
+  'D6-depth-skills': { words: ['43', 'skills', '·', '10', 'lines'], gold: [0, 3] },
+  'D7-depth-gear': { words: ['Tower', 'team', '+', 'gear'], gold: [3] },
+  'E1-modes': { words: ['3', 'modes'], gold: [0] },
+  'E2-zone1': { words: ['Tower:', '4', 'zones'], gold: [1] },
+  'E3-boss': { words: ['Boss', 'F5'], gold: [1] },
+  'E4-zone2': { words: ['New', 'zone'], gold: [0] },
+  'E5-golem': { words: ['Boss', 'F10'], gold: [1] },
+  'E6-town': { words: ['Your', 'cute', 'town'], gold: [1] },
+  'E7-market': { words: ['Market'] },
+  'E8-event': { words: ['New', 'rule', 'every', 'day'], gold: [1] },
+  'E9-gift': { words: ['Gifts', 'every', 'day'], gold: [0] },
+  'D8-payoff-ko': { words: ['5', 'HP', 'left', '/', 'still', 'wins!'], gold: [0] },
+};
+const SPLIT_EN = ['Ice build', 'Poison build'];
+export const HYPE5_EN: Shot[] = HYPE5.map((s) => {
+  const e = EN[s.id];
+  const out: Shot = { ...s, ...(s.loop !== undefined ? { loopLabels: ['Pick', 'Shop', 'Auto-battle'] } : {}) };
+  if (e && s.caption) out.caption = { ...s.caption, words: e.words, gold: e.gold ?? [], sub: e.sub ?? (s.caption.sub ? s.caption.sub : undefined) };
+  if (s.split) out.split = [{ ...s.split[0], label: SPLIT_EN[0] }, { ...s.split[1], label: SPLIT_EN[1] }];
+  return out;
+});

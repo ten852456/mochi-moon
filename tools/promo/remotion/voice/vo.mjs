@@ -22,7 +22,7 @@ for (const l of L.lines) {
   }
   const d = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).toString());
   let asr;
-  try { asr = await transcribe(out); } catch (e) { asr = { error: String(e).slice(0, 200) }; }
+  try { asr = await transcribe(out, undefined, L.asrPrompt); } catch (e) { asr = { error: String(e).slice(0, 200) }; }
   report[l.id] = { say: l.say, seconds: +d.toFixed(2), max: l.max, fits: d <= l.max, ...asr };
   console.log(JSON.stringify(report[l.id]));
 }

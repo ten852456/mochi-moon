@@ -77,9 +77,10 @@ type Drag =
   | { kind: 'skill'; i: number; el: HTMLElement; x0: number; y0: number; on: boolean; to: number; sell: boolean; selling: boolean; step: number; centres: number[] }
   | { kind: 'card'; i: number; card: HTMLElement; x0: number; y0: number; on: boolean; timer: number; float: HTMLElement | null; pos: number; over: boolean; moved: boolean };
 
-/** The carousel card a touch on `t` picks up after the hold (null = none: not a card, or its lock / chips / codex). */
+/** The shop card a touch on `t` picks up after the hold: the phone's carousel or the wide shop's cards (null = none:
+ * not a card, or its lock / chips / codex). */
 export function pickableCard(t: Element) {
-  const card = t.closest<HTMLElement>('.shopv .carousel .card.offer[data-tip^="s:"]');
+  const card = t.closest<HTMLElement>('.shopv .carousel .card.offer[data-tip^="s:"], .shopv.shop-wide .stall .card.offer[data-tip^="s:"]');
   return card && !t.closest('.lock, [data-codex], .kw, .pchip, [data-kw]') ? card : null;
 }
 

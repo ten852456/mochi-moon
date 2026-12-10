@@ -4331,7 +4331,7 @@ function bindSheetGestures() {
     // "hold to buy" on: holding a shop card buys it (bindHoldBuy); on a phone a finger's held card is picked up
     // (slotRow.ts, touch events only: a pen keeps this long-press for the details)
     if (!t) return;
-    if (t.matches('.card.offer') && (holdToBuy() || (phoneShop() && ev.pointerType === 'touch' && pickableCard(ev.target as Element)))) return;
+    if (t.matches('.card.offer') && (holdToBuy() || ((phoneShop() || wideShop()) && ev.pointerType === 'touch' && pickableCard(ev.target as Element)))) return;
     x0 = ev.clientX;
     y0 = ev.clientY;
     cancel();

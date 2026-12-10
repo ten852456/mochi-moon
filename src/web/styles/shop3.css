@@ -359,7 +359,7 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
   .drag-card.sr-float { padding: 4px 10px 4px 4px; gap: 4px; rotate: -4deg; }
   .drag-card.sr-float .dc-t { display: none; }
   .sr-float.drop { opacity: 0; transition: opacity 0.16s; }
-  .shopv.shop2 .carousel .card.offer.drag-src { opacity: 0.45; }
+  .shopv.shop2 .carousel .card.offer.drag-src, .shopv.shop2.shop-wide .stall .card.offer.drag-src { opacity: 0.45; }
 }
 /* the one-line firing timeline */
 .mini-tl { font-size: 12px; color: #fff4e4; }
@@ -398,11 +398,6 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 .shopv.shop2.shop-wide .keeper { flex: 0 1 auto; }
 .shopv.shop2.shop-wide .stall-head .next-step { flex: 1 1 auto; min-width: 0; margin: 0 0 6px; }
 .shopv.shop2.shop-wide .stall .card.offer .buy { min-height: 36px; }
-/* two equal rows whatever a card holds: a card's own minimum is 0 (overflow), its text gives way, the price stays */
-.shopv.shop2.shop-wide .stall .card.offer { overflow: hidden; }
-/* …so the key badge and the ▲ badge sit just inside its top edge instead of over it */
-.shopv.shop2.shop-wide .stall .card.offer > .kb-hint { top: 2px; }
-.shopv.shop2.shop-wide .stall .card.offer .up-badge { top: 4px; right: 44px; }
 /* the page arrows and dots: in the header beside the gold, not a row of their own under the cards */
 .shopv.shop2.shop-wide .stall .pg-nav { position: absolute; top: 34px; right: 100px; gap: 6px; }
 .shopv.shop2.shop-wide .stall-head { padding-right: 150px; }
@@ -448,5 +443,10 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 .shopv.shop2.shop-wide > .sv-fight { grid-area: fight; flex-direction: row; align-items: stretch; gap: 8px; padding: 6px; border-radius: 20px; }
 .shopv.shop2.shop-wide .sv-fight .fb-reroll { display: flex; order: -2; flex: 0 0 auto; align-items: center; gap: 6px; padding: 0 16px; font-size: 15px; }
 #panel .shopv.shop2.shop-wide .sv-fight .pickme.fb-pick { display: inline-flex; order: -1; flex: 0 0 auto; padding: 0 16px; font-size: 15px; }
+/* a narrow window: Fight takes a line of its own under Reroll / Pick for me / home, so nothing runs off the edge */
+@media (max-width: 900px) {
+  .shopv.shop2.shop-wide > .sv-fight { flex-wrap: wrap; }
+  .shopv.shop2.shop-wide .sv-fight .fightbtn { order: 5; flex-basis: 100%; }
+}
 .shopv.shop2.shop-wide .sv-fight .fightbtn { flex: 1 1 auto; min-height: 50px; }
 @media (prefers-reduced-motion: reduce) { .shopv.shop2.shop-wide.drawer-open .sv-drawer .drawer-body { animation: none; } }

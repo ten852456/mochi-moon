@@ -17,7 +17,9 @@ import {
   MARKS, applyMark, buy, buySlot, chooseLastChance, concede, heroChoices, moveSkill, newRun, pickRelic, priceOf, recordResult,
   reroll, rerollRelic, sell, slotPrice, slotsOf, toBuild, toggleLock, upgradeOf, wish, wishKind, wishPrice, type Offer, type RunState,
 } from '../../../src/sim/run';
-import { enc as buildEnc } from './enc.mts';
+import { enc as buildEnc, evEnc } from './enc.mts';
+import { eventFightOpts, eventFor, type DailyEvent } from '../../../src/sim/events';
+import { rulesOf, type RulesId } from '../../../src/sim/rules';
 
 const PHASES = ['shop', 'relic', 'lastchance', 'mark', 'won', 'dead'];
 const LC = ['awaken', 'mark', 'supply', 'nothing'] as const;
@@ -48,7 +50,9 @@ export function encodeState(s: RunState): number[] {
   for (let i = 0; i < 5; i++) out.push(s.locks?.[i] ? 1 : 0);
   for (let i = 0; i < MAX_RELICS; i++) out.push(rIdx(s.relics?.[i]));
   for (let i = 0; i < RELIC_OFFER; i++) out.push(rIdx(s.relicOffer?.[i]));
-  out.push(RELIC_DAYS.reduce((m, d, i) => m | ((s.relicDays ?? []).includes(d) ? 1 << i : 0), 0), s.relicRolls ?? 0);
+  out.push(rulesOf(s).relicDays.reduce((m, d, i) => m | ((s.relicDays ?? []).includes(d) ? 1 << i : 0), 0), s.relicRolls ?? 0);
+  // run rules (1 = Moon Sprint) and the Daily Event (events.rs encoding)
+  out.push(s.rules === 'sprint' ? 1 : 0, evEnc(s.event));
   for (let i = 0; i < 8; i++) out.push(...skillEnc(s.skills[i]));
   for (let i = 0; i < 5; i++) out.push(...offerEnc(s.shop[i]));
   return out;
@@ -92,7 +96,8 @@ function apply(s: RunState, a: Act): boolean {
     case 8: return applyMark(s, x) === null;
     case 9: concede(s); return true;
     case 10: {
-      const r = simulate(toBuild(s), a.opp!, x >>> 0, s.day);
+      const me = toBuild(s);
+      const r = simulate(me, a.opp!, x >>> 0, s.day, eventFightOpts(s.event, me, a.opp!));
       recordResult(s, r.winner === 0, { opp: 'x', ai: true }, r.winner === -1);
       return true;
     }
@@ -123,7 +128,8 @@ function playerActions(s: RunState, rng: Rng, tier: 'easy' | 'normal'): Act[] {
     else break;
     apply(s, acts[acts.length - 1]); // keep the planning state in sync (the recorded run replays from scratch)
   }
-  acts.push({ code: 10, args: [rng.next() * 2 ** 32 >>> 0], opp: randomAiBuild(Math.min(20, s.day), rng.next() * 2 ** 32 >>> 0, tier) });
+  // the opponent plays by the run's rules (separate pools: a Sprint run meets Sprint builds)
+  acts.push({ code: 10, args: [rng.next() * 2 ** 32 >>> 0], opp: randomAiBuild(Math.min(20, s.day), rng.next() * 2 ** 32 >>> 0, tier, undefined, s.rules === 'sprint' ? 'sprint' : undefined) });
   apply(s, acts[acts.length - 1]);
   return acts;
 }
@@ -134,16 +140,20 @@ function caseOf(i: number) {
   const secret = i % 4 >= 2 ? rng.next() * 2 ** 32 >>> 0 : undefined;
   const choices = heroChoices(seed);
   const hero = rng.pick(choices);
+  // run rules and the Daily Event (independent of the player / adversarial and secret split): a third of the runs are
+  // Moon Sprints, a third play under an event (any kind; Closed Line changes the shop)
+  const rules: RulesId | undefined = Math.floor(i / 4) % 3 === 1 ? 'sprint' : undefined;
+  const ev: DailyEvent | null = Math.floor(i / 2) % 3 === 2 ? eventFor(i % 97) : null;
   const acts: Act[] = [];
   if (i % 2 === 0) {
-    const plan = start(hero, seed, secret);
+    const plan = start(hero, seed, secret, rules, ev);
     while (plan.phase !== 'won' && plan.phase !== 'dead' && plan.day <= 30 && acts.length < 600) acts.push(...playerActions(plan, rng, i % 8 === 0 ? 'easy' : 'normal'));
   } else {
     let day = 1;
     for (let k = 0; k < 90 && day < 36; k++) {
       const code = rng.int(13);
       const arg = () => rng.int(12) - 2;
-      if (code === 10) { acts.push({ code, args: [rng.next() * 2 ** 32 >>> 0], opp: randomAiBuild(1 + rng.int(20), rng.next() * 2 ** 32 >>> 0) }); day++; }
+      if (code === 10) { acts.push({ code, args: [rng.next() * 2 ** 32 >>> 0], opp: randomAiBuild(1 + rng.int(20), rng.next() * 2 ** 32 >>> 0, undefined, undefined, rules) }); day++; }
       else if (code === 0) acts.push({ code, args: [arg(), rng.int(4) - 1] });
       else if (code === 2) acts.push({ code, args: [arg(), rng.next() < 0.5 ? -1 : 1] });
       else if (code === 7) acts.push({ code, args: [rng.int(4)] });
@@ -151,10 +161,10 @@ function caseOf(i: number) {
       else acts.push({ code, args: [arg()] });
     }
   }
-  return { seed, secret, choices, hero, acts };
+  return { seed, secret, choices, hero, acts, rules, ev };
 }
-function start(hero: string, seed: number, secret?: number) {
-  const s = newRun(hero, seed, 'x', secret);
+function start(hero: string, seed: number, secret?: number, rules?: RulesId, ev?: DailyEvent | null) {
+  const s = newRun(hero, seed, 'x', secret, rules, ev);
   if (secret !== undefined) base.set(s, { secret, k: 0 });
   return s;
 }
@@ -169,8 +179,8 @@ if (mode === 'gen') {
   const inc = (k: string) => (cov[k] = (cov[k] ?? 0) + 1);
   for (let i = 0; i < N; i++) {
     const c = caseOf(i);
-    const s = start(c.hero, c.seed, c.secret);
-    const toks: (number | string)[] = [c.seed, c.secret ?? -1, ...c.choices.map(hIdx), hIdx(c.hero), '|', hashOf(encodeState(s))];
+    const s = start(c.hero, c.seed, c.secret, c.rules, c.ev);
+    const toks: (number | string)[] = [c.seed, c.secret ?? -1, ...c.choices.map(hIdx), hIdx(c.hero), c.rules === 'sprint' ? 1 : 0, evEnc(c.ev), '|', hashOf(encodeState(s))];
     for (const a of c.acts) {
       const before = { phase: s.phase, wk: wishKind(s), offer: a.code === 0 ? s.shop[a.args[0]] : null };
       const ok = apply(s, a);
@@ -194,7 +204,7 @@ if (mode === 'gen') {
   console.log('coverage:', JSON.stringify(cov));
 } else if (mode === 'dump') {
   const c = caseOf(Number(args[0]));
-  const s = start(c.hero, c.seed, c.secret);
+  const s = start(c.hero, c.seed, c.secret, c.rules, c.ev);
   console.log('start', JSON.stringify(encodeState(s)));
   c.acts.forEach((a, k) => { const ok = apply(s, a); console.log(k, a.code, a.args.join(','), ok ? 'ok' : 'REJ', JSON.stringify(encodeState(s))); });
 }

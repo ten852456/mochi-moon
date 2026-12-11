@@ -497,6 +497,28 @@ struct Sim {
     day: i64,
     f_cap: i64,
     s_cap: i64,
+    /// a Daily Event fight (combat.ts `tower = !!opts.start`): the start states below are read
+    ev: bool,
+    es: [EventStart; 2],
+}
+
+/// One side's start state under a Daily Event (events.ts sideStart: the combat.ts SideStart fields an event sets).
+/// ONE = unchanged. `dot_p` is takeP for burn and poison.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventStart {
+    pub hp_p: i64,
+    pub atk_p: i64,
+    pub dot_p: i64,
+    pub heal_p: i64,
+    pub shield_p: i64,
+}
+impl EventStart {
+    pub const NONE: EventStart = EventStart { hp_p: ONE, atk_p: ONE, dot_p: ONE, heal_p: ONE, shield_p: ONE };
+}
+impl Default for EventStart {
+    fn default() -> Self {
+        Self::NONE
+    }
 }
 
 /// What one runSkill call can see (combat.ts ctx)
@@ -546,6 +568,19 @@ impl Sim {
     fn deal(&mut self, target: usize, amount: i64, share_p: i64, kind: Kind) {
         if amount <= 0 || self.f[target].hp <= 0 {
             return;
+        }
+        // Daily Event (combat.ts deal, `tower`): the attacker's damage and the target's burn / poison intake
+        let mut amount = amount;
+        if self.ev {
+            let atk = if kind == Kind::Fatigue { ONE } else { self.es[1 - target].atk_p };
+            let take = if matches!(kind, Kind::Burn | Kind::Poison) { self.es[target].dot_p } else { ONE };
+            let m = mul_p(mul_p(ONE, atk), take);
+            if m != ONE {
+                amount = if m > 0 { max(1, mul_p(amount, m)) } else { 0 };
+            }
+            if amount <= 0 {
+                return;
+            }
         }
         if kind != Kind::Fatigue {
             self.f[1 - target].dealt_total += amount;
@@ -601,7 +636,11 @@ impl Sim {
         }
     }
 
-    fn melt_shield(&self, fi: usize, n: i64) -> i64 {
+    fn melt_shield(&self, fi: usize, mut n: i64) -> i64 {
+        // Daily Event (Shield Day): only in an event fight, so every other fight is unchanged
+        if self.ev && n > 0 {
+            n = max(1, mul_p(n, self.es[fi].shield_p));
+        }
         let f = &self.f[fi];
         if (f.burns.len > 0 || f.poisons.len > 0) && n > 0 { max(1, mul_p(n, BURN_SHIELD_P)) } else { n }
     }
@@ -977,6 +1016,9 @@ impl Sim {
         }
         if f.wound_t > 0 {
             m = mul_p(m, ONE - f.wound_p);
+        }
+        if self.ev {
+            m = mul_p(m, self.es[fi].heal_p);
         }
         if m != ONE {
             n = if m > 0 { max(1, mul_p(n, m)) } else { 0 };
@@ -1528,6 +1570,12 @@ pub fn simulate<P: Probe>(a: &Build, b: &Build, seed: u32, day: usize, probe: &m
 /// mark (TS `Build.rules === 'sprint'`). The mark changes one thing in a fight: the ult's Lv2 need. It is a parameter
 /// here, not a field of `Build`, so the stored layout of a build (ghost.rs, the program's accounts) stays as it is.
 pub fn simulate_rules<P: Probe>(a: &Build, b: &Build, sprint: [bool; 2], seed: u32, day: usize, probe: &mut P) -> Outcome {
+    simulate_event(a, b, sprint, None, seed, day, probe)
+}
+
+/// simulate_rules under a Daily Event (events.ts eventFightOpts): `start` = each side's start state, None = no event
+/// (or an event that changes nothing in this fight, which TS plays as the plain fight too).
+pub fn simulate_event<P: Probe>(a: &Build, b: &Build, sprint: [bool; 2], start: Option<[EventStart; 2]>, seed: u32, day: usize, probe: &mut P) -> Outcome {
     let need = |s: bool| if s { SPRINT_ULT_LV2_LV3 } else { ULT_LV2_LV3 };
     let d = day.clamp(1, DAYS);
     let f_cap = FREEZE_CAP[d];
@@ -1543,6 +1591,16 @@ pub fn simulate_rules<P: Probe>(a: &Build, b: &Build, sprint: [bool; 2], seed: u
     s.day = day as i64;
     init_fighter(&mut s.f[0], a, day, need(sprint[0]));
     init_fighter(&mut s.f[1], b, day, need(sprint[1]));
+    // combat.ts applyStart (the fields an event sets): max HP first, the fight starts at full HP
+    s.ev = start.is_some();
+    s.es = start.unwrap_or([EventStart::NONE; 2]);
+    if s.ev {
+        for fi in 0..2 {
+            let x = &mut s.f[fi];
+            x.max_hp = max(1, mul_p(x.max_hp, s.es[fi].hp_p));
+            x.hp = x.max_hp;
+        }
+    }
     let mut rng = Rng::new(seed);
     let first = rng.int(2) as i64;
     // ใจเหล็ก from the start when the build owns a steadfast skill

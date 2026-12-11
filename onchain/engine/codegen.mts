@@ -17,6 +17,7 @@ import * as RUN from '../../src/sim/run';
 import { hits } from '../../src/sim/skills';
 import { randomAiBuild } from '../../src/sim/bot';
 import { hashSeed } from '../../src/sim/rng';
+import * as EV from '../../src/sim/events';
 
 const DAYS = 40; // tables for days 1..=DAYS (the game caps a run at day 20)
 const lineIdx = (l: string) => (l === 'none' ? LINES.length : LINES.indexOf(l as never));
@@ -189,6 +190,19 @@ out.push(`pub const RELIC_WEIGHT: bool = ${RELIC_WEIGHT};`);
 out.push(`pub const PRICES: [i64; 3] = [${RUN.PRICES.join(', ')}];`);
 out.push(`pub const STAR_PRICES: [i64; 3] = [${RUN.STAR_PRICES.join(', ')}];`);
 out.push(`pub const RELIC_DAYS: [i64; ${RELIC_DAYS.length}] = [${RELIC_DAYS.join(', ')}];`);
+// run rules (sim v23, rules.ts): index 0 = Classic, 1 = Moon Sprint (RunState.rules)
+const RL = [RULES.classic, RULES.sprint] as const;
+if (RL.some((r) => r.relicDays.length !== RELIC_DAYS.length)) throw new Error('every run rules must have as many relic days as Classic');
+out.push('/// run rules (rules.ts RULES): [Classic, Moon Sprint], indexed by RunState.rules');
+out.push(`pub const RULES_CLASSIC: u8 = 0;${NL}pub const RULES_SPRINT: u8 = 1;`);
+out.push(`pub const RULE_WIN_TARGET: [i64; 2] = [${RL.map((r) => r.winTarget).join(', ')}];`);
+out.push(`pub const RULE_START_HP: [i64; 2] = [${RL.map((r) => r.startHp).join(', ')}];`);
+out.push(`pub const RULE_DAY1_GOLD: [i64; 2] = [${RL.map((r) => r.day1Gold).join(', ')}];`);
+out.push(`pub const RULE_RELIC_DAYS: [[i64; ${RELIC_DAYS.length}]; 2] = [${RL.map((r) => `[${r.relicDays.join(', ')}]`).join(', ')}];`);
+out.push(`pub const RULE_LV3_DAY: [i64; 2] = [${RL.map((r) => r.lv3Day).join(', ')}];`);
+out.push(`pub const RULE_STAR_DAY: [i64; 2] = [${RL.map((r) => r.starDay).join(', ')}];`);
+out.push(`pub const RULE_LATE_DAY: [i64; 2] = [${RL.map((r) => r.lateDay).join(', ')}];`);
+out.push(`pub const RULE_ULT_LV2_LV3: [usize; 2] = [${RL.map((r) => r.ultLv2Lv3).join(', ')}];`);
 out.push(`pub const N_MARKS: u32 = ${RUN.MARKS.length};`);
 out.push(`pub const N_LINES: u32 = ${LINES.length};`);
 out.push(`pub const N_HEROES: u32 = ${HEROES.length};`);
@@ -231,7 +245,21 @@ out.push(`/// bot templates: BOT_BUILDS[day - 1][k] = randomAiBuild(day, hashSee
 out.push(`pub const BOT_K: usize = ${BOT_K};${NL}pub const BOT_DAYS: usize = ${BOT_DAYS};`);
 out.push(`pub const BOT_BUILDS: [[Build; ${BOT_K}]; ${BOT_DAYS}] = [${Array.from({ length: BOT_DAYS }, (_, d) => `[${Array.from({ length: BOT_K }, (_, k) => lit(randomAiBuild(d + 1, hashSeed('bot', d + 1, k)))).join(',' + NL + '  ')}]`).join(',' + NL)}];`);
 
+out.push(`/// Moon Sprint bot templates: SPRINT_BOT_BUILDS[day - 1][k] = randomAiBuild(day, hashSeed('bot', day, k), normal, -, 'sprint')`);
+out.push(`pub const SPRINT_BOT_BUILDS: [[Build; ${BOT_K}]; ${BOT_DAYS}] = [${Array.from({ length: BOT_DAYS }, (_, d) => `[${Array.from({ length: BOT_K }, (_, k) => lit(randomAiBuild(d + 1, hashSeed('bot', d + 1, k), undefined, undefined, 'sprint'))).join(',' + NL + '  ')}]`).join(',' + NL)}];`);
+
+// ---------------- Daily Event (events.ts) ----------------
+out.push(`${NL}// events.ts: the Daily Event (kind order = EVENT_KINDS)`);
+out.push(`pub const EVENT_KINDS: [&str; ${EV.EVENT_KINDS.length}] = [${EV.EVENT_KINDS.map((k) => `"${k}"`).join(', ')}];`);
+for (const [k, v] of Object.entries(EV.EVENT_NUM)) out.push(`pub const EVENT_${k.replace(/[A-Z]/g, (m) => '_' + m).toUpperCase()}_P: i64 = ${v};`);
+
 const file = new URL('./mochi-engine/src/data.rs', import.meta.url);
 fs.mkdirSync(new URL('./mochi-engine/src/', import.meta.url), { recursive: true });
-fs.writeFileSync(file, out.join(NL) + NL);
+// CODEGEN_CHECK=1 (tests/onchain-sync-check.ts): compare with the checked-in file, write nothing, fail when it is stale
+if (process.env.CODEGEN_CHECK) {
+  if (fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== out.join(NL) + NL) {
+    console.error(`stale: ${file.pathname} differs from the TS game data (run npm run ts-to-rust)`);
+    process.exit(1);
+  }
+} else fs.writeFileSync(file, out.join(NL) + NL);
 console.log(`wrote data.rs: ${SKILL_LIST.length} skills, ${HEROES.length} heroes, ${RELICS.length} relics, sim v${C.SIM_VERSION}`);

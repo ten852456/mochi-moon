@@ -5,6 +5,7 @@
 // JS and stored, so JS `**` and Rust `powf` never have to agree.
 //   npx tsx onchain/engine/codegen-farm.mts   (npm run ts-to-rust runs it)
 import * as REWARDS from '../../src/shared/rewards';
+import * as DAILY from '../../src/shared/daily';
 import fs from 'node:fs';
 import * as F from '../../src/sim/farm';
 import * as C from '../../src/sim/cosmetics';
@@ -114,6 +115,12 @@ i('SHINY_ROLLS_PER_DAY', F.SHINY_ROLLS_PER_DAY);
 {
   arr('STARDUST_BY_WINS', 'i64', REWARDS.STARDUST_BY_WINS, 'shared/rewards.ts: Classic stardust by wins');
   i('FLAWLESS_BONUS', REWARDS.FLAWLESS_BONUS);
+  arr('SPRINT_STARDUST_BY_WINS', 'i64', REWARDS.SPRINT_STARDUST_BY_WINS, 'shared/rewards.ts: Moon Sprint stardust by wins');
+  i('SPRINT_FLAWLESS_BONUS', REWARDS.SPRINT_FLAWLESS_BONUS);
+  i('SPRINT_SEAL_MAX_LOSSES', REWARDS.SPRINT_SEAL_MAX_LOSSES);
+  // Moon Gift (shared/daily.ts): the 7-step daily track, each step as [wood, ore, crystal, stardust, ticket]
+  out.push(`/// shared/daily.ts DAILY_GIFTS: [wood, ore, crystal, stardust, ticket] per step of the Moon Gift track`);
+  out.push(`pub const DAILY_GIFTS: [[i64; 5]; ${DAILY.DAILY_STEPS}] = [${DAILY.DAILY_GIFTS.map((g) => `[${['wood', 'ore', 'crystal', 'stardust', 'ticket'].map((k) => g[k as keyof typeof g] ?? 0).join(', ')}]`).join(', ')}];`);
   i('WIN_TARGET', WIN_TARGET);
   f('RANKED_STARDUST', F.RANKED_STARDUST);
 }
@@ -147,5 +154,11 @@ i('PITY_LEGEND', C.PITY_LEGEND);
 arr('DUPE_STARDUST', 'i64', C.RARITIES.map((r) => C.DUPE_STARDUST[r]));
 
 const file = new URL('./mochi-engine/src/farm_data.rs', import.meta.url);
-fs.writeFileSync(file, out.join(NL) + NL);
+// CODEGEN_CHECK=1 (tests/onchain-sync-check.ts): compare with the checked-in file, write nothing, fail when it is stale
+if (process.env.CODEGEN_CHECK) {
+  if (fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== out.join(NL) + NL) {
+    console.error(`stale: ${file.pathname} differs from the TS game data (run npm run ts-to-rust)`);
+    process.exit(1);
+  }
+} else fs.writeFileSync(file, out.join(NL) + NL);
 console.log(`wrote farm_data.rs: ${ALL.length} parts, ${MAXLV} levels, farm v${F.FARM_VERSION}`);

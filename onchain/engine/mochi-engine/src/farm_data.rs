@@ -73,6 +73,12 @@ pub const SHINY_ROLLS_PER_DAY: i64 = 5;
 /// shared/rewards.ts: Classic stardust by wins
 pub const STARDUST_BY_WINS: [i64; 11] = [5, 10, 15, 25, 35, 50, 65, 80, 100, 120, 160];
 pub const FLAWLESS_BONUS: i64 = 70;
+/// shared/rewards.ts: Moon Sprint stardust by wins
+pub const SPRINT_STARDUST_BY_WINS: [i64; 6] = [3, 8, 18, 33, 50, 80];
+pub const SPRINT_FLAWLESS_BONUS: i64 = 0;
+pub const SPRINT_SEAL_MAX_LOSSES: i64 = 2;
+/// shared/daily.ts DAILY_GIFTS: [wood, ore, crystal, stardust, ticket] per step of the Moon Gift track
+pub const DAILY_GIFTS: [[i64; 5]; 7] = [[40, 0, 0, 0, 0], [0, 30, 0, 0, 0], [0, 0, 0, 20, 0], [60, 40, 0, 0, 0], [0, 0, 1, 0, 0], [0, 0, 0, 30, 0], [0, 0, 2, 50, 1]];
 pub const WIN_TARGET: i64 = 10;
 pub const RANKED_STARDUST: f64 = f64::from_bits(0x3ff3333333333333); // 1.2
 /// parts: C.PARTS then C.CLASS_PARTS (a variant = part index × 16 + colour − 1)

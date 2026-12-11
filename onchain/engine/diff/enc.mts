@@ -5,6 +5,7 @@ import { LINES, type Build } from '../../../src/sim/types';
 import { BONUS_KINDS, MAX_BONUS } from '../../../src/sim/links';
 import { MARKS } from '../../../src/sim/run';
 import { RELICS, MAX_RELICS } from '../../../src/sim/relics';
+import { EVENT_KINDS, type DailyEvent } from '../../../src/sim/events';
 
 const SLOTS = 8;
 /** build encoding (sim v22): hero, n, relic count, MAX_RELICS relic indices (255 = none), then per slot
@@ -26,3 +27,7 @@ export const enc = (b: Build): number[] => {
   }
   return out;
 };
+
+/** a Daily Event in one byte (events.rs): 0 = none, else (kind index + 1) << 4 | the hero ('star') or line ('closed') */
+export const evEnc = (ev?: DailyEvent | null): number =>
+  ev ? ((EVENT_KINDS.indexOf(ev.kind) + 1) << 4) | (ev.kind === 'star' ? HEROES.findIndex((h) => h.id === ev.hero) : ev.kind === 'closed' ? LINES.indexOf(ev.line!) : 0) : 0;

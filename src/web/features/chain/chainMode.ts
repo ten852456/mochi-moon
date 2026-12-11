@@ -63,3 +63,11 @@ export function serverGameUrl(): string {
   u.searchParams.set('chain', '0');
   return u.toString();
 }
+
+/**
+ * The on-chain season's Tower has no Seal link (a season made by a program from before tower fight v2: towerChain.ts
+ * reads GameSeason.tower_version). The server game always has the link.
+ */
+let chainNoLink = false;
+export const setChainNoLink = (off: boolean) => { chainNoLink = off; };
+export const sealLinkOff = () => chainOn() && chainNoLink;

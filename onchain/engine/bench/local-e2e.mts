@@ -91,6 +91,8 @@ function encodeRust(b: Buffer) {
   for (let i = 0; i < 3; i++) o.push(b[31 + i]);
   for (let i = 0; i < 3; i++) o.push(b[34 + i]);
   o.push(b[37], b[38]);
+  // the run's rules and Daily Event (run.rs RunState bytes 39 and 40; run-gen.mts encodeState puts them here too)
+  o.push(b[39], b[40]);
   for (let i = 0; i < 8; i++) { const p = 41 + 11 * i; for (let k = 0; k < 11; k++) o.push(i < b[25] ? b[p + k] : 0); }
   for (let i = 0; i < 5; i++) { const p = 129 + 11 * i; for (let k = 0; k < 11; k++) o.push(b[p] ? b[p + k] : 0); }
   return o;
@@ -232,7 +234,8 @@ async function playRun(w: Who, rng: () => number, label: string) {
   const pv = d.subarray(L.preview, L.preview + 165);
   const pvOk = choices.every((h, i) => {
     const t = newRun(HEROES[h].id, u32h(revSecret, 'look'), 'pv', rs);
-    const want = encodeState(t).slice(20 + 5 + 3 + 3 + 2 + 88, 20 + 5 + 3 + 3 + 2 + 88 + 55);
+    // encodeState: 20 fields, locks 5, relics 3, relic offer 3, relic days + rolls 2, rules + event 2, skills 88, shop 55
+    const want = encodeState(t).slice(20 + 5 + 3 + 3 + 2 + 2 + 88, 20 + 5 + 3 + 3 + 2 + 2 + 88 + 55);
     const got = [...pv.subarray(i * 55, (i + 1) * 55)].map((x, k) => (pv[i * 55 + Math.floor(k / 11) * 11] ? x : 0));
     return want.join() === got.join();
   });

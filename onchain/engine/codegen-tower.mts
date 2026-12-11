@@ -143,5 +143,11 @@ arr('BOSS_OF', 'u8', Array.from({ length: TW.TOWER_FLOORS }, (_, k) => (BOSS_OF[
 if (TPS !== 10) throw new Error('TPS');
 
 const file = new URL('./mochi-engine/src/tower_data.rs', import.meta.url);
-fs.writeFileSync(file, out.join('\n') + '\n');
+// CODEGEN_CHECK=1 (tests/onchain-sync-check.ts): compare with the checked-in file, write nothing, fail when it is stale
+if (process.env.CODEGEN_CHECK) {
+  if (fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== out.join('\n') + '\n') {
+    console.error(`stale: ${file.pathname} differs from the TS game data (run npm run ts-to-rust)`);
+    process.exit(1);
+  }
+} else fs.writeFileSync(file, out.join('\n') + '\n');
 console.log(`  tower_data.rs: ${MONSTERS.length} monsters, ${TW.MODS.length} modifiers`);

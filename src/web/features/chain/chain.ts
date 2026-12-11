@@ -25,7 +25,7 @@
  * not in those files: it is the program's Config (`current_season`), read at every connect (seasonConfig.ts).
  */
 import './chainPolyfill';
-import { chainOn } from './chainMode';
+import { chainOn, setChainNoLink } from './chainMode';
 export { chainOn } from './chainMode';
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { ed25519 } from '@noble/curves/ed25519';
@@ -37,6 +37,10 @@ import { SKILL_LIST, VARIANTS } from '../../../sim/skills';
 import { LINES, type Bonus, type Build, type SkillInstance } from '../../../sim/types';
 import { BONUS_KINDS } from '../../../sim/links';
 import { RELICS, RELIC_DAYS } from '../../../sim/relics';
+import { TOWER_FIGHT_VERSION } from '../../../sim/towerFight';
+import { EVENT_KINDS, eventFor, type DailyEvent } from '../../../sim/events';
+import { RULES, type RulesId } from '../../../sim/rules';
+import { dayOf } from '../../../shared/vault';
 import { costText, SESSION_LOW, SESSION_TOP_UP, setupCost, SIZES, sol, type Acct, type SetupCost } from './setupCost';
 import { friendlyChainError, gameErrorOf } from './chainErrors';
 import { canConnect, canJoin, isConfig, isGameSeason, readConfig, readGameSeason, seasonPhase, type SeasonPhase } from './seasonConfig';
@@ -212,9 +216,30 @@ export function runOf(b: Uint8Array, id: string): RunState {
     ...(b[22] ? { conceded: true } : {}),
     locks: Array.from({ length: 5 }, (_, i) => !!b[26 + i]), wishes: b[23], wishMarks: b[24],
     ...(relics.length ? { relics } : {}),
-    relicOffer: offer, relicDays: RELIC_DAYS.filter((_, i) => b[37] & (1 << i)), relicRolls: b[38],
+    relicOffer: offer, relicDays: (b[39] === 1 ? RULES.sprint.relicDays : RELIC_DAYS).filter((_, i) => b[37] & (1 << i)), relicRolls: b[38],
+    // run rules (sim v23) and the Daily Event, in the engine's two bytes after the relic rolls
+    ...(b[39] === 1 ? { rules: 'sprint' as const } : {}),
   };
+  const ev = eventOfByte(b[40]);
+  if (ev) s.event = ev;
   return s;
+}
+/**
+ * A run's Daily Event byte (onchain events.rs: (kind + 1) << 4 | hero or line) → the event. Its day is the most recent
+ * game day with that event (a run keeps the event of the day it began; nothing in the rules reads the day).
+ */
+export function eventOfByte(x: number): DailyEvent | null {
+  if (!x) return null;
+  const kind = EVENT_KINDS[(x >> 4) - 1];
+  if (!kind) return null;
+  const p = x & 15;
+  const want: DailyEvent = { kind, day: 0, ...(kind === 'star' && HEROES[p] ? { hero: HEROES[p].id } : {}), ...(kind === 'closed' && LINES[p] ? { line: LINES[p] } : {}) };
+  const today = dayOf(Date.now());
+  for (let d = today; d > today - 14; d--) {
+    const e = eventFor(d);
+    if (e.kind === want.kind && e.hero === want.hero && e.line === want.line) return e;
+  }
+  return want;
 }
 /** 93 bytes: hero, n, relics[3], 8 × 11-byte skills */
 export function buildOf(b: Uint8Array): Build {
@@ -265,7 +290,9 @@ const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda(
 const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), W(towerPda())];
 const tee = () => cfg!.mode === 'tee';
 /** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
-export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, boardPda } : null);
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, boardPda, playerPda, poolPda, monumentPda, seasonSecretPda } : null);
+/** the season's public Monument (town.rs: the community total and the town feed) */
+const monumentPda = () => pda([enc('monument'), u32(cfg!.season)]);
 
 /** `delegate` / `set_permission` kinds (program K_*) */
 const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8;
@@ -462,7 +489,7 @@ async function teeToken(url: string): Promise<string> {
   return r.token;
 }
 
-/** Player account offsets (8-byte discriminator + mochi-game Player, layout 6: + the leaderboard name at the end) */
+/** Player account offsets (8-byte discriminator + mochi-game Player, layout 7: + duel and defense fields at the end) */
 const OFF = {
   vrfSlot: 8, pendSlot: 8 + 8, sessionExpiry: 8 + 32, sessionKey: 8 + 72, runNo: 8 + 208, bestScore: 8 + 216, lastSeed: 8 + 224,
   lookSeed: 8 + 220, revealedRun: 8 + 232, pendReq: 8 + 236, seat: 8 + 252, status: 8 + 253, lastDay: 8 + 255, lastResult: 8 + 256, lastKind: 8 + 257,
@@ -473,7 +500,17 @@ const OFF = {
   mode: 8 + 6350,
   /** the last fight's ghost: pool seat + 1 (0 = a bot); in the old padding after the board name */
   lastOppSeat: 8 + 6403,
+  /** the next / current run's rules (0 Classic, 1 Moon Sprint) and Daily Event byte (begin_*), in the old padding */
+  runRules: 8 + 6404, runEvent: 8 + 6405,
+  /** layout 7: this run's fights against ghosts (for their owners' defense log), the last Moon Duel (duel.rs) */
+  vsN: 8 + 6406, duelRes: 8 + 6407, duelSeed: 8 + 6408, duelNo: 8 + 6412, duelPday: 8 + 6416, duelPrac: 8 + 6418, duelDay: 8 + 6419,
+  duelFlags: 8 + 6420, duelPaid: 8 + 6421, duelOppSeat: 8 + 6422, vs: 8 + 6423, duelMe: 8 + 6519, duelOpp: 8 + 6612,
+  /** the guided first run (begin_guided): 1 until its training fight, 2 after it, 0 for any other run (old padding) */
+  guided: 8 + 6705,
 };
+/** the Player's bytes as the chain has them now (null: none this season) */
+export const chainPlayerBytes = () => player();
+export const PLAYER_OFF = OFF;
 const ST = { IDLE: 0, PICK: 1, RUN: 2, ENDED: 3, FINAL: 4, WAIT_VRF: 5 } as const;
 async function player(c = game): Promise<Uint8Array | null> {
   const a = await c.getAccountInfo(playerPda(), 'confirmed');
@@ -523,9 +560,12 @@ export interface ChainStart {
   lookSeed: number;
   /** the arena mode of the run being started or played */
   mode: ChainMode;
+  /** its run rules (a Casual run: Classic or Moon Sprint) */
+  rules: RulesId;
 }
 export type ChainMode = 'casual' | 'ranked';
 const modeOf = (p: Uint8Array): ChainMode => (p[OFF.mode] === 1 ? 'casual' : 'ranked');
+const rulesOfPlayer = (p: Uint8Array): RulesId => (p[OFF.runRules] === 1 ? 'sprint' : 'classic');
 /** the day-1 shop of each offered hero, published by the program with the hero choices */
 const previewOf = (p: Uint8Array): Record<string, (Offer | null)[]> =>
   Object.fromEntries(choicesOf(p).map((h, i) => [h, Array.from({ length: 5 }, (_, k) => offerOf(p.subarray(OFF.preview + 55 * i + 11 * k, OFF.preview + 55 * i + 11 * (k + 1))))]));
@@ -533,7 +573,7 @@ const previewOf = (p: Uint8Array): Record<string, (Offer | null)[]> =>
 const choicesOf = (p: Uint8Array) => [...p.subarray(OFF.choices, OFF.choices + 3)].filter((h) => h < HEROES.length).map((h) => HEROES[h].id);
 const startOf = (p: Uint8Array): ChainStart => {
   const st = p[OFF.status];
-  return { status: st, run: st === ST.RUN || st === ST.ENDED ? p.slice(OFF.run, OFF.run + 184) : null, choices: st === ST.PICK ? choicesOf(p) : null, preview: st === ST.PICK ? previewOf(p) : null, pending: p[OFF.pendState] === 1, lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p) };
+  return { status: st, run: st === ST.RUN || st === ST.ENDED ? p.slice(OFF.run, OFF.run + 184) : null, choices: st === ST.PICK ? choicesOf(p) : null, preview: st === ST.PICK ? previewOf(p) : null, pending: p[OFF.pendState] === 1, lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p), rules: rulesOfPlayer(p) };
 };
 
 /**
@@ -673,7 +713,10 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   if (towerSession) {
     approve.push(ix('set_tower_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(tw)]));
     if (tee()) approve.push(permissionIx(K_TOWER, tw));
-    if (tee()) {
+    // only a Tower made just now: its delegation has to reach the TEE first, and with no permission yet anyone reads
+    // it there. A Tower that exists is private to the owner and its old browser key: this browser's new key cannot
+    // read it until the approval below, so waiting for it only cost 90 s on every new browser (2026-12-11).
+    if (tee() && noTower) {
       say('connecting', L('กำลังรอหอคอยของคุณบน TEE…', 'waiting for your Tower on the TEE…'));
       for (let i = 0; i < 60 && !(await game.getAccountInfo(tw, 'confirmed').catch(() => null)); i++) await sleep(1500);
     }
@@ -756,6 +799,8 @@ export interface ChainSeason {
   nextStart: number;
   /** unix seconds of this read */
   at: number;
+  /** the current season's Tower fight version (GameSeason.tower_version: the floors its climbs use; 0 = unknown) */
+  tower: number;
 }
 /** the season can't be played from this browser now (no Config, no season, over for a new wallet, unreadable) */
 export class SeasonUnavailable extends Error {
@@ -779,7 +824,7 @@ async function readSeasonNow(): Promise<ChainSeason> {
   const [ca] = await base.getMultipleAccountsInfo([configPda()], 'confirmed');
   const cd = ca ? new Uint8Array(ca.data) : null;
   const bound = cfg?.season ?? 0;
-  const empty = { current: 0, bound, state: -1, start: 0, end: 0, next: 0, nextStart: 0, at };
+  const empty = { current: 0, bound, state: -1, start: 0, end: 0, next: 0, nextStart: 0, at, tower: 0 };
   if (!cd) return { ...empty, phase: 'noconfig' };
   if (!isConfig(cd) || !ca!.owner.equals(prog())) return { ...empty, phase: 'bad' };
   const c = readConfig(cd);
@@ -791,15 +836,18 @@ async function readSeasonNow(): Promise<ChainSeason> {
     return d && isGameSeason(d) ? readGameSeason(d) : null;
   };
   const cur = c.current ? row(c.current) : null, nxt = c.next ? row(c.next) : null;
-  return { phase: seasonPhase(c, cur, at), current: c.current, bound, state: cur?.state ?? -1, start: cur?.start ?? 0, end: cur?.end ?? 0, next: c.next, nextStart: nxt?.start ?? 0, at };
+  return { phase: seasonPhase(c, cur, at), current: c.current, bound, state: cur?.state ?? -1, start: cur?.start ?? 0, end: cur?.end ?? 0, next: c.next, nextStart: nxt?.start ?? 0, at, tower: cur?.tower ?? 0 };
 }
 let seasonView: ChainSeason | null = null;
 const seasonFns: (() => void)[] = [];
 /** the last season read (null before the first connect) */
 export const chainSeason = () => seasonView;
 export const onChainSeason = (f: () => void) => { seasonFns.push(f); };
+/** a season made by a program from before this build's Tower rules (0 = unknown: this build's) */
+export const seasonTowerOld = (tower: number) => tower > 0 && tower < TOWER_FIGHT_VERSION;
 function setSeasonView(v: ChainSeason) {
   seasonView = v;
+  setChainNoLink(seasonTowerOld(v.tower));
   for (const f of seasonFns) f();
 }
 let seasonCheck: Promise<ChainSeason | null> | null = null;
@@ -954,7 +1002,11 @@ const SLICES_KEY = 'arena.chain.slices';
  * is dropped (drop_pick, free) to start a Ranked one; a Ranked offer already paid for is kept and returned as it is
  * (`mode` says which one came back).
  */
-export async function chainBeginRun(mode: ChainMode = 'ranked'): Promise<{ choices: string[]; preview: Record<string, (Offer | null)[]>; lookSeed: number; mode: ChainMode }> {
+export async function chainBeginRun(mode: ChainMode = 'ranked', rules: RulesId = 'classic', guidedSeed?: number): Promise<{ choices: string[]; preview: Record<string, (Offer | null)[]>; lookSeed: number; mode: ChainMode; rules: RulesId; guided: boolean }> {
+  // Moon Sprint is a Casual run (begin_sprint); Ranked always plays Classic
+  if (mode === 'ranked') rules = 'classic';
+  // the guided first run (begin_guided, features/tutorial/guide.ts): a Casual Classic run from the guide's seed
+  const guided = guidedSeed !== undefined && mode === 'casual' && rules === 'classic';
   let p = (await player())!;
   // the last run ended but its finish_run did not land (a failed send, a closed tab): archive it first. Without this
   // the draw below waited 120 s for an offer that could never come, and the hero screen asked again on every render.
@@ -965,24 +1017,42 @@ export async function chainBeginRun(mode: ChainMode = 'ranked'): Promise<{ choic
   }
   if (p[OFF.status] === ST.FINAL) throw new Error(L('ซีซันนี้ปิดแล้วสำหรับบัญชีของคุณ', 'this season is closed for your account'));
   if (p[OFF.status] !== ST.IDLE && p[OFF.status] !== ST.PICK && p[OFF.status] !== ST.WAIT_VRF) throw new Error(L('รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่', 'your last run is not finished on chain yet: try again in a moment'));
-  if (p[OFF.status] === ST.PICK && modeOf(p) === 'casual' && mode === 'ranked') {
+  // a free Casual offer gives way to Ranked or to the other Casual rules (Classic / Sprint) the player asked for
+  // (and a plain Casual offer gives way to the guided run, once: a guided offer is kept)
+  if (p[OFF.status] === ST.PICK && modeOf(p) === 'casual' && (mode === 'ranked' || rulesOfPlayer(p) !== rules || (guided && p[OFF.guided] !== 1 && !guidedTried))) {
     await sendSession([ix('drop_pick', [], keysP())]);
     p = (await player())!;
   }
   if (p[OFF.status] === ST.IDLE) {
     setChainStatus('sending', L('กำลังสุ่มรอบของคุณบนเชน…', 'rolling your run on chain…'));
-    await sendSession([ix(mode === 'casual' ? 'begin_casual' : 'begin_run', [], keysBegin())]);
+    let begun = false;
+    if (guided && !guidedTried) {
+      guidedTried = true;
+      const seed = new Uint8Array(4);
+      new DataView(seed.buffer).setUint32(0, guidedSeed! >>> 0, true);
+      try {
+        await sendSession([ix('begin_guided', seed, keysBegin())]);
+        begun = true;
+      } catch (e) {
+        // this wallet had its guided run already: a plain Casual run (the guide adapts to any shop)
+        if (gameErrorOf(String((e as { raw?: string })?.raw ?? '') + String((e as Error)?.message ?? e)) !== 'GuidedUsed') throw e;
+      }
+    }
+    if (!begun) await sendSession([ix(mode === 'ranked' ? 'begin_run' : rules === 'sprint' ? 'begin_sprint' : 'begin_casual', [], keysBegin())]);
   }
   p = await waitRandom((q) => q[OFF.status] === ST.PICK, () => ix('retry_vrf', [], keysBegin()), 'run start');
   setChainStatus('ready');
-  return { choices: choicesOf(p), preview: previewOf(p), lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p) };
+  return { choices: choicesOf(p), preview: previewOf(p), lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p), rules: rulesOfPlayer(p), guided: p[OFF.guided] === 1 };
 }
+/** this page asked for its guided run once (a refusal or a drop is not asked again: the guide plays any shop) */
+let guidedTried = false;
 
 /** Pick offered hero `choice` (index); returns the new run's state and whether its hero is moonlit (the program's
  *  shiny roll, with the wallet's Profile as the extra account). */
 export async function chainPickHero(choice: number): Promise<{ run: Uint8Array; shiny: boolean }> {
   queue.length = 0;
-  await sendSession([ix('pick_hero', [choice], [...keysP(), W(profilePda())])]);
+  // the Profile (the moonlit roll's day counter), then the Monument (a moonlit hero goes to the town feed)
+  await sendSession([ix('pick_hero', [choice], [...keysP(), W(profilePda()), W(monumentPda())])]);
   const p = (await player())!;
   return { run: p.slice(OFF.run, OFF.run + 184), shiny: p[OFF.choices + 3] === 1 };
 }
@@ -992,6 +1062,13 @@ export function chainQueue(code: number, a = 0, b = 0) {
   if (chainOn() && !RANDOM_CODES.has(code)) queue.push([code, a, b]);
 }
 export const chainQueued = () => queue.length;
+/** Shop undo (shop/undo.ts): take the queue back to `n` actions. Only while those actions are still unsent: the undo
+ *  checks the queue is exactly as the action left it (`after`), else it refuses and the state stays. */
+export function chainQueueTrim(n: number, after: number): boolean {
+  if (queue.length !== after || n > after) return false;
+  queue.length = n;
+  return true;
+}
 
 function queueIxs(): TransactionInstruction[] {
   const out: TransactionInstruction[] = [];
@@ -1019,6 +1096,8 @@ export interface ChainFight {
   /** the build the chain fought with (its journal's day entry): the replay uses it, not the local build */
   build: Build;
   opp: Build;
+  /** the run's Daily Event (both sides): replay with eventFightOpts */
+  event: DailyEvent | null;
   ghost: boolean;
   won: boolean;
   draw: boolean;
@@ -1070,7 +1149,7 @@ export async function chainFight(): Promise<ChainFight> {
   const dv = dvOf(p);
   const res = p[OFF.lastResult];
   const f: ChainFight = {
-    seed: dv.getUint32(OFF.lastSeed, true), day: p[OFF.lastDay], build: buildOf(p.subarray(OFF.prev, OFF.prev + 93)), opp: buildOf(p.subarray(OFF.lastOpp, OFF.lastOpp + 93)),
+    seed: dv.getUint32(OFF.lastSeed, true), day: p[OFF.lastDay], ...fightBuilds(p),
     ghost: p[OFF.lastKind] === 1, won: res === 2, draw: res === 1, run: r.run, sig: r.sig,
   };
   noteChainFight(f);
@@ -1169,13 +1248,26 @@ export async function chainGhostName(p?: Uint8Array): Promise<string | null> {
  * its inputs are in the private Player (prev = my build, last_opp, last_seed, last_day) and the fight is simulated
  * again from them. Null with no run, before the first fight, and once the run is finished (finish_run clears them).
  */
-export async function chainReadLastFight(): Promise<{ seed: number; day: number; build: Build; opp: Build; ghost: boolean; won: boolean; draw: boolean } | null> {
+export async function chainReadLastFight(): Promise<{ seed: number; day: number; build: Build; opp: Build; event: DailyEvent | null; ghost: boolean; won: boolean; draw: boolean } | null> {
   const p = await player();
   if (!p || (p[OFF.status] !== ST.RUN && p[OFF.status] !== ST.ENDED) || !p[OFF.lastDay]) return null;
   const res = p[OFF.lastResult];
   return {
-    seed: dvOf(p).getUint32(OFF.lastSeed, true), day: p[OFF.lastDay], build: buildOf(p.subarray(OFF.prev, OFF.prev + 93)), opp: buildOf(p.subarray(OFF.lastOpp, OFF.lastOpp + 93)),
+    seed: dvOf(p).getUint32(OFF.lastSeed, true), day: p[OFF.lastDay], ...fightBuilds(p),
     ghost: p[OFF.lastKind] === 1, won: res === 2, draw: res === 1,
+  };
+}
+/**
+ * The last fight's two builds as the program fought them: a Moon Sprint run's build and its opponent (Sprint pools and
+ * bots only) carry the Sprint mark, and the run's Daily Event holds for both (replay: simulate(…, eventFightOpts)).
+ */
+function fightBuilds(p: Uint8Array): { build: Build; opp: Build; event: DailyEvent | null } {
+  const run = p.subarray(OFF.run, OFF.run + 184);
+  const mark = run[39] === 1 ? { rules: 'sprint' as const } : {};
+  return {
+    build: { ...buildOf(p.subarray(OFF.prev, OFF.prev + 93)), ...mark },
+    opp: { ...buildOf(p.subarray(OFF.lastOpp, OFF.lastOpp + 93)), ...mark },
+    event: eventOfByte(run[40]),
   };
 }
 

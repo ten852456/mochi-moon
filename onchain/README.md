@@ -4,15 +4,41 @@ The arena's rules as a Solana program, run inside a MagicBlock private ephemeral
 **Devnet prototype:** not audited; mainnet needs an audit, legal review, a multisig upgrade authority and
 MagicBlock's production terms first.
 
+> **Chain mode and the server game (2026-12-11, branch feat/onchain-catchup):** on chain: Ranked / Casual / Moon
+> Sprint runs, the Daily Event, shop Undo and Pick for me, the guided first run (`begin_guided`: the guide's seed, then
+> the training fight; once per wallet), Tower v2 floors and the Seal link, the town, Hero Book, Seals and store, the
+> Moon Gift (`daily_claim`), Moon Duel (`duel`), "While you were away" (defense results in the Pool, written at
+> `finish_run`), the town feed (Monument), the Moon Market (its 4 shards made on devnet by
+> `scripts/devnet-market.mts`), names and the public leaderboard. **Still different from the server game:**
+> (1) Moon Points and the rank ladder are not on chain (off on the server too until `MOON_START`); (2) the
+> leaderboard's "today" tab shows the season board (the Ranking keeps each wallet's season best only); (3) replays:
+> the last fight and the last duel only, no lasting replay links (owner 2026-12-04); (4) the defense log keeps 4
+> results a player, "seen" is kept per browser, and only finished runs write results; (5) a name is claimed once
+> (`claim_name`) instead of typed; (6) the guided run is once per wallet (a replayed guide off chain picks a seed
+> again). Played end to end in Chrome on devnet on 2026-12-11 (a guided run to the crown, the Moon Gift, a counted and
+> a practice duel, the feed, the Market); that play found and fixed two client bugs: a 90 s wait on "waiting for your
+> Tower on the TEE" for a wallet on a new browser, and the Market always shown closed in chain mode.
+>
+> **Board order (2026-12-11, owner: "yes"):** a finished Ranked run's board score is `run_score` (lib.rs):
+> wins × 10,000 + (100 − losses) × 100 + (100 − end day), so the chain board sorts exactly like the server's
+> (routes/meta.ts `better`: more wins, then fewer losses, then the earlier end day; a full tie: the first one, by
+> slot). It was wins × 100 + HP left, which put a 10–2 run with more HP above a 10–0 run, and kept a 0-win run
+> with 0 HP off the board. Now every finished Ranked run can enter it, as off chain. The wallet panel shows the
+> best as "8W · 7L · day 15" (chainUi.ts `bestRunText`). Same account layout; the devnet test program runs it
+> since slot 531831530, with season 6 (`65MuHAx3…`, Active until 2027-01-10; season 5 ended to make way).
+> Local: program tests 26/26, game-e2e 102/102 (a check that the row's score is the server order), cost-e2e 32/32
+> (season end and claim), social-e2e 12/13 (the miss: A's empty day-1 build won the fight the check expects it to
+> lose; a roll of the fight, the score does not touch fights). The full devnet end-to-end was not run again for this
+> change: it makes and ends its own season, so the players' season would have been number 7.
+>
 > **Sim v23 (2026-12-08, Moon Sprint):** the TS sim has per-run rules (`src/sim/rules.ts`); a build of a Moon Sprint
 > run carries a mark and its ultimate reaches Lv2 with 1 line skill at Lv3 (Classic: 3). The Rust fight engine takes
 > this as a parameter, `simulate_rules(a, b, [sprint_a, sprint_b], …)`; `simulate` is the Classic call and the stored
 > `Build` layout is unchanged (chain mode plays Classic only), but `SIM_VERSION` went 22 → 23, and the program checks
 > it on every Player and Pool (`player_mut`, `check_pool`): an upgrade built from this branch makes the accounts of a
 > v22 season fail with `SimVersion`, so it needs a new season and a new `chain.json` (a Classic fight itself is
-> computed exactly as in v22). **The devnet test program (below) was built at `07cdaf2`, sim v22**: it does not have
-> this branch's v23 nor the review fixes of 2026-12-09 (season admin, wallet-only `market_buy`,
-> `revoke_tower_session`, `pick_hero` Profile required, names, the 256-byte batch, no listing mid-climb). Fights
+> computed exactly as in v22). **The devnet test program (below) runs this code since 2026-12-11** (branch
+> feat/onchain-catchup, slot 531831530), with season 6. Fights
 > are bit-exact for both rules: 2,000 / 2,000 cases, 1,256 of them with a Sprint build (`RUNS=0 npm run ts-to-rust`).
 > `run.rs` has the Classic run rules (next note) and does not know the Sprint run rules.
 >
@@ -185,7 +211,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-08, slot 530712259) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,181,576 B, stages 1-4 + player cost + names | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-11, slot 531831530) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,386,240 B, branch feat/onchain-catchup (sim v23, layout 7, Tower 2, guided run, server board order), season 6, market shards made | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL.
@@ -197,12 +223,13 @@ cd onchain/scripts && npm install
 node chain-setup-devnet.mjs ../../src/client/public/chain.json   # new devnet season (7 days) for the client
 node chain-setup.mjs <out.json>                                  # same on a local validator
 node devnet-e2e.mjs                                              # end to end on devnet + TEE (town included)
-cd ../.. && npx tsx onchain/scripts/devnet-e2e.mts [--take-over]  # same for the test program (42/42 on 2026-12-08, before
+cd ../.. && npx tsx onchain/scripts/devnet-e2e.mts [--take-over]  # same for the test program (43/43 on 2026-12-11; 42/42 on 2026-12-08, before
                                                                  #   the season lifecycle; needs the Config and the Game Admin
                                                                  #   key; --take-over ENDS the running season)
 WALLET=<keypair.json> npx tsx onchain/scripts/devnet-cost-report.mts  # wait, CU and fee per player action
                                                                  #   → onchain/docs/devnet-cost.json
 npx tsx season-monument.mts                                      # a queued season's missing monument / Tower board (+ TEE)
+ADMIN_KEY=<payer> npx tsx onchain/scripts/devnet-market.mts     # the Moon Market's 4 shards (made once for every season, + TEE)
 npx tsx onchain/scripts/season-e2e.mts prepare                   # season lifecycle + authority, adversarial: prints the
 npx tsx onchain/scripts/season-e2e.mts run                       #   validator command, then 97 checks (97/97 on 2026-12-09)
 ```
@@ -210,8 +237,10 @@ npx tsx onchain/scripts/season-e2e.mts run                       #   validator c
 Every script that makes a season goes through `scripts/season-lifecycle.mjs` (the Config, then create → set up →
 schedule → end the running season → activate). One season runs at a time: on a local validator each of
 `session-test.mjs`, `engine/bench/local-e2e.mts`, `engine/bench/cost-e2e.mts` and `engine/bench/season-client-e2e.mts`
-ENDS the running local season for its own (run `chain-setup.mjs` again to play). Local results on 2026-12-09 (one
-validator): `session-test.mjs` 16/16, `local-e2e.mts` 51/51, `game-e2e.mts` 80/80 (79 when the run's roll gives no
+ENDS the running local season for its own (run `chain-setup.mjs` again to play). Local results on 2026-12-11 (one
+validator, branch feat/onchain-catchup): `social-e2e.mts` 16/16, `game-e2e.mts` 94/94, `client-e2e.mts` 10/10, `local-e2e.mts` 51/51,
+`cost-e2e.mts` 32/32, `session-test.mjs` 16/16, `season-client-e2e.mts` 34/34, `season-e2e.mts` 97/97; compute per
+instruction from the validator's ledger: `npx tsx onchain/engine/bench/cu-report.mts`. Earlier, on 2026-12-09: `session-test.mjs` 16/16, `local-e2e.mts` 51/51, `game-e2e.mts` 80/80 (79 when the run's roll gives no
 store Seal offer to claim; with `chain-setup.mjs` + `local-vrf.mjs`), `client-e2e.mts` 10/10, `cost-e2e.mts` 32/32,
 `season-client-e2e.mts` 34/34, `season-e2e.mts` 97/97. A pool shard has a fixed number of seats: after a few
 `game-e2e` runs on one season, run `chain-setup.mjs` again (PoolFull otherwise).
@@ -271,6 +300,18 @@ A new season gives everyone a fresh account; browsers clear their old chain keys
 `chain.json` changes. A pool shard seats 6 wallets (`SEATS`); `chain-setup.mjs` makes shard 0 only, so after 6
 wallets (each e2e run below makes 1-2) set up a new season.
 
+Moon Sprint (`begin_sprint`): a Casual run with the Sprint rules (`src/sim/rules.ts`; the run state keeps them in
+byte 39), meeting Sprint bots and ghosts only. Casual and Sprint runs play under the day's Daily Event (byte 40, fixed
+at begin). The Moon Gift (`daily_claim`): one claim per game day on the 7-step track of `src/shared/daily.ts`.
+Moon Duel (`duel`, duel.rs): one of my ghosts against another player's ghost of that day (else a bot), seeded from the
+private season secret; a lost defense result can be fought again once. "While you were away": a run's fights against
+other players' ghosts go into their owners' record in the Pool (`def`) at `finish_run`. The town feed: a ring of 16
+rows in the season's Monument (lucky finds from `farm_apply`, moonlit heroes from `pick_hero`).
+The guided first run (`begin_guided(seed)`): a Casual Classic run with no Daily Event whose hero offer and day-1 shop
+come from the seed the tutorial picked (kept in the RunSecret until the VRF callback; later rolls keep their own VRF
+outputs); its first fight is the training fight (a day-1 bot cut to one skill, the first of 8 tries the player wins).
+Once per wallet: farm flag 128, then `GuidedUsed`.
+
 Arena modes: `begin_casual` (free, unlimited, heroes from the owned ones and today's rotation, half stardust and a
 quarter after 3 a day, never on the leaderboard) and `begin_run` (Ranked: the day's free run or a ticket). An
 unpicked Casual offer can be dropped (`drop_pick`) to draw Ranked instead; a paid Ranked offer cannot. A run's last
@@ -282,7 +323,9 @@ End-to-end tests on the local stack (the browser's own chain client, run in Node
 
 ```bash
 npx tsx onchain/engine/bench/client-e2e.mts   # one run: pick, shop, rolls, fights replayed in TS, finish
-npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (77 checks): Casual / Ranked / no ticket,
+npx tsx onchain/engine/bench/social-e2e.mts   # Moon Duel, "While you were away", rematch, town feed (16 checks, two
+                                              # wallets; needs a fresh season: chain-setup.mjs first)
+npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (94 checks; Sprint, event, gift, Undo): Casual / Ranked / no ticket,
                                               # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
                                               # practice / counted climb with a worn Seal, Overtime, the market sold
                                               # between two wallets (fee burned), repeated and stale calls refused

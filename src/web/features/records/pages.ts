@@ -33,7 +33,7 @@ export function lbBuildModal(e: LbEntry, art: (hero: string, cls?: string) => st
   if (!b) return '';
   const card = buildCardHTML({
     hero: b.hero, heroArt: art(b.hero, ''), player: displayName(e.name), won: (e.wins ?? 0) >= WIN_TARGET, wins: e.wins ?? 0, losses: e.losses ?? 0,
-    winTarget: WIN_TARGET, skills: b.skills, relics: b.relics ?? [], log: [], rating: e.score, ratingLabel: L('คะแนนรอบ', 'run score'),
+    winTarget: WIN_TARGET, skills: b.skills, relics: b.relics ?? [], log: [],
   });
   return `<div class="modal" data-a="lbBuildClose"><div class="modal-box" role="dialog" aria-label="${esc(L('build ที่เปิดเผย', 'Disclosed build'))}">
     <div class="modal-h"><b>#${e.rank} ${esc(displayName(e.name))}</b> <span class="muted small">${L('build สุดท้ายของรอบที่ดีที่สุด (เปิดเผยหลังจบรอบ)', 'final build of the best run (public once the run is over)')}</span>

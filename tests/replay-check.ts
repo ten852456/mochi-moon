@@ -32,6 +32,10 @@ for (const lang of ['en', 'th'] as const) {
   check(`${lang}: Ranked, no ticket, hero not playable in Casual: the Casual hero pick`, p.go === 'pick' && p.mode === 'casual' && !p.same, p);
   p = replayPlan({ ...base, chain: true });
   check(`${lang}: on chain the program deals the heroes: always the hero pick`, p.go === 'pick' && !p.same, p);
+  p = replayPlan({ ...base, chain: true, rules: 'sprint' });
+  check(`${lang}: on chain a Sprint is played again as a Sprint (its hero pick)`, p.go === 'pick' && p.rules === 'sprint', p);
+  p = replayPlan({ ...base, chain: true, mode: 'ranked', rules: 'sprint' });
+  check(`${lang}: on chain Ranked again is Classic`, p.rules === 'classic', p);
   for (const q of [base, { ...base, casualOk: false }, { ...base, mode: 'ranked' as const }, { ...base, mode: 'ranked' as const, noTicket: true }])
     check(`${lang}: a label and a note, in the language (${q.mode}${q.casualOk ? '' : ', hero gone'}${q.noTicket ? ', no ticket' : ''})`, !!replayPlan(q).label && !!replayPlan(q).note && (en ? !THAI.test(replayPlan(q).label + replayPlan(q).note) : THAI.test(replayPlan(q).label)));
 }

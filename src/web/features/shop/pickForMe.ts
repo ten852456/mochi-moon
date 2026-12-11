@@ -13,7 +13,14 @@
 import { botBranch } from '../../../sim/bot';
 import { HEROES_BY_ID, ULT_PIECES, inLine, ultLv2Need, ultLv3, ultPieces } from '../../../sim/heroes';
 import { activeBonuses } from '../../../sim/links';
-import { buy, moveSkill, offerChoices, priceOf, slotsOf, upgradeOf, type Offer, type RunState } from '../../../sim/run';
+import { buy as simBuy, moveSkill as simMove, offerChoices, priceOf, slotsOf, upgradeOf, type Offer, type RunState } from '../../../sim/run';
+
+/** the shop actions a plan makes: the sim's own, or in chain mode runChain.ts's (the same, also queued for the program) */
+export interface PickOps {
+  buy: typeof simBuy;
+  moveSkill: typeof simMove;
+}
+const SIM_OPS: PickOps = { buy: simBuy, moveSkill: simMove };
 import { SKILLS, nodeOf } from '../../../sim/skills';
 
 export interface PickStep {
@@ -84,7 +91,7 @@ function linkGain(r: RunState, o: Offer): number {
 }
 
 /** Move the last skill (just bought) to the place with the most connect bonuses on; a tie keeps it last. Returns its place. */
-function placeLast(r: RunState): number {
+function placeLast(r: RunState, { moveSkill }: PickOps): number {
   let at = r.skills.length - 1;
   let best = links(r);
   let bestAt = at;
@@ -104,9 +111,10 @@ function placeLast(r: RunState): number {
 
 /**
  * What Pick for me would buy now, best first, until the gold or the good cards run out. Works on a copy.
- * `tips` = the skills the last fight's result suggested. A Ranked run gets no picks.
+ * `tips` = the skills the last fight's result suggested. A Ranked run gets no picks. `ops`: the actions it makes (chain
+ * mode passes the queuing ones, and only for the plan it takes: a plan only counted must not queue anything).
  */
-export function planPicks(run: RunState, tips: readonly string[] = []): PickPlan {
+export function planPicks(run: RunState, tips: readonly string[] = [], ops: PickOps = SIM_OPS): PickPlan {
   const r = JSON.parse(JSON.stringify(run)) as RunState;
   const steps: PickStep[] = [];
   if (r.mode === 'ranked' || r.phase !== 'shop') return { run: r, steps, spent: 0 };
@@ -125,8 +133,8 @@ export function planPicks(run: RunState, tips: readonly string[] = []): PickPlan
     const up = upgradeOf(r, o);
     // an upgrade with two branches: the one whose numbers suit the list (the same pick the strong bot makes; no dice)
     const pick = offerChoices(r, o).length > 1 ? botBranch(r, o, 'hard') : undefined;
-    if (buy(r, best, pick)) break; // refused (cannot happen after pickScore): stop rather than loop
-    const at = up ? r.skills.indexOf(up) : placeLast(r);
+    if (ops.buy(r, best, pick)) break; // refused (cannot happen after pickScore): stop rather than loop
+    const at = up ? r.skills.indexOf(up) : placeLast(r, ops);
     steps.push({ i: best, id: o.id, name: nodeOf(r.skills[at]).name, price, upgrade: !!up, at });
   }
   return { run: r, steps, spent: steps.reduce((n, s) => n + s.price, 0) };

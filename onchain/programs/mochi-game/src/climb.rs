@@ -186,7 +186,7 @@ fn slice_pda(owner: &Pubkey, i: u16) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[b"tslice", owner.as_ref(), &i.to_le_bytes()], &crate::ID)
 }
 
-fn game_day(now_ms: i64) -> u32 {
+pub(crate) fn game_day(now_ms: i64) -> u32 {
     core::cmp::max(0, (now_ms - CLOCK_EPOCH_MS).div_euclid(DAY_MS)) as u32
 }
 
@@ -370,7 +370,9 @@ pub fn do_revoke_tower_session(ctx: Context<TowerOwner>) -> Result<()> {
 /// else the run waits as pending. `tower` = the owner's Tower (optional account of finish_run; skipped if not made).
 /// Then the store's run end: line rank and the Seal offer (`rnd`: from the run's VRF secret).
 #[allow(clippy::too_many_arguments)]
-pub fn book_run(tower: &AccountInfo, owner: &Pubkey, prof: &Profile, b: &[u8; BUILD_BYTES], wins: i64, losses: i64, rnd: [u32; 2], now: i64) -> Result<()> {
+/// `sprint`: a Moon Sprint build is never a Hero Book Save (vault.ts onRunEnd: made with other run rules, it never
+/// climbs the Tower); its line rank and Seal follow the Sprint rules (store.rs on_run_end)
+pub fn book_run(tower: &AccountInfo, owner: &Pubkey, prof: &Profile, b: &[u8; BUILD_BYTES], wins: i64, losses: i64, sprint: bool, rnd: [u32; 2], now: i64) -> Result<()> {
     require_keys_eq!(tower.key(), tower_pda(owner), GameError::BadAccount);
     if *tower.owner != crate::ID {
         return Ok(()); // no Tower set up yet: the run is not recorded
@@ -387,14 +389,16 @@ pub fn book_run(tower: &AccountInfo, owner: &Pubkey, prof: &Profile, b: &[u8; BU
     e[2] = losses.clamp(0, 255) as u8;
     e[3..].copy_from_slice(b);
     let at = h * SAVE_BYTES;
-    if owned && t.saves[at] == 0 {
+    if sprint {
+        // no Save, and a Save or a pending run already there stays as it is
+    } else if owned && t.saves[at] == 0 {
         t.saves[at..at + SAVE_BYTES].copy_from_slice(&e);
         t.pending[at] = 0;
     } else {
         t.pending[at..at + SAVE_BYTES].copy_from_slice(&e);
     }
     t.runs += 1;
-    store::on_run_end(&mut t.store, h as u8, wins, now, rnd);
+    store::on_run_end(&mut t.store, h as u8, wins, losses, sprint, now, rnd);
     Ok(())
 }
 
@@ -406,6 +410,8 @@ pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3], rule: u8, ration: u8, s
     let a = &ctx.accounts;
     // the Tower outlives the season: only THE season may open its record (Config), not any season passed in
     season_current(&a.config, &a.season)?;
+    // a season keeps the Tower rules it went Active with: a program with other floors climbs only in a newer season
+    require!(a.season.tower_version == TOWER_FIGHT_VERSION as u16, GameError::SimVersion);
     let (sid, day, slot) = (a.season.id, game_day(town::now_ms()?), Clock::get()?.slot);
     let (owner, no) = {
         let mut t = a.tower.load_mut()?;

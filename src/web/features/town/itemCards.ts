@@ -17,7 +17,7 @@ import type { Build, Line } from '../../../sim/types';
 import { gearFx, type GearSet } from '../../../sim/towerGear';
 import { STAT, gearText, kitFacts, lineWord, linkX, resFacts, ruleFacts, sealFacts, sealGrade, sealName, supplyFacts, towerGear, type Facts, type ResId, type RuleId, type SealLike, type SupplyId } from './itemFacts';
 import { vault } from './vaultUI';
-import { chainOn } from '../chain/chainMode';
+import { sealLinkOff } from '../chain/chainMode';
 import { EGG_TABLE, RARITIES, type EggKind } from '../../../sim/cosmetics';
 import { TITLE_BY_ID, isTitle } from '../../../shared/rank';
 import { eggFrom, eggImg, eggName } from './eggs';
@@ -55,8 +55,8 @@ export const sealChip = (s: SealRef) => `<span class="it-chip"${itemAttr(sealRef
  * multiplier it gives. Unlinked shows the count toward the first step (dimmed), so the player sees what to aim for.
  */
 export function sealLinkChip(build: Build | undefined, line: Line): string {
-  // the chain game has no link until the program is redeployed (towerChain.ts CHAIN_CLIMB)
-  if (!build || chainOn()) return '';
+  // a chain season made before tower fight v2 climbs without the link (towerChain.ts chainClimb)
+  if (!build || sealLinkOff()) return '';
   const n = lineSkills(build, line);
   const t = sealLink(build, line);
   const [a, b] = SEAL_LINK_AT;

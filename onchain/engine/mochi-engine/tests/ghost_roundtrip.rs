@@ -59,7 +59,7 @@ fn journals_and_arena_are_exact() {
         let t: Vec<i64> = rest.split(' ').map(|x| x.parse().unwrap()).collect();
         let (seed, hero) = (h[0] as u32, h[5] as u8);
         let base_secret = if h[1] < 0 { None } else { Some(h[1] as u32) };
-        let mut s = RunState::new(hero, seed, base_secret);
+        let mut s = RunState::new_with(hero, seed, base_secret, rules_ev(&h).0, rules_ev(&h).1);
         let mut builds: Vec<Build> = vec![];
         let mut journal = vec![0u8; JOURNAL_MAX];
         let mut jlen = 0;
@@ -128,4 +128,9 @@ fn journals_and_arena_are_exact() {
         "runs {runs} · journal days exact {days_checked} · arena ghost-days re-checked {arena_checked} · evicted before 5: {evicted_early} · ghost bytes mean {mean:.0} p95 {} max {} (JOURNAL_MAX {JOURNAL_MAX})",
         sizes[sizes.len() * 95 / 100], sizes[sizes.len() - 1]
     );
+}
+
+/// run-gen.mts header: the run's rules (1 = Moon Sprint) and Daily Event (events.rs encoding) after the hero
+fn rules_ev(h: &[i64]) -> (u8, u8) {
+    (h.get(6).copied().unwrap_or(0) as u8, h.get(7).copied().unwrap_or(0) as u8)
 }

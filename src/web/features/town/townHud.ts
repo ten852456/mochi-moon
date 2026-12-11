@@ -72,7 +72,7 @@ function stripHTML(): string {
 
 function topHTML(ctx: TownHudCtx): string {
   return `<div class="tn-top">
-    <b class="tn-logo">🌕 Mochi Moon</b>
+    <a class="tn-logo" href="/" title="${esc(L('หน้าแรกของ Mochi Moon', 'Mochi Moon home page'))}" aria-label="${esc(L('Mochi Moon · หน้าแรก', 'Mochi Moon · home page'))}">${icon('moon', 26)}<span class="tn-logo-t">Mochi Moon</span></a>
     <div class="tn-res">${FU.townResHTML()}</div>
     <span class="tn-rank">${ctx.rank}</span>
     ${stripHTML()}

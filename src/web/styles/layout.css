@@ -582,7 +582,19 @@ body.low-hp.crit::after { box-shadow: inset 0 0 120px 24px rgba(230, 10, 40, 0.7
    ~100px there), phones on their side and PC windows up to ~820px tall (the shop cards need the height). The gear (.hdr-gear, ui.ts) shows
    it over the screen; any other tap folds it. ---------- */
 .hdr-gear { display: none; }
+/* the top-left corner: back to the town (ui.ts homeCornerHTML) wherever the header and its logo are hidden */
+.home-corner { display: none; }
+#panel .home-corner {
+  --fill: rgba(21, 14, 39, 0.75); --sh: none; align-items: center; justify-content: center; gap: 6px; flex: none;
+  min-width: 44px; height: 44px; min-height: 44px; padding: 0 12px 0 8px; border-radius: 14px; border: 2px solid #43387a;
+  color: var(--m-cream, #fff6e4); font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.home-corner .ico { width: 24px; height: 24px; flex: none; }
+#panel .resv > .home-corner { position: fixed; top: 10px; left: 10px; z-index: 20; }
 @media (max-aspect-ratio: 1/1), (max-height: 820px) {
+  #panel .home-corner { display: inline-flex; }
+  /* the corner replaces the house beside Fight */
+  #panel .shopv .sv-fight > [data-a='town'] { display: none; }
   body[data-view='shop'] header, body[data-view='result'] header { display: none; }
   /* fixed overlays placed under the header (toasts, the give-up box, the skills sheet) move up with it */
   body[data-view='shop'], body[data-view='result'] { --hh: 6px; }

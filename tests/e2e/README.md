@@ -67,6 +67,12 @@ console errors" and "no failed requests" for what it did.
   upright phone (`VP=desktop,tall,phone`): hero pick, shop, a fight's result and the leaderboard go to the town with
   the run kept (Play resumes it), the shop's top row fits with one way back on screen, and the town's logo opens the
   home page (the landing).
+- `e2e-town-nav.mjs` (`VP=<regex>` picks sizes): the town's main buttons (Play · Arena, Tower, Heroes) at five upright
+  phones (320x640 to 430x932), two sideways ones, an upright tablet and a PC, Thai and English: each inside the screen
+  and over nothing (each other, the Today / Idle card, zoom, the tip), 44 px or more, Play the biggest, no word cut off,
+  Tower left of Play and Heroes right of it; upright: the round Play on the screen's centre line, raised over the bar,
+  saying what it plays (Arena / the run's day), Tower and Heroes at the same distance from it; the PC's row centred.
+  Upright sizes again with a run open (Resume · Day 1) and with the Market open (the vault answer is patched).
 - `e2e-guide.mjs`: plays the guided tutorial end to end at the three viewports and in English (click blocking, the
   server's training fight, "why you won"), skips it (button and Esc), the story before the guide, and the town map
   (tapping a building opens its window, a drag is not a tap, the window closes, tapping the selected arena enters

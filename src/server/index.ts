@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { serveStatic } from './http/static';
+import { canonicalRedirect, noindex } from './http/host';
 import { handleFight, handleScout, type Res } from './routes/fight';
 import { handleFinish, handleLeaderboard, handleLook, handleRank, handleProfile, handleRename } from './routes/meta';
 import { ROOT, closeStore, db, requestSave } from './store';
@@ -222,7 +223,16 @@ const server = createServer(async (req, res) => {
       return f ? send(res, 200, f) : send(res, 404, { error: 'replay not found' });
     }
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
-    await serveStatic(DIST, req, res, req.url ?? '/', () => send(res, 404, { error: 'not found (run `npm run build` or use `npm run dev`)' }));
+    const to = canonicalRedirect(req.method, req.headers.host, req.url ?? '/');
+    if (to) {
+      res.writeHead(301, { location: to, 'cache-control': 'public, max-age=3600' });
+      return res.end();
+    }
+    await serveStatic(
+      DIST, req, res, req.url ?? '/',
+      () => send(res, 404, { error: 'not found (run `npm run build` or use `npm run dev`)' }),
+      noindex(req.headers.host, url.pathname),
+    );
   } catch (e) {
     send(res, e instanceof HttpError ? e.status : 400, { error: String((e as Error).message ?? e) });
   }

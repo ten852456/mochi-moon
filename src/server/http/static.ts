@@ -18,9 +18,9 @@ const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp',
   '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.webm': 'audio/webm',
-  '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml; charset=utf-8',
 };
-const COMPRESS = new Set(['.html', '.js', '.css', '.json', '.svg', '.txt', '.webmanifest']);
+const COMPRESS = new Set(['.html', '.js', '.css', '.json', '.svg', '.txt', '.webmanifest', '.xml', '.ico']);
 /** a Vite build file: name-<8+ char hash>.js|css under /assets/ */
 const HASHED = /[\\/]assets[\\/][^\\/]+-[A-Za-z0-9_-]{8,}\.(js|css)$/;
 
@@ -44,8 +44,11 @@ async function compressed(p: string, key: string, enc: 'br' | 'gzip'): Promise<B
   return out;
 }
 
-/** Serve a file of `dist` for `url`; /play and /admin are their own pages, anything unknown gets the landing page. */
-export async function serveStatic(dist: string, req: IncomingMessage, res: ServerResponse, url: string, notBuilt: () => void) {
+/**
+ * Serve a file of `dist` for `url`; /play and /admin are their own pages, anything unknown gets the landing page.
+ * `noindex`: send `X-Robots-Tag: noindex` (the back office, and every page on a host that is not the game's own).
+ */
+export async function serveStatic(dist: string, req: IncomingMessage, res: ServerResponse, url: string, notBuilt: () => void, noindex = false) {
   if (!existsSync(dist)) return notBuilt();
   let p = normalize(join(dist, decodeURIComponent(url.split('?')[0])));
   // inside dist only (a bare prefix test would also accept a sibling such as dist-old)
@@ -63,6 +66,7 @@ export async function serveStatic(dist: string, req: IncomingMessage, res: Serve
     'content-type': MIME[ext] ?? 'application/octet-stream',
     'cache-control': cacheControl(p, ext),
     etag,
+    ...(noindex ? { 'x-robots-tag': 'noindex' } : {}),
   };
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, headers);

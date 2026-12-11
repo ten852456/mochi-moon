@@ -5,6 +5,7 @@
 import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
 import { setLangValue, type Lang } from '../../shared/i18n';
 import { esc } from '../ui/html';
+import { followLangInUrl, setPageMeta, urlLang } from '../ui/pageMeta';
 import './wiki.css';
 import type { Pair, WikiFacts } from './wikiFacts';
 import { search, snippet, split, terms, type Piece, type SearchDoc } from './wikiSearch';
@@ -15,6 +16,8 @@ declare const __APP_VERSION__: string;
 const W = __WIKI__;
 const LANG_KEY = 'mochi.lang';
 let lang: Lang = (() => {
+  const inUrl = urlLang();
+  if (inUrl) return inUrl;
   try {
     const s = localStorage.getItem(LANG_KEY);
     if (s === 'th' || s === 'en') return s;
@@ -568,9 +571,8 @@ function openResult(href: string) {
 
 function render() {
   setLangValue(lang);
-  document.documentElement.lang = lang;
   const pg = pageOf();
-  document.title = `${pg.name()} · ${t('วิกิ Mochi Moon', 'Mochi Moon wiki')}`;
+  setPageMeta(lang, '/wiki', `${pg.name()} · ${t('วิกิ Mochi Moon', 'Mochi Moon wiki')}`, t('ทุกระบบของ Mochi Moon แยกตามหมวด: สนามประลอง ฮีโร่ สกิล ตรา หอเวท อุปกรณ์ เมือง ไข่ และแรงค์ พร้อมตัวเลขจากเกมและเหตุผลเบื้องหลัง', 'Every system of Mochi Moon by category: the Arena, heroes, skills, Seals, the Tower, equipment, the town, eggs and rank, with the numbers from the game and the thinking behind them.'));
   const root = document.getElementById('wiki')!;
   root.innerHTML = `
   <header class="top">
@@ -596,6 +598,7 @@ function render() {
   root.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((b) =>
     b.addEventListener('click', () => {
       lang = b.dataset.lang === 'th' ? 'th' : 'en';
+      followLangInUrl(lang);
       try {
         localStorage.setItem(LANG_KEY, lang);
       } catch {

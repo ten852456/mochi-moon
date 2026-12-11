@@ -797,7 +797,9 @@ function render() {
   }
   const fx = afterRender;
   afterRender = null;
-  if (view === 'shop') fx?.();
+  // the coins flying and the rows popping start in the next task: the tap's own task only draws the new shop (they
+  // read positions, which made the browser lay the shop out a second time inside the tap)
+  if (view === 'shop' && fx) setTimeout(() => view === 'shop' && fx(), 0);
   setView(view);
   if (view === 'shop') {
     mountScout();

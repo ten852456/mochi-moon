@@ -469,15 +469,23 @@ export function perfInfo() {
 
 function sceneCounts(sc: Phaser.Scene) {
   let objects = 0;
+  /** Graphics drawn each frame and their commands: Phaser 3 turns every command into triangles again every frame */
+  let graphics = 0;
+  let commands = 0;
   const walk = (list: Phaser.GameObjects.GameObject[]) => {
     for (const o of list) {
       objects++;
+      const cmd = (o as unknown as { commandBuffer?: unknown[]; visible?: boolean }).commandBuffer;
+      if (cmd && (o as unknown as { visible: boolean }).visible) {
+        graphics++;
+        commands += cmd.length;
+      }
       const sub = (o as unknown as { list?: Phaser.GameObjects.GameObject[] }).list;
       if (sub) walk(sub);
     }
   };
   walk(sc.sys.displayList?.list ?? []);
   const sys = sc.sys as unknown as { tweens?: { getTweens?: () => unknown[] }; time?: { getAll?: () => unknown[] } };
-  return { on: sc.sys.isActive() && !sc.sys.isSleeping(), visible: sc.sys.isVisible(), objects, tweens: sys.tweens?.getTweens?.().length ?? 0, timers: sys.time?.getAll?.().length ?? 0 };
+  return { on: sc.sys.isActive() && !sc.sys.isSleeping(), visible: sc.sys.isVisible(), objects, graphics, commands, tweens: sys.tweens?.getTweens?.().length ?? 0, timers: sys.time?.getAll?.().length ?? 0 };
 }
 if (typeof window !== 'undefined') (window as unknown as { __perf: typeof perfInfo }).__perf = perfInfo;

@@ -175,6 +175,12 @@ console errors" and "no failed requests" for what it did.
   server game; the chain game's settings panel and 🔗 settings both lead back; `?chain=1` opens the chain game again.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
+- `e2e-fight-soak.mjs` (`FIGHTS=12 VP=phone|desktop node e2e-fight-soak.mjs <baseUrl> <outDir>`): the "it freezes
+  while playing" check (2026-12-11). One player plays Arena fights back to back and watches each to its end at x1 /
+  x2 / x3, by default on an upright phone with a 4x slower CPU. After every fight: GC, then the JS heap, DOM nodes,
+  event listeners, textures and the fight scene's objects; all must stay flat from fight 3 to the last. While a fight
+  plays only the fight scene runs, the night sky behind it is still, and the fight steps at 60 fps at most. Long
+  frames per fight are printed (not checked: they depend on the machine).
 - `e2e-soak.mjs` (`FIGHTS=25 ADMIN_TOKEN=… node e2e-soak.mjs <baseUrl> <outDir>`): one player plays Arena fights
   back to back and after each one the script logs the game's texture count, how many of them are hero looks
   (`__perf()`) and the JS heap after a forced GC (`soak.json`); the hero-look textures must stay bounded (chibi.ts

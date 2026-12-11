@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- the public pages; each page has an English and a Thai version (?lang=), the address without it follows the
+     visitor's language. Keep in step with the hreflang links in each page's <head>. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://playmochimoon.com/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/" />
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/?lang=th</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/" />
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/play</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/wiki</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/wiki?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/wiki?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/wiki" />
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/wiki?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/wiki?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/wiki?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/wiki" />
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/wiki?lang=th</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/wiki?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/wiki?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/wiki" />
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/playtest</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/playtest?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/playtest?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/playtest" />
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/playtest?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/playtest?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/playtest?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/playtest" />
+  </url>
+  <url>
+    <loc>https://playmochimoon.com/playtest?lang=th</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playmochimoon.com/playtest?lang=en" />
+    <xhtml:link rel="alternate" hreflang="th" href="https://playmochimoon.com/playtest?lang=th" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/playtest" />
+  </url>
+</urlset>

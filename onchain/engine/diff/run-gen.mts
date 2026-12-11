@@ -12,7 +12,7 @@ import { SKILL_LIST, VARIANTS, lvOf, nextVariants } from '../../../src/sim/skill
 import { HEROES } from '../../../src/sim/heroes';
 import { LINES, type Build, type SkillInstance } from '../../../src/sim/types';
 import { BONUS_KINDS, MAX_BONUS } from '../../../src/sim/links';
-import { RELICS, RELIC_DAYS, MAX_RELICS, RELIC_OFFER } from '../../../src/sim/relics';
+import { RELICS, MAX_RELICS, RELIC_OFFER } from '../../../src/sim/relics';
 import {
   MARKS, applyMark, buy, buySlot, chooseLastChance, concede, heroChoices, moveSkill, newRun, pickRelic, priceOf, recordResult,
   reroll, rerollRelic, sell, slotPrice, slotsOf, toBuild, toggleLock, upgradeOf, wish, wishKind, wishPrice, type Offer, type RunState,

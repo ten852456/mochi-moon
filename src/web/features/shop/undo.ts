@@ -5,7 +5,9 @@
  * dice, and the server only checks the build when a fight starts (src/server/game/validate.ts), so a state the
  * player could have had without the buy is always a valid state.
  * It only works while nothing else has happened since: the run must still be exactly the state the action left.
- * Not in chain mode: there every action is queued for the on-chain program (runChain.ts) and cannot be taken back.
+ * Chain mode: every action is queued for the on-chain program (runChain.ts) and leaves with the next chain
+ * transaction (a roll or a fight). Until then the undo also takes the queued actions back (setUndoQueue); once they
+ * are sent, the queue no longer matches and the undo is refused.
  */
 import { L } from '../../../shared/i18n';
 import type { RunState } from '../../../sim/run';
@@ -20,14 +22,29 @@ interface Snap {
   /** when the undo runs out (performance.now()), or, while held, how long it still has */
   until: number;
   held: boolean;
+  qBefore: number;
+  qAfter: number;
 }
 let snap: Snap | null = null;
+
+/** chain mode: the queue of unsent actions (its length, and a trim that only works while it is exactly `after`) */
+interface UndoQueue {
+  mark(): number;
+  trim(n: number, after: number): boolean;
+}
+let uq: UndoQueue | null = null;
+export const setUndoQueue = (q: UndoQueue | null) => { uq = q; };
+/** the queue length when the last snapshot was taken, and when its action went through */
+let qAtSnap = 0;
 let $toast: HTMLElement | null = null;
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Copy of the run right before a buy / sell (call it before changing anything). */
-export const snapshot = (r: RunState) => JSON.stringify(r);
+export const snapshot = (r: RunState) => {
+  qAtSnap = uq?.mark() ?? 0;
+  return JSON.stringify(r);
+};
 
 /**
  * The action went through: show the toast with an undo button for UNDO_MS. `text` is the toast line,
@@ -35,7 +52,7 @@ export const snapshot = (r: RunState) => JSON.stringify(r);
  */
 export function offerUndo(before: string, r: RunState, text: string, onUndo: () => void) {
   dropUndo();
-  const s: Snap = { before, after: JSON.stringify(r), timer: 0, until: performance.now() + UNDO_MS, held: false };
+  const s: Snap = { before, after: JSON.stringify(r), timer: 0, until: performance.now() + UNDO_MS, held: false, qBefore: qAtSnap, qAfter: uq?.mark() ?? 0 };
   snap = s;
   if (!$toast) {
     $toast = document.createElement('div');
@@ -75,7 +92,7 @@ export function holdUndo(hold: boolean) {
 /** The run as it was before the last buy / sell, if `r` is still exactly what that action left (else null). */
 export function takeUndo(r: RunState): RunState | null {
   const s = snap;
-  if (!s || JSON.stringify(r) !== s.after) {
+  if (!s || JSON.stringify(r) !== s.after || (uq && !uq.trim(s.qBefore, s.qAfter))) {
     dropUndo();
     return null;
   }

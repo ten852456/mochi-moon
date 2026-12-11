@@ -1030,6 +1030,13 @@ export function chainQueue(code: number, a = 0, b = 0) {
   if (chainOn() && !RANDOM_CODES.has(code)) queue.push([code, a, b]);
 }
 export const chainQueued = () => queue.length;
+/** Shop undo (shop/undo.ts): take the queue back to `n` actions. Only while those actions are still unsent: the undo
+ *  checks the queue is exactly as the action left it (`after`), else it refuses and the state stays. */
+export function chainQueueTrim(n: number, after: number): boolean {
+  if (queue.length !== after || n > after) return false;
+  queue.length = n;
+  return true;
+}
 
 function queueIxs(): TransactionInstruction[] {
   const out: TransactionInstruction[] = [];

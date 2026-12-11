@@ -262,6 +262,51 @@ try {
   const cl = await C.chainBeginRun('casual', 'classic');
   check('a Casual offer of the other rules is dropped and drawn again (Sprint → Classic)', cl.rules === 'classic' && cl.mode === 'casual', cl.rules);
   await P.sendSession([P.ix('drop_pick', [], keysP())]);
+  // ---------------- shop Undo and Pick for me in chain mode (queued, unsent actions) ----------------
+  {
+    const PF = await import('../../../src/web/features/shop/pickForMe');
+    const U = await import('../../../src/web/features/shop/undo');
+    U.setUndoQueue({ mark: C.chainQueued, trim: C.chainQueueTrim });
+    const cu = await C.chainBeginRun('casual', 'classic');
+    adopt((await C.chainPickHero(0)).run);
+    if (run!.phase === 'relic') { R.pickRelic(run!, 0); await C.chainFlush(); }
+    const shopState = (r: RS) => JSON.stringify([r.gold, r.skills.map((k) => [k.id, k.v]), r.shop.map((o) => o?.id ?? null), r.slots]);
+    const i0 = run!.shop.findIndex((o) => !!o && R.priceOf(o) <= run!.gold);
+    const look0 = shopState(run!);
+    const q0 = C.chainQueued();
+    // the same calls ui.ts makes: snapshot, buy (queued), offer the undo, take it
+    const before = U.snapshot(run!);
+    R.buy(run!, i0);
+    const q1 = C.chainQueued();
+    // the undo toast's DOM, stubbed only around these calls (Node has none; nothing else may see a fake window)
+    const G = globalThis as Record<string, unknown>;
+    const withDom = <T,>(f: () => T): T => {
+      G.document = { createElement: () => ({ setAttribute() {}, style: { setProperty() {} }, classList: { remove() {}, add() {}, contains: () => false, toggle() {} }, querySelector: () => ({ addEventListener() {} }), innerHTML: '', offsetWidth: 0 }), body: { appendChild() {} } };
+      G.window = { setTimeout, clearTimeout };
+      try { return f(); } finally { delete G.document; delete G.window; }
+    };
+    withDom(() => U.offerUndo(before, run!, 'bought', () => {}));
+    const back = withDom(() => U.takeUndo(run!));
+    check('chain shop Undo: the buy is taken back with its queued action (unsent)', !!back && shopState(back) === look0 && C.chainQueued() === q0 && q1 === q0 + 1, `queue ${q0} → ${q1} → ${C.chainQueued()}`);
+    run = Object.assign(back!, { log: run!.log, rating: 1000 });
+    const plan = PF.planPicks(run!, [], R);
+    run = Object.assign(plan.run, { log: run!.log, rating: 1000 });
+    const qPick = C.chainQueued();
+    await C.chainFlush();
+    const onChain = (await C.chainState())!.run!;
+    const chainRun = C.runOf(onChain, 'ui');
+    check('chain Pick for me: its buys and moves are queued and the chain agrees with the browser', plan.steps.length > 0 && shopState(chainRun) === shopState(run!), `${plan.steps.length} picks, ${qPick} actions, gold ${run!.gold}`);
+    // an undo after the actions were sent is refused (the queue no longer matches)
+    const b2 = U.snapshot(run!);
+    const sellAt = run!.skills.length - 1;
+    R.sell(run!, sellAt);
+    withDom(() => U.offerUndo(b2, run!, 'sold', () => {}));
+    await C.chainFlush();
+    check('chain shop Undo after the action was sent is refused', withDom(() => U.takeUndo(run!)) === null);
+    R.concede(run!);
+    await C.chainFinish();
+    check('(setup) the Undo / Pick for me run was a Casual Classic one', cu.mode === 'casual' && cu.rules === 'classic');
+  }
   const g0 = await TC.chainDaily();
   if (!g0.claimed) {
     const sd0 = (await TC.chainFarm()).stardust;

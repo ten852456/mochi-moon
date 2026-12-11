@@ -271,6 +271,10 @@ A new season gives everyone a fresh account; browsers clear their old chain keys
 `chain.json` changes. A pool shard seats 6 wallets (`SEATS`); `chain-setup.mjs` makes shard 0 only, so after 6
 wallets (each e2e run below makes 1-2) set up a new season.
 
+Moon Sprint (`begin_sprint`): a Casual run with the Sprint rules (`src/sim/rules.ts`; the run state keeps them in
+byte 39), meeting Sprint bots and ghosts only. Casual and Sprint runs play under the day's Daily Event (byte 40, fixed
+at begin). The Moon Gift (`daily_claim`): one claim per game day on the 7-step track of `src/shared/daily.ts`.
+
 Arena modes: `begin_casual` (free, unlimited, heroes from the owned ones and today's rotation, half stardust and a
 quarter after 3 a day, never on the leaderboard) and `begin_run` (Ranked: the day's free run or a ticket). An
 unpicked Casual offer can be dropped (`drop_pick`) to draw Ranked instead; a paid Ranked offer cannot. A run's last
@@ -282,7 +286,7 @@ End-to-end tests on the local stack (the browser's own chain client, run in Node
 
 ```bash
 npx tsx onchain/engine/bench/client-e2e.mts   # one run: pick, shop, rolls, fights replayed in TS, finish
-npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (77 checks): Casual / Ranked / no ticket,
+npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (94 checks; Sprint, event, gift, Undo): Casual / Ranked / no ticket,
                                               # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
                                               # practice / counted climb with a worn Seal, Overtime, the market sold
                                               # between two wallets (fee burned), repeated and stale calls refused

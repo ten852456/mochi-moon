@@ -42,7 +42,7 @@ import { TIMELINE_SECS, timelineHTML } from '../features/shop/timeline';
 import { bindChainResize, bonusShort, chainDirs, chainPanelHTML, dragPreview, gapHTML, offerPairsHTML, partnerChip, resetChains, syncChains, targetWords, type Dir } from '../features/shop/chains';
 import { COIN as COIN_I, coinFly, coinHTML, goldPillHTML, hudAfterRender, hudHTML, popRow } from '../features/shop/hud';
 import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
-import { checkUndo, dropUndo, holdUndo, offerUndo, snapshot, takeUndo } from '../features/shop/undo';
+import { checkUndo, dropUndo, holdUndo, offerUndo, setUndoQueue, snapshot, takeUndo } from '../features/shop/undo';
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNewsList, nextStepHTML, runPathHTML } from '../features/shop/runPath';
 import * as DS from '../features/shop/daySize';
@@ -1663,8 +1663,8 @@ function undoShop() {
   saveRun();
   render();
 }
-/** a buy / sell can be undone (not in chain mode: the action is already queued for the program) */
-const undoable = () => !chainOn();
+/** a buy / sell can be undone (chain mode too: the undo takes its queued actions back while they are unsent) */
+const undoable = () => true;
 
 /** Why shop offer i can't be bought right now ('' = it can). Same checks as run.buy, for the UI. */
 function offerWhy(r: R.RunState, i: number) {
@@ -1863,9 +1863,9 @@ function rerollHTML(r: R.RunState, cls = '') {
 /**
  * "Pick for me" is offered in a Casual shop only. Ranked stays pure: it would still be the player's own run and legal
  * buys, but every choice in a Ranked build is the player's own (fairness between players who do and do not use it).
- * Not in the guided tutorial (it teaches buying by hand) and not on chain (a buy there cannot be undone).
+ * Not in the guided tutorial (it teaches buying by hand). Chain mode: the plan's buys and moves are queued like taps.
  */
-const pickForMeOn = (r: R.RunState) => r.mode !== 'ranked' && r.phase === 'shop' && !chainOn() && !document.querySelector('.gd-root');
+const pickForMeOn = (r: R.RunState) => r.mode !== 'ranked' && r.phase === 'shop' && !document.querySelector('.gd-root');
 const PICK_KEY = 'mochi.pickForMe';
 /** The button (stall header; on a phone the bottom bar). `n` = cards it would buy now (0 = nothing fits the gold). */
 function pickForMeHTML(r: R.RunState, n: number, cls = '') {
@@ -1879,9 +1879,10 @@ function pickForMeHTML(r: R.RunState, n: number, cls = '') {
 function pickForMeNow() {
   const r = run;
   if (!r || view !== 'shop' || !pickForMeOn(r)) return;
-  const plan = planPicks(r, tipIds);
-  if (!plan.steps.length) return;
+  if (!planPicks(r, tipIds).steps.length) return;
   const before = snapshot(r);
+  // chain mode: plan again with runChain's actions, so every buy and move of it is also queued for the program
+  const plan = chainOn() ? planPicks(r, tipIds, R) : planPicks(r, tipIds);
   run = plan.run;
   branchOpen = null;
   treeOpen = null;
@@ -4947,6 +4948,7 @@ async function chainBoot(interactive = false, take = false) {
       CU = ui;
       CB = board;
       R.setChainQueue(chain.chainQueue);
+      setUndoQueue({ mark: chain.chainQueued, trim: chain.chainQueueTrim });
       ui.mountChainUi();
       ui.setChainHandlers({ login: () => void chainBoot(true), logout: () => chainLogout(), take: () => void chainBoot(true, true) });
       ui.setBusyQuiet(() => view === 'fighting');

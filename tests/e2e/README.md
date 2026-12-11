@@ -63,6 +63,10 @@ console errors" and "no failed requests" for what it did.
 
 ## The other scripts (same setup)
 
+- `e2e-corner.mjs`: the top-left corner on every screen goes back, at 1280x720, 1920x960 (the header shows) and an
+  upright phone (`VP=desktop,tall,phone`): hero pick, shop, a fight's result and the leaderboard go to the town with
+  the run kept (Play resumes it), the shop's top row fits with one way back on screen, and the town's logo opens the
+  home page (the landing).
 - `e2e-guide.mjs`: plays the guided tutorial end to end at the three viewports and in English (click blocking, the
   server's training fight, "why you won"), skips it (button and Esc), the story before the guide, and the town map
   (tapping a building opens its window, a drag is not a tap, the window closes, tapping the selected arena enters

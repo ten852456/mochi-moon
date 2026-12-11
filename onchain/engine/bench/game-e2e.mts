@@ -40,6 +40,7 @@ async function grant(stardust: number, res: [number, number, number], moon: numb
   await conn.confirmTransaction(sig, 'confirmed');
 }
 const C = await import('../../../src/web/features/chain/chain');
+const { gameErrorOf } = await import('../../../src/web/features/chain/chainErrors');
 const R = await import('../../../src/web/features/chain/runChain');
 // the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
 R.setChainQueue(C.chainQueue);
@@ -64,7 +65,9 @@ async function refused(n: string, f: () => Promise<unknown>, want?: RegExp) {
     // the client shows the player a translated message and keeps the program's own text as `raw` (chain.ts friendlier):
     // the expected error is matched against both
     const raw = String((e as { raw?: string })?.raw ?? '');
-    check(n, !want || want.test(msg(e)) || want.test(raw), msg(e) + (raw ? ` [${(/Error Code: (\w+)/.exec(raw) ?? [])[1] ?? raw.slice(0, 60)}]` : ''));
+    // the program's error by name, whether the client got its log ("Error Code: X") or only its number ("Custom":60xx)
+    const name = gameErrorOf(raw) ?? gameErrorOf(msg(e)) ?? '';
+    check(n, !want || want.test(msg(e)) || want.test(raw) || want.test(name), msg(e) + (raw ? ` [${name || raw.slice(0, 60)}]` : ''));
   }
 }
 async function step(n: string, f: () => Promise<string | void>) {

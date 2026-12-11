@@ -983,8 +983,8 @@ function renderTown() {
         done ? `<button data-a="lastResults">${L('ผลรอบล่าสุด', 'Last run results')}</button>` : ''
       }<button data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>`;
     } else if (b.id === 'board') {
-      // the town feed is the server game's news (its players' towns): not shown in chain mode
-      body += (chainOn() ? '' : FU.feedHTML()) + FU.monumentHTML();
+      // the town feed: the server's news, or in chain mode the season Monument's (lucky finds, moonlit heroes)
+      body += FU.feedHTML() + FU.monumentHTML();
       body += `<div class="actions"><button class="primary" data-a="leaderboard">${L('🏆 กระดานผู้นำ', '🏆 Leaderboard')}</button><button data-a="profile">${L('โปรไฟล์และประวัติ', 'Profile and history')}</button></div>`;
     } else if (b.id === 'tower') {
       askVault(['town']);
@@ -1038,9 +1038,9 @@ function renderTown() {
       <button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>${body}</div></div>`;
   }
   if (!b) popped = null;
-  // "While you were away" and the Moon Duel row: the server game's (its saved builds, its fights); chain mode has
-  // neither (a duel moves town wood, so it needs trust: it waits for a port to the program), so it never asks
-  if (!chainOn()) {
+  // "While you were away" and the Moon Duel row: the server's saved builds and fights, or in chain mode the pool's
+  // ghosts and the program's `duel` (chain/socialChain.ts), once the wallet is connected
+  if (!chainOn() || chainConn === 'ready') {
     // "While you were away": what the saved builds did (asked at most once a minute; the card is inside Today)
     DC.loadDefense(() => {
       if (view === 'town') render();
@@ -1049,6 +1049,8 @@ function renderTown() {
     DU.loadDuel(() => {
       if (view === 'town') render();
     });
+  }
+  if (!chainOn()) {
     // today's Daily Event (asked once, and again when the game day turns; chain mode draws it from the day itself)
     DE.loadEvent(() => {
       if (view === 'town' || view === 'title') render();
@@ -1075,7 +1077,7 @@ function renderTown() {
   const tab = wideTown() && !townTabPicked ? ((steps || FU.farmLoadFailed()) && !shortTown() ? 'today' : null) : townTab;
   const autoTab = wideTown() && !townTabPicked && tab === 'today';
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: DG.giftRow(), giftDot: DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: DG.giftRow(), giftDot: DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail + DG.giftModalHTML(),
   );
@@ -3422,7 +3424,7 @@ async function duelGo(pick: { build: string } | { rematch: number }) {
   const before = DU.duel();
   track('duel_card', { act: 'rematch' in pick ? 'rematch' : before?.done ? 'practice' : 'go' });
   try {
-    const r = await api.duelGo(M.playerId(), pick);
+    const r = chainOn() ? await (await import('../features/chain/socialChain')).chainDuelGo(pick) : await api.duelGo(M.playerId(), pick);
     DU.setDuel(r);
     if ('rematch' in pick) DC.rematchUsed(pick.rematch);
     farmAsked = false; // the town's wood moved

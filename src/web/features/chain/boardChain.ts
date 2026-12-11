@@ -43,7 +43,7 @@ function emptyBuild(hero: number): Uint8Array {
   return o;
 }
 /** the build of `day` from a journal read through `at(i)` (engine ghost.rs build_at) */
-function buildAt(hero: number, len: number, day: number, at: (i: number) => number): Build {
+export function buildAt(hero: number, len: number, day: number, at: (i: number) => number): Build {
   const o = emptyBuild(hero);
   let p = 0;
   const seven = new Uint8Array(PACKED);

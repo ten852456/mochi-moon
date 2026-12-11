@@ -290,7 +290,9 @@ const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda(
 const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), W(towerPda())];
 const tee = () => cfg!.mode === 'tee';
 /** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
-export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, boardPda } : null);
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, boardPda, playerPda, poolPda, monumentPda, seasonSecretPda } : null);
+/** the season's public Monument (town.rs: the community total and the town feed) */
+const monumentPda = () => pda([enc('monument'), u32(cfg!.season)]);
 
 /** `delegate` / `set_permission` kinds (program K_*) */
 const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8;
@@ -487,7 +489,7 @@ async function teeToken(url: string): Promise<string> {
   return r.token;
 }
 
-/** Player account offsets (8-byte discriminator + mochi-game Player, layout 6: + the leaderboard name at the end) */
+/** Player account offsets (8-byte discriminator + mochi-game Player, layout 7: + duel and defense fields at the end) */
 const OFF = {
   vrfSlot: 8, pendSlot: 8 + 8, sessionExpiry: 8 + 32, sessionKey: 8 + 72, runNo: 8 + 208, bestScore: 8 + 216, lastSeed: 8 + 224,
   lookSeed: 8 + 220, revealedRun: 8 + 232, pendReq: 8 + 236, seat: 8 + 252, status: 8 + 253, lastDay: 8 + 255, lastResult: 8 + 256, lastKind: 8 + 257,
@@ -500,7 +502,13 @@ const OFF = {
   lastOppSeat: 8 + 6403,
   /** the next / current run's rules (0 Classic, 1 Moon Sprint) and Daily Event byte (begin_*), in the old padding */
   runRules: 8 + 6404, runEvent: 8 + 6405,
+  /** layout 7: this run's fights against ghosts (for their owners' defense log), the last Moon Duel (duel.rs) */
+  vsN: 8 + 6406, duelRes: 8 + 6407, duelSeed: 8 + 6408, duelNo: 8 + 6412, duelPday: 8 + 6416, duelPrac: 8 + 6418, duelDay: 8 + 6419,
+  duelFlags: 8 + 6420, duelPaid: 8 + 6421, duelOppSeat: 8 + 6422, vs: 8 + 6423, duelMe: 8 + 6519, duelOpp: 8 + 6612,
 };
+/** the Player's bytes as the chain has them now (null: none this season) */
+export const chainPlayerBytes = () => player();
+export const PLAYER_OFF = OFF;
 const ST = { IDLE: 0, PICK: 1, RUN: 2, ENDED: 3, FINAL: 4, WAIT_VRF: 5 } as const;
 async function player(c = game): Promise<Uint8Array | null> {
   const a = await c.getAccountInfo(playerPda(), 'confirmed');
@@ -1020,7 +1028,8 @@ export async function chainBeginRun(mode: ChainMode = 'ranked', rules: RulesId =
  *  shiny roll, with the wallet's Profile as the extra account). */
 export async function chainPickHero(choice: number): Promise<{ run: Uint8Array; shiny: boolean }> {
   queue.length = 0;
-  await sendSession([ix('pick_hero', [choice], [...keysP(), W(profilePda())])]);
+  // the Profile (the moonlit roll's day counter), then the Monument (a moonlit hero goes to the town feed)
+  await sendSession([ix('pick_hero', [choice], [...keysP(), W(profilePda()), W(monumentPda())])]);
   const p = (await player())!;
   return { run: p.slice(OFF.run, OFF.run + 184), shiny: p[OFF.choices + 3] === 1 };
 }

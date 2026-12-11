@@ -2,6 +2,7 @@
 // (pick one of your saved builds, fight a matched saved build, a little wood for the town) and the streak of days in
 // a row; after the day's duel the row offers practice (no reward). No saved build yet: the row says how to get one.
 // The fight itself plays in the normal fight scene as a replay (app/ui.ts). Nothing here enters a run or Ranked.
+// Chain mode: the program's `duel` (chain/socialChain.ts; saved builds = my ghosts in the pool).
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { lineLabel } from '../../../sim/skills';
@@ -10,6 +11,7 @@ import { track } from '../../app/track';
 import { esc } from '../../ui/html';
 import * as M from '../records/meta';
 import * as FU from './farmUI';
+import { chainOn } from '../chain/chainMode';
 
 const ASK_EVERY_MS = 60_000;
 let data: DuelView | null = null;
@@ -29,7 +31,7 @@ export function loadDuel(onChange: () => void) {
   if (now - askedAt < ASK_EVERY_MS) return;
   askedAt = now;
   const mine = gen;
-  api.duel(M.playerId()).then(
+  (chainOn() ? import('../chain/socialChain').then((S) => S.chainDuelView()) : api.duel(M.playerId())).then(
     (d) => {
       if (mine !== gen) return;
       data = d;

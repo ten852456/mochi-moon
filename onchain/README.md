@@ -274,6 +274,10 @@ wallets (each e2e run below makes 1-2) set up a new season.
 Moon Sprint (`begin_sprint`): a Casual run with the Sprint rules (`src/sim/rules.ts`; the run state keeps them in
 byte 39), meeting Sprint bots and ghosts only. Casual and Sprint runs play under the day's Daily Event (byte 40, fixed
 at begin). The Moon Gift (`daily_claim`): one claim per game day on the 7-step track of `src/shared/daily.ts`.
+Moon Duel (`duel`, duel.rs): one of my ghosts against another player's ghost of that day (else a bot), seeded from the
+private season secret; a lost defense result can be fought again once. "While you were away": a run's fights against
+other players' ghosts go into their owners' record in the Pool (`def`) at `finish_run`. The town feed: a ring of 16
+rows in the season's Monument (lucky finds from `farm_apply`, moonlit heroes from `pick_hero`).
 
 Arena modes: `begin_casual` (free, unlimited, heroes from the owned ones and today's rotation, half stardust and a
 quarter after 3 a day, never on the leaderboard) and `begin_run` (Ranked: the day's free run or a ticket). An
@@ -286,6 +290,8 @@ End-to-end tests on the local stack (the browser's own chain client, run in Node
 
 ```bash
 npx tsx onchain/engine/bench/client-e2e.mts   # one run: pick, shop, rolls, fights replayed in TS, finish
+npx tsx onchain/engine/bench/social-e2e.mts   # Moon Duel, "While you were away", rematch, town feed (16 checks, two
+                                              # wallets; needs a fresh season: chain-setup.mjs first)
 npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (94 checks; Sprint, event, gift, Undo): Casual / Ranked / no ticket,
                                               # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
                                               # practice / counted climb with a worn Seal, Overtime, the market sold

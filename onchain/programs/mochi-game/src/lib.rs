@@ -42,6 +42,9 @@ pub use climb::*;
 pub mod store;
 pub use store::*;
 pub mod market;
+/// Moon Duel (routes/duel.ts): one fight between saved builds (ghosts), outside the Arena
+pub mod duel;
+pub use duel::*;
 /// the public board: name, score, wins, losses and final build of each best finished Ranked run (no lasting replays)
 pub mod board;
 /// seasons: Config, the Game Admin and TEE Operator, the season lifecycle (docs/design/SEASON-ADMIN.md)
@@ -58,7 +61,7 @@ pub const SECRET_MAGIC: u32 = 0x4D53_4331; // "MSC1"
 pub const SSECRET_MAGIC: u32 = 0x4D53_5331; // "MSS1"
 /// Player / Pool account layout (RunState 184 B, 93-byte builds, 7-byte ghost skills, RunSecret); the fight rules are
 /// checked apart, by SIM_VERSION (sim v23: a Classic fight is computed exactly as in v22)
-pub const LAYOUT: u16 = 6;
+pub const LAYOUT: u16 = 7;
 pub const BUILD_BYTES: usize = core::mem::size_of::<Build>();
 /// a VRF request that got no callback for this many slots may be re-sent (same run, output never seen)
 pub const VRF_TIMEOUT_SLOTS: u64 = if cfg!(feature = "local") { 20 } else { 3_000 }; // local: short, for the timeout tests
@@ -79,6 +82,11 @@ pub const RAND_FIGHT_RESERVE: usize = 24;
 /// a session key is valid for at most this long (the owner re-approves after)
 pub const MAX_SESSION: i64 = 7 * 86_400;
 pub const SEATS: usize = 6;
+/// fights against ghosts a run remembers for its ghosts' owners (Player.vs)
+pub const VS_MAX: usize = 24;
+/// defense results a seat keeps (Pool.def; the totals count all of them). 4: the Pool is made by `init_pool` in the
+/// program, and an account made there is at most 10,240 bytes (with 4 it is 10,232).
+pub const DEF_LOG: usize = 4;
 pub const GHOST_SET: usize = core::mem::size_of::<GhostSet>();
 pub const MAX_BATCH: usize = 32;
 /// Player.seat before join_pool
@@ -551,6 +559,15 @@ pub mod mochi_game {
                 if u32_of(&h) % 1024 == 0 {
                     f.shinies |= 1 << hero;
                     pl.choices[3] = 1;
+                    // the town feed (routes/farm.ts feedPush 'shiny'): the season's Monument, when it is passed
+                    // second (a client that leaves it out still gets its moonlit hero, only the feed misses it)
+                    if let Some(m) = ctx.remaining_accounts.get(1) {
+                        if let Ok(mut m) = view_mut::<town::Monument>(m) {
+                            if m.season == ctx.accounts.season.id {
+                                town::feed_push(&mut m, pl.owner, town::FEED_SHINY, hero, now);
+                            }
+                        }
+                    }
                 }
                 p.farm = *f.as_bytes();
             }
@@ -854,6 +871,11 @@ pub mod mochi_game {
         town::do_revoke_profile_session(ctx)
     }
     /// A town visit without a roll (send, craft, unlock, pour, repair, wear, incubate, build), all-or-nothing.
+    /// TEE, owner or session key: one Moon Duel (a saved build of mine against another player's) or a rematch of a
+    /// lost defense result (duel.rs)
+    pub fn duel(ctx: Context<Duel>, kind: u8, arg: u16) -> Result<()> {
+        duel::do_duel(ctx, kind, arg)
+    }
     /// TEE, owner or session key: claim today's Moon Gift (the daily track) into the Profile
     pub fn daily_claim(ctx: Context<DailyClaim>) -> Result<()> {
         town::do_daily_claim(ctx)
@@ -1366,6 +1388,7 @@ fn start_run(pl: &mut Player, hero: u8, rs: u32) {
     pl.pend_state = PEND_NONE;
     pl.journal_len = 0;
     pl.fought = 0;
+    pl.vs_n = 0;
     pl.prev = build_bytes(&Build { hero, ..Default::default() });
     clear_last_fight(pl);
     pl.status = ST_RUN;
@@ -1443,6 +1466,12 @@ fn do_fight(pl: &mut Player, _sx: &mut RunSecret, _pool: &mut Pool, _rk: &mut Ra
     pl.last_day = day;
     pl.last_kind = kind;
     pl.last_result = (o.winner + 2) as u8; // 1 draw, 2 won, 3 lost
+    // a fight against another player's ghost: kept for its owner's "While you were away" (written at finish_run)
+    if kind == OPP_GHOST && pl.last_opp_seat > 0 && (pl.vs_n as usize) < VS_MAX && pl.last_opp_seat - 1 != pl.seat {
+        let i = 4 * pl.vs_n as usize;
+        pl.vs[i..i + 4].copy_from_slice(&[pl.last_opp_seat - 1, opp.hero, day, pl.last_result]);
+        pl.vs_n += 1;
+    }
     // the run's end: ENDED, archived by finish_run, which also has the owner's Tower (Hero Book, line rank, Seal
     // offer); the VRF callback that resolves this fight cannot take that account
     after_actions(pl);
@@ -1478,6 +1507,19 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     let len = pl.journal_len as usize;
     let seat = pl.seat as usize;
     ghost_set_mut(pool, seat).add_rules(pl.run_no, hero, end, &pl.journal[..len], rules);
+    // "While you were away": the run is public from here on, so its fights against other players' ghosts become
+    // their owners' defense results (routes/fight.ts recordDefense: a draw is no result)
+    let now_s = Clock::get()?.unix_timestamp as u32;
+    for f in 0..core::cmp::min(pl.vs_n as usize, VS_MAX) {
+        let [s, ghost_hero, day, res] = [pl.vs[4 * f], pl.vs[4 * f + 1], pl.vs[4 * f + 2], pl.vs[4 * f + 3]];
+        if res == 1 || s as usize >= pool.used as usize || s as usize == seat {
+            continue;
+        }
+        let owner_won = res == 3;
+        let sprint = if rules == RULES_SPRINT { DEF_SPRINT } else { 0 };
+        defense_add(&mut pool.def[s as usize], DefEntry { t: now_s, opp_run: pl.run_no, n: 0, day, flags: if owner_won { DEF_WON } else { 0 } | sprint, hero: ghost_hero, opp_hero: hero, opp_seat: seat as u8, _p: 0 });
+    }
+    pl.vs_n = 0;
     let score = wins as u32 * 100 + core::cmp::max(hp, 0) as u32;
     // the leaderboard counts Ranked runs only (meta.ts: a casual run never sets the best). A ranking closed by
     // close_season is frozen: its Merkle root is over its rows, so a run archived later (finish_run has no season
@@ -1494,6 +1536,17 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     clear_last_fight(pl);
     pl.status = ST_IDLE;
     Ok(())
+}
+
+/// one result into a seat's ring: its number is the seat's count of results after it
+pub(crate) fn defense_add(d: &mut DefSet, mut e: DefEntry) {
+    if e.flags & DEF_WON != 0 {
+        d.wins = d.wins.saturating_add(1);
+    } else {
+        d.losses = d.losses.saturating_add(1);
+    }
+    e.n = d.wins.wrapping_add(d.losses);
+    d.log[e.n as usize % DEF_LOG] = e;
 }
 
 /// The last fight's inputs (its player's replay of it while the run lasts): gone once the run is over or a new one
@@ -1756,7 +1809,8 @@ pub struct Season {
 const PLAYER_HEAD: usize = 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 12 + 4;
 /// the day-1 shop (5 offers × 11 B) of each of the 3 offered heroes: shown openly before the pick (owner decision)
 pub const PREVIEW_BYTES: usize = 3 * 5 * 11;
-const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1 + 1 + 2;
+const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1 + 1 + 2
+    + 2 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 4 * VS_MAX + 2 * BUILD_BYTES;
 pub const PLAYER_PAD: usize = (8 - PLAYER_BODY % 8) % 8;
 
 /// One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds.
@@ -1839,9 +1893,33 @@ pub struct Player {
     /// fixed by begin_*: taken from the padding, so the account's size and every other offset are unchanged
     pub run_rules: u8,
     pub run_event: u8,
+    // ---- layout 7 (2026-12-11): "While you were away" and Moon Duel (duel.rs) ----
+    /// this run's fights against another player's ghost, in order (VS_MAX at most): 4 bytes each = the ghost's pool
+    /// seat, its hero, the run day, the result (1 draw, 2 won, 3 lost). finish_run turns them into the ghost owners'
+    /// defense results (Pool.def): only once the run is public, never while it lasts.
+    pub vs_n: u8,
+    /// the last duel (its owner's replay): result 1 draw, 2 won, 3 lost (0 = none yet)
+    pub duel_res: u8,
+    pub duel_seed: u32,
+    /// duels fought (the seed's counter)
+    pub duel_no: u32,
+    /// practice duels (and rematches) today: the game day + 1 they count for, and how many
+    pub duel_pday: u16,
+    pub duel_prac: u8,
+    /// the last duel's run day, flags (DUEL_COUNTED, DUEL_REMATCH, DUEL_SPRINT), the wood it paid, the opponent's
+    /// pool seat + 1 (0 = a bot)
+    pub duel_day: u8,
+    pub duel_flags: u8,
+    pub duel_paid: u8,
+    pub duel_opp_seat: u8,
+    pub vs: [u8; 4 * VS_MAX],
+    /// the last duel's two builds as they fought (the ghosts they came from may be gone by the time it is watched)
+    pub duel_me: [u8; BUILD_BYTES],
+    pub duel_opp: [u8; BUILD_BYTES],
     pub _pad: [u8; PLAYER_PAD],
 }
-const _: () = assert!(core::mem::size_of::<Player>() == 6408 && core::mem::offset_of!(Player, run_rules) == 6404);
+const _: () = assert!(core::mem::size_of::<Player>() == 6712 && core::mem::offset_of!(Player, run_rules) == 6404);
+const _: () = assert!(core::mem::offset_of!(Player, duel_seed) == 6408 && core::mem::offset_of!(Player, vs) == 6423 && core::mem::offset_of!(Player, duel_me) == 6519);
 const _: () = assert!(core::mem::offset_of!(Player, mode) == 6350 && core::mem::offset_of!(Player, usable) == 6352);
 const _: () = assert!(core::mem::offset_of!(Player, run) == PLAYER_HEAD && core::mem::size_of::<Player>() == PLAYER_BODY + PLAYER_PAD);
 
@@ -1886,7 +1964,42 @@ pub struct Pool {
     pub _r: u8,
     pub owners: [Pubkey; SEATS],
     pub ghosts: [u8; SEATS * GHOST_SET],
+    /// layout 7: each seat's "While you were away" (routes/defense.ts): what its ghosts did against other players'
+    /// finished runs. Public, like the ghosts and the finished runs it comes from.
+    pub def: [DefSet; SEATS],
 }
+
+/// One defense result for a ghost's owner (16 B). `flags`: DEF_WON (the owner's ghost won), DEF_REMATCHED (the
+/// owner fought the rematch), DEF_SPRINT (the fight was by Moon Sprint rules).
+#[zero_copy]
+#[derive(Default)]
+pub struct DefEntry {
+    /// unix seconds the attacker's run was finished
+    pub t: u32,
+    /// the attacker's run (its ghost, saved by the same finish_run: what a rematch fights)
+    pub opp_run: u32,
+    /// the owner's count of results when this one came (what a rematch names)
+    pub n: u16,
+    pub day: u8,
+    pub flags: u8,
+    pub hero: u8,
+    pub opp_hero: u8,
+    /// the attacker's seat in this pool (its owner and name: Pool.owners)
+    pub opp_seat: u8,
+    pub _p: u8,
+}
+/// A seat's defense record: totals and the newest DEF_LOG results (a ring by `n`).
+#[zero_copy]
+#[derive(Default)]
+pub struct DefSet {
+    pub wins: u16,
+    pub losses: u16,
+    pub log: [DefEntry; DEF_LOG],
+}
+pub const DEF_WON: u8 = 1;
+pub const DEF_REMATCHED: u8 = 2;
+pub const DEF_SPRINT: u8 = 4;
+const _: () = assert!(core::mem::size_of::<DefEntry>() == 16 && core::mem::size_of::<DefSet>() == 68 && 8 + core::mem::size_of::<Pool>() <= 10_240);
 
 /// A public board row (board.rs): the player's best finished Ranked run. 160 B.
 #[zero_copy]
@@ -2455,7 +2568,7 @@ mod tests {
     /// setup needs from these (src/web/features/chain/setupCost.ts SIZES; keep them in step)
     #[test]
     fn account_sizes_for_the_client() {
-        assert_eq!(8 + core::mem::size_of::<Player>(), 6416);
+        assert_eq!(8 + core::mem::size_of::<Player>(), 6720);
         assert_eq!(8 + core::mem::size_of::<RunSecret>(), 128);
         assert_eq!(8 + core::mem::size_of::<Profile>(), 1568);
         assert_eq!(8 + core::mem::size_of::<Tower>(), 3672);
@@ -2466,6 +2579,39 @@ mod tests {
         assert_eq!(EphemeralPermission::size_of(2), 134);
         assert_eq!(ephemeral_rollups_sdk::ephemeral_accounts::rent(134), 6208);
         assert_eq!(ephemeral_rollups_sdk::ephemeral_accounts::rent(EphemeralPermission::size_of(0) as u32), 4096);
+    }
+
+    /// the town feed (town.rs feed_push): a ring of the newest FEED_ROWS; a find is a world first once a season
+    #[test]
+    fn town_feed_ring_and_world_first() {
+        let mut m: town::Monument = bytemuck::Zeroable::zeroed();
+        let a = Pubkey::new_unique();
+        town::feed_push(&mut m, a, town::FEED_FIND, 2, 10);
+        town::feed_push(&mut m, a, town::FEED_FIND, 2, 11);
+        town::feed_push(&mut m, a, town::FEED_SHINY, 2, 12);
+        assert_eq!((m.feed[0].first, m.feed[1].first, m.feed[2].first), (1, 0, 0));
+        assert_eq!(m.found, 1 << 2);
+        for t in 0..20 {
+            town::feed_push(&mut m, a, town::FEED_FIND, 0, 100 + t);
+        }
+        assert_eq!(m.feed_n, 23);
+        // the newest is at (n - 1) % FEED_ROWS, and only the first find of id 0 was a world first
+        assert_eq!(m.feed[(m.feed_n as usize - 1) % town::FEED_ROWS].t, 119);
+        assert_eq!(m.feed.iter().filter(|r| r.first == 1).count(), 0);
+    }
+
+    /// "While you were away" (Pool.def): totals count every result, the ring keeps the newest DEF_LOG by number
+    #[test]
+    fn defense_ring_keeps_the_newest() {
+        let mut d: DefSet = bytemuck::Zeroable::zeroed();
+        for i in 0..6u8 {
+            defense_add(&mut d, DefEntry { day: i + 1, flags: if i % 2 == 0 { DEF_WON } else { 0 }, ..Default::default() });
+        }
+        assert_eq!((d.wins, d.losses), (3, 3));
+        let mut ns: Vec<u16> = d.log.iter().map(|e| e.n).collect();
+        ns.sort();
+        assert_eq!(ns, vec![3, 4, 5, 6]);
+        assert!(d.log.iter().all(|e| e.day as u16 == e.n));
     }
 
     /// the constant identities = their derivations (fails if the program id changes: update the constants)

@@ -23,7 +23,7 @@ pub const PROFILE_LAYOUT: u16 = 1;
 pub const PEND_BYTES: usize = 256;
 pub const MAX_TOWN_OPS: usize = 32;
 
-const PROFILE_BODY: usize = 4 * 8 + 2 * 32 + 3 * 4 + 4 * 2 + 5 + PEND_BYTES + FARM_SIZE + 4;
+const PROFILE_BODY: usize = 4 * 8 + 2 * 32 + 3 * 4 + 4 * 2 + 5 + PEND_BYTES + FARM_SIZE + 4 + 3;
 pub const PROFILE_PAD: usize = (8 - PROFILE_BODY % 8) % 8;
 
 /// One per wallet, for good (fresh start on chain). Private to its owner + session key (TEE permission).
@@ -58,6 +58,9 @@ pub struct Profile {
     /// Taken from the padding (bytes, no alignment): the account's size and every other offset are unchanged.
     pub gift_day: [u8; 2],
     pub gift_n: [u8; 2],
+    /// Moon Duel (duel.rs): the game day + 1 of the last counted duel (u16 LE) and the streak of days in a row
+    pub duel_day: [u8; 2],
+    pub duel_streak: u8,
     pub _pad: [u8; PROFILE_PAD],
 }
 const _: () = assert!(core::mem::size_of::<Profile>() == PROFILE_BODY + PROFILE_PAD && core::mem::size_of::<Profile>() == 1560);
@@ -71,6 +74,38 @@ pub struct Monument {
     pub season: u32,
     pub players: u32,
     pub _r: u32,
+    /// the town feed (routes/farm.ts feedPush): lucky finds and moonlit heroes, a ring of FEED_ROWS by `feed_n`
+    /// (rows written in all); `found` = the finds (FINDS order, bit i) someone found this season: the next one of
+    /// those is no "world first"
+    pub found: u32,
+    pub feed_n: u32,
+    pub feed: [FeedRow; FEED_ROWS],
+}
+/// one row of the town feed (48 B): who (the client shows their name), when (ms), what
+#[zero_copy]
+pub struct FeedRow {
+    pub owner: Pubkey,
+    pub t: i64,
+    /// FEED_FIND (id = the find, FINDS order) or FEED_SHINY (id = the hero)
+    pub kind: u8,
+    pub id: u8,
+    pub first: u8,
+    pub _p: [u8; 5],
+}
+pub const FEED_ROWS: usize = 16;
+pub const FEED_FIND: u8 = 1;
+pub const FEED_SHINY: u8 = 2;
+const _: () = assert!(core::mem::size_of::<FeedRow>() == 48 && core::mem::size_of::<Monument>() == 32 + FEED_ROWS * 48);
+
+/// one feed row; a find is a "world first" the first time it is found this season
+pub fn feed_push(m: &mut Monument, owner: Pubkey, kind: u8, id: u8, now: i64) {
+    let first = kind == FEED_FIND && id < 32 && m.found & (1 << id) == 0;
+    if kind == FEED_FIND && id < 32 {
+        m.found |= 1 << id;
+    }
+    let i = m.feed_n as usize % FEED_ROWS;
+    m.feed[i] = FeedRow { owner, t: now, kind, id, first: first as u8, _p: [0; 5] };
+    m.feed_n = m.feed_n.wrapping_add(1);
 }
 
 pub fn now_ms() -> Result<i64> {
@@ -341,6 +376,13 @@ pub fn do_farm_apply<'info>(
             let mut m = monument.load_mut()?;
             check_monument(&m, sid)?;
             monument_add(&mut m, before, poured_in(&g, sid));
+            // the lucky finds of this batch go to the town feed: the count that grew (a find poured into the
+            // monument in the same batch hides one from the feed; the town itself is exact)
+            for x in 0..g.finds.len() {
+                for _ in f.finds[x]..core::cmp::max(f.finds[x], g.finds[x]) {
+                    feed_push(&mut m, p.owner, FEED_FIND, x as u8, now);
+                }
+            }
             g.updated_at = now;
             p.stardust = stardust;
             (p.last_hatch, p.last_rarity, p.last_dupe) = hatch;

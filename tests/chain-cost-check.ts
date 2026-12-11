@@ -22,9 +22,9 @@ check('TEE permission prefund: 2 members 6,208, none 4,096 (= program test)', SC
 const make: SC.Acct[] = ['player', 'secret', 'profile', 'tower'];
 const fresh = SC.setupCost({ rate: MAIN, make, delegate: make, topUp: SC.SESSION_TOP_UP, txs: 2 });
 // rent 62,463,680 + delegation records 9,245,600 + privacy 22,720 + game key 10,000,000 + fees 10,000
-check('new wallet: 81,742,000 lamports leave the wallet (0.0817 SOL)', fresh.total === 81_742_000, `${fresh.total}`);
-check('new wallet: it must hold the Player\'s delegation buffer on top (33,243,520), back in the same transaction', fresh.need === fresh.total + 33_243_520, `${fresh.need}`);
-check('new wallet: 39,207,440 come back at season end (season account + secret: rent + delegation records)', sum(fresh, (l) => l.back === 'season end') === 39_207_440, `${sum(fresh, (l) => l.back === 'season end')}`);
+check('new wallet: 83,286,320 lamports leave the wallet (0.0833 SOL)', fresh.total === 83_286_320, `${fresh.total}`);
+check('new wallet: it must hold the Player\'s delegation buffer on top (34,787,840), back in the same transaction', fresh.need === fresh.total + 34_787_840, `${fresh.need}`);
+check('new wallet: 40,751,760 come back at season end (season account + secret: rent + delegation records)', sum(fresh, (l) => l.back === 'season end') === 40_751_760, `${sum(fresh, (l) => l.back === 'season end')}`);
 check('new wallet: the game key\'s 0.01 SOL comes back on logout', sum(fresh, (l) => l.back === 'logout') === 10_000_000);
 check('new wallet: no Tower fight storage at setup', !fresh.lines.some((l) => l.what.includes('fight storage')));
 
@@ -38,18 +38,18 @@ check('fight storage retry: only what is missing is paid (2 delegations: no rent
 
 // ---------- before / after (the same wallet, everything made at setup as before) ----------
 const before = SC.setupCost({ rate: MAIN, make: [...make, 'slice', 'slice', 'slice'], delegate: [...make, 'slice', 'slice', 'slice'], topUp: SC.SESSION_TOP_UP, txs: 4 });
-check('before: setup took 226,620,488 lamports (0.2266 SOL)', before.total === 226_620_488, `${before.total}`);
+check('before: setup took 228,164,808 lamports (0.2282 SOL)', before.total === 228_164_808, `${before.total}`);
 check('setup + first counted climb = the old setup (same accounts and fees, the storage paid later or never)', fresh.total + slices.total === before.total, `${fresh.total + slices.total} vs ${before.total}`);
 
 // ---------- a returning wallet: a new season, last season's accounts closed in the same approval ----------
-const back = 33_243_520 + 1_300_480 + 6208; // an ended season's two accounts: their rent + at most the prefund left
+const back = 34_787_840 + 1_300_480 + 6208; // an ended season's two accounts: their rent + at most the prefund left
 const ret = SC.setupCost({ rate: MAIN, make: ['player', 'secret'], delegate: ['player', 'secret'], topUp: 0, txs: 1, refund: back });
 check('returning wallet: the new season costs what the old one gives back, less its delegation records and fees', ret.total === 1_137_920 * 2 + 1_193_800 * 2 + 6208 + 4096 + 5000 - 6208, `${ret.total}`);
 check('a refund larger than the cost never asks for less than nothing', SC.setupCost({ rate: MAIN, make: [], delegate: [], topUp: 0, txs: 1, refund: 10 ** 9 }).need === 0);
 
 // ---------- the message ----------
 const t = SC.costText(fresh, 20_000_000);
-check('the "not enough SOL" message shows what is needed, what the wallet has and the parts', t.startsWith('needs 0.1150 SOL, has 0.0200') && t.includes('season account: 0.0332 (back at season end)') && t.includes('game key (this browser): 0.0100 (back on logout)'), t.slice(0, 160));
+check('the "not enough SOL" message shows what is needed, what the wallet has and the parts', t.startsWith('needs 0.1181 SOL, has 0.0200') && t.includes('season account: 0.0348 (back at season end)') && t.includes('game key (this browser): 0.0100 (back on logout)'), t.slice(0, 160));
 
 if (fails) {
   console.error(`chain cost: ${fails} check(s) failed`);

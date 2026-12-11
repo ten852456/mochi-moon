@@ -18,6 +18,16 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.13',
+    date: '2026-12-11',
+    th: [
+      'ไฟต์ลื่นขึ้น โดยเฉพาะบนมือถือ: กระตุกน้อยลงระหว่างสู้ และเครื่องทำงานเบาลง (จอ 120 Hz ขึ้นไปเล่นไฟต์ที่ 60 fps)',
+    ],
+    en: [
+      'Fights run smoother, especially on phones: fewer hitches while fighting and less work for your device (screens at 120 Hz and up play fights at 60 fps)',
+    ],
+  },
+  {
     v: '0.0.12',
     date: '2026-12-11',
     th: [

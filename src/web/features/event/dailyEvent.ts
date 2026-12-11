@@ -1,9 +1,11 @@
 // Daily Event card (src/sim/events.ts, docs/design/daily-event.md): today's "micro season" rule, shown in the town's
 // Today card, on the hero pick (Casual) and as a chip in the shop of a run that plays under one. The server says which
 // day it is (GET /api/event, once and again when the day turns); the rule itself is the sim's, so the text is too.
-// Off chain only: chain runs have no event (the Rust engine plays the plain fight).
+// Chain mode: the program draws the event from the game day itself (onchain events.rs, the same rule), so this
+// browser draws it from its own clock and asks nobody.
 import { L } from '../../../shared/i18n';
-import { eventText, type DailyEvent } from '../../../sim/events';
+import { eventFor, eventText, type DailyEvent } from '../../../sim/events';
+import { CLOCK_EPOCH, DAY_MS, dayOf } from '../../../shared/vault';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { lineLabel } from '../../../sim/skills';
 import { api, type EventView } from '../../app/api';
@@ -21,10 +23,11 @@ let serverNow = 0;
 
 /** today's event as the server said it (null: not asked yet, offline, or chain mode) */
 export function todayEvent(): DailyEvent | null {
-  if (chainOn() || !view) return null;
+  if (chainOn()) return eventFor(dayOf(Date.now()));
+  if (!view) return null;
   return Date.now() < endsAtLocal() ? view.event : null;
 }
-const endsAtLocal = () => (view ? gotAt + (view.endsAt - serverNow) : 0);
+const endsAtLocal = () => (chainOn() ? (dayOf(Date.now()) + 1) * DAY_MS + CLOCK_EPOCH : view ? gotAt + (view.endsAt - serverNow) : 0);
 
 /** ask once, and again once the game day has turned; `onChange` redraws when the answer is in */
 export function loadEvent(onChange: () => void) {

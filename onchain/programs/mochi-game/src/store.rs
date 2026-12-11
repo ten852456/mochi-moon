@@ -298,7 +298,9 @@ fn claim_cost(_s: &Store, _grade: u8) -> (i64, i64) {
 /// wins the line's Seal (C at 5+ wins once the line has rank 30). `rnd`: two u32 from the run's VRF secret.
 /// vault.ts offerSeal (owner 2026-12-03): the Seal goes straight into the stash while it has room; with a full stash it
 /// waits in the tray, and a full tray sends it to the mailbox.
-pub fn on_run_end(s: &mut Store, hero: u8, wins: i64, now: i64, rnd: [u32; 2]) {
+/// `sprint`: a Moon Sprint (rewards.ts lineRankFor / sealWinsFor: rank 1 whatever its wins; a Seal only for a clear
+/// with SPRINT_SEAL_MAX_LOSSES losses or fewer, judged as 3 wins)
+pub fn on_run_end(s: &mut Store, hero: u8, wins: i64, losses: i64, sprint: bool, now: i64, rnd: [u32; 2]) {
     let line = HERO_LINE[hero as usize];
     let day = day_of(now);
     if s.rank_day != day {
@@ -307,9 +309,18 @@ pub fn on_run_end(s: &mut Store, hero: u8, wins: i64, now: i64, rnd: [u32; 2]) {
     }
     if s.rank_runs < LINE_RANK_RUNS_PER_DAY {
         s.rank_runs += 1;
-        let r = 1 + (wins >= 5) as u16 + (wins >= 10) as u16;
+        let r = if sprint { 1 } else { 1 + (wins >= 5) as u16 + (wins >= 10) as u16 };
         s.line_rank[line as usize] = s.line_rank[line as usize].saturating_add(r);
     }
+    let wins = if !sprint {
+        wins
+    } else if wins >= mochi_engine::data::RULE_WIN_TARGET[mochi_engine::data::RULES_SPRINT as usize]
+        && losses <= mochi_engine::farm_data::SPRINT_SEAL_MAX_LOSSES
+    {
+        3
+    } else {
+        0
+    };
     let grade = if wins >= SEAL_C_WINS && s.line_rank[line as usize] >= LINE_RANK_C {
         1
     } else if wins >= SEAL_D_WINS {
@@ -900,11 +911,11 @@ mod tests {
     #[test]
     fn a_run_seal_goes_straight_into_the_stash() {
         let mut s = empty();
-        on_run_end(&mut s, 0, 3, NOW, [0, 0]);
+        on_run_end(&mut s, 0, 3, 0, false, NOW, [0, 0]);
         assert_eq!((s.n_seals, s.n_tray, s.n_mail), (1, 0, 0));
         assert_eq!(s.seals[0].grade, 0);
         assert_eq!(s.seals[0].line, HERO_LINE[0]);
-        on_run_end(&mut s, 0, 2, NOW, [0, 0]);
+        on_run_end(&mut s, 0, 2, 0, false, NOW, [0, 0]);
         assert_eq!(s.n_seals, 1, "under 3 wins: no Seal");
     }
 
@@ -914,10 +925,10 @@ mod tests {
         let mut s = empty();
         s.n_seals = STASH_MAX as u8;
         for _ in 0..TRAY_MAX {
-            on_run_end(&mut s, 0, 3, NOW, [0, 0]);
+            on_run_end(&mut s, 0, 3, 0, false, NOW, [0, 0]);
         }
         assert_eq!((s.n_seals as usize, s.n_tray as usize, s.n_mail), (STASH_MAX, TRAY_MAX, 0));
-        on_run_end(&mut s, 0, 3, NOW, [0, 0]);
+        on_run_end(&mut s, 0, 3, 0, false, NOW, [0, 0]);
         assert_eq!(s.n_mail, 1);
     }
 

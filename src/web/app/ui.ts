@@ -176,6 +176,8 @@ let chainStarting = false;
 let chainOfferRetryAt = 0;
 /** the arena mode of the hero offer on chain (a paid Ranked offer is kept until a hero is picked) */
 let chainChoiceMode: Chain.ChainMode = 'casual';
+/** the run rules of the chain's hero offer (a Casual offer: Classic or Moon Sprint) */
+let chainChoiceRules: RulesId = 'classic';
 /** Ranked on chain: the player pressed "draw" (a ticket is only spent on purpose, never by opening the tab) */
 let chainRankedAsk = false;
 let last: FightResponse | null = null;
@@ -895,8 +897,8 @@ let pickMode: 'casual' | 'ranked' = fetchStore('mochi.mode') === 'ranked' ? 'ran
 /** the kind of Casual run chosen at the hero pick (sim v23, src/sim/rules.ts): the 10-win Classic, or the 5-win Moon Sprint. Remembered; Play again keeps it. Until the player chooses, the Sprint is chosen (owner, 2026-12-08: the short run is the easier one to start). */
 const RULES_KEY = 'mochi.rules';
 let pickRules: RulesId = fetchStore(RULES_KEY) === 'classic' ? 'classic' : 'sprint';
-/** a Sprint can start here: Casual only, never on chain (the program plays Classic), never the guided first run (its steps are written for Classic) */
-const sprintPossible = () => !chainOn() && !seedPick && !tutorialFight && !document.querySelector('.gd-root');
+/** a Sprint can start here: Casual only (on chain too: begin_sprint), never the guided first run (its steps are written for Classic) */
+const sprintPossible = () => !seedPick && !tutorialFight && !document.querySelector('.gd-root');
 const sprintOk = () => pickMode === 'casual' && sprintPossible();
 /** the rules the next run starts with */
 const startRules = (): RulesId => (sprintOk() ? pickRules : 'classic');
@@ -1047,15 +1049,17 @@ function renderTown() {
     DU.loadDuel(() => {
       if (view === 'town') render();
     });
-    // the Moon Gift row (the daily reward; asked at most once a minute, at once when the day turned)
-    DG.loadDaily(() => {
-      if (view === 'town') render();
-    });
-    // today's Daily Event (asked once, and again when the game day turns)
+    // today's Daily Event (asked once, and again when the game day turns; chain mode draws it from the day itself)
     DE.loadEvent(() => {
       if (view === 'town' || view === 'title') render();
     });
   }
+  // the Moon Gift row (the daily reward; asked at most once a minute, at once when the day turned; chain mode reads
+  // the wallet's Profile once the wallet is connected)
+  if (!chainOn() || chainConn === 'ready')
+    DG.loadDaily(() => {
+      if (view === 'town') render();
+    });
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
   // the Today card counts the Tower's climbs left
   if (!towerAsked) {
@@ -1071,9 +1075,9 @@ function renderTown() {
   const tab = wideTown() && !townTabPicked ? ((steps || FU.farmLoadFailed()) && !shortTown() ? 'today' : null) : townTab;
   const autoTab = wideTown() && !townTabPicked && tab === 'today';
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: DG.giftRow(), giftDot: DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
-    detail + (chainOn() ? '' : DG.giftModalHTML()),
+    detail + DG.giftModalHTML(),
   );
 }
 
@@ -1189,16 +1193,20 @@ function heroOffer(): string[] {
   // a paid Ranked offer stays on screen until a hero is picked; a free Casual one gives way when Ranked is drawn
   if (chainChoices && chainChoiceMode === 'ranked') pickMode = 'ranked';
   // (a waiting Casual offer must not block the Ranked draw the player asked for: chainBeginRun drops it first)
-  if (chainChoices && chainChoiceMode !== pickMode && !(pickMode === 'ranked' && chainRankedAsk)) return [];
+  // a Casual offer of the other rules (Classic / Moon Sprint) is not this one: a new one is drawn (drop_pick is free)
+  const rulesOff = () => pickMode === 'casual' && chainChoiceMode === 'casual' && chainChoiceRules !== startRules();
+  if (chainChoices && (chainChoiceMode !== pickMode || rulesOff()) && !(pickMode === 'ranked' && chainRankedAsk)) {
+    if (!rulesOff() || chainStarting) return [];
+  }
   const want = pickMode === 'casual' || (chainRankedAsk && !FU.outOfRuns());
   // after a failed draw, wait before the next automatic one: every render calls this, and an error renders
   const resting = Date.now() < chainOfferRetryAt;
-  if ((!chainChoices || chainChoiceMode !== pickMode) && want && chainConn === 'ready' && !chainStarting && !resting && !runActive()) {
+  if ((!chainChoices || chainChoiceMode !== pickMode || rulesOff()) && want && chainConn === 'ready' && !chainStarting && !resting && !runActive()) {
     chainStarting = true;
     const mode = pickMode;
-    void C.chainBeginRun(mode).then(
+    void C.chainBeginRun(mode, startRules()).then(
       (c) => {
-        chainChoices = c.choices; chainPreview = c.preview; chainLook = c.lookSeed; chainChoiceMode = c.mode;
+        chainChoices = c.choices; chainPreview = c.preview; chainLook = c.lookSeed; chainChoiceMode = c.mode; chainChoiceRules = c.rules;
         chainStarting = false; chainRankedAsk = false; pickDealt = false;
         chainTownChanged();
         render();
@@ -1213,7 +1221,7 @@ function heroOffer(): string[] {
       },
     );
   }
-  return chainChoiceMode === pickMode ? chainChoices ?? [] : [];
+  return chainChoiceMode === pickMode && !rulesOff() ? chainChoices ?? [] : [];
 }
 /**
  * The day-1 shop of an offered hero, card bonuses included: shown before the pick (intended gameplay information).
@@ -1230,7 +1238,8 @@ function day1Shop(id: string): (R.Offer | null)[] {
  * first run. The run keeps it to its end; its first fight tells the server, which checks it is today's.
  */
 function startEvent(mode: RP.ArenaMode): DailyEvent | null {
-  return mode === 'casual' && !chainOn() && !seedPick && !FS.beforeFirstRun() ? DE.todayEvent() : null;
+  // chain mode: the program fixes the event at begin_casual / begin_sprint from the game day (events.rs, same rule)
+  return mode === 'casual' && !seedPick && (chainOn() || !FS.beforeFirstRun()) ? DE.todayEvent() : null;
 }
 function day1HTML(id: string) {
   const shop = day1Shop(id).filter((o): o is R.Offer => !!o);
@@ -2554,7 +2563,7 @@ function claimReward(r: R.RunState) {
   // pays: the same formula (engine::farm::run_stardust / run_stardust_casual = runStardust × stardustMult)
   if (chainOn()) {
     const nth = Math.max(1, FU.farm?.casualRuns ?? 1);
-    const stardust = Math.round(runStardust('classic', r.wins, r.losses).stardust * stardustMult(r.mode ?? 'casual', nth));
+    const stardust = Math.round(runStardust(rulesOf(r).id, r.wins, r.losses).stardust * stardustMult(r.mode ?? 'casual', nth));
     M.rememberClaim(r.id, { stardust });
     M.saveLocalRun({ ...summary, stardust });
     pendingClaim.delete(r.id);
@@ -4845,7 +4854,7 @@ async function watchChainLast() {
   }
   const ghostName = f.ghost ? await C.chainGhostName().catch(() => null) : null;
   const opp = ghostName ? `⛓ ${ghostName}` : `${f.ghost ? 'Ghost' : 'AI'} · ${HEROES_BY_ID[f.opp.hero]?.name ?? f.opp.hero}`;
-  replay = { id: CHAIN_LAST, day: f.day, seed: f.seed, a: { name: youName(), build: { ...f.build, look: R.lookOf(run) } }, b: { name: opp, build: f.opp, ai: !f.ghost }, winner: f.won ? 0 : f.draw ? -1 : 1, v: SIM_VERSION };
+  replay = { id: CHAIN_LAST, day: f.day, seed: f.seed, a: { name: youName(), build: { ...f.build, look: R.lookOf(run) } }, b: { name: opp, build: f.opp, ai: !f.ghost }, winner: f.won ? 0 : f.draw ? -1 : 1, v: SIM_VERSION, ...(f.event ? { event: f.event } : {}) };
   stage.show('combat');
   playReplay();
 }
@@ -4891,10 +4900,11 @@ async function chainFightUi(r: R.RunState, build: Build) {
   // hero art as the shop
   build = { ...f.build, look: R.lookOf(r) };
   lastBuild = build;
-  const result = simulate(build, f.opp, f.seed, f.day);
+  // the run's Daily Event holds for both sides (the program fought under it: events.rs)
+  const result = simulate(build, f.opp, f.seed, f.day, eventFightOpts(f.event, build, f.opp));
   if ((result.winner === 0) !== f.won) console.error('[chain] TS replay winner differs from the chain');
   const res: FightResponse = {
-    seed: f.seed, day: f.day, result, won: f.won, rating: r.rating,
+    seed: f.seed, day: f.day, result, won: f.won, rating: r.rating, ...(f.event ? { event: f.event } : {}),
     // a ghost shows its player's name#TAG (that player's name also gives its look: the same ghost looks the same)
     opponent: { name: ghostName ? `⛓ ${ghostName}` : `${f.ghost ? 'Ghost' : 'AI'} · ${withLang('th', () => HEROES_BY_ID[f.opp.hero].name)}`, ai: !f.ghost, build: f.opp, rating: r.rating },
   };
@@ -4995,6 +5005,7 @@ async function chainBoot(interactive = false, take = false) {
     chainPreview = st.preview;
     chainLook = st.lookSeed;
     chainChoiceMode = st.mode;
+    chainChoiceRules = st.rules;
     chainConn = 'ready';
     // the town asked before the wallet was connected (that read failed): read it again from the chain
     farmAsked = false;
@@ -5058,6 +5069,7 @@ async function chainResync() {
     chainPreview = st?.preview ?? null;
     chainLook = st?.lookSeed ?? 0;
     chainChoiceMode = st?.mode ?? 'casual';
+    chainChoiceRules = st?.rules ?? 'classic';
     if (st?.pending) {
       view = run ? phaseView(run) : 'title';
       void chainPendingUi();

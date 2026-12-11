@@ -29,7 +29,7 @@ use anchor_lang::solana_program::instruction::{AccountMeta as Meta, Instruction}
 use anchor_lang::solana_program::program::{invoke, invoke_signed};
 use ephemeral_vrf_sdk::anchor::VrfProgram;
 use ephemeral_vrf_sdk::consts::{DEFAULT_EPHEMERAL_QUEUE, VRF_PROGRAM_ID};
-use mochi_engine::data::{BOT_BUILDS, BOT_DAYS, BOT_K, SIM_VERSION};
+use mochi_engine::data::{BOT_BUILDS, BOT_DAYS, BOT_K, RULES_CLASSIC, RULES_SPRINT, SIM_VERSION, SPRINT_BOT_BUILDS};
 use mochi_engine::ghost::{journal_day, GhostSet, JOURNAL_MAX, MAX_GHOSTS};
 use mochi_engine::run::{hero_choices, RunState, PHASE_DEAD, PHASE_LASTCHANCE, PHASE_MARK, PHASE_RELIC, PHASE_SHOP, PHASE_WON, RUN_STATE_SIZE};
 use mochi_engine::types::Build;
@@ -442,6 +442,11 @@ pub mod mochi_game {
     pub fn begin_casual(ctx: Context<BeginRun>) -> Result<()> {
         begin(ctx, true)
     }
+    /// Start a Moon Sprint (rules.ts: the 5-win run): a Casual run in every other way (free, owned / rotation heroes,
+    /// Casual stardust from the Sprint table, never on the leaderboard), with the Sprint rules and Sprint opponents.
+    pub fn begin_sprint(ctx: Context<BeginRun>) -> Result<()> {
+        begin_rules(ctx, true, RULES_SPRINT)
+    }
 
     /// Leave a Casual hero offer without picking (to switch to Ranked): free, so it gives nothing back. A Ranked offer
     /// cannot be dropped (it was paid for; dropping it would let a ticket buy a second look at the heroes).
@@ -679,16 +684,16 @@ pub mod mochi_game {
         town::check_profile_of(&prof, &pl.owner)?;
         check_secret(&sx, &pl)?;
         require!(pl.status == ST_ENDED && pl.pend_state == PEND_NONE, GameError::BadStatus);
-        let (build, wins, losses) = {
+        let (build, wins, losses, sprint) = {
             let run = run_mut(&mut pl);
-            (build_bytes(&run.to_build()), run.wins as i64, run.losses as i64)
+            (build_bytes(&run.to_build()), run.wins as i64, run.losses as i64, run.sprint())
         };
         archive(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, slot)?;
         if let Some(tower) = ctx.remaining_accounts.first() {
             // the store's Seal offer rolls: from the run's VRF secret (fixed when the run began, read by nobody)
             let h = hashv(&[&b"mochi-seal"[..], &pl.revealed_secret[..], &pl.revealed_vrf[..], &pl.revealed_run.to_le_bytes()[..]]).to_bytes();
             let rnd = [u32::from_le_bytes(h[..4].try_into().unwrap()), u32::from_le_bytes(h[4..8].try_into().unwrap())];
-            climb::book_run(tower, &pl.owner, &prof, &build, wins, losses, rnd, town::now_ms()?)?;
+            climb::book_run(tower, &pl.owner, &prof, &build, wins, losses, sprint, rnd, town::now_ms()?)?;
         }
         Ok(())
     }
@@ -849,6 +854,10 @@ pub mod mochi_game {
         town::do_revoke_profile_session(ctx)
     }
     /// A town visit without a roll (send, craft, unlock, pour, repair, wear, incubate, build), all-or-nothing.
+    /// TEE, owner or session key: claim today's Moon Gift (the daily track) into the Profile
+    pub fn daily_claim(ctx: Context<DailyClaim>) -> Result<()> {
+        town::do_daily_claim(ctx)
+    }
     pub fn farm_act(ctx: Context<FarmAct>, ops: Vec<u8>) -> Result<()> {
         town::do_farm_act(ctx, ops)
     }
@@ -1272,7 +1281,7 @@ fn fulfill(pl: &mut Player, sx: &mut RunSecret, ss: &SeasonSecret, randomness: &
         if h as u32 >= mochi_engine::data::N_HEROES {
             continue; // fewer usable heroes than choices: no offer in this place
         }
-        let day1 = RunState::new(h, pl.look_seed, Some(sx.rs)).to_bytes();
+        let day1 = RunState::new_with(h, pl.look_seed, Some(sx.rs), pl.run_rules, pl.run_event).to_bytes();
         pl.preview[i * 55..(i + 1) * 55].copy_from_slice(&day1[129..184]);
     }
     pl.status = ST_PICK;
@@ -1286,6 +1295,12 @@ pub const MODE_CASUAL: u8 = 1;
 /// begin_run / begin_casual: a Ranked run costs the day's free run, else a ticket (farm.ts spendRun); a Casual run is
 /// free and counted per day (farm.ts startCasual) and keeps the heroes it may offer. Then ONE VRF request.
 fn begin(ctx: Context<BeginRun>, casual: bool) -> Result<()> {
+    begin_rules(ctx, casual, RULES_CLASSIC)
+}
+/// `rules`: RULES_CLASSIC or RULES_SPRINT (Casual only). A Casual run (Classic or Sprint) plays under the Daily Event
+/// of the day it begins (events.rs; routes/fight.ts: never Ranked), fixed here so a run over midnight keeps it.
+fn begin_rules(ctx: Context<BeginRun>, casual: bool, rules: u8) -> Result<()> {
+    require!(rules == RULES_CLASSIC || casual, GameError::BadArgs);
     season_active(&ctx.accounts.season)?;
     let slot = Clock::get()?.slot;
     let (owner, run_no) = {
@@ -1300,6 +1315,8 @@ fn begin(ctx: Context<BeginRun>, casual: bool) -> Result<()> {
             town::check_profile_of(&p, &pl.owner)?;
             let now = town::now_ms()?;
             let mut f = mochi_engine::farm::Farm::from_bytes(&p.farm);
+            pl.run_rules = rules;
+            pl.run_event = if casual { mochi_engine::events::event_for(climb::game_day(now) as i64) } else { 0 };
             if casual {
                 f.start_casual(now);
                 pl.mode = MODE_CASUAL;
@@ -1342,7 +1359,7 @@ fn check_secret(sx: &RunSecret, pl: &Player) -> Result<()> {
 }
 
 fn start_run(pl: &mut Player, hero: u8, rs: u32) {
-    let s = RunState::new(hero, pl.look_seed, Some(rs));
+    let s = RunState::new_with(hero, pl.look_seed, Some(rs), pl.run_rules, pl.run_event);
     *run_mut(pl) = s;
     pl.rand_n = 0;
     pl.rand_log = [0; 16 * RAND_LOG];
@@ -1361,13 +1378,16 @@ fn after_actions(pl: &mut Player) {
     }
 }
 
+/// A ghost of the run's own rules (Moon Sprint and Classic builds never meet: match.ts), else a bot of those rules.
 fn pick_opponent(pl: &mut Player, pool: &Pool, day: u8, r: &mut u64) -> (Build, u8) {
+    let rules = run_mut(pl).rules();
     let mut eligible: u64 = 0;
     for seat in 0..pool.used as usize {
         let gs = ghost_set(pool, seat);
         for k in 0..MAX_GHOSTS {
             let g = &gs.refs[k];
-            if g.live == 1 && g.end_day >= day {
+            let g_rules = if g.rules == RULES_SPRINT { RULES_SPRINT } else { RULES_CLASSIC };
+            if g.live == 1 && g.end_day >= day && g_rules == rules {
                 eligible |= 1 << (seat * MAX_GHOSTS + k);
             }
         }
@@ -1381,7 +1401,8 @@ fn pick_opponent(pl: &mut Player, pool: &Pool, day: u8, r: &mut u64) -> (Build, 
     if eligible == 0 {
         let d = (day as usize).clamp(1, BOT_DAYS) - 1;
         pl.last_opp_seat = 0;
-        return (BOT_BUILDS[d][(rnd() % BOT_K as u64) as usize], OPP_BOT);
+        let bots = if rules == RULES_SPRINT { &SPRINT_BOT_BUILDS } else { &BOT_BUILDS };
+        return (bots[d][(rnd() % BOT_K as u64) as usize], OPP_BOT);
     }
     let mut unseen = eligible & !pl.seen;
     if unseen == 0 {
@@ -1439,13 +1460,13 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     sx.rs = 0;
     sx.status = SEC_NONE;
 
-    let (cur, hero, wins, hp, losses) = {
+    let (cur, hero, wins, hp, losses, rules) = {
         let run = run_mut(pl);
-        (run.to_build(), run.hero, run.wins, run.hp, run.losses)
+        (run.to_build(), run.hero, run.wins, run.hp, run.losses, run.rules())
     };
     // the run's rewards go to the wallet's town: stardust, eggs at the win marks, the ticket back at 7+ wins
     let casual_nth = if pl.mode == MODE_CASUAL { core::cmp::max(1, pl.casual_nth) } else { 0 };
-    town::run_rewards(prof, wins as i64, losses as i64, town::now_ms()?, casual_nth);
+    town::run_rewards(prof, wins as i64, losses as i64, town::now_ms()?, casual_nth, rules == RULES_SPRINT);
     let prev = read_build(&pl.prev);
     let mut end = pl.fought;
     if pl.fought == 0 || cur != prev {
@@ -1456,7 +1477,7 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     }
     let len = pl.journal_len as usize;
     let seat = pl.seat as usize;
-    ghost_set_mut(pool, seat).add(pl.run_no, hero, end, &pl.journal[..len]);
+    ghost_set_mut(pool, seat).add_rules(pl.run_no, hero, end, &pl.journal[..len], rules);
     let score = wins as u32 * 100 + core::cmp::max(hp, 0) as u32;
     // the leaderboard counts Ranked runs only (meta.ts: a casual run never sets the best). A ranking closed by
     // close_season is frozen: its Merkle root is over its rows, so a run archived later (finish_run has no season
@@ -1735,7 +1756,7 @@ pub struct Season {
 const PLAYER_HEAD: usize = 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 12 + 4;
 /// the day-1 shop (5 offers × 11 B) of each of the 3 offered heroes: shown openly before the pick (owner decision)
 pub const PREVIEW_BYTES: usize = 3 * 5 * 11;
-const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1 + 1;
+const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1 + 1 + 2;
 pub const PLAYER_PAD: usize = (8 - PLAYER_BODY % 8) % 8;
 
 /// One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds.
@@ -1814,8 +1835,13 @@ pub struct Player {
     /// the last fight's opponent: its pool seat + 1 (0 = a bot): the client reads that seat's owner and name.
     /// Taken from the padding: the account's size and every other offset are unchanged.
     pub last_opp_seat: u8,
+    /// the next / current run's rules (RULES_CLASSIC, RULES_SPRINT) and Daily Event (events.rs encoding, 0 = none),
+    /// fixed by begin_*: taken from the padding, so the account's size and every other offset are unchanged
+    pub run_rules: u8,
+    pub run_event: u8,
     pub _pad: [u8; PLAYER_PAD],
 }
+const _: () = assert!(core::mem::size_of::<Player>() == 6408 && core::mem::offset_of!(Player, run_rules) == 6404);
 const _: () = assert!(core::mem::offset_of!(Player, mode) == 6350 && core::mem::offset_of!(Player, usable) == 6352);
 const _: () = assert!(core::mem::offset_of!(Player, run) == PLAYER_HEAD && core::mem::size_of::<Player>() == PLAYER_BODY + PLAYER_PAD);
 

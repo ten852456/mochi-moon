@@ -48,6 +48,8 @@ const TW = await import('../../../src/web/features/chain/towerChain');
 const MK = await import('../../../src/web/features/chain/marketChain');
 const CB = await import('../../../src/web/features/chain/boardChain');
 const { simulate } = await import('../../../src/sim/combat');
+const { eventFightOpts, eventFor } = await import('../../../src/sim/events');
+const { dayOf } = await import('../../../src/shared/vault');
 type RS = import('../../../src/sim/run').RunState;
 
 const checks: [string, boolean, string][] = [];
@@ -90,7 +92,8 @@ async function playOut(maxSteps = 80, concedeAt = 99) {
     const day = run!.day;
     const f = await C.chainFight();
     fights++;
-    if ((simulate(build, f.opp, f.seed, day).winner === 0) === f.won) ok++;
+    // the chain's own fight builds carry the run's rules (Moon Sprint) and its Daily Event holds for both sides
+    if ((simulate(f.build, f.opp, f.seed, day, eventFightOpts(f.event, f.build, f.opp)).winner === 0) === f.won && JSON.stringify(f.build.skills) === JSON.stringify(build.skills)) ok++;
     adopt(f.run);
   }
   return { fights, ok };
@@ -177,7 +180,7 @@ try {
   check('disclosure: the ended (not finished) run is NOT on the public board', !lb0.entries.some((e) => e.me), `${lb0.entries.length} rows`);
   // ---------------- replay = the last fight only, while the run lasts (from the private Player) ----------------
   const lf = await C.chainReadLastFight();
-  check('last-fight replay: read back from the Player while the run lasts (as after a reload), same result in the TS sim', !!lf && lf.day > 0 && (simulate(lf.build, lf.opp, lf.seed, lf.day).winner === 0) === lf.won, lf ? `day ${lf.day}, ${lf.won ? 'won' : lf.draw ? 'draw' : 'lost'}` : 'none');
+  check('last-fight replay: read back from the Player while the run lasts (as after a reload), same result in the TS sim', !!lf && lf.day > 0 && (simulate(lf.build, lf.opp, lf.seed, lf.day, eventFightOpts(lf.event, lf.build, lf.opp)).winner === 0) === lf.won, lf ? `day ${lf.day}, ${lf.won ? 'won' : lf.draw ? 'draw' : 'lost'}` : 'none');
   // the board name is the wallet's claimed name#TAG (claim_name, 2026-12-08): finish_run copies it to the board row
   const nm = await C.chainClaimName(`e2e ${Math.random().toString(36).slice(2, 6)} ไทย`);
   const final1 = R.toBuild(run!);
@@ -240,6 +243,33 @@ try {
   adopt((await C.chainPickHero(Math.max(0, cas3.choices.findIndex((h) => !owned3.includes(h))))).run);
   R.concede(run!);
   await step('Casual concede on day 1 then finish (0 wins)', async () => { await C.chainFinish(); const st = await C.chainState(); if (st?.status !== 0) throw new Error(`status ${st?.status}`); return 'idle'; });
+
+  // ---------------- Moon Sprint, the Daily Event (Casual runs), the Moon Gift ----------------
+  const today = eventFor(dayOf(Date.now()));
+  check('Ranked runs play under no Daily Event', !lf || lf.event === null, lf?.event ? JSON.stringify(lf.event) : 'none');
+  const sp = await C.chainBeginRun('casual', 'sprint');
+  check('Moon Sprint: begin_sprint draws a Casual offer with the Sprint rules', sp.mode === 'casual' && sp.rules === 'sprint' && sp.choices.length > 0, `${sp.rules}: ${sp.choices.join(', ')}`);
+  adopt((await C.chainPickHero(0)).run);
+  check('Moon Sprint: the run starts with the Sprint rules (8 HP, 9 gold, day-1 relic)', run!.rules === 'sprint' && run!.hp === 8 && (run!.phase === 'relic' || run!.gold === 9), `hp ${run!.hp}, gold ${run!.gold}, phase ${run!.phase}`);
+  check("Casual run plays under today's Daily Event (fixed at begin)", !!run!.event && run!.event.kind === today.kind && run!.event.hero === today.hero && run!.event.line === today.line, `${run!.event?.kind ?? 'none'} vs today ${today.kind}`);
+  const sdSprint = (await TC.chainFarm()).stardust;
+  const rs = await playOut(40);
+  const sprintWins = run!.wins;
+  await finish();
+  check('Moon Sprint: played to its end, every fight (Sprint builds, the event) replays the same in the TS sim', rs.fights > 0 && rs.ok === rs.fights && sprintWins <= 5, `${rs.fights} fights, ${sprintWins} wins, phase ${run!.phase}`);
+  const sdAfter = (await TC.chainFarm()).stardust;
+  check('Moon Sprint pays from its own table', sdAfter >= sdSprint, `${sdSprint} → ${sdAfter}`);
+  const cl = await C.chainBeginRun('casual', 'classic');
+  check('a Casual offer of the other rules is dropped and drawn again (Sprint → Classic)', cl.rules === 'classic' && cl.mode === 'casual', cl.rules);
+  await P.sendSession([P.ix('drop_pick', [], keysP())]);
+  const g0 = await TC.chainDaily();
+  if (!g0.claimed) {
+    const sd0 = (await TC.chainFarm()).stardust;
+    const g1 = await TC.chainDailyClaim();
+    check('Moon Gift: today\'s gift claimed on chain, the track moves one step', g1.claimed && g1.n === g0.n + 1 && Object.keys(g1.got).length > 0, `step ${g0.step + 1} paid ${JSON.stringify(g1.got)}`);
+    check('Moon Gift: its stardust lands in the Profile', (g1.got.stardust ?? 0) === (await TC.chainFarm()).stardust - sd0);
+  }
+  await refused('Moon Gift: a second claim the same day is refused', () => TC.chainDailyClaim(), /409|BadTime/);
 
   // ---------------- account store ----------------
   vault = await TW.chainVault();

@@ -6,7 +6,7 @@
 // The land is one canvas under the town's own (layout.ts places that one; stageView() says where). It is painted in
 // small steps while the page is idle, before anyone zooms out, and then only moved by a transform. Its
 // ground is the town's own (moonGround.ts paints both from the same numbers), so the canvas edge cannot be seen.
-import { onStagePlaced, panZoomBy, setPanWorld, setPanZoom, stageView, type FreeRect, type StageView } from '../../app/layout';
+import { homeZoom, onStagePlaced, panZoomBy, setPanWorld, setPanZoom, stageView, type FreeRect, type StageView } from '../../app/layout';
 import { bootProfile } from '../../app/perf';
 import { reducedMotion } from '../fight/fx';
 import { typingOrModified } from '../../ui/hotkeys';
@@ -86,7 +86,7 @@ export function initTownWorld(n: Night) {
 
 /** the buttons and keys: a step in or out around the middle; reset = the default view */
 export function zoomStep(k: 'in' | 'out' | 'reset') {
-  if (k === 'reset') setPanZoom(1);
+  if (k === 'reset') setPanZoom(homeZoom());
   else panZoomBy(k === 'in' ? STEP : 1 / STEP);
 }
 

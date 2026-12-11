@@ -332,7 +332,8 @@ body.map-dragged .tn-drag { opacity: 0; }
   .tn > * { flex: none; }
   #panel .tn-strip { height: 44px; }
   .tn .town-slot { flex: 1 1 0; min-height: 140px; order: 0; }
-  .tn-drag { right: 10px; top: calc(var(--tn-top) + 8px); }
+  /* top left: the + / − buttons hold the top right (the hint ran under them, playtest 2026-12-11) */
+  .tn-drag { left: 10px; right: auto; top: calc(var(--tn-top) + 8px); max-width: calc(100% - 130px); }
   /* a fixed share (switching Today / idle must not re-zoom the map) that still shrinks on short phones */
   .tn-card { margin: 0 10px 22px; flex: 0 1 36%; min-height: 90px; }
   .tn[data-tab='idle'] .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }

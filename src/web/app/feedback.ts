@@ -234,12 +234,15 @@ export function mountFeedback() {
     b.type = 'button';
     b.className = 'fb-open small';
     b.dataset.sfx = 'none';
-    b.innerHTML = icon('bulb');
+    // the bulb alone did not say what it was (playtest 2026-12-11): a word beside it, and the full name on hover
     const label = () => {
-      b.title = L('ส่งความเห็น', 'Send feedback');
-      b.setAttribute('aria-label', b.title);
+      b.innerHTML = `${icon('bulb')}<span class="fb-open-t">${L('ความเห็น', 'Feedback')}</span>`;
+      b.title = L('ส่งความเห็นหรือแจ้งปัญหา (คนทำเกมอ่านทุกข้อความ)', 'Send feedback or report a problem (the team reads every message)');
+      b.setAttribute('aria-label', L('ส่งความเห็น', 'Send feedback'));
     };
     label();
+    // the language switch sets <html lang>: the word follows it
+    new MutationObserver(label).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     b.addEventListener('click', () => openFeedback());
     header.appendChild(b);
   }

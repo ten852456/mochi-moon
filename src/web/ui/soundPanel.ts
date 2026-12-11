@@ -19,14 +19,19 @@ const MODES: PerfMode[] = ['auto', 'high', 'medium', 'low'];
 
 /** Graphics quality: auto / high / medium / low (perf.ts). */
 /**
- * The server game on /play (chosen with "Play without a wallet"): a way to the on-chain game. The on-chain game has
- * its own switch back (features/chain/chainSettings.ts), loaded only there with the wallet code.
+ * /play's switch between the two games, in the settings panel (the town's gear: the town has no site header, so the
+ * header's 🔗 settings are out of reach there). The server game: a way to the on-chain game. The on-chain game: the
+ * way back to the server game without a wallet (`?chain=0`, which this browser then remembers).
  */
 function chainRowHTML() {
-  if (typeof location === 'undefined' || !/^\/play(\/|$)/.test(location.pathname) || chainOn()) return '';
+  if (typeof location === 'undefined' || !/^\/play(\/|$)/.test(location.pathname)) return '';
   const u = new URL(location.href);
-  u.searchParams.set('chain', '1');
-  return `<a class="vol-fb vol-chain" data-sfx="none" href="${u.toString().replace(/"/g, '&quot;')}">⛓ ${L('เล่นบนเชน (กระเป๋า Phantom · Solana Devnet)', 'Play on chain (Phantom wallet, Solana Devnet)')}</a>`;
+  const on = chainOn();
+  u.searchParams.set('chain', on ? '0' : '1');
+  const href = u.toString().replace(/"/g, '&quot;');
+  return on
+    ? `<a class="vol-fb vol-chain vol-chain-off" data-sfx="none" href="${href}">↩ ${L('กลับไปเล่นแบบไม่ใช้กระเป๋า (เกมบนเซิร์ฟเวอร์)', 'Back to playing without a wallet (the server game)')}</a>`
+    : `<a class="vol-fb vol-chain" data-sfx="none" href="${href}">⛓ ${L('เล่นบนเชน (กระเป๋า Phantom · Solana Devnet)', 'Play on chain (Phantom wallet, Solana Devnet)')}</a>`;
 }
 
 function perfRowHTML() {

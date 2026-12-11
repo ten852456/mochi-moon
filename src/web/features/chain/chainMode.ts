@@ -49,6 +49,14 @@ export const chainOn = () => {
   return remembered();
 };
 
+/**
+ * A browser storage key of the game the page plays: the on-chain game keeps its own run in progress, run history and
+ * records (`<key>.chain`), so switching between the two games never hands one game's run to the other (a chain run
+ * in the server game was fought day by day against a server that never saw it start; a chain run overwrote the
+ * player's server run in progress).
+ */
+export const modeKey = (key: string) => (chainOn() ? `${key}.chain` : key);
+
 /** the game page in the server game, for links out of the wallet screen */
 export function serverGameUrl(): string {
   const u = new URL(location.href);

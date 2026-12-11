@@ -216,6 +216,31 @@ async function scenario(view, lang, won, opts = {}) {
   await browser.close();
 }
 
+/** a finished run whose reward came in, then a reload: Play goes to the hero pick for the next run, not back to the old
+ * end screen; the arena's window still has "Last run results" */
+async function afterReload(view) {
+  const label = `reload-${view}`;
+  const browser = await chromium.launch({ executablePath: exe, headless: true });
+  const ctx = await browser.newContext({ ...VIEWS[view], locale: 'th-TH' });
+  await ctx.addInitScript(() => { localStorage.setItem('mochi.fb.asked', String(Date.now())); localStorage.setItem('mm.story.prologue.v1', '1'); if (!localStorage.getItem('mochi.rules')) localStorage.setItem('mochi.rules', 'classic'); });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
+  ok(`${label}: the finished run's end screen opens (its reward is asked for there)`, await finishedRun(p, false, 'th'));
+  await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('mochi.claim')), null, { timeout: 8000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  await p.reload({ waitUntil: 'load' });
+  await p.waitForTimeout(1500);
+  await p.locator('.tn-play[data-a="enterArena"]').first().click({ timeout: 4000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  const v = await p.evaluate(() => document.body.dataset.view);
+  ok(`${label}: after a reload Play opens the hero pick, not the old end screen`, v === 'title', v);
+  await p.screenshot({ path: path.join(OUT, `${label}-play.png`) });
+  ok(`${label}: no page errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
+  await browser.close();
+}
+await afterReload('pc');
+await afterReload('phoneP');
 for (const lang of ['th', 'en']) for (const view of ['pc', 'phoneL']) for (const won of [true, false]) await scenario(view, lang, won);
 await scenario('phoneP', 'th', true);
 await scenario('phoneP', 'en', false);

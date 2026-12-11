@@ -64,7 +64,7 @@ async function loadCfg(): Promise<C.ChainNet | null> {
 /** the same page with chain mode on or off (the page reloads; the server game's progress is untouched) */
 function switchUrl(on: boolean) {
   const u = new URL(location.href);
-  // on: `?chain=1`, which also forgets a remembered server game (chainMode.ts); off: `?chain=0`, remembered
+  // on: `?chain=1`, remembered in this browser (chainMode.ts); off: `?chain=0`, which forgets it
   u.searchParams.set('chain', on ? '1' : '0');
   return u.toString();
 }

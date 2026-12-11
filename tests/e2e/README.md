@@ -157,6 +157,12 @@ console errors" and "no failed requests" for what it did.
   gives the focus back; a window over a window closes one at a time; Back from the hero pick, the shop, a result and
   the leaderboard returns to the town and Play resumes the same run; Back mid-fight skips to the saved result; Back
   in the town leaves the page; a reload mid-run leaves no history entry behind. `VP=desktop,phone` picks viewports.
+- `e2e-chain-switch.mjs` (`CHAIN_NET=1` lets the chain game reach Solana devnet; by default it is blocked): from the
+  on-chain game back to the server game. A server player with a run in progress (and the old `mochi.serverGame` key)
+  opens `?chain=1` with a stand-in Phantom; "Play without a wallet" lands in the server game with the same town and
+  run, nothing of the chain loaded (no wallet code, no Solana request, the wallet not asked), and a plain `/play` and
+  a reload stay there; the server takes the run's next fight; a run in the chain game's storage never shows in the
+  server game; the chain game's settings panel and 🔗 settings both lead back; `?chain=1` opens the chain game again.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
 - `e2e-soak.mjs` (`FIGHTS=25 ADMIN_TOKEN=… node e2e-soak.mjs <baseUrl> <outDir>`): one player plays Arena fights

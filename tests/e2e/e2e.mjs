@@ -170,10 +170,30 @@ async function town(vp) {
     ok(`${L}: town: ${phone ? 'the bottom nav with Play' : 'the big Play button'}`, (await s.visible('.tn-nav .tn-play')) && (phone ? !(await s.visible('.tn-play-l')) && (await s.visible('.tn-n-tower')) : await s.visible('.tn-play-l')));
     await s.fits('town');
     await s.shot('town');
+    // the home view: on a wide screen the town's whole width is in view (its edge buildings and names were cut at
+    // 1440x900); the drag hint on an upright phone keeps clear of the + / − buttons
+    {
+      const v = await s.p.evaluate(() => { const t = window.__townView(); return { s: t.s, rw: t.rw, rh: t.rh, k: t.k, home: t.home, left: t.left }; });
+      if (vp.opts.viewport.width >= vp.opts.viewport.height) ok(`${L}: town: on a wide screen the map opens with the town's whole width in view`, 640 * v.s <= v.rw + 1 && Math.abs(v.k - v.home) < 0.003, JSON.stringify(v));
+      else ok(`${L}: town: an upright phone opens at the cover view (the town big, a drag looks round)`, Math.abs(v.home - 1) < 0.003 && Math.abs(v.k - 1) < 0.003, JSON.stringify(v));
+      const hint = await s.p.evaluate(() => {
+        const h = document.querySelector('.tn-drag');
+        const hr = h?.getBoundingClientRect();
+        if (!hr || !hr.width || getComputedStyle(h).display === 'none') return null;
+        const z = [...document.querySelectorAll('.tn-zoom button')].map((b) => b.getBoundingClientRect());
+        return { over: z.some((r) => r.left < hr.right && r.right > hr.left && r.top < hr.bottom && r.bottom > hr.top), inside: hr.left >= 0 && hr.right <= innerWidth };
+      });
+      if (hint) ok(`${L}: town: the drag hint is on the screen and clear of the zoom buttons`, !hint.over && hint.inside, JSON.stringify(hint));
+      // the header's feedback button (wide screens) says what it is
+      if (await s.visible('header .fb-open')) {
+        const fb = await s.p.evaluate(() => { const b = document.querySelector('header .fb-open'); const t = b.querySelector('.fb-open-t'); return { aria: b.getAttribute('aria-label'), title: b.title, word: t && getComputedStyle(t).display !== 'none' ? t.textContent : '' }; });
+        ok(`${L}: header: the feedback button is named (aria-label, tooltip${vp.opts.viewport.width >= 1100 ? ', a word beside the bulb' : ''})`, /feedback|ความเห็น/i.test(fb.aria ?? '') && fb.title.length > 10 && (vp.opts.viewport.width < 1100 || /Feedback|ความเห็น/.test(fb.word)), JSON.stringify(fb));
+      }
+    }
     // zoom (townWorld.ts): − steps out to the farthest view (the whole town clear of the screen's UI, the moon round
     // it), + steps back in; the page still fits
     {
-      const k0 = await s.p.evaluate(() => window.__townView?.().k);
+      const [k0, home] = await s.p.evaluate(() => [window.__townView?.().k, window.__townView?.().home]);
       for (let i = 0; i < 6; i++) await s.tap('[data-zoom="out"]', 250);
       await s.p.waitForTimeout(600);
       const farView = () => s.p.evaluate(() => {
@@ -186,7 +206,7 @@ async function town(vp) {
         return { k: v.k, min: v.min, land: !!document.querySelector('.tw-back.on .tw-land'), over };
       });
       const far = await farView();
-      ok(`${L}: town: zoom out reaches the farthest view: the whole town clear of the UI, the moon round it`, k0 === 1 && far.min < 1 && Math.abs(far.k - far.min) < 0.003 && far.land && !far.over.length, JSON.stringify({ k0, ...far }));
+      ok(`${L}: town: zoom out reaches the farthest view: the whole town clear of the UI, the moon round it`, Math.abs(k0 - home) < 0.003 && far.min < 1 && Math.abs(far.k - far.min) < 0.003 && far.land && !far.over.length, JSON.stringify({ k0, home, ...far }));
       await s.fits('town');
       await s.shot('town-zoom-far');
       for (let i = 0; i < 6; i++) await s.tap('[data-zoom="in"]', 250);
@@ -199,7 +219,7 @@ async function town(vp) {
       const at = await s.p.evaluate(() => { const v = window.__townView(); return [v.clipX + v.free.x + v.free.w / 2, v.clipY + v.free.y + v.free.h / 2]; });
       await s.swipe(at[0], at[1], at[0] - 60, at[1]);
       ok(`${L}: town: a drag at the farthest view pans and opens nothing`, !(await s.has('.town-box')) && (await s.p.evaluate(() => window.__townView().k === window.__townView().min)));
-      await s.p.evaluate(() => window.__townZoom(1));
+      await s.p.evaluate(() => window.__townZoom(window.__townView().home));
       await s.p.waitForTimeout(300);
       // at the default view a drag up brings the rooms at the map's bottom corners out from under the buttons
       const mid = await s.p.evaluate(() => { const v = window.__townView(); return [v.clipX + v.rw / 2, v.clipY + v.rh * 0.45]; });
@@ -209,9 +229,9 @@ async function town(vp) {
         const v = window.__townView();
         const end = v.clipY + v.top + 300 * v.s;
         const ui = Math.min(...[...document.querySelectorAll('.tn .tn-nav > *, .tn .tn-zoom')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.top > v.clipY + v.rh / 2).map((r) => r.top), v.clipY + v.rh);
-        return { k: v.k, end: Math.round(end), ui: Math.round(ui), land: !!document.querySelector('.tw-back.on'), open: !!document.querySelector('.town-box') };
+        return { k: v.k, home: v.home, end: Math.round(end), ui: Math.round(ui), land: !!document.querySelector('.tw-back.on'), open: !!document.querySelector('.town-box') };
       });
-      ok(`${L}: town: at the default view the map's bottom can be dragged clear of the buttons`, low.k === 1 && low.end <= low.ui + 2 && !low.open && (low.end >= low.ui - 2 || low.land), JSON.stringify(low));
+      ok(`${L}: town: at the default view the map's bottom can be dragged clear of the buttons`, Math.abs(low.k - low.home) < 0.003 && low.end <= low.ui + 2 && !low.open && (low.end >= low.ui - 2 || low.land), JSON.stringify(low));
       await s.shot('town-dragged');
     }
     // the restore strip opens its milestones

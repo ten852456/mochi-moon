@@ -204,10 +204,21 @@ let sceneCap = 0;
 /** each scene's cap while it is on screen (capScene) */
 const sceneCaps = new Map<string, number>();
 const RATES = [60, 75, 90, 120, 144, 165, 180, 240];
-/** the screen's refresh rate, from the loop's ticks (Phaser counts every rAF tick), rounded to a common rate */
+/**
+ * The screen's refresh rate, rounded to a common one: from the shortest time between two rAF ticks this last second
+ * (a busy phone misses ticks, so an average would read a 120 Hz screen as 90). 60 until the loop has run.
+ */
+let shortestTick = Infinity;
+let screenHz = 60;
 function displayHz() {
-  const f = game?.loop.actualFps ?? 0;
-  return f < 40 ? 60 : RATES.reduce((a, b) => (Math.abs(b - f) < Math.abs(a - f) ? b : a));
+  return screenHz;
+}
+function readHz() {
+  if (shortestTick < Infinity) {
+    const f = 1000 / shortestTick;
+    screenHz = f < 40 ? 60 : RATES.reduce((a, b) => (Math.abs(b - f) < Math.abs(a - f) ? b : a));
+  }
+  shortestTick = Infinity;
 }
 /**
  * Phaser's fps.limit for a scene cap. 30: as loopLimit (a little higher, see there). 60 and up only matters on
@@ -419,12 +430,18 @@ function fieldMetrics(g: Phaser.Game) {
 export function attachPerf(g: Phaser.Game) {
   game = g;
   fieldMetrics(g);
-  g.events.on('poststep', () => stepped++);
+  g.events.on('poststep', () => {
+    stepped++;
+    // the tick this step ran on: one screen refresh (rawDelta is the time since the tick before, stepped or not)
+    const d = g.loop.rawDelta;
+    if (d > 2 && d < shortestTick) shortestTick = d;
+  });
   onPerf(applyFps);
   watchdog.reset();
   setInterval(() => {
     watchdog.tick();
     // a 60 cap depends on the screen's rate, known once the loop has run a second (and a window can change screens)
+    readHz();
     if (sceneCap > 30 && !document.hidden) applyFps(perf());
   }, 1000);
   document.addEventListener('visibilitychange', () => watchdog.reset());

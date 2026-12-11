@@ -2,7 +2,7 @@
 // each to its end at x1 / x2 / x3 (no Skip), on an upright phone with a 4x slower CPU (VP=desktop for a PC). After
 // every fight the script forces a GC and reads the JS heap, DOM nodes and event listeners (Chrome DevTools Protocol),
 // and the game's own counts (`__perf()`: textures, objects / tweens / timers per scene). It checks that:
-// - heap, nodes, listeners and the fight scene's objects stay flat from fight 3 to the last (no leak per fight);
+// - heap, detached DOM nodes, listeners and the fight scene's objects stay flat from fight 3 to the last (no leak);
 // - while a fight plays, only the fight scene runs (the town and the Tower sleep) and the night sky behind the
 //   canvas is still (no running CSS animation there);
 // - the fight steps at 60 fps at most (perf.ts capScene; on a faster screen it skips ticks);
@@ -38,9 +38,15 @@ async function measure(fight) {
   await cdp.send('HeapProfiler.collectGarbage');
   const dom = await cdp.send('Memory.getDOMCounters');
   const m = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
-  const p = await s.p.evaluate(() => ({ perf: window.__perf(), long: window.__long.splice(0) }));
+  const p = await s.p.evaluate(() => {
+    // nodes in the document now (elements and text): the rest of the DOM counter is nodes something still holds
+    let attached = 0;
+    const w = document.createTreeWalker(document, NodeFilter.SHOW_ALL);
+    while (w.nextNode()) attached++;
+    return { perf: window.__perf(), long: window.__long.splice(0), attached };
+  });
   const row = {
-    fight, heapMB: +(m.JSHeapUsedSize / 1048576).toFixed(1), nodes: dom.nodes, listeners: dom.jsEventListeners,
+    fight, heapMB: +(m.JSHeapUsedSize / 1048576).toFixed(1), nodes: dom.nodes, detached: dom.nodes - p.attached, listeners: dom.jsEventListeners,
     textures: p.perf.textures, combat: p.perf.scenes.combat?.objects ?? 0, tweens: p.perf.scenes.combat?.tweens ?? 0, timers: p.perf.scenes.combat?.timers ?? 0,
     longFrames: p.long.filter((d) => d > 50).length, longest: Math.max(0, ...p.long),
   };
@@ -120,7 +126,9 @@ try {
   const last = rows.slice(-2);
   const grow = (k) => Math.max(...last.map((r) => r[k])) - Math.min(...base.map((r) => r[k]));
   ok(`${L}: JS heap after GC stays flat across fights (≤ +3 MB from fight 3)`, grow('heapMB') <= 3, rows.map((r) => r.heapMB).join(' '));
-  ok(`${L}: DOM nodes stay flat across fights (≤ +600 from fight 3)`, grow('nodes') <= 600, rows.map((r) => r.nodes).join(' '));
+  // the result screen itself grows with the run (its day list); nodes no screen shows go up and down by a few hundred
+  // within a run (2026-12-11: +300..600 by day 9, back down when a run ends): a leak per fight would pass +1000
+  ok(`${L}: DOM nodes outside the page stay bounded across fights (≤ +1000 from fight 3)`, grow('detached') <= 1000, rows.map((r) => `${r.nodes}/${r.detached}`).join(' '));
   ok(`${L}: event listeners stay flat across fights (≤ +40 from fight 3)`, grow('listeners') <= 40, rows.map((r) => r.listeners).join(' '));
   ok(`${L}: the fight scene's objects stay flat (≤ +40 from fight 3)`, grow('combat') <= 40, rows.map((r) => r.combat).join(' '));
   ok(`${L}: GPU textures stay flat (≤ +40 from fight 3)`, grow('textures') <= 40, rows.map((r) => r.textures).join(' '));

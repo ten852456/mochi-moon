@@ -156,7 +156,12 @@ arr('DUPE_STARDUST', 'i64', C.RARITIES.map((r) => C.DUPE_STARDUST[r]));
 const file = new URL('./mochi-engine/src/farm_data.rs', import.meta.url);
 // CODEGEN_CHECK=1 (tests/onchain-sync-check.ts): compare with the checked-in file, write nothing, fail when it is stale
 if (process.env.CODEGEN_CHECK) {
-  if (fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== out.join(NL) + NL) {
+  const have = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  if (have !== out.join(NL) + NL) {
+    // the first line that differs, so a stale file says what moved (Node version, data change)
+    const h = have.split('\n');
+    const k = out.join(NL).split(NL).findIndex((l, n) => l !== h[n]);
+    console.error(`line ${k + 1}: file ${JSON.stringify(h[k]?.slice(0, 160))} · now ${JSON.stringify(out.join(NL).split(NL)[k]?.slice(0, 160))} (node ${process.version})`);
     console.error(`stale: ${file.pathname} differs from the TS game data (run npm run ts-to-rust)`);
     process.exit(1);
   }

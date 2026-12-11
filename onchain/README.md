@@ -10,9 +10,8 @@ MagicBlock's production terms first.
 > `Build` layout is unchanged (chain mode plays Classic only), but `SIM_VERSION` went 22 → 23, and the program checks
 > it on every Player and Pool (`player_mut`, `check_pool`): an upgrade built from this branch makes the accounts of a
 > v22 season fail with `SimVersion`, so it needs a new season and a new `chain.json` (a Classic fight itself is
-> computed exactly as in v22). **The devnet test program (below) was built at `07cdaf2`, sim v22**: it does not have
-> this branch's v23 nor the review fixes of 2026-12-09 (season admin, wallet-only `market_buy`,
-> `revoke_tower_session`, `pick_hero` Profile required, names, the 256-byte batch, no listing mid-climb). Fights
+> computed exactly as in v22). **The devnet test program (below) runs this code since 2026-12-11** (branch
+> feat/onchain-catchup, slot 531811164), with season 5. Fights
 > are bit-exact for both rules: 2,000 / 2,000 cases, 1,256 of them with a Sprint build (`RUNS=0 npm run ts-to-rust`).
 > `run.rs` has the Classic run rules (next note) and does not know the Sprint run rules.
 >
@@ -185,7 +184,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-08, slot 530712259) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,181,576 B, stages 1-4 + player cost + names | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-11, slot 531811164) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,382,640 B, branch feat/onchain-catchup (sim v23, layout 7, Tower 2), season 5 | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL.
@@ -197,7 +196,7 @@ cd onchain/scripts && npm install
 node chain-setup-devnet.mjs ../../src/client/public/chain.json   # new devnet season (7 days) for the client
 node chain-setup.mjs <out.json>                                  # same on a local validator
 node devnet-e2e.mjs                                              # end to end on devnet + TEE (town included)
-cd ../.. && npx tsx onchain/scripts/devnet-e2e.mts [--take-over]  # same for the test program (42/42 on 2026-12-08, before
+cd ../.. && npx tsx onchain/scripts/devnet-e2e.mts [--take-over]  # same for the test program (43/43 on 2026-12-11; 42/42 on 2026-12-08, before
                                                                  #   the season lifecycle; needs the Config and the Game Admin
                                                                  #   key; --take-over ENDS the running season)
 WALLET=<keypair.json> npx tsx onchain/scripts/devnet-cost-report.mts  # wait, CU and fee per player action

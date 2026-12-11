@@ -210,8 +210,10 @@ npx tsx onchain/scripts/season-e2e.mts run                       #   validator c
 Every script that makes a season goes through `scripts/season-lifecycle.mjs` (the Config, then create → set up →
 schedule → end the running season → activate). One season runs at a time: on a local validator each of
 `session-test.mjs`, `engine/bench/local-e2e.mts`, `engine/bench/cost-e2e.mts` and `engine/bench/season-client-e2e.mts`
-ENDS the running local season for its own (run `chain-setup.mjs` again to play). Local results on 2026-12-09 (one
-validator): `session-test.mjs` 16/16, `local-e2e.mts` 51/51, `game-e2e.mts` 80/80 (79 when the run's roll gives no
+ENDS the running local season for its own (run `chain-setup.mjs` again to play). Local results on 2026-12-11 (one
+validator, branch feat/onchain-catchup): `social-e2e.mts` 16/16, `game-e2e.mts` 94/94, `client-e2e.mts` 10/10, `local-e2e.mts` 51/51,
+`cost-e2e.mts` 32/32, `session-test.mjs` 16/16, `season-client-e2e.mts` 34/34, `season-e2e.mts` 97/97; compute per
+instruction from the validator's ledger: `npx tsx onchain/engine/bench/cu-report.mts`. Earlier, on 2026-12-09: `session-test.mjs` 16/16, `local-e2e.mts` 51/51, `game-e2e.mts` 80/80 (79 when the run's roll gives no
 store Seal offer to claim; with `chain-setup.mjs` + `local-vrf.mjs`), `client-e2e.mts` 10/10, `cost-e2e.mts` 32/32,
 `season-client-e2e.mts` 34/34, `season-e2e.mts` 97/97. A pool shard has a fixed number of seats: after a few
 `game-e2e` runs on one season, run `chain-setup.mjs` again (PoolFull otherwise).

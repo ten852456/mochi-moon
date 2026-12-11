@@ -108,6 +108,7 @@ export function closeDefenseCard() {
  * one, which it does after every fight it ran (a fight against the local AI while offline has no `fightId`).
  */
 export function defenseLineHTML(log: readonly { fightId?: string }[]): string {
-  if (!log.some((l) => !!l.fightId)) return '';
+  // chain mode: finish_run saves the run's build in the pool (its ghost), which defends from then on
+  if (!(chainOn() ? log.length > 0 : log.some((l) => !!l.fightId))) return '';
   return `<p class="away-line">🛡 ${L('build นี้จะป้องกันดวงจันทร์แทนคุณ · แล้วเราจะบอกผลให้', "This build now defends the moon for you · we'll tell you how it does")}</p>`;
 }

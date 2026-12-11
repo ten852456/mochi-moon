@@ -1575,6 +1575,10 @@ pub fn simulate_rules<P: Probe>(a: &Build, b: &Build, sprint: [bool; 2], seed: u
 
 /// simulate_rules under a Daily Event (events.ts eventFightOpts): `start` = each side's start state, None = no event
 /// (or an event that changes nothing in this fight, which TS plays as the plain fight too).
+/// Never inlined: the program calls it from several places (a run's fight, a Moon Duel, the benches), and one copy of
+/// the fight loop a probe type keeps the program small (an inlined copy for a caller with a constant `start` added
+/// ~130 KB to the deployed binary, which costs rent).
+#[inline(never)]
 pub fn simulate_event<P: Probe>(a: &Build, b: &Build, sprint: [bool; 2], start: Option<[EventStart; 2]>, seed: u32, day: usize, probe: &mut P) -> Outcome {
     let need = |s: bool| if s { SPRINT_ULT_LV2_LV3 } else { ULT_LV2_LV3 };
     let d = day.clamp(1, DAYS);

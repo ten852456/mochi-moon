@@ -154,20 +154,37 @@ i('PITY_LEGEND', C.PITY_LEGEND);
 arr('DUPE_STARDUST', 'i64', C.RARITIES.map((r) => C.DUPE_STARDUST[r]));
 
 const file = new URL('./mochi-engine/src/farm_data.rs', import.meta.url);
+// The two power tables (UPGRADE_COST: 400 × 1.13^n, XP_TABLE: 2^(l/7)) hold what JS `**` gives, and V8 versions differ
+// in its last bit (Node 22 vs 26: 121 UPGRADE_COST entries, all past level 261, where costs pass 2^53). The truth is
+// the Node that runs the game server (Dockerfile node:22, and CI): on another Node these two lines are kept from the
+// file when writing, and a difference in them is only a note when checking. Every other line is checked exactly.
+const REF_NODE = 22;
+const refNode = Number(process.versions.node.split('.')[0]) === REF_NODE;
+const POW_LINE = /^pub const (UPGRADE_COST|XP_TABLE):/;
+const gen = out.join(NL).split(NL);
+const have = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n') : [];
+const kept: string[] = [];
+if (!refNode) {
+  for (let n = 0; n < gen.length; n++) {
+    if (POW_LINE.test(gen[n]) && have[n] !== gen[n] && POW_LINE.test(have[n] ?? '') && have[n].split(':')[0] === gen[n].split(':')[0]) {
+      kept.push(gen[n].slice(10, gen[n].indexOf(':')));
+      gen[n] = have[n];
+    }
+  }
+}
+const note = kept.length ? ` (Node ${process.versions.node}: ${kept.join(', ')} kept from the file, made on Node ${REF_NODE}; run on Node ${REF_NODE} to remake them)` : '';
 // CODEGEN_CHECK=1 (tests/onchain-sync-check.ts): compare with the checked-in file, write nothing, fail when it is stale
 if (process.env.CODEGEN_CHECK) {
-  const have = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-  if (have !== out.join(NL) + NL) {
-    // the first line that differs, so a stale file says what moved (Node version, data change)
-    const h = have.split('\n');
-    const k = out.join(NL).split(NL).findIndex((l, n) => l !== h[n]);
-    // every differing entry of that line (", "-separated): [entry index, file, now], to patch from another Node's run
-    const fe = (h[k] ?? '').split(', ');
-    const ne = (out.join(NL).split(NL)[k] ?? '').split(', ');
-    const d = ne.map((x, n) => [n, fe[n], x]).filter(([, a, b]) => a !== b);
+  const k = gen.findIndex((l, n) => l !== have[n]);
+  if (k >= 0 || have.length !== gen.length + 1) {
+    // every differing entry of the first differing line (", "-separated): [entry index, file, now], so a stale file
+    // says what moved, and a table can be patched from another Node's run
+    const fe = (have[k] ?? '').split(', ');
+    const d = (gen[k] ?? '').split(', ').map((x, n) => [n, fe[n], x]).filter(([, a, b]) => a !== b);
     console.error(`line ${k + 1} (node ${process.version}): ${d.length} entries differ: ${JSON.stringify(d)}`);
-    console.error(`stale: ${file.pathname} differs from the TS game data (run npm run ts-to-rust)`);
+    console.error(`stale: ${file.pathname} differs from the TS game data (run npm run ts-to-rust on Node ${REF_NODE})`);
     process.exit(1);
   }
-} else fs.writeFileSync(file, out.join(NL) + NL);
-console.log(`wrote farm_data.rs: ${ALL.length} parts, ${MAXLV} levels, farm v${F.FARM_VERSION}`);
+  if (note) console.log(`farm_data.rs matches${note}`);
+} else fs.writeFileSync(file, gen.join(NL) + NL);
+console.log(`wrote farm_data.rs: ${ALL.length} parts, ${MAXLV} levels, farm v${F.FARM_VERSION}${note}`);

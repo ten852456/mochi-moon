@@ -713,7 +713,10 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   if (towerSession) {
     approve.push(ix('set_tower_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(tw)]));
     if (tee()) approve.push(permissionIx(K_TOWER, tw));
-    if (tee()) {
+    // only a Tower made just now: its delegation has to reach the TEE first, and with no permission yet anyone reads
+    // it there. A Tower that exists is private to the owner and its old browser key: this browser's new key cannot
+    // read it until the approval below, so waiting for it only cost 90 s on every new browser (2026-12-11).
+    if (tee() && noTower) {
       say('connecting', L('กำลังรอหอคอยของคุณบน TEE…', 'waiting for your Tower on the TEE…'));
       for (let i = 0; i < 60 && !(await game.getAccountInfo(tw, 'confirmed').catch(() => null)); i++) await sleep(1500);
     }

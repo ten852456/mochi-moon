@@ -452,6 +452,8 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
 @media (max-width: 440px) {
   header > b.logo { font-size: 0; gap: 0; }
   header > b.logo .logo-moon { font-size: 20px; }
+  /* only the moon shows: it is still a whole finger's target (back to the town) */
+  header > b.logo { min-width: 44px; min-height: 40px; justify-content: center; }
   header .ver-chip { font-size: 11px; padding: 1px 6px; }
   /* the Simple / Detailed switch shows only its ⓘ (its name is in the tooltip and aria-label) */
   header .info-btn .ib-l, header .tut-open .hb-l, header .cx-open .hb-l { display: none; } /* the codex label too: it showed faintly beside its 40 px button */

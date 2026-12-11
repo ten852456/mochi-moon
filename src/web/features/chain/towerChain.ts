@@ -267,8 +267,27 @@ function vaultOf(t: Uint8Array, farm: { res: { crystal: number }; stardust: numb
 }
 /** the account store on chain (the Hero Book included) */
 export async function chainVault(): Promise<VaultView> {
-  const [t, farm] = await Promise.all([readTower(), chainFarm()]);
-  return vaultOf(t, farm);
+  const [t, farm, marketOpen] = await Promise.all([readTower(), chainFarm(), chainMarketOpen()]);
+  return { ...vaultOf(t, farm), marketOpen };
+}
+
+/**
+ * Whether the Moon Market is open on this network: its shards (["market", i], market.rs MARKET_SHARDS) exist. The
+ * town shows the Market from `vault.marketOpen` (the server's MARKET_OPEN off chain); without this, chain mode always
+ * said "The Market opens later". Made once and never closed: kept once seen, asked again at most once a minute.
+ */
+let marketSeen = false;
+let marketAskedAt = 0;
+async function chainMarketOpen(): Promise<boolean> {
+  if (marketSeen || Date.now() - marketAskedAt < 60_000) return marketSeen;
+  const c = chainParts();
+  if (!c) return false; // not connected yet: asked again at the next vault read
+  const keys = [0, 1, 2, 3].map((i) => c.pda([c.enc('market'), Uint8Array.from(le16(i))]));
+  const accs = await c.game.getMultipleAccountsInfo(keys, 'confirmed').catch(() => null);
+  if (!accs) return false; // a failed read is not an answer either
+  marketAskedAt = Date.now();
+  marketSeen = accs.some((a) => !!a);
+  return marketSeen;
 }
 
 type CrackOut = { ok: boolean; from: number; to: number; odds: number; bright?: number };

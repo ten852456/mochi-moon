@@ -878,6 +878,8 @@ let vaultAsked = false;
 let towerAsked = false;
 /** v5.1 prototype market asked for (fresh prices each visit) */
 let marketAsked = false;
+/** chain mode: a closed Market asked the store again once (marketOpen comes from the chain's market shards) */
+let marketRecheck = false;
 /** the store and the farm answered at least once (or failed): the hero pick stops waiting for them */
 let vaultTried = false;
 let farmTried = false;
@@ -999,6 +1001,14 @@ function renderTown() {
       }
       body += TU.towerHTML();
     } else if (b.id === 'market' && !VU.vault?.marketOpen) {
+      // chain mode: the store may have been read before the wallet connected (the market's shards unknown then):
+      // asked again once, and the window turns into the Market if its shards exist
+      if (chainOn() && !marketRecheck) {
+        marketRecheck = true;
+        void VU.loadVault(() => {
+          if (view === 'town') render();
+        });
+      }
       body = `<p>${L('ตลาดจะเปิดภายหลัง', 'The Market opens later.')}</p>`;
     } else if (b.id === 'market') {
       if (!marketAsked) {

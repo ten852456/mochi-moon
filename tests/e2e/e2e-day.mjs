@@ -99,13 +99,14 @@ async function flow(vp) {
     const why = await s.text('#panel > .toast');
     ok(`${L}: the first use says in one line what it did`, en ? /Bought what fits your build’s lines with today’s gold · Undo takes it all back/.test(why) : /ซื้อการ์ดที่เข้ากับสายของ build ให้แล้วด้วยเงินวันนี้ · กดเลิกทำเพื่อคืนทั้งหมด/.test(why), why);
     await s.shot('picked-undo-toast');
-    ok(`${L}: pick_for_me {day: 1, n: ${boughtN}} is sent`, (await sent('pick_for_me', (x) => x.day === 1 && x.n === boughtN)).length === 1, JSON.stringify(events.filter((x) => x.e === 'pick_for_me')));
+    // Undo before anything that waits: the toast runs out after about 4 s (waiting for the event first made this flaky)
     await s.tap('.undo-toast.on .ut-undo', 700);
     const r2 = await savedRun(s);
     ok(`${L}: Undo takes the whole pick back (gold, skills and the shop's cards as before)`, JSON.stringify(r2) === JSON.stringify(r0), JSON.stringify({ gold: r2.gold, skills: r2.skills.length }));
     await s.tap(PICK, 700);
     const r3 = await savedRun(s);
     ok(`${L}: a second tap buys the same cards again, without the first-use line`, JSON.stringify(r3) === JSON.stringify(r1) && !(await s.has('#panel > .toast')), await s.text('#panel > .toast'));
+    ok(`${L}: pick_for_me {day: 1, n: ${boughtN}} is sent once per tap`, (await (async () => { for (let i = 0; i < 30 && events.filter((x) => x.e === 'pick_for_me').length < 2; i++) await s.p.waitForTimeout(300); return events.filter((x) => x.e === 'pick_for_me' && x.day === 1 && x.n === boughtN).length === 2; })()), JSON.stringify(events.filter((x) => x.e === 'pick_for_me')));
     await s.p.waitForTimeout(4300); // the undo runs out
     const left = await s.p.evaluate(() => { const b = [...document.querySelectorAll('.pickme')].find((x) => x.getBoundingClientRect().width > 0); return b ? b.disabled : null; });
     ok(`${L}: nothing left to buy: the button is off`, left === true || (await savedRun(s)).gold >= 3, String(left));

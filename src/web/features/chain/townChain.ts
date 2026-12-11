@@ -1,4 +1,4 @@
-// The town on chain, client side (chain mode, the default on /play): the wallet's lasting Profile holds the town; the season's
+// The town on chain, client side (chain mode, opt-in with /play?chain=1): the wallet's lasting Profile holds the town; the season's
 // Monument holds the community total. Reads decode the Profile (farmBytes.ts) into a FarmState and build the same
 // FarmView the server sends (routes/farm.ts farmView), so the town UI works unchanged. Writes:
 //   farm_act     ops without a roll, one transaction

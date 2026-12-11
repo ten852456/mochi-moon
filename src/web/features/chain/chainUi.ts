@@ -1,5 +1,5 @@
 /**
- * On-chain mode (the default on /play; ?chain=0 = the server game): a wallet button in the screen's top bar (network, wallet, SOL, connection
+ * On-chain mode (opt-in: /play?chain=1; the server game is the default): a wallet button in the screen's top bar (network, wallet, SOL, connection
  * state; Connect when logged out) and a profile window with what the chain holds for this player.
  * Self-contained DOM + CSS: the game's screens are not touched (the button moves itself into their bars).
  */

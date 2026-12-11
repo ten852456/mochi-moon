@@ -21,7 +21,7 @@ import { hashSeed } from '../../sim/rng';
 import * as R from '../features/chain/runChain';
 import type * as Chain from '../features/chain/chain';
 import { friendlyChainError } from '../features/chain/chainErrors';
-import { chainOn } from '../features/chain/chainMode';
+import { chainOn, modeKey } from '../features/chain/chainMode';
 import type * as Board from '../features/chain/boardChain';
 import type * as ChainUi from '../features/chain/chainUi';
 
@@ -161,7 +161,7 @@ let rankedAsk: 'idle' | 'loading' | 'error' = 'idle';
 let rankedGen = 0;
 /** the hero-pick launch animation is playing (a re-render must not allow a second start) */
 let launching = false;
-/** on-chain mode (the default on /play; ?chain=0 = the server game): connection state; the hero choices of a run being started (from the chain's VRF) */
+/** on-chain mode (opt-in: /play?chain=1; the server game is the default): connection state; the hero choices of a run being started (from the chain's VRF) */
 let C: typeof Chain;
 let CU: typeof ChainUi;
 let CB: typeof Board;
@@ -252,7 +252,8 @@ let confirmConcede = false;
 let treeOpen: { id: string; cur: string | null; offer: string | null; own?: number; shop?: number } | null = null;
 
 // ---------- storage (per-browser convenience only; may be unavailable) ----------
-const RUN_KEY = 'arena.run.v7';
+/** the run in progress: one per game (the server game's and the on-chain game's, chainMode.modeKey) */
+const RUN_KEY = modeKey('arena.run.v7');
 const NAME_KEY = 'arena.name';
 function store(key: string, value: string | null) {
   try {
@@ -667,11 +668,15 @@ let pickDealt = false;
 const RUN_VIEWS = new Set<View>(['shop', 'relic', 'fighting', 'result', 'lastchance', 'mark', 'over']);
 const runActive = () => !!run && (run.phase === 'shop' || run.phase === 'relic' || run.phase === 'lastchance' || run.phase === 'mark');
 /**
- * Where Play (and a tap on the arena) leads: a run in progress where it was left; a finished run whose end screen was
- * left open (a reload, a closed tab) to that end screen, so its results stay one tap away (the arena's "Last run
- * results" button is out of reach since a tap on the arena enters it); else the hero pick.
+ * Where Play (and a tap on the arena) leads: a run in progress where it was left; a finished run whose reward was not
+ * asked for yet (the end screen asks for it) to that end screen, so nothing is lost; else the hero pick for the next
+ * run. A finished and paid run left open by a reload no longer comes back first: its results stay one tap away (the
+ * hero pick's "Last run" button, the arena's window).
  */
-const arenaView = (): View => (runActive() ? phaseView(run!) : run && (run.phase === 'won' || run.phase === 'dead') ? 'over' : 'title');
+/** the last run finished and its end screen was left (a reload): its results stay one tap away on the hero pick */
+const lastDone = () => !!run && (run.phase === 'won' || run.phase === 'dead');
+const arenaView = (): View =>
+  runActive() ? phaseView(run!) : run && (run.phase === 'won' || run.phase === 'dead') && !M.claimed(run.id) ? 'over' : 'title';
 
 const arenaAwaited = new Set<() => void>();
 /** The arena scene is up. If not (a tap right after the page opened), `then` runs once it is. */
@@ -1311,7 +1316,7 @@ function renderTitle() {
   <div class="pk-head${runActive() ? '' : ' has-moon'}">
     ${runActive() ? '' : MM.moonButtonHTML(mode, moonName(mode), moonMeta(mode))}
     <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
-    <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${shown.winTarget}`, `${shown.winTarget} wins`)} <span class="sep">·</span> ❤ ${shown.startHp} HP</p>
+    <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${shown.winTarget}`, `${shown.winTarget} wins`)} <span class="sep">·</span> ❤ ${shown.startHp} HP${!runActive() && lastDone() ? ` <span class="sep">·</span> <button class="pk-last" data-a="lastResults">${L('ผลรอบล่าสุด ▸', 'Last run ▸')}</button>` : ''}</p>
     <p class="pk-rules-full info-det">${esc(rules)}</p>
     ${runActive() ? '' : DE.eventCardHTML('pick', startEvent(pickMode))}
     ${!runActive() && FU.farm ? `<p class="pk-mine"><span class="own-have">${L(`มีแล้ว ${FU.farm.owned.length}/${HEROES.length}`, `Yours ${FU.farm.owned.length}/${HEROES.length}`)}</span><span class="own-trial">${L(`ทดลองเล่น ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`, `Trial ${FU.farm.rotation.filter((h) => !FU.farm!.owned.includes(h)).length}`)}</span></p>` : ''}
@@ -3478,18 +3483,21 @@ function renderTowerClimb() {
   const room = t.mode === 'room';
   // the detail panel is a drawer like the shop's skills (owner 2026-12-10: "hide it and show when hover only"): the
   // fight takes the width, a tab peeks in at the right edge, pointing at it (or tapping it) slides the panel out
+  // Speed, Skip and feedback sit on the scene, outside the drawer, so a phone (where the drawer is closed) still sees
+  // how to skip or speed up the climb
+  const ctl = `<div class="tc-ctl">
+    <button class="small speed-cycle" data-a="tcSpeed" aria-label="${esc(L(`ความเร็ว ${t.speed}x (กดเพื่อเปลี่ยน)`, `Speed ${t.speed}x (press to change)`))}">▶ ${t.speed}x</button>
+    ${room || t.mode === 'intro' ? `<button class="small" data-a="tcSkip" data-key="Space">⏭ ${L('ข้าม', 'Skip')}</button>` : ''}
+    ${feedbackBtnHTML('small ghost')}
+  </div>`;
   return `<div class="fightv tclimbv tc-peek${climbDrawer ? ' tc-open' : ''}">
-  <div class="fv-arena">${stageSlot(false, 'fv-slot')}</div>
+  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${ctl}</div>
   <aside class="fv-side glass tc-drawer" id="tc-drawer" aria-label="${esc(L('รายละเอียดการปีน', 'Climb details'))}">
   <button class="tc-pk" data-a="tcDrawer" aria-expanded="${climbDrawer}" aria-controls="tc-drawer" title="${esc(L('รายละเอียดการปีน', 'Climb details'))}">${TU.climbPeekHTML(t.mode, t.roomN)}<span class="tc-pk-arrow" aria-hidden="true">◂</span></button>
   <div class="tc-body">
   <div class="tw tc-info">${TU.climbInfoHTML(t.mode, t.roomN)}</div>
   <p id="tc-now" class="small">${esc(climbNow)}</p>${got ? `<p class="small">${got}</p>` : ''}${eggs}
-  <div class="actions mm-speed">
-    <button class="small speed-cycle" data-a="tcSpeed">▶ ${t.speed}x</button>
-    ${room || t.mode === 'intro' ? `<button class="small" data-a="tcSkip" data-key="Space">⏭ ${L('ข้าม', 'Skip')}</button><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button>` : ''}
-    ${feedbackBtnHTML('small ghost')}
-  </div>
+  ${room || t.mode === 'intro' ? `<div class="actions"><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button></div>` : ''}
   ${t.mode === 'tower' ? `<p class="small muted">${L('ลากขึ้นลงเพื่อดูแต่ละชั้น · แตะชั้นที่มีไฟเพื่อดูไฟต์', 'Drag up and down to see each floor · tap a lit floor to watch its fight')}</p>` : ''}
   <div class="actions"><button class="primary" data-a="tcBack" data-key="Enter Escape">${t.mode === 'tower' ? L('ดูผลและรางวัล', 'Result and rewards') : L('ข้ามไปดูผล', 'Skip to the result')}</button></div>
   </div>
@@ -4811,7 +4819,7 @@ export function startUI(st: Stage) {
   render();
 }
 
-// ---------- on-chain mode (the default on /play; ?chain=0 = the server game) ----------
+// ---------- on-chain mode (opt-in: /play?chain=1; the server game is the default) ----------
 /** UI actions with a random outcome → their chain code and argument */
 const CHAIN_ROLL: Record<string, (n: number, arg: string) => [number, number]> = {
   reroll: () => [3, 0],

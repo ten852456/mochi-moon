@@ -44,10 +44,19 @@ try {
   let lastDay = 0;
   for (let guard = 0; guard < FIGHTS * 12 && fights < FIGHTS; guard++) {
     const v = await s.view();
+    // a script stuck on one screen says where (and leaves a screenshot)
+    if (guard && guard % 40 === 0) { console.log(`guard ${guard}: ${fights} fights, on ${v}`); await s.shot(`guard-${guard}-${v}`); }
     if (v === 'town') { runs++; lastDay = 0; await startRun(); continue; }
     if (v === 'title') { await s.tap('.pk-card', 900); await s.tap('.pk-start', 1800); continue; }
     if (v === 'over') {
       await s.p.waitForTimeout(2500);
+      // a later run of a hero with a kept build: the Hero Book's compare window opens by itself; keep the old build
+      if (await s.has('.bv-modal')) {
+        await s.p.locator('.bv-modal [data-a="vaultDrop"]').first().click({ timeout: 3000 }).catch(() => {});
+        await s.p.waitForTimeout(800);
+        if (await s.has('.bv-modal')) await s.p.keyboard.press('Escape');
+        await s.p.waitForTimeout(400);
+      }
       await s.p.locator('.mm-over').first().click({ position: { x: 8, y: 8 }, timeout: 3000 }).catch(() => {});
       await s.p.waitForTimeout(600);
       await s.p.locator('.re-again').first().click({ force: true, timeout: 3000 }).catch(() => {}); // the same hero again, straight to the shop

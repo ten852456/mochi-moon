@@ -4,7 +4,7 @@
  * (404) or the server is down, so the screens show local data or nothing instead of breaking.
  * Responses are read loosely (several field names accepted) so small shape changes on the server don't break the UI.
  */
-import { chainOn } from '../chain/chainMode';
+import { chainOn, modeKey } from '../chain/chainMode';
 import { EGG_KINDS, type EggKind } from '../../../sim/cosmetics';
 import { L, getLang } from '../../../shared/i18n';
 import type { Build } from '../../../sim/types';
@@ -298,7 +298,7 @@ export interface Leaderboard {
   chain?: { note: string; private?: boolean };
 }
 export async function getLeaderboard(period: Period): Promise<Leaderboard | null> {
-  // chain mode (the default on /play): the Tower board comes from the chain, not the server (loaded only then: it
+  // chain mode (opt-in, /play?chain=1): the Tower board comes from the chain, not the server (loaded only then: it
   // pulls in web3; the Ranked board is read by ui.ts from boardChain.ts)
   if (period === 'tower' && chainOn()) {
     return import('../chain/rankChain').then((m) => m.chainTowerLeaderboard()).catch((e) => { console.warn('[chain] leaderboard', e); return null; });
@@ -414,7 +414,8 @@ export function bestNote(runId: string): FightNote | null {
   return fightNotes(runId).reduce<FightNote | null>((b, x) => (!b || x.score > b.score ? x : b), null);
 }
 
-const HIST_KEY = 'mochi.history.v1';
+/** this browser's finished runs: one list per game (chainMode.modeKey) */
+const HIST_KEY = modeKey('mochi.history.v1');
 export const localHistory = () => getJSON<RunSummary[]>(HIST_KEY, []);
 export function saveLocalRun(r: RunSummary) {
   const list = localHistory().filter((x) => x.runId !== r.runId);

@@ -419,7 +419,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 const qs = (o: Record<string, string | number | undefined>) =>
   new URLSearchParams(Object.entries(o).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== '').map(([k, v]) => [k, String(v)])).toString();
 
-/** chain mode (the default on /play; `?chain=0` = the server game): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
+/** chain mode (opt-in: `/play?chain=1`; the server game is the default): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
 const chainMode = chainOn;
 const town = () => import('../features/chain/townChain');
 /** chain mode: the Tower and the Hero Book live in the wallet's Tower account (features/chain/towerChain.ts) */

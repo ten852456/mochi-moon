@@ -1,5 +1,5 @@
 /**
- * On-chain mode (the default on /play; `?chain=0` = the server game): the authoritative run lives in the `mochi-game` program (onchain/programs/mochi-game),
+ * On-chain mode (opt-in: `/play?chain=1`; the server game is the default): the authoritative run lives in the `mochi-game` program (onchain/programs/mochi-game),
  * whose rules are the Rust port of src/sim (bit-exact, sim v22). Randomness: onchain/docs/RANDOMNESS.md.
  *
  * Wallets: the owner is Phantom (or a burner key with `&wallet=burner`). A new wallet approves twice (Phantom shows
@@ -146,7 +146,7 @@ export class StaleState extends Error {}
 /** forget queued local actions (after a resync the local state they were built on is gone) */
 export const chainDropQueue = () => { queue.length = 0; };
 
-/** chain mode is the default on /play (chainMode.ts); `?chain=0` opens the old server game */
+/** chain mode is opt-in on /play (`?chain=1`, chainMode.ts); the server game is the default */
 
 let cfg: ChainConfig | null = null;
 let base: Connection;

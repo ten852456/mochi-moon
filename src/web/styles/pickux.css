@@ -246,3 +246,9 @@ html[data-perf='low'] .pk-front .hero-art { animation: none; }
 @media (max-width: 1180px), (max-height: 560px) { .pk-mine { display: flex; } }
 /* a phone on its side: the counts sit beside the wins / HP pill, so the head stays one row above the cards */
 @media (max-height: 520px) { .pk-mine { display: inline-flex; vertical-align: middle; margin: 4px 0 0 6px; } }
+
+/* the last run's results, one tap away after a reload (Play now opens the hero pick, not the old end screen) */
+#panel .pk-rules .pk-last { all: unset; cursor: pointer; pointer-events: auto; color: #ffe2a0 !important; background: none !important; box-shadow: none !important; border: 0 !important;
+  text-decoration: underline; text-underline-offset: 3px; font-weight: 700; padding: 6px 2px; margin: -6px 0; min-height: 0 !important; }
+#panel .pk-rules .pk-last::before, #panel .pk-rules .pk-last::after { display: none !important; }
+#panel .pk-rules .pk-last:focus-visible { outline: 2px solid var(--moon, #ffe2a0); border-radius: 6px; }

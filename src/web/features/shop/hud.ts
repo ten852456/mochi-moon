@@ -35,15 +35,16 @@ export function moonSvg(day: number) {
  * The top band: HP, Day, Wins (+ rating, streak). `extra` goes on the right (give-up button). `gold` (a coin pill)
  * shows only on a phone held upright, where the band is the one compact HUD row (shop3.css). `size` ("one fight,
  * about 2 min") shows only on a phone held sideways, where the hero panel has no room for it (daySize.css). `event`:
- * the run's Daily Event chip (features/event/dailyEvent.ts; hidden on a phone held upright).
+ * the run's Daily Event chip (features/event/dailyEvent.ts; hidden on a phone held upright). `lead`: first, at the
+ * top-left (the back-to-town corner, ui.ts homeCornerHTML).
  */
-export function hudHTML(r: RunState, streak: string, extra: string, gold = '', size = '', event = '') {
+export function hudHTML(r: RunState, streak: string, extra: string, gold = '', size = '', event = '', lead = '') {
   const START_HP = startHpOf(r);
   const WIN_TARGET = winTargetOf(r);
   const pct = Math.max(0, Math.min(100, (r.hp / START_HP) * 100));
   const low = r.hp <= START_HP * 0.3;
   const stars = Array.from({ length: WIN_TARGET }, (_, i) => `<i class="hud-star${i < r.wins ? ' on' : ''}" data-star="${i}">${STAR}</i>`).join('');
-  return `<div class="sv-top hud" role="group" aria-label="${L('สถานะรอบนี้', 'This run')}">
+  return `<div class="sv-top hud" role="group" aria-label="${L('สถานะรอบนี้', 'This run')}">${lead}
     <div class="hud-chip hud-hp${low ? ' low' : ''}${r.ghost ? ' ghost' : ''}" data-hud="hp" aria-label="${L('เลือด', 'HP')} ${r.hp}/${START_HP}">
       ${HEART}<span class="hud-body"><span class="hud-line"><span class="hud-k">${L('เลือด', 'HP')}</span><b class="hud-n">${r.hp}</b><small class="hud-of">/${START_HP}</small>${
         r.ghost ? `<span class="hud-tag">${L('กึ่งวิญญาณ', 'half-spirit')}</span>` : ''

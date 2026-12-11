@@ -151,6 +151,14 @@
   .shopv.shop2 .hud .hud-gold .gold-n { font-size: 20px; }
   .shopv.shop2 .hud .stats-right { order: 9; margin-left: 0; display: flex; gap: 4px; }
   .shopv.shop2 .hud .cx-hud { display: none; } /* the codex is in the header */
+  /* the back-to-town corner first, as an icon; the mode's moon gives it the room (the run path and the hero pick show
+     the mode) */
+  #panel .shopv.shop2 .hud .home-corner { width: 34px; min-width: 34px; height: 38px; min-height: 38px; padding: 0; border-radius: 12px; }
+  .shopv.shop2 > .sv-top.hud { gap: 4px; }
+  .shopv.shop2 .hud .hud-gold .gold-pill { padding-right: 7px; }
+  .shopv.shop2 .hud .home-corner .hc-l, .shopv.shop2 .hud .amm-badge { display: none; }
+  /* the wins out of how many: the run path under the row says it ("wins 0/10"); Give up at the row's end fits the screen */
+  .shopv.shop2 .hud-wins .hud-of { display: none; }
   #panel .shopv.shop2 .hud .stats-right > button { min-width: 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; font-size: 14px; overflow: hidden; }
   #panel .shopv.shop2 .hud .concede-btn { font-size: 0 !important; }
   #panel .shopv.shop2 .hud .concede-btn::before { content: '🏳'; font-size: 15px; }
@@ -283,6 +291,7 @@
   .shopv.shop2 .hud-chip { padding: 0 5px 0 4px; }
   .shopv.shop2 .hud .hud-gold .gold-pill { padding-right: 7px; }
   #panel .shopv.shop2 .hud .stats-right > button { min-width: 34px; width: 34px; }
+  .shopv.shop2 .hud-hp .hud-of { display: none; } /* room for the back-to-town corner */
 }
 /* phones sideways: the toast sits low and small */
 @media (orientation: landscape) and (max-height: 500px) {

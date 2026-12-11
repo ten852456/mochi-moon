@@ -5,6 +5,7 @@
 import { setLangValue, type Lang } from '../../shared/i18n';
 import { track, visitorId } from '../app/track';
 import { esc } from '../ui/html';
+import { followLangInUrl, setPageMeta, urlLang } from '../ui/pageMeta';
 import './landing.css';
 import type { SiteFacts } from './siteFacts';
 
@@ -33,12 +34,16 @@ declare const __APP_VERSION__: string;
   addEventListener('unhandledrejection', hold);
 }
 
-// old share links (/?replay=…, /?chain=1 …) belong to the game: send them there untouched
-if (location.search) location.replace('/play' + location.search + location.hash);
+// old share links (/?replay=…, /?chain=1 …) belong to the game: send them there untouched. ?lang=en|th alone is the
+// landing page in that language (the address search engines list, sitemap.xml)
+const toGame = [...new URLSearchParams(location.search).keys()].some((k) => k !== 'lang');
+if (toGame) location.replace('/play' + location.search + location.hash);
 
 const LANG_KEY = 'mochi.lang';
 // the saved choice, else the browser's language, like the game (i18n/lang.ts initLang): a Thai browser gets Thai
 let lang: Lang = (() => {
+  const inUrl = urlLang();
+  if (inUrl) return inUrl;
   let saved: string | null = null;
   try {
     saved = localStorage.getItem(LANG_KEY);
@@ -99,7 +104,7 @@ function heroHTML() {
   return `<header class="hero" id="top">
     <div class="night" data-drift aria-hidden="true"><i></i></div>
     <div class="moon" aria-hidden="true"></div>
-    <picture class="group"><source media="(max-width: 640px) and (orientation: portrait), (max-height: 520px)" srcset="${IMG}group-compact.webp" width="780" height="520"><source media="(min-width: 1500px)" srcset="${IMG}group-wide-l.webp" width="1920" height="624"><img src="${IMG}group-wide.webp" alt="" width="1600" height="520" fetchpriority="high"></picture>
+    <picture class="group"><source media="(max-width: 640px) and (orientation: portrait), (max-height: 520px)" srcset="${IMG}group-compact.webp" width="780" height="520"><source media="(min-width: 1500px)" srcset="${IMG}group-wide-l.webp" width="1920" height="624"><img src="${IMG}group-wide.webp" alt="${t('The Mochi Moon heroes under the full moon', 'เหล่าฮีโร่ Mochi Moon ใต้พระจันทร์เต็มดวง')}" width="1600" height="520" fetchpriority="high"></picture>
     <div class="hero-in">
       <img class="hero-logo" src="${IMG}logo.webp" alt="Mochi Moon" width="560" height="153">
       <h1>${t('<span>Draft the build.</span> <span>It fights for you.</span>', '<span>จัดบิลด์ให้เทพ</span> <span>แล้วปล่อยให้มันสู้แทน</span>')}</h1>
@@ -114,14 +119,15 @@ function heroHTML() {
   </header>`;
 }
 
-/** a real picture of the game (recorded on a local server) */
-const shot = (id: string) => `<div class="screen"><img src="${IMG}game-${id}-${lang}.webp" alt="" width="768" height="432" loading="lazy" decoding="async"></div>`;
+/** a real picture of the game (recorded on a local server); `about` = its caption, as the alt text for search */
+const shot = (id: string, about: string) =>
+  `<div class="screen"><img src="${IMG}game-${id}-${lang}.webp" alt="${esc(t('In the game: ', 'ในเกม: ') + about.replace(/<[^>]+>/g, ''))}" width="768" height="432" loading="lazy" decoding="async"></div>`;
 function pic(id: string, h: string, p: string) {
-  return `<figure class="clip c-${id}">${shot(id)}<figcaption><h3>${h}</h3><p>${p}</p></figcaption></figure>`;
+  return `<figure class="clip c-${id}">${shot(id, h)}<figcaption><h3>${h}</h3><p>${p}</p></figcaption></figure>`;
 }
 /** one step of a run: its number, a real picture, one line */
 function step(n: number, id: string, h: string, p: string) {
-  return `<li class="step"><span class="num" aria-hidden="true">${n}</span>${shot(id)}<h3>${h}</h3><p>${p}</p></li>`;
+  return `<li class="step"><span class="num" aria-hidden="true">${n}</span>${shot(id, h)}<h3>${h}</h3><p>${p}</p></li>`;
 }
 /** one size of play: its name, what it takes, one line */
 function size(name: string, takes: string, p: string, tag = '') {
@@ -313,7 +319,15 @@ let build = 0;
  * measure). A language switch replaces everything at once.
  */
 function render(first = false) {
-  document.documentElement.lang = lang;
+  setPageMeta(
+    lang,
+    '/',
+    t('Mochi Moon: draft the build, it fights for you', 'Mochi Moon: จัดบิลด์ให้เทพ แล้วปล่อยให้มันสู้แทน'),
+    t(
+      "Mochi Moon is a cozy auto-battler. Pick a hero, stack skills that combo, and your build battles other players' builds. Free prototype on web and phone.",
+      'Mochi Moon เกม auto-battler สุดน่ารัก เลือกฮีโร่ ซื้อสกิลให้คอมโบกัน แล้วบิลด์ของคุณจะสู้กับบิลด์ของผู้เล่นคนอื่น ต้นแบบเล่นฟรีบนเว็บและมือถือ',
+    ),
+  );
   for (const fn of ends) fn();
   ends = [];
   const mine = ++build;
@@ -382,6 +396,7 @@ root.addEventListener('click', (e) => {
   if (lng) {
     lang = lng.dataset.lang === 'th' ? 'th' : 'en';
     setLangValue(lang);
+    followLangInUrl(lang);
     try {
       localStorage.setItem(LANG_KEY, lang); // the game follows the same choice
     } catch {
@@ -448,7 +463,7 @@ root.addEventListener('submit', async (e) => {
   }
 });
 
-if (!location.search) {
+if (!toGame) {
   setLangValue(lang);
   render(true);
   track('landing_view', { lang });

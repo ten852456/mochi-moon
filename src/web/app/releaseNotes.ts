@@ -18,6 +18,18 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.11',
+    date: '2026-12-11',
+    th: [
+      'ปุ่มมุมซ้ายบนพากลับได้ทุกหน้า: ในเมือง โลโก้ Mochi Moon พาไปหน้าแรกของเว็บ · ในร้านและหน้าผลไฟต์ ปุ่ม 🏠 เมือง พากลับเมือง (รอบยังรออยู่ เล่นต่อได้)',
+      'ร้านบนมือถือแนวตั้ง: ปุ่มยอมแพ้ไม่ล้นขอบจอแล้ว',
+    ],
+    en: [
+      'The top-left corner takes you back on every screen: in the town the Mochi Moon logo opens the home page · in the shop and after a fight the 🏠 Town button goes to the town (the run waits for you)',
+      'Shop on an upright phone: Give up no longer runs off the edge of the screen',
+    ],
+  },
+  {
     v: '0.0.10',
     date: '2026-12-11',
     th: [

@@ -2030,7 +2030,7 @@ function renderShop() {
   // One screen, no page scroll: the hero on the left, the bunny's stall (cards) beside it. Wide: the skill row and the
   // fight bar under the cards, the full list a sheet (List ▴). Sideways phone: the list in a drawer at the right edge.
   return `<div class="shopv shop2${wide ? ' shop-wide' : ''}${drawerOpen ? ' drawer-open' : ''}">
-  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold), DS.sizeText(DS.dayMinutes()), DE.eventCardHTML('run', cleanEvent(r.event)))}
+  ${hudHTML(r, streakText(r.streak), `${hdrGearHTML()}<button class="small ghost cx-hud" data-codex="run" title="${esc(L('คู่มือ', 'Codex'))}" aria-label="${esc(L('เปิดคู่มือ', 'Open the codex'))}">📖</button>${concedeHTML()}`, goldPillHTML(r.gold), DS.sizeText(DS.dayMinutes()), DE.eventCardHTML('run', cleanEvent(r.event)), homeCornerHTML())}
   ${runPathHTML(r, DS.dayMinutes())}
   <aside class="sv-side">
     ${stageSlot(true, 'sv-slot')}
@@ -2674,6 +2674,15 @@ function noteFight(r: R.RunState, f: FightResponse, build: Build, day: number) {
 
 /** Phones upright hide the site header on the shop and the result (as the town and the fight do); this gear shows it
  * (language, sound, help, settings) and any other tap folds it again (the townSettings listener on #panel). */
+/**
+ * The top-left corner of the run screens that hide the site header (the shop, a fight's result): back to the town,
+ * the game's home. The header's logo does the same where the header shows (layout.css shows this button only where
+ * it is hidden). Owner report 2026-12-11: a tap on the top-left corner did nothing there. `leave` = the result's
+ * "Leave for now" (the run waits, its day clock is saved).
+ */
+const homeCornerHTML = (a: 'town' | 'leave' = 'town') =>
+  `<button class="home-corner" data-a="${a}" aria-label="${esc(L('กลับเมือง', 'Back to town'))}" title="${esc(L('กลับเมือง · รอบนี้รออยู่ เล่นต่อได้ทุกเมื่อ', 'Back to the town · the run waits, go on any time'))}">${icon('home', 22)}<span class="hc-l">${L('เมือง', 'Town')}</span></button>`;
+
 const hdrGearHTML = () =>
   `<button class="small ghost hdr-gear" data-a="townSettings" aria-label="${esc(L('ตั้งค่า ภาษา เสียง และคู่มือ', 'Settings, language, sound and help'))}" aria-expanded="${document.body.classList.contains('hdr-open')}">${icon('gear', 22)}</button>`;
 
@@ -2696,7 +2705,7 @@ function renderResult() {
     })
     : '';
   return `<div class="resv">
-  ${hdrGearHTML()}${feedbackBtnHTML('small ghost')}
+  ${goesOn ? (document.querySelector('.gd-root') ? '' : homeCornerHTML('leave')) : homeCornerHTML('town')}${hdrGearHTML()}${feedbackBtnHTML('small ghost')}
   <div class="rv-side">
   ${stageSlot(false, 'rv-slot')}
   <div class="mm-result ${f.won ? 'won' : 'lost'}">

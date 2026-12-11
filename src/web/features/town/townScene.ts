@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { BUILDINGS } from './townData';
 import { IMAGES } from '../../art/assets';
 import { ZOOM } from '../../app/view';
-import { setSceneCap } from '../../app/perf';
+import { capScene } from '../../app/perf';
 import { onStagePlaced, stageScale } from '../../app/layout';
 import { sceneFont } from '../../ui/sceneText';
 import { isBigText, onBigText } from '../../ui/textSize';
@@ -39,7 +39,7 @@ const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
 const LABEL_MAX = 21;
 const TAG_GROW = 2.05;
 const LOOK_WAIT_MS = 2500;
-/** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
+/** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts capScene) */
 const TOWN_FPS = 30;
 
 /**
@@ -173,10 +173,8 @@ export class TownScene extends Phaser.Scene {
     this.life.onHeroTap = (id) => this.onSelect?.(id);
     this.moments = new TownMoments(this, this.life, (r) => this.barAt(r), (r) => this.bumpPill(r));
 
-    // 30 fps while the town is on screen; the fight lifts the cap (main.ts sleeps one scene and wakes the other)
-    setSceneCap(TOWN_FPS);
-    this.events.on(Phaser.Scenes.Events.WAKE, () => setSceneCap(TOWN_FPS));
-    this.events.on(Phaser.Scenes.Events.SLEEP, () => setSceneCap(0));
+    // 30 fps while the town is on screen (main.ts sleeps one scene and wakes the other; the cap follows)
+    capScene(this, TOWN_FPS);
     this.refreshLabels();
     // the map's text follows the zoom and the Large text setting; a drag or pinch in flight is left alone
     onStagePlaced(() => this.syncText());

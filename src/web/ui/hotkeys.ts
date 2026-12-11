@@ -114,6 +114,7 @@ function onKeyUp(e: KeyboardEvent) {
 }
 
 /** add the key caps to marked buttons that have none; focus a new `data-key-autofocus` button (keyboard devices) */
+const KEYED = '[data-key], [data-key-focus], [data-key-cap]';
 function decorate() {
   for (const el of root.querySelectorAll<HTMLElement>('[data-key]:not([data-kb]), [data-key-focus]:not([data-kb]), [data-key-cap]:not([data-kb])')) {
     el.dataset.kb = '1';
@@ -148,8 +149,11 @@ export function initHotkeys(panel: HTMLElement) {
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', () => (held = ''));
   let queued = false;
-  new MutationObserver(() => {
-    if (queued) return;
+  // the fight's HUD repaints its chips, HP text and feed many times a second: only added elements that carry (or
+  // hold) a key need a look, so those repaints cost no scan of the whole panel
+  const keyed = (n: Node) => n instanceof Element && (n.matches(KEYED) || !!n.querySelector(KEYED));
+  new MutationObserver((recs) => {
+    if (queued || !recs.some((r) => Array.prototype.some.call(r.addedNodes, keyed))) return;
     queued = true;
     queueMicrotask(() => {
       queued = false;

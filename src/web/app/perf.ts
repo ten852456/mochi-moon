@@ -7,7 +7,8 @@
  * - arena:    falling petals, bunnies hopping in the stands
  * - town:     the hover glow on buildings (a WebGL shader per building); how many townsfolk, moon motes and particles
  *             the living town runs (townLife.ts). The town also caps itself at 30 fps while it is on screen
- *             (setSceneCap): its motion is slow, so the extra frames only cost battery.
+ *             (capScene): its motion is slow, so the extra frames only cost battery. A fight and the Tower cap
+ *             themselves at 60 on faster screens (120 / 144 Hz): the same motion for half or a third of the work.
  * - page:     the DOM night sky, glass blur, purely decorative looping CSS animations (html[data-perf])
  *
  * Auto mode: phones start at medium (low if the browser reports ≤ 2 GB memory or data saver), computers start at
@@ -198,20 +199,72 @@ let stepped = 0;
  */
 export const loopLimit = (p: Profile) => (p.fps ? p.fps + 2 : 0);
 
-/** a lower cap the scene on screen asks for (the town: 30), 0 = none */
+/** the cap the scenes on screen ask for (the town: 30; a fight and the Tower: 60), 0 = none */
 let sceneCap = 0;
+/** each scene's cap while it is on screen (capScene) */
+const sceneCaps = new Map<string, number>();
+const RATES = [60, 75, 90, 120, 144, 165, 180, 240];
+/**
+ * The screen's refresh rate, rounded to a common one: from the shortest time between two rAF ticks this last second
+ * (a busy phone misses ticks, so an average would read a 120 Hz screen as 90). 60 until the loop has run.
+ */
+let shortestTick = Infinity;
+let screenHz = 60;
+function displayHz() {
+  return screenHz;
+}
+function readHz() {
+  if (shortestTick < Infinity) {
+    const f = 1000 / shortestTick;
+    screenHz = f < 40 ? 60 : RATES.reduce((a, b) => (Math.abs(b - f) < Math.abs(a - f) ? b : a));
+  }
+  shortestTick = Infinity;
+}
+/**
+ * Phaser's fps.limit for a scene cap. 30: as loopLimit (a little higher, see there). 60 and up only matters on
+ * screens faster than ~100 Hz (120 / 144 Hz phones and monitors draw a fight two or three times as often for the
+ * same motion): step every n-th screen tick, with the limit half a tick early so timing jitter never skips one.
+ */
+function sceneLimit(fps: number) {
+  if (fps <= 30) return fps + 2;
+  const hz = displayHz();
+  const ticks = Math.round(hz / fps);
+  return ticks < 2 ? 0 : Math.round((hz / (ticks - 0.5)) * 10) / 10;
+}
 /** the tighter of the tier's cap and the scene's cap */
 const capOf = (p: Profile) => {
   const a = loopLimit(p);
-  const b = sceneCap ? sceneCap + 2 : 0;
+  const b = sceneCap ? sceneLimit(sceneCap) : 0;
   return a && b ? Math.min(a, b) : a || b;
 };
 
-/** The scene on screen asks for a frame cap (0 = lift it). The tier's own cap still applies when lower. */
-export function setSceneCap(fps: number) {
-  if (fps === sceneCap) return;
-  sceneCap = fps;
-  applyFps(perf());
+/** The cap of the scenes running now: the highest any of them asks for, none if one of them asks for none. */
+function runningCap() {
+  const running = game?.scene.getScenes(true) ?? [];
+  let cap = 0;
+  for (const sc of running) {
+    const c = sceneCaps.get(sc.sys.settings.key);
+    if (!c) return 0;
+    cap = Math.max(cap, c);
+  }
+  return cap;
+}
+
+/**
+ * A scene's frame cap while it is on screen (call it in create()): the town 30, a fight and the Tower 60. The UI keeps
+ * one scene awake and sleeps the rest (main.ts show()); the cap follows whichever is awake. The tier's own cap still
+ * applies when lower.
+ */
+export function capScene(scene: Phaser.Scene, fps: number) {
+  sceneCaps.set(scene.sys.settings.key, fps);
+  const again = () => {
+    const c = runningCap();
+    if (c === sceneCap) return;
+    sceneCap = c;
+    applyFps(perf());
+  };
+  for (const e of ['create', 'wake', 'sleep', 'shutdown']) scene.events.on(e, again);
+  again();
 }
 
 function applyFps(p: Profile) {
@@ -377,10 +430,20 @@ function fieldMetrics(g: Phaser.Game) {
 export function attachPerf(g: Phaser.Game) {
   game = g;
   fieldMetrics(g);
-  g.events.on('poststep', () => stepped++);
+  g.events.on('poststep', () => {
+    stepped++;
+    // the tick this step ran on: one screen refresh (rawDelta is the time since the tick before, stepped or not)
+    const d = g.loop.rawDelta;
+    if (d > 2 && d < shortestTick) shortestTick = d;
+  });
   onPerf(applyFps);
   watchdog.reset();
-  setInterval(() => watchdog.tick(), 1000);
+  setInterval(() => {
+    watchdog.tick();
+    // a 60 cap depends on the screen's rate, known once the loop has run a second (and a window can change screens)
+    readHz();
+    if (sceneCap > 30 && !document.hidden) applyFps(perf());
+  }, 1000);
   document.addEventListener('visibilitychange', () => watchdog.reset());
 }
 
@@ -399,6 +462,22 @@ export function perfInfo() {
     /** textures in memory, and how many of them are hero looks (chibi.ts keeps a limited number) */
     textures: keys.length,
     chibi: keys.filter((k) => k.startsWith('chibi_')).length,
+    /** per scene: running or not, game objects (containers counted with what they hold), tweens and timers alive */
+    scenes: game ? Object.fromEntries(game.scene.getScenes(false).map((sc) => [sc.sys.settings.key, sceneCounts(sc)])) : {},
   };
+}
+
+function sceneCounts(sc: Phaser.Scene) {
+  let objects = 0;
+  const walk = (list: Phaser.GameObjects.GameObject[]) => {
+    for (const o of list) {
+      objects++;
+      const sub = (o as unknown as { list?: Phaser.GameObjects.GameObject[] }).list;
+      if (sub) walk(sub);
+    }
+  };
+  walk(sc.sys.displayList?.list ?? []);
+  const sys = sc.sys as unknown as { tweens?: { getTweens?: () => unknown[] }; time?: { getAll?: () => unknown[] } };
+  return { on: sc.sys.isActive() && !sc.sys.isSleeping(), visible: sc.sys.isVisible(), objects, tweens: sys.tweens?.getTweens?.().length ?? 0, timers: sys.time?.getAll?.().length ?? 0 };
 }
 if (typeof window !== 'undefined') (window as unknown as { __perf: typeof perfInfo }).__perf = perfInfo;

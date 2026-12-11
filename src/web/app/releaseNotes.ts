@@ -18,6 +18,18 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.12',
+    date: '2026-12-11',
+    th: [
+      'เมืองบนมือถือ: ปุ่มเล่นอยู่ตรงกลางแล้ว และบอกว่าพาไปไหน (สนามประลอง หรือ เล่นต่อ · วันที่ n)',
+      'ปุ่มหอคอยกับฮีโร่อยู่สองข้างปุ่มเล่น เห็นชัดและกดง่ายขึ้น',
+    ],
+    en: [
+      'Town on a phone: the Play button now sits in the middle and says where it goes (Arena, or Resume · Day n)',
+      'The Tower and Heroes buttons sit on each side of Play, easier to see and tap',
+    ],
+  },
+  {
     v: '0.0.11',
     date: '2026-12-11',
     th: [

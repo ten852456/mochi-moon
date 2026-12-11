@@ -406,6 +406,8 @@ pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3], rule: u8, ration: u8, s
     let a = &ctx.accounts;
     // the Tower outlives the season: only THE season may open its record (Config), not any season passed in
     season_current(&a.config, &a.season)?;
+    // a season keeps the Tower rules it went Active with: a program with other floors climbs only in a newer season
+    require!(a.season.tower_version == TOWER_FIGHT_VERSION as u16, GameError::SimVersion);
     let (sid, day, slot) = (a.season.id, game_day(town::now_ms()?), Clock::get()?.slot);
     let (owner, no) = {
         let mut t = a.tower.load_mut()?;

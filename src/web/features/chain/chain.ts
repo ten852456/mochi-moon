@@ -25,7 +25,7 @@
  * not in those files: it is the program's Config (`current_season`), read at every connect (seasonConfig.ts).
  */
 import './chainPolyfill';
-import { chainOn } from './chainMode';
+import { chainOn, setChainNoLink } from './chainMode';
 export { chainOn } from './chainMode';
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { ed25519 } from '@noble/curves/ed25519';
@@ -37,6 +37,7 @@ import { SKILL_LIST, VARIANTS } from '../../../sim/skills';
 import { LINES, type Bonus, type Build, type SkillInstance } from '../../../sim/types';
 import { BONUS_KINDS } from '../../../sim/links';
 import { RELICS, RELIC_DAYS } from '../../../sim/relics';
+import { TOWER_FIGHT_VERSION } from '../../../sim/towerFight';
 import { costText, SESSION_LOW, SESSION_TOP_UP, setupCost, SIZES, sol, type Acct, type SetupCost } from './setupCost';
 import { friendlyChainError, gameErrorOf } from './chainErrors';
 import { canConnect, canJoin, isConfig, isGameSeason, readConfig, readGameSeason, seasonPhase, type SeasonPhase } from './seasonConfig';
@@ -756,6 +757,8 @@ export interface ChainSeason {
   nextStart: number;
   /** unix seconds of this read */
   at: number;
+  /** the current season's Tower fight version (GameSeason.tower_version: the floors its climbs use; 0 = unknown) */
+  tower: number;
 }
 /** the season can't be played from this browser now (no Config, no season, over for a new wallet, unreadable) */
 export class SeasonUnavailable extends Error {
@@ -779,7 +782,7 @@ async function readSeasonNow(): Promise<ChainSeason> {
   const [ca] = await base.getMultipleAccountsInfo([configPda()], 'confirmed');
   const cd = ca ? new Uint8Array(ca.data) : null;
   const bound = cfg?.season ?? 0;
-  const empty = { current: 0, bound, state: -1, start: 0, end: 0, next: 0, nextStart: 0, at };
+  const empty = { current: 0, bound, state: -1, start: 0, end: 0, next: 0, nextStart: 0, at, tower: 0 };
   if (!cd) return { ...empty, phase: 'noconfig' };
   if (!isConfig(cd) || !ca!.owner.equals(prog())) return { ...empty, phase: 'bad' };
   const c = readConfig(cd);
@@ -791,15 +794,18 @@ async function readSeasonNow(): Promise<ChainSeason> {
     return d && isGameSeason(d) ? readGameSeason(d) : null;
   };
   const cur = c.current ? row(c.current) : null, nxt = c.next ? row(c.next) : null;
-  return { phase: seasonPhase(c, cur, at), current: c.current, bound, state: cur?.state ?? -1, start: cur?.start ?? 0, end: cur?.end ?? 0, next: c.next, nextStart: nxt?.start ?? 0, at };
+  return { phase: seasonPhase(c, cur, at), current: c.current, bound, state: cur?.state ?? -1, start: cur?.start ?? 0, end: cur?.end ?? 0, next: c.next, nextStart: nxt?.start ?? 0, at, tower: cur?.tower ?? 0 };
 }
 let seasonView: ChainSeason | null = null;
 const seasonFns: (() => void)[] = [];
 /** the last season read (null before the first connect) */
 export const chainSeason = () => seasonView;
 export const onChainSeason = (f: () => void) => { seasonFns.push(f); };
+/** a season made by a program from before this build's Tower rules (0 = unknown: this build's) */
+export const seasonTowerOld = (tower: number) => tower > 0 && tower < TOWER_FIGHT_VERSION;
 function setSeasonView(v: ChainSeason) {
   seasonView = v;
+  setChainNoLink(seasonTowerOld(v.tower));
   for (const f of seasonFns) f();
 }
 let seasonCheck: Promise<ChainSeason | null> | null = null;

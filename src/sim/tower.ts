@@ -187,7 +187,7 @@ export const floorHpP = (n: number) => P(FLOOR_HP[Math.max(1, Math.min(TOWER_FLO
 export const floorAtkP = (n: number) => P(FLOOR_ATK[Math.max(1, Math.min(TOWER_FLOORS, n)) - 1]);
 /**
  * The first scale (tower fight v1), kept for two users: rules 3 (equipment, off), whose FLOOR_CURVE (towerGear.ts) was
- * tuned on top of it, and the chain game until the Rust engine is re-ported (`floorsFor(…, { v1: true })`).
+ * tuned on top of it, and chain seasons made by a program from before tower fight v2 (`floorsFor(…, { v1: true })`).
  */
 export const V1_FLOOR_SCALE = { hpStep: 0.05, atkStep: 0.035 };
 const v1HpP = (n: number) => ONE + P(V1_FLOOR_SCALE.hpStep) * (n - 1);
@@ -215,8 +215,8 @@ export function drawMods(season: number | string, day: number): ModId[][] {
 /**
  * Today's 20 floors: bosses on F5 / F10 / F15 / F20, a normal monster drawn from the floor's pool on the others (never
  * the same one twice in a row). Same season and day → the same floors, for everyone.
- * `v1`: the floor scale of tower fight v1, for the chain game, whose Rust engine still has it (the program checks a
- * climb with its own numbers; the browser replays it with these). Drop it when onchain/ is re-ported.
+ * `v1`: the floor scale of tower fight v1, for a chain season made by a program from before v2 (GameSeason.tower_version
+ * 1; the program refuses a climb in a season of other rules, the browser replays an old season's climbs with these).
  */
 export function floorsFor(season: number | string, day: number, rules: TowerRules = 2, o: { v1?: boolean } = {}): Floor[] {
   const rng = new Rng(hashSeed('tower-floors-v2', season, day));

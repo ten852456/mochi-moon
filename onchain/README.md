@@ -4,6 +4,21 @@ The arena's rules as a Solana program, run inside a MagicBlock private ephemeral
 **Devnet prototype:** not audited; mainnet needs an audit, legal review, a multisig upgrade authority and
 MagicBlock's production terms first.
 
+> **Chain mode and the server game (2026-12-11, branch feat/onchain-catchup):** on chain: Ranked / Casual / Moon
+> Sprint runs, the Daily Event, shop Undo and Pick for me, the guided first run (`begin_guided`: the guide's seed, then
+> the training fight; once per wallet), Tower v2 floors and the Seal link, the town, Hero Book, Seals and store, the
+> Moon Gift (`daily_claim`), Moon Duel (`duel`), "While you were away" (defense results in the Pool, written at
+> `finish_run`), the town feed (Monument), the Moon Market (its 4 shards made on devnet by
+> `scripts/devnet-market.mts`), names and the public leaderboard. **Still different from the server game:**
+> (1) Moon Points and the rank ladder are not on chain (off on the server too until `MOON_START`); (2) the
+> leaderboard's "today" tab shows the season board (the Ranking keeps each wallet's season best only); (3) replays:
+> the last fight and the last duel only, no lasting replay links (owner 2026-12-04); (4) the defense log keeps 4
+> results a player, "seen" is kept per browser, and only finished runs write results; (5) a name is claimed once
+> (`claim_name`) instead of typed; (6) the guided run is once per wallet (a replayed guide off chain picks a seed
+> again). Played end to end in Chrome on devnet on 2026-12-11 (a guided run to the crown, the Moon Gift, a counted and
+> a practice duel, the feed, the Market); that play found and fixed two client bugs: a 90 s wait on "waiting for your
+> Tower on the TEE" for a wallet on a new browser, and the Market always shown closed in chain mode.
+>
 > **Sim v23 (2026-12-08, Moon Sprint):** the TS sim has per-run rules (`src/sim/rules.ts`); a build of a Moon Sprint
 > run carries a mark and its ultimate reaches Lv2 with 1 line skill at Lv3 (Classic: 3). The Rust fight engine takes
 > this as a parameter, `simulate_rules(a, b, [sprint_a, sprint_b], …)`; `simulate` is the Classic call and the stored
@@ -11,7 +26,7 @@ MagicBlock's production terms first.
 > it on every Player and Pool (`player_mut`, `check_pool`): an upgrade built from this branch makes the accounts of a
 > v22 season fail with `SimVersion`, so it needs a new season and a new `chain.json` (a Classic fight itself is
 > computed exactly as in v22). **The devnet test program (below) runs this code since 2026-12-11** (branch
-> feat/onchain-catchup, slot 531811164), with season 5. Fights
+> feat/onchain-catchup, slot 531816801), with season 5. Fights
 > are bit-exact for both rules: 2,000 / 2,000 cases, 1,256 of them with a Sprint build (`RUNS=0 npm run ts-to-rust`).
 > `run.rs` has the Classic run rules (next note) and does not know the Sprint run rules.
 >

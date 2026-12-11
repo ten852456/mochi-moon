@@ -152,7 +152,7 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   Sprint, Daily Event, Moon Gift, Moon Duel, defense log, town feed; Player layout 7). Devnet end-to-end 43/43 (real
   TEE + VRF: setup, runs, privacy, season end, claim, close_player). The game plays season 5 (`FjhZoX1Q…`, Active
   until 2027-01-10, sim v23, layout 7, Tower 2). Cost: 0.114 SOL (upgrade: 41 KB more program space + fees; the
-  3.56 SOL buffer came back) + about 0.5 SOL for the end-to-end and season 5. Not yet played on devnet by a person:
+  3.56 SOL buffer came back) + 0.34 SOL from the Game Admin for the end-to-end and season 5. Not yet played on devnet by a person:
   Moon Duel, the defense log and the feed were tested on a local validator only (no TEE there).
 - **Town on chain (stage 1, 2026-12-03, test program only):** one lasting `Profile` per wallet (fresh start on
   chain; the player pays its rent) holds the town, resources, hero unlocks, tickets, free runs, stamps, lucky finds,

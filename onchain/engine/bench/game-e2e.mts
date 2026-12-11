@@ -6,7 +6,7 @@
 // Covers: Casual (free, unlimited, no ticket needed, drop to switch to Ranked), Ranked (the day's free run, refused with
 // no ticket, a paid offer cannot be dropped), a full run with fights replayed by the TS sim, finish_run rewards, the
 // Hero Book, the Seal tray / store ops, crafting, the Tower (practice and a counted climb), the Moon Market
-// (list / cancel, bad prices) and stale or repeated calls.
+// (list / cancel, bad prices), stale or repeated calls, and the guided first run (begin_guided, the training fight).
 import fs from 'node:fs';
 
 const store = new Map<string, string>();
@@ -474,6 +474,40 @@ try {
       return `${worker} at the lumber yard wearing a Seal: wood ${r0.wood} → ${r1.wood}`;
     });
     await refused('Overtime a second time the same day', () => TW.chainOvertime(), /ClaimedToday|6029|0x/);
+  }
+
+  // ---------------- the guided first run (begin_guided): the guide's seed, then the training fight ----------------
+  {
+    const RS = await import('../../../src/sim/run');
+    const { tutorialSeed } = await import('../../../src/web/features/tutorial/guidePlan');
+    if (C.chainQueued()) await C.chainFlush();
+    const st = await C.chainState();
+    if (st?.status === 3) await C.chainFinish();
+    const usable = (await TC.chainFarm()).usable;
+    // the seed the guide picks in chain mode (ui.ts chainGuidedSeed): against the offer the program makes from it
+    const seed = tutorialSeed((x) => RS.offerFor('casual', x, usable));
+    const gd = await C.chainBeginRun('casual', 'classic', seed);
+    const want = RS.offerFor('casual', seed, usable);
+    check('guided run: begin_guided, the offer is the guide\'s (offerFor(casual, seed, usable))', gd.guided && gd.mode === 'casual' && gd.choices.join() === want.join(), `${gd.choices.join(', ')} · want ${want.join(', ')}`);
+    const shopIds = (o: (R.Offer | null)[]) => o.map((x) => (x ? `${x.id}:${x.v}` : '-')).join(' ');
+    check('guided run: each hero\'s day-1 shop = TS newRun(hero, seed) (what the guide planned on)', gd.lookSeed === seed && gd.choices.every((h) => shopIds(gd.preview[h] ?? []) === shopIds(RS.newRun(h, seed, 'guide').shop)));
+    adopt((await C.chainPickHero(0)).run);
+    check('guided run: no Daily Event, Classic', !run!.event && run!.rules !== 'sprint', `event ${JSON.stringify(run!.event ?? null)}`);
+    for (let i = 0; i < 5; i++) if (run!.shop[i] && !R.buy(run!, i)) break;
+    const build = R.toBuild(run!);
+    const f = await C.chainFight();
+    adopt(f.run);
+    const replay = simulate(f.build, f.opp, f.seed, 1).winner === 0;
+    check('guided run: the first fight is the training fight (a day-1 bot with one skill), replayed in TS', !f.ghost && f.opp.skills.length <= 1 && replay === f.won && JSON.stringify(f.build.skills) === JSON.stringify(build.skills), `${f.won ? 'won' : f.draw ? 'draw' : 'lost'} vs ${f.opp.hero} (${f.opp.skills.length} skill)`);
+    const pb = (await C.chainPlayerBytes())!;
+    check('guided run: the training fight is spent (Player.guided 1 → 2)', pb[C.PLAYER_OFF.guided] === 2, `guided ${pb[C.PLAYER_OFF.guided]}`);
+    if (run!.phase !== 'won' && run!.phase !== 'dead') { R.concede(run!); await finish(); }
+    const P2 = C.chainParts()!;
+    const S = Uint8Array.from(P2.u32(P2.cfg.season));
+    const pl = P2.pda([P2.enc('player'), S, P2.owner.toBytes()]), sec = P2.pda([P2.enc('secret'), S, P2.owner.toBytes()]);
+    await refused('guided run: a second one on the same wallet is refused (GuidedUsed)', () => P2.sendSession([P2.ix('begin_guided', Uint8Array.from(P2.u32(seed)), [P2.W(P2.session.publicKey, true), P2.W(pl), P2.W(sec), P2.Rd(P2.pda([P2.enc('season_secret'), S])), P2.Rd(P2.seasonPda()), P2.W(P2.profilePda()), ...P2.vrfTail()])]), /GuidedUsed/);
+    const plain = await C.chainBeginRun('casual', 'classic', seed);
+    check('guided run: asked again, the client starts a plain Casual run', !plain.guided && plain.mode === 'casual' && plain.choices.length > 0, plain.choices.join(', '));
   }
 } catch (e) {
   check('game flow', false, String((e as Error).stack ?? e).slice(0, 600));

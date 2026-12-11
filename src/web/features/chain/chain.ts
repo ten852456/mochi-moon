@@ -505,6 +505,8 @@ const OFF = {
   /** layout 7: this run's fights against ghosts (for their owners' defense log), the last Moon Duel (duel.rs) */
   vsN: 8 + 6406, duelRes: 8 + 6407, duelSeed: 8 + 6408, duelNo: 8 + 6412, duelPday: 8 + 6416, duelPrac: 8 + 6418, duelDay: 8 + 6419,
   duelFlags: 8 + 6420, duelPaid: 8 + 6421, duelOppSeat: 8 + 6422, vs: 8 + 6423, duelMe: 8 + 6519, duelOpp: 8 + 6612,
+  /** the guided first run (begin_guided): 1 until its training fight, 2 after it, 0 for any other run (old padding) */
+  guided: 8 + 6705,
 };
 /** the Player's bytes as the chain has them now (null: none this season) */
 export const chainPlayerBytes = () => player();
@@ -997,9 +999,11 @@ const SLICES_KEY = 'arena.chain.slices';
  * is dropped (drop_pick, free) to start a Ranked one; a Ranked offer already paid for is kept and returned as it is
  * (`mode` says which one came back).
  */
-export async function chainBeginRun(mode: ChainMode = 'ranked', rules: RulesId = 'classic'): Promise<{ choices: string[]; preview: Record<string, (Offer | null)[]>; lookSeed: number; mode: ChainMode; rules: RulesId }> {
+export async function chainBeginRun(mode: ChainMode = 'ranked', rules: RulesId = 'classic', guidedSeed?: number): Promise<{ choices: string[]; preview: Record<string, (Offer | null)[]>; lookSeed: number; mode: ChainMode; rules: RulesId; guided: boolean }> {
   // Moon Sprint is a Casual run (begin_sprint); Ranked always plays Classic
   if (mode === 'ranked') rules = 'classic';
+  // the guided first run (begin_guided, features/tutorial/guide.ts): a Casual Classic run from the guide's seed
+  const guided = guidedSeed !== undefined && mode === 'casual' && rules === 'classic';
   let p = (await player())!;
   // the last run ended but its finish_run did not land (a failed send, a closed tab): archive it first. Without this
   // the draw below waited 120 s for an offer that could never come, and the hero screen asked again on every render.
@@ -1011,18 +1015,34 @@ export async function chainBeginRun(mode: ChainMode = 'ranked', rules: RulesId =
   if (p[OFF.status] === ST.FINAL) throw new Error(L('ซีซันนี้ปิดแล้วสำหรับบัญชีของคุณ', 'this season is closed for your account'));
   if (p[OFF.status] !== ST.IDLE && p[OFF.status] !== ST.PICK && p[OFF.status] !== ST.WAIT_VRF) throw new Error(L('รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่', 'your last run is not finished on chain yet: try again in a moment'));
   // a free Casual offer gives way to Ranked or to the other Casual rules (Classic / Sprint) the player asked for
-  if (p[OFF.status] === ST.PICK && modeOf(p) === 'casual' && (mode === 'ranked' || rulesOfPlayer(p) !== rules)) {
+  // (and a plain Casual offer gives way to the guided run, once: a guided offer is kept)
+  if (p[OFF.status] === ST.PICK && modeOf(p) === 'casual' && (mode === 'ranked' || rulesOfPlayer(p) !== rules || (guided && p[OFF.guided] !== 1 && !guidedTried))) {
     await sendSession([ix('drop_pick', [], keysP())]);
     p = (await player())!;
   }
   if (p[OFF.status] === ST.IDLE) {
     setChainStatus('sending', L('กำลังสุ่มรอบของคุณบนเชน…', 'rolling your run on chain…'));
-    await sendSession([ix(mode === 'ranked' ? 'begin_run' : rules === 'sprint' ? 'begin_sprint' : 'begin_casual', [], keysBegin())]);
+    let begun = false;
+    if (guided && !guidedTried) {
+      guidedTried = true;
+      const seed = new Uint8Array(4);
+      new DataView(seed.buffer).setUint32(0, guidedSeed! >>> 0, true);
+      try {
+        await sendSession([ix('begin_guided', seed, keysBegin())]);
+        begun = true;
+      } catch (e) {
+        // this wallet had its guided run already: a plain Casual run (the guide adapts to any shop)
+        if (gameErrorOf(String((e as { raw?: string })?.raw ?? '') + String((e as Error)?.message ?? e)) !== 'GuidedUsed') throw e;
+      }
+    }
+    if (!begun) await sendSession([ix(mode === 'ranked' ? 'begin_run' : rules === 'sprint' ? 'begin_sprint' : 'begin_casual', [], keysBegin())]);
   }
   p = await waitRandom((q) => q[OFF.status] === ST.PICK, () => ix('retry_vrf', [], keysBegin()), 'run start');
   setChainStatus('ready');
-  return { choices: choicesOf(p), preview: previewOf(p), lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p), rules: rulesOfPlayer(p) };
+  return { choices: choicesOf(p), preview: previewOf(p), lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p), rules: rulesOfPlayer(p), guided: p[OFF.guided] === 1 };
 }
+/** this page asked for its guided run once (a refusal or a drop is not asked again: the guide plays any shop) */
+let guidedTried = false;
 
 /** Pick offered hero `choice` (index); returns the new run's state and whether its hero is moonlit (the program's
  *  shiny roll, with the wallet's Profile as the extra account). */

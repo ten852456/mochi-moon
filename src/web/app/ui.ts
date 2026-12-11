@@ -178,6 +178,9 @@ let chainOfferRetryAt = 0;
 let chainChoiceMode: Chain.ChainMode = 'casual';
 /** the run rules of the chain's hero offer (a Casual offer: Classic or Moon Sprint) */
 let chainChoiceRules: RulesId = 'classic';
+/** the chain offer on screen is the guided run's (begin_guided), and the guided run was asked for on this page */
+let chainChoiceGuided = false;
+let chainGuideAsked = false;
 /** Ranked on chain: the player pressed "draw" (a ticket is only spent on purpose, never by opening the tab) */
 let chainRankedAsk = false;
 let last: FightResponse | null = null;
@@ -1190,6 +1193,21 @@ function sealNeed(): string[] | undefined {
   const seals = VU.vault?.seals ?? [];
   return FU.farm.owned.filter((h) => !seals.some((s) => s.on === h));
 }
+/**
+ * Chain mode: the seed of the guided first run (begin_guided), picked by the guide (seedPick) against the offer the
+ * program will make from it (run.rs hero_choices_from = run.ts offerFor('casual', seed, usable): no first-runs
+ * guarantee on chain). Only for a Casual Classic draw while the guide is on; undefined otherwise.
+ */
+function chainGuidedSeed(): number | undefined {
+  if (!seedPick || pickMode !== 'casual' || startRules() !== 'classic') return undefined;
+  const usable = FU.usablePool() ?? undefined;
+  const key = `chain:${usable?.join() ?? '*'}`;
+  if (nextSeed === null || key !== seedPickKey) {
+    seedPickKey = key;
+    nextSeed = seedPick((s) => R.offerFor('casual', s, usable));
+  }
+  return nextSeed;
+}
 function heroOffer(): string[] {
   if (!chainOn()) return offerOf(offerSeed());
   // a paid Ranked offer stays on screen until a hero is picked; a free Casual one gives way when Ranked is drawn
@@ -1203,12 +1221,16 @@ function heroOffer(): string[] {
   const want = pickMode === 'casual' || (chainRankedAsk && !FU.outOfRuns());
   // after a failed draw, wait before the next automatic one: every render calls this, and an error renders
   const resting = Date.now() < chainOfferRetryAt;
-  if ((!chainChoices || chainChoiceMode !== pickMode || rulesOff()) && want && chainConn === 'ready' && !chainStarting && !resting && !runActive()) {
+  // the guide began: a plain Casual offer already drawn gives way to the guided run (asked once a page)
+  const guided = chainGuidedSeed();
+  const guideRedraw = guided !== undefined && !chainGuideAsked && !chainChoiceGuided;
+  if ((!chainChoices || chainChoiceMode !== pickMode || rulesOff() || guideRedraw) && want && chainConn === 'ready' && !chainStarting && !resting && !runActive()) {
     chainStarting = true;
     const mode = pickMode;
-    void C.chainBeginRun(mode, startRules()).then(
+    if (guided !== undefined) chainGuideAsked = true;
+    void C.chainBeginRun(mode, startRules(), guided).then(
       (c) => {
-        chainChoices = c.choices; chainPreview = c.preview; chainLook = c.lookSeed; chainChoiceMode = c.mode; chainChoiceRules = c.rules;
+        chainChoices = c.choices; chainPreview = c.preview; chainLook = c.lookSeed; chainChoiceMode = c.mode; chainChoiceRules = c.rules; chainChoiceGuided = c.guided;
         chainStarting = false; chainRankedAsk = false; pickDealt = false;
         chainTownChanged();
         render();

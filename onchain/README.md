@@ -184,7 +184,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-11, slot 531811164) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,382,640 B, branch feat/onchain-catchup (sim v23, layout 7, Tower 2), season 5 | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-11, slot 531816801) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,386,072 B, branch feat/onchain-catchup (sim v23, layout 7, Tower 2, guided run), season 5, market shards made | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL.
@@ -202,6 +202,7 @@ cd ../.. && npx tsx onchain/scripts/devnet-e2e.mts [--take-over]  # same for the
 WALLET=<keypair.json> npx tsx onchain/scripts/devnet-cost-report.mts  # wait, CU and fee per player action
                                                                  #   → onchain/docs/devnet-cost.json
 npx tsx season-monument.mts                                      # a queued season's missing monument / Tower board (+ TEE)
+ADMIN_KEY=<payer> npx tsx onchain/scripts/devnet-market.mts     # the Moon Market's 4 shards (made once for every season, + TEE)
 npx tsx onchain/scripts/season-e2e.mts prepare                   # season lifecycle + authority, adversarial: prints the
 npx tsx onchain/scripts/season-e2e.mts run                       #   validator command, then 97 checks (97/97 on 2026-12-09)
 ```
@@ -279,6 +280,10 @@ Moon Duel (`duel`, duel.rs): one of my ghosts against another player's ghost of 
 private season secret; a lost defense result can be fought again once. "While you were away": a run's fights against
 other players' ghosts go into their owners' record in the Pool (`def`) at `finish_run`. The town feed: a ring of 16
 rows in the season's Monument (lucky finds from `farm_apply`, moonlit heroes from `pick_hero`).
+The guided first run (`begin_guided(seed)`): a Casual Classic run with no Daily Event whose hero offer and day-1 shop
+come from the seed the tutorial picked (kept in the RunSecret until the VRF callback; later rolls keep their own VRF
+outputs); its first fight is the training fight (a day-1 bot cut to one skill, the first of 8 tries the player wins).
+Once per wallet: farm flag 128, then `GuidedUsed`.
 
 Arena modes: `begin_casual` (free, unlimited, heroes from the owned ones and today's rotation, half stardust and a
 quarter after 3 a day, never on the leaderboard) and `begin_run` (Ranked: the day's free run or a ticket). An

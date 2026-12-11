@@ -1,5 +1,5 @@
 // Social e2e on the local stack (onchain/README.md "Play everything on a local validator"): Moon Duel, "While you
-// were away" and the town feed in chain mode, with two wallets. Needs a fresh season (chain-setup.mjs) and local-vrf.mjs.
+// were away" and the town feed in chain mode, with two wallets. Needs a fresh season (chain-setup.mjs; B must meet A's ghost, so run it before game-e2e) and local-vrf.mjs.
 //   node onchain/scripts/chain-setup.mjs <program> http://127.0.0.1:18899 && npx tsx onchain/engine/bench/social-e2e.mts
 // Browser APIs are stubbed as in game-e2e.mts; the code under test is the browser's own (chain/socialChain.ts).
 import fs from 'node:fs';

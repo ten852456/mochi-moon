@@ -456,6 +456,16 @@ pub mod mochi_game {
         begin_rules(ctx, true, RULES_SPRINT)
     }
 
+    /// The guided first run (features/tutorial/guide.ts): a Casual Classic run with no Daily Event whose hero offer and
+    /// day-1 shop come from `seed`, the seed the guide picked so every offered hero's first shop has a chaining pair
+    /// that wins (off chain the client picks every Casual seed; here only this run's day 1 comes from it: every later
+    /// roll still has its own VRF output, and the run secret is drawn as for any run). Its first fight is the training
+    /// fight (routes/fight.ts tutorialOpponent). Once per wallet (the Profile's farm flag F_GUIDED, set here): a second
+    /// one is refused with GuidedUsed, and the client starts a plain Casual run.
+    pub fn begin_guided(ctx: Context<BeginRun>, seed: u32) -> Result<()> {
+        begin_with(ctx, true, RULES_CLASSIC, Some(seed))
+    }
+
     /// Leave a Casual hero offer without picking (to switch to Ranked): free, so it gives nothing back. A Ranked offer
     /// cannot be dropped (it was paid for; dropping it would let a ticket buy a second look at the heroes).
     pub fn drop_pick(ctx: Context<PlayerSeason>) -> Result<()> {
@@ -1200,8 +1210,17 @@ fn do_apply<'info>(
         let h = hashv(&[&sx.secret[..], &r16[..], &reqb[..], &b"fight"[..]]).to_bytes();
         let seed = u32::from_le_bytes(h[..4].try_into().unwrap());
         let mut r = u64::from_le_bytes(h[8..16].try_into().unwrap()) | 1;
-        let (opp, kind) = pick_opponent(&mut pl, &pool, day, &mut r);
-        do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, kind, seed, act_seed, slot)?;
+        if pl.guided == GUIDED_RUN && day == 1 {
+            // the guided run's first fight: the training opponent, once
+            pl.guided = GUIDED_DONE;
+            pl.last_opp_seat = 0;
+            let me = run_mut(&mut pl).to_build();
+            let (opp, seed) = training_opponent(&me, seed, &mut r);
+            do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, OPP_BOT, seed, act_seed, slot)?;
+        } else {
+            let (opp, kind) = pick_opponent(&mut pl, &pool, day, &mut r);
+            do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, kind, seed, act_seed, slot)?;
+        }
     } else {
         // legal at request time and the state is locked since, so this is accepted; if not, the request is spent anyway
         let ok = apply(run_mut(&mut pl), code, a, b, act_seed);
@@ -1291,12 +1310,15 @@ fn fulfill(pl: &mut Player, sx: &mut RunSecret, ss: &SeasonSecret, randomness: &
     let secret = hashv(&[&b"mochi-run"[..], &randomness[..], &ss.secret[..], pl.owner.as_ref(), &run[..]]).to_bytes();
     sx.secret = secret;
     sx.vrf = *randomness;
-    sx.rs = u32_of(&hashv(&[&secret[..], &b"run"[..]]).to_bytes());
+    // the guided run (begin_guided): its seed is the roll seed, the look seed and the hero offer's seed (guide.ts
+    // tutorialSeed plans with R.newRun(hero, seed) and offerFor('casual', seed, usable): the same day 1)
+    let guided = if pl.guided == GUIDED_RUN { Some(sx.rs) } else { None };
+    sx.rs = guided.unwrap_or_else(|| u32_of(&hashv(&[&secret[..], &b"run"[..]]).to_bytes()));
     sx.status = SEC_SET;
     pl.secret_commit = hashv(&[&b"mochi-commit"[..], &secret[..], &run[..]]).to_bytes();
-    pl.look_seed = u32_of(&hashv(&[&secret[..], &b"look"[..]]).to_bytes());
+    pl.look_seed = guided.unwrap_or_else(|| u32_of(&hashv(&[&secret[..], &b"look"[..]]).to_bytes()));
     // run.ts offerFor: Ranked offers 3 of all heroes (Arena equality), Casual 3 of the usable ones (owned + rotation)
-    let hs = u32_of(&hashv(&[&secret[..], &b"heroes"[..]]).to_bytes());
+    let hs = guided.unwrap_or_else(|| u32_of(&hashv(&[&secret[..], &b"heroes"[..]]).to_bytes()));
     let c = if pl.mode == MODE_CASUAL { mochi_engine::run::hero_choices_from(hs, pl.usable) } else { hero_choices(hs) };
     pl.choices = [c[0], c[1], c[2], 0];
     for (i, &h) in c.iter().enumerate() {
@@ -1314,6 +1336,13 @@ fn u32_of(h: &[u8; 32]) -> u32 {
 }
 pub const MODE_RANKED: u8 = 0;
 pub const MODE_CASUAL: u8 = 1;
+/// Player.guided: a guided run whose first fight is still the training fight, and one whose training fight was fought
+pub const GUIDED_RUN: u8 = 1;
+pub const GUIDED_DONE: u8 = 2;
+/// the training fight's tries (match.ts tutorialOpponent tries 24 on the server; 8 day-1 fights stay cheap here)
+pub const TRAINING_TRIES: usize = 8;
+/// Profile farm flag (engine farm.rs keeps bits 1..64; this bit is the program's own): the wallet began its guided run
+pub const F_GUIDED: u8 = 128;
 /// begin_run / begin_casual: a Ranked run costs the day's free run, else a ticket (farm.ts spendRun); a Casual run is
 /// free and counted per day (farm.ts startCasual) and keeps the heroes it may offer. Then ONE VRF request.
 fn begin(ctx: Context<BeginRun>, casual: bool) -> Result<()> {
@@ -1322,7 +1351,12 @@ fn begin(ctx: Context<BeginRun>, casual: bool) -> Result<()> {
 /// `rules`: RULES_CLASSIC or RULES_SPRINT (Casual only). A Casual run (Classic or Sprint) plays under the Daily Event
 /// of the day it begins (events.rs; routes/fight.ts: never Ranked), fixed here so a run over midnight keeps it.
 fn begin_rules(ctx: Context<BeginRun>, casual: bool, rules: u8) -> Result<()> {
+    begin_with(ctx, casual, rules, None)
+}
+/// `guided`: begin_guided's seed (a Casual Classic run only)
+fn begin_with(ctx: Context<BeginRun>, casual: bool, rules: u8, guided: Option<u32>) -> Result<()> {
     require!(rules == RULES_CLASSIC || casual, GameError::BadArgs);
+    require!(guided.is_none() || (casual && rules == RULES_CLASSIC), GameError::BadArgs);
     season_active(&ctx.accounts.season)?;
     let slot = Clock::get()?.slot;
     let (owner, run_no) = {
@@ -1338,7 +1372,16 @@ fn begin_rules(ctx: Context<BeginRun>, casual: bool, rules: u8) -> Result<()> {
             let now = town::now_ms()?;
             let mut f = mochi_engine::farm::Farm::from_bytes(&p.farm);
             pl.run_rules = rules;
-            pl.run_event = if casual { mochi_engine::events::event_for(climb::game_day(now) as i64) } else { 0 };
+            // the guided run plays no Daily Event (routes/fight.ts: never the tutorial)
+            pl.run_event = if casual && guided.is_none() { mochi_engine::events::event_for(climb::game_day(now) as i64) } else { 0 };
+            pl.guided = 0;
+            if let Some(seed) = guided {
+                require!(f.flags & F_GUIDED == 0, GameError::GuidedUsed);
+                f.flags |= F_GUIDED;
+                pl.guided = GUIDED_RUN;
+                // kept in the (private) run secret until the VRF callback, which takes it as the run's roll seed
+                sx.rs = seed;
+            }
             if casual {
                 f.start_casual(now);
                 pl.mode = MODE_CASUAL;
@@ -1399,6 +1442,32 @@ fn after_actions(pl: &mut Player) {
     if ph == PHASE_WON || ph == PHASE_DEAD {
         pl.status = ST_ENDED;
     }
+}
+
+/// The guided run's training fight (server/game/match.ts tutorialOpponent): a day-1 bot cut down to its first skill;
+/// a few bots and fight seeds are tried and the first fight the player wins is kept (the last one tried otherwise), so
+/// a new player's first game is a win without changing any combat rule. `seed` is the fight's own seed (first try).
+pub(crate) fn training_opponent(me: &Build, seed: u32, r: &mut u64) -> (Build, u32) {
+    let mut rnd = || {
+        *r ^= *r << 13;
+        *r ^= *r >> 7;
+        *r ^= *r << 17;
+        *r
+    };
+    let mut last = (Build::default(), seed);
+    for k in 0..TRAINING_TRIES {
+        let mut b = BOT_BUILDS[0][(rnd() % BOT_K as u64) as usize];
+        b.n = b.n.min(1);
+        for i in b.n as usize..b.skills.len() {
+            b.skills[i] = Default::default();
+        }
+        let s = if k == 0 { seed } else { rnd() as u32 };
+        last = (b, s);
+        if mochi_engine::combat::simulate(me, &b, s, 1, &mut mochi_engine::combat::NoProbe).winner == 0 {
+            break;
+        }
+    }
+    last
 }
 
 /// A ghost of the run's own rules (Moon Sprint and Classic builds never meet: match.ts), else a bot of those rules.
@@ -1810,7 +1879,7 @@ const PLAYER_HEAD: usize = 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 12 + 4;
 /// the day-1 shop (5 offers × 11 B) of each of the 3 offered heroes: shown openly before the pick (owner decision)
 pub const PREVIEW_BYTES: usize = 3 * 5 * 11;
 const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1 + 1 + 2
-    + 2 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 4 * VS_MAX + 2 * BUILD_BYTES;
+    + 2 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 4 * VS_MAX + 2 * BUILD_BYTES + 1;
 pub const PLAYER_PAD: usize = (8 - PLAYER_BODY % 8) % 8;
 
 /// One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds.
@@ -1916,6 +1985,9 @@ pub struct Player {
     /// the last duel's two builds as they fought (the ghosts they came from may be gone by the time it is watched)
     pub duel_me: [u8; BUILD_BYTES],
     pub duel_opp: [u8; BUILD_BYTES],
+    /// the guided first run (begin_guided): GUIDED_RUN until its training fight, then GUIDED_DONE; 0 for any other run.
+    /// Taken from the padding: the account's size and every other offset are unchanged.
+    pub guided: u8,
     pub _pad: [u8; PLAYER_PAD],
 }
 const _: () = assert!(core::mem::size_of::<Player>() == 6712 && core::mem::offset_of!(Player, run_rules) == 6404);
@@ -2557,6 +2629,8 @@ pub enum GameError {
     SeasonNotSetUp,
     #[msg("only the program's upgrade authority may do that")]
     NotUpgradeAuthority,
+    #[msg("this wallet has had its guided first run")]
+    GuidedUsed,
 }
 
 
@@ -2564,11 +2638,38 @@ pub enum GameError {
 mod tests {
     use super::*;
 
+    /// the guided run's training fight (training_opponent)
+    #[test]
+    fn training_fight_is_a_win_for_a_day1_build() {
+        // a player's day-1 build (a full day-1 bot: two or three cards) against the training opponent: nearly always a
+        // win, the opponent has one skill, and the search is deterministic for the same randomness
+        use mochi_engine::farm::{F_CASUAL_EGG, F_CASUAL_TICKET, F_FIRST_SHIFT, F_FIRST_SHIFT_AT, F_HEAD, F_PASS, F_ROLLOVER};
+        assert_eq!(F_GUIDED & (F_CASUAL_TICKET | F_CASUAL_EGG | F_PASS | F_FIRST_SHIFT | F_FIRST_SHIFT_AT | F_HEAD | F_ROLLOVER), 0);
+        let (mut wins, mut n) = (0, 0);
+        for k in 0..BOT_K {
+            for s in 0..20u32 {
+                let me = BOT_BUILDS[0][k];
+                let seed = s.wrapping_mul(0x9E37_79B9) ^ 0x1234_5678;
+                let mut r = (seed as u64) << 1 | 1;
+                let (opp, fs) = training_opponent(&me, seed, &mut r);
+                let mut r2 = (seed as u64) << 1 | 1;
+                assert_eq!(training_opponent(&me, seed, &mut r2).1, fs);
+                assert!(opp.n <= 1 && opp.skills[1..].iter().all(|x| *x == Default::default()));
+                n += 1;
+                if mochi_engine::combat::simulate(&me, &opp, fs, 1, &mut mochi_engine::combat::NoProbe).winner == 0 {
+                    wins += 1;
+                }
+            }
+        }
+        assert!(wins * 100 >= n * 95, "training fight won {wins} of {n}");
+    }
+
     /// the bytes a player's accounts take on Solana (8-byte discriminator included): the client prices the rent a
     /// setup needs from these (src/web/features/chain/setupCost.ts SIZES; keep them in step)
     #[test]
     fn account_sizes_for_the_client() {
         assert_eq!(8 + core::mem::size_of::<Player>(), 6720);
+        assert_eq!(8 + core::mem::offset_of!(Player, guided), 8 + 6705);
         assert_eq!(8 + core::mem::size_of::<RunSecret>(), 128);
         assert_eq!(8 + core::mem::size_of::<Profile>(), 1568);
         assert_eq!(8 + core::mem::size_of::<Tower>(), 3672);

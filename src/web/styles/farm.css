@@ -308,7 +308,7 @@ body.map-dragged .tn-drag { opacity: 0; }
 #panel .tn-play:active:not(:disabled) { transform: translateY(3px); --sh: 0 0 0 3px var(--m-gold), 0 3px 0 #8a6d2c; }
 .tn-play svg { width: 30px; height: 30px; flex: none; }
 .tn-play svg .f { fill: var(--ink); }
-.tn-play-l { display: none; }
+.tn-play-l, .tn-play-u { display: none; }
 #panel .tn-tip { display: none; }
 /* "play again" (the last hero and mode, one tap): beside Play on wide screens, the Today card's first row on upright phones */
 #panel .tn-again { display: none; }
@@ -344,7 +344,7 @@ body.map-dragged .tn-drag { opacity: 0; }
   /* top left: the + / − buttons hold the top right (the hint ran under them, playtest 2026-12-11) */
   .tn-drag { left: 10px; right: auto; top: calc(var(--tn-top) + 8px); max-width: calc(100% - 130px); }
   /* a fixed share (switching Today / idle must not re-zoom the map) that still shrinks on short phones */
-  .tn-card { margin: 0 10px 22px; flex: 0 1 36%; min-height: 90px; }
+  .tn-card { margin: 0 10px 30px; flex: 0 1 36%; min-height: 90px; }
   .tn[data-tab='idle'] .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
   #panel .tn-tip {
     /* the map's bottom-right corner in two short lines: wide at the bottom-left it covered the arena's name, and the top
@@ -356,10 +356,37 @@ body.map-dragged .tn-drag { opacity: 0; }
   #panel .tn-tip span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #panel .tn-tip:hover:not(:disabled), #panel .tn-tip:active:not(:disabled) { transform: none; }
-  /* first in the DOM after the bar (the guide's fallback finds its Play first), last on screen */
-  .tn-nav { order: 10; height: 76px; background: var(--ink-deep); padding: 0 6px calc(8px + env(safe-area-inset-bottom, 0px)); }
-  #panel .tn-play { width: 88px; height: 88px; border-radius: 50%; margin: -22px 0 4px; }
-  .tn-play-s { line-height: 1; }
+  /* first in the DOM after the bar (the guide's fallback finds its Play first), last on screen.
+     Five columns with Play in the middle one, so it sits on the screen's centre line whatever else is in the bar
+     (with four buttons spread "space-around" it sat 36-44 px right of centre: owner report on v0.0.11). Tower and
+     Heroes flank it in the PC's order (Tower · Play · Heroes) and look like the PC's lavender buttons; Town · idle and
+     the Market are plain tabs on the ends. On a tablet the row keeps a phone's width in the middle of the bar. */
+  .tn-nav {
+    order: 10; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 100%; align-items: end;
+    height: 76px; background: var(--ink-deep); padding: 0 max(4px, calc((100% - 520px) / 2)) calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .tn-nav > * { grid-row: 1; }
+  .tn-n-town { grid-column: 1; }
+  .tn-n-tower { grid-column: 2; }
+  .tn-play { grid-column: 3; }
+  .tn-n-hero { grid-column: 4; }
+  .tn-n-market { grid-column: 5; }
+  #panel .tn-nav .tn-nav-i { justify-self: center; width: 100%; max-width: 92px; min-height: 56px; justify-content: flex-end; gap: 3px; padding: 0 0 4px; font-size: 11.5px; color: #b9b1d8; }
+  .tn-nav-i span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tn-nav-i svg { stroke: #b9b1d8; }
+  .tn-nav-i svg .f { fill: #b9b1d8; }
+  /* Tower and Heroes: the icon on a lavender tile (the PC's lavender buttons), the word in cream */
+  #panel .tn-n-tower, #panel .tn-n-hero { color: var(--m-cream); font-weight: 600; }
+  .tn-n-tower svg, .tn-n-hero svg, .tn-n-tower:hover svg, .tn-n-hero:hover svg {
+    box-sizing: border-box; width: 46px; height: 32px; padding: 5px 12px; border-radius: 11px; background: var(--m-lav); stroke: var(--ink); box-shadow: 0 3px 0 #4b3c8a;
+  }
+  .tn-n-tower svg .f, .tn-n-hero svg .f, .tn-n-tower:hover svg .f, .tn-n-hero:hover svg .f { fill: var(--ink); }
+  /* Play: a round button raised over the bar, on the centre line: the icon, the word, and what it plays (the Arena, or
+     the open run's day) */
+  #panel .tn-play { justify-self: center; align-self: end; width: 92px; height: 92px; border-radius: 50%; margin: 0 0 2px; gap: 1px; }
+  .tn-play svg { width: 20px; height: 20px; }
+  .tn-play-s { font-size: 19px; line-height: 1.05; white-space: nowrap; }
+  .tn-play-u { display: block; font: 500 11px/1.15 Kanit, sans-serif; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-aspect-ratio: 1/1) and (max-width: 360px) {
   .tn-res { gap: 6px; }

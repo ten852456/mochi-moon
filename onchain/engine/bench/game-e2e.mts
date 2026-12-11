@@ -194,10 +194,11 @@ try {
   // ---------------- after finish_run: the live public board, Scout ----------------
   const lb = await CB.chainLeaderboard();
   const myRow = lb.entries.find((e) => e.me);
-  // a 0-score run (0 wins, 0 HP left) never enters the board (score must beat the best, which starts at 0)
-  const scored1 = wins1 > 0 || run!.hp > 0;
-  if (!scored1) check('live public board: a 0-score run stays off the board', !myRow);
-  else check('live public board: this Ranked run with its name, wins and losses', !!myRow && myRow.name === nm && myRow.wins === wins1 && myRow.losses === losses1, `rank ${myRow?.rank}, ${myRow?.name}, ${myRow?.wins}-${myRow?.losses} (${me.slice(0, 6)})`);
+  // every finished Ranked run enters the board, as off chain (lib.rs run_score: wins, then fewer losses, then the
+  // earlier end day)
+  const scored1 = true;
+  check('live public board: the board score is the server order (wins, losses, end day)', !!myRow && myRow.score === wins1 * 10_000 + (100 - losses1) * 100 + (100 - run!.day), `${myRow?.score} for ${wins1}-${losses1} day ${run!.day}`);
+  check('live public board: this Ranked run with its name, wins and losses', !!myRow && myRow.name === nm && myRow.wins === wins1 && myRow.losses === losses1, `rank ${myRow?.rank}, ${myRow?.name}, ${myRow?.wins}-${myRow?.losses} (${me.slice(0, 6)})`);
   const ids = (b?: { hero: string; skills: { id: string; v?: string }[]; relics?: string[] }) => JSON.stringify(b ? [b.hero, b.skills.map((k) => [k.id, k.v ?? '']), b.relics ?? []] : null);
   if (scored1) check('live public board: the run final build is disclosed exactly', ids(myRow?.build) === ids(final1), `${myRow?.build?.skills.map((k) => k.id).join(',')} vs ${final1.skills.map((k) => k.id).join(',')}`);
   const sc = await CB.chainScout(1);

@@ -16,6 +16,15 @@ let connectSince = 0;
 setInterval(() => { const s = C.chainStatus().state; if (badge && (s === 'connecting' || s === 'approve' || (s === 'error' && errorAt && Date.now() - errorAt < ERROR_NOTE_MS + 1500))) renderBadge(); }, 1000);
 /** set by the UI: log in (connect the wallet) and log out (forget this browser's session) */
 let handlers: { login: () => void; logout: () => Promise<void>; take: () => void } = { login: () => {}, logout: async () => {}, take: () => {} };
+/** A board score (lib.rs run_score: wins × 10,000 + (100 − losses) × 100 + (100 − end day)) back as "8W · 7L · day 15". */
+export function bestRunText(score: number): string {
+  if (!score) return L('ยังไม่มี', 'none yet');
+  const wins = Math.floor(score / 10_000);
+  const losses = 100 - Math.floor((score % 10_000) / 100);
+  const day = 100 - (score % 100);
+  return L(`ชนะ ${wins} · แพ้ ${losses} · วัน ${day}`, `${wins}W · ${losses}L · day ${day}`);
+}
+
 export const setChainHandlers = (h: typeof handlers) => { handlers = h; };
 let modal: HTMLElement | null = null;
 let solCache: number | null = null;
@@ -329,9 +338,9 @@ async function openModal() {
     </div>
     <div class="sec">
       <div class="row"><span class="k">${L('สถานะ', 'Status')}</span><span class="v">${esc(p.status)}</span></div>
-      <div class="row"><span class="k">${L('คะแนน = ชนะ×100 + เลือดที่เหลือ', 'Score = wins×100 + HP left')}</span><span class="v">${p.bestScore}</span></div>
+      <div class="row"><span class="k">${L('รอบ Ranked ที่ดีที่สุดในซีซัน', 'Best Ranked run this season')}</span><span class="v">${bestRunText(p.bestScore)}</span></div>
       ${run ? `<div class="row"><span class="k">${L('Run ปัจจุบัน (บน chain)', 'Current run (on chain)')}</span><span class="v">${esc(HEROES_BY_ID[run.hero]?.name ?? run.hero)} · ${L('วัน', 'day')} ${run.day} · ${L('ชนะ', 'W')} ${run.wins} ${L('แพ้', 'L')} ${run.losses} · ❤ ${run.hp} · 🪙 ${run.gold}</span></div>` : ''}
-      <div class="note">${L('อันดับของซีซันเป็นความลับใน TEE จนจบซีซัน แล้วคุณ claim รางวัลได้บน Solana', 'The season ranking stays private in the TEE until the season ends; then you claim your reward on Solana')}</div>
+      <div class="note">${L('กระดานอันดับเปิดดูได้ทุกคน (รอบที่จบแล้วเท่านั้น) · เรียงตามชนะมากสุด แล้วแพ้น้อยสุด · จบซีซันแล้วคุณ claim รางวัลได้บน Solana', 'The board is public (finished runs only), ordered by most wins, then fewest losses · when the season ends you claim your reward on Solana')}</div>
     </div>
     <div class="sec">
       <div class="row"><span class="k">${L('Session key (เบราว์เซอร์นี้)', 'Session key (this browser)')}</span><span class="v"><code>${short(p.session)}</code> · ${p.sessionSol.toFixed(4)} SOL</span></div>

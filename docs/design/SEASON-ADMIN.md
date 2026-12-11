@@ -318,7 +318,7 @@ Left (phase 1b / 2):
   Tested: a Phantom-like wallet whose key expired (wallet signs), and a run archived after `close_season`.
 - **Tests settled:** `game-e2e` forces its random branches (a hero the wallet doesn't own when offered, so the Hero Book
   "not owned" case runs; any run left spent, so the no-ticket case runs; a test Seal when the run gave none) → 80/80
-  (79 when the run's roll gives no store Seal offer to claim; a 0-score run, rare, gives one check fewer). `cost-e2e`
+  (79 when the run's roll gives no store Seal offer to claim). `cost-e2e`
   reports its "Ranked until one scores" runs as one check (every run still asserted) → 32/32.
 - **Results:** `season-e2e` 97/97, `season-client-e2e` 34/34, `game-e2e` 80/80 (×3), `client-e2e` 10/10, `local-e2e`
   51/51, `session-test` 16/16, `cost-e2e` 32/32 (×2), program tests 22/22, engine tests pass.

@@ -374,7 +374,7 @@ if (connected) {
     });
     runStats.push(st);
     const p = await readPlayer(tee.owner);
-    if (!st || (p && p.readUInt32LE(PL.bestScore) > 0)) break; // ranked (score > 0): enough for the season end
+    if (!st || (p && p.readUInt32LE(PL.bestScore) > 0)) break; // ranked (every finished run scores > 0): enough for the season end
   }
   await step('town: the run paid into the Profile (stardust; eggs at 3 / 10 wins; the free run spent)', async () => {
     const v = await T.chainFarm();
@@ -426,8 +426,9 @@ if (connected) {
     if (!a) throw new Error('the ranking is not readable');
     const row = CB.decodeRanking(new Uint8Array(a.data)).find((x) => x.player.equals(burner.publicKey));
     const want = runStats[0] as { wins: number } | undefined;
-    const score = lastRun ? lastRun.wins * 100 + Math.max(0, lastRun.hp) : 0;
-    if (!score) return row ? 'LEAK? a 0-score run is on the board' : 'a 0-score run stays off the board';
+    // lib.rs run_score: the server's order (wins, then fewer losses, then the earlier end day); every run scores
+    const score = lastRun ? lastRun.wins * 10_000 + (100 - lastRun.losses) * 100 + (100 - lastRun.day) : 0;
+    if (row && row.score !== score) throw new Error(`board score ${row.score}, want ${score}`);
     const ids = (b: { skills: { id: string; v?: string }[] } | null | undefined) => JSON.stringify(b?.skills.map((k) => [k.id, k.v ?? '']) ?? null);
     if (!row || row.name !== nm || row.wins !== want?.wins || ids(row.build) !== ids(lastRun ? Rn.toBuild(lastRun) : null)) throw new Error(JSON.stringify({ row: row && { ...row, player: row.player.toBase58(), build: row.build?.skills.map((k) => k.id) }, want }));
     return { name: row.name, score: row.score, wins: row.wins, losses: row.losses, finalBuild: row.build?.skills.map((k) => k.id).join(',') };

@@ -19,6 +19,18 @@ MagicBlock's production terms first.
 > a practice duel, the feed, the Market); that play found and fixed two client bugs: a 90 s wait on "waiting for your
 > Tower on the TEE" for a wallet on a new browser, and the Market always shown closed in chain mode.
 >
+> **Board order (2026-12-11, owner: "yes"):** a finished Ranked run's board score is `run_score` (lib.rs):
+> wins × 10,000 + (100 − losses) × 100 + (100 − end day), so the chain board sorts exactly like the server's
+> (routes/meta.ts `better`: more wins, then fewer losses, then the earlier end day; a full tie: the first one, by
+> slot). It was wins × 100 + HP left, which put a 10–2 run with more HP above a 10–0 run, and kept a 0-win run
+> with 0 HP off the board. Now every finished Ranked run can enter it, as off chain. The wallet panel shows the
+> best as "8W · 7L · day 15" (chainUi.ts `bestRunText`). Same account layout; the devnet test program runs it
+> since slot 531831530, with season 6 (`65MuHAx3…`, Active until 2027-01-10; season 5 ended to make way).
+> Local: program tests 26/26, game-e2e 102/102 (a check that the row's score is the server order), cost-e2e 32/32
+> (season end and claim), social-e2e 12/13 (the miss: A's empty day-1 build won the fight the check expects it to
+> lose; a roll of the fight, the score does not touch fights). The full devnet end-to-end was not run again for this
+> change: it makes and ends its own season, so the players' season would have been number 7.
+>
 > **Sim v23 (2026-12-08, Moon Sprint):** the TS sim has per-run rules (`src/sim/rules.ts`); a build of a Moon Sprint
 > run carries a mark and its ultimate reaches Lv2 with 1 line skill at Lv3 (Classic: 3). The Rust fight engine takes
 > this as a parameter, `simulate_rules(a, b, [sprint_a, sprint_b], …)`; `simulate` is the Classic call and the stored
@@ -26,7 +38,7 @@ MagicBlock's production terms first.
 > it on every Player and Pool (`player_mut`, `check_pool`): an upgrade built from this branch makes the accounts of a
 > v22 season fail with `SimVersion`, so it needs a new season and a new `chain.json` (a Classic fight itself is
 > computed exactly as in v22). **The devnet test program (below) runs this code since 2026-12-11** (branch
-> feat/onchain-catchup, slot 531816801), with season 5. Fights
+> feat/onchain-catchup, slot 531831530), with season 6. Fights
 > are bit-exact for both rules: 2,000 / 2,000 cases, 1,256 of them with a Sprint build (`RUNS=0 npm run ts-to-rust`).
 > `run.rs` has the Classic run rules (next note) and does not know the Sprint run rules.
 >
@@ -199,7 +211,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-11, slot 531816801) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,386,072 B, branch feat/onchain-catchup (sim v23, layout 7, Tower 2, guided run), season 5, market shards made | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-11, slot 531831530) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,386,240 B, branch feat/onchain-catchup (sim v23, layout 7, Tower 2, guided run, server board order), season 6, market shards made | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL.

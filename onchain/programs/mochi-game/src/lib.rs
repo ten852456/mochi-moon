@@ -1558,9 +1558,9 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     sx.rs = 0;
     sx.status = SEC_NONE;
 
-    let (cur, hero, wins, hp, losses, rules) = {
+    let (cur, hero, wins, run_day, losses, rules) = {
         let run = run_mut(pl);
-        (run.to_build(), run.hero, run.wins, run.hp, run.losses, run.rules())
+        (run.to_build(), run.hero, run.wins, run.day, run.losses, run.rules())
     };
     // the run's rewards go to the wallet's town: stardust, eggs at the win marks, the ticket back at 7+ wins
     let casual_nth = if pl.mode == MODE_CASUAL { core::cmp::max(1, pl.casual_nth) } else { 0 };
@@ -1589,7 +1589,7 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
         defense_add(&mut pool.def[s as usize], DefEntry { t: now_s, opp_run: pl.run_no, n: 0, day, flags: if owner_won { DEF_WON } else { 0 } | sprint, hero: ghost_hero, opp_hero: hero, opp_seat: seat as u8, _p: 0 });
     }
     pl.vs_n = 0;
-    let score = wins as u32 * 100 + core::cmp::max(hp, 0) as u32;
+    let score = run_score(wins as u32, losses as u32, run_day as u32);
     // the leaderboard counts Ranked runs only (meta.ts: a casual run never sets the best). A ranking closed by
     // close_season is frozen: its Merkle root is over its rows, so a run archived later (finish_run has no season
     // check) gets its rewards but no row; one more row would break every proof issued from that root.
@@ -1605,6 +1605,16 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     clear_last_fight(pl);
     pl.status = ST_IDLE;
     Ok(())
+}
+
+/// A finished Ranked run's place on the board, as one number: the server's order (routes/meta.ts `better`): more
+/// wins, then fewer losses, then the earlier end day (a tie after that: the first one achieved, by slot). Every
+/// finished Ranked run scores above 0, so every one can enter the board, as off chain. (Until 2026-12-11 it was
+/// wins × 100 + HP left: a 10-2 run with more HP ranked above a 10-0 run.)
+pub const fn run_score(wins: u32, losses: u32, day: u32) -> u32 {
+    let l = if losses > 99 { 99 } else { losses };
+    let d = if day > 99 { 99 } else { day };
+    wins * 10_000 + (100 - l) * 100 + (100 - d)
 }
 
 /// one result into a seat's ring: its number is the seat's count of results after it
@@ -2639,6 +2649,20 @@ mod tests {
     use super::*;
 
     /// the guided run's training fight (training_opponent)
+    #[test]
+    fn run_score_orders_like_the_server_board() {
+        // more wins first; then fewer losses (HP no longer counts); then the earlier end day
+        assert!(run_score(10, 0, 10) > run_score(10, 1, 11));
+        assert!(run_score(10, 2, 12) < run_score(10, 0, 10));
+        assert!(run_score(7, 2, 9) > run_score(7, 3, 10));
+        assert!(run_score(8, 3, 11) > run_score(7, 0, 7));
+        assert!(run_score(3, 2, 5) > run_score(3, 2, 6)); // conceded during day 6 vs ended after day 5
+        // every finished run is on the board, as off chain: a 0-win run scores above 0
+        assert!(run_score(0, 3, 3) > 0);
+        // the clamps keep it in range
+        assert_eq!(run_score(0, 200, 200), 101);
+    }
+
     #[test]
     fn training_fight_is_a_win_for_a_day1_build() {
         // a player's day-1 build (a full day-1 bot: two or three cards) against the training opponent: nearly always a

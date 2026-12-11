@@ -161,7 +161,11 @@ if (process.env.CODEGEN_CHECK) {
     // the first line that differs, so a stale file says what moved (Node version, data change)
     const h = have.split('\n');
     const k = out.join(NL).split(NL).findIndex((l, n) => l !== h[n]);
-    console.error(`line ${k + 1}: file ${JSON.stringify(h[k]?.slice(0, 160))} · now ${JSON.stringify(out.join(NL).split(NL)[k]?.slice(0, 160))} (node ${process.version})`);
+    // every differing entry of that line (", "-separated): [entry index, file, now], to patch from another Node's run
+    const fe = (h[k] ?? '').split(', ');
+    const ne = (out.join(NL).split(NL)[k] ?? '').split(', ');
+    const d = ne.map((x, n) => [n, fe[n], x]).filter(([, a, b]) => a !== b);
+    console.error(`line ${k + 1} (node ${process.version}): ${d.length} entries differ: ${JSON.stringify(d)}`);
     console.error(`stale: ${file.pathname} differs from the TS game data (run npm run ts-to-rust)`);
     process.exit(1);
   }

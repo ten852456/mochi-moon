@@ -36,6 +36,8 @@ export async function sendFarmOps(ops: Parameters<typeof api.farmOps>[1]): Promi
 export let feed: FeedRow[] = [];
 /** local time when `farm` arrived (the countdowns run from it) */
 let gotAt = 0;
+/** local time the farm view on screen arrived (the "Welcome back" sheet waits for one of this session) */
+export const farmGotAt = () => gotAt;
 let loading: Promise<void> | null = null;
 /** bumped by every farm action: a fetch that started before the latest action must not overwrite its answer */
 let actionGen = 0;
@@ -108,7 +110,7 @@ export function resIcon(k: string, big = false) {
 const RES_NAME: Record<string, [string, string]> = {
   wood: ['ไม้', 'wood'], ore: ['แร่', 'ore'], crystal: ['คริสตัล', 'crystal'], stardust: ['ผงดาว', 'stardust'], ticket: ['ตั๋ว', 'tickets'],
 };
-const resName = (k: string) => L(...(RES_NAME[k] ?? [k, k]));
+export const resName = (k: string) => L(...(RES_NAME[k] ?? [k, k]));
 export const costHTML = (c: Partial<Record<string, number>>, have?: Record<string, number>) =>
   Object.entries(c)
     .filter(([, v]) => v)

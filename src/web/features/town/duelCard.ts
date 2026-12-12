@@ -1,6 +1,6 @@
 // Moon Duel: the town's two-minute daily fight (server: routes/duel.ts). One row in the Today card: today's duel
-// (pick one of your saved builds, fight a matched saved build, a little wood for the town) and the streak of days in
-// a row; after the day's duel the row offers practice (no reward). No saved build yet: the row says how to get one.
+// (pick one of your saved builds, fight a matched saved build, a little wood for the town) and the count of duel days
+// (a missed day pauses it); after the day's duel the row offers practice (no reward). No saved build yet: the row says how to get one.
 // The fight itself plays in the normal fight scene as a replay (app/ui.ts). Nothing here enters a run or Ranked.
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -65,13 +65,18 @@ export function tapDuel(): string | null {
 
 const CHECK = `<svg class="tn-check" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg>`;
 
-/** "🔥 3/7" with its pips; past the last pip the streak keeps counting in words. Nothing before the first duel. */
+/**
+ * "⭐ 3/7" with its pips: the days with a counted duel, in all. A missed day pauses the count and never resets it
+ * (retention design 2026-12-12: a streak that breaks reads as a debt). The pips are the current week of duel days
+ * (day 8 lights 1 of the next 7); past the first week the count says the total in words. Nothing before the first duel.
+ */
 export function streakHTML(d: Pick<DuelView, 'streak' | 'streakDays'>): string {
   if (d.streak <= 0) return '';
-  const label = L(`duel ต่อเนื่อง ${d.streak} วัน`, `duel streak: ${d.streak} day${d.streak === 1 ? '' : 's'} in a row`);
-  const pips = Array.from({ length: d.streakDays }, (_, i) => `<i${i < Math.min(d.streak, d.streakDays) ? ' class="on"' : ''}></i>`).join('');
+  const label = L(`ดวลแล้ว ${d.streak} วัน (ขาดวันไหนก็ไม่เริ่มนับใหม่)`, `${d.streak} duel day${d.streak === 1 ? '' : 's'} (a missed day never resets it)`);
+  const lit = ((d.streak - 1) % d.streakDays) + 1;
+  const pips = Array.from({ length: d.streakDays }, (_, i) => `<i${i < lit ? ' class="on"' : ''}></i>`).join('');
   const n = d.streak > d.streakDays ? L(`${d.streak} วัน`, `${d.streak} days`) : `${d.streak}/${d.streakDays}`;
-  return `<span class="dl-streak" role="img" aria-label="${esc(label)}" title="${esc(label)}">🔥 <span class="dl-pips">${pips}</span> ${n}</span>`;
+  return `<span class="dl-streak" role="img" aria-label="${esc(label)}" title="${esc(label)}">⭐ <span class="dl-pips">${pips}</span> ${n}</span>`;
 }
 
 function pickHTML(d: DuelView, heroArt: (id: string) => string): string {

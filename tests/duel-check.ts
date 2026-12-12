@@ -90,13 +90,13 @@ check('the day\'s result stays the counted one', (get(P).json as View).won === j
   check(`practice is capped at ${U.DUEL_PRACTICE_PER_DAY} a day (429), still no reward`, last.status === 200 && over.status === 429 && (over.json as { code: string }).code === 'practice_limit' && woodOf(P) === wood1 && (get(P).json as View).practiceLeft === 0, over.json);
 }
 
-// ---------- the next days: one counted duel a Bangkok day, the streak ----------
+// ---------- the next days: one counted duel a Bangkok day, the duel days ----------
 const r3 = duel({ playerId: P, build: snapOf(P).id }, T0 + DAY);
 const j3 = r3.json as Out;
 check('the next Bangkok day has a counted duel again: streak 2, practice is back', r3.status === 200 && j3.counted === true && j3.streak === 2 && j3.paid.wood > 0 && j3.practiceLeft === U.DUEL_PRACTICE_PER_DAY, j3);
-check('the view of the day after still shows the streak (it stands until a day is missed)', U.duelView(P, T0 + 2 * DAY).streak === 2 && U.duelView(P, T0 + 2 * DAY).done === false && U.duelView(P, T0 + 3 * DAY).streak === 0);
+check('the view of the days after still shows the duel days (a missed day never resets them)', U.duelView(P, T0 + 2 * DAY).streak === 2 && U.duelView(P, T0 + 2 * DAY).done === false && U.duelView(P, T0 + 3 * DAY).streak === 2);
 const r4 = duel({ playerId: P, build: snapOf(P).id }, T0 + 3 * DAY);
-check('a missed day starts the streak again at 1', (r4.json as Out).counted === true && (r4.json as Out).streak === 1);
+check('after a missed day the duel days go on (3), they never start again at 1', (r4.json as Out).counted === true && (r4.json as Out).streak === 3);
 {
   // the day turns at Bangkok midnight (UTC+7), not at UTC midnight
   const Q = 'duel-clock';

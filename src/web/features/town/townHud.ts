@@ -10,6 +10,9 @@ import { esc } from '../../ui/html';
 import { icon } from '../../ui/icons';
 import { BUILDING_BY_ID } from './townData';
 import { iso } from './townIso';
+import { IMAGES } from '../../art/assets';
+import * as DG from './dailyGift';
+import { pickGoals, type Goal } from './goalPick';
 import * as FU from './farmUI';
 import { tower, towerRevealed, towerTeamSize } from '../tower/towerUI';
 import { stageView } from '../../app/layout';
@@ -59,15 +62,59 @@ const ICON = {
 };
 
 // ---------- top bar ----------
+/** a resource's picture without its item card (a chip is one button: a tap on its picture must do the chip's action) */
+const plainIcon = (k: string) => FU.resIcon(k).replace(/ data-item="[^"]*"/, '');
+
+/** one goal of the near-goal bar: what it is, how far, and what a tap does */
+function goalChip(g: Goal): string {
+  const pct = Math.round(g.p * 100);
+  let ic = '';
+  let t = '';
+  let sub = '';
+  let a = '';
+  let i = '';
+  const part = () => (g.res ? `${FU.resName(g.res)} ${g.have}/${g.need}` : '');
+  if (g.kind === 'build' && g.b) {
+    const name = bname(g.b);
+    ic = g.ready || g.collect ? '⬆' : plainIcon(g.res ?? 'wood');
+    t = g.ruin ? L(`ซ่อม${name}`, `Repair ${name}`) : `${esc(name)} Lv${g.lv}`;
+    sub = g.ready ? L('พร้อมแล้ว! แตะ', 'Ready! Tap') : g.collect ? L('เก็บของก่อน แล้วพร้อม', 'Collect, then ready') : part();
+    [a, i] = g.collect ? ['farmCollectAll', ''] : ['goto', g.b];
+  } else if (g.kind === 'gift') {
+    ic = `<img src="${IMAGES.chest}" alt="" aria-hidden="true">`;
+    t = g.ready ? L('ของขวัญวันนี้', "Today's gift") : L('หีบสัปดาห์', 'Weekly chest');
+    sub = g.ready ? L('รอรับอยู่! แตะ', 'Waiting! Tap') : L(`${g.taken}/${g.steps} วัน`, `${g.taken}/${g.steps} days`);
+    a = 'giftOpen';
+  } else if (g.kind === 'hero') {
+    ic = plainIcon('stardust');
+    t = L('ฮีโร่ตัวใหม่', 'A new hero');
+    sub = g.ready ? L('รับได้แล้ว! แตะ', 'Ready! Tap') : part();
+    [a, i] = ['goto', 'hall'];
+  } else if (g.kind === 'egg') {
+    ic = `<img src="${g.ready ? IMAGES.eggCracking : IMAGES.egg}" alt="" aria-hidden="true">`;
+    t = g.ready ? L('ไข่ฟักแล้ว', 'An egg hatched') : L('ไข่กำลังฟัก', 'An egg hatching');
+    sub = g.ready ? L('เปิดได้! แตะ', 'Open it! Tap') : L(`อีก ${FU.fmtDur(g.left ?? 0)}`, `${FU.fmtDur(g.left ?? 0)} left`);
+    [a, i] = ['goto', 'hatch'];
+  }
+  const label = `${t.replace(/<[^>]+>/g, '')}: ${sub} (${pct}%)`;
+  return `<button class="tn-goal${g.ready || g.collect ? ' ready' : ''}" data-a="${a}"${i ? ` data-i="${i}"` : ''} data-goal="${g.kind}" style="--p:${pct}" aria-label="${esc(label)}" title="${esc(label)}">
+    <span class="tn-ring" aria-hidden="true"><i>${ic}</i></span><span class="tn-goal-t"><b>${t}</b><small>${sub}</small></span></button>`;
+}
+
+/**
+ * The near-goal bar (retention design 2026-12-12, owner: it takes the restore strip's place): the 1-3 goals closest
+ * to done (goalPick.ts), and the town's restore % as a small button that opens its milestones.
+ */
 function stripHTML(): string {
   const f = FU.farm;
   if (!f) return '';
   const pct = FU.townRestore(f);
   const next = FU.milestones(f).find((m) => !m.done);
-  const boost = f.newbie + f.headStart > 0 ? `<span class="tn-boost" title="${esc(L('ผลผลิตเพิ่ม', 'production boost'))}">⬆ +${Math.round((f.newbie + f.headStart) * 100)}%</span>` : '';
-  return `<button class="tn-strip" data-a="townRestore" aria-label="${esc(L(`ฟื้นฟูเมือง ${pct}% · ดูเป้าหมาย`, `Town restored ${pct}% · see the milestones`))}">
-    <span class="tn-strip-main"><span class="tn-strip-t"><b>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</b><small>${next ? esc(L(`ถัดไป: ${next.th}`, `Next: ${next.en}`)) : L('ครบทุกเป้าแล้ว!', 'Every milestone done!')}</small></span>
-    <span class="tn-bar"><i style="width:${pct}%"></i></span></span>${boost}</button>`;
+  const d = DG.daily();
+  const goals = pickGoals(f, d ? { claimed: d.claimed, n: d.n, step: d.step, steps: d.steps, waiting: DG.giftWaiting() } : null);
+  const rst = L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`) + (next ? ` · ${L(`ถัดไป: ${next.th}`, `Next: ${next.en}`)}` : '');
+  return `<div class="tn-strip"><div class="tn-goals" role="group" aria-label="${esc(L('เป้าที่ใกล้สำเร็จ', 'Goals close to done'))}">${goals.map(goalChip).join('')}</div>
+    <button class="tn-rst" data-a="townRestore" aria-label="${esc(`${rst} · ${L('ดูเป้าหมาย', 'see the milestones')}`)}" title="${esc(rst)}"><small>${L('เมือง', 'Town')}</small><b>${pct}%</b><span class="tn-bar"><i style="width:${pct}%"></i></span></button></div>`;
 }
 
 function topHTML(ctx: TownHudCtx): string {
@@ -256,6 +303,7 @@ function restoreHTML(): string {
     <div class="town-box tn-restore"><div class="town-box-h"><h3>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</h3><button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>
     <p class="muted">${L(`คิดจากเลเวลรวมของอาคารผลิต (นับถึงร่างจันทรา Lv${FU.MOON_LV}; ศาลเจ้าถึงเลเวลสูงสุด) · ตอนนี้: ${lv}`, `From the producing landmarks' levels (each counted up to its moon look, Lv${FU.MOON_LV}; the shrine to its max level) · now: ${lv}`)}</p>
     <div class="tn-bar big"><i style="width:${pct}%"></i></div>
+    ${f.newbie + f.headStart > 0 ? `<p class="tn-boost">⬆ ${L(`ตอนนี้ผลผลิตเพิ่ม +${Math.round((f.newbie + f.headStart) * 100)}% (ของขวัญต้อนรับ${f.headStart > 0 ? ' และโบนัสซีซั่น' : ''})`, `Output is +${Math.round((f.newbie + f.headStart) * 100)}% for now (a welcome gift${f.headStart > 0 ? ' and the season head start' : ''})`)}</p>` : ''}
     <ol class="tn-ms">${ms
       .map((m, i) => `<li class="${m.done ? 'done' : i === nextAt ? 'next' : ''}"><span class="tn-dot">${m.done ? '✓' : i === nextAt ? '!' : i + 1}</span><span><b>${esc(L(m.th, m.en))}</b><small>${esc(L(m.thWhy, m.enWhy))}</small></span></li>`)
       .join('')}</ol>

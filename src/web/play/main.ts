@@ -211,4 +211,23 @@ factory.text = function (this: unknown, ...a: unknown[]) {
   return t;
 };
 
+// A size, stroke or font change re-measures the font the same way (TextStyle.update(true)): the fight's standing texts
+// change size twice a fight (into the fight's shot and out). Same cache, same rule: a font is the same font.
+type StyleInternals = { _font: string; metrics: object; testString: string; fontStyle: string; fontSize: string; fontFamily: string; parent: { updateText(): unknown } };
+const styleProto = Phaser.GameObjects.TextStyle.prototype as unknown as { update(this: StyleInternals, recalc: boolean): unknown };
+const styleUpdate = styleProto.update;
+styleProto.update = function (this: StyleInternals, recalc: boolean) {
+  if (!recalc) return styleUpdate.call(this, false);
+  this._font = [this.fontStyle, this.fontSize, this.fontFamily].join(' ').trim();
+  const key = `${this._font}|${this.testString}`;
+  const known = METRICS.get(key);
+  if (known) {
+    this.metrics = { ...(known as object) };
+    return this.parent.updateText();
+  }
+  const out = styleUpdate.call(this, true);
+  if (document.fonts?.check?.(this._font)) METRICS.set(key, { ...this.metrics });
+  return out;
+};
+
 void boot();

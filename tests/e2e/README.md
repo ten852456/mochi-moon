@@ -175,6 +175,11 @@ console errors" and "no failed requests" for what it did.
   server game; the chain game's settings panel and 🔗 settings both lead back; `?chain=1` opens the chain game again.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
+- `e2e-tap-budget.mjs` (`DAYS=4 RATE=4 BUDGET=100 VP=phone|desktop node e2e-tap-budget.mjs <baseUrl> <outDir>`): how long
+  each tap blocks the page on an upright phone with a 4x slower CPU (the longest `longtask` after the tap; its frame
+  is printed too): buy, reroll, lock / unlock, the skill list, Fight, the result opening (Skip) and Next, over DAYS
+  days of a Classic run. Lock, unlock and the list must stay within BUDGET (100 ms); buy, reroll, Fight, the result
+  and Next are not within it yet and are held to guard bounds (median and worst) so they cannot get worse unseen.
 - `e2e-fight-soak.mjs` (`FIGHTS=12 VP=phone|desktop node e2e-fight-soak.mjs <baseUrl> <outDir>`): the "it freezes
   while playing" check (2026-12-11). One player plays Arena fights back to back and watches each to its end at x1 /
   x2 / x3, by default on an upright phone with a 4x slower CPU. After every fight: GC, then the JS heap, DOM nodes,

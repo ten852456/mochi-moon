@@ -385,11 +385,14 @@ export function syncChains(root: HTMLElement, r: RunState) {
     setTimeout(() => f.remove(), 1200);
   }
   if (!made.length) return;
-  for (const l of made) burst(root.querySelector<HTMLElement>(`.cgap[data-gap="${l.gap}"]`));
-  linkChime(made.length);
-  const m = made[0];
-  const more = made.length > 1 ? L(` (และอีก ${made.length - 1})`, ` (+${made.length - 1} more)`) : '';
-  chainToast(`🔗 ${m.owner} + ${m.partner}: ${bonusWords(m.b, m.lv)}${more}`);
+  // the sparks, the chime and the toast in the next task (the tap's task only draws the shop)
+  setTimeout(() => {
+    for (const l of made) burst(root.querySelector<HTMLElement>(`.cgap[data-gap="${l.gap}"]`));
+    linkChime(made.length);
+    const m = made[0];
+    const more = made.length > 1 ? L(` (และอีก ${made.length - 1})`, ` (+${made.length - 1} more)`) : '';
+    chainToast(`🔗 ${m.owner} + ${m.partner}: ${bonusWords(m.b, m.lv)}${more}`);
+  }, 0);
 }
 
 /** Stretch each connector from the upper row's icon to the lower row's icon (rows can wrap on phones). */

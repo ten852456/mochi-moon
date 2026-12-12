@@ -28,6 +28,8 @@ const PRODUCER: Record<string, 'wood' | 'ore' | 'crystal'> = { lumber: 'wood', m
 const RES_KEY = { wood: 'resWood', ore: 'resOre', crystal: 'resCrystal' } as const;
 const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
 /** a producer sprite waits this long for the farm (its look) before it shows the complete one (server down) */
+/** texture pixels per world unit for the map's baked pills (the map's text goes up to 4 at its closest zoom) */
+const PILL_RES = 4;
 /** the two front-corner rooms' names stand a little towards the plaza: clear of the zoom buttons and the screen's
  * edge at the default view (world units) */
 const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
@@ -63,7 +65,7 @@ export class TownScene extends Phaser.Scene {
   private images = new Map<string, Phaser.GameObjects.Image>();
   private labels = new Map<string, Phaser.GameObjects.Text>();
   private subs = new Map<string, Phaser.GameObjects.Text>();
-  private bubbles = new Map<string, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; icon: Phaser.GameObjects.Image; text: Phaser.GameObjects.Text; ready: number; workers: number }>();
+  private bubbles = new Map<string, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Image; icon: Phaser.GameObjects.Image; text: Phaser.GameObjects.Text; ready: number; workers: number }>();
   private badges = new Map<string, Phaser.GameObjects.Container>();
   private ring!: Phaser.GameObjects.Graphics;
   private nest!: Phaser.GameObjects.Image;
@@ -73,7 +75,7 @@ export class TownScene extends Phaser.Scene {
   private moments!: TownMoments;
   /** per producer: the look on screen, its level tag and the "can upgrade" tag */
   private looks = new Map<Producer, { look: Look; key: string; lv: number }>();
-  private lvTags = new Map<Producer, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; up: Phaser.GameObjects.Container; upText: Phaser.GameObjects.Text; upBg: Phaser.GameObjects.Graphics }>();
+  private lvTags = new Map<Producer, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Image; text: Phaser.GameObjects.Text; up: Phaser.GameObjects.Container; upText: Phaser.GameObjects.Text; upBg: Phaser.GameObjects.Image }>();
   private loading = new Map<string, Promise<void>>();
   private lastFarm: FarmView | null = null;
   private lastUnlock = false;
@@ -227,8 +229,28 @@ export class TownScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * A rounded pill (fill + outline) baked once into a texture and shown as an image. As a Graphics it was turned into
+   * triangles again every frame (Phaser 3 keeps Graphics as commands: ~117 commands a tag, three tags on screen, 30
+   * times a second). Drawn at PILL_RES texture pixels per world unit, like the map's text at its closest zoom.
+   */
+  private bakePill(img: Phaser.GameObjects.Image, cx: number, w: number, h: number, fill: number, line: number) {
+    const lw = 1.5;
+    w = Math.round(w * 2) / 2; // half-unit widths: a few textures for all the labels
+    const key = `pill:${w}x${h}:${fill}:${line}`;
+    if (!this.textures.exists(key)) {
+      const R = PILL_RES;
+      const pad = Math.ceil(lw);
+      const g = this.make.graphics({}, false);
+      g.fillStyle(fill).fillRoundedRect(pad * R, pad * R, w * R, h * R, (h / 2) * R).lineStyle(lw * R, line).strokeRoundedRect(pad * R, pad * R, w * R, h * R, (h / 2) * R);
+      g.generateTexture(key, Math.ceil((w + pad * 2) * R), Math.ceil((h + pad * 2) * R));
+      g.destroy();
+    }
+    img.setTexture(key).setOrigin(0.5).setScale(1 / PILL_RES).setPosition(cx, 0);
+  }
+
   private makeBubble(id: string, x: number, y: number) {
-    const bg = this.add.graphics();
+    const bg = this.add.image(0, 0, '__DEFAULT');
     const icon = this.add.image(-12, 0, RES_KEY[PRODUCER[id]]);
     icon.setScale(14 / Math.max(icon.width, icon.height));
     const text = this.add.text(-3, 0, '', { fontFamily: FONT, fontSize: '11px', color: '#3a2b48', fontStyle: 'bold' }).setOrigin(0, 0.5);
@@ -322,7 +344,7 @@ export class TownScene extends Phaser.Scene {
       if (ready > 0) {
         b.text.setText(`+${ready}${full ? ' ' + L('เต็ม', 'FULL') : ''}`);
         const w = 24 + b.text.width;
-        b.bg.clear().fillStyle(full ? 0xffe3a3 : 0xfff4e4).fillRoundedRect(-20, -10, w, 20, 10).lineStyle(1.5, 0x3a2b48).strokeRoundedRect(-20, -10, w, 20, 10);
+        this.bakePill(b.bg, -20 + w / 2, w, 20, full ? 0xffe3a3 : 0xfff4e4, 0x3a2b48);
         b.box.setSize(w, 20);
       }
       const sub = this.subs.get(id);
@@ -400,10 +422,10 @@ export class TownScene extends Phaser.Scene {
   }
 
   private makeLvTag(p: Producer, x: number, y: number) {
-    const bg = this.add.graphics();
+    const bg = this.add.image(0, 0, '__DEFAULT');
     const text = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '10px', color: '#3a2b48', fontStyle: 'bold' }).setOrigin(0.5);
     const box = this.add.container(x, y, [bg, text]).setDepth(DEPTH.ui + 8).setVisible(false);
-    const upBg = this.add.graphics();
+    const upBg = this.add.image(0, 0, '__DEFAULT');
     const upText = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '10px', color: '#150e27', fontStyle: 'bold' }).setOrigin(0.5);
     const up = this.add.container(x, y, [upBg, upText]).setDepth(DEPTH.ui + 9).setVisible(false);
     for (const c of [box, up]) {
@@ -422,11 +444,11 @@ export class TownScene extends Phaser.Scene {
     const c = LOOK_COLOR[look];
     t.text.setText(look === 'ruin' ? L('ซาก', 'Ruin') : `Lv${lv}`).setColor(c.text);
     const w = t.text.width + 12;
-    t.bg.clear().fillStyle(c.fill).fillRoundedRect(-w / 2, -8, w, 16, 8).lineStyle(1.5, 0x150e27).strokeRoundedRect(-w / 2, -8, w, 16, 8);
+    this.bakePill(t.bg, 0, w, 16, c.fill, 0x150e27);
     t.box.setSize(w, 16);
     t.upText.setText(look === 'ruin' ? (lv <= F.RUIN_LV ? L('ซาก · ซ่อมได้!', 'Ruin · repair!') : L('ซาก · อัปได้!', 'Ruin · upgrade!')) : L(`Lv${lv} · อัปได้!`, `Lv${lv} · upgrade!`));
     const uw = t.upText.width + 14;
-    t.upBg.clear().fillStyle(0xb2ebcb).fillRoundedRect(-uw / 2, -8, uw, 16, 8).lineStyle(1.5, 0x150e27).strokeRoundedRect(-uw / 2, -8, uw, 16, 8);
+    this.bakePill(t.upBg, 0, uw, 16, 0xb2ebcb, 0x150e27);
     t.up.setSize(uw, 16);
   }
 

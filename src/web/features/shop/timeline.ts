@@ -27,8 +27,17 @@ export interface Fire {
   echo?: boolean;
 }
 
+/** the last build's fires: the shop draws the timeline on every tap, and most taps (a lock, the list) keep the build */
+let lastFires: { key: string; out: Fire[] } | null = null;
 export function firesOf(b: Build, secs = TIMELINE_SECS): Fire[] {
   if (!b.skills.length) return [];
+  const key = `${secs}|${JSON.stringify({ hero: b.hero, skills: b.skills })}`;
+  if (lastFires?.key === key) return lastFires.out;
+  const out = firesNow(b, secs);
+  lastFires = { key, out };
+  return out;
+}
+function firesNow(b: Build, secs: number): Fire[] {
   const res = simulate({ hero: b.hero, skills: b.skills }, DUMMY, SEED, DUMMY_DAY);
   const out: Fire[] = [];
   for (const e of res.events) {

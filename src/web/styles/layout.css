@@ -238,6 +238,9 @@ body[data-view='towerClimb'] #stage canvas { touch-action: none; }
 .rv-actions { flex: none; margin: 0; }
 .rv-actions .primary { font-size: 17px; padding: 10px 26px; }
 .rv-main, .lay-main { min-height: 0; overflow: auto; padding: 12px 16px; }
+/* the fight summary under the result (below the fold on phones): the browser skips its layout, text shaping and paint
+   until it is scrolled near (content-visibility); "auto" keeps its last size so the scroll bar does not jump */
+.rv-main > .explain, .rv-main > .rv-more { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .rv-main h3:first-child, .lay-main h2:first-child { margin-top: 2px; }
 .lay-main .heroes { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .lay-main .hero, .lay-main ol.build li { background: rgba(20, 14, 50, 0.55); border-radius: 16px; }
@@ -317,6 +320,11 @@ body.tab-hidden #ambient *, body.tab-hidden .hero-art svg, body.tab-hidden .rota
    running sky animation is restyled on the main thread every frame the fight draws (about a quarter of a phone's
    main-thread time in a fight was the sky) */
 body[data-view='fighting'] #ambient *, body[data-view='replay'] #ambient * { animation-play-state: paused; }
+/* phones: the run's screens (shop, result, relic, last chance, mark) cover the sky but for the same seams; a running
+   sky there was ~10 ms of style work a second on a 4x slower phone, next to every tap (2026-12-11 measurements) */
+@media (pointer: coarse) {
+  body:is([data-view='shop'], [data-view='result'], [data-view='relic'], [data-view='lastchance'], [data-view='mark']) #ambient * { animation-play-state: paused; }
+}
 
 /* ================= "turn your phone" hint (phones held upright) ================= */
 .rotate-tip { display: none; }

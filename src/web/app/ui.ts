@@ -61,7 +61,8 @@ import * as D from '../ui/depthUI';
 import { simpleText } from '../ui/skillText';
 import { skillBlurb } from '../ui/skillBlurb';
 import { askAfterRun, feedbackBtnHTML, setFeedbackContext } from './feedback';
-import { icon } from '../ui/icons';
+import { icon, iconify } from '../ui/icons';
+import { morph, once } from '../ui/morph';
 import { track } from './track';
 import { reducedMotion } from '../features/fight/fx';
 import { radarHTML } from '../ui/heroStats';
@@ -716,6 +717,8 @@ function render() {
   }
   if (view !== 'shop') drawerOpen = false;
   scene?.setPodium(view === 'title'); // hero select: the hero stands forward on a platform
+  // shop → shop (a buy, a sale, a reroll, a lock...): patch the screen instead of rebuilding it (ui/morph.ts)
+  const patch = view === 'shop' && shownView === 'shop' && !!$panel.querySelector(':scope > .shopv');
   if (view !== shownView) {
     document.body.classList.remove('hdr-open'); // the town's settings overlay folds on a screen change
     if (view === 'town') towerAsked = false; // the Today card counts today's Tower climbs: fresh on every visit
@@ -764,7 +767,10 @@ function render() {
   const boxKeep = box0 ? { b: box0.dataset.b, top: box0.scrollTop, open: [...box0.querySelectorAll('details')].map((d) => d.open) } : null;
   // the town's Today / idle cards keep their scroll through a redraw (the open town refreshes its farm now and then)
   const cardKeep = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].map((e) => [e.className, e.scrollTop] as const);
-  $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML() + BV.buildPopHTML();
+  const full = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML() + BV.buildPopHTML();
+  // the patch compares like with like: emoji in the new HTML become icons first, as the live screen's did
+  if (patch) morph($panel, full, iconify);
+  else $panel.innerHTML = full;
   toast = '';
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
   for (const [cls, top] of cardKeep) {
@@ -791,7 +797,9 @@ function render() {
   }
   const fx = afterRender;
   afterRender = null;
-  if (view === 'shop') fx?.();
+  // the coins flying and the rows popping start in the next task: the tap's own task only draws the new shop (they
+  // read positions, which made the browser lay the shop out a second time inside the tap)
+  if (view === 'shop' && fx) setTimeout(() => view === 'shop' && fx(), 0);
   setView(view);
   if (view === 'shop') {
     mountScout();
@@ -2073,7 +2081,7 @@ function shopPagesHTML(cards: string[]) {
   shopPage = Math.min(shopPage, pages.length - 1);
   const n = pages.length;
   return `<div class="shop-pager${n > 1 ? ' paged' : ''}${size === 1 ? ' carousel' : ''}">
-    <div class="shop" data-pages="${n}">${pages.map((pg, k) => `<div class="shop-page" data-page="${k}" aria-label="${esc(L(`หน้า ${k + 1} จาก ${n}`, `Page ${k + 1} of ${n}`))}">${pg.join('')}</div>`).join('')}</div>
+    <div class="shop" data-pages="${n}">${pages.map((pg, k) => `<div class="shop-page${k === shopPage ? ' cur' : ''}" data-page="${k}" aria-label="${esc(L(`หน้า ${k + 1} จาก ${n}`, `Page ${k + 1} of ${n}`))}">${pg.join('')}</div>`).join('')}</div>
     ${n > 1 ? `<div class="pg-nav">
       <button class="pg-btn" data-a="shopPage" data-i="-1" aria-label="${esc(L('หน้าก่อน', 'Previous page'))}">‹</button>
       <span class="pg-dots">${pages.map((_, k) => `<button class="pg-dot${k === shopPage ? ' on' : ''}" data-a="shopPageTo" data-i="${k}" aria-label="${esc(L(`หน้า ${k + 1}`, `Page ${k + 1}`))}"></button>`).join('')}</span>
@@ -2117,6 +2125,7 @@ function bindShopPages() {
   const strip = $panel.querySelector<HTMLElement>('.shop2 .stall .shop');
   if (!strip) return;
   goShopPage(shopPage, true);
+  if (!once(strip, 'pages')) return; // the same strip after a patch: already listening
   let t = 0;
   strip.addEventListener('scroll', () => {
     clearTimeout(t);
@@ -2292,7 +2301,7 @@ function watchMoreBelow() {
   }
   const t = tab;
   const paint = () => t.classList.toggle('on', sec.scrollHeight - sec.scrollTop - sec.clientHeight > 24);
-  sec.addEventListener('scroll', paint, { passive: true });
+  if (once(sec, 'moreBelow')) sec.addEventListener('scroll', paint, { passive: true });
   paint();
 }
 
@@ -3410,7 +3419,8 @@ function playLast() {
       // the day's clock stops here (daySize.ts): not for the guided first day, which is slow by design
       if (run && view === 'fighting' && !document.querySelector('.gd-root')) DS.closeDay(run.id, lastDay);
       view = 'result';
-      render();
+      // its own task, not inside the fight's last frame: the result screen is the heavy part (yield to the browser)
+      setTimeout(() => view === 'result' && render(), 0);
     },
   );
 }

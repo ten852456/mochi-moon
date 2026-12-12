@@ -81,10 +81,32 @@ Bot builds (`aiBuild`, normal tier), each hero against the other nine, 24 builds
 
 Each event favours a different style, which is the point of a micro season; none pushes a hero above ~78%.
 
+## Reward (owner 2026-12-12)
+
+Player feedback (r/incremental_games): events with exclusive, miss-it-and-lose-it rewards feel like FOMO and a push to
+pay. So the reward is nothing exclusive:
+
+- **The day's first Casual or Moon Sprint run that ends with 3+ wins under the day's event pays +20 stardust**
+  (`src/shared/eventReward.ts`). Stardust comes from every run; 20 is a Moon Gift day's worth (day 3 pays 20), about
+  one Casual run of 3 wins. Every day at most +140 a week, under half of the first hero adoption (300).
+- **The kind's badge:** the first time a player earns the reward on a kind's day they get its badge. Badges never
+  reset (a missed day only waits, and every kind comes back each week). All 7 earn the title "Every Moon Weathered"
+  (ผู้ผ่านทุกจันทร์); the name card can show the "n/7" badge (`shared/rank.ts`, cosmetic only).
+- **Server:** `routes/meta.ts handleFinish` asks `routes/event.ts eventRunReward` after its own checks: Casual mode,
+  not a run closed by an update, the run's event as the server recorded it on day 1 (`RunTrack.event`, so a client
+  that sends no event gets none), wins without the tutorial's day-1 win. One reward per game day by the server's
+  clock (`eventDay`, the Tower's day); a run of yesterday's event finished today counts for today. The record
+  (`db.eventRewards`: last day, kinds, count) goes with its player. A retried `/finish` shows the same receipt.
+- **Client:** the town card adds a green row (what pays today, or "Today's event reward is in") and the 7 badges
+  (today's kind outlined, "n/7"); the run-end receipt says "+20 stardust · New badge: …". `GET /api/event?playerId=`
+  adds `mine: { got, kinds }` (rate limited per address); without a player id the answer stays the same for everyone.
+- Tests: `tests/event-reward-check.ts` (bots play whole runs through the real handlers), `tests/e2e/e2e-event-reward.mjs`.
+
+![The reward row on a phone (Thai)](img/event-reward-phone.webp) ![Paid today, 3 badges (PC)](img/event-reward-pc-paid.webp)
+
 ## Left for the owner
 
-1. **A reward?** Tavern Brawl pays for the first win. We could add a small bonus (stardust) for the first Casual run
-   finished under the day's event. Not built: it touches the economy.
+1. ~~A reward?~~ Built (above), 2026-12-12.
 2. **Ranked:** kept off. If wanted, the same "both sides" rule works there, but on chain it needs the Rust port.
 3. **Tower:** kept off (it has its own daily modifiers).
 4. **The pool:** 7 events now. Easy to add more (a new kind in `events.ts` + its text + a test).

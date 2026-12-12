@@ -105,6 +105,10 @@ console errors" and "no failed requests" for what it did.
   window with day 1's stamp animation and what it paid, the wood is in the town, the window fits the screen, Escape
   closes it, the row turns done with tomorrow's gift; a second claim through the API is 409; after a reload it stays
   claimed and "see the week" opens the window with the countdown and no Claim button.
+- `e2e-event-reward.mjs` (fresh server; `VP=phone,land,desk` = 390x844 Thai, 844x390 and 1280x800 English): the
+  Daily Event reward on the town's event card: the row says what pays today (+20 stardust and the kind's badge), 7
+  badges with today's kind marked and "0/7", inside Today, the page not scrolling; with the server's answer patched
+  to "paid today, 3 badges" the row says the reward is in and 3 badges are lit. `AUDIT=1` runs `./audit.mjs`.
 - `e2e-welcome.mjs` (fresh server started with `FARM_TIME_SCALE=3600`; `VP=phone,land,desk` = 390x844, 844x390 and
   1280x800, English, plus a Thai phone run): "Welcome back" and the near-goal bar. A player whose town worked while
   they were away 5 hours opens to one sheet (time away, what waits to be collected, the free ticket, today's Moon Gift;

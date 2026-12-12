@@ -73,7 +73,7 @@ Owner, 2026-12-12 (second round): give the first week its own small ending; the 
 - **All 5 done:** one moment, "The town is restored!": the title **Moon Town Restorer** (ผู้ฟื้นฟูเมืองจันทรา), "play
   at your own pace from here" and what the welcome gift is doing. Once per browser. The server decides the title
   from its own records (`server/game/rank.ts townWeekDone`: the farm's levels and looks, the Moon Gift claims, the
-  finished runs); it is first in `TITLES`, so it never replaces a rank or Tower title as the one shown by default.
+  finished runs); it is before every rank and Tower title in `TITLES`, so it never replaces a rank or Tower title as the one shown by default.
 - **The welcome gift:** the newbie boost (×2 on day 0, fading over 7 days) is called a welcome gift in the restore
   window, and once it is over a town that had it gets one note: "Your welcome gift is complete: the town keeps its
   own pace". No silent drop.

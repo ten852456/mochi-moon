@@ -1,7 +1,7 @@
 // The town's first week (web/features/tutorial/firstWeek.ts, server game/rank.ts townWeekDone): the title "Moon Town
 // Restorer" is earned from the server's own records once all 5 goals are done (every landmark repaired, one at Lv3,
 // an egg hatched, a Sprint with 5 wins or a Classic run with 7+, the first Moon Gift chest), and not before; it comes
-// first in TITLES so it never replaces a rank or Tower title as the one shown by default. Part of npm test.
+// before every rank and Tower title in TITLES so it never replaces a rank or Tower title as the one shown by default. Part of npm test.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,7 +46,7 @@ f.cosmetics = ['kimono#1'];
 db.runs.splice(0);
 run(7);
 check('a Classic run with 7 wins counts too', has());
-check('the title comes first in TITLES (the default shown title stays a rank or Tower one)', RK.TITLES.findIndex((t) => t.id === 'townRestored') === 0);
+check('the title comes before every rank and Tower title in TITLES (the default shown title stays a rank or Tower one)', RK.TITLES.findIndex((t) => t.id === 'townRestored') < RK.TITLES.findIndex((t) => t.id === 'tower5'));
 check('another player has nothing', !RK.titlesEarned(featsOf('fw-other')).includes('townRestored'));
 
 console.log(fails ? `\n${fails} FAILED` : '\nall first-week checks passed');

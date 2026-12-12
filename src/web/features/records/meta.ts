@@ -8,6 +8,7 @@ import { chainOn, modeKey } from '../chain/chainMode';
 import { EGG_KINDS, type EggKind } from '../../../sim/cosmetics';
 import { L, getLang } from '../../../shared/i18n';
 import type { Build } from '../../../sim/types';
+import { isEventKind } from '../../../shared/eventReward';
 import type { SealOfferView } from '../../app/api';
 import type { NameCard, TitleId } from '../../../shared/rank';
 import { readCard, readGate, type MoonResult, type RankInfo } from './rank';
@@ -125,6 +126,8 @@ export interface FinishRunResult {
   eggsMissed?: number;
   /** Tower equipment: a light core for the guiding lantern (a run of 3 fights or more, one a game day) */
   lightCore?: true;
+  /** the Daily Event reward this run paid (the day's first Casual / Sprint run with 3+ wins under an event) */
+  eventReward?: import('../../../shared/eventReward').EventPaid;
 }
 export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | null> {
   const j = await call('/api/run/finish', { method: 'POST', body: JSON.stringify(body) });
@@ -143,6 +146,7 @@ export async function finishRun(body: FinishRunBody): Promise<FinishRunResult | 
     ...(j.moon && typeof j.moon.after === 'number' ? { moon: j.moon as MoonResult } : {}),
     ...(Array.isArray(j.reward?.eggKinds) ? { eggKinds: (j.reward.eggKinds as unknown[]).filter((k): k is EggKind => EGG_KINDS.includes(k as EggKind)) } : {}),
     ...(typeof j.reward?.eggsMissed === 'number' ? { eggsMissed: j.reward.eggsMissed } : {}),
+    ...(j.reward?.eventReward && typeof j.reward.eventReward.stardust === 'number' && isEventKind(j.reward.eventReward.kind) ? { eventReward: j.reward.eventReward } : {}),
   };
 }
 

@@ -3,7 +3,9 @@
 // day it is (GET /api/event, once and again when the day turns); the rule itself is the sim's, so the text is too.
 // Off chain only: chain runs have no event (the Rust engine plays the plain fight).
 import { L } from '../../../shared/i18n';
-import { eventText, type DailyEvent } from '../../../sim/events';
+import { EVENT_KINDS, eventText, type DailyEvent, type EventKind } from '../../../sim/events';
+import { EVENT_BADGES, EVENT_REWARD_STARDUST, EVENT_REWARD_WINS, type EventPaid } from '../../../shared/eventReward';
+import * as M from '../records/meta';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { lineLabel } from '../../../sim/skills';
 import { api, type EventView } from '../../app/api';
@@ -13,6 +15,9 @@ import './dailyEvent.css';
 
 let view: EventView | null = null;
 let asking = false;
+/** a run paid today's reward: ask again for the player's part (the card keeps today's event meanwhile) */
+let stale = false;
+export const markEventStale = () => void (stale = true);
 /** the redraw + ask again at the end of the day (one at a time) */
 let turnTimer: ReturnType<typeof setTimeout> | null = null;
 /** when the answer arrived (this device's clock) and the server's clock in it: the time left counts from those */
@@ -29,9 +34,10 @@ const endsAtLocal = () => (view ? gotAt + (view.endsAt - serverNow) : 0);
 /** ask once, and again once the game day has turned; `onChange` redraws when the answer is in */
 export function loadEvent(onChange: () => void) {
   if (chainOn() || asking) return;
-  if (view && Date.now() < endsAtLocal()) return;
+  if (view && Date.now() < endsAtLocal() && !stale) return;
   asking = true;
-  api.dailyEvent().then(
+  stale = false;
+  api.dailyEvent(M.playerId()).then(
     (v) => {
       asking = false;
       view = v;
@@ -85,6 +91,37 @@ export function eventCardHTML(where: 'town' | 'pick' | 'run', ev: DailyEvent | n
   const sub = today ? L(`เหลือ ${timeLeft()} · ใช้กับรอบทั่วไปและ Sprint (ไม่ใช่แรงค์)`, `${timeLeft()} left · Casual and Sprint runs (not Ranked)`) : '';
   return `<div class="dev-card dev-${where}" role="note" aria-label="${esc(L('อีเวนต์วันนี้', "Today's event"))}">
     <span class="dev-ic" aria-hidden="true">${e.icon}</span>
-    <span class="dev-t"><small>${L('อีเวนต์วันนี้', "Today's event")}</small><b>${esc(e.name)}</b><span class="dev-fx">${esc(e.fx)}</span>${sub ? `<small class="dev-sub">${sub}</small>` : ''}</span>
+    <span class="dev-t"><small>${L('อีเวนต์วันนี้', "Today's event")}</small><b>${esc(e.name)}</b><span class="dev-fx">${esc(e.fx)}</span>${sub ? `<small class="dev-sub">${sub}</small>` : ''}
+    ${today && view?.mine ? rewardHTML(ev.kind, view.mine.got, view.mine.kinds) : ''}</span>
   </div>`;
+}
+
+/** a kind's badge icon and name (the kind's own, without the day's hero or line) */
+const kindLine = (k: EventKind) => eventLine({ kind: k, day: 0 });
+
+/**
+ * The reward under the town card (owner 2026-12-12): today's first Casual / Sprint run with 3+ wins pays stardust, and
+ * the kind's badge; the badges never reset, all 7 earn a title. Nothing exclusive: every kind comes back each week.
+ */
+function rewardHTML(kind: EventKind, got: boolean, kinds: readonly EventKind[]): string {
+  const row = got
+    ? `<span class="dev-rw done">✓ ${L(`รับรางวัลอีเวนต์วันนี้แล้ว (+${EVENT_REWARD_STARDUST} ผงดาว)`, `Today's event reward is in (+${EVENT_REWARD_STARDUST} stardust)`)}</span>`
+    : `<span class="dev-rw">🎁 ${L(`จบรอบทั่วไปหรือ Sprint ที่ชนะ ${EVENT_REWARD_WINS}+ ครั้งแรกวันนี้: +${EVENT_REWARD_STARDUST} ผงดาว และตรา${kindLine(kind).name}`, `First Casual or Sprint run with ${EVENT_REWARD_WINS}+ wins today: +${EVENT_REWARD_STARDUST} stardust and the ${kindLine(kind).name} badge`)}</span>`;
+  const label = L(`ตราอีเวนต์ ${kinds.length}/${EVENT_BADGES} (สะสมตลอด ไม่รีเซ็ต · ครบได้ฉายา)`, `Event badges ${kinds.length}/${EVENT_BADGES} (they never reset · all of them earn a title)`);
+  const pips = EVENT_KINDS.map((k) => {
+    const t = kindLine(k);
+    const has = kinds.includes(k);
+    return `<i class="${has ? 'on' : ''}${k === kind ? ' now' : ''}" title="${esc(`${t.name}${has ? ' ✓' : ''}`)}">${t.icon}</i>`;
+  }).join('');
+  return `${row}<span class="dev-badges" role="img" aria-label="${esc(label)}"><span class="dev-pips" aria-hidden="true">${pips}</span><small>${kinds.length}/${EVENT_BADGES}</small></span>`;
+}
+
+/** the run-end receipt's line for a run that paid today's event reward */
+export function eventPaidHTML(p: EventPaid): string {
+  const t = kindLine(p.kind);
+  const badge = p.fresh
+    ? L(`ได้ตราใหม่: ${t.icon} ${t.name} (${p.badges}/${EVENT_BADGES})`, `New badge: ${t.icon} ${t.name} (${p.badges}/${EVENT_BADGES})`)
+    : L(`ตรา${t.name}มีแล้ว (${p.badges}/${EVENT_BADGES})`, `${t.name} badge already held (${p.badges}/${EVENT_BADGES})`);
+  const title = p.fresh && p.badges >= EVENT_BADGES ? ` · ${L('ได้ฉายา "ผู้ผ่านทุกจันทร์"!', 'Title earned: "Every Moon Weathered"!')}` : '';
+  return `<p class="dev-paid">🎁 ${L(`รางวัลอีเวนต์วันนี้: +${p.stardust} ผงดาว`, `Today's event reward: +${p.stardust} stardust`)} · ${esc(badge)}${esc(title)}</p>`;
 }

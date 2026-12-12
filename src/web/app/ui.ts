@@ -2606,6 +2606,7 @@ function claimReward(r: R.RunState) {
       // the stardust sound plays when the reveal shows the reward (runEndFx)
       M.rememberClaim(r.id, res);
       M.saveLocalRun({ ...summary, stardust: res.stardust });
+      if (res.eventReward) DE.markEventStale(); // the town's event card: today's reward is in, a badge maybe new
       if (res.moon) {
         RU.dropRankCache();
         rankAsked = 0;

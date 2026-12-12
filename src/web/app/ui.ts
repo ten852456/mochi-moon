@@ -64,6 +64,7 @@ import { askAfterRun, feedbackBtnHTML, setFeedbackContext } from './feedback';
 import { icon, iconify } from '../ui/icons';
 import { morph, once } from '../ui/morph';
 import { track } from './track';
+import { onNewSession, sessionAway } from './retention';
 import { reducedMotion } from '../features/fight/fx';
 import { radarHTML } from '../ui/heroStats';
 import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/shop/coach';
@@ -81,6 +82,7 @@ import * as FS from '../features/tutorial/firstSteps';
 import * as DC from '../features/town/defenseCard';
 import * as DU from '../features/town/duelCard';
 import * as DG from '../features/town/dailyGift';
+import * as WB from '../features/town/welcomeBack';
 import * as DE from '../features/event/dailyEvent';
 import { cleanEvent, eventFightOpts, type DailyEvent } from '../../sim/events';
 import { esc } from '../ui/html';
@@ -1080,10 +1082,14 @@ function renderTown() {
   // (a town that could not load opens Today too: its Retry is there)
   const tab = wideTown() && !townTabPicked ? ((steps || FU.farmLoadFailed()) && !shortTown() ? 'today' : null) : townTab;
   const autoTab = wideTown() && !townTabPicked && tab === 'today';
+  // "Welcome back" (features/town/welcomeBack.ts): after a long enough time away, once the farm of this session is in
+  // and nothing else holds the screen (a window, a new player's first steps)
+  // (and today's Moon Gift, which it lists, unless the server has not answered for a few seconds)
+  if (!chainOn()) WB.maybeOpen(FU.farmGotAt() >= (sessionAway()?.at ?? Infinity) && (!!DG.daily() || Date.now() - FU.farmGotAt() > 4000), !!selected || restoreOpen || DG.giftOpen() || FS.beforeFirstRun());
   return TH.townScreenHTML(
     { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
-    detail + (chainOn() ? '' : DG.giftModalHTML()),
+    detail + (chainOn() ? '' : DG.giftModalHTML() + WB.welcomeHTML()),
   );
 }
 
@@ -3006,7 +3012,7 @@ function duelTitle(d: DuelResult): string {
   const kind = d.rematch ? L('แก้มือ', 'Rematch') : d.counted ? 'Moon Duel' : L('Duel ฝึกซ้อม', 'Practice duel');
   return `🌙 ${kind}: ${d.draw ? L('เสมอ', 'a draw') : d.won ? L('คุณชนะ!', 'you won!') : L('คุณแพ้', 'you lost')}`;
 }
-/** what the duel paid (the day's counted one: wood for the town and the streak), or that it pays nothing */
+/** what the duel paid (the day's counted one: wood for the town and the duel days), or that it pays nothing */
 function duelPaidHTML(d: DuelResult): string {
   if (d.rematch) return `<p class="small dl-paid">${L('แก้มือไม่มีรางวัล: สู้เพื่อความสะใจ', 'A rematch pays nothing: it is for the feeling')}</p>`;
   if (!d.counted) return `<p class="small dl-paid">${L(`ฝึกซ้อมไม่มีรางวัล · วันนี้ฝึกได้อีก ${d.practiceLeft} ไฟต์`, `Practice pays nothing · ${d.practiceLeft} more today`)}</p>`;
@@ -3801,7 +3807,7 @@ function onClick(ev: Event) {
   }
   if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && performance.now() - shelfMovedAt < SHELF_SETTLE_MS) return;
   // the tree window closes from its button or a click on the dark backdrop, not from clicks inside it
-  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose') && el.classList.contains('modal') && ev.target !== el) return;
+  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose' || a === 'welcomeClose') && el.classList.contains('modal') && ev.target !== el) return;
   const arg = el.dataset.i ?? '';
   const n = Number(arg);
   let err: string | null = null;
@@ -3899,6 +3905,32 @@ function onClick(ev: Event) {
     case 'giftClose':
       DG.closeGift();
       break;
+    case 'welcomeClose':
+      WB.closeWelcome('close');
+      break;
+    case 'welcomeCollect': {
+      // the sheet's one button: collect everything ready, then claim today's Moon Gift (its window plays the stamp)
+      WB.closeWelcome('collect');
+      const r = FU.readyTotal();
+      const gift = DG.giftWaiting();
+      void (async () => {
+        if (r.wood + r.ore + r.crystal > 0) {
+          const msg = await FU.farmAction('farmCollectAll', el);
+          VU.syncWallet(FU.farm);
+          if (msg) toast = msg;
+          else sfx('reroll');
+        }
+        if (gift) {
+          const msg = await DG.claimGift(() => {
+            if (view === 'town') render();
+          });
+          if (msg) toast = msg;
+          else sfx('pickup');
+        }
+        if (view === 'town') render();
+      })();
+      break;
+    }
     case 'townTab':
       townTab = arg === 'today' || arg === 'idle' ? arg : null;
       townTabPicked = wideTown();
@@ -4692,6 +4724,13 @@ export function startUI(st: Stage) {
   onStagePlaced(bubbles);
   // the settings gear shows the site header (language, sound, help) over the town; any other tap folds it
   // (the header is outside #panel, so using its controls never reaches this listener; the guard says so explicitly)
+  // the player came back to a tab left open (a new session, app/retention.ts): fresh town numbers, so the "Welcome back"
+  // sheet can say what the town made meanwhile
+  onNewSession(() => {
+    if (view !== 'town' || !FU.farm) return;
+    farmAsked = false;
+    render();
+  });
   $panel.addEventListener('click', (e) => {
     if ((e.target as Element).closest('header')) return;
     const g = (e.target as Element).closest('[data-a="townSettings"]');

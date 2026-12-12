@@ -59,7 +59,7 @@ export interface DuelView {
   /** today's counted duel was fought (then `won` says how it went) */
   done: boolean;
   won?: boolean;
-  /** counted duels on days in a row (0 = none yesterday or today); the card shows `streakDays` pips */
+  /** days with a counted duel, in all (a missed day pauses it, never resets it); the card shows `streakDays` pips */
   streak: number;
   streakDays: number;
   /** what the counted duel pays into the town */

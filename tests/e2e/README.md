@@ -109,6 +109,14 @@ console errors" and "no failed requests" for what it did.
   Daily Event reward on the town's event card: the row says what pays today (+20 stardust and the kind's badge), 7
   badges with today's kind marked and "0/7", inside Today, the page not scrolling; with the server's answer patched
   to "paid today, 3 badges" the row says the reward is in and 3 badges are lit. `AUDIT=1` runs `./audit.mjs`.
+- `e2e-welcome.mjs` (fresh server started with `FARM_TIME_SCALE=3600`; `VP=phone,land,desk` = 390x844, 844x390 and
+  1280x800, English, plus a Thai phone run): "Welcome back" and the near-goal bar. A player whose town worked while
+  they were away 5 hours opens to one sheet (time away, what waits to be collected, the free ticket, today's Moon Gift;
+  never what a full storage lost); its button collects it all and claims the gift (the gift window opens); a reload
+  in the same session and 1 hour away show no sheet. The top bar has 1-3 goals (2 on 844x390) beside the restore
+  button, inside the bar and clear of each other; the gift goal opens the gift window, the restore button the
+  milestones. `AUDIT=1` also runs `./audit.mjs` (the in-page layout audit, kept next to the scripts outside the repo)
+  over the sheet and the bar and fails on an overlap.
 - `e2e-replay.mjs`: the next run in one tap, at 1280x800 (English), 844x390 and 390x844 (Thai): a new player's town
   has no shortcut; a finished Casual run's end screen reads result, earnings, one next goal, Play again, all on the
   first screen, and one tap lands in the day-1 shop with the same hero; the town's shortcut (beside Play on wide

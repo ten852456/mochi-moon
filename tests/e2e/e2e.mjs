@@ -164,7 +164,7 @@ async function town(vp) {
     ok(`${L}: town: view is the town`, await s.waitView('town'));
     await s.waitFor('.tn-res', 6000);
     await s.p.waitForTimeout(1200);
-    ok(`${L}: town: the top bar has resources, the rank pill, the restore strip and the gear`, (await s.visible('.tn-top .tn-res')) && (await s.visible('.tn-rank .rk-hudbtn')) && (await s.visible('.tn-strip')) && (await s.visible('.tn-gear')));
+    ok(`${L}: town: the top bar has resources, the rank pill, the goal bar with the restore button and the gear`, (await s.visible('.tn-top .tn-res')) && (await s.visible('.tn-rank .rk-hudbtn')) && (await s.visible('.tn-strip .tn-rst')) && (await s.visible('.tn-gear')));
     ok(`${L}: town: the map canvas is drawn`, await s.has('#stage canvas'));
     const phone = vp.opts.viewport.width < 600;
     ok(`${L}: town: ${phone ? 'the bottom nav with Play' : 'the big Play button'}`, (await s.visible('.tn-nav .tn-play')) && (phone ? !(await s.visible('.tn-play-l')) && (await s.visible('.tn-n-tower')) : await s.visible('.tn-play-l')));
@@ -234,9 +234,9 @@ async function town(vp) {
       ok(`${L}: town: at the default view the map's bottom can be dragged clear of the buttons`, Math.abs(low.k - low.home) < 0.003 && low.end <= low.ui + 2 && !low.open && (low.end >= low.ui - 2 || low.land), JSON.stringify(low));
       await s.shot('town-dragged');
     }
-    // the restore strip opens its milestones
-    await s.tap('.tn-strip', 700);
-    ok(`${L}: town: the restore strip opens the milestones`, await s.visible('.tn-restore .tn-ms li'));
+    // the restore button (beside the goal bar) opens its milestones
+    await s.tap('.tn-rst', 700);
+    ok(`${L}: town: the restore button opens the milestones`, await s.visible('.tn-restore .tn-ms li'));
     await s.shot('town-restore');
     await s.tap('.tn-restore .town-box-h [data-a="townClose"]', 500);
     ok(`${L}: town: the restore window closes`, !(await s.has('.tn-restore')));

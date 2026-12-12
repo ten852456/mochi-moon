@@ -8,7 +8,7 @@
 // The fight is the same `simulate` an Arena fight uses. A saved Moon Sprint build (src/sim/rules.ts) duels by its own
 // rules: it meets saved Sprint builds or a Sprint AI, never a Classic build (the pools are apart, as in the Arena).
 // The first duel of a Bangkok day is the counted one: it pays a little wood into the town (more on a win) and moves
-// the streak of days in a row. Every later duel that day is practice: it pays nothing.
+// the count of duel days (a missed day pauses it, never resets it). Every later duel that day is practice: it pays nothing.
 // A rematch (`rematch`: the number `n` of a lost entry of GET /api/defense) fights the build that beat one of my
 // saved builds, once per entry, while that build still exists. My side is my saved build of that run day (the hero
 // that lost first), else my build of the nearest day. It pays nothing and never uses the day's counted duel.
@@ -32,7 +32,7 @@ import { allow } from './site';
 /** wood for the day's counted duel: a win, and anything else (a loss or a draw) */
 export const DUEL_WIN_WOOD = 12;
 export const DUEL_LOSS_WOOD = 5;
-/** the card shows the streak on this many pips; the streak itself keeps counting */
+/** the card shows the duel days on this many pips (a week of them); the count itself keeps going */
 export const DUEL_STREAK_DAYS = 7;
 /** practice duels and rematches a player may run a day */
 export const DUEL_PRACTICE_PER_DAY = 30;
@@ -41,10 +41,13 @@ export const DUEL_BUILDS = 6;
 const GETS_PER_MIN = 120;
 const DUELS_PER_MIN = 30;
 
-const DAY_MS = 864e5;
 const recOf = (playerId: string): DuelRec | null => (Object.hasOwn(db.duels, playerId) ? db.duels[playerId] : null);
-/** the streak as of today: it stands while the last counted duel was today or yesterday */
-const streakNow = (rec: DuelRec | null, now: number) => (rec && (rec.day === bkDay(now) || rec.day === bkDay(now - DAY_MS)) ? rec.streak : 0);
+/**
+ * Days with a counted duel, in all (retention design 2026-12-12: a count that a missed day resets reads as a debt, the
+ * day it breaks is the day people quit; so a missed day pauses it, like the Moon Gift's track). The field keeps its old
+ * name `streak`: a record from before goes on from the days in a row it had.
+ */
+const streakNow = (rec: DuelRec | null) => rec?.streak ?? 0;
 const practiceUsed = (rec: DuelRec | null, now: number) => (rec && rec.pDay === bkDay(now) ? rec.practice : 0);
 
 /** my saved builds, newest first */
@@ -71,7 +74,7 @@ export function duelView(playerId: string, now = Date.now()) {
     day: bkDay(now),
     done,
     ...(done ? { won: rec.won } : {}),
-    streak: streakNow(rec, now),
+    streak: streakNow(rec),
     streakDays: DUEL_STREAK_DAYS,
     reward: { win: { wood: DUEL_WIN_WOOD }, loss: { wood: DUEL_LOSS_WOOD } },
     practiceLeft: Math.max(0, DUEL_PRACTICE_PER_DAY - practiceUsed(rec, now)),
@@ -140,7 +143,7 @@ export function handleDuel(raw: unknown, ip: string, now = Date.now()): Res & { 
   const rec: DuelRec = prev ?? (db.duels[playerId] = { day: '', won: false, streak: 0, wins: 0, losses: 0, pDay: '', practice: 0, t: now });
   let wood = 0;
   if (counted) {
-    rec.streak = rec.day === bkDay(now - DAY_MS) ? rec.streak + 1 : 1;
+    rec.streak++; // every counted day adds one; a missed day never takes any away
     rec.day = today;
     rec.won = won;
     if (won) rec.wins++;

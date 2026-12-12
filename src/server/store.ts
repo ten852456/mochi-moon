@@ -80,14 +80,14 @@ export interface DefenseEntry {
   re?: true;
 }
 /**
- * A player's Moon Duel record (routes/duel.ts): one counted duel per Bangkok day, the streak of days in a row, and
+ * A player's Moon Duel record (routes/duel.ts): one counted duel per Bangkok day, the count of duel days, and
  * the day's practice count. Outside the Arena: nothing here enters a run or a Ranked fight.
  */
 export interface DuelRec {
   /** Bangkok day (YYYY-MM-DD) of the last counted duel ('' = none yet: only rematches so far), and whether it was won */
   day: string;
   won: boolean;
-  /** counted duels on days in a row, ending on `day` */
+  /** days with a counted duel, in all (a missed day pauses it; records from before 2026-12-12 counted days in a row) */
   streak: number;
   /** counted duels won / not won, all time */
   wins: number;
@@ -537,7 +537,7 @@ const capSprintStarts = () => capOffers(db.sprintStarts);
 /**
  * Moon Duel records over the cap: the longest-untouched go first, but never one whose counted duel was today or
  * yesterday (Bangkok), or whose practice count is today's: dropping today's would give the day's reward or its
- * practice duels again, yesterday's would break a live streak.
+ * practice duels again (yesterday's is kept too, as before).
  * Those are bounded by who can duel at all (a duel needs a saved build of your own, and saved builds are capped).
  */
 function capDuels() {

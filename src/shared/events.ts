@@ -21,6 +21,9 @@ export const CLIENT_EVENTS = [
   'defense_card',
   // the town's Moon Duel row (the daily duel) and the rematch on the "While you were away" card
   'duel_card',
+  // the town's near-goal bar (kind = the goal tapped) and the "Welcome back" sheet (act: show / collect / close; n =
+  // whole hours away)
+  'goal_tap', 'welcome_back',
   // feedback and frame times
   'feedback_open', 'perf_summary',
 ] as const;
@@ -48,7 +51,7 @@ export const EVENT_PROPS = [
   // defense_card: show / close (wins and losses ride in `wins` and `losses`); duel_card: show / open (the build
   // list) / go (the day's duel) / practice / rematch / play (no build yet: to the Arena)
   'act', 'losses',
-  // pick_for_me: how many cards it bought
+  // pick_for_me: how many cards it bought; welcome_back: whole hours away
   'n',
 ] as const;
 export type EventProp = (typeof EVENT_PROPS)[number];

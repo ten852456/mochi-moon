@@ -18,6 +18,16 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.14',
+    date: '2026-12-12',
+    th: [
+      'ร้าน หน้าผลไฟต์ และเมือง ตอบสนองเร็วขึ้นบนมือถือ: กดซื้อ ล็อก สุ่มใหม่ ไม่หน่วง หน้าผลขึ้นไวขึ้น และเมืองที่เปิดทิ้งไว้ทำให้เครื่องทำงานเบาลง',
+    ],
+    en: [
+      'The shop, the fight result and the town respond faster on phones: buying, locking and rerolling feel snappier, the result shows up sooner, and an open town is lighter on your device',
+    ],
+  },
+  {
     v: '0.0.13',
     date: '2026-12-11',
     th: [

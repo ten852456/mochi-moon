@@ -81,5 +81,17 @@ const kinds = (gs: G.Goal[]) => gs.map((g) => g.kind).join(',');
   check('stardust there, crystal only with what waits: not ready yet', !!h && !h.ready && h.p === 1, h);
 }
 
+// the town's first week (firstWeek.ts): its goals come right after the ready ones; its chest hides the weekly chest
+{
+  const wk = (id: string, p: number): G.Goal => ({ kind: 'week', p, ready: false, week: { id, t: id, sub: '', a: 'goto', i: 'lumber' } });
+  const f = farm({ res: { wood: 30, ore: 0, crystal: 0 }, stardust: 120 });
+  const gs = G.pickGoals(f, gift({ claimed: true, n: 3, step: 3, waiting: false }), 3, [wk('lv3', 0.6), wk('chest', 0.43)]);
+  check('ready first (the repair), then the week goals, then the rest', gs.map((g) => g.week?.id ?? g.kind).join(',') === 'build,lv3,chest', gs);
+  const gs2 = G.pickGoals(f, gift({ claimed: true, n: 3, step: 3, waiting: false }), 3, [wk('egg', 0.3)]);
+  check('without a week chest the weekly chest goal is back', gs2.some((g) => g.kind === 'gift'), gs2);
+  const gs3 = G.pickGoals(f, gift({ waiting: true }), 3, [wk('chest', 0)]);
+  check("today's gift waiting stays (ready), even with the week's chest", gs3[0].kind === 'build' && gs3.some((g) => g.kind === 'gift' && g.ready), gs3);
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nall goal checks passed');
 process.exit(fails ? 1 : 0);

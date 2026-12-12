@@ -113,6 +113,12 @@ console errors" and "no failed requests" for what it did.
   button, inside the bar and clear of each other; the gift goal opens the gift window, the restore button the
   milestones. `AUDIT=1` also runs `./audit.mjs` (the in-page layout audit, kept next to the scripts outside the repo)
   over the sheet and the bar and fails on an overlap.
+- `e2e-first-week.mjs` (fresh server with `FARM_TIME_SCALE=3600`, `TEST_TOOLS=on` and an `ADMIN_TOKEN`, which the
+  script also needs; `VP=phone,land,desk`): a player past the First steps sees "The town's first week n/5" with its
+  next goal and the bar leads with first-week goals; all 5 done gives one "The town is restored!" moment (title, play
+  at your own pace) that a reload does not repeat; a collect past a 10th mastery level says so and the row shows ✦; a
+  test player's Lv10 lumber yard says "5 more levels to ×2 + the gold look (Lv15)" and its four-digit resources stay
+  clear of the goal bar. `AUDIT=1` runs `./audit.mjs`.
 - `e2e-replay.mjs`: the next run in one tap, at 1280x800 (English), 844x390 and 390x844 (Thai): a new player's town
   has no shortcut; a finished Casual run's end screen reads result, earnings, one next goal, Play again, all on the
   first screen, and one tap lands in the day-1 shop with the same hero; the town's shortcut (beside Play on wide

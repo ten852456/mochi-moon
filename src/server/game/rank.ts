@@ -2,6 +2,8 @@
 // The server decides every number; the browser only shows them. Cosmetic only: nothing here touches a fight.
 import * as RK from '../../shared/rank';
 import { SEASON, TOWER_BOARD, db, playersRev, type MoonRec, type Player } from '../store';
+import { BUILDING_IDS, RUIN_LV } from '../../sim/farm';
+import { DAILY_STEPS } from '../../shared/daily';
 
 /**
  * MOON_START (ISO date, env): Moon Points count from then on (owner decision 2026-12-01: they start with the next
@@ -68,6 +70,19 @@ function towerBest(playerId: string): number {
   const s = Math.max(r.pure?.s ?? 0, r.fair?.s ?? 0, ...r.full.map((x) => x.s));
   return Math.floor(s / 1e6);
 }
+/**
+ * The town's first week (web/features/tutorial/firstWeek.ts), from the server's own records: every landmark repaired,
+ * one at Lv3, an egg hatched (a look owned), a Moon Sprint with 5 wins or a Classic run with 7+, the first Moon Gift
+ * chest (7 claims). The browser shows the same goals; this decides the title.
+ */
+export const WEEK_CLASSIC_WINS = 7;
+function townWeekDone(playerId: string): boolean {
+  const f = Object.hasOwn(db.farms, playerId) ? db.farms[playerId] : undefined;
+  if (!f || !BUILDING_IDS.every((b) => f.lv[b] > RUIN_LV) || !BUILDING_IDS.some((b) => f.lv[b] >= 3) || !f.cosmetics.length) return false;
+  const gift = Object.hasOwn(db.daily, playerId) ? db.daily[playerId] : undefined;
+  if (!gift || gift.n < DAILY_STEPS) return false;
+  return db.runs.some((r) => r.playerId === playerId && (r.rules === 'sprint' ? r.wins >= 5 : r.wins >= WEEK_CLASSIC_WINS));
+}
 export function featsOf(playerId: string): RK.Feats {
   const p = Object.hasOwn(db.players, playerId) ? db.players[playerId] : undefined;
   const m = moonOf(p);
@@ -79,6 +94,7 @@ export function featsOf(playerId: string): RK.Feats {
     tenWins: p?.tenWins ?? 0,
     bestStreak: p?.bestStreak ?? 0,
     towerBest: towerBest(playerId),
+    townWeek: townWeekDone(playerId),
   };
 }
 /** every title a player holds right now (title_earned telemetry compares it before and after a run or a climb) */

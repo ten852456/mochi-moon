@@ -6,7 +6,7 @@
 import * as F from '../../../sim/farm';
 import { HEROES } from '../../../sim/heroes';
 
-export type GoalKind = 'build' | 'gift' | 'hero' | 'egg';
+export type GoalKind = 'build' | 'gift' | 'hero' | 'egg' | 'week';
 type Cost = Partial<Record<F.Res | 'stardust', number>>;
 export interface Goal {
   kind: GoalKind;
@@ -30,6 +30,8 @@ export interface Goal {
   steps?: number;
   /** egg: ms left in its machine */
   left?: number;
+  /** week: one of the town's first-week goals (tutorial/firstWeek.ts): its id, words and what a tap does */
+  week?: { id: string; t: string; sub: string; a: string; i: string };
 }
 
 /** what the bar reads from the farm view (api.ts FarmView) */
@@ -125,12 +127,14 @@ export function goalsOf(f: GoalFarm, gift: GoalGift | null): Goal[] {
 }
 
 /**
- * The bar's goals: ready ones first (one tap does it), then the most done; nothing at 0% (a goal not started is not
- * near), at most `max`.
+ * The bar's goals: ready ones first (one tap does it), then `first` (the town's first-week goals while that week is
+ * open, the closest first), then the most done; nothing at 0% (a goal not started is not near), at most `max`. The
+ * weekly chest goal is left out while a first-week goal is the chest.
  */
-export function pickGoals(f: GoalFarm, gift: GoalGift | null, max = GOALS_MAX): Goal[] {
-  return goalsOf(f, gift)
-    .filter((g) => g.ready || g.collect || g.p > 0)
-    .sort((a, b) => Number(b.ready || !!b.collect) - Number(a.ready || !!a.collect) || b.p - a.p)
-    .slice(0, max);
+export function pickGoals(f: GoalFarm, gift: GoalGift | null, max = GOALS_MAX, first: readonly Goal[] = []): Goal[] {
+  const chest = first.some((g) => g.week?.id === 'chest');
+  const own = goalsOf(f, gift).filter((g) => (g.ready || g.collect || g.p > 0) && !(chest && g.kind === 'gift' && !g.ready));
+  const ready = own.filter((g) => g.ready || g.collect).sort((a, b) => b.p - a.p);
+  const rest = own.filter((g) => !(g.ready || g.collect)).sort((a, b) => b.p - a.p);
+  return [...ready, ...first, ...rest].slice(0, max);
 }

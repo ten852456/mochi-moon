@@ -13,6 +13,7 @@ import { iso } from './townIso';
 import { IMAGES } from '../../art/assets';
 import * as DG from './dailyGift';
 import { pickGoals, type Goal } from './goalPick';
+import * as FW from '../tutorial/firstWeek';
 import * as FU from './farmUI';
 import { tower, towerRevealed, towerTeamSize } from '../tower/towerUI';
 import { stageView } from '../../app/layout';
@@ -65,6 +66,9 @@ const ICON = {
 /** a resource's picture without its item card (a chip is one button: a tap on its picture must do the chip's action) */
 const plainIcon = (k: string) => FU.resIcon(k).replace(/ data-item="[^"]*"/, '');
 
+/** the first-week goals' pictures on the bar */
+const WEEK_IC: Record<string, string> = { repair: '🔨', lv3: '⬆', egg: '🥚', run: '⚔', chest: '🎁' };
+
 /** one goal of the near-goal bar: what it is, how far, and what a tap does */
 function goalChip(g: Goal): string {
   const pct = Math.round(g.p * 100);
@@ -90,6 +94,11 @@ function goalChip(g: Goal): string {
     t = L('ฮีโร่ตัวใหม่', 'A new hero');
     sub = g.ready ? L('รับได้แล้ว! แตะ', 'Ready! Tap') : part();
     [a, i] = ['goto', 'hall'];
+  } else if (g.kind === 'week' && g.week) {
+    ic = WEEK_IC[g.week.id] ?? '🌙';
+    t = esc(g.week.t);
+    sub = `${L('สัปดาห์แรก', 'Week 1')} · ${esc(g.week.sub)}`;
+    [a, i] = [g.week.a, g.week.i];
   } else if (g.kind === 'egg') {
     ic = `<img src="${g.ready ? IMAGES.eggCracking : IMAGES.egg}" alt="" aria-hidden="true">`;
     t = g.ready ? L('ไข่ฟักแล้ว', 'An egg hatched') : L('ไข่กำลังฟัก', 'An egg hatching');
@@ -97,7 +106,7 @@ function goalChip(g: Goal): string {
     [a, i] = ['goto', 'hatch'];
   }
   const label = `${t.replace(/<[^>]+>/g, '')}: ${sub} (${pct}%)`;
-  return `<button class="tn-goal${g.ready || g.collect ? ' ready' : ''}" data-a="${a}"${i ? ` data-i="${i}"` : ''} data-goal="${g.kind}" style="--p:${pct}" aria-label="${esc(label)}" title="${esc(label)}">
+  return `<button class="tn-goal${g.ready || g.collect ? ' ready' : ''}" data-a="${a}"${i ? ` data-i="${esc(i)}"` : ''} data-goal="${g.week ? `week_${g.week.id}` : g.kind}" style="--p:${pct}" aria-label="${esc(label)}" title="${esc(label)}">
     <span class="tn-ring" aria-hidden="true"><i>${ic}</i></span><span class="tn-goal-t"><b>${t}</b><small>${sub}</small></span></button>`;
 }
 
@@ -111,7 +120,8 @@ function stripHTML(): string {
   const pct = FU.townRestore(f);
   const next = FU.milestones(f).find((m) => !m.done);
   const d = DG.daily();
-  const goals = pickGoals(f, d ? { claimed: d.claimed, n: d.n, step: d.step, steps: d.steps, waiting: DG.giftWaiting() } : null);
+  // the town's first week (tutorial/firstWeek.ts) comes first while it is open
+  const goals = pickGoals(f, d ? { claimed: d.claimed, n: d.n, step: d.step, steps: d.steps, waiting: DG.giftWaiting() } : null, undefined, FW.weekBarGoals());
   const rst = L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`) + (next ? ` · ${L(`ถัดไป: ${next.th}`, `Next: ${next.en}`)}` : '');
   return `<div class="tn-strip"><div class="tn-goals" role="group" aria-label="${esc(L('เป้าที่ใกล้สำเร็จ', 'Goals close to done'))}">${goals.map(goalChip).join('')}</div>
     <button class="tn-rst" data-a="townRestore" aria-label="${esc(`${rst} · ${L('ดูเป้าหมาย', 'see the milestones')}`)}" title="${esc(rst)}"><small>${L('เมือง', 'Town')}</small><b>${pct}%</b><span class="tn-bar"><i style="width:${pct}%"></i></span></button></div>`;

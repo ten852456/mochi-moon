@@ -24,6 +24,9 @@ export const CLIENT_EVENTS = [
   // the town's near-goal bar (kind = the goal tapped) and the "Welcome back" sheet (act: show / collect / close; n =
   // whole hours away)
   'goal_tap', 'welcome_back',
+  // the town's first week (tutorial/firstWeek.ts): act = done when all 5 goals are done (the "town restored" moment);
+  // mastery_up: a hero reached a 10th mastery level at a landmark (n = the level)
+  'first_week', 'mastery_up',
   // feedback and frame times
   'feedback_open', 'perf_summary',
 ] as const;

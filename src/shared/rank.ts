@@ -132,7 +132,8 @@ export function applyRun(pts: number, peak: number, delta: number): { pts: numbe
 export type TitleId =
   | 'tower5' | 'tower10' | 'tower15' | 'tower20'
   | 'tierHalf' | 'tierWaxing' | 'tierFull' | 'tierBlood' | 'tierKing'
-  | 'top1000' | 'top100' | 'top10';
+  | 'top1000' | 'top100' | 'top10'
+  | 'townRestored';
 export interface TitleDef {
   id: TitleId;
   name: Text;
@@ -141,6 +142,8 @@ export interface TitleDef {
   color: string;
 }
 export const TITLES: readonly TitleDef[] = [
+  // first: the title shown by default is the last earned in this order, and this one must not hide a rank or Tower title
+  { id: 'townRestored', name: { th: 'ผู้ฟื้นฟูเมืองจันทรา', en: 'Moon Town Restorer' }, how: { th: 'ทำเป้าสัปดาห์แรกของเมืองครบ 5 ข้อ', en: "Finish the town's 5 first-week goals" }, color: '#ffe3a3' },
   { id: 'tower5', name: { th: 'ผู้ปราบเมือก', en: 'Slime Slayer' }, how: { th: 'ผ่านหอคอยชั้น 5', en: 'Clear Tower floor 5' }, color: '#b2ebcb' },
   { id: 'tower10', name: { th: 'ผู้ทลายประตูหิน', en: 'Gatebreaker' }, how: { th: 'ผ่านหอคอยชั้น 10', en: 'Clear Tower floor 10' }, color: '#9ccbff' },
   { id: 'tower15', name: { th: 'ผู้ดับโคมวิญญาณ', en: 'Lantern Snuffer' }, how: { th: 'ผ่านหอคอยชั้น 15', en: 'Clear Tower floor 15' }, color: '#c49cff' },
@@ -174,6 +177,8 @@ export interface Feats {
   bestStreak: number;
   /** best Tower floor this season (0 = none) */
   towerBest: number;
+  /** the town's 5 first-week goals are done (web/features/tutorial/firstWeek.ts; absent = no) */
+  townWeek?: boolean;
 }
 /** every title the feats earn, in TITLES order */
 export function titlesEarned(f: Feats): TitleId[] {
@@ -183,6 +188,7 @@ export function titlesEarned(f: Feats): TitleId[] {
   for (const t of TIERS.slice(1, 5)) if (f.peak >= t.at) got.add(TIER_TITLE[t.id]!);
   if (peakRank.tier === 'king') got.add('tierKing');
   if (f.place && f.peak > 0) for (const [n, id] of TOP_TITLES) if (f.place <= n) got.add(id);
+  if (f.townWeek) got.add('townRestored');
   return TITLES.map((t) => t.id).filter((id) => got.has(id));
 }
 

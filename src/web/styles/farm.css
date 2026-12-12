@@ -850,3 +850,19 @@ body.hdragging, body.hdragging * { cursor: grabbing !important; }
 .wb-acts { flex-direction: column; align-items: stretch; gap: 8px; }
 .wb-acts button { width: 100%; min-height: 48px; }
 .wb-tip { margin: 8px 0 0; font-size: 12px; color: #a99ed0; }
+
+/* the town's first week done (tutorial/firstWeek.ts): one moment, then play at your own pace */
+.town-box.fw-box { width: min(420px, 100%); text-align: center; }
+.fw-moon { font-size: 56px; line-height: 1.1; margin: 4px 0 2px; animation: fw-glow 2.4s ease-in-out infinite alternate; }
+@keyframes fw-glow { from { filter: drop-shadow(0 0 4px rgba(255, 227, 163, 0.4)); } to { filter: drop-shadow(0 0 18px rgba(255, 227, 163, 0.9)); } }
+@media (prefers-reduced-motion: reduce) { .fw-moon { animation: none; } }
+.fw-box h3 { font-size: 22px; color: var(--m-moon); margin: 0 0 6px; }
+.fw-title { margin: 10px 0; padding: 8px 10px; border-radius: 12px; background: rgba(178, 235, 203, 0.12); border: 1.5px solid var(--m-mint); color: var(--m-mint); font-weight: 600; }
+.fw-title small { display: block; font-weight: 400; color: var(--m-lav); font-size: 12px; }
+.fw-gift { font-size: 13.5px; color: #ffd9a0; }
+.fw-pace { font-size: 13.5px; color: var(--m-lav); }
+.fw-box .actions { justify-content: center; }
+.fw-box .actions button { min-width: 160px; }
+/* mastery badges on a landmark's worker row (farmUI.ts): one ✦ per 10 levels */
+.fmastery b { color: var(--m-moon); font-weight: 600; }
+.fnext-look { color: var(--m-moon); }

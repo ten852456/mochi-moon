@@ -61,9 +61,40 @@ The day's counted duel adds one to `streak` (the field keeps its name) and a mis
 shows "⭐ 3/7" with the current week of pips (day 8 lights 1 of the next 7) and the total in words past the first
 week. A record from before keeps the days in a row it had and goes on from there. Nothing is paid for the count.
 
+## The town's first week (`src/web/features/tutorial/firstWeek.ts`)
+
+Owner, 2026-12-12 (second round): give the first week its own small ending; the long tail is optional.
+
+- **After the First steps** the same card shows "The town's first week n/5", one goal at a time with a Go button
+  and 5 dots: repair all 3 landmarks · a landmark at Lv3 · hatch the first egg · win all 5 in a Moon Sprint or 7+ in
+  a Classic run · open the first Moon Gift chest (7 claims). Goals done once stay done (kept in the browser).
+- **The near-goal bar** takes these goals right after the ready ones (one tap does it) while the week is open
+  (`pickGoals(…, first)`); a first-week chest hides the bar's own weekly chest goal.
+- **All 5 done:** one moment, "The town is restored!": the title **Moon Town Restorer** (ผู้ฟื้นฟูเมืองจันทรา), "play
+  at your own pace from here" and what the welcome gift is doing. Once per browser. The server decides the title
+  from its own records (`server/game/rank.ts townWeekDone`: the farm's levels and looks, the Moon Gift claims, the
+  finished runs); it is first in `TITLES`, so it never replaces a rank or Tower title as the one shown by default.
+- **The welcome gift:** the newbie boost (×2 on day 0, fading over 7 days) is called a welcome gift in the restore
+  window, and once it is over a town that had it gets one note: "Your welcome gift is complete: the town keeps its
+  own pace". No silent drop.
+
+## Bigger steps, said bigger (display only)
+
+- **Worker mastery** (`farmUI.ts masteryHTML / masteryUps`): a worker's row shows one ✦ per 10 levels ("✦2 mastery
+  28"; its title says the +28% and the next ✦), and a collect that takes a worker past a 10th level says so ("Knight
+  reached mastery 28 at the Lumber Yard! +28% output there"). The rule is still +1% a level (`sim/farm.ts`).
+- **Landmarks past Lv5** (`farmUI.ts nextStepText`): the upgrade line says the step it leads to: "5 more levels to ×2
+  + the gold look (Lv15) · now ×1.75", and on the 10th level "Lv15: output ×2 + the gold look!". The +15% a level is
+  unchanged.
+- **Wide top bar:** the resources keep their width; the goal bar takes what is left.
+
 ## Not in this change
 
 - Daily Event reward (+20 stardust for the first 3+ win Casual / Sprint run of the day, event badges that never
   reset): the next pull request.
 - The storage that stops when full (sim + Rust): not now (owner).
-- A first-week ending, bigger steps for small upgrades (Lv4, mastery): proposals only.
+- Lv4's extra job slot and merging the Day card into the Moon Gift (sim + Rust): not now (owner).
+
+![First week on a phone (Thai)](img/first-week-phone.webp) ![The town is restored (Thai)](img/first-week-done-phone.webp)
+
+![Mastery ✦ on a phone](img/mastery-phone.webp) ![The next big step past Lv5 (PC)](img/upgrade-next-step-pc.webp)

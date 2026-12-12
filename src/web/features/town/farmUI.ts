@@ -14,7 +14,8 @@ import { LINE_ICON, LINE_NAME } from '../../../sim/skills';
 import * as F from '../../../sim/farm';
 import * as M from '../records/meta';
 import { esc } from '../../ui/html';
-import { GOLD_LV, MOON_LV } from './townLooks';
+import { GOLD_LV, MOON_LV, nextLookAt } from './townLooks';
+import { BUILDING_BY_ID } from './townData';
 
 export let farm: FarmView | null = null;
 /** the hatch that was just shown (the Hatchery's reveal card), until the next egg action */
@@ -139,6 +140,36 @@ function overtimeTag(b: FarmBuilding, hero: string): string {
   const res = resIcon(F.RES_OF[b]);
   return ` <span class="ffit" title="${esc(L(`ตราของฮีโร่ตัวนี้: +${o.hours} ชม. ของงานนี้ทุกเช้า (ได้ตอนเก็บครั้งแรกของวัน)`, `This hero's Seal: +${o.hours} h of this job every morning (paid at the day's first collect)`))}">⏰ +${o.hours} ${L('ชม.', 'h')} ${res}${farm?.overtimeReady ? ' ✓' : ''}</span>`;
 }
+// ---------- worker mastery (display: one ✦ per 10 levels; the rule stays +1% a level, sim/farm.ts) ----------
+/** a ✦ badge every this many mastery levels (each one is +10% at that job) */
+export const MASTERY_BADGE_EVERY = 10;
+/** "✦2 · mastery 23" with what it means in its title */
+export function masteryHTML(lv: number): string {
+  const k = Math.floor(lv / MASTERY_BADGE_EVERY);
+  const nextAt = (k + 1) * MASTERY_BADGE_EVERY;
+  const tip = L(
+    `ความชำนาญงานนี้ Lv${lv}: ผลผลิตที่นี่ +${lv}% · ทุก ${MASTERY_BADGE_EVERY} เลเวลได้ ✦ (+${MASTERY_BADGE_EVERY}%)${lv < F.MASTERY_MAX ? ` · ✦ ถัดไปที่ Lv${Math.min(nextAt, F.MASTERY_MAX)}` : ''}`,
+    `Mastery here Lv${lv}: +${lv}% output at this job · a ✦ every ${MASTERY_BADGE_EVERY} levels (+${MASTERY_BADGE_EVERY}%)${lv < F.MASTERY_MAX ? ` · next ✦ at Lv${Math.min(nextAt, F.MASTERY_MAX)}` : ''}`,
+  );
+  return `<span class="fmastery" title="${esc(tip)}">${k ? `<b>✦${k}</b> ` : ''}${L('ชำนาญ', 'mastery')} ${lv}</span>`;
+}
+/** heroes who reached a new ✦ between two farm views (a collect adds mastery): the toast, or '' */
+export function masteryUps(before: FarmView | null, after: FarmView | null): string {
+  if (!before || !after) return '';
+  const out: string[] = [];
+  for (const b of F.BUILDING_IDS)
+    for (const j of after.jobs[b]) {
+      const was = before.jobs[b].find((x) => x.hero === j.hero)?.mastery;
+      if (was === undefined) continue;
+      const k = Math.floor(j.mastery / MASTERY_BADGE_EVERY);
+      if (k > Math.floor(was / MASTERY_BADGE_EVERY)) {
+        const where = BUILDING_BY_ID[b]?.name ?? b;
+        out.push(L(`✦${k} ${name(j.hero)} ชำนาญ${where}ถึง Lv${j.mastery}! ผลผลิตที่นี่ +${j.mastery}%`, `✦${k} ${name(j.hero)} reached mastery ${j.mastery} at the ${where}! +${j.mastery}% output there`));
+      }
+    }
+  return out.join(' · ');
+}
+
 export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): string {
   const f = farm;
   if (!f) return loadStateHTML();
@@ -151,7 +182,7 @@ export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): 
     .map((j) => {
       const fullAt = gotAt + j.fullIn;
       return `<div class="fjob${j.fill >= 1 ? ' full' : ''}">${heroArt(j.hero)}<div class="fjob-main">
-        <b>${esc(name(j.hero))}</b>${overtimeTag(b, j.hero)} <span class="fmastery" title="${L('ความชำนาญงานนี้: +1% ต่อเลเวล', 'Mastery at this job: +1% per level')}">${L('ชำนาญ', 'mastery')} ${j.mastery}</span>${j.fits ? ` <span class="ffit" title="${L('ถนัดงานนี้ +25%', 'fits this job +25%')}">★ +25%</span>` : ''}${j.fast ? ` <span class="ffit">${L('กะแรกเร็วพิเศษ!', 'speedy first shift!')}</span>` : ''}
+        <b>${esc(name(j.hero))}</b>${overtimeTag(b, j.hero)} ${masteryHTML(j.mastery)}${j.fits ? ` <span class="ffit" title="${L('ถนัดงานนี้ +25%', 'fits this job +25%')}">★ +25%</span>` : ''}${j.fast ? ` <span class="ffit">${L('กะแรกเร็วพิเศษ!', 'speedy first shift!')}</span>` : ''}
         <div class="fbar"><i style="width:${Math.round(j.fill * 100)}%"></i></div>
         <small>${resIcon(res)} ${j.ready} · <span data-full-at="${fullAt}">${fmtLeft(j.fullIn)}</span></small></div>
         <button class="ghost small" data-a="farmRecall" data-i="${j.hero}">${L('เรียกกลับ', 'Recall')}</button></div>`;
@@ -177,7 +208,7 @@ export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): 
     ? L('เลเวลสูงสุดแล้ว', 'Max level')
     : lv < F.TABLE_LV
     ? L(`Lv${lv + 1}: ${F.SLOTS[lv]} ช่อง · เก็บได้ ${F.STORAGE_H[lv]} ชม.`, `Lv${lv + 1}: ${F.SLOTS[lv]} slots · holds ${F.STORAGE_H[lv]} h`)
-    : L(`Lv${lv + 1}: ผลผลิต ×${multNext.toFixed(2)} (ตอนนี้ ×${multNow.toFixed(2)})${(lv + 1 - F.TABLE_LV) % 10 === 0 ? ' · เลเวลสำคัญ: ×2!' : ''}`, `Lv${lv + 1}: output ×${multNext.toFixed(2)} (now ×${multNow.toFixed(2)})${(lv + 1 - F.TABLE_LV) % 10 === 0 ? ' · milestone: ×2!' : ''}`);
+    : nextStepText(b, lv, multNow, multNext);
   // a new town's ruin (Lv0, town-progression): half output; the upgrade to Lv1 is its repair
   const ruin = lv <= F.RUIN_LV;
   const dmg = ruin
@@ -194,6 +225,26 @@ export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): 
     </div>
     <p class="muted small">${next}</p>
   </div>`;
+}
+
+/**
+ * What the next level brings past Lv5 (the incremental layer: +15% a level, ×2 every 10th): the big step it leads to
+ * ("4 more levels to ×2 + the gold look") rather than the +15% of one level (owner 2026-12-12: upgrades must feel like
+ * steps). The numbers are sim/farm.ts's; this only says them.
+ */
+function nextStepText(b: FarmBuilding, lv: number, now: number, next: number): string {
+  const n = lv + 1;
+  if ((n - F.TABLE_LV) % 10 === 0) {
+    const look = nextLookAt(b, lv) === n ? (n === GOLD_LV ? L(' + หน้าตาทอง', ' + the gold look') : n === MOON_LV ? L(' + หน้าตาจันทรา', ' + the moon look') : '') : '';
+    return L(`Lv${n}: ผลผลิต ×2${look}! (×${now.toFixed(2)} → ×${next.toFixed(2)})`, `Lv${n}: output ×2${look}! (×${now.toFixed(2)} → ×${next.toFixed(2)})`);
+  }
+  const to = F.TABLE_LV + Math.ceil((n - F.TABLE_LV) / 10) * 10;
+  const left = to - lv;
+  const look = nextLookAt(b, lv) === to ? (to === GOLD_LV ? L(' + หน้าตาทอง', ' + the gold look') : L(' + หน้าตาจันทรา', ' + the moon look')) : '';
+  return L(
+    `อีก ${left} เลเวลถึง ×2${look} (Lv${to}) · ตอนนี้ ×${now.toFixed(2)}`,
+    `${left} more level${left > 1 ? 's' : ''} to ×2${look} (Lv${to}) · now ×${now.toFixed(2)}`,
+  );
 }
 
 // ---------- arena gate ----------

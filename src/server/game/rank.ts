@@ -79,6 +79,7 @@ export function featsOf(playerId: string): RK.Feats {
     tenWins: p?.tenWins ?? 0,
     bestStreak: p?.bestStreak ?? 0,
     towerBest: towerBest(playerId),
+    eventBadges: Object.hasOwn(db.eventRewards, playerId) ? db.eventRewards[playerId].kinds.length : 0,
   };
 }
 /** every title a player holds right now (title_earned telemetry compares it before and after a run or a climb) */

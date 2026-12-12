@@ -105,6 +105,10 @@ console errors" and "no failed requests" for what it did.
   window with day 1's stamp animation and what it paid, the wood is in the town, the window fits the screen, Escape
   closes it, the row turns done with tomorrow's gift; a second claim through the API is 409; after a reload it stays
   claimed and "see the week" opens the window with the countdown and no Claim button.
+- `e2e-event-reward.mjs` (fresh server; `VP=phone,land,desk` = 390x844 Thai, 844x390 and 1280x800 English): the
+  Daily Event reward on the town's event card: the row says what pays today (+20 stardust and the kind's badge), 7
+  badges with today's kind marked and "0/7", inside Today, the page not scrolling; with the server's answer patched
+  to "paid today, 3 badges" the row says the reward is in and 3 badges are lit. `AUDIT=1` runs `./audit.mjs`.
 - `e2e-replay.mjs`: the next run in one tap, at 1280x800 (English), 844x390 and 390x844 (Thai): a new player's town
   has no shortcut; a finished Casual run's end screen reads result, earnings, one next goal, Play again, all on the
   first screen, and one tap lands in the day-1 shop with the same hero; the town's shortcut (beside Play on wide

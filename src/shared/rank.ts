@@ -4,6 +4,7 @@
  * in this file. Shared by the server (it decides) and the browser (it explains). Cosmetic only: nothing here ever
  * reaches a fight (arena equality); matchmaking keeps the hidden per-run rating (routes/fight.ts).
  */
+import { EVENT_BADGES } from './eventReward';
 
 export interface Text {
   th: string;
@@ -132,7 +133,8 @@ export function applyRun(pts: number, peak: number, delta: number): { pts: numbe
 export type TitleId =
   | 'tower5' | 'tower10' | 'tower15' | 'tower20'
   | 'tierHalf' | 'tierWaxing' | 'tierFull' | 'tierBlood' | 'tierKing'
-  | 'top1000' | 'top100' | 'top10';
+  | 'top1000' | 'top100' | 'top10'
+  | 'moonEvents';
 export interface TitleDef {
   id: TitleId;
   name: Text;
@@ -141,6 +143,8 @@ export interface TitleDef {
   color: string;
 }
 export const TITLES: readonly TitleDef[] = [
+  // first: the title shown by default is the last earned in this order, and this one must not hide a rank or Tower title
+  { id: 'moonEvents', name: { th: 'ผู้ผ่านทุกจันทร์', en: 'Every Moon Weathered' }, how: { th: 'ได้ตราอีเวนต์ประจำวันครบ 7 แบบ', en: 'Collect all 7 Daily Event badges' }, color: '#b2ebcb' },
   { id: 'tower5', name: { th: 'ผู้ปราบเมือก', en: 'Slime Slayer' }, how: { th: 'ผ่านหอคอยชั้น 5', en: 'Clear Tower floor 5' }, color: '#b2ebcb' },
   { id: 'tower10', name: { th: 'ผู้ทลายประตูหิน', en: 'Gatebreaker' }, how: { th: 'ผ่านหอคอยชั้น 10', en: 'Clear Tower floor 10' }, color: '#9ccbff' },
   { id: 'tower15', name: { th: 'ผู้ดับโคมวิญญาณ', en: 'Lantern Snuffer' }, how: { th: 'ผ่านหอคอยชั้น 15', en: 'Clear Tower floor 15' }, color: '#c49cff' },
@@ -174,6 +178,8 @@ export interface Feats {
   bestStreak: number;
   /** best Tower floor this season (0 = none) */
   towerBest: number;
+  /** Daily Event badges collected, lifetime (shared/eventReward.ts; absent = 0) */
+  eventBadges?: number;
 }
 /** every title the feats earn, in TITLES order */
 export function titlesEarned(f: Feats): TitleId[] {
@@ -183,14 +189,15 @@ export function titlesEarned(f: Feats): TitleId[] {
   for (const t of TIERS.slice(1, 5)) if (f.peak >= t.at) got.add(TIER_TITLE[t.id]!);
   if (peakRank.tier === 'king') got.add('tierKing');
   if (f.place && f.peak > 0) for (const [n, id] of TOP_TITLES) if (f.place <= n) got.add(id);
+  if ((f.eventBadges ?? 0) >= EVENT_BADGES) got.add('moonEvents');
   return TITLES.map((t) => t.id).filter((id) => got.has(id));
 }
 
 // ---------- badges (3 slots on the name card) ----------
 
-export type BadgeId = 'tier' | 'tower' | 'tenwin' | 'streak' | 'top';
+export type BadgeId = 'tier' | 'tower' | 'tenwin' | 'streak' | 'top' | 'events';
 export const BADGE_SLOTS = 3;
-export const BADGE_IDS: readonly BadgeId[] = ['tier', 'tower', 'tenwin', 'streak', 'top'];
+export const BADGE_IDS: readonly BadgeId[] = ['tier', 'tower', 'tenwin', 'streak', 'top', 'events'];
 export const isBadge = (x: unknown): x is BadgeId => typeof x === 'string' && (BADGE_IDS as readonly string[]).includes(x);
 export const BADGE_INFO: Record<BadgeId, { name: Text; color: string }> = {
   tier: { name: { th: 'แรงค์สูงสุดซีซั่นนี้', en: 'Season best rank' }, color: '#4b3c8a' },
@@ -198,6 +205,7 @@ export const BADGE_INFO: Record<BadgeId, { name: Text; color: string }> = {
   tenwin: { name: { th: 'รอบ 10 ชนะ', en: '10-win runs' }, color: '#ffd572' },
   streak: { name: { th: 'ชนะติดกันสูงสุด', en: 'Best win streak' }, color: '#b2ebcb' },
   top: { name: { th: 'อันดับซีซั่น', en: 'Season place' }, color: '#ff9ec4' },
+  events: { name: { th: 'ตราอีเวนต์ประจำวัน', en: 'Daily Event badges' }, color: '#9be0c0' },
 };
 /** one shown badge: its id and the value on it ("F10", "x3", "#10", a rank key) */
 export interface Badge {
@@ -213,6 +221,7 @@ export function badgesEarned(f: Feats): Badge[] {
   if (f.tenWins > 0) out.push({ id: 'tenwin', v: `x${f.tenWins}` });
   if (f.bestStreak > 0) out.push({ id: 'streak', v: `${f.bestStreak}` });
   if (f.place && f.place <= 1000 && f.peak > 0) out.push({ id: 'top', v: `#${f.place}` });
+  if ((f.eventBadges ?? 0) > 0) out.push({ id: 'events', v: `${f.eventBadges}/${EVENT_BADGES}` });
   return out;
 }
 

@@ -124,6 +124,8 @@ export interface EventView {
   /** the server's clock when it answered (the time left counts from it) */
   now: number;
   next: DailyEvent;
+  /** asked with a player id: today's reward paid, the badges collected (shared/eventReward.ts) */
+  mine?: import('../../shared/eventReward').EventMine;
 }
 
 export interface ScoutResponse {
@@ -433,7 +435,7 @@ export const api = {
     req<FightResponse>('/api/fight', { method: 'POST', body: JSON.stringify(body) }),
   replay: (id: string) => req<ReplayRecord>('/api/replay/' + encodeURIComponent(id)),
   /** today's Daily Event (public; the same for everyone) */
-  dailyEvent: () => req<EventView>('/api/event'),
+  dailyEvent: (playerId?: string) => req<EventView>('/api/event' + (playerId ? '?' + qs({ playerId }) : '')),
   /** line mix of the player builds the next fight could meet */
   scout: (q: { day: number; rating: number; runId?: string; playerId?: string }) => req<ScoutResponse>('/api/scout?' + qs(q)),
   /** record a finished run once (idempotent per runId) and get the ผงดาว reward + totals */

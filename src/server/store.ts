@@ -6,7 +6,8 @@ import { type FileHandle, mkdir, open, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { simCarries } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
-import type { DailyEvent } from '../sim/events';
+import { EVENT_KINDS, type DailyEvent, type EventKind } from '../sim/events';
+import { isEventKind, type EventPaid } from '../shared/eventReward';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
 import type { Kit, Seal, SealOffer, Vault } from '../shared/vault';
@@ -105,6 +106,18 @@ export interface DailyRec {
   /** Bangkok day (YYYY-MM-DD) of the last claim */
   day: string;
   /** claims in all (never reset: a missed day only pauses the track) */
+  n: number;
+  t: number;
+}
+/**
+ * A player's Daily Event reward record (routes/event.ts, src/shared/eventReward.ts): the game day of the last reward
+ * and the event kinds collected (badges, never reset). Outside the Arena: nothing here enters a fight.
+ */
+export interface EventRewardRec {
+  /** game day (shared/vault.ts dayOf) of the last paid reward */
+  day: number;
+  kinds: EventKind[];
+  /** rewards paid in all */
   n: number;
   t: number;
 }
@@ -218,7 +231,7 @@ export interface FinishedRun {
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
   /** and the eggs the run laid (types), and the ones the full bag could not take; a light core (Tower equipment) */
-  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number; outdated?: true; refund?: true; eggs?: number; ticket?: true };
+  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number; outdated?: true; refund?: true; eggs?: number; ticket?: true; eventReward?: EventPaid };
   /** Moon Points this Ranked run moved (game/rank.ts MoonResult), kept for a retried /finish */
   moon?: { before: number; after: number; delta: number; base: number; mult: number; checkpoint: number; up?: unknown; frame?: TierId };
 }
@@ -303,6 +316,8 @@ export interface Db {
   duels: Record<string, DuelRec>;
   /** playerId → Moon Gift record: the day of the last daily claim and the claim count (routes/daily.ts) */
   daily: Record<string, DailyRec>;
+  /** playerId → Daily Event reward record: the day of the last reward and the badges (routes/event.ts) */
+  eventRewards: Record<string, EventRewardRec>;
 }
 export interface TowerRec {
   season: string;
@@ -424,6 +439,13 @@ export function dailyRec(r: unknown): DailyRec | null {
   return { day: r.day, n: r.n as number, t: Number(r.t) || 0 };
 }
 
+/** A Daily Event reward record from a store file: a whole day ≥ 0 and the known kinds (no repeats), else nothing. */
+export function eventRewardRec(r: unknown): EventRewardRec | null {
+  if (!isObj(r) || !Number.isInteger(r.day) || (r.day as number) < 0) return null;
+  const kinds = Array.isArray(r.kinds) ? [...new Set(r.kinds.filter(isEventKind))] : [];
+  return { day: r.day as number, kinds: EVENT_KINDS.filter((k) => kinds.includes(k)), n: Number.isInteger(r.n) && (r.n as number) > 0 ? (r.n as number) : Math.max(1, kinds.length), t: Number(r.t) || 0 };
+}
+
 function loadDb(): Db {
   let d: Partial<Db> = {};
   try {
@@ -465,6 +487,7 @@ function loadDb(): Db {
     defense: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.defense) ? d.defense : {}).flatMap(([k, r]) => (defenseRec(r) ? [[k, defenseRec(r)!]] : [])))),
     duels: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.duels) ? d.duels : {}).flatMap(([k, r]) => (duelRec(r) ? [[k, duelRec(r)!]] : [])))),
     daily: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.daily) ? d.daily : {}).flatMap(([k, r]) => (dailyRec(r) ? [[k, dailyRec(r)!]] : [])))),
+    eventRewards: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.eventRewards) ? d.eventRewards : {}).flatMap(([k, r]) => (eventRewardRec(r) ? [[k, eventRewardRec(r)!]] : [])))),
   };
 }
 
@@ -588,6 +611,8 @@ export function enforceCaps() {
   // a Moon Gift record goes only once both records its gift paid into (the town, and the player's stardust) are gone:
   // dropped by age, it would give the day's gift again and send the track back to day 1
   for (const k of Object.keys(db.daily)) if (!Object.hasOwn(db.farms, k) && !Object.hasOwn(db.players, k)) delete db.daily[k];
+  // a Daily Event reward record goes with its player (its stardust and badges are the player's)
+  for (const k of Object.keys(db.eventRewards)) if (!Object.hasOwn(db.players, k)) delete db.eventRewards[k];
 }
 
 /**

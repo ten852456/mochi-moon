@@ -79,6 +79,7 @@ import * as TH from '../features/town/townHud';
 import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
+import * as FW from '../features/tutorial/firstWeek';
 import * as DC from '../features/town/defenseCard';
 import * as DU from '../features/town/duelCard';
 import * as DG from '../features/town/dailyGift';
@@ -1077,7 +1078,14 @@ function renderTown() {
     });
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
-  const steps = FS.firstStepsHTML();
+  // the First steps card, then the town's first week (5 goals) in its place once they are done (server game: the
+  // week reads the Moon Gift)
+  if (!chainOn()) FW.weekOpen(FS.stepsDone());
+  const steps = FS.firstStepsHTML() || (chainOn() ? '' : FW.firstWeekHTML());
+  if (!chainOn() && FU.farm) {
+    const gift = FW.welcomeGiftNote();
+    if (gift) DS.pageToast(gift);
+  }
   // a sideways phone keeps both folded (an open card there reaches down over the zoom buttons)
   // (a town that could not load opens Today too: its Retry is there)
   const tab = wideTown() && !townTabPicked ? ((steps || FU.farmLoadFailed()) && !shortTown() ? 'today' : null) : townTab;
@@ -1085,11 +1093,13 @@ function renderTown() {
   // "Welcome back" (features/town/welcomeBack.ts): after a long enough time away, once the farm of this session is in
   // and nothing else holds the screen (a window, a new player's first steps)
   // (and today's Moon Gift, which it lists, unless the server has not answered for a few seconds)
+  // the first week done: its moment, once (after "Welcome back", never over another window)
+  if (!chainOn()) FW.maybeWeekDone(!!selected || restoreOpen || DG.giftOpen() || WB.welcomeOpen());
   if (!chainOn()) WB.maybeOpen(FU.farmGotAt() >= (sessionAway()?.at ?? Infinity) && (!!DG.daily() || Date.now() - FU.farmGotAt() > 4000), !!selected || restoreOpen || DG.giftOpen() || FS.beforeFirstRun());
   return TH.townScreenHTML(
     { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() || chainOn() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() || chainOn() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: chainOn() ? null : DG.giftRow(), giftDot: !chainOn() && DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
-    detail + (chainOn() ? '' : DG.giftModalHTML() + WB.welcomeHTML()),
+    detail + (chainOn() ? '' : DG.giftModalHTML() + WB.welcomeHTML() + FW.weekDoneHTML()),
   );
 }
 
@@ -3790,8 +3800,15 @@ function onClick(ev: Event) {
   }
   if (a.startsWith('farm')) {
     (el as HTMLButtonElement).disabled = true;
+    const before = FU.farm;
     void FU.farmAction(a, el).then((msg) => {
       VU.syncWallet(FU.farm); // the Seal tray's prices read the same stardust and crystal
+      // a collect that took a worker past a 10th mastery level: say it (farmUI.ts masteryUps)
+      const up = FU.masteryUps(before, FU.farm);
+      if (up) {
+        msg = msg ? `${msg} · ${up}` : up;
+        track('mastery_up', { n: 1 });
+      }
       if (msg) toast = msg;
       if (a === 'farmCollect') sfx('reroll');
       render();
@@ -3807,7 +3824,7 @@ function onClick(ev: Event) {
   }
   if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && performance.now() - shelfMovedAt < SHELF_SETTLE_MS) return;
   // the tree window closes from its button or a click on the dark backdrop, not from clicks inside it
-  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose' || a === 'welcomeClose') && el.classList.contains('modal') && ev.target !== el) return;
+  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose' || a === 'welcomeClose' || a === 'weekClose') && el.classList.contains('modal') && ev.target !== el) return;
   const arg = el.dataset.i ?? '';
   const n = Number(arg);
   let err: string | null = null;
@@ -3908,6 +3925,9 @@ function onClick(ev: Event) {
     case 'welcomeClose':
       WB.closeWelcome('close');
       break;
+    case 'weekClose':
+      FW.closeWeekDone();
+      break;
     case 'welcomeCollect': {
       // the sheet's one button: collect everything ready, then claim today's Moon Gift (its window plays the stamp)
       WB.closeWelcome('collect');
@@ -3915,7 +3935,10 @@ function onClick(ev: Event) {
       const gift = DG.giftWaiting();
       void (async () => {
         if (r.wood + r.ore + r.crystal > 0) {
-          const msg = await FU.farmAction('farmCollectAll', el);
+          const before = FU.farm;
+          const got = await FU.farmAction('farmCollectAll', el);
+          const up = FU.masteryUps(before, FU.farm);
+          const msg = got && up ? `${got} · ${up}` : got || up;
           VU.syncWallet(FU.farm);
           if (msg) toast = msg;
           else sfx('reroll');

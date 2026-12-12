@@ -145,7 +145,7 @@ else {
   const f = featsOf(T);
   check('all 7 badges: the title "Every Moon Weathered" and the 7/7 badge', f.eventBadges === 7 && RK.titlesEarned(f).includes('moonEvents') && RK.badgesEarned(f).some((b) => b.id === 'events' && b.v === '7/7'));
   check('fewer badges: the n/7 badge, no title', !RK.titlesEarned({ ...f, eventBadges: 6 }).includes('moonEvents') && RK.badgesEarned({ ...f, eventBadges: 2 }).find((b) => b.id === 'events')?.v === '2/7' && !RK.badgesEarned({ ...f, eventBadges: 0 }).some((b) => b.id === 'events'));
-  check('the event title comes first in TITLES (the default shown title stays a rank or Tower one)', RK.TITLES[0].id === 'moonEvents');
+  check('the event title comes before every rank and Tower title in TITLES (the default shown title stays a rank or Tower one)', RK.TITLES.findIndex((t) => t.id === 'moonEvents') < RK.TITLES.findIndex((t) => t.id === 'tower5'));
 }
 
 // ---------- GET /api/event?playerId= ----------

@@ -428,7 +428,9 @@ body.map-dragged .tn-drag { opacity: 0; }
   .tn-logo { margin-right: 0; }
   .tres { background: #2a2150; border-radius: 14px; padding: 3px 12px 3px 6px; font-size: 15px; }
   .tres .ficon { width: 26px; height: 26px; }
-  .tn-strip { margin-left: auto; flex: 0 1 560px; height: 44px; border-radius: 12px; background: transparent; padding: 0; }
+  /* the resources never give way to the goals: the goal bar takes what is left (its chips shrink to an ellipsis) */
+  .tn-res { flex: none; }
+  .tn-strip { margin-left: auto; flex: 1 1 0; max-width: 560px; height: 44px; border-radius: 12px; background: transparent; padding: 0; }
   #panel .tn-goal { height: 40px; }
   .tn-rst .tn-bar { background: #2a2150; }
   #panel .tn-gear { margin-left: 0; width: 38px; height: 38px; border-radius: 12px; }
@@ -485,7 +487,7 @@ body.map-dragged .tn-drag { opacity: 0; }
   .tn-logo-t { display: none; }
   .tres { font-size: 13px; padding: 2px 8px 2px 4px; }
   .tres .ficon { width: 20px; height: 20px; }
-  .tn-strip { flex-basis: 330px; height: 38px; }
+  .tn-strip { height: 38px; }
   #panel .tn-goal { height: 34px; }
   /* a short sideways screen has room for two goals */
   .tn-goal:nth-child(n + 3) { display: none; }

@@ -75,7 +75,7 @@ for (const vp of vps) {
       const r = (el) => el.getBoundingClientRect();
       const top = r(document.querySelector('.tn-top'));
       const vis = [...document.querySelectorAll('.tn-goal')].filter((e) => e.offsetWidth > 0);
-      const els = [...vis, document.querySelector('.tn-rst'), document.querySelector('.tn-gear'), document.querySelector('.tn-rank .rk-hudbtn')].filter(Boolean);
+      const els = [...vis, document.querySelector('.tn-rst'), document.querySelector('.tn-gear'), document.querySelector('.tn-rank .rk-hudbtn'), ...document.querySelectorAll('.tn-res .tres')].filter(Boolean);
       const hit = [];
       for (let i = 0; i < els.length; i++)
         for (let j = i + 1; j < els.length; j++) {
@@ -87,7 +87,7 @@ for (const vp of vps) {
     });
     const max = L.includes('844x390') ? 2 : 3;
     ok(`${L}: the bar shows 1-${max} goals (${bar.kinds.join(', ')})`, bar.n >= 1 && bar.n <= max, JSON.stringify(bar));
-    ok(`${L}: the goals, the restore button, the rank pill and the gear sit in the top bar and clear of each other`, bar.inBar && bar.hit.length === 0, JSON.stringify(bar));
+    ok(`${L}: the goals, the restore button, the rank pill, the gear and every resource sit in the top bar and clear of each other`, bar.inBar && bar.hit.length === 0, JSON.stringify(bar));
     await auditOk(s, L, 'the goal bar', /tn-goal|tn-rst|rk-hudbtn|tn-gear/);
     await s.shot('goals');
     if (bar.kinds.includes('gift')) {

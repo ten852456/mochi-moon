@@ -18,6 +18,96 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.15',
+    date: '2026-12-12',
+    th: [
+      'ยินดีต้อนรับกลับ: หายไปเกิน 2 ชม. เมืองจะบอกว่าผลิตอะไรไว้ให้ กดปุ่มเดียวเก็บทั้งหมดและรับของขวัญวันนี้',
+      'แถบเป้าด้านบนของเมือง: เป้า 1-3 อันที่ใกล้สำเร็จที่สุด (อัปเกรดอาคาร หีบของขวัญ ฮีโร่ตัวใหม่ ไข่) กดแล้วพาไปที่นั่นเลย · % ฟื้นฟูเมืองอยู่ในปุ่มเล็กข้างๆ',
+      'Moon Duel นับวันที่ดวลสะสม ขาดวันไหนก็ไม่เริ่มนับใหม่',
+      'รางวัลอีเวนต์วันนี้: รอบทั่วไปหรือ Sprint แรกของวันที่ชนะ 3+ ได้ +20 ผงดาว และตราของอีเวนต์นั้น · ตราสะสมตลอด ไม่รีเซ็ต ครบ 7 แบบได้ฉายา',
+      'สัปดาห์แรกของเมือง: หลังก้าวแรกมีเป้า 5 ข้อ ทำครบได้ฉาก "เมืองฟื้นแล้ว!" พร้อมฉายาใหม่ จากนั้นเล่นตามสบาย',
+      'ความชำนาญของฮีโร่ได้ ✦ ทุก 10 เลเวล · อาคารหลัง Lv5 บอกว่าอีกกี่เลเวลถึงผลผลิต ×2 และหน้าตาทอง',
+    ],
+    en: [
+      'Welcome back: after 2+ hours away the town tells you what it made for you; one button collects it all and claims today\'s gift',
+      'A goal bar on top of the town: the 1-3 goals closest to done (a landmark level, the gift chest, a new hero, an egg), one tap takes you there · the town\'s restore % is the small button beside it',
+      'Moon Duel counts your duel days; a missed day never resets it',
+      'Daily Event reward: the day\'s first Casual or Sprint run with 3+ wins pays +20 stardust and that event\'s badge · badges never reset, all 7 earn a title',
+      'The town\'s first week: after the First steps, 5 goals; finish them for "The town is restored!" and a new title, then play at your own pace',
+      'Hero mastery earns a ✦ every 10 levels · landmarks past Lv5 say how many levels to output ×2 and the gold look',
+    ],
+  },
+  {
+    v: '0.0.14',
+    date: '2026-12-12',
+    th: [
+      'ร้าน หน้าผลไฟต์ และเมือง ตอบสนองเร็วขึ้นบนมือถือ: กดซื้อ ล็อก สุ่มใหม่ ไม่หน่วง หน้าผลขึ้นไวขึ้น และเมืองที่เปิดทิ้งไว้ทำให้เครื่องทำงานเบาลง',
+    ],
+    en: [
+      'The shop, the fight result and the town respond faster on phones: buying, locking and rerolling feel snappier, the result shows up sooner, and an open town is lighter on your device',
+    ],
+  },
+  {
+    v: '0.0.13',
+    date: '2026-12-11',
+    th: [
+      'ไฟต์ลื่นขึ้น โดยเฉพาะบนมือถือ: กระตุกน้อยลงระหว่างสู้ และเครื่องทำงานเบาลง (จอ 120 Hz ขึ้นไปเล่นไฟต์ที่ 60 fps)',
+    ],
+    en: [
+      'Fights run smoother, especially on phones: fewer hitches while fighting and less work for your device (screens at 120 Hz and up play fights at 60 fps)',
+    ],
+  },
+  {
+    v: '0.0.12',
+    date: '2026-12-11',
+    th: [
+      'เมืองบนมือถือ: ปุ่มเล่นอยู่ตรงกลางแล้ว และบอกว่าพาไปไหน (สนามประลอง หรือ เล่นต่อ · วันที่ n)',
+      'ปุ่มหอคอยกับฮีโร่อยู่สองข้างปุ่มเล่น เห็นชัดและกดง่ายขึ้น',
+    ],
+    en: [
+      'Town on a phone: the Play button now sits in the middle and says where it goes (Arena, or Resume · Day n)',
+      'The Tower and Heroes buttons sit on each side of Play, easier to see and tap',
+    ],
+  },
+  {
+    v: '0.0.11',
+    date: '2026-12-11',
+    th: [
+      'ปุ่มมุมซ้ายบนพากลับได้ทุกหน้า: ในเมือง โลโก้ Mochi Moon พาไปหน้าแรกของเว็บ · ในร้านและหน้าผลไฟต์ ปุ่ม 🏠 เมือง พากลับเมือง (รอบยังรออยู่ เล่นต่อได้)',
+      'ร้านบนมือถือแนวตั้ง: ปุ่มยอมแพ้ไม่ล้นขอบจอแล้ว',
+    ],
+    en: [
+      'The top-left corner takes you back on every screen: in the town the Mochi Moon logo opens the home page · in the shop and after a fight the 🏠 Town button goes to the town (the run waits for you)',
+      'Shop on an upright phone: Give up no longer runs off the edge of the screen',
+    ],
+  },
+  {
+    v: '0.0.10',
+    date: '2026-12-11',
+    th: [
+      'ของขวัญจันทรา: กดรับของฟรีวันละครั้งในการ์ด "วันนี้" ครบ 7 วันได้หีบใหญ่ มีตั๋ว Ranked (วันไหนพลาดก็ไม่เริ่มนับใหม่)',
+      'อีเวนต์วันนี้: ทุกวันมีกฎพิเศษหนึ่งข้อสำหรับรอบ Casual และ Sprint เช่น วันโล่ หรือฮีโร่ประจำวัน',
+      'Moon Sprint: รอบสั้น ชนะ 5 ครั้ง ประมาณ 14 นาที · เลือกโหมดบนดวงจันทร์ในหน้าเลือกฮีโร่ (Sprint, Classic, Ranked แต่ละโหมดมีท้องฟ้าของตัวเอง)',
+      'หอเวท: ยากขึ้นตั้งแต่ชั้น 6 ขึ้นไป · บอสแต่ละโซนบอกรางวัลชัดๆ ว่าปีนไปได้อะไร · ตราที่ใส่ให้ฮีโร่ที่มีสกิลสายเดียวกัน 2 ชิ้นขึ้นไปจะแรงขึ้น (🔗 x1.25 / x1.5)',
+      'กระดานอันดับหอเวทและป้ายชั้นหอเวทในโปรไฟล์เริ่มนับใหม่ เพราะหอยากขึ้น · รางวัลผ่านชั้นครั้งแรกที่ได้ไปแล้วยังอยู่ครบ',
+      'สมุดฮีโร่: กดดู build ที่เก็บไว้ได้ และก่อนแทนที่ build เดิมจะให้เทียบตัวเลขกันก่อน',
+      'เมืองบนคอมไม่มีแผงข้างแล้ว: "วันนี้" กับ "งานว่าง" เป็นปุ่มเล็กมุมซ้ายบน แผนที่โล่ง · ร้านบนคอมเป็นคอลัมน์เดียว',
+      'Moon Duel: วันละครั้ง ส่ง build ที่เซฟไว้ไปสู้กับผู้เล่นอื่น ได้ไม้ และ "ขณะที่คุณไม่อยู่" บอกว่า build ของคุณป้องกันได้แค่ไหน',
+      'จบรอบกด "เล่นอีกรอบ" ได้ทันที · พักรอบไว้เล่นต่อทีหลังได้ · วิกิที่ /wiki · เพลงใหม่ในอารีน่าและหอเวท',
+    ],
+    en: [
+      'Moon Gift: a free gift once a day in the Today card; day 7 is a big chest with a Ranked ticket (a missed day pauses the track, it never resets)',
+      'Daily Event: one special rule a day for Casual and Sprint runs, such as Shield Day or Hero of the Day',
+      'Moon Sprint: a short run, 5 wins in about 14 minutes · pick the mode on the moon above the heroes (Sprint, Classic, Ranked, each with its own sky)',
+      'The Tower: harder from floor 6 up · each zone shows what its boss gives · a Seal gets stronger on a hero with 2+ skills of its line (🔗 x1.25 / x1.5)',
+      'The Tower leaderboard and the Tower badge on profiles start again, because the Tower is harder · first-clear rewards you already got stay yours',
+      'Hero Book: open a kept build to inspect it, and compare the numbers before you replace one',
+      'The town on PC has no side panels: Today and Idle work are small buttons at the top left and the map stays clear · the PC shop is one column',
+      'Moon Duel: once a day, send a saved build against another player for wood, and "While you were away" tells you how your defense did',
+      'Play again in one tap after a run · leave a run and finish it later · a game wiki at /wiki · new music in the Arena and the Tower',
+    ],
+  },
+  {
     v: '0.0.9',
     date: '2026-12-02',
     th: [

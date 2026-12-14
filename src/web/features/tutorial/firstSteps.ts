@@ -109,6 +109,9 @@ function progress() {
   return { done, next: STEPS.find((s) => !done.has(s.id)) ?? null };
 }
 
+/** every first step is done (the town's first week comes next: firstWeek.ts) */
+export const stepsDone = () => !!farm && !progress().next;
+
 /** the card in the town (empty when every step is done or the player hid it) */
 export function firstStepsHTML(): string {
   if (!farm) return '';

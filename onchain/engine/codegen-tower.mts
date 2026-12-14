@@ -75,6 +75,8 @@ i('SEAL_COIN_STEP', C7.coinStep);
 i('SEAL_COIN_MAX', C7.coinMax);
 i('SEAL_D_SHARE', TW.SEAL_D_SHARE);
 i('SEAL_MUTATION', TW.SEAL_MUTATION);
+arr('SEAL_LINK_AT', 'i64', [...TW.SEAL_LINK_AT], 'Seal link: skills of the Seal\'s line in the wearer\'s build for tier 1, tier 2');
+arr('SEAL_LINK_P', 'i64', [...TW.SEAL_LINK_P], 'Seal link multiplier by tier (0, 1, 2)');
 arr('KIT_MULT', 'i64', [0, TW.KIT_MULT[1], TW.KIT_MULT[2], TW.KIT_MULT[3]], 'by Kit tier (0 = none)');
 i('KIT_T3_ON', TW.KIT_T3_ON);
 i('KIT_T3_OFF', TW.KIT_T3_OFF);

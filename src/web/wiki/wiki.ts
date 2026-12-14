@@ -5,6 +5,7 @@
 import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
 import { setLangValue, type Lang } from '../../shared/i18n';
 import { esc } from '../ui/html';
+import { followLangInUrl, setPageMeta, urlLang } from '../ui/pageMeta';
 import './wiki.css';
 import type { Pair, WikiFacts } from './wikiFacts';
 import { search, snippet, split, terms, type Piece, type SearchDoc } from './wikiSearch';
@@ -15,6 +16,8 @@ declare const __APP_VERSION__: string;
 const W = __WIKI__;
 const LANG_KEY = 'mochi.lang';
 let lang: Lang = (() => {
+  const inUrl = urlLang();
+  if (inUrl) return inUrl;
   try {
     const s = localStorage.getItem(LANG_KEY);
     if (s === 'th' || s === 'en') return s;
@@ -248,6 +251,7 @@ function seals() {
 
 function tower() {
   const T = W.tower;
+  const growth = T.growth.map((g) => `F${g.n} ×${g.hp} / ×${g.atk}`).join(' · ');
   const mobs = T.monsters.filter((m) => m.kind === 'normal');
   const bosses = T.monsters.filter((m) => m.kind !== 'normal').sort((a, b) => a.floors[0] - b.floors[0]);
   const lines = (ls: string[]) => ls.map(lineChip).join(' ');
@@ -261,7 +265,7 @@ function tower() {
   ${facts([
     [t('ชั้น', 'Floors'), t(`${T.floors} · โซนละ ${T.zone} ชั้น · บอสทุกชั้นที่ ${T.zone}`, `${T.floors} · ${T.zone}-floor zones · a boss every ${nth(T.zone)} floor`)],
     [t('ทีม', 'Team'), t('3 ตัว จากฮีโร่ที่มีแล้วและมี build ในสมุดฮีโร่', '3 owned heroes with a Hero Book build')],
-    [t('มอนสเตอร์โตต่อชั้น', 'Monster growth'), t(`เลือด +${T.hpStep}% · พลังโจมตี +${T.atkStep}% ต่อชั้น`, `HP +${T.hpStep}% · attack +${T.atkStep}% a floor`)],
+    [t('มอนสเตอร์โตต่อชั้น', 'Monster growth'), t(`เลือด / พลังโจมตี เทียบกับ F1: ${growth}`, `HP / attack against F1: ${growth}`) + '<br>' + t('5 ชั้นแรกเป็นมิตร ยิ่งสูงยิ่งโตเร็ว F20 คือกำแพงของทีมที่เก่งที่สุด', 'the first 5 floors are friendly; higher up they grow faster, and F20 is a wall for the strongest teams') + '<br>' + t(`เกมออนเชนยังใช้แบบเดิมไปก่อน: เลือด +${T.chainStep.hp}% · พลังโจมตี +${T.chainStep.atk}% ต่อชั้น`, `the on-chain game keeps the old scale for now: HP +${T.chainStep.hp}% · attack +${T.chainStep.atk}% a floor`)],
     [t('ตัวปรับรายวัน', 'Daily modifiers'), t(`F11–20 ชั้นละ 1: ${T.mods.map(p).join(', ')}`, `F11–20 get one each: ${T.mods.map(p).join(', ')}`)],
     [t('หินจันทร์', 'Moonstone'), t(`จากการปีนนับผลถึง F20 · สูงสุด ${T.moonWeek} ต่อสัปดาห์`, `from counted climbs reaching F20 · at most ${T.moonWeek} a week`)],
   ])}
@@ -567,9 +571,8 @@ function openResult(href: string) {
 
 function render() {
   setLangValue(lang);
-  document.documentElement.lang = lang;
   const pg = pageOf();
-  document.title = `${pg.name()} · ${t('วิกิ Mochi Moon', 'Mochi Moon wiki')}`;
+  setPageMeta(lang, '/wiki', `${pg.name()} · ${t('วิกิ Mochi Moon', 'Mochi Moon wiki')}`, t('ทุกระบบของ Mochi Moon แยกตามหมวด: สนามประลอง ฮีโร่ สกิล ตรา หอเวท อุปกรณ์ เมือง ไข่ และแรงค์ พร้อมตัวเลขจากเกมและเหตุผลเบื้องหลัง', 'Every system of Mochi Moon by category: the Arena, heroes, skills, Seals, the Tower, equipment, the town, eggs and rank, with the numbers from the game and the thinking behind them.'));
   const root = document.getElementById('wiki')!;
   root.innerHTML = `
   <header class="top">
@@ -595,6 +598,7 @@ function render() {
   root.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((b) =>
     b.addEventListener('click', () => {
       lang = b.dataset.lang === 'th' ? 'th' : 'en';
+      followLangInUrl(lang);
       try {
         localStorage.setItem(LANG_KEY, lang);
       } catch {

@@ -39,7 +39,7 @@ still standing heal to full and **the fallen stay down**.
 A monster has HP and a list of moves (`monsters.ts`): each move has a cooldown, a target and effects (hit, burn,
 poison, freeze, slow, a shield or heal on itself, thorns on itself). Units are shares of a hero's base HP on the
 Tower day, × two global knobs in `towerFight.ts`: `MONSTER_HP` ×2.2 and `MONSTER_ATK` ×3 [I]. Floor scale: HP +5% and
-damage +3.5% per floor [I]. Freeze, slow and delay from heroes work on monsters under the Arena's control caps.
+damage +3.5% per floor [I] (since 2026-12-10 a steeper table, `TOWER_BALANCE.md`). Freeze, slow and delay from heroes work on monsters under the Arena's control caps.
 
 | Kind | Floors | Weak / resisted lines | Ultimate |
 |---|---|---|---|
@@ -143,6 +143,13 @@ Tick and Coin work around the fight.
 | Coin | +damage per clean floor (no supply used) |
 
 All × the Seal's grade, roll and mutation as before (`sealScale`).
+
+### Seal link (owner, 2026-12-10: "Seals as synergy")
+
+A Seal links with the skills of its own line in the wearer's Hero Book build: **2+ skills of that line = ×1.25, 4+ =
+×1.5** on top of `sealScale` (`sealLink`, `SEAL_LINK_AT`, `SEAL_LINK_P`; every copy counts). It teaches "give the Frost
+Seal to your ice build". The climb log marks a linked Seal's tokens (`link: 1 | 2`); the Tower team, Hero Book and Hero
+Hall show a 🔗 pill (dim `n/2` until linked). Ported to `tower.rs` (`seal_link`); the fight itself is unchanged.
 
 ## The climb
 

@@ -6,6 +6,7 @@
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { WIN_TARGET } from '../../../sim/run';
+import { modeKey } from '../chain/chainMode';
 import { localHistory } from './meta';
 
 export interface Records {
@@ -42,7 +43,8 @@ export interface Recap {
   cur: Records;
 }
 
-const KEY = 'mochi.records.v1';
+/** one set of records per game (chainMode.modeKey) */
+const KEY = modeKey('mochi.records.v1');
 const recapKey = (runId: string) => `mochi.recap.${runId}`;
 function read<T>(key: string): T | null {
   try {

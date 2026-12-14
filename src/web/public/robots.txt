@@ -1,0 +1,7 @@
+# Mochi Moon: https://playmochimoon.com
+User-agent: *
+Disallow: /admin
+Disallow: /api/
+Disallow: /rigs/
+
+Sitemap: https://playmochimoon.com/sitemap.xml

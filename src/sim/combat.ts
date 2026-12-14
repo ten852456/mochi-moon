@@ -244,6 +244,8 @@ export interface Fighter {
   takeP?: Partial<Record<DamageKind, number>>;
   healP?: number;
   regenP?: number;
+  /** shields this side gains from skills and ultimates ×ppm (Daily Event: Shield Day) */
+  shieldP?: number;
 }
 
 export interface Dot {
@@ -260,8 +262,9 @@ export interface CarryDot {
 }
 
 /**
- * Tower only (src/sim/tower.ts): the state one side starts a fight in. Arena fights never pass one, so every Arena fight
- * runs exactly as before (and as the Rust engine): each field below is read only when it is set.
+ * Tower (src/sim/tower.ts) and the Daily Event (src/sim/events.ts, off-chain Casual runs only): the state one side starts
+ * a fight in. Ranked and on-chain fights never pass one, so they run exactly as before (and as the Rust engine): each
+ * field below is read only when it is set.
  * Multipliers are ppm (ONE = ×1).
  */
 export interface SideStart {
@@ -277,6 +280,8 @@ export interface SideStart {
   healP?: number;
   /** heals this share of max HP every second, ppm (Regenerating) */
   regenP?: number;
+  /** shields this side gains from skills and ultimates ×ppm (Daily Event: Shield Day, src/sim/events.ts) */
+  shieldP?: number;
   shield?: number;
   dodge?: number;
   burns?: CarryDot[];
@@ -518,6 +523,7 @@ export function simulate(
     if (s.takeP) f.takeP = s.takeP;
     if (s.healP !== undefined) f.healP = s.healP;
     if (s.regenP) f.regenP = s.regenP;
+    if (s.shieldP !== undefined) f.shieldP = s.shieldP;
     if (s.shield) f.shield += s.shield;
     if (s.dodge) addDodge(f, s.dodge);
     for (const d of s.burns ?? []) f.burns.push({ dps: d.dps, t: d.t, idx: -1 });
@@ -597,7 +603,11 @@ export function simulate(
   }
 
   /** ไฟ/พิษละลายโล่: a burning or poisoned fighter gains less shield (tuning.ts `burn.shield`) */
-  const meltShield = (f: Fighter, n: number) => ((f.burns.length || f.poisons.length) && n > 0 ? Math.max(1, mulP(n, P(T['burn.shield']))) : n);
+  const meltShield = (f: Fighter, n: number) => {
+    // Daily Event (Shield Day): read only when a start state set it, so every other fight is unchanged
+    if (tower && f.shieldP !== undefined && n > 0) n = Math.max(1, mulP(n, f.shieldP));
+    return (f.burns.length || f.poisons.length) && n > 0 ? Math.max(1, mulP(n, P(T['burn.shield']))) : n;
+  };
   /** secsP = seconds in ppm */
   function addBurn(foe: Fighter, d: number, secsP: number, idx: number) {
     foe.burns.push({ dps: d, t: rdiv(secsP * TPS, ONE), idx });

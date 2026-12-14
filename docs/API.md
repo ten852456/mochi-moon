@@ -202,6 +202,7 @@ keeps the name and sends it with its next fight. 100 renames per IP per hour, ch
 | `players` | 20000 (least recently updated dropped) |
 | `defense` (what saved builds did, per owner) | 20000 owners (longest untouched dropped), the latest 20 results each |
 | `duels` (Moon Duel: the day's duel and the streak, per player) | 20000 players (longest untouched dropped, never a record of today or yesterday) |
+| `daily` (Moon Gift: the day of the last daily claim and the claim count, per player) | goes only when both the player's town and player record are gone |
 
 ## Pages
 
@@ -229,8 +230,9 @@ device); from the town and the meta game: `town_collect` (wood, ore, crystal a c
 not logged), `town_upgrade` (building, level), `hero_adopt` (n: heroes owned after it, hero), `egg_hatch` (kind,
 rarity, dupe), `dress_save` (hero, stardust), `ticket_craft` (n), `ticket_spend` (mode ranked, free: the day's free
 ticket or a crafted one), `rank_up` (tier, step, frame), `title_earned` (title, from ranked / tower), `defense_seen`
-(wins, losses: saved-build results a player was shown and closed) and `duel_done` (won, counted, rematch: one Moon
-Duel or rematch the server ran), next to the
+(wins, losses: saved-build results a player was shown and closed), `duel_done` (won, counted, rematch: one Moon
+Duel or rematch the server ran) and `daily_claim` (n: claims in all, step 1-7 paid, gap: whole days since the claim
+before, 0 on the first; swapped: a full ticket bag got the ticket's craft materials), next to the
 v5.1 ones (`seal_*`, `save_keep`, `tower_climb`, `craft`, `crack`, `glow`, `market`, `overtime`, `gear_*`). The browser
 cannot send these names.
 
@@ -276,6 +278,22 @@ store.
 
 Limits: the latest 20 results per owner, 20,000 owners (the longest-untouched records go first). The server logs
 `defense_seen` (wins, losses newly marked); the browser sends `defense_card` (`act` show / close, `wins`, `losses`).
+
+## Moon Gift (the daily reward)
+
+Code: `src/server/routes/daily.ts`, table `src/shared/daily.ts`, design `docs/design/daily-reward.md`. One claim per
+Bangkok game day on a 7-step track that loops. The step is the count of claims, not the calendar: a missed day pauses
+the track, it never resets it. The server's clock is the only clock.
+
+- `GET /api/daily?playerId=…` → `{ day, claimed, n, step, week, steps: 7, gifts: [{ wood?, ore?, crystal?, stardust?, ticket? } × 7], turnIn }`.
+  `claimed`: today's gift is taken; `n`: claims in all; `step` (0-based) and `week`: what the NEXT claim pays
+  (today's when not claimed, else tomorrow's); `turnIn`: ms until the next gift opens (Bangkok midnight). A look
+  creates nothing. 120 per IP per minute.
+- `POST /api/daily { playerId }` → claims today's gift: the view above plus `{ got, paidStep, swapped? }` (`got`: what
+  was added). Wood, ore, crystal and a ticket go into the town (made if the player has none yet, under the per-IP new
+  town limit), stardust onto the player; a reward may go past the warehouse cap. With the ticket bag full (8) the
+  ticket comes as its craft materials (30 wood + 20 ore, `swapped: true`). A second claim the same day is
+  `409 claimed` (with the view). 30 per IP per minute. Nothing here enters a fight (arena equality).
 
 ## Moon Duel and the defense rematch
 

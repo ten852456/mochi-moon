@@ -63,6 +63,16 @@ console errors" and "no failed requests" for what it did.
 
 ## The other scripts (same setup)
 
+- `e2e-corner.mjs`: the top-left corner on every screen goes back, at 1280x720, 1920x960 (the header shows) and an
+  upright phone (`VP=desktop,tall,phone`): hero pick, shop, a fight's result and the leaderboard go to the town with
+  the run kept (Play resumes it), the shop's top row fits with one way back on screen, and the town's logo opens the
+  home page (the landing).
+- `e2e-town-nav.mjs` (`VP=<regex>` picks sizes): the town's main buttons (Play · Arena, Tower, Heroes) at five upright
+  phones (320x640 to 430x932), two sideways ones, an upright tablet and a PC, Thai and English: each inside the screen
+  and over nothing (each other, the Today / Idle card, zoom, the tip), 44 px or more, Play the biggest, no word cut off,
+  Tower left of Play and Heroes right of it; upright: the round Play on the screen's centre line, raised over the bar,
+  saying what it plays (Arena / the run's day), Tower and Heroes at the same distance from it; the PC's row centred.
+  Upright sizes again with a run open (Resume · Day 1) and with the Market open (the vault answer is patched).
 - `e2e-guide.mjs`: plays the guided tutorial end to end at the three viewports and in English (click blocking, the
   server's training fight, "why you won"), skips it (button and Esc), the story before the guide, and the town map
   (tapping a building opens its window, a drag is not a tap, the window closes, tapping the selected arena enters
@@ -75,13 +85,13 @@ console errors" and "no failed requests" for what it did.
 - `e2e-flow.mjs` (`ADMIN_TOKEN=… node e2e-flow.mjs <baseUrl> <outDir>`): first-session flow at the three viewports.
   The Today card's Tower row for a player whose Tower opened by a first Seal (given with the admin API): with under 3
   hero builds it says what a climb needs (n/3) and leads to the free floor, then to the Arena; with 3 builds it
-  counts the climbs left. And the screens' own feedback buttons: on a Tower climb and a fight while they play, on a
+  counts the climbs left. A Tower climb has Speed and Skip on the scene with its details drawer closed. And the screens' own feedback buttons: on a Tower climb and a fight while they play, on a
   fight's result where the header is folded away, and at the run end (on the screen, nothing over it, one tap opens
   the form, closing it leaves the game where it was). `VP=` picks viewports.
 - `e2e-run-end.mjs`: the end-of-run screen in detail (won 10–2 and lost 7–5, TH / EN, three viewports, the staged
   reveal, tap to skip, reduced motion, records, share card, the one next-goal card right above "Play again", the
   button's hero and mode, Details folded and opened, Enter / R / a tap start the same hero in the day-1 shop, "Other
-  hero" opens the pick, the rating sheet). The reward call is stubbed.
+  hero" opens the pick, the rating sheet, which names the screen in words). The reward call is stubbed.
 - `e2e-duel.mjs` (fresh server; `VP=phone,desk` = 390x844 and 1280x800, English): Moon Duel and the defense rematch.
   A player with a finished run and one saved build sees the Moon Duel row in Today (after the first steps), one tap
   fights today's duel in the fight scene, the result says what it paid (wood, the streak 1/7) and the server agrees;
@@ -90,6 +100,29 @@ console errors" and "no failed requests" for what it did.
   gone after it. With no saved build (the duel answer is patched) the row says how to get one and leads to the
   Arena; a brand-new player has no row; a player with two saved builds gets the list to pick from. Every row, the
   list and the rematch line are checked to be inside the Today card, over nothing, with finger-sized buttons.
+- `e2e-daily.mjs` (fresh server; `VP=phone,desk` = 390x844 and 1280x800, English): Moon Gift, the daily reward. A
+  new player's Today card has the Moon Gift row (chest, dot, day 1/7, +40 wood, Claim); one tap opens the week
+  window with day 1's stamp animation and what it paid, the wood is in the town, the window fits the screen, Escape
+  closes it, the row turns done with tomorrow's gift; a second claim through the API is 409; after a reload it stays
+  claimed and "see the week" opens the window with the countdown and no Claim button.
+- `e2e-event-reward.mjs` (fresh server; `VP=phone,land,desk` = 390x844 Thai, 844x390 and 1280x800 English): the
+  Daily Event reward on the town's event card: the row says what pays today (+20 stardust and the kind's badge), 7
+  badges with today's kind marked and "0/7", inside Today, the page not scrolling; with the server's answer patched
+  to "paid today, 3 badges" the row says the reward is in and 3 badges are lit. `AUDIT=1` runs `./audit.mjs`.
+- `e2e-welcome.mjs` (fresh server started with `FARM_TIME_SCALE=3600`; `VP=phone,land,desk` = 390x844, 844x390 and
+  1280x800, English, plus a Thai phone run): "Welcome back" and the near-goal bar. A player whose town worked while
+  they were away 5 hours opens to one sheet (time away, what waits to be collected, the free ticket, today's Moon Gift;
+  never what a full storage lost); its button collects it all and claims the gift (the gift window opens); a reload
+  in the same session and 1 hour away show no sheet. The top bar has 1-3 goals (2 on 844x390) beside the restore
+  button, inside the bar and clear of each other; the gift goal opens the gift window, the restore button the
+  milestones. `AUDIT=1` also runs `./audit.mjs` (the in-page layout audit, kept next to the scripts outside the repo)
+  over the sheet and the bar and fails on an overlap.
+- `e2e-first-week.mjs` (fresh server with `FARM_TIME_SCALE=3600`, `TEST_TOOLS=on` and an `ADMIN_TOKEN`, which the
+  script also needs; `VP=phone,land,desk`): a player past the First steps sees "The town's first week n/5" with its
+  next goal and the bar leads with first-week goals; all 5 done gives one "The town is restored!" moment (title, play
+  at your own pace) that a reload does not repeat; a collect past a 10th mastery level says so and the row shows ✦; a
+  test player's Lv10 lumber yard says "5 more levels to ×2 + the gold look (Lv15)" and its four-digit resources stay
+  clear of the goal bar. `AUDIT=1` runs `./audit.mjs`.
 - `e2e-replay.mjs`: the next run in one tap, at 1280x800 (English), 844x390 and 390x844 (Thai): a new player's town
   has no shortcut; a finished Casual run's end screen reads result, earnings, one next goal, Play again, all on the
   first screen, and one tap lands in the day-1 shop with the same hero; the town's shortcut (beside Play on wide
@@ -105,14 +138,18 @@ console errors" and "no failed requests" for what it did.
   row, the Play button on wide screens) carries this player's own measured minutes and a tap opens the day-2 shop of
   the same run, whose fight the server takes; a Ranked shop and the guided tutorial's shop have no "Pick for me".
 - `e2e-sprint.mjs` (`VP=desktop,phone`): Moon Sprint, the 5-win Casual run, at 1280x800 (English) and 390x844
-  (Thai): the hero pick offers "Sprint · 5 wins · ~14 min" and "Classic · 10 wins · ~25 min" (Sprint until the
-  player chooses; one line under them says "Hero Book, crowns and Tower: Classic only"; nothing overlaps with a
-  card closed or open; Ranked has no choice); a Sprint starts on the day-1 relic the server dealt, with 8 HP and
+  (Thai): the hero pick's moon names the Sprint until the player chooses; a tap on it opens one card per mode
+  ("Sprint · 5 wins · ~14 min", "Classic · 10 wins · ~25 min" with "Hero Book, crowns and Tower: Classic only", and
+  Ranked); nothing overlaps with a card closed or open, and Ranked keeps the Casual run's size; a Sprint starts on the day-1 relic the server dealt, with 8 HP and
   9 gold, counts wins of 5 and asks 1 Lv3 for the ult's Lv2, and its run path ends in a bolt, not a crown; the
   whole run is played through the UI (Pick for me, Fight, Skip) and the server takes every fight and pays it as a
   Sprint (3 / 8 / 18 / 33 / 50 / 80 by wins, no flawless bonus); the end screen has no crown (a clear wears the
   bolt); "Play again" starts another Sprint with the same hero; a second player chooses Classic and starts as
   before (no day-1 relic, 16 HP, wins of 10, the first relic on day 2).
+- `e2e-event.mjs` (`VP=desktop,phone`): the Daily Event, at 1280x800 (English) and 390x844 (Thai), for a player who
+  finished a run before: the town's Today card starts with today's event and the time left; the Casual hero pick says
+  it in one line (Ranked does not); a Casual run keeps it, the wide shop shows its chip (a tap says the effect) and
+  the upright phone's HUD leaves it out; day 1 sends the event and the server fights under the same one.
   Every other script's player has Classic chosen (`lib.mjs` writes `mochi.rules`), so their Casual runs are the
   10-win ones they were written for.
   The `pick_for_me`, `run_leave` and `day_card_tap` events are read from what the page posts. `VP=` picks viewports.
@@ -139,7 +176,7 @@ console errors" and "no failed requests" for what it did.
   result brings a card with the new results only. A brand-new player (a fight, no finished run) with results sees the
   first-steps card and no "While you were away".
 - `e2e-keys.mjs`: keyboard-only play (`docs/design/KEYBOARD.md`): a whole run at 1280x720 by keys (Enter = Play,
-  1-3 and Enter at the hero pick, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
+  1-3 and Enter at the hero pick, M opens the mode moon and Esc closes it, digits to buy, the branch picker by 1 / 2 / → and Enter, Esc closes it, Space to
   fight and skip, Enter to go on and a held Enter that must not act twice, relics, the run end and play again), then
   an upright touch phone shows no key caps and the concede question answers Esc / Enter.
 - `e2e-back.mjs`: the browser's Back and the focus of windows (`src/web/ui/layers.ts`) at 1280x720 and 390x844
@@ -148,13 +185,33 @@ console errors" and "no failed requests" for what it did.
   gives the focus back; a window over a window closes one at a time; Back from the hero pick, the shop, a result and
   the leaderboard returns to the town and Play resumes the same run; Back mid-fight skips to the saved result; Back
   in the town leaves the page; a reload mid-run leaves no history entry behind. `VP=desktop,phone` picks viewports.
+- `e2e-chain-switch.mjs` (`CHAIN_NET=1` lets the chain game reach Solana devnet; by default it is blocked): from the
+  on-chain game back to the server game. A server player with a run in progress (and the old `mochi.serverGame` key)
+  opens `?chain=1` with a stand-in Phantom; "Play without a wallet" lands in the server game with the same town and
+  run, nothing of the chain loaded (no wallet code, no Solana request, the wallet not asked), and a plain `/play` and
+  a reload stay there; the server takes the run's next fight; a run in the chain game's storage never shows in the
+  server game; the chain game's settings panel and 🔗 settings both lead back; `?chain=1` opens the chain game again.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
+- `e2e-tap-budget.mjs` (`DAYS=4 RATE=4 BUDGET=100 VP=phone|desktop node e2e-tap-budget.mjs <baseUrl> <outDir>`): how long
+  each tap blocks the page on an upright phone with a 4x slower CPU (the longest `longtask` after the tap; its frame
+  is printed too): buy, reroll, lock / unlock, the skill list, Fight, the result opening (Skip) and Next, over DAYS
+  days of a Classic run. Lock, unlock and the list must stay within BUDGET (100 ms); buy, reroll, Fight, the result
+  and Next are not within it yet and are held to guard bounds (median and worst) so they cannot get worse unseen.
+- `e2e-fight-soak.mjs` (`FIGHTS=12 VP=phone|desktop node e2e-fight-soak.mjs <baseUrl> <outDir>`): the "it freezes
+  while playing" check (2026-12-11). One player plays Arena fights back to back and watches each to its end at x1 /
+  x2 / x3, by default on an upright phone with a 4x slower CPU. After every fight: GC, then the JS heap, DOM nodes,
+  event listeners, textures and the fight scene's objects; all must stay flat from fight 3 to the last. While a fight
+  plays only the fight scene runs, the night sky behind it is still, and the fight steps at 60 fps at most. Long
+  frames per fight are printed (not checked: they depend on the machine).
 - `e2e-soak.mjs` (`FIGHTS=25 ADMIN_TOKEN=… node e2e-soak.mjs <baseUrl> <outDir>`): one player plays Arena fights
   back to back and after each one the script logs the game's texture count, how many of them are hero looks
   (`__perf()`) and the JS heap after a forced GC (`soak.json`); the hero-look textures must stay bounded (chibi.ts
   keeps what is on screen plus 6 looks). Then the page is hidden like a phone going to its home screen: one
   frame-time summary per scene must be sent, reach the admin overview and show on `/admin` (screenshot).
+- `landing-measure.mjs` (`node landing-measure.mjs <baseUrl> <label>`): one run of the landing page's measure
+  (docs/design/LANDING.md: paints, long tasks, layout shift, transfer, page height, scroll frames) as one JSON line;
+  compare two builds by alternating runs and taking medians.
 - `e2e-site.mjs` (`ADMIN_TOKEN=… node e2e-site.mjs <baseUrl> <outDir>`): the landing page (Play on the first
   screen at four sizes, the night pattern, no game code or YouTube before a tap, reduced motion), old `/?replay=` links,
   TH / EN, waitlist, feedback, Play → `/play`, a script error thrown in the game (reported once per message, compact,

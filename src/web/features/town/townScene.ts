@@ -2,14 +2,14 @@ import Phaser from 'phaser';
 import { BUILDINGS } from './townData';
 import { IMAGES } from '../../art/assets';
 import { ZOOM } from '../../app/view';
-import { setSceneCap } from '../../app/perf';
+import { capScene } from '../../app/perf';
 import { onStagePlaced, stageScale } from '../../app/layout';
 import { sceneFont } from '../../ui/sceneText';
 import { isBigText, onBigText } from '../../ui/textSize';
 import { L } from '../../../shared/i18n';
 import type { FarmView } from '../../app/api';
 import { reducedMotion } from '../fight/fx';
-import { DECO, NEST, TH, TW, W, H, iso, LAYOUT } from './townIso';
+import { DECO, NEST, PROPS_AT, TH, TW, W, H, iso, LAYOUT } from './townIso';
 import { TOWN_TEX, bakeTownArt } from './townIsoArt';
 import { DEPTH, TownLife } from './townLife';
 import { BAKE_RES, bakedScale } from '../../art/rig';
@@ -23,11 +23,13 @@ export const townReady = new Promise<TownScene>((r) => (resolveTown = r));
 
 const FONT = 'Kanit, sans-serif';
 /** on-map width per landmark sprite (world units) */
-const WIDTH: Record<string, number> = { mine: 92, shrine: 86, lumber: 92, hall: 92, arena: 118, board: 88, tower: 62, market: 90, hatch: 108, wardrobe: 92 };
+const WIDTH: Record<string, number> = { mine: 92, shrine: 86, lumber: 92, hall: 92, arena: 118, board: 88, tower: 38, market: 90, hatch: 108, wardrobe: 92 };
 const PRODUCER: Record<string, 'wood' | 'ore' | 'crystal'> = { lumber: 'wood', mine: 'ore', shrine: 'crystal' };
 const RES_KEY = { wood: 'resWood', ore: 'resOre', crystal: 'resCrystal' } as const;
 const PRODUCERS: Producer[] = ['lumber', 'mine', 'shrine'];
 /** a producer sprite waits this long for the farm (its look) before it shows the complete one (server down) */
+/** texture pixels per world unit for the map's baked pills (the map's text goes up to 4 at its closest zoom) */
+const PILL_RES = 4;
 /** the two front-corner rooms' names stand a little towards the plaza: clear of the zoom buttons and the screen's
  * edge at the default view (world units) */
 const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
@@ -39,7 +41,7 @@ const LABEL_DX: Record<string, number> = { hatch: 20, wardrobe: -20 };
 const LABEL_MAX = 21;
 const TAG_GROW = 2.05;
 const LOOK_WAIT_MS = 2500;
-/** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts setSceneCap) */
+/** the town runs at 30 fps while it is on screen: its motion is slow (perf.ts capScene) */
 const TOWN_FPS = 30;
 
 /**
@@ -63,7 +65,7 @@ export class TownScene extends Phaser.Scene {
   private images = new Map<string, Phaser.GameObjects.Image>();
   private labels = new Map<string, Phaser.GameObjects.Text>();
   private subs = new Map<string, Phaser.GameObjects.Text>();
-  private bubbles = new Map<string, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; icon: Phaser.GameObjects.Image; text: Phaser.GameObjects.Text; ready: number; workers: number }>();
+  private bubbles = new Map<string, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Image; icon: Phaser.GameObjects.Image; text: Phaser.GameObjects.Text; ready: number; workers: number }>();
   private badges = new Map<string, Phaser.GameObjects.Container>();
   private ring!: Phaser.GameObjects.Graphics;
   private nest!: Phaser.GameObjects.Image;
@@ -73,7 +75,7 @@ export class TownScene extends Phaser.Scene {
   private moments!: TownMoments;
   /** per producer: the look on screen, its level tag and the "can upgrade" tag */
   private looks = new Map<Producer, { look: Look; key: string; lv: number }>();
-  private lvTags = new Map<Producer, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; up: Phaser.GameObjects.Container; upText: Phaser.GameObjects.Text; upBg: Phaser.GameObjects.Graphics }>();
+  private lvTags = new Map<Producer, { box: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Image; text: Phaser.GameObjects.Text; up: Phaser.GameObjects.Container; upText: Phaser.GameObjects.Text; upBg: Phaser.GameObjects.Image }>();
   private loading = new Map<string, Promise<void>>();
   private lastFarm: FarmView | null = null;
   private lastUnlock = false;
@@ -91,6 +93,7 @@ export class TownScene extends Phaser.Scene {
     this.load.image(TOWN_TEX.nest, img.tdNest);
     this.load.image(TOWN_TEX.hatchEgg, img.tdHatchEgg);
     for (const k of Object.values(RES_KEY)) this.load.image(k, img[k]);
+    for (const id of new Set(PROPS_AT.map((p) => p.id))) this.load.image(`deco_${id}`, img[`deco${id[0].toUpperCase()}${id.slice(1)}`]);
     // real art for any other TOWN_TEX key goes here (load it under the same key and the painted one is skipped)
   }
 
@@ -107,6 +110,15 @@ export class TownScene extends Phaser.Scene {
       if (d.baked) continue;
       const key = DECO_KEY[d.kind];
       this.add.image(d.x, d.y, key).setOrigin(0.5, 0.95).setScale(bakedScale(this, key, d.scale * (this.textures.getFrame(key).width / BAKE_RES))).setDepth(DEPTH.world + d.y);
+    }
+
+    // painted props between the landmarks: sorted by their feet like the other decorations
+    for (const p of PROPS_AT) {
+      const [x, y] = iso(p.at[0], p.at[1]);
+      const key = `deco_${p.id}`;
+      if (!this.textures.exists(key)) continue;
+      const img = this.add.image(x, y + 6, key).setOrigin(0.5, 0.9).setDepth(DEPTH.world + y + 6);
+      img.setScale(p.w / img.width);
     }
 
     for (const b of BUILDINGS) {
@@ -163,10 +175,8 @@ export class TownScene extends Phaser.Scene {
     this.life.onHeroTap = (id) => this.onSelect?.(id);
     this.moments = new TownMoments(this, this.life, (r) => this.barAt(r), (r) => this.bumpPill(r));
 
-    // 30 fps while the town is on screen; the fight lifts the cap (main.ts sleeps one scene and wakes the other)
-    setSceneCap(TOWN_FPS);
-    this.events.on(Phaser.Scenes.Events.WAKE, () => setSceneCap(TOWN_FPS));
-    this.events.on(Phaser.Scenes.Events.SLEEP, () => setSceneCap(0));
+    // 30 fps while the town is on screen (main.ts sleeps one scene and wakes the other; the cap follows)
+    capScene(this, TOWN_FPS);
     this.refreshLabels();
     // the map's text follows the zoom and the Large text setting; a drag or pinch in flight is left alone
     onStagePlaced(() => this.syncText());
@@ -219,8 +229,28 @@ export class TownScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * A rounded pill (fill + outline) baked once into a texture and shown as an image. As a Graphics it was turned into
+   * triangles again every frame (Phaser 3 keeps Graphics as commands: ~117 commands a tag, three tags on screen, 30
+   * times a second). Drawn at PILL_RES texture pixels per world unit, like the map's text at its closest zoom.
+   */
+  private bakePill(img: Phaser.GameObjects.Image, cx: number, w: number, h: number, fill: number, line: number) {
+    const lw = 1.5;
+    w = Math.round(w * 2) / 2; // half-unit widths: a few textures for all the labels
+    const key = `pill:${w}x${h}:${fill}:${line}`;
+    if (!this.textures.exists(key)) {
+      const R = PILL_RES;
+      const pad = Math.ceil(lw);
+      const g = this.make.graphics({}, false);
+      g.fillStyle(fill).fillRoundedRect(pad * R, pad * R, w * R, h * R, (h / 2) * R).lineStyle(lw * R, line).strokeRoundedRect(pad * R, pad * R, w * R, h * R, (h / 2) * R);
+      g.generateTexture(key, Math.ceil((w + pad * 2) * R), Math.ceil((h + pad * 2) * R));
+      g.destroy();
+    }
+    img.setTexture(key).setOrigin(0.5).setScale(1 / PILL_RES).setPosition(cx, 0);
+  }
+
   private makeBubble(id: string, x: number, y: number) {
-    const bg = this.add.graphics();
+    const bg = this.add.image(0, 0, '__DEFAULT');
     const icon = this.add.image(-12, 0, RES_KEY[PRODUCER[id]]);
     icon.setScale(14 / Math.max(icon.width, icon.height));
     const text = this.add.text(-3, 0, '', { fontFamily: FONT, fontSize: '11px', color: '#3a2b48', fontStyle: 'bold' }).setOrigin(0, 0.5);
@@ -314,7 +344,7 @@ export class TownScene extends Phaser.Scene {
       if (ready > 0) {
         b.text.setText(`+${ready}${full ? ' ' + L('เต็ม', 'FULL') : ''}`);
         const w = 24 + b.text.width;
-        b.bg.clear().fillStyle(full ? 0xffe3a3 : 0xfff4e4).fillRoundedRect(-20, -10, w, 20, 10).lineStyle(1.5, 0x3a2b48).strokeRoundedRect(-20, -10, w, 20, 10);
+        this.bakePill(b.bg, -20 + w / 2, w, 20, full ? 0xffe3a3 : 0xfff4e4, 0x3a2b48);
         b.box.setSize(w, 20);
       }
       const sub = this.subs.get(id);
@@ -392,10 +422,10 @@ export class TownScene extends Phaser.Scene {
   }
 
   private makeLvTag(p: Producer, x: number, y: number) {
-    const bg = this.add.graphics();
+    const bg = this.add.image(0, 0, '__DEFAULT');
     const text = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '10px', color: '#3a2b48', fontStyle: 'bold' }).setOrigin(0.5);
     const box = this.add.container(x, y, [bg, text]).setDepth(DEPTH.ui + 8).setVisible(false);
-    const upBg = this.add.graphics();
+    const upBg = this.add.image(0, 0, '__DEFAULT');
     const upText = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '10px', color: '#150e27', fontStyle: 'bold' }).setOrigin(0.5);
     const up = this.add.container(x, y, [upBg, upText]).setDepth(DEPTH.ui + 9).setVisible(false);
     for (const c of [box, up]) {
@@ -414,11 +444,11 @@ export class TownScene extends Phaser.Scene {
     const c = LOOK_COLOR[look];
     t.text.setText(look === 'ruin' ? L('ซาก', 'Ruin') : `Lv${lv}`).setColor(c.text);
     const w = t.text.width + 12;
-    t.bg.clear().fillStyle(c.fill).fillRoundedRect(-w / 2, -8, w, 16, 8).lineStyle(1.5, 0x150e27).strokeRoundedRect(-w / 2, -8, w, 16, 8);
+    this.bakePill(t.bg, 0, w, 16, c.fill, 0x150e27);
     t.box.setSize(w, 16);
     t.upText.setText(look === 'ruin' ? (lv <= F.RUIN_LV ? L('ซาก · ซ่อมได้!', 'Ruin · repair!') : L('ซาก · อัปได้!', 'Ruin · upgrade!')) : L(`Lv${lv} · อัปได้!`, `Lv${lv} · upgrade!`));
     const uw = t.upText.width + 14;
-    t.upBg.clear().fillStyle(0xb2ebcb).fillRoundedRect(-uw / 2, -8, uw, 16, 8).lineStyle(1.5, 0x150e27).strokeRoundedRect(-uw / 2, -8, uw, 16, 8);
+    this.bakePill(t.upBg, 0, uw, 16, 0xb2ebcb, 0x150e27);
     t.up.setSize(uw, 16);
   }
 

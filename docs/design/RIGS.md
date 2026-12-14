@@ -48,7 +48,7 @@ cast on the work beat, hit when poked, blink, happy).
 
 | | high | medium | low |
 |---|---|---|---|
-| frame cap while the town is on screen (`setSceneCap`) | 30 | 30 | 30 |
+| frame cap while the town is on screen (`capScene`) | 30 | 30 | 30 |
 | heroes | every owned hero | every owned hero | every owned hero (no blink / happy frames) |
 | townsfolk (drops live when the tier drops) | 12 | 8 | 4 |
 | moon pups | 3 | 3 | 2 |
@@ -177,7 +177,7 @@ were one static Graphics, re-triangulated every frame even inside a room. They a
 `drawBars()`: the team panel (about 800 commands a frame), the monster's bars and pie icons (about 440), the floor
 rings and target marks (about 200); plus the short-lived effects in `features/fight/fx.ts` and a few `ultSig`
 effects. Baking the panel's static frame and drawing only the changing fills would take most of what is left. The
-climb scene has no frame cap of its own (the town's `setSceneCap` is 30).
+climb scene caps itself at 60 fps on faster screens, as a fight does (`capScene`, 2026-12-11; the town's is 30).
 
 ## The Tower's common monsters (`mobArt.ts`, `mobRig.ts`, 2026-12-02)
 

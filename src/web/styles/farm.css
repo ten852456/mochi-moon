@@ -124,10 +124,9 @@ button.small { padding: 3px 10px; font-size: 0.88em; }
 /* v5.1 Tower (features/tower/towerUI.ts) */
 .tlog { margin: 4px 0 8px; padding-left: 18px; font-size: 0.9em; }
 .tlog li { margin: 3px 0; }
+.tlog .tw-linked { color: #ffe3a3; font-weight: 700; white-space: nowrap; }
 .vbright { padding: 0 6px; border-radius: 999px; background: linear-gradient(90deg, #f6d365, #fda085); color: #2b1a00; font-weight: 700; font-size: 0.85em; }
 .vglow { padding: 0 6px; border-radius: 999px; background: rgba(180, 160, 255, 0.25); font-size: 0.85em; }
-/* v5.1 prototype market (features/market/marketUI.ts) */
-.mprice { width: 7.5em; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--moon-line); background: rgba(0, 0, 0, 0.2); color: inherit; }
 /* v5.1 onboarding: the first-steps card (features/tutorial/firstSteps.ts) */
 .fsteps { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0; padding: 6px 10px; border-radius: 12px; font-size: 0.92em; }
 .fsteps > small { opacity: 0.75; }
@@ -157,7 +156,14 @@ body[data-view='town'] #panel > .tn { pointer-events: none; }
 
 /* top bar */
 .tn-top { display: flex; align-items: center; gap: 10px; min-height: var(--tn-top); padding: 0 10px; background: var(--ink-deep); position: relative; z-index: 3; }
-.tn-logo { display: none; font: 500 20px Mitr, Kanit, sans-serif; color: var(--m-moon); white-space: nowrap; }
+/* the logo: the town is the game's home, so its corner leads to the site's home page (the landing). Every screen
+   size shows at least the moon (owner report 2026-12-11: the town's top-left corner did nothing) */
+.tn-logo { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 44px; min-height: 40px; padding: 0 6px; margin-left: -6px; border-radius: 12px;
+  font: 500 20px Mitr, Kanit, sans-serif; color: var(--m-moon); white-space: nowrap; text-decoration: none; }
+.tn-logo:hover { background: rgba(255, 226, 160, 0.1); }
+.tn-logo:focus-visible { outline: 2px solid var(--m-moon); }
+.tn-logo .ico { width: 26px; height: 26px; flex: none; filter: drop-shadow(0 0 6px rgba(255, 231, 163, 0.6)); }
+.tn-logo-t { display: none; }
 .tn-res { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; }
 .tres { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; font-size: 14px; white-space: nowrap; }
 .tres .ficon { width: 22px; height: 22px; vertical-align: middle; }
@@ -174,13 +180,34 @@ body[data-view='town'] #panel > .tn { pointer-events: none; }
 body.hdr-open #panel .tn-gear { --fill: var(--m-lav); }
 body.hdr-open .tn-gear svg { stroke: var(--ink); }
 
-/* restore strip (and the rank badge when rank-titles provides one) */
-#panel .tn-strip { --fill: #2a2150; --sh: none; display: flex; align-items: center; gap: 10px; min-height: 0; padding: 0 12px; border: 0; border-radius: 0; text-align: left; color: var(--m-cream); font-weight: 400; }
-#panel .tn-strip:hover:not(:disabled), #panel .tn-strip:active:not(:disabled) { transform: none; --sh: none; }
-.tn-strip-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.tn-strip-t { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; white-space: nowrap; }
-.tn-strip-t b { color: var(--m-moon); font-weight: 600; }
-.tn-strip-t small { min-width: 0; font-size: 11.5px; color: var(--m-lav); overflow: hidden; text-overflow: ellipsis; } /* min-width: it shrinks to its ellipsis instead of running under the boost */
+/* the near-goal bar (townHud.ts stripHTML, retention design 2026-12-12): up to 3 goal chips, then the restore % button */
+.tn-strip { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 8px; background: #2a2150; }
+.tn-goals { flex: 1; min-width: 0; display: flex; gap: 6px; }
+#panel .tn-goal {
+  --fill: #352b63; --sh: none; flex: 1 1 0; min-width: 0; max-width: 190px; min-height: 0; height: 36px; display: flex; align-items: center; gap: 6px;
+  padding: 0 8px 0 3px; border: 1.5px solid #4b3f80; border-radius: 12px; text-align: left; color: var(--m-cream); font-weight: 400;
+}
+#panel .tn-goal:hover:not(:disabled), #panel .tn-goal:active:not(:disabled) { transform: none; --sh: none; border-color: var(--m-moon); }
+#panel .tn-goal.ready { --fill: #1f4a39; border-color: var(--m-mint); }
+.tn-ring { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--m-gold) calc(var(--p) * 1%), #4b3f80 0); }
+.tn-goal.ready .tn-ring { background: var(--m-mint); }
+.tn-ring i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #352b63; font-style: normal; font-size: 13px; color: var(--m-moon); overflow: hidden; }
+.tn-goal.ready .tn-ring i { background: #1f4a39; color: var(--m-mint); }
+.tn-ring img, .tn-ring .ficon { width: 20px; height: 20px; object-fit: contain; }
+.tn-goal-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+.tn-goal-t b, .tn-goal-t small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-goal-t b { font-size: 12px; font-weight: 600; }
+.tn-goal-t small { font-size: 10.5px; color: var(--m-lav); }
+.tn-goal.ready .tn-goal-t small { color: var(--m-mint); }
+#panel .tn-rst {
+  --fill: transparent; --sh: none; flex: none; width: 50px; min-height: 0; height: 36px; padding: 0 4px; border: 0; border-radius: 10px;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; line-height: 1; color: var(--m-cream); font-weight: 400;
+}
+#panel .tn-rst:hover:not(:disabled) { transform: none; --sh: none; --fill: #352b63; }
+.tn-rst small { font-size: 9.5px; color: var(--m-lav); text-align: center; }
+.tn-rst b { font-size: 13px; color: var(--m-moon); font-weight: 600; text-align: center; }
+.tn-rst .tn-bar { height: 4px; }
+p.tn-boost { margin: -4px 0 10px; }
 .tn-rank { flex: none; display: inline-flex; align-items: center; min-width: 0; }
 #panel .tn-rank .rk-hudbtn { white-space: nowrap; }
 .tn-boost { flex: none; font-size: 12px; color: var(--m-mint); }
@@ -302,7 +329,7 @@ body.map-dragged .tn-drag { opacity: 0; }
 #panel .tn-play:active:not(:disabled) { transform: translateY(3px); --sh: 0 0 0 3px var(--m-gold), 0 3px 0 #8a6d2c; }
 .tn-play svg { width: 30px; height: 30px; flex: none; }
 .tn-play svg .f { fill: var(--ink); }
-.tn-play-l { display: none; }
+.tn-play-l, .tn-play-u { display: none; }
 #panel .tn-tip { display: none; }
 /* "play again" (the last hero and mode, one tap): beside Play on wide screens, the Today card's first row on upright phones */
 #panel .tn-again { display: none; }
@@ -321,21 +348,29 @@ body.map-dragged .tn-drag { opacity: 0; }
 
 /* ---------- phones upright ---------- */
 @media (max-aspect-ratio: 1/1) {
-  body[data-view='town'] { --tn-top: 90px; }
+  body[data-view='town'] { --tn-top: 96px; }
   .tn { display: flex; flex-direction: column; }
-  .tn-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 46px 44px; align-items: center; gap: 0; padding: 0; }
-  .tn-res { grid-row: 1; grid-column: 1 / 3; padding-left: 10px; }
+  .tn-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 46px 50px; align-items: center; gap: 0; padding: 0; }
+  /* the moon on the left of the resources (it shares the first column with the rank pill under it) */
+  .tn-logo { grid-row: 1; grid-column: 1; justify-self: start; position: relative; z-index: 1; margin: 0 0 0 4px; padding: 0 4px; min-width: 40px; justify-content: center; }
+  .tn-res { grid-row: 1; grid-column: 1 / 3; padding-left: 50px; }
   #panel .tn-gear { grid-row: 1; grid-column: 3; margin-right: 10px; }
   /* row 2: the rank pill, then the restore strip, on one band */
   .tn-rank { grid-row: 2; grid-column: 1; align-self: stretch; padding-left: 10px; background: #2a2150; }
   #panel .tn-rank .rk-hudbtn { min-height: 32px; padding: 0 10px; font-size: 12px; }
-  #panel .tn-strip { grid-row: 2; grid-column: 2 / -1; align-self: stretch; }
+  .tn-strip { grid-row: 2; grid-column: 2 / -1; align-self: stretch; padding-left: 4px; }
   .tn > * { flex: none; }
-  #panel .tn-strip { height: 44px; }
+  /* 50 px: a goal is 44 px tall on a touch screen, with room so it never touches the gear above */
+  .tn-strip { height: 50px; }
+  /* upright phones: the rank pill keeps its trophy and moon (its name is in its label), the goals take the band */
+  #panel .tn-rank .rk-hudbtn b, #panel .tn-rank .rk-hudbtn small { display: none; }
+  #panel .tn-rank .rk-hudbtn { padding: 0 8px; gap: 4px; }
+  #panel .tn-goal { padding-right: 4px; gap: 4px; }
   .tn .town-slot { flex: 1 1 0; min-height: 140px; order: 0; }
-  .tn-drag { right: 10px; top: calc(var(--tn-top) + 8px); }
+  /* top left: the + / − buttons hold the top right (the hint ran under them, playtest 2026-12-11) */
+  .tn-drag { left: 10px; right: auto; top: calc(var(--tn-top) + 8px); max-width: calc(100% - 130px); }
   /* a fixed share (switching Today / idle must not re-zoom the map) that still shrinks on short phones */
-  .tn-card { margin: 0 10px 22px; flex: 0 1 36%; min-height: 90px; }
+  .tn-card { margin: 0 10px 30px; flex: 0 1 36%; min-height: 90px; }
   .tn[data-tab='idle'] .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
   #panel .tn-tip {
     /* the map's bottom-right corner in two short lines: wide at the bottom-left it covered the arena's name, and the top
@@ -347,10 +382,37 @@ body.map-dragged .tn-drag { opacity: 0; }
   #panel .tn-tip span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #panel .tn-tip:hover:not(:disabled), #panel .tn-tip:active:not(:disabled) { transform: none; }
-  /* first in the DOM after the bar (the guide's fallback finds its Play first), last on screen */
-  .tn-nav { order: 10; height: 76px; background: var(--ink-deep); padding: 0 6px calc(8px + env(safe-area-inset-bottom, 0px)); }
-  #panel .tn-play { width: 88px; height: 88px; border-radius: 50%; margin: -22px 0 4px; }
-  .tn-play-s { line-height: 1; }
+  /* first in the DOM after the bar (the guide's fallback finds its Play first), last on screen.
+     Five columns with Play in the middle one, so it sits on the screen's centre line whatever else is in the bar
+     (with four buttons spread "space-around" it sat 36-44 px right of centre: owner report on v0.0.11). Tower and
+     Heroes flank it in the PC's order (Tower · Play · Heroes) and look like the PC's lavender buttons; Town · idle and
+     the Market are plain tabs on the ends. On a tablet the row keeps a phone's width in the middle of the bar. */
+  .tn-nav {
+    order: 10; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 100%; align-items: end;
+    height: 76px; background: var(--ink-deep); padding: 0 max(4px, calc((100% - 520px) / 2)) calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .tn-nav > * { grid-row: 1; }
+  .tn-n-town { grid-column: 1; }
+  .tn-n-tower { grid-column: 2; }
+  .tn-play { grid-column: 3; }
+  .tn-n-hero { grid-column: 4; }
+  .tn-n-market { grid-column: 5; }
+  #panel .tn-nav .tn-nav-i { justify-self: center; width: 100%; max-width: 92px; min-height: 56px; justify-content: flex-end; gap: 3px; padding: 0 0 4px; font-size: 11.5px; color: #b9b1d8; }
+  .tn-nav-i span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tn-nav-i svg { stroke: #b9b1d8; }
+  .tn-nav-i svg .f { fill: #b9b1d8; }
+  /* Tower and Heroes: the icon on a lavender tile (the PC's lavender buttons), the word in cream */
+  #panel .tn-n-tower, #panel .tn-n-hero { color: var(--m-cream); font-weight: 600; }
+  .tn-n-tower svg, .tn-n-hero svg, .tn-n-tower:hover svg, .tn-n-hero:hover svg {
+    box-sizing: border-box; width: 46px; height: 32px; padding: 5px 12px; border-radius: 11px; background: var(--m-lav); stroke: var(--ink); box-shadow: 0 3px 0 #4b3c8a;
+  }
+  .tn-n-tower svg .f, .tn-n-hero svg .f, .tn-n-tower:hover svg .f, .tn-n-hero:hover svg .f { fill: var(--ink); }
+  /* Play: a round button raised over the bar, on the centre line: the icon, the word, and what it plays (the Arena, or
+     the open run's day) */
+  #panel .tn-play { justify-self: center; align-self: end; width: 92px; height: 92px; border-radius: 50%; margin: 0 0 2px; gap: 1px; }
+  .tn-play svg { width: 20px; height: 20px; }
+  .tn-play-s { font-size: 19px; line-height: 1.05; white-space: nowrap; }
+  .tn-play-u { display: block; font: 500 11px/1.15 Kanit, sans-serif; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-aspect-ratio: 1/1) and (max-width: 360px) {
   .tn-res { gap: 6px; }
@@ -362,18 +424,31 @@ body.map-dragged .tn-drag { opacity: 0; }
 @media (min-aspect-ratio: 1/1) {
   body[data-view='town'] { --hh: 60px; --tn-top: 60px; }
   .tn-top { padding: 0 20px; gap: 10px; }
-  .tn-logo { display: block; margin-right: 6px; }
+  .tn-logo-t { display: inline; }
+  .tn-logo { margin-right: 0; }
   .tres { background: #2a2150; border-radius: 14px; padding: 3px 12px 3px 6px; font-size: 15px; }
   .tres .ficon { width: 26px; height: 26px; }
-  #panel .tn-strip { --fill: transparent; margin-left: auto; width: 330px; flex: none; height: 44px; border-radius: 12px; }
-  #panel .tn-strip:hover:not(:disabled) { --fill: #2a2150; }
-  .tn-strip .tn-bar { background: #2a2150; }
+  /* the resources never give way to the goals: the goal bar takes what is left (its chips shrink to an ellipsis) */
+  .tn-res { flex: none; }
+  .tn-strip { margin-left: auto; flex: 1 1 0; max-width: 560px; height: 44px; border-radius: 12px; background: transparent; padding: 0; }
+  #panel .tn-goal { height: 40px; }
+  .tn-rst .tn-bar { background: #2a2150; }
   #panel .tn-gear { margin-left: 0; width: 38px; height: 38px; border-radius: 12px; }
   .tn .town-slot { position: absolute; left: 0; right: 0; top: var(--tn-top); bottom: 0; }
   .tn-drag { display: none; }
-  .tn-card { position: absolute; top: calc(var(--tn-top) + 16px); max-height: calc(100% - var(--tn-top) - 140px); background: rgba(27, 20, 51, 0.94); border: 2px solid #43387a; padding: 14px 16px; }
-  .tn-today { left: 20px; width: 320px; }
-  .tn-idle { right: 20px; width: 290px; }
+  /* Today and Idle work: two chips at the top left; a chip opens its card under it, one at a time, and the map is
+     clear the rest of the time (UI audit 2026-12-10: two side panels covered three landmarks and said the same thing) */
+  .tn-fold { display: flex; gap: 8px; position: absolute; z-index: 3; left: 20px; top: calc(var(--tn-top) + 14px); }
+  #panel .tn-fold-b {
+    --fill: rgba(27, 20, 51, 0.92); --sh: 0 3px 0 var(--ink-deep); display: inline-flex; align-items: center; gap: 6px;
+    min-height: 40px; padding: 0 16px; border-radius: 14px; border: 2px solid #43387a; color: var(--m-cream); font-size: 15px; font-weight: 600;
+  }
+  #panel .tn-fold-b.on { --fill: var(--m-moon); color: var(--ink); border-color: var(--m-gold); }
+  .tn-fold-b .tn-count.lav { background: var(--m-lav); }
+  .tn-card { position: absolute; z-index: 3; top: calc(var(--tn-top) + 64px); left: 20px; width: 340px; max-height: calc(100% - var(--tn-top) - 170px); background: rgba(27, 20, 51, 0.96); border: 2px solid #43387a; padding: 14px 16px; box-shadow: 0 12px 30px rgba(8, 4, 24, 0.45); }
+  .tn:not([data-tab='today']) .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
+  /* a window open over the town (a landmark, the restore goals, the gift, the glossary on <body>): the chips and cards step away */
+  .tn:has(~ .modal) .tn-fold, .tn:has(~ .modal) .tn-card, body:has(> .modal) .tn-fold, body:has(> .modal) .tn-card { display: none; }
   .tn-nav { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); gap: 14px; align-items: center; }
   #panel .tn-n-town, #panel .tn-n-market { display: none; }
   .tn-n-tower { order: 1; }
@@ -405,27 +480,23 @@ body.map-dragged .tn-drag { opacity: 0; }
   .tn-play-l b { font: 500 25px Mitr, Kanit, sans-serif; }
   .tn-play-l small { font: 500 13px Kanit, sans-serif; }
 }
-@media (min-aspect-ratio: 1/1) and (max-width: 1100px) {
-  .tn-today { width: 290px; }
-  .tn-idle { width: 260px; }
-}
 /* short landscape (phones on their side): slim bar, the cards fold into two tabs, a smaller Play */
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) {
   body[data-view='town'] { --hh: 44px; --tn-top: 44px; }
   .tn-top { padding: 0 10px; gap: 6px; }
-  .tn-logo { display: none; }
+  .tn-logo-t { display: none; }
   .tres { font-size: 13px; padding: 2px 8px 2px 4px; }
   .tres .ficon { width: 20px; height: 20px; }
-  #panel .tn-strip { width: 220px; height: 38px; padding: 0 8px; }
-  .tn-strip-t small { display: none; }
+  .tn-strip { height: 38px; }
+  #panel .tn-goal { height: 34px; }
+  /* a short sideways screen has room for two goals */
+  .tn-goal:nth-child(n + 3) { display: none; }
   #panel .tn-gear { width: 34px; height: 34px; }
   #panel .tn-rank .rk-hudbtn { min-height: 30px; padding: 0 8px; font-size: 12px; }
   #panel .tn-rank .rk-hudbtn small { display: none; }
-  .tn-fold { display: flex; gap: 6px; position: absolute; left: 10px; top: calc(var(--tn-top) + 8px); }
-  #panel .tn-fold-b { --fill: rgba(27, 20, 51, 0.92); --sh: 0 3px 0 var(--ink-deep); min-height: 32px; padding: 0 14px; border-radius: 12px; border: 2px solid #43387a; color: var(--m-cream); font-size: 13px; font-weight: 600; }
-  #panel .tn-fold-b.on { --fill: var(--m-moon); color: var(--ink); border-color: var(--m-gold); }
+  .tn-fold { left: 10px; top: calc(var(--tn-top) + 8px); }
+  #panel .tn-fold-b { min-height: 32px; padding: 0 14px; font-size: 13px; }
   .tn-card { top: calc(var(--tn-top) + 48px); left: 10px; right: auto; width: 310px; max-height: calc(100% - var(--tn-top) - 60px); padding: 8px 12px; }
-  .tn:not([data-tab='today']) .tn-today, .tn:not([data-tab='idle']) .tn-idle { display: none; }
   .tn-nav { bottom: 10px; left: auto; right: 12px; transform: none; gap: 8px; }
   #panel .tn-nav-i { height: 44px; padding: 0 14px; font-size: 14px; border-radius: 14px; }
   #panel .tn-play { height: 60px; padding: 0 22px; border-radius: 18px; }
@@ -445,7 +516,7 @@ body.map-dragged .tn-drag { opacity: 0; }
 /* zoom (layout.ts + townWorld.ts): the +/− buttons */
 /* side by side: at 44 px a column took more of the map's free area (the farthest zoom got smaller, its labels under
    11 px on a phone) and on wide screens stood taller than the nav beside it */
-.tn-zoom { position: absolute; z-index: 2; right: 10px; top: 100px; display: flex; flex-direction: row; gap: 6px; }
+.tn-zoom { position: absolute; z-index: 4; /* above an open Today / Idle card (z 3) */ right: 10px; top: 100px; display: flex; flex-direction: row; gap: 6px; }
 #panel .tn-zoom button {
   --fill: rgba(21, 14, 39, 0.85); --sh: 0 2px 0 var(--ink-deep); position: relative; width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 13px;
   border: 2px solid #43387a; color: var(--m-cream); font: 600 22px/1 Kanit, system-ui, sans-serif; display: grid; place-items: center;
@@ -468,11 +539,12 @@ body.map-dragged .tn-drag { opacity: 0; }
 .tw-land { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .tw-night { position: absolute; inset: 0; }
 
-/* wide screens: the Today card ends above the Hall's name. The map covers the slot by its height, so the Hall label sits
-   at ~52% of the slot's height whatever the window; the card stops just above half and scrolls inside if it must
-   (its finished rows sink to the bottom). It used to run over the label at 1280x720. */
+
+/* wide screens: Today opened by itself (first steps) ends above the Hall's name. The map covers the slot by its height,
+   so the Hall label sits at ~52% of the slot's height whatever the window; the card (under the chips) stops just above
+   it and scrolls inside if it must. A card the player opened may go lower. */
 @media (min-aspect-ratio: 1/1) and (min-height: 521px) {
-  .tn .tn-today { max-height: calc((100dvh - var(--tn-top)) * 0.5 - 30px); }
+  .tn.tn-auto .tn-today { max-height: calc((100dvh - var(--tn-top)) * 0.5 - 78px); }
 }
 
 /* the Dressing Room (features/town/roomsUI.ts) */
@@ -677,3 +749,120 @@ body.hdragging, body.hdragging * { cursor: grabbing !important; }
 .tn-res .tres-n { position: absolute; left: 0; right: 0; bottom: -13px; text-align: center; font-size: 11px; line-height: 1; color: #d6cdf5; white-space: nowrap; pointer-events: none; }
 .tn-res { padding-bottom: 12px; }
 .tn-res .tres-ticket { box-shadow: 0 0 0 2px #ffd572; border-radius: 999px; }
+
+/* ---------- Hero Book builds: the chip, the inspect popup, the 2-step compare (buildView.ts) ---------- */
+#panel .bv-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; font-size: 0.78rem; border-radius: 999px; --fill: #3a2f6e; --sh: #1e1840; color: #ffe9b8; white-space: nowrap; }
+#panel .bv-btn b { color: #ffd56b; }
+#panel .tw .bv-btn { margin: 2px auto 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.bv-modal { z-index: 62; }
+.bv-box { width: min(920px, 96vw); max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.bv-who { display: flex; align-items: center; gap: 10px; }
+.bv-who > div { display: flex; flex-direction: column; }
+.bv-who small { opacity: 0.75; }
+.bv-nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; margin: 8px 0; }
+.bv-nums > div { background: rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 5px 8px; }
+.bv-nums dt { font-size: 0.72rem; opacity: 0.75; }
+.bv-nums dd { margin: 0; font-weight: 800; font-size: 1.05rem; }
+.bv-col { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.bv-col.new { border-color: rgba(123, 224, 143, 0.55); }
+.bv-col h5 { margin: 0 0 2px; font-size: 0.95rem; }
+.bv-meta { margin: 0 0 4px; }
+.bv-skills { margin: 6px 0; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.bv-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 640px) { .bv-two { grid-template-columns: 1fr; } }
+.bc-sk.bd-new, .bc-sk.bd-up { outline: 2px solid rgba(123, 224, 143, 0.8); }
+.bc-sk.bd-gone { outline: 2px dashed rgba(255, 107, 122, 0.85); opacity: 0.85; }
+.bd-tag { font-size: 0.68rem; font-weight: 800; padding: 0 5px; border-radius: 6px; background: #2f6b45; color: #e7ffe9; }
+.bd-gone .bd-tag { background: #7a1f2f; color: #ffe3e8; }
+.bv-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.bv-table th, .bv-table td { padding: 3px 8px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.bv-table tbody th { text-align: left; font-weight: 600; opacity: 0.85; }
+.bv-table .up, .bv-confirm .up { color: #7be08f; font-weight: 800; }
+.bv-table .down, .bv-confirm .down { color: #ff8a9a; font-weight: 800; }
+.bv-duel { margin: 0; }
+.bv-steps { display: flex; gap: 6px; }
+.bv-steps i { font-style: normal; font-size: 0.75rem; padding: 2px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); opacity: 0.6; }
+.bv-steps i.on { background: #ffd56b; color: #3a2a10; opacity: 1; font-weight: 800; }
+.bv-confirm h5 { font-size: 1.1rem; margin: 8px 0; }
+.bv-confirm ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.bv-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; position: sticky; bottom: -1px; padding: 8px 0 2px; background: #2a2152; box-shadow: 0 -8px 12px -6px rgba(0, 0, 0, 0.45); z-index: 2; }
+.bv-foot > span { margin-right: auto; }
+.bv-tip { cursor: help; border-bottom: 1px dotted rgba(255, 255, 255, 0.35); }
+.bv-skills .bc-sk[data-tip], .bc-relic[data-ttxt] { cursor: help; }
+/* Moon Gift, the daily reward (dailyGift.ts): the Today row's chest and dot, the nav's dot, the 7-day track window */
+.dg-ri { position: relative; display: block; width: 30px; height: 30px; }
+.dg-ri img { width: 100%; height: 100%; object-fit: contain; }
+.dg-dot { position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border-radius: 50%; background: #ff9ec4; border: 2px solid var(--ink-deep); animation: dg-dot 1.2s ease-in-out infinite alternate; }
+.tn-nav-i.tn-n-town { position: relative; }
+.tn-nav-i .dg-dot { top: 4px; right: calc(50% - 18px); }
+@keyframes dg-dot { from { transform: scale(0.8); } to { transform: scale(1.15); } }
+.dg-p { white-space: nowrap; }
+#panel .dg-link { --fill: transparent; --sh: none; display: inline; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--m-moon); font: inherit; text-decoration: underline; cursor: pointer; }
+.dg-week { font-size: 13px; color: var(--m-lav); font-weight: 400; }
+.dg-track { list-style: none; margin: 10px 0 6px; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.dg-t { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 92px; padding: 8px 4px; border-radius: 14px; background: #3a2f63; border: 3px solid var(--ink-deep); box-shadow: 0 3px 0 var(--ink-deep); text-align: center; }
+.dg-t.chest { grid-column: span 2; flex-direction: row; flex-wrap: wrap; background: linear-gradient(160deg, #5a3f8f, #3a2f63); border-color: #ffd98a; }
+.dg-d { width: 100%; font-size: 12px; color: var(--m-lav); }
+.dg-g { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; font-size: 13px; }
+.dg-g .dg-p { display: inline-flex; align-items: center; gap: 2px; }
+.dg-g .ficon { width: 26px; height: 26px; }
+.dg-g .ficon.big { width: 30px; height: 30px; }
+.dg-chest { width: 56px; height: 56px; object-fit: contain; }
+.dg-t.today { border-color: #ffd98a; animation: dg-glow 1.1s ease-in-out infinite alternate; }
+.dg-t.got > :not(.dg-stamp) { opacity: 0.45; }
+.dg-stamp { position: absolute; right: 4px; bottom: 4px; width: 28px; height: 28px; }
+.dg-stamp circle { fill: #5fdc84; stroke: var(--ink-deep); stroke-width: 1.5; }
+.dg-stamp path { fill: none; stroke: var(--ink-deep); stroke-width: 2.6; stroke-linecap: round; }
+.dg-t.just { animation: dg-tile 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s both; }
+.dg-t.just .dg-stamp { animation: dg-stamp 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.35s both; }
+.dg-paid { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 6px 0 2px; font-size: 20px; font-weight: 700; color: var(--m-moon); }
+.dg-paid > span { display: inline-flex; align-items: center; gap: 4px; }
+.dg-paid.fly > span { animation: dg-fly 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both; animation-delay: calc(0.55s + var(--j) * 0.12s); }
+.dg-note { margin: 6px 0; font-size: 12.5px; color: var(--m-mint); text-align: center; }
+.dg-next { align-self: center; font-size: 13px; color: var(--m-lav); }
+.dg-foot { margin: 8px 0 0; text-align: center; }
+@keyframes dg-glow { from { box-shadow: 0 3px 0 var(--ink-deep), 0 0 0 0 rgba(255, 217, 138, 0.35); } to { box-shadow: 0 3px 0 var(--ink-deep), 0 0 14px 3px rgba(255, 217, 138, 0.75); } }
+@keyframes dg-tile { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes dg-stamp { from { opacity: 0; transform: scale(2.6) rotate(-25deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes dg-fly { from { opacity: 0; transform: translateY(18px) scale(0.6); } to { opacity: 1; transform: none; } }
+@media (min-width: 640px) {
+  .dg-box { width: min(720px, 100%); }
+  .dg-track { grid-template-columns: repeat(6, 1fr) 1.6fr; }
+  .dg-t.chest { grid-column: auto; flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dg-dot, .dg-t.today, .dg-t.just, .dg-t.just .dg-stamp, .dg-paid.fly > span { animation: none; }
+}
+
+/* "Welcome back" (features/town/welcomeBack.ts): what the town made while the player was away */
+.town-box.wb-box { width: min(420px, 100%); border-color: #5b4a9a; }
+.wb-sub { margin: 0 0 12px; font-size: 13.5px; color: var(--m-lav); }
+.wb-gets { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.wb-get { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border-radius: 14px; background: #2f2752; }
+.wb-get b { font-size: 22px; color: var(--m-moon); font-weight: 600; line-height: 1.1; }
+.wb-get small { font-size: 12px; color: var(--m-lav); }
+.wb-get .ficon.big { width: 36px; height: 36px; }
+.wb-lines { list-style: none; margin: 0 0 6px; padding: 0; }
+.wb-lines li { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-top: 1px solid #3b3166; font-size: 14px; }
+.wb-lines li > span:nth-child(2) { flex: 1; min-width: 0; }
+.wb-lines li small { flex: none; font-size: 12px; color: var(--m-lav); }
+.wb-lines .wb-ic { flex: none; width: 22px; text-align: center; }
+.wb-acts { flex-direction: column; align-items: stretch; gap: 8px; }
+.wb-acts button { width: 100%; min-height: 48px; }
+.wb-tip { margin: 8px 0 0; font-size: 12px; color: #a99ed0; }
+
+/* the town's first week done (tutorial/firstWeek.ts): one moment, then play at your own pace */
+.town-box.fw-box { width: min(420px, 100%); text-align: center; }
+.fw-moon { font-size: 56px; line-height: 1.1; margin: 4px 0 2px; animation: fw-glow 2.4s ease-in-out infinite alternate; }
+@keyframes fw-glow { from { filter: drop-shadow(0 0 4px rgba(255, 227, 163, 0.4)); } to { filter: drop-shadow(0 0 18px rgba(255, 227, 163, 0.9)); } }
+@media (prefers-reduced-motion: reduce) { .fw-moon { animation: none; } }
+.fw-box h3 { font-size: 22px; color: var(--m-moon); margin: 0 0 6px; }
+.fw-title { margin: 10px 0; padding: 8px 10px; border-radius: 12px; background: rgba(178, 235, 203, 0.12); border: 1.5px solid var(--m-mint); color: var(--m-mint); font-weight: 600; }
+.fw-title small { display: block; font-weight: 400; color: var(--m-lav); font-size: 12px; }
+.fw-gift { font-size: 13.5px; color: #ffd9a0; }
+.fw-pace { font-size: 13.5px; color: var(--m-lav); }
+.fw-box .actions { justify-content: center; }
+.fw-box .actions button { min-width: 160px; }
+/* mastery badges on a landmark's worker row (farmUI.ts): one ✦ per 10 levels */
+.fmastery b { color: var(--m-moon); font-weight: 600; }
+.fnext-look { color: var(--m-moon); }

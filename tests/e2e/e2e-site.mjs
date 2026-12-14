@@ -34,10 +34,29 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
   p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
   p.on('response', (r) => { if (r.status() >= 400 && !/favicon|youtube/.test(r.url())) errs.push(`${r.status()} ${r.url().replace(BASE, '')}`); });
   await p.goto(BASE + '/', { waitUntil: 'load' });
+  await p.waitForSelector('.foot'); // the sections below the first screen arrive one at a time
   await p.waitForSelector('.hero h1');
   ok(`${label}: landing shows the headline`, /Draft the build/.test(await p.textContent('.hero h1')));
   const stats = await p.$$eval('.stats b', (els) => els.map((e) => e.textContent));
   ok(`${label}: stats come from the game code`, stats.join(',') === '10,43,27,10', stats.join(','));
+  // the time promise is the game's own (siteFacts.ts reads rules.ts and daySize.ts): a 5-win Sprint, about 14 minutes
+  const facts = (await p.textContent('.facts')).replace(/\s+/g, ' ');
+  ok(`${label}: the first screen says what a run takes, from the game code`, /~14 min/.test(facts) && /5-win Moon Sprint/.test(facts) && /~2 min/.test(facts) && /free · no sign-up/.test(await p.textContent('.hero [data-play]')), facts);
+  // nothing on the first screen lies over another thing, and all of it is on the screen
+  const first = await p.evaluate(() => {
+    const rs = [...document.querySelectorAll('.hero-in > *, .facts li')].filter((e) => !e.matches('.facts') && getComputedStyle(e).display !== 'none').map((e) => ({ k: e.className || e.tagName, r: e.getBoundingClientRect() }));
+    const bad = rs.filter((a) => a.r.top < 0 || a.r.bottom > innerHeight || a.r.left < 0 || a.r.right > innerWidth).map((a) => 'off ' + a.k);
+    for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) if (Math.min(rs[i].r.right, rs[j].r.right) - Math.max(rs[i].r.left, rs[j].r.left) > 1 && Math.min(rs[i].r.bottom, rs[j].r.bottom) - Math.max(rs[i].r.top, rs[j].r.top) > 1) bad.push(`${rs[i].k} x ${rs[j].k}`);
+    return bad;
+  });
+  ok(`${label}: the first screen's lines are on the screen, none over another`, first.length === 0, first.join(' | '));
+  ok(`${label}: a run in three numbered steps with real pictures, and three sizes of play`, (await p.locator('.steps .step img').count()) === 3 && (await p.locator('.sizes .size').count()) === 3 && /5 wins · ~14 min/.test(await p.textContent('.sizes')) && /10 wins · ~25 min/.test(await p.textContent('.sizes')), (await p.textContent('.sizes')).replace(/\s+/g, ' ').slice(0, 160));
+  // a tap on a hero says how it plays
+  const before = await p.textContent('.hero-line');
+  await p.locator('.roster [data-h="2"]').click();
+  const after = await p.textContent('.hero-line');
+  ok(`${label}: a tap on a hero shows its one line`, /Assassin/.test(before) && /Knight · Shield/.test(after) && /Shield wall/.test(after) && (await p.getAttribute('.roster [data-h="2"]', 'aria-pressed')) === 'true' && (await p.locator('.roster [aria-pressed="true"]').count()) === 1, after);
+  await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   // the first screen: Play without scrolling, no game code (Phaser, sim), nothing from YouTube before a tap
   const play = await p.locator('.hero [data-play]').boundingBox();
   const vh = await p.evaluate(() => innerHeight);
@@ -63,12 +82,14 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const p = await ctx.newPage();
   await p.goto(BASE + '/', { waitUntil: 'load' });
+  await p.waitForSelector('.foot'); // the sections below the first screen arrive one at a time
   await p.waitForTimeout(1500);
   ok('reduced motion: nothing moves', (await p.evaluate(() => document.getAnimations().length)) === 0);
-  for (const [w, h] of [[390, 844], [844, 390], [1280, 720], [1920, 1080]]) {
+  for (const [w, h] of [[390, 844], [360, 640], [844, 390], [1280, 720], [1920, 1080]]) {
     await p.setViewportSize({ width: w, height: h });
     const b = await p.locator('.hero [data-play]').boundingBox();
-    ok(`Play is on the first screen at ${w}x${h}`, !!b && b.y >= 0 && b.y + b.height <= h, JSON.stringify(b));
+    const f = await p.locator('.facts').boundingBox();
+    ok(`Play and what a run takes are on the first screen at ${w}x${h}`, !!b && b.y >= 0 && b.y + b.height <= h && !!f && f.y >= b.y + b.height && f.y + f.height <= h, JSON.stringify({ b, f }));
   }
   await p.setViewportSize({ width: 1280, height: 720 });
   // the video comes only after the tap (the request itself is stubbed: nothing leaves this machine)
@@ -88,8 +109,10 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
   ok('old share links (/?replay=) go to the game', /\/play\?replay=abc123/.test(p.url()), p.url().replace(BASE, ''));
 
   await p.goto(BASE + '/', { waitUntil: 'load' });
+  await p.waitForSelector('.foot'); // the sections below the first screen arrive one at a time
   await p.click('[data-lang="th"]');
   ok('TH switch translates the page', /จัดบิลด์/.test(await p.textContent('.hero h1')));
+  ok('TH: the time promise and the tapped hero stay', /~14 นาที/.test(await p.textContent('.facts')) && /เล่นเลย/.test(await p.textContent('.hero [data-play]')));
   ok('TH choice is shared with the game', (await p.evaluate(() => localStorage.getItem('mochi.lang'))) === 'th');
   await p.click('[data-lang="en"]');
 
@@ -115,6 +138,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
 
   // Play button → game
   await p.goto(BASE + '/', { waitUntil: 'load' });
+  await p.waitForSelector('.foot'); // the sections below the first screen arrive one at a time
   await p.click('.hero [data-play]');
   await p.waitForURL(/\/play$/, { timeout: 8000 }).catch(() => {});
   await p.waitForSelector('canvas', { timeout: 15000 }).catch(() => {});
@@ -186,6 +210,7 @@ const boom = 'e2e boom ' + uniq;
     if (/\/assets\/errors-[\w-]+\.js$/.test(q.url())) fetched.push(q.url());
   });
   await p.goto(BASE + '/', { waitUntil: 'load' });
+  await p.waitForSelector('.foot'); // the sections below the first screen arrive one at a time
   await p.waitForTimeout(1500);
   await p.mouse.wheel(0, 3000);
   await p.waitForTimeout(500);

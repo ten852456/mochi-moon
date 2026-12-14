@@ -1,6 +1,6 @@
 // The town screen around the map (2026-12-01 redesign, design board "Town" / "Town-desk" / "Town-season"):
 // a compact top bar (resources, the restore strip, settings), the "Today" card of one-tap actions, the idle panel
-// (who works where, how long until full), the navigation (phones: a bottom bar with a big round Play; wide screens:
+// (who works where, how long until full), the navigation (phones: a bottom bar with a big round Play on the centre line, Tower and Heroes beside it; wide screens:
 // Play · Arena in the bottom centre with the Tower and the Heroes beside it), the restore window with its milestones
 // and the "free slot · send a hero" bubbles laid over the map. Rules stay in src/sim/farm.ts; this file only shows.
 import { L } from '../../../shared/i18n';
@@ -10,6 +10,10 @@ import { esc } from '../../ui/html';
 import { icon } from '../../ui/icons';
 import { BUILDING_BY_ID } from './townData';
 import { iso } from './townIso';
+import { IMAGES } from '../../art/assets';
+import * as DG from './dailyGift';
+import { pickGoals, type Goal } from './goalPick';
+import * as FW from '../tutorial/firstWeek';
 import * as FU from './farmUI';
 import { tower, towerRevealed, towerTeamSize } from '../tower/towerUI';
 import { stageView } from '../../app/layout';
@@ -25,6 +29,8 @@ export interface TownHudCtx {
   marketOpen: boolean;
   /** phones: which card shows under the map; short landscape screens: which card is open (null = both folded) */
   tab: TownTab | null;
+  /** wide screens: Today opened by itself (first steps), not by the player: it stays clear of the Hall's label */
+  autoTab?: boolean;
   restoreOpen: boolean;
   /** the first-steps card (firstSteps.ts), shown inside Today */
   steps: string;
@@ -32,10 +38,16 @@ export interface TownHudCtx {
   away: string;
   /** the Moon Duel row (duelCard.ts): after the first steps while open, under the open rows once done (null = none) */
   duel: { html: string; done: boolean } | null;
+  /** the Moon Gift row (dailyGift.ts; server game only): it takes the day card's place in Today (null = the day card) */
+  gift: Row | null;
+  /** today's Moon Gift waits: a dot on the phone nav's town button while Today is not the open card */
+  giftDot: boolean;
   /** the rank pill (tier, Moon Points; a button to the leaderboard), in the top bar */
   rank: string;
   /** "play again" beside Play: the last hero and mode in one tap (null = no finished run, or one tap cannot start it) */
   again: { art: string; hero: string; label: string; note: string } | null;
+  /** today's Daily Event card (features/event/dailyEvent.ts), the Today card's first row ('' = none) */
+  event: string;
 }
 
 const bname = (b: string) => BUILDING_BY_ID[b]?.name ?? b;
@@ -51,20 +63,73 @@ const ICON = {
 };
 
 // ---------- top bar ----------
+/** a resource's picture without its item card (a chip is one button: a tap on its picture must do the chip's action) */
+const plainIcon = (k: string) => FU.resIcon(k).replace(/ data-item="[^"]*"/, '');
+
+/** the first-week goals' pictures on the bar */
+const WEEK_IC: Record<string, string> = { repair: '🔨', lv3: '⬆', egg: '🥚', run: '⚔', chest: '🎁' };
+
+/** one goal of the near-goal bar: what it is, how far, and what a tap does */
+function goalChip(g: Goal): string {
+  const pct = Math.round(g.p * 100);
+  let ic = '';
+  let t = '';
+  let sub = '';
+  let a = '';
+  let i = '';
+  const part = () => (g.res ? `${FU.resName(g.res)} ${g.have}/${g.need}` : '');
+  if (g.kind === 'build' && g.b) {
+    const name = bname(g.b);
+    ic = g.ready || g.collect ? '⬆' : plainIcon(g.res ?? 'wood');
+    t = g.ruin ? L(`ซ่อม${name}`, `Repair ${name}`) : `${esc(name)} Lv${g.lv}`;
+    sub = g.ready ? L('พร้อมแล้ว! แตะ', 'Ready! Tap') : g.collect ? L('เก็บของก่อน แล้วพร้อม', 'Collect, then ready') : part();
+    [a, i] = g.collect ? ['farmCollectAll', ''] : ['goto', g.b];
+  } else if (g.kind === 'gift') {
+    ic = `<img src="${IMAGES.chest}" alt="" aria-hidden="true">`;
+    t = g.ready ? L('ของขวัญวันนี้', "Today's gift") : L('หีบสัปดาห์', 'Weekly chest');
+    sub = g.ready ? L('รอรับอยู่! แตะ', 'Waiting! Tap') : L(`${g.taken}/${g.steps} วัน`, `${g.taken}/${g.steps} days`);
+    a = 'giftOpen';
+  } else if (g.kind === 'hero') {
+    ic = plainIcon('stardust');
+    t = L('ฮีโร่ตัวใหม่', 'A new hero');
+    sub = g.ready ? L('รับได้แล้ว! แตะ', 'Ready! Tap') : part();
+    [a, i] = ['goto', 'hall'];
+  } else if (g.kind === 'week' && g.week) {
+    ic = WEEK_IC[g.week.id] ?? '🌙';
+    t = esc(g.week.t);
+    sub = `${L('สัปดาห์แรก', 'Week 1')} · ${esc(g.week.sub)}`;
+    [a, i] = [g.week.a, g.week.i];
+  } else if (g.kind === 'egg') {
+    ic = `<img src="${g.ready ? IMAGES.eggCracking : IMAGES.egg}" alt="" aria-hidden="true">`;
+    t = g.ready ? L('ไข่ฟักแล้ว', 'An egg hatched') : L('ไข่กำลังฟัก', 'An egg hatching');
+    sub = g.ready ? L('เปิดได้! แตะ', 'Open it! Tap') : L(`อีก ${FU.fmtDur(g.left ?? 0)}`, `${FU.fmtDur(g.left ?? 0)} left`);
+    [a, i] = ['goto', 'hatch'];
+  }
+  const label = `${t.replace(/<[^>]+>/g, '')}: ${sub} (${pct}%)`;
+  return `<button class="tn-goal${g.ready || g.collect ? ' ready' : ''}" data-a="${a}"${i ? ` data-i="${esc(i)}"` : ''} data-goal="${g.week ? `week_${g.week.id}` : g.kind}" style="--p:${pct}" aria-label="${esc(label)}" title="${esc(label)}">
+    <span class="tn-ring" aria-hidden="true"><i>${ic}</i></span><span class="tn-goal-t"><b>${t}</b><small>${sub}</small></span></button>`;
+}
+
+/**
+ * The near-goal bar (retention design 2026-12-12, owner: it takes the restore strip's place): the 1-3 goals closest
+ * to done (goalPick.ts), and the town's restore % as a small button that opens its milestones.
+ */
 function stripHTML(): string {
   const f = FU.farm;
   if (!f) return '';
   const pct = FU.townRestore(f);
   const next = FU.milestones(f).find((m) => !m.done);
-  const boost = f.newbie + f.headStart > 0 ? `<span class="tn-boost" title="${esc(L('ผลผลิตเพิ่ม', 'production boost'))}">⬆ +${Math.round((f.newbie + f.headStart) * 100)}%</span>` : '';
-  return `<button class="tn-strip" data-a="townRestore" aria-label="${esc(L(`ฟื้นฟูเมือง ${pct}% · ดูเป้าหมาย`, `Town restored ${pct}% · see the milestones`))}">
-    <span class="tn-strip-main"><span class="tn-strip-t"><b>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</b><small>${next ? esc(L(`ถัดไป: ${next.th}`, `Next: ${next.en}`)) : L('ครบทุกเป้าแล้ว!', 'Every milestone done!')}</small></span>
-    <span class="tn-bar"><i style="width:${pct}%"></i></span></span>${boost}</button>`;
+  const d = DG.daily();
+  // the town's first week (tutorial/firstWeek.ts) comes first while it is open
+  const goals = pickGoals(f, d ? { claimed: d.claimed, n: d.n, step: d.step, steps: d.steps, waiting: DG.giftWaiting() } : null, undefined, FW.weekBarGoals());
+  const rst = L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`) + (next ? ` · ${L(`ถัดไป: ${next.th}`, `Next: ${next.en}`)}` : '');
+  return `<div class="tn-strip"><div class="tn-goals" role="group" aria-label="${esc(L('เป้าที่ใกล้สำเร็จ', 'Goals close to done'))}">${goals.map(goalChip).join('')}</div>
+    <button class="tn-rst" data-a="townRestore" aria-label="${esc(`${rst} · ${L('ดูเป้าหมาย', 'see the milestones')}`)}" title="${esc(rst)}"><small>${L('เมือง', 'Town')}</small><b>${pct}%</b><span class="tn-bar"><i style="width:${pct}%"></i></span></button></div>`;
 }
 
 function topHTML(ctx: TownHudCtx): string {
   return `<div class="tn-top">
-    <b class="tn-logo">🌕 Mochi Moon</b>
+    <a class="tn-logo" href="/" title="${esc(L('หน้าแรกของ Mochi Moon', 'Mochi Moon home page'))}" aria-label="${esc(L('Mochi Moon · หน้าแรก', 'Mochi Moon · home page'))}">${icon('moon', 26)}<span class="tn-logo-t">Mochi Moon</span></a>
     <div class="tn-res">${FU.townResHTML()}</div>
     <span class="tn-rank">${ctx.rank}</span>
     ${stripHTML()}
@@ -73,7 +138,7 @@ function topHTML(ctx: TownHudCtx): string {
 }
 
 // ---------- Today ----------
-interface Row { icon: string; t: string; sub: string; btn?: string; done?: boolean }
+export interface Row { icon: string; t: string; sub: string; btn?: string; done?: boolean }
 const rowHTML = (r: Row) =>
   `<div class="tn-row${r.done ? ' done' : ''}">${r.done ? CHECK : `<span class="tn-ri">${r.icon}</span>`}<span class="tn-rt">${r.t}<small>${r.sub}</small></span>${r.done ? '' : (r.btn ?? '')}</div>`;
 /** a row's button; `row` names the row for the today_tap event (app/retention.ts) */
@@ -92,6 +157,7 @@ function todayRows(ctx: TownHudCtx): Row[] {
       sub: `${sizeText(rd.mins)} · ${L('หยุดหลังไฟต์ไหนก็ได้', 'stop after any fight')}`,
       btn: `<button class="tn-act pink" data-today="run" data-daycard="today" data-a="enterArena">${L('เล่นต่อ', 'Continue')}</button>`,
     });
+  if (ctx.gift) rows.push(ctx.gift);
   // collect
   const ready = FU.readyTotal();
   const readyKinds = (['wood', 'ore', 'crystal'] as const).filter((k) => ready[k] > 0);
@@ -137,6 +203,9 @@ function todayRows(ctx: TownHudCtx): Row[] {
         ? { icon: '🗼', t: L(`หอเวท: ปีนได้อีก ${tower.left.counted} ครั้ง`, `Tower: ${tower.left.counted} climb${tower.left.counted > 1 ? 's' : ''} left`), sub: L('ได้แร่และขึ้นกระดานหอ', 'pays ore, counts on the Tower board'), btn: act('tower', 'goto', L('ปีน', 'Climb'), 'lav', 'tower') }
         : { icon: '', done: true, t: L('ปีนหอเวทครบแล้ว', 'Tower climbs done'), sub: L(`ฝึกได้อีก ${tower.left.practice} ครั้ง`, `${tower.left.practice} practice left`) },
     );
+  // the daily gift (server game) is the second row (one tap, then it sinks with the done rows); it takes the day
+  // card's place (its window tells the day card's count too)
+  if (ctx.gift) return rows;
   // the day card: any collect or run stamps today
   rows.push(
     f.stampedToday
@@ -172,7 +241,7 @@ function todayHTML(ctx: TownHudCtx): string {
   const duel = ctx.duel?.html ? ctx.duel : null;
   return `<section class="tn-card tn-today" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
     <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span></div>
-    ${note}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? `${duel && !duel.done ? duel.html : ''}${open.map(rowHTML).join('')}${duel?.done ? duel.html : ''}${rows.filter((r) => r.done).map(rowHTML).join('')}` : FU.loadStateHTML()}
+    ${note}${ctx.event}${ctx.away}${ctx.steps}${againRowHTML(ctx)}${f ? `${duel && !duel.done ? duel.html : ''}${open.map(rowHTML).join('')}${duel?.done ? duel.html : ''}${rows.filter((r) => r.done).map(rowHTML).join('')}` : FU.loadStateHTML()}
   </section>`;
 }
 
@@ -220,10 +289,11 @@ function navHTML(ctx: TownHudCtx): string {
   const idleOn = ctx.tab === 'idle';
   const rd = ctx.runDay;
   return `<nav class="tn-nav" aria-label="${esc(L('เมนูเมือง', 'Town menu'))}">
-    <button class="tn-nav-i tn-n-town${idleOn ? ' cur' : ''}" data-a="townTab" data-i="${idleOn ? 'today' : 'idle'}" aria-pressed="${idleOn}">${ICON.home}<span>${L('เมือง · idle', 'Town · idle')}</span></button>
+    <button class="tn-nav-i tn-n-town${idleOn ? ' cur' : ''}" data-a="townTab" data-i="${idleOn ? 'today' : 'idle'}" aria-pressed="${idleOn}">${ICON.home}<span>${L('เมือง · idle', 'Town · idle')}</span>${ctx.giftDot && idleOn ? `<i class="dg-dot" aria-label="${esc(L('มีของขวัญรอรับ', 'a gift waits'))}"></i>` : ''}</button>
     <button class="tn-nav-i tn-n-hero" data-a="goto" data-i="hall" data-key="h">${ICON.hero}<span>${L('ฮีโร่', 'Heroes')}</span></button>
     <button class="tn-play" data-a="enterArena"${rd ? ' data-daycard="play"' : ''} data-key="Enter" aria-label="${esc(rd ? `${L('เล่นต่อ', 'Continue')}: ${dayLine(rd.day, rd.wins, rd.mins, rd.target)}` : ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น: สนามประลอง', 'Play: the Arena'))}">${ICON.play}
-      <span class="tn-play-s">${ctx.running ? L('ต่อ', 'Go') : L('เล่น', 'Play')}</span>
+      <span class="tn-play-s">${ctx.running ? L('เล่นต่อ', 'Resume') : L('เล่น', 'Play')}</span>
+      <span class="tn-play-u">${rd ? `${L('วันที่', 'Day')} ${rd.day}` : L('สนามประลอง', 'Arena')}</span>
       <span class="tn-play-l"><b>${rd ? `${L('เล่นต่อ', 'Continue')} · ${L('วันที่', 'Day')} ${rd.day}` : ctx.running ? L('เล่นต่อ', 'Continue') : L('เล่น · สนามประลอง', 'Play · Arena')}</b><small>${rd ? sizeText(rd.mins) : f?.runLimit ? L(`ทั่วไปฟรี · แรงค์ตั๋ว ${tickets}`, `Casual free · Ranked ${tickets} ticket${tickets === 1 ? '' : 's'}`) : L('ทั่วไปฟรี', 'Casual is free')}</small></span></button>
     ${ctx.again && !ctx.running ? `<button class="tn-again" data-a="replay" data-i="town" aria-label="${esc(`${ctx.again.label} · ${ctx.again.note}`)}" title="${esc(`${ctx.again.label} · ${ctx.again.note}`)}">${ctx.again.art}<span class="tn-again-t"><b>↻ ${L('เล่นอีกรอบ', 'Play again')}</b><small>${esc(ctx.again.hero)} · ${esc(ctx.again.note)}</small></span></button>` : ''}
     <button class="tn-nav-i tn-n-tower" data-a="goto" data-i="tower" data-key="t">${ICON.tower}<span>${L('หอคอย', 'Tower')}</span></button>
@@ -243,6 +313,7 @@ function restoreHTML(): string {
     <div class="town-box tn-restore"><div class="town-box-h"><h3>${L(`ฟื้นฟูเมือง ${pct}%`, `Town ${pct}% restored`)}</h3><button class="ghost small" data-a="townClose" data-key="Escape">${L('ปิด ✕', 'Close ✕')}</button></div>
     <p class="muted">${L(`คิดจากเลเวลรวมของอาคารผลิต (นับถึงร่างจันทรา Lv${FU.MOON_LV}; ศาลเจ้าถึงเลเวลสูงสุด) · ตอนนี้: ${lv}`, `From the producing landmarks' levels (each counted up to its moon look, Lv${FU.MOON_LV}; the shrine to its max level) · now: ${lv}`)}</p>
     <div class="tn-bar big"><i style="width:${pct}%"></i></div>
+    ${f.newbie + f.headStart > 0 ? `<p class="tn-boost">⬆ ${L(`ตอนนี้ผลผลิตเพิ่ม +${Math.round((f.newbie + f.headStart) * 100)}% (ของขวัญต้อนรับ${f.headStart > 0 ? ' และโบนัสซีซั่น' : ''})`, `Output is +${Math.round((f.newbie + f.headStart) * 100)}% for now (a welcome gift${f.headStart > 0 ? ' and the season head start' : ''})`)}</p>` : ''}
     <ol class="tn-ms">${ms
       .map((m, i) => `<li class="${m.done ? 'done' : i === nextAt ? 'next' : ''}"><span class="tn-dot">${m.done ? '✓' : i === nextAt ? '!' : i + 1}</span><span><b>${esc(L(m.th, m.en))}</b><small>${esc(L(m.thWhy, m.enWhy))}</small></span></li>`)
       .join('')}</ol>
@@ -255,7 +326,8 @@ function restoreHTML(): string {
 export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): string {
   const open = ctx.tab ?? 'none';
   const todo = todayRows(ctx).filter((r) => !r.done).length;
-  return `<div class="tn" data-tab="${open}">
+  const idle = FU.farm ? FU.idleHeroes(FU.farm).length : 0;
+  return `<div class="tn${ctx.autoTab ? ' tn-auto' : ''}" data-tab="${open}">
     ${topHTML(ctx)}
     ${navHTML(ctx)}
     ${slot}
@@ -267,8 +339,8 @@ export function townScreenHTML(ctx: TownHudCtx, slot: string, detail: string): s
       <button type="button" data-zoom="out" data-key-cap="−" aria-label="${esc(L('ซูมออก', 'Zoom out'))}" title="${esc(L('ซูมออก (−)', 'Zoom out (−)'))}">−</button>
     </div>
     <div class="tn-fold">
-      <button class="tn-fold-b${ctx.tab === 'today' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'today' ? '' : 'today'}">${L('วันนี้', 'Today')}${todo ? ` <span class="tn-count">${todo}</span>` : ''}</button>
-      <button class="tn-fold-b${ctx.tab === 'idle' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'idle' ? '' : 'idle'}">${L('งาน idle', 'Idle')}</button>
+      <button class="tn-fold-b${ctx.tab === 'today' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'today' ? '' : 'today'}" aria-expanded="${ctx.tab === 'today'}">📋 ${L('วันนี้', 'Today')}${todo ? ` <span class="tn-count">${todo}</span>` : ''}</button>
+      <button class="tn-fold-b${ctx.tab === 'idle' ? ' on' : ''}" data-a="townTab" data-i="${ctx.tab === 'idle' ? '' : 'idle'}" aria-expanded="${ctx.tab === 'idle'}">⛏ ${L('งาน idle', 'Idle')}${idle ? ` <span class="tn-count lav" title="${esc(L(`ฮีโร่ว่าง ${idle} ตัว`, `${idle} idle hero${idle > 1 ? 'es' : ''}`))}">${idle}</span>` : ''}</button>
     </div>
     ${todayHTML(ctx)}${idleHTML(ctx)}
   </div>${ctx.restoreOpen ? restoreHTML() : ''}${detail}`;

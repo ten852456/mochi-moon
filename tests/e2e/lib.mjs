@@ -85,6 +85,19 @@ export async function session(vp, { first = false, keys = {}, locale = 'th-TH', 
       await p.waitForTimeout(wait);
       return true;
     },
+    /**
+     * The hero pick's mode, chosen on the moon (since the Arena modes moved onto it): open the moon, tap the mode's
+     * card ('sprint' | 'classic' | 'ranked'), and wait for the zoom back out. Leaves the moon open with `keepOpen`
+     * (to read a card first: call it again without). False if the moon or the card is not there.
+     */
+    async pickMode(mode, { keepOpen = false } = {}) {
+      if (!(await p.locator('.amm-card').first().isVisible().catch(() => false))) {
+        if (!(await s.tap('[data-a="moonOpen"]', 1300))) return false;
+      }
+      if (keepOpen) return (await p.locator(`.amm-card.amm-${mode}`).count()) > 0;
+      const tapped = await s.tap(`.amm-card[data-a="moonPick"][data-i="${mode}"]`, 1600);
+      return tapped;
+    },
     /** wait until a selector is there (true) or the time runs out (false) */
     async waitFor(sel, ms = 6000) {
       return p.locator(sel).first().waitFor({ state: 'attached', timeout: ms }).then(() => true, () => false);

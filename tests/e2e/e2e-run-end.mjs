@@ -33,9 +33,13 @@ async function finishedRun(p, won, lang) {
     if (!(await p.locator('header [data-lang="en"]').isVisible().catch(() => false))) await tap('[data-a="townSettings"]:visible', 400);
     await tap('header [data-lang="en"]', 400);
   }
+  await p.waitForSelector('.tn-play[data-a="enterArena"]', { timeout: 8000 }).catch(() => {});
   await tap('.tn-play[data-a="enterArena"]', 900);
+  await p.waitForSelector('.pk-card', { timeout: 8000 }).catch(() => {});
+  await p.waitForTimeout(900); // the cards are dealt
   await tap('.pk-card', 900); // open a hero card (it flips, the hero steps onto the platform)
   await tap('.pk-start', 900);
+  await p.waitForFunction(() => !!localStorage.getItem('arena.run.v7'), null, { timeout: 8000 }).catch(() => {});
   await p.evaluate(({ won }) => {
     const k = 'arena.run.v7';
     const r = JSON.parse(localStorage.getItem(k));
@@ -74,6 +78,8 @@ async function scenario(view, lang, won, opts = {}) {
   // the post-run rating sheet would cover the run-end screen: only the `ask` scenario lets it show
   if (!opts.ask) await ctx.addInitScript(() => localStorage.setItem('mochi.fb.asked', String(Date.now())));
   await ctx.addInitScript(() => localStorage.setItem('mm.story.prologue.v1', '1')); // the story plays before the guide (e2e-guide.mjs)
+  // the 10-win Classic run these checks were written for (a player who has not chosen starts a 5-win Sprint)
+  await ctx.addInitScript(() => { if (!localStorage.getItem('mochi.rules')) localStorage.setItem('mochi.rules', 'classic'); });
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
@@ -97,6 +103,8 @@ async function scenario(view, lang, won, opts = {}) {
     ok(`${label}: every star sits in the middle of its button`, off.length === 5 && off.every((d) => d <= 1), off.map((d) => d.toFixed(1)).join(','));
     const tops = await p.$$eval('.fb-sheet .fb-star', (bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
     ok(`${label}: the five stars line up`, new Set(tops).size === 1, tops.join(','));
+    const ctxLine = (await p.locator('.fb-sheet .fb-ctx').first().textContent().catch(() => '')) ?? '';
+    ok(`${label}: the sheet names the screen in words, not its id`, /run end|จบรอบ/.test(ctxLine) && !/run_end/.test(ctxLine), ctxLine);
     let sent = null;
     p.on('request', (r) => { if (r.url().endsWith('/api/feedback')) sent = r.postDataJSON(); });
     await p.locator('.fb-sheet .fb-star[data-n="4"]').click();
@@ -177,7 +185,13 @@ async function scenario(view, lang, won, opts = {}) {
     await p.waitForTimeout(300);
     ok(`${label}: Details folds again`, (await p.locator('.re-details').count()) === 0);
   }
-  ok(`${label}: no emoji left`, !(await p.evaluate(() => /[\u{1F300}-\u{1FAFF}]/u.test(document.body.innerText))));
+  // the screen's own feedback button (💬, feedbackBtnHTML) is the one emoji that stays
+  const emo = await p.evaluate(() => {
+    let t = document.body.innerText;
+    for (const b of document.querySelectorAll('[data-fb]')) t = t.replace(b.innerText, '');
+    return (t.match(/[\u{1F300}-\u{1FAFF}]/gu) ?? []).join(' ');
+  });
+  ok(`${label}: no emoji left`, !emo, emo);
   // leaving: one key or one tap starts the next run with the same hero, in the day-1 shop (Thai upright phone: "Other hero" → the hero pick)
   const next = async (how) => {
     await p.waitForTimeout(1200);
@@ -202,6 +216,31 @@ async function scenario(view, lang, won, opts = {}) {
   await browser.close();
 }
 
+/** a finished run whose reward came in, then a reload: Play goes to the hero pick for the next run, not back to the old
+ * end screen; the arena's window still has "Last run results" */
+async function afterReload(view) {
+  const label = `reload-${view}`;
+  const browser = await chromium.launch({ executablePath: exe, headless: true });
+  const ctx = await browser.newContext({ ...VIEWS[view], locale: 'th-TH' });
+  await ctx.addInitScript(() => { localStorage.setItem('mochi.fb.asked', String(Date.now())); localStorage.setItem('mm.story.prologue.v1', '1'); if (!localStorage.getItem('mochi.rules')) localStorage.setItem('mochi.rules', 'classic'); });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
+  ok(`${label}: the finished run's end screen opens (its reward is asked for there)`, await finishedRun(p, false, 'th'));
+  await p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('mochi.claim')), null, { timeout: 8000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  await p.reload({ waitUntil: 'load' });
+  await p.waitForTimeout(1500);
+  await p.locator('.tn-play[data-a="enterArena"]').first().click({ timeout: 4000 }).catch(() => {});
+  await p.waitForTimeout(1500);
+  const v = await p.evaluate(() => document.body.dataset.view);
+  ok(`${label}: after a reload Play opens the hero pick, not the old end screen`, v === 'title', v);
+  await p.screenshot({ path: path.join(OUT, `${label}-play.png`) });
+  ok(`${label}: no page errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
+  await browser.close();
+}
+await afterReload('pc');
+await afterReload('phoneP');
 for (const lang of ['th', 'en']) for (const view of ['pc', 'phoneL']) for (const won of [true, false]) await scenario(view, lang, won);
 await scenario('phoneP', 'th', true);
 await scenario('phoneP', 'en', false);

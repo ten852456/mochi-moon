@@ -179,33 +179,114 @@ export function makeArenaLifeArt(scene: Phaser.Scene, res: number) {
 }
 
 /** res: texture pixels per world unit (a fight shows the arena closer than 2 canvas px per unit on big screens) */
-export function drawArenaBackdrop(scene: Phaser.Scene, w: number, h: number, ground: number, res: number = R) {
+/** the arena's sky: one per arena mode (Sprint teal dawn, Classic plum night, Ranked crimson eclipse) */
+export type ArenaSky = 'classic' | 'sprint' | 'ranked';
+/** the sky layer's height: it reaches under the stands' top edge (they start at y 104, their arches at 96) */
+const SKY_H = 140;
+export const arenaSkyKey = (sky: ArenaSky) => `arena_sky_${sky}`;
+
+/** Sky, stars and the big moon behind the royal box, for one arena mode. Baked once, the first time it is shown. */
+export function bakeArenaSky(scene: Phaser.Scene, w: number, sky: ArenaSky, res: number = R) {
+  const key = arenaSkyKey(sky);
+  art(scene, key, w, SKY_H, (c) => {
+    const rnd = seeded(7);
+    const cx = w / 2;
+    const fill = (top: string, bottom: string) => {
+      const g = c.createLinearGradient(0, 0, 0, SKY_H);
+      g.addColorStop(0, top);
+      g.addColorStop(1, bottom);
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, SKY_H);
+    };
+    const stars = (n: number, rgb: string, a0: number, a1: number) => {
+      for (let i = 0; i < n; i++) {
+        ell(c, rnd() * w, rnd() * 90, 0.6 + rnd() * 0.7, 0.6 + rnd() * 0.7);
+        c.fillStyle = `rgba(${rgb},${a0 + rnd() * a1})`;
+        c.fill();
+      }
+    };
+    if (sky === 'sprint') {
+      // Moon Sprint: a teal dawn, a few stars left, light streaks racing across, a small mint moon
+      fill('#0e3640', '#3f9e92');
+      stars(24, '235,255,250', 0.25, 0.4);
+      for (let i = 0; i < 14; i++) {
+        const y = 8 + rnd() * 84;
+        const x = rnd() * w;
+        const len = 40 + rnd() * 90;
+        const g = c.createLinearGradient(x, y, x + len, y - len * 0.08);
+        g.addColorStop(0, 'rgba(200,255,240,0)');
+        g.addColorStop(1, `rgba(200,255,240,${0.25 + rnd() * 0.3})`);
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(x + len, y - len * 0.08);
+        c.strokeStyle = g;
+        c.lineWidth = 1 + rnd() * 1.2;
+        c.stroke();
+      }
+      glow(c, cx, 66, 96, '170,245,225', 0.5);
+      const mg = c.createRadialGradient(cx - 14, 50, 4, cx, 66, 44);
+      mg.addColorStop(0, '#f2fffb');
+      mg.addColorStop(1, '#a8efe0');
+      ell(c, cx, 66, 44, 44);
+      c.fillStyle = mg;
+      c.fill();
+      c.fillStyle = 'rgba(60,140,130,0.28)';
+      ell(c, cx + 9, 76, 12, 13); c.fill();
+      ell(c, cx + 6, 56, 9, 8); c.fill();
+      ell(c, cx - 16, 84, 8, 4); c.fill();
+    } else if (sky === 'ranked') {
+      // Ranked: a crimson night, warm gold stars, the moon in eclipse with a gold corona
+      fill('#240818', '#7a2442');
+      stars(60, '255,222,160', 0.35, 0.5);
+      glow(c, cx, 70, 124, '255,170,90', 0.55);
+      const ring = c.createRadialGradient(cx, 70, 58, cx, 70, 76);
+      ring.addColorStop(0, 'rgba(255,213,114,0.95)');
+      ring.addColorStop(0.35, 'rgba(255,160,90,0.55)');
+      ring.addColorStop(1, 'rgba(255,160,90,0)');
+      ell(c, cx, 70, 76, 76);
+      c.fillStyle = ring;
+      c.fill();
+      const disc = c.createRadialGradient(cx - 14, 56, 6, cx, 70, 60);
+      disc.addColorStop(0, '#3d1530');
+      disc.addColorStop(1, '#1c0716');
+      ell(c, cx, 70, 60, 60);
+      c.fillStyle = disc;
+      c.fill();
+      c.lineWidth = 2.5;
+      c.strokeStyle = '#ffd572';
+      c.stroke();
+    } else {
+      // Classic: the plum night and the big cream moon
+      fill('#231c48', '#6a55a8');
+      stars(60, '255,255,255', 0.4, 0.5);
+      glow(c, cx, 70, 110, '255,240,200', 0.45);
+      const mg = c.createRadialGradient(cx - 20, 50, 6, cx, 70, 62);
+      mg.addColorStop(0, '#fffdf0');
+      mg.addColorStop(1, '#f7e3b2');
+      ell(c, cx, 70, 62, 62);
+      c.fillStyle = mg;
+      c.fill();
+      c.fillStyle = 'rgba(214,176,112,0.4)';
+      ell(c, cx + 12, 84, 17, 19); c.fill();
+      ell(c, cx + 8, 58, 13, 12); c.fill();
+      ell(c, cx + 2, 38, 4, 13, -0.25); c.fill();
+      ell(c, cx + 14, 37, 4, 13, 0.3); c.fill();
+      ell(c, cx - 22, 92, 12, 6); c.fill();
+    }
+  }, res);
+  return key;
+}
+
+/**
+ * The arena: the sky layer (bakeArenaSky, swapped per mode: the returned image) and, over it, the stands, royal box,
+ * wall and sand, the same in every mode (clear above the stands so the sky shows).
+ */
+export function drawArenaBackdrop(scene: Phaser.Scene, w: number, h: number, ground: number, res: number = R, sky: ArenaSky = 'classic') {
+  const skyImg = scene.add.image(0, 0, bakeArenaSky(scene, w, sky, res)).setOrigin(0).setScale(1 / res);
   art(scene, 'arena_bg', w, h, (c) => {
     const rnd = seeded(7);
-    const sky = c.createLinearGradient(0, 0, 0, 140);
-    sky.addColorStop(0, '#231c48');
-    sky.addColorStop(1, '#6a55a8');
-    c.fillStyle = sky;
-    c.fillRect(0, 0, w, h);
-    for (let i = 0; i < 60; i++) {
-      ell(c, rnd() * w, rnd() * 90, 0.6 + rnd() * 0.7, 0.6 + rnd() * 0.7);
-      c.fillStyle = `rgba(255,255,255,${0.4 + rnd() * 0.5})`;
-      c.fill();
-    }
-    // big moon behind the royal box
-    glow(c, w / 2, 70, 110, '255,240,200', 0.45);
-    const mg = c.createRadialGradient(w / 2 - 20, 50, 6, w / 2, 70, 62);
-    mg.addColorStop(0, '#fffdf0');
-    mg.addColorStop(1, '#f7e3b2');
-    ell(c, w / 2, 70, 62, 62);
-    c.fillStyle = mg;
-    c.fill();
-    c.fillStyle = 'rgba(214,176,112,0.4)';
-    ell(c, w / 2 + 12, 84, 17, 19); c.fill();
-    ell(c, w / 2 + 8, 58, 13, 12); c.fill();
-    ell(c, w / 2 + 2, 38, 4, 13, -0.25); c.fill();
-    ell(c, w / 2 + 14, 37, 4, 13, 0.3); c.fill();
-    ell(c, w / 2 - 22, 92, 12, 6); c.fill();
+    // the sky's 60 stars used the first 300 numbers: the bunnies keep their places
+    for (let i = 0; i < 300; i++) rnd();
     // stands: pastel stone tiers full of mochi bunnies
     const top = 104;
     c.fillStyle = '#b9acdc';
@@ -307,4 +388,5 @@ export function drawArenaBackdrop(scene: Phaser.Scene, w: number, h: number, gro
     }
   }, res);
   scene.add.image(0, 0, 'arena_bg').setOrigin(0).setScale(1 / res);
+  return skyImg;
 }

@@ -1,0 +1,109 @@
+/* Moon Market screen (features/market/marketUI.ts; design: docs/design/MARKET_UI.md). Buttons follow the theme's
+   contract (theme.css: #panel buttons paint var(--fill) / var(--sh)), so variants only set those. Phone first: tabs,
+   chips and filters wrap, the item's sheet replaces the list inside the window. */
+.mk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 2px 0 8px; }
+.mk-bal { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 10px; border-radius: 999px; background: #1b1433; border: 2px solid rgba(255, 213, 114, 0.35); }
+.mk-bal > small { color: #d4c8f7; font-size: 12px; }
+.mk-rules { flex: 1 1 220px; margin: 0; font-size: 12px; color: #d4c8f7; line-height: 1.35; }
+/* a price: the currency icon then the number */
+.mk-money { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.mk-money b { font-size: 16px; color: #ffe2a0; font-variant-numeric: tabular-nums; }
+.mk-money.big b { font-size: 19px; }
+.mk-money .ficon { width: 20px; height: 20px; }
+.mk-coin { display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff1b8, #f2c14e 55%, #b07a12); color: #6b4300; font: 700 11px/1 Kanit, system-ui, sans-serif; font-style: normal; box-shadow: 0 1px 0 #5a3a00; }
+
+/* tabs: Buy · Sell · My listings */
+.mk-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+#panel .mk-tab { min-height: 44px; padding: 4px 6px; border-radius: 14px; color: #fff4e4; font-size: 14px; --fill: #352b63; --sh: none; border: 2px solid #1b1433; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#panel .mk-tab.on { color: #3a2400; --fill: #ffd572; --sh: 0 3px 0 #8a5a00; font-weight: 700; }
+#panel .mk-tab small { font-weight: 500; }
+
+/* category chips, search, filters */
+.mk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+#panel .mk-chip { min-height: 36px; padding: 0 12px; border-radius: 999px; font-size: 13px; color: #fff4e4; --fill: #211a40; --sh: none; border: 2px solid #3f3470; }
+#panel .mk-chip.on { --fill: #d4c8f7; color: #2a1d55; border-color: #1b1433; }
+.mk-find { margin-bottom: 6px; }
+.mk-short { display: none; }
+.mk-more > summary { display: none; }
+.mk-q, .mk-max, .mk-lp, .mk-filters select {
+  width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 12px; border: 2px solid #3f3470; background: #1b1433; color: #fff4e4; font: inherit; font-size: 14px;
+}
+.mk-q:focus, .mk-max:focus, .mk-lp:focus, .mk-filters select:focus { outline: 2px solid #ffd572; outline-offset: 1px; }
+.mk-q::placeholder, .mk-max::placeholder { color: #8f84b8; }
+.mk-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 6px; margin-bottom: 4px; }
+.mk-filters label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mk-filters label > span { font-size: 11px; color: #d4c8f7; }
+#panel .mk-reset { min-height: 40px; }
+
+/* rows: icon · name, rarity, what it does, note · price */
+.mk-list { display: flex; flex-direction: column; }
+#panel .mk-row { width: 100%; text-align: left; font: inherit; font-weight: 400; color: #fff4e4; --fill: #352b63; --sh: none; border: 2px solid #1b1433; border-radius: 14px; cursor: pointer; }
+#panel .mk-row:hover:not(:disabled) { --fill: #3e3372; border-color: #ffd572; }
+.mk-row[hidden] { display: none; }
+.mk-row .it-big { pointer-events: auto; }
+.mk-price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.mk-price > small { font-size: 11px; color: #d4c8f7; white-space: nowrap; }
+.mk-pl { font-weight: 700; color: #ffe2a0; }
+.mk-rar { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: 2px; }
+.mk-r-common { background: rgba(212, 200, 247, 0.18); color: #d4c8f7; }
+.mk-r-rare { background: rgba(156, 203, 255, 0.22); color: #bfe0ff; }
+.mk-r-unique { background: linear-gradient(90deg, #f6d365, #fda085); color: #2b1a00; }
+.mk-lrow { grid-template-columns: auto minmax(0, 1fr) auto; }
+.mk-lrow .it-act { gap: 8px; }
+/* asking "take it back?": the buttons get their own line under the item */
+.mk-lrow:has(.mk-ask) { grid-template-columns: auto minmax(0, 1fr); }
+.mk-lrow:has(.mk-ask) .it-act { grid-column: 1 / -1; max-width: none; }
+.mk-ok { color: #8fdcb0; }
+.mk-warn { color: #ffb3c7; }
+.mk-ask { font-size: 13px; color: #ffe2a0; }
+.mk-hint { margin: 0 0 6px; font-size: 13px; color: #d4c8f7; }
+
+/* empty states */
+.mk-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 12px; margin: 6px 0; text-align: center; border-radius: 14px; background: rgba(27, 20, 51, 0.6); border: 2px dashed #3f3470; }
+.mk-empty-i { font-size: 30px; line-height: 1; }
+.mk-empty b { color: #fff4e4; font-size: 15px; }
+.mk-empty p { margin: 0 0 6px; font-size: 13px; color: #d4c8f7; max-width: 36em; }
+.mk-none[hidden] { display: none; }
+
+/* the item's sheet */
+#panel .mk-back { margin-bottom: 6px; }
+.mk-sheet { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: #352b63; border: 2px solid #1b1433; }
+.mk-sh-top { display: flex; gap: 12px; align-items: flex-start; }
+.mk-sh-top .it-big { width: 64px; height: 64px; }
+.mk-sh-top .it-big .it-seal, .mk-sh-top .it-big .it-ic { width: 58px; height: 58px; }
+.mk-sh-top h4 { margin: 0 0 2px; color: #fff4e4; font-size: 17px; }
+.mk-sh-top p { margin: 0 0 2px; font-size: 14px; color: #fff4e4; }
+.mk-sh-top small { font-size: 12px; color: #d4c8f7; }
+.mk-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; }
+.mk-fact { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: 12px; background: #211a40; }
+.mk-fact > small { font-size: 11px; color: #d4c8f7; }
+.mk-fact > b { font-size: 16px; color: #fff4e4; }
+.mk-hist { margin: 0; font-size: 13px; color: #fff4e4; }
+.mk-hist small { color: #d4c8f7; margin-right: 4px; }
+.mk-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+#panel .mk-btns button { min-height: 44px; padding: 0 18px; }
+.mk-listbox { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: #211a40; }
+.mk-listbox label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #d4c8f7; }
+.mk-pin { display: flex; align-items: center; gap: 6px; max-width: 220px; }
+.mk-pin .ficon { width: 22px; height: 22px; }
+.mk-net { margin: 0; font-size: 13px; color: #fff4e4; }
+.mk-net b { color: #ffe2a0; }
+.mk-confirm { padding: 10px 12px; border-radius: 12px; background: rgba(255, 213, 114, 0.12); border: 2px solid #ffd572; }
+.mk-confirm p { margin: 0 0 8px; color: #fff4e4; }
+.mk-confirm small { color: #d4c8f7; }
+
+/* upright phone: filters two by two, rows tighter */
+@media (max-width: 560px) {
+  .mk-long { display: none; }
+  .mk-short { display: inline; }
+  .mk-more { margin-bottom: 6px; }
+  .mk-more > summary { display: list-item; cursor: pointer; padding: 6px 2px; font-size: 13px; color: #d4c8f7; }
+  .mk-more[open] > summary { margin-bottom: 4px; }
+  .mk-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #panel .mk-reset { grid-column: 1 / -1; }
+  #panel .mk-tab { font-size: 13px; padding: 4px 2px; }
+  #panel .mk-row { grid-template-columns: auto minmax(0, 1fr); }
+  #panel .mk-row .mk-price { grid-column: 2; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
+  .mk-lrow { grid-template-columns: auto minmax(0, 1fr); }
+  .mk-lrow .it-act { grid-column: 1 / -1; justify-content: flex-start; max-width: none; }
+}

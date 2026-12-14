@@ -609,7 +609,7 @@ export function ensureChibi(scene: Phaser.Scene, hero: string, seed: number, arm
     p = Promise.all(
       POSES.map((pose) =>
         svgCanvas(renderChibi(look, pose, VIEW.h * TEX_SCALE)).then((cv) => {
-          if (!scene.textures.exists(`${prefix}_${pose}`)) scene.textures.addCanvas(`${prefix}_${pose}`, cv);
+          if (!scene.textures.exists(`${prefix}_${pose}`)) addLook(scene, `${prefix}_${pose}`, cv);
         }),
       ),
     )
@@ -682,6 +682,15 @@ export function sweepChibi(game: Phaser.Game): number {
  * Extra idle frames (eyes closed, happy face) for the hero standing in the shop arena. Made lazily, once per look:
  * resolves when `${prefix}_blink` and `${prefix}_happy` exist.
  */
+/**
+ * A baked look as a plain texture. `addCanvas` makes a CanvasTexture, which reads every pixel of the canvas back
+ * (getImageData) for pixel edits the looks never need: ~35 ms a look on a 4x slower phone, five looks when a new
+ * opponent steps in. An image texture from the same canvas is uploaded once and looks the same.
+ */
+function addLook(scene: Phaser.Scene, key: string, cv: HTMLCanvasElement) {
+  scene.textures.addImage(key, cv as unknown as HTMLImageElement);
+}
+
 export function ensureChibiExtras(scene: Phaser.Scene, hero: string, seed: number): Promise<string> {
   const prefix = texPrefix(hero, seed);
   const key = prefix + ':extra';
@@ -693,7 +702,7 @@ export function ensureChibiExtras(scene: Phaser.Scene, hero: string, seed: numbe
     p = Promise.all(
       EXTRA_POSES.map((pose) =>
         svgCanvas(renderChibi(look, pose, VIEW.h * TEX_SCALE)).then((cv) => {
-          if (!scene.textures.exists(`${prefix}_${pose}`)) scene.textures.addCanvas(`${prefix}_${pose}`, cv);
+          if (!scene.textures.exists(`${prefix}_${pose}`)) addLook(scene, `${prefix}_${pose}`, cv);
         }),
       ),
     )

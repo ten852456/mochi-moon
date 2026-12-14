@@ -17,8 +17,12 @@ try {
 export const isCalm = () => on;
 
 const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+// the fight reads this for every particle every frame: keep the system setting in a variable (reading .matches each
+// time goes into the browser's style code)
+let osReduced = !!motionQuery?.matches;
+motionQuery?.addEventListener?.('change', (e) => (osReduced = e.matches));
 /** less motion: the operating-system setting or this one. Cheap enough to read every frame. */
-export const reducedMotion = () => !!motionQuery?.matches || on;
+export const reducedMotion = () => osReduced || on;
 export function setCalm(v: boolean) {
   on = v;
   try {

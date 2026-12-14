@@ -4,6 +4,7 @@ import { rollBonuses } from './links';
 import { MAX_RELICS, isRelic, relicRerolls, rollRelicOffer } from './relics';
 import { T } from './tuning';
 import { RULES, rulesMark, rulesOf, type RulesId, type RulesMark, type RunRules } from './rules';
+import { cleanEvent, closedLineFor, type DailyEvent } from './events';
 import { SKILLS, SKILL_LIST, lvOf, nextVariants, type Variant } from './skills';
 import type { Bonus, Build, Mark, SkillInstance } from './types';
 
@@ -186,6 +187,12 @@ export interface RunState {
    * the last chance's mark), rolled when the mark is carved/placed, so the player never sees a kind before it is final.
    */
   secret?: number;
+  /**
+   * The Daily Event this run plays under (events.ts): the event of the day the run started, kept to its end. Casual
+   * and Moon Sprint runs off chain only; none = no event (Ranked, chain, the tutorial, or a run started offline).
+   * The shop reads it (Closed Line); the fights get it from the server. A run without it is the same run as before.
+   */
+  event?: DailyEvent;
 }
 // RUN_VERSION 14 (sim v22): integer relic weights + the on-chain secret seed; v13 saves are dropped by the client
 // RUN_VERSION 15 (sim v23): run rules (`rules`: Moon Sprint). A v14 save has the same shape and no mark, so it goes on
@@ -243,12 +250,14 @@ export function incomeFor(day: number, streak: number, hero?: string, rules: Run
  * secret: an on-chain run's secret seed (it rolls the day-1 card bonuses too, so it is set before the first shop).
  * rules: 'sprint' starts a Moon Sprint (the run carries the mark); none or 'classic' is the Classic run, unmarked.
  */
-export function newRun(hero: string, seed: number, id: string, secret?: number, rules?: RulesId): RunState {
+export function newRun(hero: string, seed: number, id: string, secret?: number, rules?: RulesId, event?: DailyEvent | null): RunState {
+  const ev = cleanEvent(event);
   const s: RunState = {
     v: RUN_VERSION, id, ...rulesMark(rules), seed, hero, day: 1, hp: RULES[rules === 'sprint' ? 'sprint' : 'classic'].startHp, wins: 0, losses: 0, gold: 0, streak: 0,
     lastIncome: { base: 0, bonus: 0 }, bonusSlots: 0, slotBuys: 0, skills: [], shop: [], rolls: 0,
     ghost: false, pendingMark: null, phase: 'shop', rating: 1000, log: [],
     ...(secret !== undefined ? { secret } : {}),
+    ...(ev ? { event: ev } : {}),
   };
   beginDay(s);
   return s;
@@ -351,7 +360,9 @@ function rollShop(s: RunState) {
   const rng = new Rng(hashSeed(rollSeed(s), s.day, s.rolls));
   const rules = rulesOf(s);
   const owned = new Set(s.skills.map((k) => k.id));
-  const fresh = SKILL_LIST.filter((d) => (!d.hero || d.hero === s.hero) && !owned.has(d.id) && !keptIds.has(d.id)).map((d) => d.id);
+  // Daily Event, Closed Line (events.ts): that line's skills are not sold to this run (never the hero's own line)
+  const closed = closedLineFor(s.event, s.hero);
+  const fresh = SKILL_LIST.filter((d) => (!d.hero || d.hero === s.hero) && !owned.has(d.id) && !keptIds.has(d.id) && d.line !== closed).map((d) => d.id);
   const ups = s.skills.filter((k) => canUpgrade(k.v, s.day, rules) && !keptIds.has(k.id)).map((k) => k.id);
   // star cards (sim v17): Lv3 skills below ★★★, at most STAR_PER_ROLL per roll, and only in a share of rolls
   const starIds = s.skills.filter((k) => canStar(k, s.day, rules) && !keptIds.has(k.id)).map((k) => k.id);

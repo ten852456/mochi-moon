@@ -1,6 +1,9 @@
 /* Feedback sheet, post-run rating, announcement banner (feedback.ts). Its buttons reset the game's global button
    styles (all: unset) so the stars and buttons look the same in the game, on the landing page and anywhere else. */
-header .fb-open { min-width: 2.4em; }
+header .fb-open { min-width: 2.4em; display: inline-flex; align-items: center; gap: 5px; }
+header .fb-open svg { flex: none; }
+/* the word beside the bulb: dropped on a narrow header (the bulb and its tooltip stay) */
+@media (max-width: 1099px) { header .fb-open .fb-open-t { display: none; } }
 /* phones and small windows: the header is full already; feedback comes as the post-run rating there */
 @media (max-width: 899px) { header .fb-open { display: none; } }
 

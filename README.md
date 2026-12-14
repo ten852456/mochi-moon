@@ -4,7 +4,7 @@ A cozy async auto-battler with an idle town, on web and phone. Pick a hero, buy 
 fights other players' saved builds. Between fights your heroes work your town. An onchain version (Solana +
 MagicBlock) lives in `onchain/`.
 
-- Live: https://mochi-list-production.up.railway.app (branch `release`)
+- Live: https://playmochimoon.com (branch `release`; Railway service `mochi-list`, also at https://mochi-list-production.up.railway.app)
 - Staging: https://mochi-staging-production.up.railway.app (branch `main`)
 - Every number and claim about the project: [`docs/FACTS.md`](docs/FACTS.md) (`npm run facts` keeps it in sync with the code)
 

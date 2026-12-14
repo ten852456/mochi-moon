@@ -27,6 +27,34 @@ const NUM_STROKE: Record<NumKind, string> = {
   dmg: '#5a1030', burn: '#5a2008', heal: '#0d4a22', shield: '#10325a', thorns: '#5a1040', blocked: '#10325a', fatigue: '#333333', status: '#1d1640',
 };
 const NUMS = 20;
+
+/** font metrics by font size: Phaser measures a font by drawing it and reading the pixels back (slow on phones) */
+const NUM_METRICS = new Map<string, Phaser.Types.GameObjects.Text.TextMetrics>();
+type StyleFields = Phaser.GameObjects.TextStyle & { _font: string; metrics: Phaser.Types.GameObjects.Text.TextMetrics };
+/**
+ * A pooled number's text, size and colours in one go. setText / setFontSize / setColor / setStroke each redraw the
+ * text and send it to the GPU again (four times per number, and a size change also re-measures the font): set the
+ * style first, then draw once. Looks the same as the four calls.
+ */
+function paintNumber(t: Phaser.GameObjects.Text, text: string, px: number, color: string, stroke: string, thick: number) {
+  const st = t.style as StyleFields;
+  const size = `${px}px`;
+  st.color = color;
+  st.stroke = stroke;
+  st.strokeThickness = thick;
+  if (st.fontSize !== size) {
+    st.fontSize = size;
+    st._font = [st.fontStyle, st.fontSize, st.fontFamily].join(' ').trim();
+    const m = NUM_METRICS.get(st._font);
+    if (m) st.metrics = { ...m };
+    else {
+      st.update(true); // measures (and draws once)
+      if (document.fonts?.check?.(st._font)) NUM_METRICS.set(st._font, { ...st.metrics });
+    }
+  }
+  if (t.text !== text) t.setText(text);
+  else t.updateText();
+}
 const FONT = 'Kanit, sans-serif';
 
 export interface FighterState {
@@ -120,7 +148,13 @@ export class FighterFx {
     this.x1 = x1;
     this.top = top;
     for (let i = 0; i < 2; i++) for (const o of [this.swirl[i], this.thornImg[i], this.cube[i], this.bubble[i]]) o.setX(this.pos[i]);
-    for (const t of this.nums) if (t.style.resolution !== res) t.setResolution(res);
+    // a number on screen is drawn again at the new resolution; a hidden one only keeps it (paintNumber draws it when
+    // it is next used): setResolution draws each of the 20 at once, twice a fight (into the fight's shot and out)
+    for (const t of this.nums) {
+      if (t.style.resolution === res) continue;
+      if (t.visible) t.setResolution(res);
+      else t.style.resolution = res;
+    }
   }
 
   /** CSS px one world unit takes on screen now (the next numbers are sized for it) */
@@ -189,10 +223,7 @@ export class FighterFx {
       x = this.pos[i] + (Math.random() * 16 - 8) + (i === 0 ? 1 : -1) * this.stack[i] * 12 * this.tk;
       y = this.ground - this.heroH * 0.9 + 10 - this.stack[i] * 17 * this.tk;
     }
-    t.setText(gold ? text + '!' : text)
-      .setFontSize(Math.round(sceneFont(28 * size * this.tk, this.unit)))
-      .setColor(gold ? '#ffd84a' : (color ?? NUM_COLOR[kind]))
-      .setStroke(gold ? '#6a2a00' : NUM_STROKE[kind], (kind === 'status' ? 4 : 5) * this.tk);
+    paintNumber(t, gold ? text + '!' : text, Math.round(sceneFont(28 * size * this.tk, this.unit)), gold ? '#ffd84a' : (color ?? NUM_COLOR[kind]), gold ? '#6a2a00' : NUM_STROKE[kind], (kind === 'status' ? 4 : 5) * this.tk);
     const half = Math.min(t.width / 2, (this.x1 - this.x0) / 2);
     x = Math.max(this.x0 + half, Math.min(this.x1 - half, x));
     y = Math.max(this.top + 12, y);

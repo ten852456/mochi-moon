@@ -45,6 +45,11 @@ export const IMAGES = {
   tdHatch: `${BASE}img/td-hatch.webp`,
   tdHatchEgg: `${BASE}img/td-hatch-egg.webp`,
   tdWardrobe: `${BASE}img/td-wardrobe.webp`,
+  /** town decorations between the landmarks (features/town/townIso.ts PROPS_AT) */
+  decoFountain: `${BASE}img/deco-fountain.webp`,
+  decoSakura: `${BASE}img/deco-sakura.webp`,
+  decoBench: `${BASE}img/deco-bench.webp`,
+  decoSign: `${BASE}img/deco-sign.webp`,
   /** landmark looks by level (features/town/townLooks.ts; the plain td-<b> above is "complete", Lv5); loaded only when shown */
   tdLumberRuin: `${BASE}img/td-lumber-ruin.webp`,
   tdLumberRepaired: `${BASE}img/td-lumber-repaired.webp`,
@@ -104,7 +109,10 @@ export const SFX_NAMES = [
 ] as const;
 export type SfxName = (typeof SFX_NAMES)[number];
 
-export const MUSIC_TRACKS = ['town', 'shop', 'battle', 'victory'] as const;
+export const MUSIC_TRACKS = ['town', 'shop', 'battle', 'tower_garden', 'tower_gate', 'tower_lanterns', 'tower_summit', 'victory'] as const;
+/** the Tower climb's music for a floor: one piece per 5-floor zone (garden F1-5, gate F6-10, lanterns F11-15, summit F16-20) */
+const TOWER_ZONE_TRACKS = ['tower_garden', 'tower_gate', 'tower_lanterns', 'tower_summit'] as const;
+export const towerMusic = (floor: number): MusicTrack => TOWER_ZONE_TRACKS[Math.max(0, Math.min(3, Math.floor((floor - 1) / 5)))];
 export type MusicTrack = (typeof MUSIC_TRACKS)[number];
 
 export const VOICE_KEYS = [

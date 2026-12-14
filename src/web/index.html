@@ -6,12 +6,32 @@
     <title>Mochi Moon: draft the build, it fights for you</title>
     <meta name="description" content="Mochi Moon is a cozy auto-battler. Pick a hero, stack skills that combo, and your build battles other players' builds. Free prototype on web and phone." />
     <meta name="theme-color" content="#211b44" />
+    <link rel="canonical" href="https://playmochimoon.com/" />
+    <link rel="alternate" hreflang="en" href="https://playmochimoon.com/?lang=en" />
+    <link rel="alternate" hreflang="th" href="https://playmochimoon.com/?lang=th" />
+    <link rel="alternate" hreflang="x-default" href="https://playmochimoon.com/" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Mochi Moon" />
+    <meta property="og:url" content="https://playmochimoon.com/" />
     <meta property="og:title" content="Mochi Moon: draft the build, it fights for you" />
-    <meta property="og:description" content="A cozy auto-battler. Free prototype on web and phone." />
-    <meta property="og:image" content="/assets/img/og.jpg" />
+    <meta property="og:description" content="A cozy auto-battler with an idle town. Draft the build, it fights for you. Free on web and phone, no sign-up." />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="th_TH" />
+    <meta property="og:image" content="https://playmochimoon.com/assets/img/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Mochi Moon: a bunny pounds mochi under the full moon, with a knight and a mage mochi" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="/assets/img/site/icon.webp" type="image/webp" />
+    <meta name="twitter:title" content="Mochi Moon: draft the build, it fights for you" />
+    <meta name="twitter:description" content="A cozy auto-battler with an idle town. Draft the build, it fights for you. Free on web and phone, no sign-up." />
+    <meta name="twitter:image" content="https://playmochimoon.com/assets/img/og.jpg" />
+    <meta name="twitter:image:alt" content="Mochi Moon: a bunny pounds mochi under the full moon, with a knight and a mage mochi" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/icons/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/icons/favicon-16.png" type="image/png" sizes="16x16" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <link rel="preload" as="image" type="image/webp" href="/assets/img/site/group-compact.webp" media="(max-width: 640px) and (orientation: portrait), (max-height: 520px)" />
     <link rel="preload" as="image" type="image/webp" href="/assets/img/site/group-wide-l.webp" media="(min-width: 1500px) and (min-height: 521px)" />
     <link rel="preload" as="image" type="image/webp" href="/assets/img/site/group-wide.webp" media="(min-width: 641px) and (max-width: 1499px) and (min-height: 521px)" />
@@ -19,9 +39,46 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;700&family=Mitr:wght@500&display=swap" rel="stylesheet" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://playmochimoon.com/#website",
+            "url": "https://playmochimoon.com/",
+            "name": "Mochi Moon",
+            "inLanguage": ["en", "th"]
+          },
+          {
+            "@type": "VideoGame",
+            "@id": "https://playmochimoon.com/#game",
+            "name": "Mochi Moon",
+            "url": "https://playmochimoon.com/",
+            "description": "A cozy async auto-battler with an idle town. Pick a hero, buy skills day by day, and your build fights other players' saved builds.",
+            "image": "https://playmochimoon.com/assets/img/og.jpg",
+            "genre": ["Auto battler", "Strategy", "Idle"],
+            "gamePlatform": ["Web browser", "Mobile web browser"],
+            "applicationCategory": "Game",
+            "operatingSystem": "Any (web browser)",
+            "inLanguage": ["en", "th"],
+            "playMode": "SinglePlayer",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "url": "https://playmochimoon.com/play" },
+            "isPartOf": { "@id": "https://playmochimoon.com/#website" },
+            "sameAs": ["https://www.youtube.com/@mochimoongame"]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="site"></div>
+    <noscript>
+      <h1>Mochi Moon: draft the build, it fights for you</h1>
+      <p>Mochi Moon is a cozy auto-battler with an idle town: pick a hero, buy skills day by day, and your build fights other players' builds. Free on web and phone, no sign-up. Please turn on JavaScript to see this page and to <a href="/play">play the game</a>.</p>
+      <p lang="th">Mochi Moon เกม auto-battler สุดน่ารักพร้อมเมืองที่ทำงานเองระหว่างรอบ เลือกฮีโร่ ซื้อสกิลทีละวัน แล้วบิลด์ของคุณจะสู้กับบิลด์ของผู้เล่นคนอื่น กรุณาเปิด JavaScript เพื่อดูหน้านี้และ<a href="/play">เข้าเล่นเกม</a></p>
+    </noscript>
     <script type="module" src="./landing/landing.ts"></script>
   </body>
 </html>

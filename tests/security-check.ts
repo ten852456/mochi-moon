@@ -587,3 +587,20 @@ check('honest run gets its reward', fin[0] === 200 && fin[1].reward.stardust > 0
   check('duel: it moves no rank, and the run of the saved build takes no extra fight', JSON.stringify((await get('/api/rank?playerId=' + P))[1]) === JSON.stringify(rank0) && (await post('/api/fight', { runId: P + '-r', playerId: P, name: 'DuelA', day: 1, rating: 1000, build }))[0] === 409);
   check('rematch: an entry that is not there → 409; with a build, or a bad number → 400', (await post('/api/duel', { playerId: P, rematch: 424242 }))[0] === 409 && (await post('/api/duel', { playerId: P, rematch: 1, build: mine }))[0] === 400 && (await post('/api/duel', { playerId: P, rematch: -1 }))[0] === 400);
 }
+
+// ---- Moon Gift, the daily reward (routes/daily.ts): one claim a Bangkok day by the server's clock ----
+{
+  const get = async (u: string) => { const r = await fetch(BASE + u); return [r.status, await r.json()] as const; };
+  const farm = async (p: string) => (await get('/api/farm?playerId=' + p))[1];
+  const P = 'sec-daily-' + Date.now();
+  check('daily: a bad or missing player id → 400', (await get('/api/daily'))[0] === 400 && (await get('/api/daily?playerId=' + encodeURIComponent('a b<script>')))[0] === 400 && (await post('/api/daily', {}))[0] === 400 && (await post('/api/daily', { playerId: '__proto__' }))[0] === 400);
+  const [g0, v0] = await get('/api/daily?playerId=' + P);
+  check('daily: a look creates nothing', g0 === 200 && v0.claimed === false && v0.n === 0 && (await farm(P)).stored === false);
+  // many at once from one player: exactly one claim pays; a day or step in the body changes nothing
+  const burst = await Promise.all(Array.from({ length: 8 }, () => post('/api/daily', { playerId: P, day: '2099-01-01', step: 6, now: Date.now() + 5 * 864e5 })));
+  const paid = burst.filter(([st]) => st === 200);
+  const f1 = await farm(P);
+  check('daily: 8 claims sent at once → exactly one pays (step 1), the rest are 409', paid.length === 1 && burst.filter(([st, j]) => st === 409 && j.code === 'claimed').length === 7 && paid[0][1].paidStep === 0 && f1.res.wood === 30 + paid[0][1].got.wood && f1.tickets === 0, `${paid.length} paid, wood ${f1.res.wood}`);
+  const [, v1] = await get('/api/daily?playerId=' + P);
+  check('daily: after it the track says claimed, 1 claim, next step 2', v1.claimed === true && v1.n === 1 && v1.step === 1);
+}

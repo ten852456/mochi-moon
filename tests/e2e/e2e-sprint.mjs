@@ -1,8 +1,8 @@
 // Moon Sprint (sim v23: the 5-win Casual run). Usage: node e2e-sprint.mjs <baseUrl> <outDir>   (README.md; a fresh server)
 // At 1280x800 (English) and 390x844 (touch, Thai). One new player per viewport:
-// 1. the hero pick (Casual) offers "Sprint · 5 wins · ~14 min" and "Classic · 10 wins · ~25 min" (2 min a day until
-//    this player's days are measured); Classic is chosen until the player chooses; nothing overlaps, with a hero
-//    card closed and open; Ranked has no such choice;
+// 1. the hero pick's moon names the Sprint until the player chooses; a tap on it opens one card per mode: "Sprint ·
+//    5 wins · ~14 min", "Classic · 10 wins · ~25 min" (2 min a day until this player's days are measured), Ranked;
+//    nothing overlaps, with a hero card closed and open; Ranked keeps the Casual run's size;
 // 2. Sprint is chosen and remembered; the run starts on the day-1 relic the server dealt, with 8 HP and 9 gold;
 //    `run_start` carries rules: sprint; the shop counts wins of 5 and the ult's Lv2 asks for 1 Lv3;
 // 3. the run is played to its end through the UI (Pick for me, Fight, Skip): the server takes every fight;
@@ -94,34 +94,41 @@ async function sprint(vp) {
     return events.filter((x) => x.e === e && f(x));
   };
   try {
-    // ---- 1. the choice ----
+    // ---- 1. the choice: the moon above the heroes names the mode, a tap on it opens one card per mode ----
     await toPick(s);
-    const labels = await s.p.$$eval('.rules-tab', (bs) => bs.map((b) => `${b.getAttribute('aria-label')}|${b.getAttribute('aria-selected')}`));
-    ok(`${L}: the Casual hero pick offers Sprint and Classic with their sizes; with no choice made yet the Sprint is chosen`, labels.length === 2 && (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === null && (en
-      ? labels[0] === 'Sprint · 5 wins · ~14 min|true' && labels[1] === 'Classic · 10 wins · ~25 min|false'
-      : labels[0] === 'สปรินต์ · ชนะ 5 · ~14 นาที|true' && labels[1] === 'คลาสสิก · ชนะ 10 · ~25 นาที|false'), labels.join(' / '));
-    const note = (await s.text('.rules-note')).trim();
-    ok(`${L}: one line under the choice says what only Classic gives`, note === (en ? 'Hero Book, crowns and Tower: Classic only' : 'สมุดฮีโร่ มงกุฎ หอคอย: คลาสสิกเท่านั้น') && (await s.p.$eval('.rules-note', (e) => e.getClientRects().length === 1 && e.scrollWidth <= e.clientWidth + 1)), note);
-    const WATCH = ['.rules-tab', '.rules-note', '.mode-tabs .mode', '.pk-card', '.pk-title', '.pk-rules', '.pk-top .back', '.pk-top .name'];
-    let b = await boxes(s, WATCH);
-    ok(`${L}: pick (no card open): the choice, the mode tabs, the cards and the title are on the screen, reachable, none over another`, b.n >= 9 && !b.off.length && !b.covered.length && !b.over.length, JSON.stringify(b));
-    await s.fits('hero pick with the run-length choice');
-    await s.shot('pick-choice-default');
-    await s.tap('.rules-tab[data-i="classic"]', 500);
-    ok(`${L}: Classic chosen: the pick says 10 wins and 16 HP, and the choice is remembered`, /10/.test(await s.text('.pk-rules')) && /16 HP/.test(await s.text('.pk-rules')) && (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === 'classic' && (await s.p.getAttribute('.rules-tab[data-i="classic"]', 'aria-selected')) === 'true', await s.text('.pk-rules'));
+    const chip = (await s.text('.amm-chip')).replace(/\s+/g, ' ').trim();
+    ok(`${L}: with no choice made yet the moon names the Sprint, 5 wins, ~14 min`, (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === null && (en ? /Sprint.*5 wins · ~14 min/ : /สปรินต์.*ชนะ 5 · ~14 นาที/).test(chip) && (await s.count('.amm-moon.amm-sprint')) === 1, chip);
+    let b = await boxes(s, ['.amm-moon', '.amm-chip', '.pk-card', '.pk-title', '.pk-rules', '.pk-top .back', '.pk-top .name']);
+    ok(`${L}: pick (no card open): the moon, its chip, the cards and the title are on the screen, reachable, none over another`, b.n >= 7 && !b.off.length && !b.covered.length && !b.over.length, JSON.stringify(b));
+    await s.fits('hero pick with the moon');
+    await s.shot('pick-moon-default');
+    ok(`${L}: a tap on the moon opens the mode cards`, await s.pickMode('sprint', { keepOpen: true }));
+    await s.p.waitForTimeout(500);
+    const cards = await s.p.$$eval('.amm-card', (bs) => bs.map((c) => ({ id: c.getAttribute('data-i'), on: c.classList.contains('on'), meta: (c.querySelector('.amm-meta')?.textContent ?? '').trim(), note: (c.querySelector('.amm-note')?.textContent ?? '').trim() })));
+    const byId = Object.fromEntries(cards.map((c) => [c.id, c]));
+    ok(`${L}: the moon offers Sprint (chosen), Classic and Ranked with their sizes`, cards.length === 3 && byId.sprint?.on && !byId.classic?.on && (en
+      ? byId.sprint.meta === '5 wins · ~14 min' && byId.classic.meta === '10 wins · ~25 min'
+      : byId.sprint.meta === 'ชนะ 5 · ~14 นาที' && byId.classic.meta === 'ชนะ 10 · ~25 นาที'), JSON.stringify(cards));
+    ok(`${L}: the Classic card says what only Classic gives`, byId.classic?.note === (en ? 'Hero Book, crowns and Tower: Classic only' : 'สมุดฮีโร่ มงกุฎ หอคอย: คลาสสิกเท่านั้น'), byId.classic?.note);
+    b = await boxes(s, ['.amm-card', '.amm-keep'], []);
+    ok(`${L}: the mode cards and Keep are on the screen, reachable, none over another`, b.n >= 4 && !b.off.length && !b.covered.length && !b.over.length, JSON.stringify(b));
+    await s.shot('pick-moon-cards');
+    await s.tap('.amm-card[data-a="moonPick"][data-i="classic"]', 1600);
+    ok(`${L}: Classic chosen: the pick says 10 wins and 16 HP, and the choice is remembered`, /10/.test(await s.text('.pk-rules')) && /16 HP/.test(await s.text('.pk-rules')) && (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === 'classic' && (await s.count('.amm-moon.amm-classic')) === 1, await s.text('.pk-rules'));
     await s.shot('pick-choice-classic');
-    await s.tap('.rules-tab[data-i="sprint"]', 500);
+    await s.pickMode('sprint');
     const head = await s.text('.pk-rules');
-    ok(`${L}: Sprint chosen: the pick says 5 wins and 8 HP, and the choice is remembered`, /5/.test(head) && /8 HP/.test(head) && (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === 'sprint' && (await s.p.getAttribute('.rules-tab[data-i="sprint"]', 'aria-selected')) === 'true', head);
+    ok(`${L}: Sprint chosen: the pick says 5 wins and 8 HP, and the choice is remembered`, /5/.test(head) && /8 HP/.test(head) && (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === 'sprint' && (await s.count('.amm-moon.amm-sprint')) === 1, head);
     await s.shot('pick-choice-sprint');
-    await s.tap('.mode-tabs .ranked', 500);
-    ok(`${L}: Ranked has no run-length choice and says 10 wins, 16 HP`, (await s.count('.rules-tab')) === 0 && /10/.test(await s.text('.pk-rules')) && /16 HP/.test(await s.text('.pk-rules')), await s.text('.pk-rules'));
-    await s.tap('.mode-tabs .casual', 500);
-    ok(`${L}: back on Casual the choice is still Sprint`, (await s.p.getAttribute('.rules-tab[data-i="sprint"]', 'aria-selected')) === 'true');
+    await s.pickMode('ranked');
+    ok(`${L}: Ranked says 10 wins, 16 HP and keeps the Casual run's size`, /10/.test(await s.text('.pk-rules')) && /16 HP/.test(await s.text('.pk-rules')) && (await s.count('.amm-moon.amm-ranked')) === 1 && (await s.p.evaluate(() => localStorage.getItem('mochi.rules'))) === 'sprint', await s.text('.pk-rules'));
+    await s.pickMode('sprint');
+    ok(`${L}: back on Casual the choice is still Sprint`, (await s.count('.amm-moon.amm-sprint')) === 1);
+    await s.p.waitForTimeout(900);
     await s.tap('.pk-card', 1100);
-    b = await boxes(s, ['.mode-tabs .mode', '.pk-start', '.pk-return', '.pk-card.focused', '.pk-stats']);
+    b = await boxes(s, ['.amm-chip', '.pk-start', '.pk-return', '.pk-card.focused', '.pk-stats']);
     const start = (await s.text('.pk-start')).trim();
-    ok(`${L}: pick (a card open): the mode tabs, the card, the radar and Start are on the screen, reachable, none over another; Start names the Sprint`, b.n >= 5 && !b.off.length && !b.covered.length && !b.over.length && (en ? /Start Sprint/ : /เริ่มสปรินต์/).test(start), `${start} ${JSON.stringify(b)}`);
+    ok(`${L}: pick (a card open): the moon's chip, the card, the radar and Start are on the screen, reachable, none over another; Start names the Sprint`, b.n >= 4 && !b.off.length && !b.covered.length && !b.over.length && (en ? /Start Sprint/ : /เริ่มสปรินต์/).test(start), `${start} ${JSON.stringify(b)}`);
     await s.shot('pick-card-open-sprint');
 
     // ---- 2. the start ----
@@ -190,7 +197,8 @@ async function classic(vp) {
   });
   try {
     await toPick(s);
-    await s.tap('.rules-tab[data-i="classic"]', 500);
+    ok(`${L}: Classic is picked on the moon`, await s.pickMode('classic'));
+    await s.p.waitForTimeout(900);
     await s.tap('.pk-card', 1000);
     ok(`${L}: with Classic chosen, Start is the plain Start`, !/Sprint|สปรินต์/.test(await s.text('.pk-start')), await s.text('.pk-start'));
     await s.tap('.pk-start', 1800);

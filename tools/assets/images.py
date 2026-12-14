@@ -3,6 +3,7 @@ Usage: python tools/assets/images.py [raw_dir] [--wide]   (default tools/assets/
 --wide only rebuilds set 2 (wide backgrounds, panel texture, rotate hint, skill icons, archetype emblems).
 --stages only rebuilds the town landmark looks (td-<b>-<look>.webp).
 --rooms only rebuilds the Hatchery and the Dressing Room (td-hatch, td-wardrobe).
+--decor only rebuilds the town decorations (deco-<id>.webp, prompts/town-decor.txt).
 raw_dir must hold the source PNGs named as in SOURCES below (see docs/ops/ASSETS.md for the prompts).
 Magenta (#ff00ff) backgrounds are keyed out to alpha with spill removal."""
 import sys
@@ -98,7 +99,8 @@ def main():
         if keyed:
             img = key_magenta(img)
         if crop == "bbox":
-            bb = img.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+            # > 40, not > 0: a faint keying halo left td-tower with an empty left side (shown off its plot centre)
+            bb = img.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
             pad = 8
             img = img.crop((max(0, bb[0] - pad), max(0, bb[1] - pad), min(img.width, bb[2] + pad), min(img.height, bb[3] + pad)))
         elif crop:
@@ -239,6 +241,16 @@ def rooms_set():
         save_max(img, name, 60, q=86)
 
 
+def decor_set():
+    """Town decorations (prompts/town-decor.txt): small props between the landmarks, shown 24-56 px wide."""
+    for src in sorted((RAW / "decor").glob("deco-*.png")):
+        img = key_magenta(Image.open(src))
+        bb = img.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+        pad = 6
+        img = img.crop((max(0, bb[0] - pad), max(0, bb[1] - pad), min(img.width, bb[2] + pad), min(img.height, bb[3] + pad)))
+        save_max(fit(img, 200), src.stem, 30, q=86)
+
+
 def split_egg(img):
     """The Hatchery's big egg on its own layer (it wobbles behind the straw): the house without it, and the egg with the
     part under the straw filled in. line = the straw's front edge in this raw at 360 px wide: redo it with a new raw."""
@@ -280,6 +292,8 @@ if __name__ == "__main__":
         wide_set()
     elif "--rooms" in sys.argv:
         rooms_set()
+    elif "--decor" in sys.argv:
+        decor_set()
     elif "--stages" in sys.argv:
         stages_set()
     else:

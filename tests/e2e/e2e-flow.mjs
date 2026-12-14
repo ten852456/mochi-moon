@@ -2,7 +2,8 @@
 // 1. The town's Today card for a player whose Tower opened by a first Seal: under 3 hero builds it says what a climb
 //    needs (n/3) and leads there (the free taster, then the Arena); with 3 builds it counts the climbs left.
 // 2. A route to feedback on the screens without the header or its gear (a Tower climb and a fight playing) and one
-//    tap from a fight's result and from the run end; the form never stops the screen under it.
+//    tap from a fight's result and from the run end; the form never stops the screen under it. On a Tower climb, Speed
+//    and Skip are on the scene, not only in the closed details drawer.
 // The Seal and the builds are given with the admin API, so the server needs ADMIN_TOKEN (32+ characters).
 import { BASE, VIEWPORTS, ok, session, summary } from './lib.mjs';
 
@@ -90,6 +91,18 @@ async function play(vp) {
     if (await s.waitFor('.st-root.zone', 8000)) await s.tap('.st-skip', 900);
     ok(`${L}: the free floor plays`, await s.waitView('towerClimb', 8000));
     await s.p.waitForTimeout(600);
+    // Speed and Skip sit on the scene: in view and in reach with the details drawer closed (phones keep it closed)
+    const ctl = await s.p.evaluate(() => {
+      const vw = innerWidth, vh = innerHeight;
+      const inView = (q) => {
+        const el = document.querySelector(q);
+        const r = el?.getBoundingClientRect();
+        if (!r || r.width < 1) return false;
+        return r.left >= 0 && r.top >= 0 && r.right <= vw && r.bottom <= vh && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(q) === el;
+      };
+      return { closed: !document.querySelector('.tclimbv.tc-open'), speed: inView('.tc-ctl [data-a="tcSpeed"]'), skip: inView('.tc-ctl [data-a="tcSkip"]') };
+    });
+    ok(`${L}: tower climb: Speed and Skip are on the screen with the drawer closed`, ctl.closed && ctl.speed && ctl.skip, JSON.stringify(ctl));
     await feedbackHere(s, L, 'tower climb', '.tclimbv [data-fb]', ['towerClimb']);
     await s.fits('tower climb');
     await s.tap('[data-a="tcBack"]', 1200);

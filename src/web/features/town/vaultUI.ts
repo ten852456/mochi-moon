@@ -4,6 +4,7 @@
 // Nothing here ever enters a run or a Ranked build (Arena equality).
 import { api, type SealOfferView, type SealView, type VaultOpReq, type VaultView } from '../../app/api';
 import { LINE_COLORS } from '../../art/assets';
+import * as DE from '../event/dailyEvent';
 import { L } from '../../../shared/i18n';
 import { CRACK_ODDS, DISSOLVE_SHARE, GLOW_MOON, LINE_RANK_C, MAIL_MAX, MERGE_CRYSTAL, MERGE_MAX_ROLL, MERGE_N, SEAL_D_WINS, SEAL_C_WINS, TRAY_HOURS, TRAY_MAX, crackCost } from '../../../shared/vault';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -13,9 +14,12 @@ import * as M from '../records/meta';
 import { nWins } from '../records/records';
 import { esc } from '../../ui/html';
 import { costHTML, farm } from './farmUI';
-import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealOn, sealRef, towerStatsHTML } from './itemCards';
+import { autoCompare, buildBtn, compareBtn } from './buildView';
+import { heroFace, itemAttr, kitIcon, kitOn, kitRef, resImg, sealChip, sealIcon, sealLinkChip, sealOn, sealRef, towerStatsHTML } from './itemCards';
+import { sealLink } from '../../../sim/tower';
+import { chainOn } from '../chain/chainMode';
 import { setGearOn, setMarketOpen } from './itemFacts';
-import { ACTION, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
+import { ACTION, linkX, resFacts, sealFx, sealGrade, sealName, sealWhen, type SealLike } from './itemFacts';
 
 export let vault: VaultView | null = null;
 /** the Tower screen's craft and Kit buttons answer with a fresh store */
@@ -66,14 +70,29 @@ function claimBtn(o: SealOfferView, v: VaultView) {
   return `<button class="small primary" data-a="vaultClaim" data-i="${esc(o.id)}" ${room ? '' : 'disabled'}>${room ? L('เข้าคลัง', 'Take in') : L('คลังเต็ม', 'Stash full')}</button>`;
 }
 /** a new Seal not worn yet: put it on a hero, the run's hero first when it has none (the suggested one is highlighted) */
+/** the Seal link a hero's kept build would give this Seal (0 = none or no build) */
+const linkTier = (h: string, line: Line) => {
+  const b = chainOn() ? undefined : vault?.saves[h]?.build;
+  return b ? sealLink(b, line) : 0;
+};
+/** a small "🔗×1.5" on a hero button when the Seal would link with that hero's build */
+const linkBadge = (h: string, line: Line) => {
+  const t = linkTier(h, line);
+  return t ? `<i class="it-face-link" style="--c:${LINE_COLORS[line]}">🔗${linkX(t)}</i>` : '';
+};
 function equipSuggest(s: SealView, runHero: string): string {
   const owned = farm?.owned ?? [];
   const seals = vault?.seals ?? [];
   const free = owned.filter((h) => !seals.some((x) => x.on === h));
-  const order = [...free.filter((h) => h === runHero), ...free.filter((h) => h !== runHero)].slice(0, 3);
+  // the hero whose build links best comes first (the run's hero first among equals)
+  const order = [...free.filter((h) => h === runHero), ...free.filter((h) => h !== runHero)]
+    .map((h, i) => ({ h, i, t: linkTier(h, s.line) }))
+    .sort((a, b) => b.t - a.t || a.i - b.i)
+    .map((x) => x.h)
+    .slice(0, 3);
   if (!order.length) return `<small class="muted">${L('ฮีโร่ทุกตัวมีตราแล้ว · สลับได้ที่หอฮีโร่', 'every hero wears one · swap in the Hero Hall')}</small>`;
   return `<span class="it-pick re-equip">${order
-    .map((h, i) => `<button class="small${i === 0 ? ' primary re-suggest' : ''}" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}">${heroFace(h)} ${L(`ติดให้${name(h)}`, `Put on ${name(h)}`)}</button>`)
+    .map((h, i) => `<button class="small${i === 0 ? ' primary re-suggest' : ''}" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}">${heroFace(h)} ${L(`ติดให้${name(h)}`, `Put on ${name(h)}`)}${linkBadge(h, s.line)}</button>`)
     .join('')}</span>`;
 }
 
@@ -114,9 +133,9 @@ function stashRow(s: SealView, owned: string[], seals: SealView[]) {
   const free = owned.filter((h) => !seals.some((x) => x.on === h));
   // owner 2026-12-03: who wears it, with the hero's picture
   const action = s.on
-    ? `<span class="it-on v-wearer" style="--c:${LINE_COLORS[s.line]}">${heroFace(s.on)}<span><small>${L('ติดอยู่กับ', 'worn by')}</small><b>${esc(name(s.on))}</b></span></span><button class="small" data-a="vaultUnequip" data-i="${esc(s.id)}">${L('ถอด', 'Take off')}</button>`
+    ? `<span class="it-on v-wearer" style="--c:${LINE_COLORS[s.line]}">${heroFace(s.on)}<span><small>${L('ติดอยู่กับ', 'worn by')}</small><b>${esc(name(s.on))}</b></span></span>${sealLinkChip(vault?.saves[s.on]?.build, s.line)}<button class="small" data-a="vaultUnequip" data-i="${esc(s.id)}">${L('ถอด', 'Take off')}</button>`
     : free.length
-      ? `<span class="it-pick"><small>${L('ใส่ให้ (แล้วผูกบัญชี)', 'Put on (then bound)')}</small>${free.map((h) => `<button class="it-face" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}" aria-label="${esc(L(`ใส่ให้ ${name(h)}`, `Put on ${name(h)}`))}">${heroFace(h)}<span>${esc(name(h))}</span></button>`).join('')}</span>`
+      ? `<span class="it-pick"><small>${L('ใส่ให้ (แล้วผูกบัญชี)', 'Put on (then bound)')}</small>${free.map((h) => `<button class="it-face" data-a="vaultEquip" data-i="${esc(s.id)}" data-h="${esc(h)}" aria-label="${esc(L(`ใส่ให้ ${name(h)}`, `Put on ${name(h)}`))}">${heroFace(h)}<span>${esc(name(h))}</span>${linkBadge(h, s.line)}</button>`).join('')}</span>`
       : `<span class="muted small">${L('ฮีโร่ทุกตัวมีตราแล้ว', 'every hero wears one')}</span>`;
   const note = [
     s.bright ? `<span class="vbright">Bright #${s.bright}</span>` : '',
@@ -195,7 +214,7 @@ export function bookHTML(): string {
     const [seal, kit] = [sealOn(h), kitOn(h)];
     const cur = s ? L(`ชนะ ${s.wins} แพ้ ${s.losses} (${s.mode === 'ranked' ? 'แรงค์' : 'ทั่วไป'})`, `${s.wins} W ${s.losses} L (${s.mode})`) : L('ยังไม่มี', 'none yet');
     const ask = p ? replaceAsk(h, s, p, owned.includes(h)) : '';
-    return `<div class="vsave">${heroFace(h)}<b>${esc(name(h))}</b> <span class="small">${cur}</span>${s ? `${towerStatsHTML(h)}<span class="tw-gear">${seal ? sealChip(seal) : ''}${kit ? `<span class="it-chip"${itemAttr(kitRef(kit))} style="--c:#ffd572">${kitIcon(kit.tier)}<b>T${kit.tier}</b></span>` : ''}</span>` : ''}${ask}</div>`;
+    return `<div class="vsave">${heroFace(h)}<b>${esc(name(h))}</b> ${s ? buildBtn(h) : `<span class="small">${cur}</span>`}${s ? `${towerStatsHTML(h)}<span class="tw-gear">${seal ? sealChip(seal) + sealLinkChip(s.build, seal.line) : ''}${kit ? `<span class="it-chip"${itemAttr(kitRef(kit))} style="--c:#ffd572">${kitIcon(kit.tier)}<b>T${kit.tier}</b></span>` : ''}</span>` : ''}${ask}</div>`;
   };
   return `<div class="fvault"><h4>${L('สมุดฮีโร่', 'Hero Book')} <small class="muted">${L('build ที่เก็บไว้ของฮีโร่แต่ละตัว ใช้เป็นทีมในหอเวท', 'one kept build per hero: your Tower roster')}</small></h4>${heroes.map(row).join('')}</div>`;
 }
@@ -203,10 +222,11 @@ export function bookHTML(): string {
 function replaceAsk(h: string, s: VaultView['saves'][string] | undefined, p: VaultView['pending'][string], owned: boolean) {
   if (!owned)
     return `<p class="small">${L(`รอบล่าสุด (ชนะ ${p.wins}) รอไว้ · รับ ${esc(name(h))} ที่หอฮีโร่ก่อนจึงจะเก็บได้`, `The last run (${nWins(p.wins)}) is waiting · adopt ${esc(name(h))} in the Hero Hall to keep it`)}</p>`;
-  const q = s
-    ? L(`แทน build ของ ${esc(name(h))} (ชนะ ${s.wins}) ด้วยรอบนี้ (ชนะ ${p.wins})?`, `Replace ${esc(name(h))}'s Save (${nWins(s.wins)}) with this run (${nWins(p.wins)})?`)
-    : L(`เก็บรอบนี้ (ชนะ ${p.wins}) เป็น build ของ ${esc(name(h))}?`, `Keep this run (${nWins(p.wins)}) as ${esc(name(h))}'s Save?`);
-  return `<p class="vask small">${q} <button class="small primary" data-a="vaultKeep" data-i="${esc(h)}">${s ? L('แทนที่', 'Replace') : L('เก็บ', 'Keep')}</button><button class="small" data-a="vaultDrop" data-i="${esc(h)}">${s ? L('เก็บของเดิม', 'Keep the old one') : L('ไม่เก็บ', 'Skip')}</button></p>`;
+  // a kept build is replaced only through the compare popup (2 steps: compare, then confirm)
+  if (s)
+    return `<p class="vask small">${L(`มี build ใหม่ (ชนะ ${p.wins}) รอเทียบกับ build ที่เก็บไว้ (ชนะ ${s.wins})`, `A new build (${nWins(p.wins)}) waits to be compared with the kept one (${nWins(s.wins)})`)} ${compareBtn(h)}<button class="small" data-a="vaultDrop" data-i="${esc(h)}">${L('เก็บของเดิม', 'Keep the old one')}</button></p>`;
+  const q = L(`เก็บรอบนี้ (ชนะ ${p.wins}) เป็น build ของ ${esc(name(h))}?`, `Keep this run (${nWins(p.wins)}) as ${esc(name(h))}'s Save?`);
+  return `<p class="vask small">${q} <button class="small primary" data-a="vaultKeep" data-i="${esc(h)}">${L('เก็บ', 'Keep')}</button><button class="small" data-a="vaultDrop" data-i="${esc(h)}">${L('ไม่เก็บ', 'Skip')}</button></p>`;
 }
 export const hallVaultHTML = () => trayHTML() + stashHTML() + bookHTML();
 
@@ -246,9 +266,13 @@ export function receiptHTML(hero: string, runId: string, r: M.FinishRunResult | 
       : L('คลังตราเต็ม (30): รออยู่ในถาดตราที่หอฮีโร่', 'your stash is full (30): it waits in the Seal tray in the Hero Hall');
     parts.push(`<div class="it-row line-${r.seal.line}">${sealCell(r.seal, where)}<div class="it-act">${act}</div></div>`);
   }
+  if (r.eventReward) parts.push(DE.eventPaidHTML(r.eventReward));
   if (r.lightCore) parts.push(`<p>✓ ${L('ได้แกนแสง 1 อัน: ใช้ทำโคมนำทางที่หอคอย', 'Got 1 light core: it makes a guiding lantern in the Tower')}</p>`);
   if (r.saved) parts.push(`<p>✓ ${L(`เก็บ build นี้ลงสมุดฮีโร่ของ ${esc(name(hero))} แล้ว`, `Saved to ${esc(name(hero))}'s Hero Book page`)}</p>`);
-  else if (v?.pending[hero]?.runId === runId) parts.push(replaceAsk(hero, v.saves[hero], v.pending[hero], (farm?.owned ?? []).includes(hero)));
+  else if (v?.pending[hero]?.runId === runId) {
+    autoCompare(hero, runId);
+    parts.push(replaceAsk(hero, v.saves[hero], v.pending[hero], (farm?.owned ?? []).includes(hero)));
+  }
   return parts.length ? `<div class="re-vault fvault">${parts.join('')}</div>` : '';
 }
 

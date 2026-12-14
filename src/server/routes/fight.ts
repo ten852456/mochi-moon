@@ -11,7 +11,9 @@ import { PER_DAY_CAP, SPRINT_PER_DAY_CAP, db, save, type BotTier, type FightRec,
 import { startRunGate, type RunStart } from './farm';
 import { recordDefense } from './defense';
 import { sprintSeedOf, takeSprintStart } from './sprint';
-import { MAX_DAY, cleanId, cleanName, cleanRating, intIn, relicOfferCheck, serverRelicOffer, spendCheck, validateBuild, type RunRecord } from '../game/validate';
+import { MAX_DAY, cleanId, cleanName, cleanRating, eventCheck, intIn, relicOfferCheck, serverRelicOffer, spendCheck, validateBuild, type RunRecord } from '../game/validate';
+import { cleanEvent, eventFightOpts } from '../../sim/events';
+import { claimEvent } from './event';
 
 import { cardOf } from '../game/rank';
 import { bad, type Res } from '../http/http';
@@ -178,6 +180,12 @@ export function handleFight(body: any, ip = '?'): Res {
   // (an easy bot with one skill, a fight the player wins). The server decides everything; the client only asks.
   const tutorial = body?.tutorial === true && day === 1 && !prev && !Object.hasOwn(db.tutorials, playerId);
   if (tutorial && rules.id === 'sprint') return { status: 400, json: { error: 'the guided first run is a Classic run', code: 'sprint_casual_only' } };
+  // Daily Event (src/sim/events.ts): a Casual or Moon Sprint run plays under the event of the day it started, which its
+  // first fight names (claimEvent: today's or yesterday's real event, else none) and its record keeps from then on.
+  // Never Ranked (arena equality: the Ranked fight stays the plain one, as on chain) and never the guided first fight.
+  const event = prev ? cleanEvent(prev.event) : tutorial || body?.tutorial === true || body?.mode === 'ranked' ? null : claimEvent(body?.event);
+  const evErr = eventCheck(event, build);
+  if (evErr) return bad(evErr);
   // Farm (docs/design/FARM.md): day 1 of a new run uses a free run or a ticket. Casual: the hero must be owned or in
   // today's rotation; Ranked (v5.1): body.seed must be the offer seed the server issued this player, and the hero one it offers. The tutorial run is free. Nothing is spent when the gate says no.
   // Arena modes: Casual is free, Ranked costs a ticket (body.mode === 'ranked'; anything else is casual).
@@ -211,7 +219,9 @@ export function handleFight(body: any, ip = '?'): Res {
     opp = { name: `AI · ${HEROES_BY_ID[aiB.hero].name}`, build: aiB, rating, ai: true, tier };
   }
 
-  result ??= simulate(build, opp.build, seed, day);
+  // the event's rule goes to both sides alike (the opponent's saved build fights under today's rule too)
+  result ??= simulate(build, opp.build, seed, day, eventFightOpts(event, build, opp.build));
+  delete result.left; // a start state also returns the Tower's carry-over: not part of an Arena fight
   const won = result.winner === 0;
   /** the id of this day's saved build (made below): the owner of the build it met may ask for a rematch against it */
   const snapId = randomUUID();
@@ -236,6 +246,7 @@ export function handleFight(body: any, ip = '?'): Res {
     if (rules.id === 'sprint' && start.mode === 'casual') track.rules = 'sprint';
     if (start.shiny) track.shiny = true;
     if (start.casualNth) track.casualNth = start.casualNth;
+    if (event && start.mode === 'casual') track.event = event;
   }
   track.build = build;
   track.spent = way.spent;
@@ -286,7 +297,7 @@ export function handleFight(body: any, ip = '?'): Res {
   const fight: FightRec = {
     id: randomUUID().slice(0, 8), day, seed,
     a: { name, build }, b: { name: opp.name, build: opp.build, ai: opp.ai, ...(opp.tier ? { tier: opp.tier } : {}) },
-    winner: result.winner, v: SIM_VERSION, createdAt: Date.now(),
+    winner: result.winner, v: SIM_VERSION, createdAt: Date.now(), ...(event ? { event } : {}),
   };
   db.fights.push(fight);
   save();
@@ -302,6 +313,8 @@ export function handleFight(body: any, ip = '?'): Res {
         line: lineOf(opp.build), build: opp.build, rating: opp.rating, ...(opp.snap?.shiny ? { shiny: true } : {}),
       },
       mode: track.mode ?? 'ranked', ...(track.rules ? { rules: track.rules } : {}), ...(track.shiny ? { shiny: true } : {}),
+      // the Daily Event this fight was fought under (the run's): the browser replays it with the same rule
+      ...(event ? { event } : {}),
       match: { window, pool: pool.length },
       ...(tutorial ? { tutorial: true } : {}),
       // hidden marks this fight revealed: list index → kind (the server's roll)

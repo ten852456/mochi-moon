@@ -4,6 +4,7 @@
 // Keep "Known issues" current: add what a round turns up, remove what a release fixes.
 import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
 import { esc } from '../ui/html';
+import { followLangInUrl, setPageMeta, urlLang } from '../ui/pageMeta';
 import type { SiteFacts } from '../landing/siteFacts';
 import './playtest.css';
 
@@ -13,6 +14,8 @@ declare const __APP_VERSION__: string;
 type Lang = 'th' | 'en';
 const LANG_KEY = 'mochi.lang';
 let lang: Lang = (() => {
+  const inUrl = urlLang();
+  if (inUrl) return inUrl;
   try {
     const s = localStorage.getItem(LANG_KEY);
     if (s === 'th' || s === 'en') return s;
@@ -62,8 +65,7 @@ const list = (rows: [string, string][], tag: 'ol' | 'ul') => `<${tag}>${rows.map
 const path = (steps: string[]) => `<p class="path">${steps.map((s) => `<span>${s}</span>`).join('<i>→</i>')}</p>`;
 
 function render() {
-  document.documentElement.lang = lang;
-  document.title = t('คู่มือผู้ทดสอบ Mochi Moon', 'Mochi Moon playtest guide');
+  setPageMeta(lang, '/playtest', t('คู่มือผู้ทดสอบ Mochi Moon', 'Mochi Moon playtest guide'), t('สำหรับผู้ทดสอบ Mochi Moon: ควรลองอะไรในรอบแรกๆ ส่งความเห็นจากในเกมยังไง และปัญหาที่เรารู้อยู่แล้ว', 'For playtesters of Mochi Moon: what to try in your first sessions, how to send feedback from inside the game, and the issues we already know about.'));
   document.getElementById('pt')!.innerHTML = `
   <header class="top">
     <a class="brand" href="/" aria-label="Mochi Moon"><img src="/assets/img/logo.webp" alt="Mochi Moon" width="110" height="38"></a>
@@ -116,6 +118,7 @@ document.addEventListener('click', (e) => {
   const b = (e.target as Element).closest<HTMLElement>('[data-lang]');
   if (!b) return;
   lang = b.dataset.lang === 'th' ? 'th' : 'en';
+  followLangInUrl(lang);
   try {
     localStorage.setItem(LANG_KEY, lang);
   } catch {

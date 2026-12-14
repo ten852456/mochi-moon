@@ -1,7 +1,13 @@
 import { climb as climbAgain } from '../src/sim/tower';
 // Tower API checks (src/server/routes/tower.ts), against a fresh server with an admin token:
 //   ADMIN_TOKEN=t DATA_DIR=<fresh dir> PORT=18xxx npm start   then   ADMIN_TOKEN=t BASE=http://localhost:18xxx npm run tower-api
+// With TOWER_GEAR=on (the playtest server) the Kit checks become equipment checks: the granted Kit turns into
+// equipment, a worn piece loses 1 climb on a counted climb, and Kit cannot be crafted. Run it once in each mode.
 const BASE = process.env.BASE ?? 'http://localhost:8787';
+/** the server's mode, read from the first store grant: Tower equipment (TOWER_GEAR=on) or Kit */
+let GEAR = false;
+let piece = '';
+let pieceLeft = 0;
 const TOKEN = process.env.ADMIN_TOKEN;
 if (!TOKEN) {
   console.error('tower-api needs ADMIN_TOKEN (the same one the server has)');
@@ -46,9 +52,21 @@ const climb = (b: Record<string, unknown> = {}) => post('/api/tower/climb', { pl
   }, true);
   check('admin grant: 3 Saves, a Seal, a Kit and supplies', s === 200, JSON.stringify(j.error ?? ''));
   const seal = j.vault?.seals?.[0]?.id;
-  const kit = j.vault?.kit?.[0]?.id;
-  const [se] = await post('/api/vault', { playerId: P, ops: [{ op: 'equip', id: seal, hero: 'knight' }, { op: 'equip', id: kit, hero: 'pyro' }] });
-  check('equip the Seal on the Knight and the Kit on the Pyro', se === 200);
+  GEAR = !!j.vault?.gear;
+  console.log(GEAR ? '(equipment mode: TOWER_GEAR=on)' : '(Kit mode)');
+  if (GEAR) {
+    // the grant adds the Kit after the bag opened: the next read of the store turns it into a weapon and an armour
+    const [, v0] = await get('/api/vault?playerId=' + P);
+    piece = v0.gear?.items?.find((g: { slot: string }) => g.slot === 'weapon')?.id;
+    check('equipment on: the granted Kit became equipment', v0.kit.length === 0 && !!piece, JSON.stringify({ kit: v0.kit.length, gear: v0.gear?.items?.length }));
+    const [se, je] = await post('/api/vault', { playerId: P, ops: [{ op: 'equip', id: seal, hero: 'knight' }, { op: 'gearEquip', id: piece, hero: 'pyro' }] });
+    pieceLeft = je.gear?.items?.find((g: { id: string }) => g.id === piece)?.left;
+    check('equip the Seal on the Knight and a weapon on the Pyro', se === 200 && typeof pieceLeft === 'number', JSON.stringify(je.error ?? pieceLeft));
+  } else {
+    const kit = j.vault?.kit?.[0]?.id;
+    const [se] = await post('/api/vault', { playerId: P, ops: [{ op: 'equip', id: seal, hero: 'knight' }, { op: 'equip', id: kit, hero: 'pyro' }] });
+    check('equip the Seal on the Knight and the Kit on the Pyro', se === 200);
+  }
   check('a Save grant needs the token', (await post('/api/admin/vault/grant', { playerId: P, grants: [{ kind: 'save', hero: 'witch' }] }))[0] !== 200);
 }
 // bad teams
@@ -74,7 +92,10 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   check('counted: supplies the climb used are gone', j.supplies.ration === 2 - j.climb.used.ration && j.supplies.spareHeart === 1 - j.climb.used.spareHeart);
   check('counted: first clears at F5 / F10 / F15 / F20', JSON.stringify(j.rewards.firstClear) === JSON.stringify([5, 10, 15, 20].filter((n) => reached >= n)), `F${reached}`);
   const [, v] = await get('/api/vault?playerId=' + P);
-  check('counted: the Seal wore 1 use and the Kit 2', v.seals[0].uses === 44 && v.kit[0].uses === 18, `${v.seals[0]?.uses} ${v.kit[0]?.uses}`);
+  if (GEAR) {
+    const left = v.gear?.items?.find((g: { id: string }) => g.id === piece)?.left;
+    check('counted: the Seal wore 1 use and the worn weapon 1 climb', v.seals[0].uses === 44 && left === pieceLeft - 1, `${v.seals[0]?.uses} ${pieceLeft} → ${left}`);
+  } else check('counted: the Seal wore 1 use and the Kit 2', v.seals[0].uses === 44 && v.kit[0].uses === 18, `${v.seals[0]?.uses} ${v.kit[0]?.uses}`);
   check('counted: no second counted climb today', (await climb({ counted: true }))[1].error === 'no counted climb left today');
   const [, g] = await get('/api/tower?playerId=' + P);
   check('the board shows me in all three columns', g.board.mine?.climbs === 1 && g.board.fair.some((r: { me: boolean }) => r.me) && g.board.full.some((r: { me: boolean }) => r.me), JSON.stringify(g.board.mine));
@@ -98,8 +119,14 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   const [s1, f] = await post('/api/farm', { playerId: P, ops: [{ op: 'collect' }] });
   check('craft: collected wood and ore', s1 === 200 && f.res.wood >= 65 && f.res.ore >= 40, JSON.stringify(f.res));
   check('craft: a bad item → 400', (await post('/api/tower/craft', { playerId: P, item: 'kit3' }))[0] === 400);
-  const [s2, k] = await post('/api/tower/craft', { playerId: P, item: 'kit1' });
-  check('craft: Kit T1 costs 40 ore + 20 wood and lands in the store', s2 === 200 && k.res.ore === f.res.ore - 40 && k.res.wood === f.res.wood - 20 && k.vault.kit.some((x: { tier: number }) => x.tier === 1) && k.left.crafts === 3, JSON.stringify(k.error ?? k.left));
+  if (GEAR) {
+    check('craft: equipment on, Kit cannot be made', (await post('/api/tower/craft', { playerId: P, item: 'kit1' }))[0] === 400);
+    const [s2, k] = await post('/api/tower/craft', { playerId: P, item: 'ration' });
+    check('craft: a Ration is paid from the town and lands in the store', s2 === 200 && (k.res.wood < f.res.wood || k.res.ore < f.res.ore || k.res.crystal < f.res.crystal) && k.left.crafts === 3, JSON.stringify(k.error ?? k.left));
+  } else {
+    const [s2, k] = await post('/api/tower/craft', { playerId: P, item: 'kit1' });
+    check('craft: Kit T1 costs 40 ore + 20 wood and lands in the store', s2 === 200 && k.res.ore === f.res.ore - 40 && k.res.wood === f.res.wood - 20 && k.vault.kit.some((x: { tier: number }) => x.tier === 1) && k.left.crafts === 3, JSON.stringify(k.error ?? k.left));
+  }
   for (let i = 0; i < 3; i++) await post('/api/tower/craft', { playerId: P, item: 'ration' });
   const [s3, j3] = await post('/api/tower/craft', { playerId: P, item: 'ration' });
   check('craft: 4 a day', s3 === 409 && j3.error === 'no crafts left today');
@@ -148,7 +175,7 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
 {
   const r = await fetch(BASE + '/api/admin/v51?days=2', { headers: { authorization: 'Bearer ' + TOKEN } });
   const j = await r.json();
-  check('telemetry: climbs, crafts, Cracks and the stock show in /api/admin/v51', r.status === 200 && j.tower.climbs >= 2 && j.tower.counted >= 1 && j.crafts.ration >= 3 && j.crafts.kit1 >= 1 && j.cracks.steps >= 1 && j.seals.equips >= 1 && typeof j.stockNow?.moonstoneBound === 'number', JSON.stringify({ t: j.tower, c: j.crafts, k: j.cracks }));
+  check('telemetry: climbs, crafts, Cracks and the stock show in /api/admin/v51', r.status === 200 && j.tower.climbs >= 2 && j.tower.counted >= 1 && j.crafts.ration >= 3 && (GEAR || j.crafts.kit1 >= 1) && j.cracks.steps >= 1 && j.seals.equips >= 1 && typeof j.stockNow?.moonstoneBound === 'number', JSON.stringify({ t: j.tower, c: j.crafts, k: j.cracks }));
   check('telemetry: needs the admin token', (await fetch(BASE + '/api/admin/v51')).status === 401);
 }
 

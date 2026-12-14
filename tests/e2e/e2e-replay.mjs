@@ -44,6 +44,12 @@ async function toRunEnd(s) {
   await s.p.waitForTimeout(1500);
   await s.waitFor('.tn-play', 6000);
   await s.tap('.tn-play[data-a="enterArena"]', 300);
+  // a run whose reward came in no longer opens first after a reload: Play opens the hero pick, whose "Last run" opens it
+  for (let i = 0; i < 20 && !['title', 'over'].includes(await s.view()); i++) await s.p.waitForTimeout(200);
+  if ((await s.view()) === 'title') {
+    await s.waitFor('.pk-last', 4000);
+    await s.tap('.pk-last', 300);
+  }
   await s.waitFor('.re-wrap', 8000);
   await s.waitFor('.re-dust:not(.pending)', 8000);
   await s.p.waitForTimeout(2800);

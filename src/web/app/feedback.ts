@@ -160,9 +160,24 @@ export function feedbackBtnHTML(cls = '', label = false): string {
   return `<button type="button" class="fb-quick ${cls}" data-fb data-sfx="none" aria-label="${t}" title="${t}">💬${label ? ` ${L('ความเห็น', 'Feedback')}` : ''}</button>`;
 }
 
+/** the screen ids the form sends (body[data-view], plus 'run_end' and 'game'), as the player knows them [Thai, English] */
+const SCREEN_NAMES: Record<string, [string, string]> = {
+  town: ['เมือง', 'the town'], title: ['เลือกฮีโร่', 'the hero pick'], shop: ['ร้านค้า', 'the shop'],
+  relic: ['เลือกของวิเศษ', 'the relic pick'], fighting: ['ไฟต์', 'a fight'], result: ['ผลไฟต์', 'a fight result'],
+  lastchance: ['โอกาสสุดท้าย', 'last chance'], mark: ['เลือกตรา', 'the mark pick'], over: ['จบรอบ', 'the run end'],
+  run_end: ['จบรอบ', 'the run end'], replay: ['รีเพลย์', 'a replay'], replayDone: ['รีเพลย์', 'a replay'],
+  profile: ['โปรไฟล์', 'the profile'], leaderboard: ['อันดับ', 'the leaderboard'], towerClimb: ['ปีนหอเวท', 'a Tower climb'],
+  game: ['เกม', 'the game'],
+};
+/** a screen id as a name the player knows (an unknown id stays as it is) */
+export function screenName(id: string): string {
+  const n = SCREEN_NAMES[id];
+  return n ? L(n[0], n[1]) : id;
+}
+
 /** what goes out with the words, said plainly (no screenshot, no personal data) */
 function ctxLine(ctx: Ctx) {
-  const bits = [L('หน้า', 'screen') + ' ' + esc(ctx.screen)];
+  const bits = [L('หน้า', 'screen') + ' ' + esc(screenName(ctx.screen))];
   if (ctx.day) bits.push(L(`วันที่ ${ctx.day}`, `day ${ctx.day}`));
   if (ctx.hero) bits.push(esc(ctx.heroName ?? ctx.hero));
   return L('ส่งไปด้วย: ', 'Sent with it: ') + bits.join(', ') + L(' (ไม่มีภาพหน้าจอ)', ' (no screenshot)');
@@ -219,12 +234,15 @@ export function mountFeedback() {
     b.type = 'button';
     b.className = 'fb-open small';
     b.dataset.sfx = 'none';
-    b.innerHTML = icon('bulb');
+    // the bulb alone did not say what it was (playtest 2026-12-11): a word beside it, and the full name on hover
     const label = () => {
-      b.title = L('ส่งความเห็น', 'Send feedback');
-      b.setAttribute('aria-label', b.title);
+      b.innerHTML = `${icon('bulb')}<span class="fb-open-t">${L('ความเห็น', 'Feedback')}</span>`;
+      b.title = L('ส่งความเห็นหรือแจ้งปัญหา (คนทำเกมอ่านทุกข้อความ)', 'Send feedback or report a problem (the team reads every message)');
+      b.setAttribute('aria-label', L('ส่งความเห็น', 'Send feedback'));
     };
     label();
+    // the language switch sets <html lang>: the word follows it
+    new MutationObserver(label).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     b.addEventListener('click', () => openFeedback());
     header.appendChild(b);
   }

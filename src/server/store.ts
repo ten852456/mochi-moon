@@ -6,6 +6,8 @@ import { type FileHandle, mkdir, open, rename } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { simCarries } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
+import { EVENT_KINDS, type DailyEvent, type EventKind } from '../sim/events';
+import { isEventKind, type EventPaid } from '../shared/eventReward';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
 import type { Kit, Seal, SealOffer, Vault } from '../shared/vault';
@@ -33,7 +35,8 @@ export const SEASON = (process.env.SEASON ?? 's1').slice(0, 16);
 /** Tower equipment replaces Kit (docs/design/TOWER_GEAR.md). Off until every part of it is merged. */
 export const GEAR_ON = process.env.TOWER_GEAR === 'on';
 /** rules 3 floors score on their own board: their results do not compare with rules 2 */
-export const TOWER_BOARD = `${SEASON}@v${GEAR_ON ? 3 : 2}`;
+/** rules 2 since the tower balance of 2026-12-10 (tower fight v2: harder floors) scores on a fresh board, `@v2.1` */
+export const TOWER_BOARD = `${SEASON}@v${GEAR_ON ? 3 : '2.1'}`;
 
 export type BotTier = 'easy' | 'normal' | 'hard';
 
@@ -78,14 +81,14 @@ export interface DefenseEntry {
   re?: true;
 }
 /**
- * A player's Moon Duel record (routes/duel.ts): one counted duel per Bangkok day, the streak of days in a row, and
+ * A player's Moon Duel record (routes/duel.ts): one counted duel per Bangkok day, the count of duel days, and
  * the day's practice count. Outside the Arena: nothing here enters a run or a Ranked fight.
  */
 export interface DuelRec {
   /** Bangkok day (YYYY-MM-DD) of the last counted duel ('' = none yet: only rematches so far), and whether it was won */
   day: string;
   won: boolean;
-  /** counted duels on days in a row, ending on `day` */
+  /** days with a counted duel, in all (a missed day pauses it; records from before 2026-12-12 counted days in a row) */
   streak: number;
   /** counted duels won / not won, all time */
   wins: number;
@@ -93,6 +96,29 @@ export interface DuelRec {
   /** practice duels and rematches run on `pDay` (PRACTICE_PER_DAY a day) */
   pDay: string;
   practice: number;
+  t: number;
+}
+/**
+ * A player's Moon Gift record (routes/daily.ts, src/shared/daily.ts): the Bangkok day of the last claim and how many
+ * claims in all (the track's step). Town economy only: nothing here enters a run or a Ranked fight.
+ */
+export interface DailyRec {
+  /** Bangkok day (YYYY-MM-DD) of the last claim */
+  day: string;
+  /** claims in all (never reset: a missed day only pauses the track) */
+  n: number;
+  t: number;
+}
+/**
+ * A player's Daily Event reward record (routes/event.ts, src/shared/eventReward.ts): the game day of the last reward
+ * and the event kinds collected (badges, never reset). Outside the Arena: nothing here enters a fight.
+ */
+export interface EventRewardRec {
+  /** game day (shared/vault.ts dayOf) of the last paid reward */
+  day: number;
+  kinds: EventKind[];
+  /** rewards paid in all */
+  n: number;
   t: number;
 }
 /** A player's defense record. Kept per owner: the saved build itself can be evicted (PER_DAY_CAP) or replaced. */
@@ -118,6 +144,8 @@ export interface FightRec {
   /** combat version the fight was simulated with */
   v: number;
   createdAt: number;
+  /** the Daily Event the fight was fought under (src/sim/events.ts): replays apply it the same way */
+  event?: DailyEvent;
 }
 /** What the server saw of a run while it was being played: opponents met and result per day. */
 export interface RunTrack {
@@ -149,6 +177,8 @@ export interface RunTrack {
    * Moon Sprint run has the mark (Casual only); none = Classic
    */
   rules?: 'sprint';
+  /** the Daily Event of the day the run started (src/sim/events.ts), written on its first fight: Casual runs only */
+  event?: DailyEvent;
   /** when the run's first fight was (ms): the run_end event carries the run's length from it */
   t0?: number;
   /** this run's hero is moonlit (shiny): rolled by the server when the run started */
@@ -201,7 +231,7 @@ export interface FinishedRun {
   finishedAt: number;
   /** v5.1 run-end receipt, kept so a retried /finish shows it again: line rank gained, Save kept, the Seal offer */
   /** and the eggs the run laid (types), and the ones the full bag could not take; a light core (Tower equipment) */
-  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number; outdated?: true; refund?: true; eggs?: number; ticket?: true };
+  receipt?: { lineRank?: number; saved?: true; seal?: SealOffer; lightCore?: true; eggKinds?: EggKind[]; eggsMissed?: number; outdated?: true; refund?: true; eggs?: number; ticket?: true; eventReward?: EventPaid };
   /** Moon Points this Ranked run moved (game/rank.ts MoonResult), kept for a retried /finish */
   moon?: { before: number; after: number; delta: number; base: number; mult: number; checkpoint: number; up?: unknown; frame?: TierId };
 }
@@ -284,6 +314,10 @@ export interface Db {
   defense: Record<string, DefenseRec>;
   /** playerId → Moon Duel record: the day's counted duel and the streak (routes/duel.ts) */
   duels: Record<string, DuelRec>;
+  /** playerId → Moon Gift record: the day of the last daily claim and the claim count (routes/daily.ts) */
+  daily: Record<string, DailyRec>;
+  /** playerId → Daily Event reward record: the day of the last reward and the badges (routes/event.ts) */
+  eventRewards: Record<string, EventRewardRec>;
 }
 export interface TowerRec {
   season: string;
@@ -398,6 +432,20 @@ export function duelRec(r: unknown): DuelRec | null {
   };
 }
 
+/** A Moon Gift record from a store file: a day string and a whole claim count ≥ 1, else nothing. */
+export function dailyRec(r: unknown): DailyRec | null {
+  if (!isObj(r) || typeof r.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.day)) return null;
+  if (!Number.isInteger(r.n) || (r.n as number) < 1) return null;
+  return { day: r.day, n: r.n as number, t: Number(r.t) || 0 };
+}
+
+/** A Daily Event reward record from a store file: a whole day ≥ 0 and the known kinds (no repeats), else nothing. */
+export function eventRewardRec(r: unknown): EventRewardRec | null {
+  if (!isObj(r) || !Number.isInteger(r.day) || (r.day as number) < 0) return null;
+  const kinds = Array.isArray(r.kinds) ? [...new Set(r.kinds.filter(isEventKind))] : [];
+  return { day: r.day as number, kinds: EVENT_KINDS.filter((k) => kinds.includes(k)), n: Number.isInteger(r.n) && (r.n as number) > 0 ? (r.n as number) : Math.max(1, kinds.length), t: Number(r.t) || 0 };
+}
+
 function loadDb(): Db {
   let d: Partial<Db> = {};
   try {
@@ -438,6 +486,8 @@ function loadDb(): Db {
     seasons: Object.assign(Object.create(null), isObj(d.seasons) ? d.seasons : {}),
     defense: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.defense) ? d.defense : {}).flatMap(([k, r]) => (defenseRec(r) ? [[k, defenseRec(r)!]] : [])))),
     duels: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.duels) ? d.duels : {}).flatMap(([k, r]) => (duelRec(r) ? [[k, duelRec(r)!]] : [])))),
+    daily: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.daily) ? d.daily : {}).flatMap(([k, r]) => (dailyRec(r) ? [[k, dailyRec(r)!]] : [])))),
+    eventRewards: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.eventRewards) ? d.eventRewards : {}).flatMap(([k, r]) => (eventRewardRec(r) ? [[k, eventRewardRec(r)!]] : [])))),
   };
 }
 
@@ -510,7 +560,7 @@ const capSprintStarts = () => capOffers(db.sprintStarts);
 /**
  * Moon Duel records over the cap: the longest-untouched go first, but never one whose counted duel was today or
  * yesterday (Bangkok), or whose practice count is today's: dropping today's would give the day's reward or its
- * practice duels again, yesterday's would break a live streak.
+ * practice duels again (yesterday's is kept too, as before).
  * Those are bounded by who can duel at all (a duel needs a saved build of your own, and saved builds are capped).
  */
 function capDuels() {
@@ -558,6 +608,11 @@ export function enforceCaps() {
   // defense records: one per owner, each with a short log (DEFENSE_LOG_CAP); the longest-untouched go first
   capRecord(db.defense, PLAYER_CAP, (x) => x.t);
   capDuels();
+  // a Moon Gift record goes only once both records its gift paid into (the town, and the player's stardust) are gone:
+  // dropped by age, it would give the day's gift again and send the track back to day 1
+  for (const k of Object.keys(db.daily)) if (!Object.hasOwn(db.farms, k) && !Object.hasOwn(db.players, k)) delete db.daily[k];
+  // a Daily Event reward record goes with its player (its stardust and badges are the player's)
+  for (const k of Object.keys(db.eventRewards)) if (!Object.hasOwn(db.players, k)) delete db.eventRewards[k];
 }
 
 /**

@@ -11,6 +11,7 @@ Levels: musickit.level (two-pass linear, -20 LUFS, true peak <= -1.5 dBTP), OST 
 Self-check: python tools/assets/music_check.py. Run: python tools/assets/story_music.py (needs ffmpeg).
 """
 import json
+import sys
 
 import numpy as np
 
@@ -332,7 +333,7 @@ if __name__ == "__main__":
     L, R, meta = prologue()
     level("prologue", L, R, OUT / "music" / "story" / "prologue", q_ogg=0, mp3_kbps=56,
           meta={**meta, "profile": "prologue", "cues": CUES})
-    for name, (build, dur) in ZONES.items():
+    for name, (build, dur) in ZONES.items() if "--zones" in sys.argv else ():  # the zone stingers come from music_sf.py now
         sc = Score(dur, seed=len(name))
         build(sc)
         L, R = sc.mix((1.8, 0.28), fade_out=0.4)

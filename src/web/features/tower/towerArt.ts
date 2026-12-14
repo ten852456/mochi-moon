@@ -25,6 +25,79 @@ export const ROOM = {
 
 type Ctx = CanvasRenderingContext2D;
 
+/** the Tower's four zones of 5 floors (the story's zone intros, the zone music): each has its own room look */
+export const TOWER_ZONES = ['garden', 'gate', 'lanterns', 'summit'] as const;
+export type TowerZone = (typeof TOWER_ZONES)[number];
+export const zoneOf = (floor: number): TowerZone => TOWER_ZONES[Math.max(0, Math.min(3, Math.floor((floor - 1) / 5)))];
+type RGB = [number, number, number];
+
+/**
+ * A zone's look inside the rooms (where the fights play) and on the fight's team panel. The outside of the tower
+ * (sky, walls, roof) keeps its own colours by height (towerTone); these only change the rooms, so a fight stays bright.
+ * Boss floors (F5, F10, F15, F20) take the zone's darker wall and red-and-gold banners and rug.
+ */
+export interface RoomLook {
+  wall: [string, string];
+  bossWall: [string, string];
+  brick: RGB;
+  bossBrick: RGB;
+  brickSize: [number, number];
+  sky: [string, string];
+  frame: [string, string, string];
+  banner: [string, string];
+  emblem: string;
+  lampGlow: string;
+  lamp: [string, string];
+  floor: [string, string];
+  rug: string;
+  rugTrim: string;
+  pillar: [string, string, string];
+  fence: string;
+  vignette: string;
+  /** scene colours: lantern flame and halo, the floor heading, the team panel strip, its line, a card, a card's edge */
+  flame: number;
+  halo: number;
+  head: string;
+  panel: number;
+  panelLine: number;
+  card: number;
+  cardLine: number;
+}
+export const ROOM_LOOKS: Record<TowerZone, RoomLook> = {
+  // F1-5: an overgrown garden hall: mossy green stone, a teal night, fireflies, flowers on the vines
+  garden: {
+    wall: ['#4a7d60', '#24463a'], bossWall: ['#4e3a4e', '#241626'], brick: [86, 136, 104], bossBrick: [98, 70, 92], brickSize: [56, 26],
+    sky: ['#123344', '#3f7a86'], frame: ['#8cc4a0', '#5e9474', '#a6d8b4'], banner: ['#6fbf8c', '#b8f0c8'], emblem: '#fff4e4',
+    lampGlow: 'rgba(205,255,150,A)', lamp: ['#f2ffc8', '#a8e070'], floor: ['#7a6a42', '#4a4024'], rug: '#3e7a5a', rugTrim: '#f6b8d6',
+    pillar: ['#4f8a66', '#7cb894', '#3f7454'], fence: '#2e5040', vignette: '8,26,18',
+    flame: 0xf4ffd0, halo: 0x9be070, head: '#d8ffd0', panel: 0x0b1a13, panelLine: 0x9be070, card: 0x163126, cardLine: 0x4f8a66,
+  },
+  // F6-10: the stone gate: big grey blocks, torches, chains, war banners, flagstones
+  gate: {
+    wall: ['#4c4c5c', '#24242e'], bossWall: ['#4a3236', '#20141a'], brick: [92, 92, 106], bossBrick: [96, 70, 74], brickSize: [72, 34],
+    sky: ['#141826', '#3a4058'], frame: ['#9a9aae', '#6a6a7e', '#b0b0c2'], banner: ['#7a3030', '#a84040'], emblem: '#e0c080',
+    lampGlow: 'rgba(255,150,70,A)', lamp: ['#ffd080', '#ff7a30'], floor: ['#5a5a66', '#33333d'], rug: '#5a2a2a', rugTrim: '#c0a060',
+    pillar: ['#5c5c6e', '#82829a', '#4a4a5a'], fence: '#2c2c36', vignette: '8,8,14',
+    flame: 0xffe0a0, halo: 0xff7a30, head: '#ffd6a0', panel: 0x111116, panelLine: 0xc0a060, card: 0x23232c, cardLine: 0x6a6a80,
+  },
+  // F11-15: the lantern hall: red lacquer and gold, a string of paper lanterns, a red moon, falling petals
+  lanterns: {
+    wall: ['#5a2232', '#2a0e18'], bossWall: ['#3e1220', '#16060c'], brick: [118, 48, 62], bossBrick: [86, 30, 44], brickSize: [56, 26],
+    sky: ['#2a0f2a', '#6a2a4a'], frame: ['#d4a85a', '#9a7232', '#e8c070'], banner: ['#c23a48', '#e85a60'], emblem: '#ffd56b',
+    lampGlow: 'rgba(255,120,90,A)', lamp: ['#ffd0a0', '#ff5a4a'], floor: ['#5a2a1e', '#2e140e'], rug: '#8e1f3a', rugTrim: '#ffd56b',
+    pillar: ['#8a2a30', '#b8443e', '#6a1e26'], fence: '#3a1418', vignette: '20,4,10',
+    flame: 0xffe0c0, halo: 0xff5a4a, head: '#ffd0b0', panel: 0x1a0a10, panelLine: 0xff7a6a, card: 0x3a1620, cardLine: 0x9a3a48,
+  },
+  // F16-20: the moon summit: silver-blue marble, a big moon in the window, stars on the walls
+  summit: {
+    wall: ['#2c3266', '#10132e'], bossWall: ['#3a2450', '#140a22'], brick: [84, 92, 150], bossBrick: [96, 64, 120], brickSize: [64, 30],
+    sky: ['#0a0c26', '#2a3a8a'], frame: ['#d0d8ff', '#8a94c8', '#e6ecff'], banner: ['#c8d0ff', '#ffffff'], emblem: '#ffd56b',
+    lampGlow: 'rgba(170,200,255,A)', lamp: ['#ffffff', '#a8c0ff'], floor: ['#6a70a0', '#3a3e66'], rug: '#3a3e8e', rugTrim: '#ffd56b',
+    pillar: ['#9aa4d8', '#d0d8ff', '#7a84b8'], fence: '#2a2e5a', vignette: '4,6,24',
+    flame: 0xffffff, halo: 0x9ab8ff, head: '#e6ecff', panel: 0x0a0c1e, panelLine: 0xc8d0ff, card: 0x1a1e3e, cardLine: 0x6a74b8,
+  },
+};
+
 function seeded(seed: number) {
   let s = seed >>> 0 || 1;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -150,17 +223,109 @@ function vine(c: Ctx, x: number, y: number, len: number, rnd: () => number) {
   }
 }
 
-/** a battle room: stone wall, a moonlit window, a doorway the heroes enter by, lanterns, banners, a wooden floor */
-function paintRoom(c: Ctx, boss: boolean) {
+/** each zone's own props on the back wall (drawn over the bricks, under the floor) */
+function zoneDecor(c: Ctx, zone: TowerZone, boss: boolean, rnd: () => number) {
+  const { w } = ART.room;
+  if (zone === 'garden') {
+    // more vines with flowers, and fireflies
+    for (const x of [96, 210, 392, 520]) vine(c, x, 14, 40 + rnd() * 60, rnd);
+    for (let i = 0; i < 14; i++) {
+      const x = 20 + rnd() * (w - 40);
+      const y = 30 + rnd() * (ROOM.floorY - 60);
+      glow(c, x, y, 7, 'rgba(210,255,140,A)', 0.55);
+      c.fillStyle = '#f4ffd0';
+      c.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
+    }
+  } else if (zone === 'gate') {
+    // chains hanging from the beam, cracks in the stone, a shield on the wall
+    for (const x of [70, 500]) {
+      c.strokeStyle = '#1e1e26';
+      c.lineWidth = 2;
+      for (let y = 16; y < 120; y += 9) {
+        c.beginPath();
+        c.ellipse(x + (((y / 9) | 0) % 2 ? 1 : -1), y + 4, 2.6, 4.4, 0, 0, Math.PI * 2);
+        c.stroke();
+      }
+    }
+    c.strokeStyle = 'rgba(10,10,16,0.55)';
+    c.lineWidth = 1.4;
+    for (const [x0, y0] of [[200, 40], [430, 90], [60, 140]] as const) {
+      c.beginPath();
+      c.moveTo(x0, y0);
+      let x = x0;
+      for (let y = y0; y < y0 + 46; y += 8) {
+        x += (rnd() - 0.5) * 10;
+        c.lineTo(x, y);
+      }
+      c.stroke();
+    }
+    for (const sx of [430]) {
+      c.fillStyle = boss ? '#7a2a2a' : '#5a5a6e';
+      c.beginPath();
+      c.moveTo(sx - 18, 120);
+      c.lineTo(sx + 18, 120);
+      c.lineTo(sx + 18, 140);
+      c.quadraticCurveTo(sx, 166, sx - 18, 140);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = '#c0a060';
+      c.lineWidth = 2;
+      c.stroke();
+    }
+  } else if (zone === 'lanterns') {
+    // a gold trim line and a string of round paper lanterns under the beam, a few falling petals
+    c.fillStyle = '#c9a36a';
+    c.fillRect(0, 22, w, 2);
+    c.strokeStyle = '#2a0e14';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(0, 26);
+    c.quadraticCurveTo(w / 2, 46, w, 26);
+    c.stroke();
+    for (let i = 1; i < 9; i++) {
+      const x = (i / 9) * w;
+      const y = 26 + Math.sin((i / 9) * Math.PI) * 20 + 4;
+      glow(c, x, y + 8, 20, 'rgba(255,110,80,A)', 0.35);
+      c.fillStyle = i % 2 ? '#e8463c' : '#ff7a4a';
+      c.beginPath();
+      c.ellipse(x, y + 8, 7, 9, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffd56b';
+      c.fillRect(x - 4, y - 1, 8, 2);
+      c.fillRect(x - 4, y + 16, 8, 2);
+    }
+    for (let i = 0; i < 12; i++) flower(c, 20 + rnd() * (w - 40), 60 + rnd() * (ROOM.floorY - 90), 1.4, rnd() < 0.5 ? '#ffb0c0' : '#ff8aa0');
+  } else {
+    // stars and a constellation on the walls
+    for (let i = 0; i < 26; i++) {
+      const x = 10 + rnd() * (w - 20);
+      const y = 20 + rnd() * (ROOM.floorY - 50);
+      glow(c, x, y, 5, 'rgba(200,215,255,A)', 0.5);
+      c.fillStyle = '#ffffff';
+      c.fillRect(x - 0.7, y - 0.7, 1.4, 1.4);
+    }
+    const pts = [[60, 60], [96, 44], [130, 66], [168, 50], [150, 92]];
+    c.strokeStyle = 'rgba(200,215,255,0.35)';
+    c.lineWidth = 1;
+    c.beginPath();
+    pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    c.stroke();
+    for (const [x, y] of pts) glow(c, x, y, 6, 'rgba(255,240,200,A)', 0.8);
+  }
+}
+
+/** a battle room: stone wall, a moonlit window, a doorway the heroes enter by, lanterns, banners, a floor; in a zone's look */
+function paintRoom(c: Ctx, boss: boolean, zone: TowerZone) {
   const { w, h } = ART.room;
-  const rnd = seeded(boss ? 77 : 7);
+  const k = ROOM_LOOKS[zone];
+  const rnd = seeded((boss ? 77 : 7) + TOWER_ZONES.indexOf(zone) * 101);
   // back wall
   const wall = c.createLinearGradient(0, 0, 0, h);
-  wall.addColorStop(0, boss ? '#5a2c58' : '#4a3d7e');
-  wall.addColorStop(1, boss ? '#2a1430' : '#2b2350');
+  wall.addColorStop(0, boss ? k.bossWall[0] : k.wall[0]);
+  wall.addColorStop(1, boss ? k.bossWall[1] : k.wall[1]);
   c.fillStyle = wall;
   c.fillRect(0, 0, w, h);
-  bricks(c, 0, 14, w, ROOM.floorY - 14, 56, 26, boss ? [96, 52, 92] : [86, 72, 140], rnd);
+  bricks(c, 0, 14, w, ROOM.floorY - 14, k.brickSize[0], k.brickSize[1], boss ? k.bossBrick : k.brick, rnd);
   // moonlight shaft from the window
   const win = ROOM.window;
   const shaft = c.createLinearGradient(0, win.y + win.h, 0, ROOM.floorY + 30);
@@ -179,27 +344,45 @@ function paintRoom(c: Ctx, boss: boolean) {
   arch(c, win.x - win.w / 2, win.y, win.w, win.h);
   c.clip();
   const sky = c.createLinearGradient(0, win.y, 0, win.y + win.h);
-  sky.addColorStop(0, '#1b1640');
-  sky.addColorStop(1, '#4a3a86');
+  sky.addColorStop(0, k.sky[0]);
+  sky.addColorStop(1, k.sky[1]);
   c.fillStyle = sky;
   c.fillRect(win.x - win.w / 2, win.y, win.w, win.h);
-  moon(c, win.x + 14, win.y + 30, 11);
+  if (zone === 'lanterns') {
+    // a red moon
+    glow(c, win.x + 14, win.y + 30, 28, 'rgba(255,110,90,A)', 0.4);
+    c.fillStyle = '#ff8a6a';
+    c.beginPath();
+    c.arc(win.x + 14, win.y + 30, 11, 0, Math.PI * 2);
+    c.fill();
+  } else moon(c, win.x + (zone === 'summit' ? 0 : 14), win.y + (zone === 'summit' ? 40 : 30), zone === 'summit' ? 20 : 11);
   c.fillStyle = '#ffffff';
   for (let i = 0; i < 9; i++) c.fillRect(win.x - win.w / 2 + rnd() * win.w, win.y + 10 + rnd() * win.h * 0.7, 1.4, 1.4);
   c.restore();
   c.lineWidth = 7;
-  c.strokeStyle = '#7d6bb8';
+  c.strokeStyle = k.frame[0];
   arch(c, win.x - win.w / 2, win.y, win.w, win.h);
   c.stroke();
   c.lineWidth = 3;
-  c.strokeStyle = '#5a4a90';
+  c.strokeStyle = k.frame[1];
   c.beginPath();
   c.moveTo(win.x, win.y + 4);
   c.lineTo(win.x, win.y + win.h);
   c.moveTo(win.x - win.w / 2, win.y + win.h * 0.55);
   c.lineTo(win.x + win.w / 2, win.y + win.h * 0.55);
   c.stroke();
-  c.fillStyle = '#8e7cc9';
+  if (zone === 'gate') {
+    // iron bars across the window
+    c.strokeStyle = '#2a2a32';
+    c.lineWidth = 2;
+    for (let bx = win.x - win.w / 2 + 12; bx < win.x + win.w / 2; bx += 13) {
+      c.beginPath();
+      c.moveTo(bx, win.y + 10);
+      c.lineTo(bx, win.y + win.h);
+      c.stroke();
+    }
+  }
+  c.fillStyle = k.frame[2];
   rr(c, win.x - win.w / 2 - 8, win.y + win.h - 2, win.w + 16, 9, 3);
   c.fill();
   // the doorway the team walks in by
@@ -218,7 +401,7 @@ function paintRoom(c: Ctx, boss: boolean) {
   for (let i = 0; i < 4; i++) c.fillRect(d.x - d.w / 2, dy + d.h - 10 - i * 12, d.w, 4);
   c.restore();
   c.lineWidth = 6;
-  c.strokeStyle = '#7d6bb8';
+  c.strokeStyle = k.frame[0];
   arch(c, d.x - d.w / 2, dy, d.w, d.h);
   c.stroke();
   c.fillStyle = '#f6b8d6';
@@ -231,9 +414,9 @@ function paintRoom(c: Ctx, boss: boolean) {
     c.fillStyle = '#3a2b48';
     c.fillRect(bx - 22, top - 3, 44, 5);
     const bg = c.createLinearGradient(bx - 18, 0, bx + 18, 0);
-    bg.addColorStop(0, boss ? '#9c2a44' : '#d77fb0');
-    bg.addColorStop(0.5, boss ? '#c23a58' : '#f0a6cf');
-    bg.addColorStop(1, boss ? '#9c2a44' : '#d77fb0');
+    bg.addColorStop(0, boss ? '#9c2a44' : k.banner[0]);
+    bg.addColorStop(0.5, boss ? '#c23a58' : k.banner[1]);
+    bg.addColorStop(1, boss ? '#9c2a44' : k.banner[0]);
     c.fillStyle = bg;
     c.beginPath();
     c.moveTo(bx - 18, top);
@@ -243,18 +426,18 @@ function paintRoom(c: Ctx, boss: boolean) {
     c.lineTo(bx - 18, top + 70);
     c.closePath();
     c.fill();
-    c.fillStyle = boss ? '#ffd56b' : '#fff4e4';
+    c.fillStyle = boss ? '#ffd56b' : k.emblem;
     c.beginPath();
     c.arc(bx, top + 28, 9, 0, Math.PI * 2);
     c.fill();
-    c.fillStyle = boss ? '#c23a58' : '#f0a6cf';
+    c.fillStyle = boss ? '#c23a58' : k.banner[1];
     c.beginPath();
     c.arc(bx + 4, top + 25, 8, 0, Math.PI * 2);
     c.fill();
   }
   // lanterns on brackets with a warm glow
   for (const l of ROOM.lanterns) {
-    glow(c, l.x, l.y + 6, 70, 'rgba(255,190,110,A)', 0.28);
+    glow(c, l.x, l.y + 6, 70, k.lampGlow, 0.28);
     c.strokeStyle = '#3a2b48';
     c.lineWidth = 3;
     c.beginPath();
@@ -265,8 +448,8 @@ function paintRoom(c: Ctx, boss: boolean) {
     rr(c, l.x - 9, l.y - 8, 18, 5, 2);
     c.fill();
     const lg = c.createLinearGradient(0, l.y - 4, 0, l.y + 16);
-    lg.addColorStop(0, '#ffe7a8');
-    lg.addColorStop(1, '#ffa94d');
+    lg.addColorStop(0, k.lamp[0]);
+    lg.addColorStop(1, k.lamp[1]);
     c.fillStyle = lg;
     rr(c, l.x - 7, l.y - 4, 14, 20, 4);
     c.fill();
@@ -275,7 +458,7 @@ function paintRoom(c: Ctx, boss: boolean) {
     c.fill();
   }
   // graveyard corner: a little fence and a lantern
-  c.fillStyle = '#3c3060';
+  c.fillStyle = k.fence;
   for (let x = 14; x < 108; x += 12) {
     rr(c, x, ROOM.floorY - 36, 6, 38, 2);
     c.fill();
@@ -308,14 +491,15 @@ function paintRoom(c: Ctx, boss: boolean) {
     c.arc(w - 4, 16, r, Math.PI / 2, Math.PI);
     c.stroke();
   }
-  // vines from the beam
+  // vines from the beam (an overgrown garden has many)
   vine(c, 24, 14, 90, rnd);
   vine(c, 470, 14, 60, rnd);
+  zoneDecor(c, zone, boss, rnd);
   // floor: planks with grain, a rug (a red carpet with gold trim on boss floors)
   const fy = ROOM.floorY - 6;
   const fl = c.createLinearGradient(0, fy, 0, h);
-  fl.addColorStop(0, '#7a5a42');
-  fl.addColorStop(1, '#4a3424');
+  fl.addColorStop(0, k.floor[0]);
+  fl.addColorStop(1, k.floor[1]);
   c.fillStyle = fl;
   c.fillRect(0, fy, w, h - fy);
   c.strokeStyle = 'rgba(0,0,0,0.25)';
@@ -338,19 +522,19 @@ function paintRoom(c: Ctx, boss: boolean) {
   c.fillRect(0, fy, w, 2);
   const rugX = 150;
   const rugW = 360;
-  c.fillStyle = boss ? '#8e1f3a' : '#5d4a9c';
+  c.fillStyle = boss ? '#8e1f3a' : k.rug;
   rr(c, rugX, fy + 6, rugW, h - fy - 10, 6);
   c.fill();
-  c.strokeStyle = boss ? '#ffd56b' : '#f6b8d6';
+  c.strokeStyle = boss ? '#ffd56b' : k.rugTrim;
   c.lineWidth = 2;
   rr(c, rugX + 5, fy + 10, rugW - 10, h - fy - 18, 4);
   c.stroke();
   // side pillars
   for (const px of [0, w - 22]) {
     const pg = c.createLinearGradient(px, 0, px + 22, 0);
-    pg.addColorStop(0, '#6b56a8');
-    pg.addColorStop(0.5, '#8e7cc9');
-    pg.addColorStop(1, '#5a4790');
+    pg.addColorStop(0, k.pillar[0]);
+    pg.addColorStop(0.5, k.pillar[1]);
+    pg.addColorStop(1, k.pillar[2]);
     c.fillStyle = pg;
     c.fillRect(px, 0, 22, h);
     c.fillStyle = 'rgba(0,0,0,0.18)';
@@ -358,8 +542,8 @@ function paintRoom(c: Ctx, boss: boolean) {
   }
   // vignette
   const vg = c.createRadialGradient(w / 2, h * 0.55, h * 0.3, w / 2, h * 0.55, w * 0.62);
-  vg.addColorStop(0, 'rgba(10,6,30,0)');
-  vg.addColorStop(1, 'rgba(10,6,30,0.45)');
+  vg.addColorStop(0, `rgba(${k.vignette},0)`);
+  vg.addColorStop(1, `rgba(${k.vignette},0.45)`);
   c.fillStyle = vg;
   c.fillRect(0, 0, w, h);
 }
@@ -652,12 +836,17 @@ function paintGrave(c: Ctx) {
   flower(c, 10, h - 9, 2.2, '#f6b8d6');
 }
 
-/** paint every Tower texture once, one per step (keys: tw_room, tw_room_boss, tw_shell0-2, tw_win_off/on/lost, tw_roof, tw_ground, tw_door, tw_grave) */
+/** a room's texture key: one per zone, and its boss floor */
+export const roomKey = (zone: TowerZone, boss: boolean) => `tw_room_${zone}${boss ? '_boss' : ''}`;
+
+/** paint every Tower texture once, one per step (keys: tw_room_<zone>[_boss], tw_shell0-2, tw_win_off/on/lost, tw_roof, tw_ground, tw_door, tw_grave) */
 export function* paintTowerArt(scene: Phaser.Scene): Generator<void> {
-  paint(scene, 'tw_room', ART.room.w, ART.room.h, (c) => paintRoom(c, false));
-  yield;
-  paint(scene, 'tw_room_boss', ART.room.w, ART.room.h, (c) => paintRoom(c, true));
-  yield;
+  for (const z of TOWER_ZONES) {
+    paint(scene, roomKey(z, false), ART.room.w, ART.room.h, (c) => paintRoom(c, false, z));
+    yield;
+    paint(scene, roomKey(z, true), ART.room.w, ART.room.h, (c) => paintRoom(c, true, z));
+    yield;
+  }
   for (let v = 0; v < 3; v++) {
     paint(scene, `tw_shell${v}`, ART.shell.w, ART.shell.h, (c) => paintShell(c, v));
     yield;

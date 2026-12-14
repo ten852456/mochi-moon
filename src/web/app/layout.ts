@@ -54,6 +54,8 @@ let farFor = '';
 /** zoom of a pannable slot, × its cover scale (1 = the view before zoom existed); `zTarget`: where an eased zoom heads */
 let zk = 1;
 let zTarget = 1;
+/** the player chose a zoom (kept in localStorage): until then the map stands at its home view (homeZoom) */
+let zChosen = false;
 /** clip point (CSS px) an eased zoom keeps still */
 let zFocal: [number, number] | null = null;
 let zRaf = 0;
@@ -108,6 +110,19 @@ function zoomLimits(p: Placed | null = placed) {
   const fill = Math.max(p.rw / (e.x1 - e.x0), p.rh / (e.y1 - e.y0));
   return { min: Math.min(1, Math.max(free, fill) / p.coverS), max: Math.max(1, Math.min(world.near, world.maxS / p.coverS)) };
 }
+/**
+ * The view a map opens at (× cover scale): on a wide slot the town's whole width (cover cropped the buildings at the
+ * left and right edges and their names on a 1440×900 screen, playtest 2026-12-11); on an upright screen (phones) the
+ * cover view, where a drag looks round.
+ */
+function homeK(p: Placed | null = placed) {
+  // the screen's shape, not the slot's: on an upright phone the map's slot is a wide strip above the Today card, and
+  // the whole width there would be a tiny town
+  if (!p || window.innerWidth < window.innerHeight) return 1;
+  return Math.min(1, p.rw / GW / p.coverS);
+}
+/** the home view's zoom, clamped to the limits (the zoom buttons' reset, `0`) */
+export const homeZoom = () => clampK(homeK());
 const clampK = (k: number) => {
   const l = zoomLimits();
   return Math.max(l.min, Math.min(l.max, k));
@@ -192,7 +207,10 @@ export function setPanWorld(w: PanWorld) {
   world = w;
   try {
     const v = Number.parseFloat(localStorage.getItem(w.key) ?? '');
-    if (Number.isFinite(v) && v > 0) zk = zTarget = v;
+    if (Number.isFinite(v) && v > 0) {
+      zk = zTarget = v;
+      zChosen = true;
+    }
   } catch {
     /* private mode: the default view */
   }
@@ -202,6 +220,7 @@ export function setPanWorld(w: PanWorld) {
 
 function keepZoom() {
   if (!world) return;
+  zChosen = true;
   try {
     localStorage.setItem(world.key, zk.toFixed(4));
   } catch {
@@ -291,7 +310,7 @@ export function stageView() {
   const [cx, cy] = camCentre(p);
   return {
     /** CSS px per world unit; zoom × cover scale and its limits */
-    s: p.s, k: zk, ...zoomLimits(p),
+    s: p.s, k: zk, ...zoomLimits(p), home: clampK(homeK(p)),
     /** world point at the slot's centre; the slot's size */
     cx, cy, rw: p.rw, rh: p.rh,
     /** the canvas's top-left inside the clip (CSS px, as drawn); the clip's corner on screen; its part free of UI */
@@ -357,7 +376,7 @@ export function placeStage() {
       rehome = now !== farFor;
       farFor = now;
       zk = min;
-    } else zk = clampK(zk);
+    } else zk = clampK(zChosen || dragging || zooming ? zk : homeK(placed));
   }
   const s = pan ? coverS * zk : cover ? coverS : fitS;
   const w = Math.round(fill ? r.width : GW * s);

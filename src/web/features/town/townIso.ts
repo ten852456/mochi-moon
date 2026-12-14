@@ -1,5 +1,5 @@
 // Isometric town layout (2026-12-01): the diamond tile grid, which tile is dust / road / plaza / plot / water, the
-// roads from the plaza to every landmark, and the spots where heroes work and rest. Pure maths, no Phaser and no DOM,
+// road network (ROADS), and the spots where heroes work and rest. Pure maths, no Phaser and no DOM,
 // so the painter (townIsoArt.ts), the life layer (townLife.ts) and the scene all read the same map.
 import { BUILDINGS } from './townData';
 
@@ -36,18 +36,81 @@ export const NEST: Pt = [-0.15, 6.55];
 export const LANTERNS: Pt[] = [
   [-1.5, 1.5], [1.5, -1.5], [-1.5, -1.5], [2.2, 1.2],
 ];
+/** the moon fountain stands on the plaza's centre tile: nobody walks through it (heroes already rest round it) */
+export const FOUNTAIN: Tile = [0, 0];
+const isFountain = (gx: number, gy: number) => gx === FOUNTAIN[0] && gy === FOUNTAIN[1];
+/**
+ * Painted props (2026-12-10, prompts/town-decor.txt): where each stands (feet, tile fractions) and how wide it shows
+ * (world units). On dust clear of the yards, the roads (ROADS) and the landmark labels, or the fountain's own tile.
+ */
+export const PROPS_AT: { id: 'fountain' | 'sakura' | 'bench' | 'sign'; at: Pt; w: number }[] = [
+  { id: 'fountain', at: [0, 0], w: 54 },
+  // a sakura by the pool (the yards leave no room for more without hiding a landmark)
+  { id: 'sakura', at: [7.1, -3.1], w: 48 },
+  // a bench beside the east loop, looking at the pool
+  { id: 'bench', at: [6, -2.85], w: 36 },
+  // the signpost on the plaza's west corner, where the plaza lane and the west loop meet
+  { id: 'sign', at: [-1.1, 1.15], w: 28 },
+];
 /** the moonlit pool: 2×2 tiles at the right edge, a tile clear of the board's and the Dressing Room's plots */
 const POOL: Tile[] = [[6, -5], [7, -5], [6, -4], [7, -4]];
 const inPool = (gx: number, gy: number) => POOL.some(([x, y]) => x === gx && y === gy);
+
+/**
+ * The road network (2026-12-10), drawn by hand rather than searched: the yards touch corner to corner, so a tile
+ * search made detours that vanished under them. Mirror-symmetric left/right (gx ↔ gy):
+ * - a lane round the plaza's top half, in front of the Mine, the Shrine (its yard corner) and the Lumber Yard;
+ * - a loop on each side: out between the Mine and the Magic Tower, past the Hero Hall, along the Hatchery's front and
+ *   back up beside the Arena (mirrored: Lumber Yard / Market, Notice Board, Dressing Room);
+ * - a short spur into each outer yard and the Arena (the Magic Tower and the Market open onto the plaza).
+ * Polylines in tile coordinates (the painter clips them off the plaza); every integer tile they pass is a road tile (walk graph), and the two diagonal
+ * steps through the gaps between yard corners are walk links too (PINCH).
+ */
+export const ROADS: Pt[][] = [
+  // the plaza lane, shrine yard → Mine front → plaza corner, and its mirror past the Lumber Yard
+  [[-2, -1.6], [-2, 1]],
+  [[-1.6, -2], [1, -2]],
+  // west loop: plaza corner → between Mine and Magic Tower → past the Hero Hall → the Hatchery's front → up by the Arena
+  [[-2, 1], [-3, 2], [-3, 5], [1, 5], [1, 1]],
+  // east loop (mirror)
+  [[1, -2], [2, -3], [5, -3], [5, 1], [1, 1]],
+  // spurs into the yards
+  [[-3, 3], [-3.6, 3]], // Hero Hall
+  [[-1, 5], [-1, 5.6]], // Hatchery
+  [[3, -3], [3, -3.6]], // Notice Board
+  [[5, -1], [5.6, -1]], // Dressing Room
+  [[1, 3], [1.6, 3]], // Arena (west side)
+  [[3, 1], [3, 1.6]], // Arena (east side)
+];
+/** diagonal walk links through the gaps between two yard corners (each in ROADS) */
+const PINCH: [Tile, Tile][] = [
+  [[-2, 1], [-3, 2]],
+  [[1, -2], [2, -3]],
+];
+/** the integer tiles a road polyline passes (ends rounded toward the line, so spurs that poke into a yard add nothing) */
+function roadTiles(line: Pt[]): Tile[] {
+  const out: Tile[] = [];
+  for (let i = 1; i < line.length; i++) {
+    const [x0, y0] = line[i - 1];
+    const [x1, y1] = line[i];
+    // step along the longer axis, one whole tile at a time; keep the points where the other axis is whole too
+    const alongX = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
+    const [a0, a1] = alongX ? [x0, x1] : [y0, y1];
+    for (let v = Math.ceil(Math.min(a0, a1)); v <= Math.floor(Math.max(a0, a1)); v++) {
+      const f = a1 === a0 ? 0 : (v - a0) / (a1 - a0);
+      const o = alongX ? y0 + (y1 - y0) * f : x0 + (x1 - x0) * f;
+      if (Math.abs(o - Math.round(o)) < 1e-6) out.push(alongX ? [v, Math.round(o)] : [Math.round(o), v]);
+    }
+  }
+  return out;
+}
 
 export interface Layout {
   ground: Map<string, Ground>;
   /** tile → landmark id for plot tiles */
   plotOf: Map<string, string>;
-  /** per landmark: road tiles from the plaza edge out to its plot (plaza end first) */
-  roads: Record<string, Tile[]>;
-  /** per landmark: the whole tile path from the plaza centre to its plot centre (the painter draws the road on it) */
-  paths: Record<string, Tile[]>;
+  /** the painted roads: polylines in tile coordinates (ROADS) */
+  lines: Pt[][];
   /** tiles townsfolk may walk on (roads + plaza) */
   walk: Tile[];
   /** plaza and near-road tiles where idle heroes and folk stand around (not the plaza's centre, not hidden behind the arena) */
@@ -75,7 +138,7 @@ const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 21
 const STEPS: Tile[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /** Breadth-first path over tiles `ok` allows, from a to b (both included). Null when there is none. */
-export function findPath(a: Tile, b: Tile, ok: (t: Tile) => boolean): Tile[] | null {
+export function findPath(a: Tile, b: Tile, ok: (t: Tile) => boolean, links: [Tile, Tile][] = []): Tile[] | null {
   const prev = new Map<string, string | null>([[tkey(a[0], a[1]), null]]);
   const queue: Tile[] = [a];
   const goal = tkey(b[0], b[1]);
@@ -88,8 +151,8 @@ export function findPath(a: Tile, b: Tile, ok: (t: Tile) => boolean): Tile[] | n
       return out;
     }
     // keep going straight first: roads come out as long legs with one bend, not staircases
-    for (const [dx, dy] of STEPS) {
-      const n: Tile = [t[0] + dx, t[1] + dy];
+    const extra = links.flatMap(([p, q]) => (tkey(p[0], p[1]) === k ? [q] : tkey(q[0], q[1]) === k ? [p] : []));
+    for (const n of [...STEPS.map(([dx, dy]): Tile => [t[0] + dx, t[1] + dy]), ...extra]) {
       const nk = tkey(n[0], n[1]);
       if (prev.has(nk) || (nk !== goal && !ok(n))) continue;
       prev.set(nk, k);
@@ -102,8 +165,6 @@ export function findPath(a: Tile, b: Tile, ok: (t: Tile) => boolean): Tile[] | n
 function build(): Layout {
   const ground = new Map<string, Ground>();
   const plotOf = new Map<string, string>();
-  const roads: Record<string, Tile[]> = {};
-  const paths: Record<string, Tile[]> = {};
   const tiles = visibleTiles();
   for (const [gx, gy] of tiles) ground.set(tkey(gx, gy), inPool(gx, gy) ? 'water' : 'dust');
   for (const [gx, gy] of tiles) if (cheb([gx, gy], [0, 0]) <= PLAZA_R) ground.set(tkey(gx, gy), 'plaza');
@@ -114,21 +175,11 @@ function build(): Layout {
         ground.set(k, 'plot');
         plotOf.set(k, b.id);
       }
-  // a road from the plaza to each plot, round the other plots and the pool
-  for (const b of BUILDINGS) {
-    const free = (t: Tile) => {
-      const g = ground.get(tkey(t[0], t[1]));
-      return g === 'dust' || g === 'road' || g === 'plaza' || plotOf.get(tkey(t[0], t[1])) === b.id;
-    };
-    const p = findPath([0, 0], b.pos, free) ?? [];
-    paths[b.id] = p;
-    const r = p.filter((t) => ground.get(tkey(t[0], t[1])) !== 'plaza' && plotOf.get(tkey(t[0], t[1])) !== b.id);
-    roads[b.id] = r;
-    for (const [gx, gy] of r) ground.set(tkey(gx, gy), 'road');
-  }
+  for (const line of ROADS)
+    for (const [gx, gy] of roadTiles(line)) if (ground.get(tkey(gx, gy)) === 'dust') ground.set(tkey(gx, gy), 'road');
   const walk = tiles.filter(([gx, gy]) => {
     const g = ground.get(tkey(gx, gy));
-    return g === 'road' || g === 'plaza';
+    return (g === 'road' || g === 'plaza') && !isFountain(gx, gy);
   });
   const arena = BUILDINGS.find((b) => b.id === 'arena');
   const behindArena = ([gx, gy]: Tile) => {
@@ -154,7 +205,7 @@ function build(): Layout {
   const rocks: Tile[] = [];
   for (const t of tiles) {
     const roll = rnd();
-    if (ground.get(tkey(t[0], t[1])) !== 'dust' || labelZone(t)) continue;
+    if (ground.get(tkey(t[0], t[1])) !== 'dust' || labelZone(t) || PROPS_AT.some((p) => cheb(t, [Math.round(p.at[0]), Math.round(p.at[1])]) === 0)) continue;
     const [x, y] = iso(t[0], t[1]);
     const nearPlot = BUILDINGS.some((b) => cheb(t, b.pos) <= 2);
     if (nearPlot || nearRoad(t) || y > H - 10) {
@@ -167,7 +218,7 @@ function build(): Layout {
     else if (roll < 0.7) plants.push(t);
     else if (roll < 0.78) rocks.push(t);
   }
-  return { ground, plotOf, roads, paths, walk, rest, trees, plants, rocks };
+  return { ground, plotOf, lines: ROADS, walk, rest, trees, plants, rocks };
 }
 
 export const LAYOUT: Layout = build();
@@ -238,9 +289,9 @@ export function walkPath(from: Pt, to: Pt, plots: string[] = []): Pt[] {
   const ok = (t: Tile) => {
     const k = tkey(t[0], t[1]);
     const g = LAYOUT.ground.get(k);
-    return g === 'road' || g === 'plaza' || plots.includes(LAYOUT.plotOf.get(k) ?? '');
+    return ((g === 'road' || g === 'plaza') && !isFountain(t[0], t[1])) || plots.includes(LAYOUT.plotOf.get(k) ?? '');
   };
-  const p = findPath(tileAt(from[0], from[1]), tileAt(to[0], to[1]), ok);
+  const p = findPath(tileAt(from[0], from[1]), tileAt(to[0], to[1]), ok, PINCH);
   if (!p) return [to];
   // the first and last tiles are replaced by the exact points
   const mid = p.slice(1, -1).map(([gx, gy]) => iso(gx, gy));
@@ -253,6 +304,10 @@ export function walkNeighbours(t: Tile): Tile[] {
   for (const [dx, dy] of STEPS) {
     const g = LAYOUT.ground.get(tkey(t[0] + dx, t[1] + dy));
     if (g === 'road' || g === 'plaza') out.push([t[0] + dx, t[1] + dy]);
+  }
+  for (const [p, q] of PINCH) {
+    if (p[0] === t[0] && p[1] === t[1]) out.push(q);
+    else if (q[0] === t[0] && q[1] === t[1]) out.push(p);
   }
   return out;
 }

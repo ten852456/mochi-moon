@@ -331,9 +331,19 @@ export function gearScreenHTML(t: TowerView | null = null): string {
   return mainHTML();
 }
 /** back to the equipment page (the Gear tab opened again) */
-export function gearHome(): void {
+/**
+ * Open the equipment screen. From a hero card's empty slot ("+ Weapon") it opens on that hero, showing that slot's
+ * pieces, so the piece goes on the hero the player meant (not the one picked last time).
+ */
+export function gearHome(forHero?: string, slot?: string): void {
   view = 'main';
   msg = null;
+  if (forHero) {
+    hero = forHero;
+    sel = '';
+  }
+  if (slot && GEAR_SLOTS.includes(slot as GearSlot)) filter = slot as GearSlot;
+  else if (forHero) filter = 'all';
 }
 
 // ---------- after a counted climb ----------

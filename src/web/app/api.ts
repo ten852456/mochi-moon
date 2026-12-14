@@ -1,6 +1,7 @@
 import { chainOn } from '../features/chain/chainMode';
 import type { CosSlot, EggKind, Rarity, Wear } from '../../sim/cosmetics';
 import type { Build, CombatResult, Line } from '../../sim/types';
+import type { DailyEvent } from '../../sim/events';
 
 /** AI opponent difficulty (same values as `BotTier` in src/sim/bot.ts). */
 export type AiTier = 'easy' | 'normal' | 'hard';
@@ -35,6 +36,8 @@ export interface FightResponse {
   offline?: boolean;
   /** name cards for the VS intro (title, rank, badges; cosmetic); opp is null for an AI */
   cards?: { me?: unknown; opp?: unknown | null };
+  /** the Daily Event the fight was fought under (src/sim/events.ts): replay it with eventFightOpts */
+  event?: DailyEvent;
 }
 
 /** GET /api/defense: fights this player's saved builds fought while the player was away */
@@ -56,7 +59,7 @@ export interface DuelView {
   /** today's counted duel was fought (then `won` says how it went) */
   done: boolean;
   won?: boolean;
-  /** counted duels on days in a row (0 = none yesterday or today); the card shows `streakDays` pips */
+  /** days with a counted duel, in all (a missed day pauses it, never resets it); the card shows `streakDays` pips */
   streak: number;
   streakDays: number;
   /** what the counted duel pays into the town */
@@ -64,6 +67,28 @@ export interface DuelView {
   practiceLeft: number;
   /** my saved builds to pick from: the last day of each of my newest runs */
   builds: { id: string; day: number; hero: string; line: Line; skills: number; shiny?: boolean }[];
+}
+/** GET /api/daily: the Moon Gift, the daily reward (routes/daily.ts, shared/daily.ts) */
+export interface DailyView {
+  day: string;
+  /** today's gift is claimed */
+  claimed: boolean;
+  /** claims in all */
+  n: number;
+  /** the step (0-based) the next claim pays, and its week of the track */
+  step: number;
+  week: number;
+  steps: number;
+  gifts: import('../../shared/daily').Gift[];
+  /** ms until the next gift opens (Bangkok midnight) */
+  turnIn: number;
+}
+/** POST /api/daily: what the claim added, and the view after it */
+export interface DailyClaim extends DailyView {
+  got: import('../../shared/daily').Gift;
+  paidStep: number;
+  /** a full ticket bag: the ticket came as its craft materials */
+  swapped?: true;
 }
 /** POST /api/duel: one duel, and the view after it */
 export interface DuelResult extends DuelView {
@@ -87,6 +112,20 @@ export interface ReplayRecord {
   b: { name: string; build: Build; ai: boolean; tier?: AiTier };
   winner: number;
   v: number;
+  /** the Daily Event the fight was fought under (src/sim/events.ts) */
+  event?: DailyEvent;
+}
+
+/** GET /api/event: today's Daily Event, when the game day ends (ms) and tomorrow's */
+export interface EventView {
+  event: DailyEvent;
+  day: number;
+  endsAt: number;
+  /** the server's clock when it answered (the time left counts from it) */
+  now: number;
+  next: DailyEvent;
+  /** asked with a player id: today's reward paid, the badges collected (shared/eventReward.ts) */
+  mine?: import('../../shared/eventReward').EventMine;
 }
 
 export interface ScoutResponse {
@@ -352,6 +391,8 @@ export interface MarketView {
   balance: number;
   products: {
     key: string; ref?: number; bid?: number; botAsk?: number; listed: number; last?: number;
+    /** the newest trade prices first (at most 5); the 5 cheapest listing prices; when the newest listing came (ms) */
+    recent?: number[]; asks?: number[]; t?: number;
     /** what "Buy now" takes for me: the cheapest offer that is not mine */
     offer?: { from: 'bot' | 'player'; id?: string; price: number; uses?: number; timing?: 'early' | 'late'; mutated?: boolean; bright?: number; crack?: number } & Partial<MarketGear>;
   }[];
@@ -380,7 +421,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 const qs = (o: Record<string, string | number | undefined>) =>
   new URLSearchParams(Object.entries(o).filter((e): e is [string, string | number] => e[1] !== undefined && e[1] !== '').map(([k, v]) => [k, String(v)])).toString();
 
-/** chain mode (the default on /play; `?chain=0` = the server game): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
+/** chain mode (opt-in: `/play?chain=1`; the server game is the default): the town lives in the wallet's Profile on chain (features/chain/townChain.ts) */
 const chainMode = chainOn;
 const town = () => import('../features/chain/townChain');
 /** chain mode: the Tower and the Hero Book live in the wallet's Tower account (features/chain/towerChain.ts) */
@@ -390,9 +431,11 @@ const marketC = () => import('../features/chain/marketChain');
 /** what a store op answers (chain mode has no Tower equipment yet, so never `gearRes` there) */
 type VaultOpsOut = VaultView & { cracks?: { ok: boolean; from: number; to: number; odds: number; bright?: number }[]; gearRes?: import('../../shared/gear').GearOpOut['res'] };
 export const api = {
-  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number; rules?: 'sprint' }) =>
+  fight: (body: { runId: string; name: string; day: number; rating: number; build: Build; playerId?: string; rv?: number; tutorial?: boolean; mode?: 'casual' | 'ranked'; seed?: number; rules?: 'sprint'; event?: DailyEvent }) =>
     req<FightResponse>('/api/fight', { method: 'POST', body: JSON.stringify(body) }),
   replay: (id: string) => req<ReplayRecord>('/api/replay/' + encodeURIComponent(id)),
+  /** today's Daily Event (public; the same for everyone) */
+  dailyEvent: (playerId?: string) => req<EventView>('/api/event' + (playerId ? '?' + qs({ playerId }) : '')),
   /** line mix of the player builds the next fight could meet */
   scout: (q: { day: number; rating: number; runId?: string; playerId?: string }) => req<ScoutResponse>('/api/scout?' + qs(q)),
   /** record a finished run once (idempotent per runId) and get the ผงดาว reward + totals */
@@ -428,6 +471,8 @@ export const api = {
   duel: (playerId: string) => req<DuelView>('/api/duel?' + qs({ playerId })),
   /** `build`: one of my saved builds (a duel); `rematch`: a lost defense entry's number (the server picks my side) */
   duelGo: (playerId: string, pick: { build: string } | { rematch: number }) => req<DuelResult>('/api/duel', { method: 'POST', body: JSON.stringify({ playerId, ...pick }) }),
+  daily: (playerId: string) => req<DailyView>('/api/daily?' + qs({ playerId })),
+  dailyClaim: (playerId: string) => req<DailyClaim>('/api/daily', { method: 'POST', body: JSON.stringify({ playerId }) }),
   leaderboard: (period: 'season' | 'day' = 'season', playerId?: string) =>
     req<LeaderboardResponse>('/api/leaderboard?' + qs({ period, playerId })),
 };

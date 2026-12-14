@@ -164,16 +164,36 @@ async function town(vp) {
     ok(`${L}: town: view is the town`, await s.waitView('town'));
     await s.waitFor('.tn-res', 6000);
     await s.p.waitForTimeout(1200);
-    ok(`${L}: town: the top bar has resources, the rank pill, the restore strip and the gear`, (await s.visible('.tn-top .tn-res')) && (await s.visible('.tn-rank .rk-hudbtn')) && (await s.visible('.tn-strip')) && (await s.visible('.tn-gear')));
+    ok(`${L}: town: the top bar has resources, the rank pill, the goal bar with the restore button and the gear`, (await s.visible('.tn-top .tn-res')) && (await s.visible('.tn-rank .rk-hudbtn')) && (await s.visible('.tn-strip .tn-rst')) && (await s.visible('.tn-gear')));
     ok(`${L}: town: the map canvas is drawn`, await s.has('#stage canvas'));
     const phone = vp.opts.viewport.width < 600;
     ok(`${L}: town: ${phone ? 'the bottom nav with Play' : 'the big Play button'}`, (await s.visible('.tn-nav .tn-play')) && (phone ? !(await s.visible('.tn-play-l')) && (await s.visible('.tn-n-tower')) : await s.visible('.tn-play-l')));
     await s.fits('town');
     await s.shot('town');
+    // the home view: on a wide screen the town's whole width is in view (its edge buildings and names were cut at
+    // 1440x900); the drag hint on an upright phone keeps clear of the + / − buttons
+    {
+      const v = await s.p.evaluate(() => { const t = window.__townView(); return { s: t.s, rw: t.rw, rh: t.rh, k: t.k, home: t.home, left: t.left }; });
+      if (vp.opts.viewport.width >= vp.opts.viewport.height) ok(`${L}: town: on a wide screen the map opens with the town's whole width in view`, 640 * v.s <= v.rw + 1 && Math.abs(v.k - v.home) < 0.003, JSON.stringify(v));
+      else ok(`${L}: town: an upright phone opens at the cover view (the town big, a drag looks round)`, Math.abs(v.home - 1) < 0.003 && Math.abs(v.k - 1) < 0.003, JSON.stringify(v));
+      const hint = await s.p.evaluate(() => {
+        const h = document.querySelector('.tn-drag');
+        const hr = h?.getBoundingClientRect();
+        if (!hr || !hr.width || getComputedStyle(h).display === 'none') return null;
+        const z = [...document.querySelectorAll('.tn-zoom button')].map((b) => b.getBoundingClientRect());
+        return { over: z.some((r) => r.left < hr.right && r.right > hr.left && r.top < hr.bottom && r.bottom > hr.top), inside: hr.left >= 0 && hr.right <= innerWidth };
+      });
+      if (hint) ok(`${L}: town: the drag hint is on the screen and clear of the zoom buttons`, !hint.over && hint.inside, JSON.stringify(hint));
+      // the header's feedback button (wide screens) says what it is
+      if (await s.visible('header .fb-open')) {
+        const fb = await s.p.evaluate(() => { const b = document.querySelector('header .fb-open'); const t = b.querySelector('.fb-open-t'); return { aria: b.getAttribute('aria-label'), title: b.title, word: t && getComputedStyle(t).display !== 'none' ? t.textContent : '' }; });
+        ok(`${L}: header: the feedback button is named (aria-label, tooltip${vp.opts.viewport.width >= 1100 ? ', a word beside the bulb' : ''})`, /feedback|ความเห็น/i.test(fb.aria ?? '') && fb.title.length > 10 && (vp.opts.viewport.width < 1100 || /Feedback|ความเห็น/.test(fb.word)), JSON.stringify(fb));
+      }
+    }
     // zoom (townWorld.ts): − steps out to the farthest view (the whole town clear of the screen's UI, the moon round
     // it), + steps back in; the page still fits
     {
-      const k0 = await s.p.evaluate(() => window.__townView?.().k);
+      const [k0, home] = await s.p.evaluate(() => [window.__townView?.().k, window.__townView?.().home]);
       for (let i = 0; i < 6; i++) await s.tap('[data-zoom="out"]', 250);
       await s.p.waitForTimeout(600);
       const farView = () => s.p.evaluate(() => {
@@ -186,7 +206,7 @@ async function town(vp) {
         return { k: v.k, min: v.min, land: !!document.querySelector('.tw-back.on .tw-land'), over };
       });
       const far = await farView();
-      ok(`${L}: town: zoom out reaches the farthest view: the whole town clear of the UI, the moon round it`, k0 === 1 && far.min < 1 && Math.abs(far.k - far.min) < 0.003 && far.land && !far.over.length, JSON.stringify({ k0, ...far }));
+      ok(`${L}: town: zoom out reaches the farthest view: the whole town clear of the UI, the moon round it`, Math.abs(k0 - home) < 0.003 && far.min < 1 && Math.abs(far.k - far.min) < 0.003 && far.land && !far.over.length, JSON.stringify({ k0, home, ...far }));
       await s.fits('town');
       await s.shot('town-zoom-far');
       for (let i = 0; i < 6; i++) await s.tap('[data-zoom="in"]', 250);
@@ -199,7 +219,7 @@ async function town(vp) {
       const at = await s.p.evaluate(() => { const v = window.__townView(); return [v.clipX + v.free.x + v.free.w / 2, v.clipY + v.free.y + v.free.h / 2]; });
       await s.swipe(at[0], at[1], at[0] - 60, at[1]);
       ok(`${L}: town: a drag at the farthest view pans and opens nothing`, !(await s.has('.town-box')) && (await s.p.evaluate(() => window.__townView().k === window.__townView().min)));
-      await s.p.evaluate(() => window.__townZoom(1));
+      await s.p.evaluate(() => window.__townZoom(window.__townView().home));
       await s.p.waitForTimeout(300);
       // at the default view a drag up brings the rooms at the map's bottom corners out from under the buttons
       const mid = await s.p.evaluate(() => { const v = window.__townView(); return [v.clipX + v.rw / 2, v.clipY + v.rh * 0.45]; });
@@ -209,14 +229,14 @@ async function town(vp) {
         const v = window.__townView();
         const end = v.clipY + v.top + 300 * v.s;
         const ui = Math.min(...[...document.querySelectorAll('.tn .tn-nav > *, .tn .tn-zoom')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.top > v.clipY + v.rh / 2).map((r) => r.top), v.clipY + v.rh);
-        return { k: v.k, end: Math.round(end), ui: Math.round(ui), land: !!document.querySelector('.tw-back.on'), open: !!document.querySelector('.town-box') };
+        return { k: v.k, home: v.home, end: Math.round(end), ui: Math.round(ui), land: !!document.querySelector('.tw-back.on'), open: !!document.querySelector('.town-box') };
       });
-      ok(`${L}: town: at the default view the map's bottom can be dragged clear of the buttons`, low.k === 1 && low.end <= low.ui + 2 && !low.open && (low.end >= low.ui - 2 || low.land), JSON.stringify(low));
+      ok(`${L}: town: at the default view the map's bottom can be dragged clear of the buttons`, Math.abs(low.k - low.home) < 0.003 && low.end <= low.ui + 2 && !low.open && (low.end >= low.ui - 2 || low.land), JSON.stringify(low));
       await s.shot('town-dragged');
     }
-    // the restore strip opens its milestones
-    await s.tap('.tn-strip', 700);
-    ok(`${L}: town: the restore strip opens the milestones`, await s.visible('.tn-restore .tn-ms li'));
+    // the restore button (beside the goal bar) opens its milestones
+    await s.tap('.tn-rst', 700);
+    ok(`${L}: town: the restore button opens the milestones`, await s.visible('.tn-restore .tn-ms li'));
     await s.shot('town-restore');
     await s.tap('.tn-restore .town-box-h [data-a="townClose"]', 500);
     ok(`${L}: town: the restore window closes`, !(await s.has('.tn-restore')));
@@ -258,7 +278,7 @@ async function town(vp) {
     await s.p.locator('.vol-panel .vol-fb').scrollIntoViewIfNeeded().catch(() => {});
     await s.shot('settings-feedback-button');
     await s.tap('.vol-panel .vol-fb', 600);
-    ok(`${L}: town: Send feedback in the settings panel opens the form and says what goes with it`, (await s.visible('.fb-sheet .fb-card')) && !(await s.visible('.vol-panel')) && /town/.test(await s.text('.fb-sheet .fb-ctx')), await s.text('.fb-sheet .fb-ctx'));
+    ok(`${L}: town: Send feedback in the settings panel opens the form and says what goes with it`, (await s.visible('.fb-sheet .fb-card')) && !(await s.visible('.vol-panel')) && /town|เมือง/.test(await s.text('.fb-sheet .fb-ctx')), await s.text('.fb-sheet .fb-ctx'));
     await s.fits('feedback form');
     const fbFit = await s.p.evaluate(() => {
       const c = document.querySelector('.fb-sheet .fb-card').getBoundingClientRect();
@@ -582,12 +602,13 @@ async function run(vp, { ranked = false, full = false } = {}) {
     await s.waitFor('.pk-card', 4000);
     await s.p.waitForTimeout(700);
     ok(`${L}: hero pick: deals 3 hero cards`, (await s.count('.pk-card')) === 3);
-    await s.tap('[data-a="pickMode"][data-i="ranked"]', 2000);
-    if (MOON_ON) ok(`${L}: hero pick: the Ranked card shows the Moon Points table`, (await s.count('.mode.ranked .rk-strip .rk-sc')) === 5, await s.text('.mode.ranked'));
-    else ok(`${L}: hero pick: the Ranked card says Moon Points start next season`, (await s.has('.mode.ranked .rk-strip-off')) && /ซีซั่นหน้า/.test(await s.text('.mode.ranked')), await s.text('.mode.ranked'));
-    await s.fits('hero pick');
+    // the mode is picked on the moon: read the Ranked card there, then take it (or Classic for a Casual run)
+    await s.fits('hero pick'); // before the moon opens: its zoom is larger than the screen (clipped, not scrollable)
+    await s.pickMode('ranked', { keepOpen: true });
+    if (MOON_ON) ok(`${L}: hero pick: the Ranked card shows the Moon Points table`, (await s.count('.amm-ranked .rk-strip .rk-sc')) === 5, await s.text('.amm-ranked'));
+    else ok(`${L}: hero pick: the Ranked card says Moon Points start next season`, (await s.has('.amm-ranked .rk-strip-off')) && /ซีซั่นหน้า/.test(await s.text('.amm-ranked')), await s.text('.mode.ranked'));
     await s.shot('pick-ranked');
-    if (!ranked) await s.tap('[data-a="pickMode"][data-i="casual"]', 1200);
+    await s.pickMode(ranked ? 'ranked' : 'classic');
     await s.waitFor('.pk-card', 4000);
     await s.p.waitForTimeout(600);
     await s.tap('.pk-card', 900);
@@ -710,7 +731,7 @@ async function ranks(vp, pid) {
     await s.waitView('town');
     await s.tap('.tn-play[data-a="enterArena"]', 1200);
     // a Ranked run (the day's free ticket): the server draws the offer
-    await s.tap('[data-a="pickMode"][data-i="ranked"]', 2500);
+    await s.pickMode('ranked');
     await s.waitFor('.pk-card', 6000);
     await s.p.waitForTimeout(700);
     await s.tap('.pk-card', 800);

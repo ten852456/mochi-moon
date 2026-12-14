@@ -1,6 +1,7 @@
 /**
  * The phone's build row (design board Shop-ux, frame 3): the skills as round slots in one row under the shop, with
- * thin gaps between them and the coin jar at the end. Touch only (the row shows on a phone held upright):
+ * thin gaps between them and the coin jar at the end. It shows on a phone held upright and in the wide shop (PC,
+ * tablet), where a mouse drags a skill the same way and shop cards drop on it through shopdrag.ts. Touch:
  * - drag a skill sideways in the row to reorder it; while dragging, the labels above the row say which chains form
  *   (+ green) and break (− red) and a one-line firing timeline moves with the order
  * - drag a skill onto the coin jar to sell it
@@ -76,9 +77,10 @@ type Drag =
   | { kind: 'skill'; i: number; el: HTMLElement; x0: number; y0: number; on: boolean; to: number; sell: boolean; selling: boolean; step: number; centres: number[] }
   | { kind: 'card'; i: number; card: HTMLElement; x0: number; y0: number; on: boolean; timer: number; float: HTMLElement | null; pos: number; over: boolean; moved: boolean };
 
-/** The carousel card a touch on `t` picks up after the hold (null = none: not a card, or its lock / chips / codex). */
+/** The shop card a touch on `t` picks up after the hold: the phone's carousel or the wide shop's cards (null = none:
+ * not a card, or its lock / chips / codex). */
 export function pickableCard(t: Element) {
-  const card = t.closest<HTMLElement>('.shopv .carousel .card.offer[data-tip^="s:"]');
+  const card = t.closest<HTMLElement>('.shopv .carousel .card.offer[data-tip^="s:"], .shopv.shop-wide .stall .card.offer[data-tip^="s:"]');
   return card && !t.closest('.lock, [data-codex], .kw, .pchip, [data-kw]') ? card : null;
 }
 
@@ -88,6 +90,13 @@ export const rowDragging = () => !!drag?.on;
 
 export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
   const row = () => root.querySelector<HTMLElement>('.slot-row');
+  /** the wide shop: the stall is right above the row, so drop targets keep to the row and the jar themselves */
+  const wide = () => !!row()?.closest('.shop-wide');
+  /** a release at (x, y) on the row (a reorder there counts; off it nothing moves) */
+  const onRow = (x: number, y: number) => {
+    const rb = row()?.getBoundingClientRect();
+    return !!rb && x >= rb.left && x <= rb.right && y >= rb.top - 10 && y <= rb.bottom + 10;
+  };
   const touchPt = (e: TouchEvent) => e.changedTouches[0];
 
   root.addEventListener(
@@ -150,6 +159,7 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
         return;
       }
       if (e.cancelable) e.preventDefault(); // no click after a pick-up
+      if (!cancelled && d.moved) moveCard(d, touchPt(e).clientX, touchPt(e).clientY); // the target where the finger left
       const from = d.card.getBoundingClientRect();
       const { i, pos, over, moved } = d;
       cleanup();
@@ -166,15 +176,70 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
       return;
     }
     if (e.cancelable) e.preventDefault();
+    const p = touchPt(e);
+    if (!cancelled) moveSkill(d, p.clientX, p.clientY); // the target where the finger left
     const { i, to, sell } = d;
     const from = d.el.getBoundingClientRect();
+    // the wide shop: a reorder needs the finger on the row when it lifts (the phone's row has open space round it)
+    const off = wide() && !sell && !onRow(p.clientX, p.clientY);
     cleanup();
-    if (cancelled) return;
+    if (cancelled || off) return;
     if (sell) hooks.onSell(i, from);
     else if (to !== i) hooks.onReorder(i, to);
   };
   root.addEventListener('touchend', end, { passive: false });
   root.addEventListener('touchcancel', end, { passive: false });
+
+  // a mouse or pen (the wide shop): drag a skill to reorder it or onto the jar to sell it; a click without moving
+  // is the details (ui.ts onClick). Shop cards are dragged onto the row by shopdrag.ts.
+  root.addEventListener('pointerdown', (e) => {
+    if (drag || e.pointerType === 'touch' || e.button !== 0 || !hooks.enabled()) return;
+    const slot = (e.target as HTMLElement).closest<HTMLElement>('.slot-row .sr-slot');
+    if (!slot) return;
+    e.preventDefault(); // no text selection, no native drag
+    const si = Number(slot.dataset.si);
+    const d: Extract<Drag, { kind: 'skill' }> = { kind: 'skill', i: si, el: slot, x0: e.clientX, y0: e.clientY, on: false, to: si, sell: false, selling: false, step: 0, centres: [] };
+    drag = d;
+    const pid = e.pointerId;
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== pid || drag !== d) return;
+      if (!d.on) {
+        if (Math.hypot(m.clientX - d.x0, m.clientY - d.y0) <= MOVE_PX) return;
+        startSkill(d);
+      }
+      moveSkill(d, m.clientX, m.clientY);
+    };
+    const up = (u: PointerEvent) => {
+      if (u.pointerId !== pid) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (drag !== d) return;
+      if (!d.on) {
+        drag = null; // a plain click: ui.ts opens the details
+        return;
+      }
+      // the click that follows a drag is not a details click
+      const stop = (c: Event) => {
+        c.stopPropagation();
+        c.preventDefault();
+      };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
+      if (u.type !== 'pointercancel') moveSkill(d, u.clientX, u.clientY); // the target where it was let go
+      const { i, to, sell } = d;
+      const from = d.el.getBoundingClientRect();
+      // a reorder needs the drop on the row (let go over the stall or the hero: nothing changes); the jar is its own target
+      const here = onRow(u.clientX, u.clientY);
+      cleanup();
+      if (u.type === 'pointercancel' || (!sell && !here)) return;
+      if (sell) hooks.onSell(i, from);
+      else if (to !== i) hooks.onReorder(i, to);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
 
   // ---- a skill ----
   function startSkill(d: Extract<Drag, { kind: 'skill' }>) {
@@ -202,7 +267,8 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     d.el.style.transform = `translate(${x - d.x0}px, ${y - d.y0}px) scale(1.15)`;
     const jar = r.querySelector<HTMLElement>('.sr-jar');
     const jb = jar?.getBoundingClientRect();
-    d.sell = !!jb && x >= jb.left - 10 && x <= jb.right + 10 && y >= jb.top - 24 && y <= jb.bottom + 24;
+    const up = wide() ? 4 : 24; // the wide shop's stall starts just above the jar
+    d.sell = !!jb && x >= jb.left - 10 && x <= jb.right + 10 && y >= jb.top - up && y <= jb.bottom + 24;
     jar?.classList.toggle('over', d.sell);
     let to = 0;
     d.centres.forEach((c, k) => {
@@ -267,7 +333,9 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     // above the finger, so the gap it would land in stays in sight
     if (d.float) d.float.style.transform = `translate(${x - 34}px, ${y - 96}px)`;
     const rb = el.getBoundingClientRect();
-    d.over = x >= rb.left && x <= rb.right && y >= rb.top - 30 && y <= rb.bottom + 10;
+    // a phone has room above the row; in the wide shop the stall is right above it, so the target is the row itself
+    const above = el.closest('.shop-wide') ? 0 : 30;
+    d.over = x >= rb.left && x <= rb.right && y >= rb.top - above && y <= rb.bottom + 10;
     d.float?.classList.toggle('over', d.over);
     const up = upgradeOf(r, o);
     if (up) {

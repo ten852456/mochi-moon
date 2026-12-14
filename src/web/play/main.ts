@@ -31,9 +31,11 @@ import '../styles/shop3.css'; // tap to buy + undo, day card, key hints, the pho
 import '../features/shop/daySize.css'; // day-sized runs: the size lines, Pick for me, Leave for now (after shop3.css)
 import '../styles/keys.css'; // keyboard play: where the key caps sit on each screen
 import '../styles/farm.css'; // idle town: resources, landmarks, eggs, monument (after the UX sheets: the town bar wins)
+import '../styles/modemoon.css'; // hero select: the mode moon, each mode's sky, the zoom into the moon
 import '../styles/tower.css'; // Magic Tower panel (after farm.css)
 import '../styles/gear.css'; // Tower equipment (after tower.css)
 import '../styles/items.css'; // item icons, rows and the explain card (after tower.css and the fight HUD)
+import '../styles/market.css'; // Moon Market screen (after items.css: its rows build on .it-row)
 import { initCodex } from '../ui/codex';
 import { mountFeedback } from '../app/feedback';
 import { chainOn } from '../features/chain/chainMode';
@@ -194,10 +196,38 @@ const addText = factory.text;
 // Phaser measures text height with "|MÉqs", which cuts off Thai marks above and below the line (the ้ in แพ้):
 // measure with tall Thai marks too.
 const TEST = '|MÉqsแพ้ชนะปุ่มฎฐิ์ืู';
+// Phaser measures every new text's font by drawing it and reading the pixels back, the slowest part of making a text
+// on a phone (a fight's intro makes a dozen): the same font measures the same, so keep what it found per font (once
+// the font itself is loaded, so a fallback font's numbers are never kept)
+const METRICS = new Map<string, unknown>();
 factory.text = function (this: unknown, ...a: unknown[]) {
-  const style = (a[3] ?? {}) as Record<string, unknown>;
-  a[3] = { testString: TEST, resolution: ZOOM, ...style };
-  return addText.apply(this, a);
+  const style: Record<string, unknown> = { testString: TEST, resolution: ZOOM, ...((a[3] ?? {}) as Record<string, unknown>) };
+  const key = style.metrics ? '' : JSON.stringify([style.font, style.fontFamily, style.fontSize, style.fontStyle, style.testString]);
+  const known = key ? METRICS.get(key) : undefined;
+  a[3] = known ? { ...style, metrics: known } : style;
+  const t = addText.apply(this, a);
+  const st = t.style as unknown as { _font: string; metrics: object };
+  if (key && !known && document.fonts?.check?.(st._font)) METRICS.set(key, { ...st.metrics });
+  return t;
+};
+
+// A size, stroke or font change re-measures the font the same way (TextStyle.update(true)): the fight's standing texts
+// change size twice a fight (into the fight's shot and out). Same cache, same rule: a font is the same font.
+type StyleInternals = { _font: string; metrics: object; testString: string; fontStyle: string; fontSize: string; fontFamily: string; parent: { updateText(): unknown } };
+const styleProto = Phaser.GameObjects.TextStyle.prototype as unknown as { update(this: StyleInternals, recalc: boolean): unknown };
+const styleUpdate = styleProto.update;
+styleProto.update = function (this: StyleInternals, recalc: boolean) {
+  if (!recalc) return styleUpdate.call(this, false);
+  this._font = [this.fontStyle, this.fontSize, this.fontFamily].join(' ').trim();
+  const key = `${this._font}|${this.testString}`;
+  const known = METRICS.get(key);
+  if (known) {
+    this.metrics = { ...(known as object) };
+    return this.parent.updateText();
+  }
+  const out = styleUpdate.call(this, true);
+  if (document.fonts?.check?.(this._font)) METRICS.set(key, { ...this.metrics });
+  return out;
 };
 
 void boot();

@@ -15,7 +15,7 @@ export const eggFrom = (k: EggKind) =>
       : L(`ชนะ ${k} ครั้งในอารีน่า`, `Win ${k} fights in a run`);
 /** the egg picture in its type's tint (`ready` = the cracking one) */
 export const eggImg = (k: EggKind, cls = '', ready = false) =>
-  `<img class="eggimg egg-k${k} ${cls}" src="${ready ? IMAGES.eggCracking : IMAGES.egg}" alt="" aria-hidden="true">`;
+  `<img class="eggimg egg-k${k} ${cls}" data-item="egg:${k}" src="${ready ? IMAGES.eggCracking : IMAGES.egg}" alt="" aria-hidden="true">`;
 
 /** "+2 eggs" with each egg's picture and name; `missed` = eggs that did not fit the full bag */
 export function eggsGotHTML(kinds: EggKind[], missed = 0, cls = ''): string {

@@ -56,6 +56,9 @@ function bestMoment(d: DefenseView): string {
     : L(`${hname(e.oppHero)} ของ ${opp} ชนะ build ${hname(e.hero)} ของคุณ`, `${opp}'s ${hname(e.oppHero)} got past your ${hname(e.hero)} build`);
 }
 
+/** "4 wins · 1 loss" of the results not shown yet ('' = none): the "Welcome back" sheet's line (welcomeBack.ts) */
+export const awayTally = () => (data && data.wins + data.losses > 0 ? tally(data.wins, data.losses) : '');
+
 /** lost results whose winner can be fought again (routes/duel.ts): the newest ones, at most this many on the card */
 const REMATCH_ROWS = 2;
 function rematchHTML(d: DefenseView): string {

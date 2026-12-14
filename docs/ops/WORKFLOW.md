@@ -7,7 +7,7 @@ Decided 2026-11-27 (owner). Two developers plus AI agents, so the rules are few 
 | Branch | What it is | Deploys to |
 |---|---|---|
 | `main` | the trunk: always builds, always passes the checks | staging: https://mochi-staging-production.up.railway.app |
-| `release` | what players get; only ever fast-forwarded to a `main` commit | live: https://mochi-list-production.up.railway.app |
+| `release` | what players get; only ever fast-forwarded to a `main` commit | live: https://playmochimoon.com (Railway: https://mochi-list-production.up.railway.app) |
 | `feat/<what>` `fix/<what>` `chore/<what>` `docs/<what>` | one change each, from `main`, deleted after merge | nothing |
 
 - Old branches are not kept; their tips are `archive/*` tags (`git tag -l 'archive/*'`).

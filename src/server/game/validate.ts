@@ -6,6 +6,7 @@ import { MAX_SLOTS, offerFor, PRICES, STAR_MAX, STAR_PRICES, SUPPLY_GOLD_FULL, W
 import { isRelic, relicOffersAll, relicsAllowed } from '../../sim/relics';
 import { RULES, rulesMark, rulesOf, type RunRules } from '../../sim/rules';
 import { SKILLS, isVariant, lvOf } from '../../sim/skills';
+import { closedSkills, type DailyEvent } from '../../sim/events';
 import type { Build, Mark } from '../../sim/types';
 
 const MARKS: Mark[] = ['burn', 'echo', 'quick', 'steadfast'];
@@ -347,4 +348,13 @@ const BAD_CHARS = new RegExp('[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e<>]'
 export function cleanName(x: unknown, key: string) {
   const n = (typeof x === 'string' ? x : '').replace(BAD_CHARS, '').trim().slice(0, 24);
   return isDefaultName(n) ? defaultName(key) : n;
+}
+
+/**
+ * Daily Event (src/sim/events.ts): a run under Closed Line may not own a skill of that line (its shop never sold one;
+ * the hero's own line is never closed). Every other event is a fight rule the server applies itself. null = fine.
+ */
+export function eventCheck(ev: DailyEvent | null | undefined, b: Build): string | null {
+  const bad = closedSkills(ev, b);
+  return bad.length ? `closed line today: ${bad.join(', ')} cannot be bought in this run` : null;
 }

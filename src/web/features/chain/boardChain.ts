@@ -1,6 +1,6 @@
 // Chain mode: the live public leaderboard and Scout, read from public chain accounts only (owner decisions
 // 2026-12-04). Nothing here reads the server, and nothing reads a private account of another player:
-// - Ranking (["ranking", season]): public; the top 16 by best Ranked score, each with its name, wins, losses and the
+// - Ranking (["ranking", season]): public; the top 16 by best Ranked score (lib.rs run_score: the server's order), each with its name, wins, losses and the
 //   run's final build, written only by finish_run (program src/board.rs): an unfinished run is never there
 // - Pool shard (["pool", season, shard]): public; the opponents' ghosts, which are finished runs only (archive)
 // No lasting replays: the last fight of a run in progress is replayed from the player's own private Player
@@ -43,7 +43,7 @@ function emptyBuild(hero: number): Uint8Array {
   return o;
 }
 /** the build of `day` from a journal read through `at(i)` (engine ghost.rs build_at) */
-function buildAt(hero: number, len: number, day: number, at: (i: number) => number): Build {
+export function buildAt(hero: number, len: number, day: number, at: (i: number) => number): Build {
   const o = emptyBuild(hero);
   let p = 0;
   const seven = new Uint8Array(PACKED);
@@ -155,7 +155,7 @@ export async function chainLeaderboard(): Promise<Leaderboard> {
       card: null,
     };
   });
-  return { entries, players: rows.length, scoreLabel: L('ชนะ × 100 + เลือดที่เหลือ', 'wins × 100 + HP left'), me: entries.find((e) => e.me) };
+  return { entries, players: rows.length, scoreLabel: L('ชนะมากสุด แล้วแพ้น้อยสุด', 'most wins, then fewest losses'), me: entries.find((e) => e.me) };
 }
 
 /** Scout on chain: the lines of the finished runs this day can draw (live ghosts that reached it), as the program's

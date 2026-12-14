@@ -23,7 +23,7 @@ pub const PROFILE_LAYOUT: u16 = 1;
 pub const PEND_BYTES: usize = 256;
 pub const MAX_TOWN_OPS: usize = 32;
 
-const PROFILE_BODY: usize = 4 * 8 + 2 * 32 + 3 * 4 + 4 * 2 + 5 + PEND_BYTES + FARM_SIZE;
+const PROFILE_BODY: usize = 4 * 8 + 2 * 32 + 3 * 4 + 4 * 2 + 5 + PEND_BYTES + FARM_SIZE + 4 + 3;
 pub const PROFILE_PAD: usize = (8 - PROFILE_BODY % 8) % 8;
 
 /// One per wallet, for good (fresh start on chain). Private to its owner + session key (TEE permission).
@@ -54,9 +54,16 @@ pub struct Profile {
     pub pend: [u8; PEND_BYTES],
     /// mochi_engine::farm::Farm bytes (read and written as a copy: no alignment needed)
     pub farm: [u8; FARM_SIZE],
+    /// Moon Gift (shared/daily.ts): the game day of the last claim + 1 (0 = never) and the claims in all, u16 LE.
+    /// Taken from the padding (bytes, no alignment): the account's size and every other offset are unchanged.
+    pub gift_day: [u8; 2],
+    pub gift_n: [u8; 2],
+    /// Moon Duel (duel.rs): the game day + 1 of the last counted duel (u16 LE) and the streak of days in a row
+    pub duel_day: [u8; 2],
+    pub duel_streak: u8,
     pub _pad: [u8; PROFILE_PAD],
 }
-const _: () = assert!(core::mem::size_of::<Profile>() == PROFILE_BODY + PROFILE_PAD);
+const _: () = assert!(core::mem::size_of::<Profile>() == PROFILE_BODY + PROFILE_PAD && core::mem::size_of::<Profile>() == 1560);
 
 /// The season monument (PDA ["monument", season]): public. `points` = what players poured (the ruler's gift is added
 /// when it is read, engine::farm::monument_points); `players` = players who reached MONUMENT_MIN_PERSONAL.
@@ -67,6 +74,38 @@ pub struct Monument {
     pub season: u32,
     pub players: u32,
     pub _r: u32,
+    /// the town feed (routes/farm.ts feedPush): lucky finds and moonlit heroes, a ring of FEED_ROWS by `feed_n`
+    /// (rows written in all); `found` = the finds (FINDS order, bit i) someone found this season: the next one of
+    /// those is no "world first"
+    pub found: u32,
+    pub feed_n: u32,
+    pub feed: [FeedRow; FEED_ROWS],
+}
+/// one row of the town feed (48 B): who (the client shows their name), when (ms), what
+#[zero_copy]
+pub struct FeedRow {
+    pub owner: Pubkey,
+    pub t: i64,
+    /// FEED_FIND (id = the find, FINDS order) or FEED_SHINY (id = the hero)
+    pub kind: u8,
+    pub id: u8,
+    pub first: u8,
+    pub _p: [u8; 5],
+}
+pub const FEED_ROWS: usize = 16;
+pub const FEED_FIND: u8 = 1;
+pub const FEED_SHINY: u8 = 2;
+const _: () = assert!(core::mem::size_of::<FeedRow>() == 48 && core::mem::size_of::<Monument>() == 32 + FEED_ROWS * 48);
+
+/// one feed row; a find is a "world first" the first time it is found this season
+pub fn feed_push(m: &mut Monument, owner: Pubkey, kind: u8, id: u8, now: i64) {
+    let first = kind == FEED_FIND && id < 32 && m.found & (1 << id) == 0;
+    if kind == FEED_FIND && id < 32 {
+        m.found |= 1 << id;
+    }
+    let i = m.feed_n as usize % FEED_ROWS;
+    m.feed[i] = FeedRow { owner, t: now, kind, id, first: first as u8, _p: [0; 5] };
+    m.feed_n = m.feed_n.wrapping_add(1);
 }
 
 pub fn now_ms() -> Result<i64> {
@@ -337,6 +376,13 @@ pub fn do_farm_apply<'info>(
             let mut m = monument.load_mut()?;
             check_monument(&m, sid)?;
             monument_add(&mut m, before, poured_in(&g, sid));
+            // the lucky finds of this batch go to the town feed: the count that grew (a find poured into the
+            // monument in the same batch hides one from the feed; the town itself is exact)
+            for x in 0..g.finds.len() {
+                for _ in f.finds[x]..core::cmp::max(f.finds[x], g.finds[x]) {
+                    feed_push(&mut m, p.owner, FEED_FIND, x as u8, now);
+                }
+            }
             g.updated_at = now;
             p.stardust = stardust;
             (p.last_hatch, p.last_rarity, p.last_dupe) = hatch;
@@ -458,6 +504,33 @@ pub struct LocalFarmApply<'info> {
 }
 
 /// the Profile of the wallet that owns a season's Player (a Profile is only ever made at ["profile", owner])
+/// Moon Gift: claim today's gift (one per game day = Bangkok calendar day, by the chain's clock). The step is the count
+/// of claims, so a missed day pauses the track and never resets it (routes/daily.ts). Outside the Arena: town
+/// resources, a Ranked ticket and stardust only.
+pub fn do_daily_claim(ctx: Context<DailyClaim>) -> Result<()> {
+    let now = now_ms()?;
+    let mut p = profile_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
+    require!(p.pend_state == PEND_NONE, GameError::Pending);
+    let today = crate::climb::game_day(now) as u16;
+    require!(u16::from_le_bytes(p.gift_day) != today + 1, GameError::BadTime);
+    let n = u16::from_le_bytes(p.gift_n);
+    let mut f = Farm::from_bytes(&p.farm);
+    let stardust = mochi_engine::farm::daily_gift(&mut f, n as usize);
+    p.farm = *f.as_bytes();
+    p.stardust += stardust;
+    p.gift_day = (today + 1).to_le_bytes();
+    p.gift_n = n.saturating_add(1).to_le_bytes();
+    Ok(())
+}
+
+/// owner or session key and their Profile (daily_claim)
+#[derive(Accounts)]
+pub struct DailyClaim<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut)]
+    pub profile: AccountLoader<'info, Profile>,
+}
+
 pub fn check_profile_of(p: &Profile, owner: &Pubkey) -> Result<()> {
     require!(p.magic == PROFILE_MAGIC && p.layout == PROFILE_LAYOUT, GameError::BadLayout);
     require_keys_eq!(p.owner, *owner, GameError::BadAccount);
@@ -466,12 +539,15 @@ pub fn check_profile_of(p: &Profile, owner: &Pubkey) -> Result<()> {
 
 /// a run ended (archive): stardust (meta.ts rewardFor × stardustMult), eggs + ticket by mode (farm.ts runEnded).
 /// `casual_nth`: 0 for a Ranked run, else which casual run of the day it was.
-pub fn run_rewards(p: &mut Profile, wins: i64, losses: i64, now: i64, casual_nth: u8) {
+/// `sprint`: a Moon Sprint (Casual only) pays from the Sprint table (rewards.ts SPRINT_STARDUST_BY_WINS)
+pub fn run_rewards(p: &mut Profile, wins: i64, losses: i64, now: i64, casual_nth: u8, sprint: bool) {
     let mut f = Farm::from_bytes(&p.farm);
     f.run_ended(casual_nth == 0, wins, now);
     p.farm = *f.as_bytes();
     p.stardust += if casual_nth == 0 {
         mochi_engine::farm::run_stardust(wins, losses)
+    } else if sprint {
+        mochi_engine::farm::run_stardust_sprint(wins, losses, casual_nth as i64)
     } else {
         mochi_engine::farm::run_stardust_casual(wins, losses, casual_nth as i64)
     };

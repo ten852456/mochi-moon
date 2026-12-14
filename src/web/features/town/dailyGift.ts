@@ -1,7 +1,8 @@
 // Moon Gift, the daily reward (server: routes/daily.ts; table: shared/daily.ts; design: docs/design/daily-reward.md).
 // One row in the Today card (a dot while today's gift waits; Claim takes it at once) and a window with the 7-step
 // track: what each day pays, the days taken, today's tile, and on a claim the tile is stamped and what it paid floats
-// up. A missed day pauses the track; the window says so. Server game only (chain mode has no route for it yet).
+// up. A missed day pauses the track; the window says so. Chain mode: the same track in the wallet's Profile
+// (town.rs daily_claim, chain/townChain.ts chainDaily / chainDailyClaim).
 import { L } from '../../../shared/i18n';
 import { GIFT_ORDER, type Gift } from '../../../shared/daily';
 import { IMAGES } from '../../art/assets';
@@ -9,6 +10,7 @@ import { api, type DailyClaim, type DailyView } from '../../app/api';
 import { esc } from '../../ui/html';
 import * as M from '../records/meta';
 import * as FU from './farmUI';
+import { chainOn } from '../chain/chainMode';
 
 const ASK_EVERY_MS = 60_000;
 /** how long the claim's stamp and the paid line take to play (farm.css dg-tile / dg-stamp / dg-fly) */
@@ -53,7 +55,7 @@ export function loadDaily(onChange: () => void) {
   const now = Date.now();
   if (now - askedAt < ASK_EVERY_MS && !nextDayPassed()) return;
   askedAt = now;
-  api.daily(M.playerId()).then(
+  (chainOn() ? import('../chain/townChain').then((T) => T.chainDaily()) : api.daily(M.playerId())).then(
     (d) => {
       data = d;
       gotAt = Date.now();
@@ -105,7 +107,7 @@ export async function claimGift(onChange: () => void): Promise<string> {
   if (claiming) return '';
   claiming = true;
   try {
-    const r: DailyClaim = await api.dailyClaim(M.playerId());
+    const r: DailyClaim = await (chainOn() ? import('../chain/townChain').then((T) => T.chainDailyClaim()) : api.dailyClaim(M.playerId()));
     data = r;
     gotAt = Date.now();
     askedAt = gotAt;

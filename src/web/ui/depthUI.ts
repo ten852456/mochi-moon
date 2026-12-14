@@ -242,8 +242,9 @@ export interface BuildCardData {
   skills: SkillInstance[];
   relics: string[];
   log: { day: number; won: boolean; draw?: boolean }[];
-  rating: number;
-  /** what `rating` is, if not the rating (chain board: the run's score) */
+  /** left out: no rating line (a chain board row: its wins and losses are the card's) */
+  rating?: number;
+  /** what `rating` is, if not the rating */
   ratingLabel?: string;
 }
 /**
@@ -287,7 +288,7 @@ export function buildCardHTML(d: BuildCardData) {
   return `<figure class="bc-card${d.won ? ' won' : ''}" aria-label="${esc(L('การ์ด build', 'Build card'))}">
     <div class="bc-top"><span class="bc-brand">Mochi Moon · ${L('การ์ด build', 'Build card')}</span><span class="bc-rec"><b>${d.wins}</b>–${d.losses}${d.won ? ' 👑' : ''}</span></div>
     <div class="bc-hero">${d.heroArt}<div><b class="bc-hn">${esc(h?.name ?? d.hero)}</b><span class="bc-hl">${h ? `${esc(LINE_NAME[h.line])} · ★ ${esc(h.ult.name)} ${lv ? `Lv${lv}` : L('ล็อก', 'locked')}` : ''}</span>
-      <span class="bc-sum">${L(`★ ${stars} · ◆ ${epics} · ตรา ${marks}`, `★ ${stars} · ◆ ${epics} · marks ${marks}`)}</span><span class="bc-pl">${esc(d.player)} · ${esc(d.ratingLabel ?? L('คะแนน', 'rating'))} ${d.rating}</span></div></div>
+      <span class="bc-sum">${L(`★ ${stars} · ◆ ${epics} · ตรา ${marks}`, `★ ${stars} · ◆ ${epics} · marks ${marks}`)}</span><span class="bc-pl">${esc(d.player)}${d.rating !== undefined ? ` · ${esc(d.ratingLabel ?? L('คะแนน', 'rating'))} ${d.rating}` : ''}</span></div></div>
     <ol class="bc-skills">${tiles}</ol>
     <div class="bc-relics">${relics}</div>
     <div class="bc-log" aria-label="${esc(L('ผลแต่ละวัน', 'Each day'))}">${log}</div>

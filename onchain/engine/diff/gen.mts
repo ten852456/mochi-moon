@@ -10,7 +10,8 @@ import { SKILL_LIST, VARIANTS } from '../../../src/sim/skills';
 import { HEROES } from '../../../src/sim/heroes';
 import { LINES, type Build } from '../../../src/sim/types';
 import { RELICS, MAX_RELICS } from '../../../src/sim/relics';
-import { enc } from './enc.mts';
+import { enc, evEnc } from './enc.mts';
+import { eventFightOpts, eventFor, type DailyEvent } from '../../../src/sim/events';
 import { BONUS_KINDS, MAX_BONUS } from '../../../src/sim/links';
 import { MARKS } from '../../../src/sim/run';
 
@@ -47,13 +48,17 @@ function caseOf(i: number) {
   const bot = (k: string) => randomAiBuild(day, hashSeed(k, i), undefined, undefined, sprintBots ? 'sprint' : undefined);
   const [a, b] = i % 2 === 0 ? [bot('da'), bot('db')] : [chaos(rng), chaos(rng)];
   if (i % 2 === 1) for (const x of [a, b]) if (rng.next() < 0.5) x.rules = 'sprint';
-  return { day, seed: hashSeed('dseed', i), a, b };
+  // Daily Event (Casual / Moon Sprint runs, on chain too): every fifth fight is played under one, the kind and its hero
+  // or line from the day (every kind comes round within a week of cases)
+  const ev: DailyEvent | null = i % 5 === 3 ? eventFor(i % 97) : null;
+  return { day, seed: hashSeed('dseed', i), a, b, ev };
 }
-function run(c: ReturnType<typeof caseOf>, keep?: number[][]) {
+function run(c: { day: number; seed: number; a: Build; b: Build; ev?: DailyEvent | null }, keep?: number[][]) {
   const hashes: number[] = [];
   let h = 2166136261;
   let nonInt = 0;
   const r = simulate(c.a, c.b, c.seed, c.day, {
+    ...eventFightOpts(c.ev, c.a, c.b),
     digest: (row) => {
       for (const x of row) {
         if (!Number.isInteger(x)) nonInt++;
@@ -73,16 +78,17 @@ const [mode, ...args] = process.argv.slice(2);
 if (mode === 'gen') {
   const N = Number(args[0]);
   const lines: string[] = [];
-  let nonInt = 0, ticks = 0, nSprint = 0;
+  let nonInt = 0, ticks = 0, nSprint = 0, nEvent = 0;
   for (let i = 0; i < N; i++) {
     const c = caseOf(i);
     const { r, hashes, nonInt: ni } = run(c);
     nonInt += ni; ticks += r.ticks;
     if (c.a.rules || c.b.rules) nSprint++;
-    lines.push([c.day, c.seed, r.winner, r.ticks, mark(c.a), mark(c.b), '|', ...enc(c.a), '|', ...enc(c.b), '|', ...hashes].join(' '));
+    if (c.ev) nEvent++;
+    lines.push([c.day, c.seed, r.winner, r.ticks, mark(c.a), mark(c.b), evEnc(c.ev), '|', ...enc(c.a), '|', ...enc(c.b), '|', ...hashes].join(' '));
   }
   fs.writeFileSync(args[1], lines.join('\n') + '\n');
-  console.log(`${N} cases (${nSprint} with a Moon Sprint build), ${ticks} ticks, non-integer state values: ${nonInt}`);
+  console.log(`${N} cases (${nSprint} with a Moon Sprint build, ${nEvent} under a Daily Event), ${ticks} ticks, non-integer state values: ${nonInt}`);
 } else if (mode === 'gen-dk') {
   // damage-kind regression fights (same scenarios as arena-game-jj/scripts/damage-kind.ts)
   const Bd = (hero: string, ids: string[]): Build => ({ hero, skills: ids.map((id) => ({ id, v: '' })) });
@@ -92,7 +98,7 @@ if (mode === 'gen') {
   foes.forEach((foe, fi) => { for (let i = 0; i < 40; i++) {
     const c = { day: 1 + (i % 15), seed: hashSeed('dk', fi, i), a: foe, b: ber };
     const { r, hashes } = run(c);
-    lines.push([c.day, c.seed, r.winner, r.ticks, mark(c.a), mark(c.b), '|', ...enc(c.a), '|', ...enc(c.b), '|', ...hashes].join(' '));
+    lines.push([c.day, c.seed, r.winner, r.ticks, mark(c.a), mark(c.b), 0, '|', ...enc(c.a), '|', ...enc(c.b), '|', ...hashes].join(' '));
   } });
   fs.writeFileSync(args[0], lines.join(String.fromCharCode(10)) + String.fromCharCode(10));
   console.log(`${lines.length} damage-kind cases`);

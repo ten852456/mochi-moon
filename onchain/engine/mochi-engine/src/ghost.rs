@@ -137,7 +137,8 @@ pub struct GhostRef {
     pub end_day: u8,
     pub hero: u8,
     pub live: u8,
-    pub _pad: u8,
+    /// the run's rules (RULES_CLASSIC / RULES_SPRINT; was padding, 0 = Classic): Sprint and Classic ghosts never meet
+    pub rules: u8,
 }
 
 /// A player's ghosts: ring of up to 5 refs + a ring byte arena. `#[repr(C)]`, integers only (zero-copy).
@@ -167,6 +168,10 @@ impl GhostSet {
     }
     /// Store a ghost (its journal bytes). Evicts the oldest ghosts until it fits (5 max). Returns the ref slot.
     pub fn add(&mut self, run_no: u32, hero: u8, end_day: u8, journal: &[u8]) -> usize {
+        self.add_rules(run_no, hero, end_day, journal, 0)
+    }
+    /// `add` for a run of the given rules (RULES_CLASSIC / RULES_SPRINT)
+    pub fn add_rules(&mut self, run_no: u32, hero: u8, end_day: u8, journal: &[u8], rules: u8) -> usize {
         let len = journal.len();
         assert!(len <= ARENA, "ghost larger than the arena");
         if self.count as usize == MAX_GHOSTS {
@@ -186,7 +191,7 @@ impl GhostSet {
             self.arena[(off + i) % ARENA] = x;
         }
         let slot = (self.oldest as usize + self.count as usize) % MAX_GHOSTS;
-        self.refs[slot] = GhostRef { run_no, off: off as u16, len: len as u16, end_day, hero, live: 1, _pad: 0 };
+        self.refs[slot] = GhostRef { run_no, off: off as u16, len: len as u16, end_day, hero, live: 1, rules };
         self.count += 1;
         self.used += len as u16;
         if self.count == 1 {

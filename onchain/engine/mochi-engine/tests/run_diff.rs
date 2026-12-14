@@ -32,6 +32,8 @@ pub fn encode(s: &RunState) -> Vec<i64> {
     }
     o.push(s.relic_days as i64);
     o.push(s.relic_rolls as i64);
+    o.push(s.rules as i64);
+    o.push(s.event as i64);
     let w = 5 + 2 * MAX_BONUS;
     for i in 0..MAX_SKILLS {
         if i < s.n as usize { skill_enc(&s.skills[i], &mut o) } else { o.extend(std::iter::repeat(0).take(w)) }
@@ -137,7 +139,7 @@ fn run_matches_ts_after_every_action() {
             choices_bad += 1;
         }
         let t: Vec<i64> = rest.split(' ').map(|x| x.parse().unwrap()).collect();
-        let mut s = RunState::new(hero, seed, secret);
+        let mut s = RunState::new_with(hero, seed, secret, rules_ev(&h).0, rules_ev(&h).1);
         let mut bad_at: Option<String> = None;
         if hash(&encode(&s)) != t[0] as u32 {
             bad_at = Some(format!("start state {:?}", encode(&s)));
@@ -197,8 +199,8 @@ fn secret_runs_ignore_the_public_seed() {
         }
         let (seed, secret, hero) = (h[0] as u32, Some(h[1] as u32), h[5] as u8);
         let t: Vec<i64> = rest.split(' ').map(|x| x.parse().unwrap()).collect();
-        let mut a = RunState::new(hero, seed, secret);
-        let mut b = RunState::new(hero, seed ^ 0x9e37_79b9, secret);
+        let mut a = RunState::new_with(hero, seed, secret, rules_ev(&h).0, rules_ev(&h).1);
+        let mut b = RunState::new_with(hero, seed ^ 0x9e37_79b9, secret, rules_ev(&h).0, rules_ev(&h).1);
         let strip = |s: &RunState| { let mut e = encode(s); e[1] = 0; e };
         assert_eq!(strip(&a), strip(&b));
         let mut p = 1;
@@ -215,4 +217,9 @@ fn secret_runs_ignore_the_public_seed() {
         runs += 1;
     }
     println!("on-chain runs replayed with another public seed: {runs} runs, {actions} actions, all identical");
+}
+
+/// run-gen.mts header: the run's rules (1 = Moon Sprint) and Daily Event (events.rs encoding) after the hero
+fn rules_ev(h: &[i64]) -> (u8, u8) {
+    (h.get(6).copied().unwrap_or(0) as u8, h.get(7).copied().unwrap_or(0) as u8)
 }

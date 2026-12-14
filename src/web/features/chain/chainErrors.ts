@@ -13,6 +13,8 @@ export const GAME_ERRORS = [
   // the season lifecycle (season.rs)
   'NotAdmin', 'BadSeasonState', 'SeasonPaused', 'NotCurrentSeason', 'NotNextSeason', 'TooEarly', 'CurrentSeasonRunning',
   'NoticeTooShort', 'NextSeasonTaken', 'BadSeasonId', 'SeasonNotSetUp', 'NotUpgradeAuthority',
+  // the guided first run (begin_guided)
+  'GuidedUsed',
 ] as const;
 export type GameErrorName = (typeof GAME_ERRORS)[number];
 

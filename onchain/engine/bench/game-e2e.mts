@@ -6,7 +6,7 @@
 // Covers: Casual (free, unlimited, no ticket needed, drop to switch to Ranked), Ranked (the day's free run, refused with
 // no ticket, a paid offer cannot be dropped), a full run with fights replayed by the TS sim, finish_run rewards, the
 // Hero Book, the Seal tray / store ops, crafting, the Tower (practice and a counted climb), the Moon Market
-// (list / cancel, bad prices) and stale or repeated calls.
+// (list / cancel, bad prices), stale or repeated calls, and the guided first run (begin_guided, the training fight).
 import fs from 'node:fs';
 
 const store = new Map<string, string>();
@@ -40,6 +40,7 @@ async function grant(stardust: number, res: [number, number, number], moon: numb
   await conn.confirmTransaction(sig, 'confirmed');
 }
 const C = await import('../../../src/web/features/chain/chain');
+const { gameErrorOf } = await import('../../../src/web/features/chain/chainErrors');
 const R = await import('../../../src/web/features/chain/runChain');
 // the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
 R.setChainQueue(C.chainQueue);
@@ -48,6 +49,8 @@ const TW = await import('../../../src/web/features/chain/towerChain');
 const MK = await import('../../../src/web/features/chain/marketChain');
 const CB = await import('../../../src/web/features/chain/boardChain');
 const { simulate } = await import('../../../src/sim/combat');
+const { eventFightOpts, eventFor } = await import('../../../src/sim/events');
+const { dayOf } = await import('../../../src/shared/vault');
 type RS = import('../../../src/sim/run').RunState;
 
 const checks: [string, boolean, string][] = [];
@@ -62,7 +65,9 @@ async function refused(n: string, f: () => Promise<unknown>, want?: RegExp) {
     // the client shows the player a translated message and keeps the program's own text as `raw` (chain.ts friendlier):
     // the expected error is matched against both
     const raw = String((e as { raw?: string })?.raw ?? '');
-    check(n, !want || want.test(msg(e)) || want.test(raw), msg(e) + (raw ? ` [${(/Error Code: (\w+)/.exec(raw) ?? [])[1] ?? raw.slice(0, 60)}]` : ''));
+    // the program's error by name, whether the client got its log ("Error Code: X") or only its number ("Custom":60xx)
+    const name = gameErrorOf(raw) ?? gameErrorOf(msg(e)) ?? '';
+    check(n, !want || want.test(msg(e)) || want.test(raw) || want.test(name), msg(e) + (raw ? ` [${name || raw.slice(0, 60)}]` : ''));
   }
 }
 async function step(n: string, f: () => Promise<string | void>) {
@@ -90,7 +95,8 @@ async function playOut(maxSteps = 80, concedeAt = 99) {
     const day = run!.day;
     const f = await C.chainFight();
     fights++;
-    if ((simulate(build, f.opp, f.seed, day).winner === 0) === f.won) ok++;
+    // the chain's own fight builds carry the run's rules (Moon Sprint) and its Daily Event holds for both sides
+    if ((simulate(f.build, f.opp, f.seed, day, eventFightOpts(f.event, f.build, f.opp)).winner === 0) === f.won && JSON.stringify(f.build.skills) === JSON.stringify(build.skills)) ok++;
     adopt(f.run);
   }
   return { fights, ok };
@@ -177,7 +183,7 @@ try {
   check('disclosure: the ended (not finished) run is NOT on the public board', !lb0.entries.some((e) => e.me), `${lb0.entries.length} rows`);
   // ---------------- replay = the last fight only, while the run lasts (from the private Player) ----------------
   const lf = await C.chainReadLastFight();
-  check('last-fight replay: read back from the Player while the run lasts (as after a reload), same result in the TS sim', !!lf && lf.day > 0 && (simulate(lf.build, lf.opp, lf.seed, lf.day).winner === 0) === lf.won, lf ? `day ${lf.day}, ${lf.won ? 'won' : lf.draw ? 'draw' : 'lost'}` : 'none');
+  check('last-fight replay: read back from the Player while the run lasts (as after a reload), same result in the TS sim', !!lf && lf.day > 0 && (simulate(lf.build, lf.opp, lf.seed, lf.day, eventFightOpts(lf.event, lf.build, lf.opp)).winner === 0) === lf.won, lf ? `day ${lf.day}, ${lf.won ? 'won' : lf.draw ? 'draw' : 'lost'}` : 'none');
   // the board name is the wallet's claimed name#TAG (claim_name, 2026-12-08): finish_run copies it to the board row
   const nm = await C.chainClaimName(`e2e ${Math.random().toString(36).slice(2, 6)} ไทย`);
   const final1 = R.toBuild(run!);
@@ -188,10 +194,11 @@ try {
   // ---------------- after finish_run: the live public board, Scout ----------------
   const lb = await CB.chainLeaderboard();
   const myRow = lb.entries.find((e) => e.me);
-  // a 0-score run (0 wins, 0 HP left) never enters the board (score must beat the best, which starts at 0)
-  const scored1 = wins1 > 0 || run!.hp > 0;
-  if (!scored1) check('live public board: a 0-score run stays off the board', !myRow);
-  else check('live public board: this Ranked run with its name, wins and losses', !!myRow && myRow.name === nm && myRow.wins === wins1 && myRow.losses === losses1, `rank ${myRow?.rank}, ${myRow?.name}, ${myRow?.wins}-${myRow?.losses} (${me.slice(0, 6)})`);
+  // every finished Ranked run enters the board, as off chain (lib.rs run_score: wins, then fewer losses, then the
+  // earlier end day)
+  const scored1 = true;
+  check('live public board: the board score is the server order (wins, losses, end day)', !!myRow && myRow.score === wins1 * 10_000 + (100 - losses1) * 100 + (100 - run!.day), `${myRow?.score} for ${wins1}-${losses1} day ${run!.day}`);
+  check('live public board: this Ranked run with its name, wins and losses', !!myRow && myRow.name === nm && myRow.wins === wins1 && myRow.losses === losses1, `rank ${myRow?.rank}, ${myRow?.name}, ${myRow?.wins}-${myRow?.losses} (${me.slice(0, 6)})`);
   const ids = (b?: { hero: string; skills: { id: string; v?: string }[]; relics?: string[] }) => JSON.stringify(b ? [b.hero, b.skills.map((k) => [k.id, k.v ?? '']), b.relics ?? []] : null);
   if (scored1) check('live public board: the run final build is disclosed exactly', ids(myRow?.build) === ids(final1), `${myRow?.build?.skills.map((k) => k.id).join(',')} vs ${final1.skills.map((k) => k.id).join(',')}`);
   const sc = await CB.chainScout(1);
@@ -240,6 +247,78 @@ try {
   adopt((await C.chainPickHero(Math.max(0, cas3.choices.findIndex((h) => !owned3.includes(h))))).run);
   R.concede(run!);
   await step('Casual concede on day 1 then finish (0 wins)', async () => { await C.chainFinish(); const st = await C.chainState(); if (st?.status !== 0) throw new Error(`status ${st?.status}`); return 'idle'; });
+
+  // ---------------- Moon Sprint, the Daily Event (Casual runs), the Moon Gift ----------------
+  const today = eventFor(dayOf(Date.now()));
+  check('Ranked runs play under no Daily Event', !lf || lf.event === null, lf?.event ? JSON.stringify(lf.event) : 'none');
+  const sp = await C.chainBeginRun('casual', 'sprint');
+  check('Moon Sprint: begin_sprint draws a Casual offer with the Sprint rules', sp.mode === 'casual' && sp.rules === 'sprint' && sp.choices.length > 0, `${sp.rules}: ${sp.choices.join(', ')}`);
+  adopt((await C.chainPickHero(0)).run);
+  check('Moon Sprint: the run starts with the Sprint rules (8 HP, 9 gold, day-1 relic)', run!.rules === 'sprint' && run!.hp === 8 && (run!.phase === 'relic' || run!.gold === 9), `hp ${run!.hp}, gold ${run!.gold}, phase ${run!.phase}`);
+  check("Casual run plays under today's Daily Event (fixed at begin)", !!run!.event && run!.event.kind === today.kind && run!.event.hero === today.hero && run!.event.line === today.line, `${run!.event?.kind ?? 'none'} vs today ${today.kind}`);
+  const sdSprint = (await TC.chainFarm()).stardust;
+  const rs = await playOut(40);
+  const sprintWins = run!.wins;
+  await finish();
+  check('Moon Sprint: played to its end, every fight (Sprint builds, the event) replays the same in the TS sim', rs.fights > 0 && rs.ok === rs.fights && sprintWins <= 5, `${rs.fights} fights, ${sprintWins} wins, phase ${run!.phase}`);
+  const sdAfter = (await TC.chainFarm()).stardust;
+  check('Moon Sprint pays from its own table', sdAfter >= sdSprint, `${sdSprint} → ${sdAfter}`);
+  const cl = await C.chainBeginRun('casual', 'classic');
+  check('a Casual offer of the other rules is dropped and drawn again (Sprint → Classic)', cl.rules === 'classic' && cl.mode === 'casual', cl.rules);
+  await P.sendSession([P.ix('drop_pick', [], keysP())]);
+  // ---------------- shop Undo and Pick for me in chain mode (queued, unsent actions) ----------------
+  {
+    const PF = await import('../../../src/web/features/shop/pickForMe');
+    const U = await import('../../../src/web/features/shop/undo');
+    U.setUndoQueue({ mark: C.chainQueued, trim: C.chainQueueTrim });
+    const cu = await C.chainBeginRun('casual', 'classic');
+    adopt((await C.chainPickHero(0)).run);
+    if (run!.phase === 'relic') { R.pickRelic(run!, 0); await C.chainFlush(); }
+    const shopState = (r: RS) => JSON.stringify([r.gold, r.skills.map((k) => [k.id, k.v]), r.shop.map((o) => o?.id ?? null), r.slots]);
+    const i0 = run!.shop.findIndex((o) => !!o && R.priceOf(o) <= run!.gold);
+    const look0 = shopState(run!);
+    const q0 = C.chainQueued();
+    // the same calls ui.ts makes: snapshot, buy (queued), offer the undo, take it
+    const before = U.snapshot(run!);
+    R.buy(run!, i0);
+    const q1 = C.chainQueued();
+    // the undo toast's DOM, stubbed only around these calls (Node has none; nothing else may see a fake window)
+    const G = globalThis as Record<string, unknown>;
+    const withDom = <T,>(f: () => T): T => {
+      G.document = { createElement: () => ({ setAttribute() {}, style: { setProperty() {} }, classList: { remove() {}, add() {}, contains: () => false, toggle() {} }, querySelector: () => ({ addEventListener() {} }), innerHTML: '', offsetWidth: 0 }), body: { appendChild() {} } };
+      G.window = { setTimeout, clearTimeout };
+      try { return f(); } finally { delete G.document; delete G.window; }
+    };
+    withDom(() => U.offerUndo(before, run!, 'bought', () => {}));
+    const back = withDom(() => U.takeUndo(run!));
+    check('chain shop Undo: the buy is taken back with its queued action (unsent)', !!back && shopState(back) === look0 && C.chainQueued() === q0 && q1 === q0 + 1, `queue ${q0} → ${q1} → ${C.chainQueued()}`);
+    run = Object.assign(back!, { log: run!.log, rating: 1000 });
+    const plan = PF.planPicks(run!, [], R);
+    run = Object.assign(plan.run, { log: run!.log, rating: 1000 });
+    const qPick = C.chainQueued();
+    await C.chainFlush();
+    const onChain = (await C.chainState())!.run!;
+    const chainRun = C.runOf(onChain, 'ui');
+    check('chain Pick for me: its buys and moves are queued and the chain agrees with the browser', plan.steps.length > 0 && shopState(chainRun) === shopState(run!), `${plan.steps.length} picks, ${qPick} actions, gold ${run!.gold}`);
+    // an undo after the actions were sent is refused (the queue no longer matches)
+    const b2 = U.snapshot(run!);
+    const sellAt = run!.skills.length - 1;
+    R.sell(run!, sellAt);
+    withDom(() => U.offerUndo(b2, run!, 'sold', () => {}));
+    await C.chainFlush();
+    check('chain shop Undo after the action was sent is refused', withDom(() => U.takeUndo(run!)) === null);
+    R.concede(run!);
+    await C.chainFinish();
+    check('(setup) the Undo / Pick for me run was a Casual Classic one', cu.mode === 'casual' && cu.rules === 'classic');
+  }
+  const g0 = await TC.chainDaily();
+  if (!g0.claimed) {
+    const sd0 = (await TC.chainFarm()).stardust;
+    const g1 = await TC.chainDailyClaim();
+    check('Moon Gift: today\'s gift claimed on chain, the track moves one step', g1.claimed && g1.n === g0.n + 1 && Object.keys(g1.got).length > 0, `step ${g0.step + 1} paid ${JSON.stringify(g1.got)}`);
+    check('Moon Gift: its stardust lands in the Profile', (g1.got.stardust ?? 0) === (await TC.chainFarm()).stardust - sd0);
+  }
+  await refused('Moon Gift: a second claim the same day is refused', () => TC.chainDailyClaim(), /409|BadTime/);
 
   // ---------------- account store ----------------
   vault = await TW.chainVault();
@@ -396,6 +475,40 @@ try {
       return `${worker} at the lumber yard wearing a Seal: wood ${r0.wood} → ${r1.wood}`;
     });
     await refused('Overtime a second time the same day', () => TW.chainOvertime(), /ClaimedToday|6029|0x/);
+  }
+
+  // ---------------- the guided first run (begin_guided): the guide's seed, then the training fight ----------------
+  {
+    const RS = await import('../../../src/sim/run');
+    const { tutorialSeed } = await import('../../../src/web/features/tutorial/guidePlan');
+    if (C.chainQueued()) await C.chainFlush();
+    const st = await C.chainState();
+    if (st?.status === 3) await C.chainFinish();
+    const usable = (await TC.chainFarm()).usable;
+    // the seed the guide picks in chain mode (ui.ts chainGuidedSeed): against the offer the program makes from it
+    const seed = tutorialSeed((x) => RS.offerFor('casual', x, usable));
+    const gd = await C.chainBeginRun('casual', 'classic', seed);
+    const want = RS.offerFor('casual', seed, usable);
+    check('guided run: begin_guided, the offer is the guide\'s (offerFor(casual, seed, usable))', gd.guided && gd.mode === 'casual' && gd.choices.join() === want.join(), `${gd.choices.join(', ')} · want ${want.join(', ')}`);
+    const shopIds = (o: (R.Offer | null)[]) => o.map((x) => (x ? `${x.id}:${x.v}` : '-')).join(' ');
+    check('guided run: each hero\'s day-1 shop = TS newRun(hero, seed) (what the guide planned on)', gd.lookSeed === seed && gd.choices.every((h) => shopIds(gd.preview[h] ?? []) === shopIds(RS.newRun(h, seed, 'guide').shop)));
+    adopt((await C.chainPickHero(0)).run);
+    check('guided run: no Daily Event, Classic', !run!.event && run!.rules !== 'sprint', `event ${JSON.stringify(run!.event ?? null)}`);
+    for (let i = 0; i < 5; i++) if (run!.shop[i] && !R.buy(run!, i)) break;
+    const build = R.toBuild(run!);
+    const f = await C.chainFight();
+    adopt(f.run);
+    const replay = simulate(f.build, f.opp, f.seed, 1).winner === 0;
+    check('guided run: the first fight is the training fight (a day-1 bot with one skill), replayed in TS', !f.ghost && f.opp.skills.length <= 1 && replay === f.won && JSON.stringify(f.build.skills) === JSON.stringify(build.skills), `${f.won ? 'won' : f.draw ? 'draw' : 'lost'} vs ${f.opp.hero} (${f.opp.skills.length} skill)`);
+    const pb = (await C.chainPlayerBytes())!;
+    check('guided run: the training fight is spent (Player.guided 1 → 2)', pb[C.PLAYER_OFF.guided] === 2, `guided ${pb[C.PLAYER_OFF.guided]}`);
+    if (run!.phase !== 'won' && run!.phase !== 'dead') { R.concede(run!); await finish(); }
+    const P2 = C.chainParts()!;
+    const S = Uint8Array.from(P2.u32(P2.cfg.season));
+    const pl = P2.pda([P2.enc('player'), S, P2.owner.toBytes()]), sec = P2.pda([P2.enc('secret'), S, P2.owner.toBytes()]);
+    await refused('guided run: a second one on the same wallet is refused (GuidedUsed)', () => P2.sendSession([P2.ix('begin_guided', Uint8Array.from(P2.u32(seed)), [P2.W(P2.session.publicKey, true), P2.W(pl), P2.W(sec), P2.Rd(P2.pda([P2.enc('season_secret'), S])), P2.Rd(P2.seasonPda()), P2.W(P2.profilePda()), ...P2.vrfTail()])]), /GuidedUsed/);
+    const plain = await C.chainBeginRun('casual', 'classic', seed);
+    check('guided run: asked again, the client starts a plain Casual run', !plain.guided && plain.mode === 'casual' && plain.choices.length > 0, plain.choices.join(', '));
   }
 } catch (e) {
   check('game flow', false, String((e as Error).stack ?? e).slice(0, 600));

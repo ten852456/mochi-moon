@@ -7,7 +7,8 @@
 import type { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import * as F from '../../../sim/farm';
 import * as C from '../../../sim/cosmetics';
-import type { FarmOpReq, FarmView } from '../../app/api';
+import type { DailyClaim, DailyView, FarmOpReq, FarmView } from '../../app/api';
+import { DAILY_GIFTS, DAILY_STEPS, giftStep, giftWeek, type Gift } from '../../../shared/daily';
 import * as V from '../../../shared/vault';
 import { chainFound, chainParts, chainQuietRoll, chainSyncFail, chainTownConfirmed, chainTrack, setTownTail, townSettled } from './chain';
 import { chainOvertime, chainOvertimeSeals } from './towerChain';
@@ -255,3 +256,38 @@ export async function chainHatch(slot: number): Promise<{ got: string; rarity: C
 
 /** for the settings panel: the Profile's address */
 export const chainProfileKey = (): PublicKey | null => (chainParts() ? profilePda() : null);
+
+// ---------------- Moon Gift (the daily track) on chain: town.rs do_daily_claim, the same table as the server ----------------
+/** Profile: the game day of the last claim + 1 (0 = never) and the claims in all, u16 LE each (after the farm) */
+const GIFT = { day: P.farm + FARM_SIZE, n: P.farm + FARM_SIZE + 2 };
+/** ms until the next game day (Bangkok midnight), the server's msToTurn */
+const msToTurn = (now: number) => V.DAY_MS - ((now - V.CLOCK_EPOCH) % V.DAY_MS);
+function giftView(p: Uint8Array, now = Date.now()): DailyView {
+  const d = dv(p);
+  const n = d.getUint16(GIFT.n, true);
+  return {
+    day: F.bkDay(now), claimed: d.getUint16(GIFT.day, true) === V.dayOf(now) + 1, n,
+    step: giftStep(n), week: giftWeek(n), steps: DAILY_STEPS, gifts: [...DAILY_GIFTS], turnIn: msToTurn(now),
+  };
+}
+/** today's Moon Gift as the wallet's Profile has it */
+export async function chainDaily(): Promise<DailyView> {
+  return giftView(await readProfile());
+}
+/** claim it (daily_claim, owner or session key): what it paid, and the view after it. Errors like the server's: "409 …" */
+export async function chainDailyClaim(): Promise<DailyClaim> {
+  const before = await readProfile();
+  const v = giftView(before);
+  if (v.claimed) throw new Error("409 today's gift is already claimed");
+  const c = parts();
+  await c.sendSession([c.ix('daily_claim', [], [c.Rd(c.session.publicKey, true), c.W(profilePda())])]);
+  const after = await readProfile();
+  const fb = farmOf(before), fa = farmOf(after);
+  const got: Gift = {};
+  for (const k of ['wood', 'ore', 'crystal'] as const) if (fa.res[k] > fb.res[k]) got[k] = fa.res[k] - fb.res[k];
+  if (fa.tickets > fb.tickets) got.ticket = fa.tickets - fb.tickets;
+  const sd = stardustOf(after) - stardustOf(before);
+  if (sd > 0) got.stardust = sd;
+  const swapped = (DAILY_GIFTS[v.step].ticket ?? 0) > 0 && !got.ticket;
+  return { ...giftView(after), got, paidStep: v.step, ...(swapped ? { swapped: true as const } : {}) };
+}

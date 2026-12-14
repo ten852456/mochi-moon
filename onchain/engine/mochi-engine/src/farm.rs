@@ -1173,6 +1173,33 @@ pub fn run_stardust_casual(wins: i64, losses: i64, nth: i64) -> i64 {
     let mult = if nth <= CASUAL_FULL_RUNS { CASUAL_STARDUST[0] } else { CASUAL_STARDUST[1] };
     js_round((STARDUST_BY_WINS[i] + flawless) as f64 * mult) as i64
 }
+/// Moon Gift (server routes/daily.ts handleDailyClaim): pay step `step` (0-based) of the track into the town.
+/// Wood, ore and crystal may pass the warehouse cap; a ticket goes in the bag while it has room, else what crafting
+/// one costs. Returns the stardust it pays (the caller adds it to the wallet's stardust).
+pub fn daily_gift(f: &mut Farm, step: usize) -> i64 {
+    let g = DAILY_GIFTS[step % DAILY_GIFTS.len()];
+    for k in 0..3 {
+        f.res[k] += g[k];
+    }
+    for _ in 0..g[4] {
+        if (f.tickets as i64) < TICKET_HOLD {
+            f.tickets += 1;
+        } else {
+            for k in 0..3 {
+                f.res[k] += TICKET_COST[k];
+            }
+        }
+    }
+    g[3]
+}
+/// a finished Moon Sprint's stardust (Casual only: rewards.ts runStardust('sprint') × the Casual multiplier, Math.round)
+pub fn run_stardust_sprint(wins: i64, losses: i64, nth: i64) -> i64 {
+    let target = crate::data::RULE_WIN_TARGET[crate::data::RULES_SPRINT as usize];
+    let i = core::cmp::max(0, core::cmp::min(wins, core::cmp::min(target, SPRINT_STARDUST_BY_WINS.len() as i64 - 1))) as usize;
+    let flawless = if wins >= target && losses == 0 { SPRINT_FLAWLESS_BONUS } else { 0 };
+    let mult = if nth <= CASUAL_FULL_RUNS { CASUAL_STARDUST[0] } else { CASUAL_STARDUST[1] };
+    js_round((SPRINT_STARDUST_BY_WINS[i] + flawless) as f64 * mult) as i64
+}
 /// a finished Ranked run's stardust (meta.ts rewardFor × RANKED_STARDUST, Math.round)
 pub fn run_stardust(wins: i64, losses: i64) -> i64 {
     let i = core::cmp::max(0, core::cmp::min(wins, core::cmp::min(WIN_TARGET, STARDUST_BY_WINS.len() as i64 - 1))) as usize;

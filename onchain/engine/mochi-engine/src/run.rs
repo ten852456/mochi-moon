@@ -9,7 +9,8 @@
 //!
 //! `RunState` is `#[repr(C)]` with integer fields only, so any byte pattern is a valid value: the program can use
 //! account bytes directly (zero-copy) instead of (de)serialising it on every action.
-use crate::combat::{simulate, NoProbe, Outcome};
+use crate::combat::{simulate_event, NoProbe, Outcome};
+use crate::events::{closed_line_for, event_fight};
 use crate::data::*;
 use crate::rng::Rng;
 use crate::types::*;
@@ -72,8 +73,10 @@ pub struct RunState {
     /// relic days already offered (bit i = RELIC_DAYS[i])
     pub relic_days: u8,
     pub relic_rolls: u8,
-    /// explicit padding: no implicit padding bytes anywhere, so the raw bytes are fully defined
-    pub _pad: [u8; 2],
+    /// run rules (sim v23, rules.ts): RULES_CLASSIC or RULES_SPRINT (the RULE_* tables' index); was padding (0 = Classic)
+    pub rules: u8,
+    /// the Daily Event this run plays under (events.rs encoding, 0 = none): the event of the day it started
+    pub event: u8,
     pub skills: [SkillInst; MAX_SKILLS],
     pub shop: [Offer; SHOP_SIZE],
 }
@@ -84,7 +87,7 @@ impl Default for RunState {
             seed: 0, hp: 0, gold: 0, rolls: 0, hero: 0, day: 0, wins: 0, losses: 0, streak: 0, last_base: 0, last_bonus: 0,
             bonus_slots: 0, slot_buys: 0, ghost: 0, pending_mark: 0, phase: 0, conceded: 0, wishes: 0, wish_marks: 0, n: 0,
             locks: [0; SHOP_SIZE], relics: [NO_RELIC; MAX_RELICS], relic_offer: [NO_RELIC; RELIC_OFFER], relic_days: 0,
-            relic_rolls: 0, _pad: [0; 2], skills: [SkillInst::default(); MAX_SKILLS], shop: [Offer::default(); SHOP_SIZE],
+            relic_rolls: 0, rules: 0, event: 0, skills: [SkillInst::default(); MAX_SKILLS], shop: [Offer::default(); SHOP_SIZE],
         }
     }
 }
@@ -133,6 +136,13 @@ impl SeedHash {
             self.byte(b);
         }
         self
+    }
+    /// a negative number -x as TS joins it ("-" then the digits of x)
+    pub fn str_neg(mut self, x: u64) -> Self {
+        self.sep();
+        self.byte(b'-');
+        self.first = true;
+        self.num(x)
     }
     pub fn str(mut self, s: &[u8]) -> Self {
         self.sep();
@@ -203,21 +213,21 @@ pub fn damage_for(day: i64) -> i64 {
     let d = if day < 1 { 1 } else { day };
     min(LOSS_CAP, 1 + (d + LOSS_EVERY - 1) / LOSS_EVERY)
 }
-/// run.ts incomeFor: (base, streak bonus; win-streak gold capped at +2)
-pub fn income_for(day: i64, streak: i64, hero: u8) -> (i64, i64) {
-    let base = (if day <= 1 { DAY1_GOLD } else { 5 + min(day / 2, 3) }) + if hero == H_LUCKYCAT && day >= 2 { LUCKYCAT_INCOME } else { 0 };
+/// run.ts incomeFor: (base, streak bonus; win-streak gold capped at +2); `rules`: RULES_CLASSIC / RULES_SPRINT
+pub fn income_for(day: i64, streak: i64, hero: u8, rules: u8) -> (i64, i64) {
+    let base = (if day <= 1 { RULE_DAY1_GOLD[rules as usize] } else { 5 + min(day / 2, 3) }) + if hero == H_LUCKYCAT && day >= 2 { LUCKYCAT_INCOME } else { 0 };
     let bonus = if streak >= 3 { 2 } else if streak >= 2 { 1 } else if streak <= -2 { 1 } else { 0 };
     (base, bonus)
 }
 /// run.ts canUpgrade
 #[inline(always)]
-fn can_upgrade(v: u8, day: i64) -> bool {
-    lv_of(v) < MAX_LV && (lv_of(v) < 2 || day >= LV3_DAY)
+fn can_upgrade(v: u8, day: i64, rules: u8) -> bool {
+    lv_of(v) < MAX_LV && (lv_of(v) < 2 || day >= RULE_LV3_DAY[rules as usize])
 }
 /// run.ts canStar
 #[inline(always)]
-fn can_star(k: &SkillInst, day: i64) -> bool {
-    lv_of(k.v) >= MAX_LV && (k.star as i64) < STAR_MAX && day >= STAR_DAY
+fn can_star(k: &SkillInst, day: i64, rules: u8) -> bool {
+    lv_of(k.v) >= MAX_LV && (k.star as i64) < STAR_MAX && day >= RULE_STAR_DAY[rules as usize]
 }
 pub fn price_of(o: &Offer) -> i64 {
     if o.star > 0 { STAR_PRICES[o.star as usize - 1] } else { PRICES[(lv_of(o.v) - 1) as usize] + if SKILLS[o.id as usize].hero != 255 { 1 } else { 0 } }
@@ -331,7 +341,9 @@ fn relic_fits_line(r: u8, line: u8) -> bool {
 }
 /// relics.ts rollRelicOffer(seed, hero, day, owned, skills, roll) → offer (NO_RELIC padded), count
 /// `prev`: the offer before this reroll as shown (on-chain: each reroll has its own seed); None = re-roll it from `seed`
-pub fn roll_relic_offer(seed: u32, hero: u8, day: i64, owned: &[u8], skills: &[SkillInst], roll: i64, prev: Option<&[u8]>) -> ([u8; RELIC_OFFER], usize) {
+/// `rules`: the run's rules (lone wolf from its second relic day)
+#[allow(clippy::too_many_arguments)]
+pub fn roll_relic_offer(seed: u32, hero: u8, day: i64, owned: &[u8], skills: &[SkillInst], roll: i64, prev: Option<&[u8]>, rules: u8) -> ([u8; RELIC_OFFER], usize) {
     let (first, nfirst) = match prev {
         _ if roll <= 0 => ([NO_RELIC; RELIC_OFFER], 0),
         Some(p) => {
@@ -340,7 +352,7 @@ pub fn roll_relic_offer(seed: u32, hero: u8, day: i64, owned: &[u8], skills: &[S
             f[..n].copy_from_slice(&p[..n]);
             (f, n)
         }
-        None => roll_relic_offer(seed, hero, day, owned, skills, roll - 1, None),
+        None => roll_relic_offer(seed, hero, day, owned, skills, roll - 1, None, rules),
     };
     let h = SeedHash::new().num(seed as u64).str(b"relic").num(day as u64);
     let mut rng = Rng::new(if roll > 0 { h.str(b"re").num(roll as u64).done() } else { h.done() });
@@ -349,7 +361,7 @@ pub fn roll_relic_offer(seed: u32, hero: u8, day: i64, owned: &[u8], skills: &[S
     let mut pool = [0u8; 32];
     let mut np = 0;
     for r in 0..RELIC_IDS.len() as u8 {
-        if !owned.contains(&r) && !first[..nfirst].contains(&r) && (r != RL_LONEWOLF || day >= LONEWOLF_DAY) {
+        if !owned.contains(&r) && !first[..nfirst].contains(&r) && (r != RL_LONEWOLF || day >= RULE_RELIC_DAYS[rules as usize][1]) {
             pool[np] = r;
             np += 1;
         }
@@ -454,13 +466,26 @@ impl RunState {
 
     /// run.ts newRun
     pub fn new(hero: u8, seed: u32, secret: Option<u32>) -> RunState {
-        let mut s = RunState { seed, hero, day: 1, hp: START_HP as i16, ..Default::default() };
+        Self::new_with(hero, seed, secret, RULES_CLASSIC, 0)
+    }
+    /// run.ts newRun with run rules (RULES_CLASSIC / RULES_SPRINT) and a Daily Event (events.rs encoding, 0 = none)
+    pub fn new_with(hero: u8, seed: u32, secret: Option<u32>, rules: u8, event: u8) -> RunState {
+        let rules = if rules == RULES_SPRINT { RULES_SPRINT } else { RULES_CLASSIC };
+        let mut s = RunState { seed, hero, day: 1, hp: RULE_START_HP[rules as usize] as i16, rules, event, ..Default::default() };
         s.begin_day(secret);
         s
     }
+    /// the rules index (any stored byte but RULES_SPRINT reads as Classic)
+    #[inline(always)]
+    pub fn rules(&self) -> u8 {
+        if self.rules == RULES_SPRINT { RULES_SPRINT } else { RULES_CLASSIC }
+    }
+    pub fn sprint(&self) -> bool {
+        self.rules == RULES_SPRINT
+    }
 
     fn begin_day(&mut self, secret: Option<u32>) {
-        let (base, bonus) = income_for(self.day as i64, self.streak as i64, self.hero);
+        let (base, bonus) = income_for(self.day as i64, self.streak as i64, self.hero, self.rules());
         self.last_base = base as u8;
         self.last_bonus = bonus as u8;
         self.gold += (base + bonus) as u16;
@@ -469,12 +494,12 @@ impl RunState {
         self.roll_shop(secret);
         self.phase = PHASE_SHOP;
         // relic days: pick 1 of 3 relics (or skip) before the shop opens
-        if let Some(di) = RELIC_DAYS.iter().position(|&d| d == self.day as i64) {
+        if let Some(di) = RULE_RELIC_DAYS[self.rules() as usize].iter().position(|&d| d == self.day as i64) {
             if self.relic_days & (1 << di) == 0 && self.n_relics() < MAX_RELICS {
                 self.relic_days |= 1 << di;
                 let owned = self.relics;
                 let n = min(self.n as i64, self.slots()) as usize;
-                let (offer, no) = roll_relic_offer(self.roll_seed(secret), self.hero, self.day as i64, &owned[..self.n_relics()], &self.skills[..n], 0, None);
+                let (offer, no) = roll_relic_offer(self.roll_seed(secret), self.hero, self.day as i64, &owned[..self.n_relics()], &self.skills[..n], 0, None, self.rules());
                 self.relic_offer = offer;
                 self.relic_rolls = 0;
                 if no > 0 {
@@ -494,7 +519,7 @@ impl RunState {
         let n = min(self.n as i64, self.slots()) as usize;
         let cur = self.relic_offer;
         let prev = if secret.is_some() { Some(&cur[..]) } else { None };
-        let (offer, no) = roll_relic_offer(self.roll_seed(secret), self.hero, self.day as i64, &owned[..self.n_relics()], &self.skills[..n], r, prev);
+        let (offer, no) = roll_relic_offer(self.roll_seed(secret), self.hero, self.day as i64, &owned[..self.n_relics()], &self.skills[..n], r, prev, self.rules());
         if no == 0 {
             return false;
         }
@@ -558,8 +583,10 @@ impl RunState {
         }
         let mut fresh = [0u8; 64];
         let mut nf = 0;
+        // Daily Event, Closed Line (events.ts): that line's skills are not sold to this run (never the hero's own line)
+        let closed = closed_line_for(self.event, self.hero).unwrap_or(255);
         for (k, d) in SKILLS.iter().enumerate() {
-            if (d.hero == 255 || d.hero == self.hero) && owned & (1 << k) == 0 && kept_ids & (1 << k) == 0 {
+            if (d.hero == 255 || d.hero == self.hero) && owned & (1 << k) == 0 && kept_ids & (1 << k) == 0 && d.line != closed {
                 fresh[nf] = k as u8;
                 nf += 1;
             }
@@ -569,16 +596,16 @@ impl RunState {
         let mut star_ids = [0u8; MAX_SKILLS];
         let mut ns = 0;
         for k in self.skills() {
-            if can_upgrade(k.v, day) && kept_ids & (1 << k.id) == 0 {
+            if can_upgrade(k.v, day, self.rules()) && kept_ids & (1 << k.id) == 0 {
                 ups[nu] = k.id;
                 nu += 1;
             }
-            if can_star(k, day) && kept_ids & (1 << k.id) == 0 {
+            if can_star(k, day, self.rules()) && kept_ids & (1 << k.id) == 0 {
                 star_ids[ns] = k.id;
                 ns += 1;
             }
         }
-        let late = day >= LATE_DAY;
+        let late = day >= RULE_LATE_DAY[self.rules() as usize];
         let mut stars: i64 = 0;
         if ns > 0 {
             let th = if late { TH_STARS_LATE } else if nu > 0 { TH_STARS_UPS } else { TH_STARS };
@@ -724,7 +751,7 @@ impl RunState {
     /// run.ts wishKind: 1 = upgrade, 2 = mark, 0 = none
     fn wish_kind(&self) -> u8 {
         let day = self.day as i64;
-        if self.skills().iter().any(|k| can_upgrade(k.v, day)) {
+        if self.skills().iter().any(|k| can_upgrade(k.v, day, self.rules())) {
             return 1;
         }
         if self.n > 0 && self.skills().iter().all(|k| lv_of(k.v) >= MAX_LV) && self.skills().iter().any(|k| k.mark == MARK_NONE) && (self.wish_marks as i64) < WISH_MARKS_MAX {
@@ -747,7 +774,7 @@ impl RunState {
         let mut pool = [0u8; MAX_SKILLS];
         let mut np = 0;
         for (i, k) in self.skills().iter().enumerate() {
-            if if kind == 1 { can_upgrade(k.v, day) } else { k.mark == MARK_NONE } {
+            if if kind == 1 { can_upgrade(k.v, day, self.rules()) } else { k.mark == MARK_NONE } {
                 pool[np] = i as u8;
                 np += 1;
             }
@@ -764,7 +791,7 @@ impl RunState {
                 if o.present == 0 || o.id != k.id || o.v == 0 {
                     continue;
                 }
-                self.shop[j] = if can_upgrade(k.v, day) { Self::up_offer(&k) } else { Offer::default() };
+                self.shop[j] = if can_upgrade(k.v, day, self.rules()) { Self::up_offer(&k) } else { Offer::default() };
                 if self.shop[j].present == 0 {
                     self.locks[j] = 0;
                 }
@@ -881,7 +908,7 @@ impl RunState {
                 self.streak = if self.streak < 0 { self.streak - 1 } else { -1 };
             }
         }
-        if self.wins as i64 >= WIN_TARGET {
+        if self.wins as i64 >= RULE_WIN_TARGET[self.rules() as usize] {
             self.phase = PHASE_WON;
             return;
         }
@@ -900,8 +927,15 @@ impl RunState {
     }
 
     /// fight today's opponent and record the result (run.ts caller: simulate(toBuild(s), opp, seed, day))
+    /// The opponent plays by the run's own rules (Sprint and Classic have separate pools: a Sprint run only meets
+    /// Sprint builds and bots); the run's Daily Event applies to both sides.
     pub fn fight(&mut self, opp: &Build, seed: u32, secret: Option<u32>) -> Outcome {
-        let o = simulate(&self.to_build(), opp, seed, self.day as usize, &mut NoProbe);
+        self.fight_vs(opp, self.sprint(), seed, secret)
+    }
+    /// fight with the opponent's rules given (`opp_sprint`: it carries the Moon Sprint mark)
+    pub fn fight_vs(&mut self, opp: &Build, opp_sprint: bool, seed: u32, secret: Option<u32>) -> Outcome {
+        let me = self.to_build();
+        let o = simulate_event(&me, opp, [self.sprint(), opp_sprint], event_fight(self.event, &me, opp), seed, self.day as usize, &mut NoProbe);
         self.record_result(o.winner == 0, o.winner == -1, secret);
         o
     }

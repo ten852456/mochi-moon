@@ -24,6 +24,13 @@ office (needs `ADMIN_TOKEN`). Chain mode is opt-in:
 connects (and again after logging out or disconnecting); a new wallet picks a name once (`Name#1A2B`, unique, kept
 on chain), shown on the leaderboard and on its ghost.
 
+Chain mode plays the same game as the server: Ranked, Casual and Moon Sprint runs, the Daily Event, shop Undo and
+Pick for me, the guided first run (once per wallet), the town, the Hero Book and Seals, the Tower, the Moon Gift,
+Moon Duel, "While you were away", the town feed, the Moon Market, names and the leaderboard. What still differs is
+listed in `onchain/README.md` ("Chain mode and the server game"). To try it locally against devnet:
+`npm run build && PORT=18787 DATA_DIR=$(mktemp -d) npm start`, then `http://localhost:18787/play?chain=1` with
+Phantom on devnet (about 0.12 devnet SOL for a new wallet).
+
 ## Layout
 
 ```

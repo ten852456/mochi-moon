@@ -10,7 +10,7 @@ import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey,
 const [rpc = 'http://127.0.0.1:18899', file = 'onchain/engine/diff/tower-2k.txt', nArg = '12', pickFile, profArg] = process.argv.slice(2);
 // prof: 'prof' = log the engine's compute profile of each floor (the probes add their own cost)
 const PROF = profArg === 'prof' ? 1 : 0;
-const PROGRAM = new PublicKey('CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS');
+const PROGRAM = new PublicKey(process.env.PROGRAM ?? 'CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS');
 const disc = createHash('sha256').update('global:bench_tower').digest().subarray(0, 8);
 const c = new Connection(rpc, 'confirmed');
 const payer = Keypair.generate();

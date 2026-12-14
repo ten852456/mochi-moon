@@ -44,9 +44,11 @@ export interface ReplayPlan {
 
 export function replayPlan(i: ReplayInput): ReplayPlan {
   const p = plan(i);
-  // a Sprint is repeated as a Sprint and says so on the button; on chain and after Ranked the next run is Classic
-  const sprint = !i.chain && i.mode === 'casual' && i.rules === 'sprint';
-  return { ...p, rules: sprint ? 'sprint' : 'classic', note: sprint && p.go === 'start' ? L('สปรินต์ · ชนะ 5 · ฟรี', 'Sprint · 5 wins · free') : p.note };
+  // a Sprint is repeated as a Sprint and says so on the button (on chain too: begin_sprint); after Ranked the next run
+  // is Classic
+  const sprint = i.mode === 'casual' && i.rules === 'sprint';
+  const note = !sprint ? p.note : p.go === 'start' ? L('สปรินต์ · ชนะ 5 · ฟรี', 'Sprint · 5 wins · free') : i.chain ? L('สปรินต์ · เลือกฮีโร่', 'Sprint · choose a hero') : p.note;
+  return { ...p, rules: sprint ? 'sprint' : 'classic', note };
 }
 function plan(i: ReplayInput): Omit<ReplayPlan, 'rules'> {
   const again = L('เล่นอีกรอบ', 'Play again');

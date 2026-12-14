@@ -6,7 +6,7 @@
  */
 
 /** bytes on Solana, discriminator included (program test `account_sizes_for_the_client`; keep in step) */
-export const SIZES = { player: 6416, secret: 128, profile: 1568, tower: 3672, slice: 8920, claim: 49, wallet: 48 } as const;
+export const SIZES = { player: 6720, secret: 128, profile: 1568, tower: 3672, slice: 8920, claim: 49, wallet: 48 } as const;
 /** Solana's base fee per signature, lamports */
 export const SIG_FEE = 5000;
 /** what the browser's game key gets from the wallet (pays its own transactions; back to the wallet on logout) */

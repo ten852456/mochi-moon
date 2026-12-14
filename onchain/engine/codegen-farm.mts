@@ -5,6 +5,7 @@
 // JS and stored, so JS `**` and Rust `powf` never have to agree.
 //   npx tsx onchain/engine/codegen-farm.mts   (npm run ts-to-rust runs it)
 import * as REWARDS from '../../src/shared/rewards';
+import * as DAILY from '../../src/shared/daily';
 import fs from 'node:fs';
 import * as F from '../../src/sim/farm';
 import * as C from '../../src/sim/cosmetics';
@@ -114,6 +115,12 @@ i('SHINY_ROLLS_PER_DAY', F.SHINY_ROLLS_PER_DAY);
 {
   arr('STARDUST_BY_WINS', 'i64', REWARDS.STARDUST_BY_WINS, 'shared/rewards.ts: Classic stardust by wins');
   i('FLAWLESS_BONUS', REWARDS.FLAWLESS_BONUS);
+  arr('SPRINT_STARDUST_BY_WINS', 'i64', REWARDS.SPRINT_STARDUST_BY_WINS, 'shared/rewards.ts: Moon Sprint stardust by wins');
+  i('SPRINT_FLAWLESS_BONUS', REWARDS.SPRINT_FLAWLESS_BONUS);
+  i('SPRINT_SEAL_MAX_LOSSES', REWARDS.SPRINT_SEAL_MAX_LOSSES);
+  // Moon Gift (shared/daily.ts): the 7-step daily track, each step as [wood, ore, crystal, stardust, ticket]
+  out.push(`/// shared/daily.ts DAILY_GIFTS: [wood, ore, crystal, stardust, ticket] per step of the Moon Gift track`);
+  out.push(`pub const DAILY_GIFTS: [[i64; 5]; ${DAILY.DAILY_STEPS}] = [${DAILY.DAILY_GIFTS.map((g) => `[${['wood', 'ore', 'crystal', 'stardust', 'ticket'].map((k) => g[k as keyof typeof g] ?? 0).join(', ')}]`).join(', ')}];`);
   i('WIN_TARGET', WIN_TARGET);
   f('RANKED_STARDUST', F.RANKED_STARDUST);
 }
@@ -147,5 +154,37 @@ i('PITY_LEGEND', C.PITY_LEGEND);
 arr('DUPE_STARDUST', 'i64', C.RARITIES.map((r) => C.DUPE_STARDUST[r]));
 
 const file = new URL('./mochi-engine/src/farm_data.rs', import.meta.url);
-fs.writeFileSync(file, out.join(NL) + NL);
-console.log(`wrote farm_data.rs: ${ALL.length} parts, ${MAXLV} levels, farm v${F.FARM_VERSION}`);
+// The two power tables (UPGRADE_COST: 400 × 1.13^n, XP_TABLE: 2^(l/7)) hold what JS `**` gives, and V8 versions differ
+// in its last bit (Node 22 vs 26: 121 UPGRADE_COST entries, all past level 261, where costs pass 2^53). The truth is
+// the Node that runs the game server (Dockerfile node:22, and CI): on another Node these two lines are kept from the
+// file when writing, and a difference in them is only a note when checking. Every other line is checked exactly.
+const REF_NODE = 22;
+const refNode = Number(process.versions.node.split('.')[0]) === REF_NODE;
+const POW_LINE = /^pub const (UPGRADE_COST|XP_TABLE):/;
+const gen = out.join(NL).split(NL);
+const have = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n') : [];
+const kept: string[] = [];
+if (!refNode) {
+  for (let n = 0; n < gen.length; n++) {
+    if (POW_LINE.test(gen[n]) && have[n] !== gen[n] && POW_LINE.test(have[n] ?? '') && have[n].split(':')[0] === gen[n].split(':')[0]) {
+      kept.push(gen[n].slice(10, gen[n].indexOf(':')));
+      gen[n] = have[n];
+    }
+  }
+}
+const note = kept.length ? ` (Node ${process.versions.node}: ${kept.join(', ')} kept from the file, made on Node ${REF_NODE}; run on Node ${REF_NODE} to remake them)` : '';
+// CODEGEN_CHECK=1 (tests/onchain-sync-check.ts): compare with the checked-in file, write nothing, fail when it is stale
+if (process.env.CODEGEN_CHECK) {
+  const k = gen.findIndex((l, n) => l !== have[n]);
+  if (k >= 0 || have.length !== gen.length + 1) {
+    // every differing entry of the first differing line (", "-separated): [entry index, file, now], so a stale file
+    // says what moved, and a table can be patched from another Node's run
+    const fe = (have[k] ?? '').split(', ');
+    const d = (gen[k] ?? '').split(', ').map((x, n) => [n, fe[n], x]).filter(([, a, b]) => a !== b);
+    console.error(`line ${k + 1} (node ${process.version}): ${d.length} entries differ: ${JSON.stringify(d)}`);
+    console.error(`stale: ${file.pathname} differs from the TS game data (run npm run ts-to-rust on Node ${REF_NODE})`);
+    process.exit(1);
+  }
+  if (note) console.log(`farm_data.rs matches${note}`);
+} else fs.writeFileSync(file, gen.join(NL) + NL);
+console.log(`wrote farm_data.rs: ${ALL.length} parts, ${MAXLV} levels, farm v${F.FARM_VERSION}${note}`);

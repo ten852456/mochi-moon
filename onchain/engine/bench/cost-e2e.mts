@@ -220,7 +220,7 @@ try {
     check('interrupted setup: paid exactly that (+ the fees after it)', b0 - (await bal(D.publicKey)) === cost.total + 2 * SC.SIG_FEE, `${b0 - (await bal(D.publicKey))} vs ${cost.total}`);
   }
 
-  // ---------------- Ranked runs: wallet A, then (a 0-score run is off the board) fresh wallets until one scores ----------------
+  // ---------------- Ranked runs: wallet A, then fresh wallets until one scores (every finished run scores since run_score) ----------------
   const ranked1 = async (k: Kp) => {
     await connectAs(k);
     await C.chainBeginRun('ranked');

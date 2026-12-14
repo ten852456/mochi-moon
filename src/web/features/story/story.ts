@@ -28,16 +28,24 @@ const FADE = 700;
 /** particles per panel on the high tier (medium gets ~60 %, low none) */
 const FX_MAX = 16;
 
+/**
+ * Whose story it is: '' = this browser (the server game), else a suffix (chain mode: the wallet, setStoryScope) so a
+ * new wallet in a browser that already saw the story gets it again (a new wallet is a new player)
+ */
+let scope = '';
+export const setStoryScope = (wallet: string) => {
+  scope = wallet ? ':' + wallet : '';
+};
 function read(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    return localStorage.getItem(key + scope);
   } catch {
     return null;
   }
 }
 function write(key: string, v: string) {
   try {
-    localStorage.setItem(key, v);
+    localStorage.setItem(key + scope, v);
   } catch {
     /* storage blocked: the story is offered again next visit */
   }

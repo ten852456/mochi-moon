@@ -185,10 +185,51 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-08, slot 530712259) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,181,576 B, stages 1-4 + player cost + names | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-09, slot 531048457) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,341,312 B, stages 1-4 + player cost + names + season lifecycle (source `92af432`) | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
-identities) as the script does, or install node in WSL.
+identities) as the script does, or install node in WSL. (2026-12-09: the copy was retargeted with the Windows node
+over the WSL share, `node onchain/scripts/retarget.mjs '\\wsl.localhost\Ubuntu\home\<user>\mochi-build\onchain' <id>`
+from PowerShell, then tested and built in WSL.)
+
+### Which code runs, and how to check it
+
+**One program id, on Solana and in the TEE.** The TEE (MagicBlock's ephemeral rollup) has no program id of its own:
+it runs a copy of the program deployed on Solana, under the same id. The game's `chain.json` names that one id for
+both the Solana RPC and the TEE. Nothing is deployed to MagicBlock separately.
+
+Checked 2026-12-09 for `CVDW5q…` (code = the program data after the 45-byte ProgramData header, trailing zero
+padding dropped):
+
+| Where | Program account | Code sha256 | Upgrade authority |
+|---|---|---|---|
+| Solana devnet | upgradeable loader, executable | `8ea16fbe…` | `DcU6JyYw…` |
+| MagicBlock TEE (`devnet-tee.magicblock.app`) | its copy (Loader v4), executable | `8ea16fbe…` | `DcU6JyYw…` |
+| the local build (`~/mochi-build/.../deploy-v3/mochi_game.so`, 1,341,312 B) | | `8ea16fbe…` (whole file `6966df3f…`) | |
+
+To check it yourself:
+
+```bash
+# the program, its ProgramData and the upgrade authority (only that key can change the code)
+solana program show CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS -u devnet
+# the deployed code, to hash and compare with a build of the repo at the same commit
+solana program dump CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS deployed.so -u devnet && sha256sum deployed.so
+# the TEE: getAccountInfo of the program id and of its ProgramData address on https://devnet-tee.magicblock.app
+# returns the same program data (compare its hash the same way)
+```
+
+What is **not** verified yet:
+
+- **Reproducible build.** The build is a normal local WSL build: someone else building the repo with another
+  toolchain can get different bytes, so they cannot prove from the source alone that the deployed code matches it.
+  Before mainnet: a verifiable build (`solana-verify build`, Docker with a pinned toolchain) and
+  `solana-verify verify-from-repo`, which also shows a "verified" mark on explorers. This changes the build process,
+  not the program.
+- **Upgradeable.** While `DcU6JyYw…` holds the upgrade authority, players trust whoever holds that key. For mainnet: a
+  multisig as upgrade authority, or upgrades frozen once the program is stable.
+- **The TEE's hardware.** Same code is not the whole story: players also trust MagicBlock's TEE to run it as written
+  and to keep the private accounts private. Its hardware attestation is how that is meant to be shown; how MagicBlock
+  exposes it is not checked here yet (their docs) before any claim to players.
 
 ## Scripts
 

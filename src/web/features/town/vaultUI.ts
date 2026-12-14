@@ -4,6 +4,7 @@
 // Nothing here ever enters a run or a Ranked build (Arena equality).
 import { api, type SealOfferView, type SealView, type VaultOpReq, type VaultView } from '../../app/api';
 import { LINE_COLORS } from '../../art/assets';
+import * as DE from '../event/dailyEvent';
 import { L } from '../../../shared/i18n';
 import { CRACK_ODDS, DISSOLVE_SHARE, GLOW_MOON, LINE_RANK_C, MAIL_MAX, MERGE_CRYSTAL, MERGE_MAX_ROLL, MERGE_N, SEAL_D_WINS, SEAL_C_WINS, TRAY_HOURS, TRAY_MAX, crackCost } from '../../../shared/vault';
 import { HEROES_BY_ID } from '../../../sim/heroes';
@@ -265,6 +266,7 @@ export function receiptHTML(hero: string, runId: string, r: M.FinishRunResult | 
       : L('คลังตราเต็ม (30): รออยู่ในถาดตราที่หอฮีโร่', 'your stash is full (30): it waits in the Seal tray in the Hero Hall');
     parts.push(`<div class="it-row line-${r.seal.line}">${sealCell(r.seal, where)}<div class="it-act">${act}</div></div>`);
   }
+  if (r.eventReward) parts.push(DE.eventPaidHTML(r.eventReward));
   if (r.lightCore) parts.push(`<p>✓ ${L('ได้แกนแสง 1 อัน: ใช้ทำโคมนำทางที่หอคอย', 'Got 1 light core: it makes a guiding lantern in the Tower')}</p>`);
   if (r.saved) parts.push(`<p>✓ ${L(`เก็บ build นี้ลงสมุดฮีโร่ของ ${esc(name(hero))} แล้ว`, `Saved to ${esc(name(hero))}'s Hero Book page`)}</p>`);
   else if (v?.pending[hero]?.runId === runId) {

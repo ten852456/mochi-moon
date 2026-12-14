@@ -18,7 +18,7 @@ import { ArenaLife, HeroIdle } from './idle';
 import { IMAGES, SKILL_ICON_IDS, skillIcon } from '../../art/assets';
 import { hud } from './hud';
 import { FxLayer, ULT_LAND, fxPlan, reducedMotion } from './fx';
-import { artRes, perf } from '../../app/perf';
+import { artRes, capScene, perf } from '../../app/perf';
 import { FighterFx, type FighterState } from './fighterFx';
 import { WHOLE, fightView, type FightView } from './stageView';
 import { LINE_HEX, SkillStrip, type StripState } from './skillStrip';
@@ -211,6 +211,8 @@ export class CombatScene extends Phaser.Scene {
   }
 
   create() {
+    // 60 fps on screens that are faster (120 / 144 Hz): the same motion for half or a third of the work (perf.ts)
+    capScene(this, 60);
     this.cameras.main.setOrigin(0, 0).setZoom(ZOOM);
     this.drawBackground();
     this.life = new ArenaLife(this, W, H, GROUND);

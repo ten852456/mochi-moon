@@ -166,7 +166,7 @@ check('same event fight twice = same', ember1 === JSON.stringify(fight(pyro, ber
 {
   const now = Date.now();
   const today = eventDay(now);
-  const got = handleEventGet(now).json as { event: DailyEvent; day: number; endsAt: number; next: DailyEvent };
+  const got = handleEventGet(undefined, '', now).json as { event: DailyEvent; day: number; endsAt: number; next: DailyEvent };
   check('GET /api/event: today', got.day === today && JSON.stringify(got.event) === JSON.stringify(E.eventFor(today)) && got.endsAt > now && got.endsAt - now <= 864e5);
   check('claim today', claimEvent(E.eventFor(today), now)?.day === today);
   check('claim yesterday (picked before midnight)', claimEvent(E.eventFor(today - 1), now)?.day === today - 1);

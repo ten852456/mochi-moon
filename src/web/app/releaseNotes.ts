@@ -18,6 +18,46 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.15',
+    date: '2026-12-12',
+    th: [
+      'ยินดีต้อนรับกลับ: หายไปเกิน 2 ชม. เมืองจะบอกว่าผลิตอะไรไว้ให้ กดปุ่มเดียวเก็บทั้งหมดและรับของขวัญวันนี้',
+      'แถบเป้าด้านบนของเมือง: เป้า 1-3 อันที่ใกล้สำเร็จที่สุด (อัปเกรดอาคาร หีบของขวัญ ฮีโร่ตัวใหม่ ไข่) กดแล้วพาไปที่นั่นเลย · % ฟื้นฟูเมืองอยู่ในปุ่มเล็กข้างๆ',
+      'Moon Duel นับวันที่ดวลสะสม ขาดวันไหนก็ไม่เริ่มนับใหม่',
+      'รางวัลอีเวนต์วันนี้: รอบทั่วไปหรือ Sprint แรกของวันที่ชนะ 3+ ได้ +20 ผงดาว และตราของอีเวนต์นั้น · ตราสะสมตลอด ไม่รีเซ็ต ครบ 7 แบบได้ฉายา',
+      'สัปดาห์แรกของเมือง: หลังก้าวแรกมีเป้า 5 ข้อ ทำครบได้ฉาก "เมืองฟื้นแล้ว!" พร้อมฉายาใหม่ จากนั้นเล่นตามสบาย',
+      'ความชำนาญของฮีโร่ได้ ✦ ทุก 10 เลเวล · อาคารหลัง Lv5 บอกว่าอีกกี่เลเวลถึงผลผลิต ×2 และหน้าตาทอง',
+    ],
+    en: [
+      'Welcome back: after 2+ hours away the town tells you what it made for you; one button collects it all and claims today\'s gift',
+      'A goal bar on top of the town: the 1-3 goals closest to done (a landmark level, the gift chest, a new hero, an egg), one tap takes you there · the town\'s restore % is the small button beside it',
+      'Moon Duel counts your duel days; a missed day never resets it',
+      'Daily Event reward: the day\'s first Casual or Sprint run with 3+ wins pays +20 stardust and that event\'s badge · badges never reset, all 7 earn a title',
+      'The town\'s first week: after the First steps, 5 goals; finish them for "The town is restored!" and a new title, then play at your own pace',
+      'Hero mastery earns a ✦ every 10 levels · landmarks past Lv5 say how many levels to output ×2 and the gold look',
+    ],
+  },
+  {
+    v: '0.0.14',
+    date: '2026-12-12',
+    th: [
+      'ร้าน หน้าผลไฟต์ และเมือง ตอบสนองเร็วขึ้นบนมือถือ: กดซื้อ ล็อก สุ่มใหม่ ไม่หน่วง หน้าผลขึ้นไวขึ้น และเมืองที่เปิดทิ้งไว้ทำให้เครื่องทำงานเบาลง',
+    ],
+    en: [
+      'The shop, the fight result and the town respond faster on phones: buying, locking and rerolling feel snappier, the result shows up sooner, and an open town is lighter on your device',
+    ],
+  },
+  {
+    v: '0.0.13',
+    date: '2026-12-11',
+    th: [
+      'ไฟต์ลื่นขึ้น โดยเฉพาะบนมือถือ: กระตุกน้อยลงระหว่างสู้ และเครื่องทำงานเบาลง (จอ 120 Hz ขึ้นไปเล่นไฟต์ที่ 60 fps)',
+    ],
+    en: [
+      'Fights run smoother, especially on phones: fewer hitches while fighting and less work for your device (screens at 120 Hz and up play fights at 60 fps)',
+    ],
+  },
+  {
     v: '0.0.12',
     date: '2026-12-11',
     th: [

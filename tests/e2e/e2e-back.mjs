@@ -93,7 +93,7 @@ async function play(vp) {
     // ---- the town's windows ----
     await windowChecks(s, L, 'Hero Hall window', { open: () => press('.tn-n-hero'), win: '.town-modal', opener: '.tn-n-hero' });
     await s.shot('town-window');
-    await windowChecks(s, L, 'restore window', { open: () => press('.tn-strip[data-a="townRestore"]'), win: '.town-modal', opener: '.tn-strip' });
+    await windowChecks(s, L, 'restore window', { open: () => press('.tn-rst[data-a="townRestore"]'), win: '.town-modal', opener: '.tn-rst' });
     ok(`${L}: town: windows closed, the history is back at the start`, (await depth(s)) === 0, await depth(s));
     if (!s.touch) {
       // a mouse on a desktop: the focus is left alone, so Enter is still Play (not the button that opened the window)

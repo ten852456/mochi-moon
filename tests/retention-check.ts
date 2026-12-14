@@ -45,7 +45,7 @@ for (const f of files('src/web')) {
 }
 check('the scan found the client track() calls', calls >= 12, calls);
 for (const [name, at] of sent) check(`client event "${name}" is on the allowlist (else the server drops it)`, isClientEvent(name), at.join(', '));
-for (const must of ['shop_undo', 'run_start', 'session_start', 'first_step', 'story', 'today_tap', 'quit', 'share_card', 'game_open', 'tutorial_start', 'tutorial_done', 'replay_tap', 'next_goal_shown', 'defense_card'])
+for (const must of ['shop_undo', 'run_start', 'session_start', 'first_step', 'story', 'today_tap', 'quit', 'share_card', 'game_open', 'tutorial_start', 'tutorial_done', 'replay_tap', 'next_goal_shown', 'defense_card', 'goal_tap', 'welcome_back'])
   check(`the client sends "${must}"`, sent.has(must));
 check('no event name twice on the allowlist', new Set(CLIENT_EVENTS).size === CLIENT_EVENTS.length);
 check('no field twice', new Set(EVENT_PROPS).size === EVENT_PROPS.length);

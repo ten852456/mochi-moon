@@ -167,7 +167,7 @@ const routes: Record<string, Route> = {
   'POST /api/tower/craft': async (req) => handleTowerCraft(await readBody(req), ipOf(req)),
   'GET /api/market': (req, q) => handleMarketGet(q, ipOf(req)),
   'POST /api/market': async (req) => handleMarketOp(await readBody(req), ipOf(req)),
-  'GET /api/event': () => handleEventGet(),
+  'GET /api/event': (req, q) => handleEventGet(q, ipOf(req)),
   'GET /api/version': () => ({ status: 200, json: { version: VERSION } }),
   'GET /api/stats': () => ({
     status: 200,

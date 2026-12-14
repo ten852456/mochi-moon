@@ -3,7 +3,9 @@
 //   session ends after 30 minutes away, so a tab left open and picked up the next day is a new session;
 // - quit: the screen and run day the player was on when the tab was hidden. A session reports it again only when
 //   the player hides the tab somewhere else: the admin page keeps the last one of each session as where it ended;
-// - today_tap: which row of the town's Today card was used.
+// - today_tap: which row of the town's Today card was used; goal_tap: which goal of the town's near-goal bar.
+// It also tells the town how long the player was away before this session (the "Welcome back" sheet:
+// features/town/welcomeBack.ts).
 import { bkDayNum } from '../../shared/events';
 import { feedbackContext } from './feedback';
 import { flushTracking, track } from './track';
@@ -35,6 +37,13 @@ function write(s: Sess) {
 }
 
 let sess: Sess | null = null;
+/** this session: its number, when it began and how long the player was away before it (null: the first session) */
+let away: { n: number; at: number; ms: number } | null = null;
+const onNew: (() => void)[] = [];
+/** how long the player was away before this session (null on a browser's first session) */
+export const sessionAway = () => away;
+/** `fn` runs when a new session begins while the page is open (the player came back to a tab left open) */
+export const onNewSession = (fn: () => void) => void onNew.push(fn);
 /** the quit point this session reported last ("screen|run day") */
 let quitWhere = '';
 
@@ -46,7 +55,9 @@ function arrive() {
     sess = { n: last.n, at: now };
   } else {
     sess = { n: (last?.n ?? 0) + 1, at: now };
+    away = last && now >= last.at ? { n: sess.n, at: now, ms: now - last.at } : null;
     quitWhere = '';
+    for (const fn of onNew) fn();
     track('session_start', { session_n: sess.n, ...(last ? { days_since_last: Math.max(0, bkDayNum(now) - bkDayNum(last.at)) } : {}) });
   }
   write(sess);
@@ -88,6 +99,8 @@ export function initRetention() {
     (e) => {
       const row = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-today]')?.dataset.today;
       if (row) track('today_tap', { row });
+      const goal = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-goal]')?.dataset.goal;
+      if (goal) track('goal_tap', { kind: goal });
     },
     { capture: true },
   );

@@ -105,6 +105,24 @@ console errors" and "no failed requests" for what it did.
   window with day 1's stamp animation and what it paid, the wood is in the town, the window fits the screen, Escape
   closes it, the row turns done with tomorrow's gift; a second claim through the API is 409; after a reload it stays
   claimed and "see the week" opens the window with the countdown and no Claim button.
+- `e2e-event-reward.mjs` (fresh server; `VP=phone,land,desk` = 390x844 Thai, 844x390 and 1280x800 English): the
+  Daily Event reward on the town's event card: the row says what pays today (+20 stardust and the kind's badge), 7
+  badges with today's kind marked and "0/7", inside Today, the page not scrolling; with the server's answer patched
+  to "paid today, 3 badges" the row says the reward is in and 3 badges are lit. `AUDIT=1` runs `./audit.mjs`.
+- `e2e-welcome.mjs` (fresh server started with `FARM_TIME_SCALE=3600`; `VP=phone,land,desk` = 390x844, 844x390 and
+  1280x800, English, plus a Thai phone run): "Welcome back" and the near-goal bar. A player whose town worked while
+  they were away 5 hours opens to one sheet (time away, what waits to be collected, the free ticket, today's Moon Gift;
+  never what a full storage lost); its button collects it all and claims the gift (the gift window opens); a reload
+  in the same session and 1 hour away show no sheet. The top bar has 1-3 goals (2 on 844x390) beside the restore
+  button, inside the bar and clear of each other; the gift goal opens the gift window, the restore button the
+  milestones. `AUDIT=1` also runs `./audit.mjs` (the in-page layout audit, kept next to the scripts outside the repo)
+  over the sheet and the bar and fails on an overlap.
+- `e2e-first-week.mjs` (fresh server with `FARM_TIME_SCALE=3600`, `TEST_TOOLS=on` and an `ADMIN_TOKEN`, which the
+  script also needs; `VP=phone,land,desk`): a player past the First steps sees "The town's first week n/5" with its
+  next goal and the bar leads with first-week goals; all 5 done gives one "The town is restored!" moment (title, play
+  at your own pace) that a reload does not repeat; a collect past a 10th mastery level says so and the row shows ✦; a
+  test player's Lv10 lumber yard says "5 more levels to ×2 + the gold look (Lv15)" and its four-digit resources stay
+  clear of the goal bar. `AUDIT=1` runs `./audit.mjs`.
 - `e2e-replay.mjs`: the next run in one tap, at 1280x800 (English), 844x390 and 390x844 (Thai): a new player's town
   has no shortcut; a finished Casual run's end screen reads result, earnings, one next goal, Play again, all on the
   first screen, and one tap lands in the day-1 shop with the same hero; the town's shortcut (beside Play on wide
@@ -175,6 +193,17 @@ console errors" and "no failed requests" for what it did.
   server game; the chain game's settings panel and 🔗 settings both lead back; `?chain=1` opens the chain game again.
 - `e2e-perf.mjs`: the graphics tiers (auto pick per device, the settings buttons, 30 fps cap and 1.5x canvas on low,
   CSS layers, the watchdog).
+- `e2e-tap-budget.mjs` (`DAYS=4 RATE=4 BUDGET=100 VP=phone|desktop node e2e-tap-budget.mjs <baseUrl> <outDir>`): how long
+  each tap blocks the page on an upright phone with a 4x slower CPU (the longest `longtask` after the tap; its frame
+  is printed too): buy, reroll, lock / unlock, the skill list, Fight, the result opening (Skip) and Next, over DAYS
+  days of a Classic run. Lock, unlock and the list must stay within BUDGET (100 ms); buy, reroll, Fight, the result
+  and Next are not within it yet and are held to guard bounds (median and worst) so they cannot get worse unseen.
+- `e2e-fight-soak.mjs` (`FIGHTS=12 VP=phone|desktop node e2e-fight-soak.mjs <baseUrl> <outDir>`): the "it freezes
+  while playing" check (2026-12-11). One player plays Arena fights back to back and watches each to its end at x1 /
+  x2 / x3, by default on an upright phone with a 4x slower CPU. After every fight: GC, then the JS heap, DOM nodes,
+  event listeners, textures and the fight scene's objects; all must stay flat from fight 3 to the last. While a fight
+  plays only the fight scene runs, the night sky behind it is still, and the fight steps at 60 fps at most. Long
+  frames per fight are printed (not checked: they depend on the machine).
 - `e2e-soak.mjs` (`FIGHTS=25 ADMIN_TOKEN=… node e2e-soak.mjs <baseUrl> <outDir>`): one player plays Arena fights
   back to back and after each one the script logs the game's texture count, how many of them are hero looks
   (`__perf()`) and the JS heap after a forced GC (`soak.json`); the hero-look textures must stay bounded (chibi.ts

@@ -61,8 +61,10 @@ import * as D from '../ui/depthUI';
 import { simpleText } from '../ui/skillText';
 import { skillBlurb } from '../ui/skillBlurb';
 import { askAfterRun, feedbackBtnHTML, setFeedbackContext } from './feedback';
-import { icon } from '../ui/icons';
+import { icon, iconify } from '../ui/icons';
+import { morph, once } from '../ui/morph';
 import { track } from './track';
+import { onNewSession, sessionAway } from './retention';
 import { reducedMotion } from '../features/fight/fx';
 import { radarHTML } from '../ui/heroStats';
 import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/shop/coach';
@@ -77,9 +79,11 @@ import * as TH from '../features/town/townHud';
 import * as TU from '../features/tower/towerUI';
 import * as MK from '../features/market/marketUI';
 import * as FS from '../features/tutorial/firstSteps';
+import * as FW from '../features/tutorial/firstWeek';
 import * as DC from '../features/town/defenseCard';
 import * as DU from '../features/town/duelCard';
 import * as DG from '../features/town/dailyGift';
+import * as WB from '../features/town/welcomeBack';
 import * as DE from '../features/event/dailyEvent';
 import { cleanEvent, eventFightOpts, type DailyEvent } from '../../sim/events';
 import { esc } from '../ui/html';
@@ -201,6 +205,8 @@ let duelOut: (DuelResult & { build?: string }) | null = null;
 let busy = false;
 /** a fight request is on its way to the server: the shop's FIGHT button says "Finding an opponent…" */
 let fightWait = false;
+/** the FIGHT button while the server finds the opponent */
+const findingBtn = () => `<button class="primary fightbtn finding" data-a="fight" disabled aria-busy="true"><span class="fb-find" role="status">⚔ ${L('กำลังหาคู่ต่อสู้…', 'Finding an opponent…')}</span></button>`;
 // ---------- audio cues (music per screen, one-shot voice/sfx when a screen is entered) ----------
 let shownView: View | null = null;
 /** the last fight was close (winner at ≤10% HP): the result screen says so out loud */
@@ -719,6 +725,8 @@ function render() {
   }
   if (view !== 'shop') drawerOpen = false;
   scene?.setPodium(view === 'title'); // hero select: the hero stands forward on a platform
+  // shop → shop (a buy, a sale, a reroll, a lock...): patch the screen instead of rebuilding it (ui/morph.ts)
+  const patch = view === 'shop' && shownView === 'shop' && !!$panel.querySelector(':scope > .shopv');
   if (view !== shownView) {
     document.body.classList.remove('hdr-open'); // the town's settings overlay folds on a screen change
     if (view === 'town') towerAsked = false; // the Today card counts today's Tower climbs: fresh on every visit
@@ -767,7 +775,10 @@ function render() {
   const boxKeep = box0 ? { b: box0.dataset.b, top: box0.scrollTop, open: [...box0.querySelectorAll('details')].map((d) => d.open) } : null;
   // the town's Today / idle cards keep their scroll through a redraw (the open town refreshes its farm now and then)
   const cardKeep = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].map((e) => [e.className, e.scrollTop] as const);
-  $panel.innerHTML = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML() + BV.buildPopHTML();
+  const full = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML() + BV.buildPopHTML();
+  // the patch compares like with like: emoji in the new HTML become icons first, as the live screen's did
+  if (patch) morph($panel, full, iconify);
+  else $panel.innerHTML = full;
   toast = '';
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
   for (const [cls, top] of cardKeep) {
@@ -794,7 +805,9 @@ function render() {
   }
   const fx = afterRender;
   afterRender = null;
-  if (view === 'shop') fx?.();
+  // the coins flying and the rows popping start in the next task: the tap's own task only draws the new shop (they
+  // read positions, which made the browser lay the shop out a second time inside the tap)
+  if (view === 'shop' && fx) setTimeout(() => view === 'shop' && fx(), 0);
   setView(view);
   if (view === 'shop') {
     mountScout();
@@ -1084,15 +1097,28 @@ function renderTown() {
     });
   }
   // the map fills the screen and crops (drag to see the rest); the HUD, cards and navigation sit around and over it
-  const steps = FS.firstStepsHTML();
+  // the First steps card, then the town's first week (5 goals) in its place once they are done (server game: the
+  // week reads the Moon Gift)
+  if (!chainOn()) FW.weekOpen(FS.stepsDone());
+  const steps = FS.firstStepsHTML() || (chainOn() ? '' : FW.firstWeekHTML());
+  if (!chainOn() && FU.farm) {
+    const gift = FW.welcomeGiftNote();
+    if (gift) DS.pageToast(gift);
+  }
   // a sideways phone keeps both folded (an open card there reaches down over the zoom buttons)
   // (a town that could not load opens Today too: its Retry is there)
   const tab = wideTown() && !townTabPicked ? ((steps || FU.farmLoadFailed()) && !shortTown() ? 'today' : null) : townTab;
   const autoTab = wideTown() && !townTabPicked && tab === 'today';
+  // "Welcome back" (features/town/welcomeBack.ts): after a long enough time away, once the farm of this session is in
+  // and nothing else holds the screen (a window, a new player's first steps)
+  // (and today's Moon Gift, which it lists, unless the server has not answered for a few seconds)
+  // the first week done: its moment, once (after "Welcome back", never over another window)
+  if (!chainOn()) FW.maybeWeekDone(!!selected || restoreOpen || DG.giftOpen() || WB.welcomeOpen());
+  if (!chainOn()) WB.maybeOpen(FU.farmGotAt() >= (sessionAway()?.at ?? Infinity) && (!!DG.daily() || Date.now() - FU.farmGotAt() > 4000), !!selected || restoreOpen || DG.giftOpen() || FS.beforeFirstRun());
   return TH.townScreenHTML(
     { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: DG.giftRow(), giftDot: DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
-    detail + DG.giftModalHTML(),
+    detail + DG.giftModalHTML() + (chainOn() ? '' : WB.welcomeHTML() + FW.weekDoneHTML()),
   );
 }
 
@@ -2021,7 +2047,7 @@ function renderShop() {
   // the fight bar: under the hero on a phone / sideways phone; on a wide screen its own grid cell on the skill row's
   // line, so Fight sits right beside your skills (UI audit 2026-12-10: Fight sat far from the shop)
   const fightBar = `<div class="sv-fight">
-      ${fightWait ? `<button class="primary fightbtn finding" data-a="fight" disabled aria-busy="true"><span class="fb-find" role="status">⚔ ${L('กำลังหาคู่ต่อสู้…', 'Finding an opponent…')}</span></button>` : `<button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>`}
+      ${fightWait ? findingBtn() : `<button class="primary fightbtn" data-a="fight" ${busy || !r.skills.length ? 'disabled' : ''}>⚔ <span class="info-det">${L('สู้วันที่', 'Fight day')} ${r.day}</span><span class="info-simp fb-word">${L('สู้!', 'FIGHT')}</span>${kbd('Space')} <small class="info-det">${L('แพ้เสียเลือด', 'a loss costs')} ${R.damageFor(r.day)}${L('', ' HP')}</small><small class="fb-lose">${L(`แพ้ = −${R.damageFor(r.day)} เลือด`, `a loss = −${R.damageFor(r.day)} HP`)}</small><span class="info-simp fb-risk" title="${esc(L(`วันที่ ${r.day} · แพ้เสียเลือด ${R.damageFor(r.day)}`, `Day ${r.day} · a loss costs ${R.damageFor(r.day)} HP`))}">−${R.damageFor(r.day)}❤</span>${r.skills.length < R.slotsOf(r) && !(r.relics ?? []).includes('lonewolf') ? `<small class="warn-empty">${L(`ช่อง skill ว่าง ${R.slotsOf(r) - r.skills.length} ช่อง`, `${R.slotsOf(r) - r.skills.length} empty skill slot(s)`)}${r.gold >= 3 ? L(` · ยังมีเงิน ${r.gold}`, ` · ${r.gold} gold left`) : ''}</small>` : ''}${R.slotsFor(r.day) > R.slotsFor(r.day - 1) && r.day > 1 ? `<small class="slot-up">${L('วันนี้ได้ช่อง skill +1', 'New today: +1 skill slot')}</small>` : ''}</button>`}
       <button class="ghost" data-a="town" aria-label="${L('กลับเมือง', 'Back to town')}" title="${L('กลับเมือง', 'Back to town')}">🏠</button>
       ${chainOn() && r.day > 1 ? `<button class="ghost small" data-a="chainLast" title="${esc(L('ดูไฟต์ล่าสุดของรอบนี้อีกครั้ง (ดูได้จนจบรอบ)', 'Watch the last fight of this run again (until the run is over)'))}">▶ ${L('ไฟต์ล่าสุด', 'Last fight')}</button>` : ''}
       ${rerollHTML(r, 'fb-reroll')}
@@ -2115,7 +2141,7 @@ function shopPagesHTML(cards: string[]) {
   shopPage = Math.min(shopPage, pages.length - 1);
   const n = pages.length;
   return `<div class="shop-pager${n > 1 ? ' paged' : ''}${size === 1 ? ' carousel' : ''}">
-    <div class="shop" data-pages="${n}">${pages.map((pg, k) => `<div class="shop-page" data-page="${k}" aria-label="${esc(L(`หน้า ${k + 1} จาก ${n}`, `Page ${k + 1} of ${n}`))}">${pg.join('')}</div>`).join('')}</div>
+    <div class="shop" data-pages="${n}">${pages.map((pg, k) => `<div class="shop-page${k === shopPage ? ' cur' : ''}" data-page="${k}" aria-label="${esc(L(`หน้า ${k + 1} จาก ${n}`, `Page ${k + 1} of ${n}`))}">${pg.join('')}</div>`).join('')}</div>
     ${n > 1 ? `<div class="pg-nav">
       <button class="pg-btn" data-a="shopPage" data-i="-1" aria-label="${esc(L('หน้าก่อน', 'Previous page'))}">‹</button>
       <span class="pg-dots">${pages.map((_, k) => `<button class="pg-dot${k === shopPage ? ' on' : ''}" data-a="shopPageTo" data-i="${k}" aria-label="${esc(L(`หน้า ${k + 1}`, `Page ${k + 1}`))}"></button>`).join('')}</span>
@@ -2159,6 +2185,7 @@ function bindShopPages() {
   const strip = $panel.querySelector<HTMLElement>('.shop2 .stall .shop');
   if (!strip) return;
   goShopPage(shopPage, true);
+  if (!once(strip, 'pages')) return; // the same strip after a patch: already listening
   let t = 0;
   strip.addEventListener('scroll', () => {
     clearTimeout(t);
@@ -2334,7 +2361,7 @@ function watchMoreBelow() {
   }
   const t = tab;
   const paint = () => t.classList.toggle('on', sec.scrollHeight - sec.scrollTop - sec.clientHeight > 24);
-  sec.addEventListener('scroll', paint, { passive: true });
+  if (once(sec, 'moreBelow')) sec.addEventListener('scroll', paint, { passive: true });
   paint();
 }
 
@@ -2623,6 +2650,7 @@ function claimReward(r: R.RunState) {
       // the stardust sound plays when the reveal shows the reward (runEndFx)
       M.rememberClaim(r.id, res);
       M.saveLocalRun({ ...summary, stardust: res.stardust });
+      if (res.eventReward) DE.markEventStale(); // the town's event card: today's reward is in, a badge maybe new
       if (res.moon) {
         RU.dropRankCache();
         rankAsked = 0;
@@ -3038,7 +3066,7 @@ function duelTitle(d: DuelResult): string {
   const kind = d.rematch ? L('แก้มือ', 'Rematch') : d.counted ? 'Moon Duel' : L('Duel ฝึกซ้อม', 'Practice duel');
   return `🌙 ${kind}: ${d.draw ? L('เสมอ', 'a draw') : d.won ? L('คุณชนะ!', 'you won!') : L('คุณแพ้', 'you lost')}`;
 }
-/** what the duel paid (the day's counted one: wood for the town and the streak), or that it pays nothing */
+/** what the duel paid (the day's counted one: wood for the town and the duel days), or that it pays nothing */
 function duelPaidHTML(d: DuelResult): string {
   if (d.rematch) return `<p class="small dl-paid">${L('แก้มือไม่มีรางวัล: สู้เพื่อความสะใจ', 'A rematch pays nothing: it is for the feeling')}</p>`;
   if (!d.counted) return `<p class="small dl-paid">${L(`ฝึกซ้อมไม่มีรางวัล · วันนี้ฝึกได้อีก ${d.practiceLeft} ไฟต์`, `Practice pays nothing · ${d.practiceLeft} more today`)}</p>`;
@@ -3284,7 +3312,13 @@ async function doFight() {
   }
   // the request can take seconds on mobile data: the FIGHT button says "Finding an opponent…" until the answer is in
   fightWait = true;
-  if (view === 'shop') render();
+  if (view === 'shop') {
+    // only the button changes: swap it alone (a whole shop render here was the longest frame of a fight's start on
+    // phones, ~50 ms on a PC and 200-300 ms on a 4x slower CPU)
+    const btns = $panel.querySelectorAll('.fightbtn[data-a="fight"]');
+    if (btns.length) for (const b of btns) b.outerHTML = findingBtn();
+    else render();
+  }
   try {
     // playerId lets the server keep a profile for this browser (extra field; older servers ignore it)
     const body = { runId: r.id, name: playerName(), day: r.day, rating: r.rating, build, playerId: M.playerId(), rv: R.RUN_VERSION, ...(tutorialFight && r.day === 1 ? { tutorial: true } : {}), ...(r.day === 1 ? { mode: r.mode ?? 'casual', seed: r.seed, ...(r.rules ? { rules: r.rules } : {}), ...(r.event ? { event: r.event } : {}) } : {}) };
@@ -3446,7 +3480,8 @@ function playLast() {
       // the day's clock stops here (daySize.ts): not for the guided first day, which is slow by design
       if (run && view === 'fighting' && !document.querySelector('.gd-root')) DS.closeDay(run.id, lastDay);
       view = 'result';
-      render();
+      // its own task, not inside the fight's last frame: the result screen is the heavy part (yield to the browser)
+      setTimeout(() => view === 'result' && render(), 0);
     },
   );
 }
@@ -3809,8 +3844,15 @@ function onClick(ev: Event) {
   }
   if (a.startsWith('farm')) {
     (el as HTMLButtonElement).disabled = true;
+    const before = FU.farm;
     void FU.farmAction(a, el).then((msg) => {
       VU.syncWallet(FU.farm); // the Seal tray's prices read the same stardust and crystal
+      // a collect that took a worker past a 10th mastery level: say it (farmUI.ts masteryUps)
+      const up = FU.masteryUps(before, FU.farm);
+      if (up) {
+        msg = msg ? `${msg} · ${up}` : up;
+        track('mastery_up', { n: 1 });
+      }
       if (msg) toast = msg;
       if (a === 'farmCollect') sfx('reroll');
       render();
@@ -3826,7 +3868,7 @@ function onClick(ev: Event) {
   }
   if (HOLD_ACTIONS.has(a) && el.closest('.shopv .shop') && performance.now() - shelfMovedAt < SHELF_SETTLE_MS) return;
   // the tree window closes from its button or a click on the dark backdrop, not from clicks inside it
-  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose') && el.classList.contains('modal') && ev.target !== el) return;
+  if ((a === 'treeClose' || a === 'branchClose' || a === 'townClose' || a === 'lbBuildClose' || a === 'giftClose' || a === 'welcomeClose' || a === 'weekClose') && el.classList.contains('modal') && ev.target !== el) return;
   const arg = el.dataset.i ?? '';
   const n = Number(arg);
   let err: string | null = null;
@@ -3924,6 +3966,38 @@ function onClick(ev: Event) {
     case 'giftClose':
       DG.closeGift();
       break;
+    case 'welcomeClose':
+      WB.closeWelcome('close');
+      break;
+    case 'weekClose':
+      FW.closeWeekDone();
+      break;
+    case 'welcomeCollect': {
+      // the sheet's one button: collect everything ready, then claim today's Moon Gift (its window plays the stamp)
+      WB.closeWelcome('collect');
+      const r = FU.readyTotal();
+      const gift = DG.giftWaiting();
+      void (async () => {
+        if (r.wood + r.ore + r.crystal > 0) {
+          const before = FU.farm;
+          const got = await FU.farmAction('farmCollectAll', el);
+          const up = FU.masteryUps(before, FU.farm);
+          const msg = got && up ? `${got} · ${up}` : got || up;
+          VU.syncWallet(FU.farm);
+          if (msg) toast = msg;
+          else sfx('reroll');
+        }
+        if (gift) {
+          const msg = await DG.claimGift(() => {
+            if (view === 'town') render();
+          });
+          if (msg) toast = msg;
+          else sfx('pickup');
+        }
+        if (view === 'town') render();
+      })();
+      break;
+    }
     case 'townTab':
       townTab = arg === 'today' || arg === 'idle' ? arg : null;
       townTabPicked = wideTown();
@@ -4717,6 +4791,13 @@ export function startUI(st: Stage) {
   onStagePlaced(bubbles);
   // the settings gear shows the site header (language, sound, help) over the town; any other tap folds it
   // (the header is outside #panel, so using its controls never reaches this listener; the guard says so explicitly)
+  // the player came back to a tab left open (a new session, app/retention.ts): fresh town numbers, so the "Welcome back"
+  // sheet can say what the town made meanwhile
+  onNewSession(() => {
+    if (view !== 'town' || !FU.farm) return;
+    farmAsked = false;
+    render();
+  });
   $panel.addEventListener('click', (e) => {
     if ((e.target as Element).closest('header')) return;
     const g = (e.target as Element).closest('[data-a="townSettings"]');

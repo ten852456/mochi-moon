@@ -21,3 +21,13 @@
 .dev-chip i { font-style: normal; }
 /* the phone held upright has one tight HUD row: the chip is left out there (the pick and the run's first toast say it) */
 @media (max-aspect-ratio: 1/1) and (max-width: 640px) { .shopv .hud .hud-event { display: none; } }
+/* the reward under the town card (owner 2026-12-12): today's first 3+ win Casual / Sprint run, and the badges */
+.dev-rw { display: block; margin-top: 6px; padding: 5px 8px; border-radius: 9px; font-size: 12px; line-height: 1.4; background: rgba(46, 92, 72, 0.55); border: 1.5px solid #8fdcb4; color: #e6fff1; }
+.dev-rw.done { background: rgba(255, 255, 255, 0.06); border-color: rgba(178, 235, 203, 0.45); color: var(--m-mint); }
+.dev-badges { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.dev-pips { display: flex; gap: 3px; flex-wrap: wrap; }
+.dev-pips i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px; font-style: normal; font-size: 12px; background: rgba(27, 20, 51, 0.7); filter: grayscale(1); opacity: 0.55; }
+.dev-pips i.on { background: rgba(255, 217, 160, 0.35); filter: none; opacity: 1; }
+.dev-pips i.now { outline: 1.5px solid #ffd9a0; outline-offset: 1px; }
+.dev-badges small { font-size: 11.5px; color: #ffd9a0; }
+.dev-paid { margin: 6px 0; }

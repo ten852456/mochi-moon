@@ -207,9 +207,23 @@ function skip(el: Element | null): boolean {
   return false;
 }
 
+/** every emoji above has a character at U+2000 or higher: Thai and Latin text skip the long pattern below */
+const HIGH = /[\u2000-\uffff]/;
+/** one parsed icon per name, cloned for every use (parsing the SVG markup again for each emoji was most of the cost) */
+const spans = new Map<string, HTMLSpanElement>();
+function iconSpan(name: string): Node {
+  let sp = spans.get(name);
+  if (!sp) {
+    sp = document.createElement('span');
+    sp.className = 'ico-w';
+    sp.innerHTML = icon(name);
+    spans.set(name, sp);
+  }
+  return sp.cloneNode(true);
+}
 function swapText(t: Text) {
   const s = t.nodeValue;
-  if (!s) return;
+  if (!s || !HIGH.test(s)) return;
   RE.lastIndex = 0;
   if (!RE.test(s)) return;
   const parent = t.parentElement;
@@ -220,10 +234,7 @@ function swapText(t: Text) {
   for (const m of s.matchAll(RE)) {
     const i = m.index ?? 0;
     if (i > at) frag.appendChild(document.createTextNode(s.slice(at, i)));
-    const span = document.createElement('span');
-    span.className = 'ico-w';
-    span.innerHTML = icon(EMOJI[m[0].replace(/️/g, '')] ?? EMOJI[m[0]] ?? 'sparkle');
-    frag.appendChild(span);
+    frag.appendChild(iconSpan(EMOJI[m[0].replace(/️/g, '')] ?? EMOJI[m[0]] ?? 'sparkle'));
     at = i + m[0].length;
   }
   if (at < s.length) frag.appendChild(document.createTextNode(s.slice(at)));
@@ -238,8 +249,9 @@ export function iconify(root: Node) {
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const found: Text[] = [];
   for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (!n.nodeValue || !HIGH.test(n.nodeValue)) continue;
     RE.lastIndex = 0;
-    if (n.nodeValue && RE.test(n.nodeValue)) found.push(n as Text);
+    if (RE.test(n.nodeValue)) found.push(n as Text);
   }
   found.forEach(swapText);
 }

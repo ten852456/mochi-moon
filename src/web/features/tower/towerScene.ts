@@ -12,7 +12,7 @@
 // (MonsterDef.look). The named slots for real art are listed in docs/design/TOWER_SCENE.md.
 import Phaser from 'phaser';
 import { ZOOM } from '../../app/view';
-import { whenIdle } from '../../app/perf';
+import { capScene, whenIdle } from '../../app/perf';
 import { onStagePlaced, stageScale } from '../../app/layout';
 import { sceneFont } from '../../ui/sceneText';
 import { isBigText, onBigText } from '../../ui/textSize';
@@ -252,6 +252,7 @@ export class TowerScene extends Phaser.Scene {
 
   /** lazy: the caller builds it in idle steps (buildIdle) or all at once when it is needed (finishBuild) */
   create(data?: { lazy?: boolean }) {
+    capScene(this, 60); // as a fight: 60 fps on faster screens (perf.ts)
     calmCamera(this.cameras.main); // its shakes and flashes (and the bosses') follow reduced motion / Calm screen
     this.todo = this.build();
     if (!data?.lazy) this.finishBuild();

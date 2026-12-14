@@ -10,6 +10,8 @@ import { recordOf } from './fight';
 import { bad, type Res } from '../http/http';
 import { allow } from './site';
 import { onRunFinished, refundRankedTicket } from './farm';
+import { eventRunReward } from './event';
+import { cleanEvent } from '../../sim/events';
 import { recordRunVersion, runCarries } from '../../shared/runVersion';
 import { onVaultRunEnd } from './vault';
 import { ledgerAdd } from '../game/ledger';
@@ -134,6 +136,13 @@ export function handleFinish(body: any): Res {
   player.name = name;
   player.stardust += reward.stardust;
   ledgerAdd('stardust', 'mint', reward.stardust);
+  // the Daily Event reward (routes/event.ts): the day's first Casual / Sprint run with 3+ wins under an event (the
+  // event the server recorded for the run; a tutorial win does not count; a run closed by an update does not either)
+  const eventPaid = !outdated && mode === 'casual' ? eventRunReward(playerId, cleanEvent(track.event), countedWins - tutorialWin, run.finishedAt) : null;
+  if (eventPaid) {
+    player.stardust += eventPaid.stardust;
+    ledgerAdd('stardust', 'mint', eventPaid.stardust);
+  }
   const { eggs, kinds, missed, ticket } = onRunFinished(playerId, countedWins, mode);
   // v5.1 account store: line rank and the Hero Book Save (outside the run, never in a Ranked build)
   // the Seal tray offer counts the same wins as the stardust (a guided-tutorial win does not count)
@@ -141,7 +150,7 @@ export function handleFinish(body: any): Res {
   // the ticket of a Ranked run the update cut short comes back (unless its 7+ wins already returned one): only when
   // the server's own record says the run is from a version it no longer carries, and the run was not over
   const refund = outdated && !track.over && mode === 'ranked' && !ticket && !runCarries(recordRunVersion(track)) && refundRankedTicket(playerId);
-  const receipt = { ...(outdated ? { outdated: true as const } : {}), ...(refund ? { refund: true as const } : {}), ...(outdated && eggs ? { eggs } : {}), ...(outdated && ticket ? { ticket: true as const } : {}), ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}) };
+  const receipt = { ...(outdated ? { outdated: true as const } : {}), ...(refund ? { refund: true as const } : {}), ...(outdated && eggs ? { eggs } : {}), ...(outdated && ticket ? { ticket: true as const } : {}), ...(rank ? { lineRank: rank } : {}), ...(saved ? { saved: true as const } : {}), ...(offer ? { seal: offer } : {}), ...(core ? { lightCore: true as const } : {}), ...(kinds.length ? { eggKinds: kinds } : {}), ...(missed ? { eggsMissed: missed } : {}), ...(eventPaid ? { eventReward: eventPaid } : {}) };
   if (Object.keys(receipt).length) run.receipt = receipt; // a retried /finish (lost answer) shows the same receipt
   player.runs++;
   player.wins += countedWins;

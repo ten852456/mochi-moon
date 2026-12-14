@@ -146,6 +146,8 @@ let townTab: TH.TownTab | null = 'today';
 /** the player picked a card (or closed it) on a wide screen; until then Today opens by itself while the first steps
  * run and the map stays clear after (UI audit 2026-12-10: two side panels covered the Hall, the Mine and the Board) */
 let townTabPicked = false;
+/** a short upright phone: Today's whole list is open as a sheet over the map (its slim bar shows the next step) */
+let todayOpen = false;
 const wideTown = () => typeof matchMedia === 'function' && matchMedia('(min-aspect-ratio: 1/1)').matches;
 /** the town's short landscape layout (farm.css: min-aspect-ratio 1/1 and max-height 520px): both cards stay folded */
 const shortTown = () => typeof matchMedia === 'function' && matchMedia('(min-aspect-ratio: 1/1) and (max-height: 520px)').matches;
@@ -1116,7 +1118,7 @@ function renderTown() {
   if (!chainOn()) FW.maybeWeekDone(!!selected || restoreOpen || DG.giftOpen() || WB.welcomeOpen());
   if (!chainOn()) WB.maybeOpen(FU.farmGotAt() >= (sessionAway()?.at ?? Infinity) && (!!DG.daily() || Date.now() - FU.farmGotAt() > 4000), !!selected || restoreOpen || DG.giftOpen() || FS.beforeFirstRun());
   return TH.townScreenHTML(
-    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, restoreOpen, steps, away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: DG.giftRow(), giftDot: DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
+    { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, todayOpen, restoreOpen, steps, away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: DG.giftRow(), giftDot: DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
     `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
     detail + DG.giftModalHTML() + (chainOn() ? '' : WB.welcomeHTML() + FW.weekDoneHTML()),
   );
@@ -1907,6 +1909,11 @@ const phoneShop = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).
 /** a phone on its side: the stall is too short for two rows of cards, so a page is one row of 3 (shop2.css) */
 const SHORT_Q = '(orientation: landscape) and (max-height: 500px)';
 const shortShop = () => typeof matchMedia === 'function' && matchMedia(SHORT_Q).matches;
+/** a wide screen under 800px tall (a tablet sideways with its browser bar, a laptop): two rows of cards did not fit
+ * the stall (264 of 342px at 1024x700) and the second hid behind the page arrows, so a page is one row of 3 there too
+ * (phone.css) */
+const ROW_Q = '(min-aspect-ratio: 1/1) and (min-height: 501px) and (max-height: 800px)';
+const rowShop = () => typeof matchMedia === 'function' && matchMedia(ROW_Q).matches;
 /** a landscape screen taller than a sideways phone and at least 900px wide (PC, tablet; a narrower window keeps the
  * edge drawer: eight slots and the jar need the room): the cards beside the hero, the skill row under them with Fight
  * beside it, and the full skill list as a sheet on demand (shop3.css .shop-wide, same query) */
@@ -2136,7 +2143,7 @@ let shopPage = 0;
 function shopPagesHTML(cards: string[]) {
   const pages: string[][] = [];
   // phone upright: a carousel, one big card per page (the neighbours peek in at the edges, shop3.css)
-  const size = phoneShop() ? 1 : shortShop() ? PAGE_SIZE / 2 : PAGE_SIZE;
+  const size = phoneShop() ? 1 : shortShop() || rowShop() ? PAGE_SIZE / 2 : PAGE_SIZE;
   for (let k = 0; k < cards.length; k += size) pages.push(cards.slice(k, k + size));
   shopPage = Math.min(shopPage, pages.length - 1);
   const n = pages.length;
@@ -3998,7 +4005,11 @@ function onClick(ev: Event) {
       })();
       break;
     }
+    case 'todaySheet':
+      todayOpen = !todayOpen;
+      break;
     case 'townTab':
+      todayOpen = false;
       townTab = arg === 'today' || arg === 'idle' ? arg : null;
       townTabPicked = wideTown();
       break;
@@ -4015,6 +4026,7 @@ function onClick(ev: Event) {
       break;
     }
     case 'goto':
+      todayOpen = false; // a row's button in Today's sheet opens its place: the sheet is done
       // a building link from another screen (the hero pick's Hero Hall link) goes to the town first
       if (view !== 'town') view = 'town';
       if (arg === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
@@ -4857,7 +4869,7 @@ export function startUI(st: Stage) {
   });
   // the phone carousel ↔ the 3 x 2 pages when the window crosses the phone shape (rotating, resizing)
   if (typeof matchMedia === 'function')
-    for (const q of [PHONE_Q, SHORT_Q, WIDE_Q])
+    for (const q of [PHONE_Q, SHORT_Q, ROW_Q, WIDE_Q])
       matchMedia(q).addEventListener?.('change', () => {
         if (view === 'shop') render();
       });

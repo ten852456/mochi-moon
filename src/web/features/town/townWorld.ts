@@ -101,7 +101,8 @@ const rgba = (c: number, a: number) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255
 // ---------------------------------------------------------------- the screen
 
 /** what lies over the map: its boxes are never over the town at the farthest zoom */
-const UI = '.tn-top, .tn-card, .tn-nav > *, .tn-zoom, .tn-tip, .tn-fold';
+/** (Today open as a phone's sheet lies over the map for a moment: the map keeps its zoom under it) */
+const UI = '.tn-top, .tn-card:not(.sheet), .tn-nav > *, .tn-zoom, .tn-tip, .tn-fold';
 let freeKey = '';
 let freeWas: FreeRect = { x: 0, y: 0, w: 1, h: 1 };
 

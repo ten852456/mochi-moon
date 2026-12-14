@@ -499,6 +499,13 @@ body[data-view='fighting'] #ambient *, body[data-view='replay'] #ambient * { ani
   .shopv > .sv-sec { overflow: visible; }
   .shopv > .sv-fight { position: sticky; bottom: 0; border-radius: 20px 20px 0 0; margin: 0 calc(-1 * var(--pad)); }
 
+  /* the fight result fits the screen however short it is (a phone's browser bars take 100-180 px): the result card
+     shrinks and scrolls inside, so Continue stays on screen under it (it used to sit under the screen's edge, out of
+     reach, owner's phone 2026-12-14). The summary under it only takes the room left over (basis 0). */
+  .resv > .rv-side { flex: 0 1 auto; min-height: 0; }
+  .rv-side > .mm-result { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .resv > .rv-main { flex: 1 1 0; min-height: 0; }
+
   .fightv { display: flex; flex-direction: column; gap: 8px; }
   .fv-arena { flex: none; }
   .fv-slot { flex: none; aspect-ratio: 640 / 300; }

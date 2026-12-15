@@ -43,6 +43,7 @@ import { bindChainResize, bonusShort, chainDirs, chainPanelHTML, dragPreview, ga
 import { COIN as COIN_I, coinFly, coinHTML, goldPillHTML, hudAfterRender, hudHTML, popRow } from '../features/shop/hud';
 import { initShopDrag, shopDragging } from '../features/shop/shopdrag';
 import { checkUndo, dropUndo, holdUndo, offerUndo, setUndoQueue, snapshot, takeUndo } from '../features/shop/undo';
+import { forgetOpenRow, initRowSwipe } from '../features/shop/rowSwipe';
 import { holdToBuy, onBuyMode } from '../features/shop/buyMode';
 import { dayNewsList, nextStepHTML, runPathHTML } from '../features/shop/runPath';
 import * as DS from '../features/shop/daySize';
@@ -328,6 +329,14 @@ function upDiffHTML(owned: SkillInstance, o: R.Offer) {
   if (!diff.length) return '';
   return `<div class="up-diff">${diff.map((d) => `<span class="${d.worse ? 'worse' : 'better'}">${esc(d.text)}${d.worse ? '▼' : ''}</span>`).join(' · ')}</div>`;
 }
+/** the same changes as green pills, inside the card's scrolling text: a phone's small card shows these in place of
+    its stat chips (the new numbers are the stats), so a long list scrolls in the card and never spills out of it */
+function upChipsHTML(owned: SkillInstance, o: R.Offer) {
+  if (o.star) return `<span class="up-chips">${starDiff(o.star)}</span>`;
+  const diff = upgradeDiff(nodeOf(owned), nodeOf({ id: o.id, v: o.v }), getLang() !== 'en');
+  if (!diff.length) return '';
+  return `<span class="up-chips">${diff.map((d) => `<span class="upc ${d.worse ? 'worse' : 'better'}">${esc(d.text)}${d.worse ? ' ▼' : ''}</span>`).join('')}</span>`;
+}
 /** selling list skill i lowers the ultimate: "★ Lv2 → Lv1" (empty when it doesn't) */
 function sellDrop(r: R.RunState, i: number) {
   const b = R.toBuild(r);
@@ -451,7 +460,7 @@ function treeHTML() {
       <div class="tb-row">${treeNode(id, b, cur, offer)}<span class="tarrow" aria-hidden="true">→</span>
         <div class="tleaves">${treeNode(id, `${b}1` as Variant, cur, offer)}${treeNode(id, `${b}2` as Variant, cur, offer)}</div></div>
     </div>`;
-  return `<div class="modal" data-a="treeClose"><div class="modal-box line-${d.line}" role="dialog" aria-modal="true" aria-label="${L('ต้นไม้ skill', 'Skill tree')} ${d.name}">
+  return `<div class="modal tree-modal" data-a="treeClose"><div class="modal-box line-${d.line}" role="dialog" aria-modal="true" aria-label="${L('ต้นไม้ skill', 'Skill tree')} ${d.name}">
     <div class="modal-h"><b>${L('ต้นไม้ skill', 'Skill tree')}: ${d.name}</b> <span class="muted small">${lineLabel(d.line)}${d.hero ? L(' · เฉพาะฮีโร่', ' · hero only') : ''}</span>
       <button class="small ghost" data-a="treeClose">${L('ปิด ✕', 'Close ✕')}</button></div>
     <p class="muted small">${L(
@@ -676,6 +685,8 @@ const stageSlot = (cover = false, cls = '') => `<div class="stage-slot ${cls}"${
 let previewHero: string | null = null;
 /** hero select: the card flipped open (null = the 3 cards side by side) */
 let pickFocus: string | null = null;
+/** small screens, a hero open: which of its two windows is shown over the hero (the details or the strengths radar) */
+let pickPeek: 'info' | 'stats' | null = null;
 /** hero select: the cards were already dealt in (the deal animation plays once per visit) */
 let pickDealt = false;
 /** the screens of a run: the arena shows the run's mode (render) */
@@ -719,6 +730,7 @@ function arenaUp(then: () => void): boolean {
 // a hero dropped in the Tower's team picker redraws the screen
 TU.onTeamChange(() => render());
 function render() {
+  forgetOpenRow();
   if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && !arenaUp(render)) return;
   // leaving the hero select resets it: the next visit deals the 3 cards again, nothing open
   if (view !== 'title') {
@@ -851,6 +863,7 @@ function syncWindows() {
   };
   // the opened hero card is not a window (the screen stays in use): Back and Escape fold it, Start keeps the focus
   if (view === 'title' && pickFocus) list.push({ key: 'hero', el: q('.pk-card.focused'), close: () => pickFocusDom(null), modal: false, focus: false });
+  if (view === 'title' && pickFocus && pickPeek) list.push({ key: 'hero-peek', el: q('.pk-peek-box'), close: () => pickPeekDom(null), modal: false, focus: false });
   if (view === 'town' && (selected || restoreOpen))
     list.push({ key: `town:${selected ?? 'restore'}`, el: q('.town-modal'), close: shut(() => { selected = null; restoreOpen = false; }) });
   if (confirmConcede) list.push({ key: 'concede', el: q('.concede-box'), close: shut(() => (confirmConcede = false)), modal: false });
@@ -944,6 +957,8 @@ const moonMeta = (m: MM.MoonMode) =>
   m === 'ranked'
     ? L(`ชนะ ${RULES.classic.winTarget} · ตั๋ว ${FU.rankedTickets()} ใบ`, `${RULES.classic.winTarget} wins · ${FU.rankedTickets()} tickets`)
     : L(`ชนะ ${RULES[m].winTarget} · ~${DS.runMinutes(m, DS.dayMinutes())} นาที`, `${RULES[m].winTarget} wins · ~${DS.runMinutes(m, DS.dayMinutes())} min`);
+/** the modes the player can pick here, in order: Sprint only where a Sprint can start (as moonCards) */
+const moonModes = (): MM.MoonMode[] => (sprintPossible() ? ['sprint', 'classic', 'ranked'] : ['classic', 'ranked']);
 /** the cards on the moon: Sprint only where a Sprint can start (off chain, not the guided first run) */
 function moonCards(): MM.ModeCard[] {
   const casual = L('ทั่วไป', 'Casual');
@@ -1340,6 +1355,7 @@ function renderTitle() {
   // Focus / back are DOM class swaps (pickFocusDom), so the motion is never cut by a re-render; pickFocus only
   // restores the state if something else re-renders the page (a language switch, the info-mode toggle).
   if (pickFocus && !offered.some((h) => h.id === pickFocus)) pickFocus = null;
+  pickPeek = null; // a re-render (a language switch) draws the hero with its window closed
   const deal = !pickDealt && !!offered.length;
   if (offered.length) pickDealt = true; // a Ranked offer still on its way deals its cards when it arrives
   if (scene) scene.idle(runActive() ? run!.hero : pickFocus, runActive() ? R.lookOf(run!) : pickFocus ? look(pickFocus) : 0);
@@ -1386,7 +1402,7 @@ function renderTitle() {
     ${chainOn() ? '' : `<label class="name"><span aria-hidden="true">✏</span> <input id="name" maxlength="24" value="${esc(fetchStore(NAME_KEY) ?? '')}" placeholder="${L('ชื่อของคุณ', 'Your name')}" aria-label="${esc(L('ชื่อของคุณ', 'Your name'))}"></label>`}
   </div>
   <div class="pk-head${runActive() ? '' : ' has-moon'}">
-    ${runActive() ? '' : MM.moonButtonHTML(mode, moonName(mode), moonMeta(mode))}
+    ${runActive() ? '' : MM.moonButtonHTML(mode, moonName(mode), moonMeta(mode), moonModes())}
     <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
     <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${shown.winTarget}`, `${shown.winTarget} wins`)} <span class="sep">·</span> ❤ ${shown.startHp} HP${!runActive() && lastDone() ? ` <span class="sep">·</span> <button class="pk-last" data-a="lastResults">${L('ผลรอบล่าสุด ▸', 'Last run ▸')}</button>` : ''}</p>
     <p class="pk-rules-full info-det">${esc(rules)}</p>
@@ -1398,7 +1414,12 @@ function renderTitle() {
   ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
   <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${mode === 'sprint' ? L('เริ่มสปรินต์', 'Start Sprint') : mode === 'ranked' ? L('เริ่มแรงค์', 'Start Ranked') : L('เริ่ม!', 'Start!')} ▶</button>
-  <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>` : ''}
+  <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>
+  <div class="pk-peeks" role="group" aria-label="${esc(L('ข้อมูลฮีโร่', 'About the hero'))}">
+    <button class="pk-peek" data-a="heroPeek" data-i="info" aria-pressed="false" aria-controls="pk-peek-box"><span class="pp-ico" aria-hidden="true">i</span><small>${L('ข้อมูล', 'Info')}</small></button>
+    <button class="pk-peek" data-a="heroPeek" data-i="stats" aria-pressed="false" aria-controls="pk-peek-box"><svg class="pp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 5.5-3 9.5H7L4 8.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 7l4.5 3-1.8 5H9.6L8 10.5z" fill="currentColor"/></svg><small>${L('จุดเด่น', 'Strengths')}</small></button>
+  </div>
+  <div class="pk-peek-box glass" id="pk-peek-box" role="dialog" aria-label="${esc(L('ข้อมูลฮีโร่', 'About the hero'))}" hidden></div>` : ''}
   </div>${runActive() ? '' : MM.moonViewHTML(moonCards(), mode)}`;
 }
 
@@ -1462,6 +1483,7 @@ function pickFocusDom(id: string | null) {
   const root = $panel.querySelector<HTMLElement>('.pickv');
   if (!root || root.classList.contains('launch')) return;
   pickFocus = id;
+  pickPeekDom(null);
   root.classList.remove('deal');
   root.classList.toggle('has-focus', !!id);
   root.querySelectorAll<HTMLElement>('.pk-card').forEach((c) => {
@@ -1483,6 +1505,36 @@ function pickFocusDom(id: string | null) {
     sfx('pickup');
     start?.focus({ preventScroll: true });
   } else sfx('drop');
+  syncWindows();
+}
+
+/**
+ * Hero select on small screens (an upright phone, a phone on its side): the open hero stands alone in the arena, and
+ * two round buttons beside it show its details or its strengths radar in a window over it (the card and the radar on
+ * screen together covered the hero). The same button again, the window's ✕, a press elsewhere or Escape closes it.
+ * Wider screens never show the buttons (CSS), so this stays null there.
+ */
+function pickPeekDom(kind: 'info' | 'stats' | null) {
+  const root = $panel.querySelector<HTMLElement>('.pickv');
+  const box = root?.querySelector<HTMLElement>('.pk-peek-box');
+  const id = pickFocus;
+  pickPeek = id && box ? kind : null;
+  if (!root || !box) return;
+  root.dataset.peek = pickPeek ?? '';
+  root.querySelectorAll<HTMLElement>('.pk-peek').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.i === pickPeek)));
+  if (pickPeek && id) {
+    const h = HEROES_BY_ID[id];
+    box.style.setProperty('--pa', `var(--p-${h.line})`);
+    const close = `<button class="ghost small pk-peek-x" data-a="heroPeek" data-i="${pickPeek}" aria-label="${esc(L('ปิด', 'Close'))}">✕</button>`;
+    // the details: the open card's back face as it is (one source for both); the radar: a fresh one, so it grows in
+    const info = root.querySelector('.pk-card.focused .pk-back')?.innerHTML ?? '';
+    box.innerHTML = close + (pickPeek === 'info' ? `<div class="pk-peek-info">${info}</div>` : statsHTML(id));
+    box.hidden = false;
+    sfx('pickup');
+  } else {
+    box.hidden = true;
+    box.innerHTML = '';
+  }
   syncWindows();
 }
 
@@ -1702,7 +1754,8 @@ function previewOrder(order: number[]) {
   const el = document.getElementById('timeline');
   if (!r || !el) return;
   const skills = order.map((i) => r.skills[i]).slice(0, R.slotsOf(r));
-  el.innerHTML = timelineHTML(skills, r.hero);
+  // the timeline runs a fight: only when it is on screen (a phone's simple list hides it)
+  if (el.getClientRects().length) el.innerHTML = timelineHTML(skills, r.hero);
   dragPreview($panel, r, order);
 }
 
@@ -2013,13 +2066,13 @@ function renderShop() {
       const tipped = tipIds.includes(o.id);
       // simple mode: the level line and ⓘ step back (the ▲ badge, the star pips and the detail sheet carry them)
       return `<div class="card offer line-${d.line}${tipped ? ' tip-pick' : ''}${d.hero ? ' uniq' : ''}${o.v ? ' upgrade' : ''}${o.star ? ' star-card' : ''}${isUp ? ' can-up' : ''}${locked ? ' locked' : ''}${poor ? ' poor' : ''}${why ? ' nobuy' : ''}" data-tip="s:${i}" data-sheet="s:${i}">
-        ${badge}${no <= 5 ? kbd(String(no)) : ''}${tipped ? `<span class="tip-badge">💡 ${L('ไฟต์ที่แล้วแนะนำ', 'Last fight’s tip')}</span>` : ''}<div class="offer-top">${lockBtn}<span class="offer-lv${o.star && up ? '' : ' info-det'}">${o.star && up ? `<span class="sc-head">${D.starPips(up.star ?? 0, true)} <b>+★</b></span>` : isUp ? `Lv${lvOf(up.v)} → <b>Lv${lvOf(o.v)}</b>` : `Lv${lvOf(o.v)}`}</span><span class="info-det">${treeBtn(o.id, up ? up.v : null, o.v)}</span></div>
+        ${badge}${no <= 5 ? kbd(String(no)) : ''}${tipped ? `<span class="tip-badge">💡 ${L('ไฟต์ที่แล้วแนะนำ', 'Last fight’s tip')}</span>` : ''}<button class="card-info" data-a="cardInfo" data-i="s:${i}" aria-label="${esc(L(`ดูรายละเอียด ${node.name}`, `${node.name}: details`))}"><span aria-hidden="true">i</span></button><div class="offer-top">${lockBtn}<span class="offer-lv${o.star && up ? '' : ' info-det'}">${o.star && up ? `<span class="sc-head">${D.starPips(up.star ?? 0, true)} <b>+★</b></span>` : isUp ? `Lv${lvOf(up.v)} → <b>Lv${lvOf(o.v)}</b>` : `Lv${lvOf(o.v)}`}</span><span class="info-det">${treeBtn(o.id, up ? up.v : null, o.v)}</span></div>
         <div class="offer-icon"><img class="skill-icon" src="${skillIcon(o.id)}" alt="" draggable="false"></div>
         <div class="offer-body">
         <div class="offer-name"><span class="on-t">${o.star ? `${node.name}` : up && R.offerChoices(r, o).length > 1 ? nodeOf(up).name : node.name}</span></div>
         <div class="offer-meta">${o.star ? '' : o.v ? `<span class="up">▲ ${L('อัปเกรด', 'Upgrade')} ${d.name}${branch ? ` · ${branch}` : ''}</span>` : `<span class="arch-name info-det">${lineLabel(d.line)}</span>`}${d.hero ? `<span class="mark uniq-tag">★ ${L('สกิลประจำตัว', 'UNIQUE')}</span>` : ''}${o.star || R.offerChoices(r, o).length > 1 ? '' : `<span class="info-det">${rarityTag(o.v ? o : null)}</span>`}${o.star ? '' : uniqUltTag(d.hero, ultTagHTML(r, o))}</div>
         ${choiceHTML(r, o, i, why, price, poor) || `${up ? (o.star ? starDiff(o.star) : upDiffHTML(up, o)) : ''}
-        <div class="offer-desc">${chipsHTML({ id: o.id, v: o.v })}${offerPairsHTML(r, o, (b) => offerTip(b, can.has((o.bonus ?? []).indexOf(b))))}</div>
+        <div class="offer-desc">${up ? upChipsHTML(up, o) : ''}${chipsHTML({ id: o.id, v: o.v })}${offerPairsHTML(r, o, (b) => offerTip(b, can.has((o.bonus ?? []).indexOf(b))))}</div>
         <button class="buy" data-a="buy" data-i="${i}" ${why ? 'disabled' : ''}>${buyLabel(why, isUp ? (o.star ? L(`เพิ่มดาว ★${o.star}`, `Add star ★${o.star}`) : L('อัปเกรด', 'Upgrade')) : L('ซื้อ', 'Buy'), price, poor)}</button>`}
         </div>
       </div>`;
@@ -2031,6 +2084,7 @@ function renderShop() {
       const row = `<li class="skillrow line-${SKILLS[k.id].line}${rarityOf(k.id, k.v) === 'epic' ? ' row-epic' : ''}${(k.star ?? 0) >= 3 ? ' row-star3' : ''}" data-tip="g:${i}" data-i="${i}" data-sell="${R.sellPrice(k)}" data-sheet="g:${i}" tabindex="0">
         <span class="grip" data-drag="${i}" title="${L('ลากเพื่อย้าย', 'Drag to move')}" aria-hidden="true">⠿</span>
         <span class="sk-no" aria-hidden="true">${i + 1}</span>
+        <button class="row-info" data-a="cardInfo" data-i="g:${i}" aria-label="${esc(L(`ดูรายละเอียด ${nodeOf(k).name}`, `${nodeOf(k).name}: details`))}"><span aria-hidden="true">i</span></button>
         <img class="skill-icon" src="${skillIcon(k.id)}" alt=""><div class="sk-text">${skillLine(k, t.on, t.haste, chainDirs(r.skills, i, act))}<span class="sk-tags">${SKILLS[k.id].hero ? ` <span class="mark uniq-tag">★ ${L('สกิลประจำตัว', 'UNIQUE')}</span>` : ''}<span class="info-det">${rarityTag(k.v ? { id: k.id, v: k.v } : null)}</span>${inLine(r.hero, k.id) ? ` <span class="mark ult-aff info-det" title="${esc(L(`skill สายหลักของฮีโร่: ตัวเลขทุกตัว (ตี โล่ ฟื้น ไฟ พิษ ฯลฯ) ×${lineAffinity(r.hero).toFixed(2)}`, `a skill of your hero’s main line: every number (hits, shield, heal, burn, poison …) ×${lineAffinity(r.hero).toFixed(2)}`))}">${L('ถนัด', 'mastery')} +${Math.round((lineAffinity(r.hero) - 1) * 100)}%</span>` : ''}</span></div>
         <div class="sk-btns info-det">
           ${treeBtn(k.id, k.v, null)}
@@ -2060,6 +2114,7 @@ function renderShop() {
       ${chainOn() && r.day > 1 ? `<button class="ghost small" data-a="chainLast" title="${esc(L('ดูไฟต์ล่าสุดของรอบนี้อีกครั้ง (ดูได้จนจบรอบ)', 'Watch the last fight of this run again (until the run is over)'))}">▶ ${L('ไฟต์ล่าสุด', 'Last fight')}</button>` : ''}
       ${rerollHTML(r, 'fb-reroll')}
       ${pickForMeHTML(r, nPick, 'fb-pick')}
+      <div class="sell-drop" aria-hidden="true"><i class="coin-ico"></i><span class="sd-t">${L('ลากมาขาย', 'Drop to sell')}</span><b class="sd-amt"></b></div>
     </div>`;
   // One screen, no page scroll: the hero on the left, the bunny's stall (cards) beside it. Wide: the skill row and the
   // fight bar under the cards, the full list a sheet (List ▴). Sideways phone: the list in a drawer at the right edge.
@@ -2150,7 +2205,8 @@ function shopPagesHTML(cards: string[]) {
   const n = pages.length;
   return `<div class="shop-pager${n > 1 ? ' paged' : ''}${size === 1 ? ' carousel' : ''}">
     <div class="shop" data-pages="${n}">${pages.map((pg, k) => `<div class="shop-page${k === shopPage ? ' cur' : ''}" data-page="${k}" aria-label="${esc(L(`หน้า ${k + 1} จาก ${n}`, `Page ${k + 1} of ${n}`))}">${pg.join('')}</div>`).join('')}</div>
-    ${n > 1 ? `<div class="pg-nav">
+    ${n > 1 && size === 1 ? `<div class="pg-bar" role="scrollbar" aria-orientation="horizontal" aria-label="${esc(L('เลื่อนดูการ์ด', 'Scroll the cards'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="pg-thumb"></i></div>` : ''}
+    ${n > 1 && size !== 1 ? `<div class="pg-nav">
       <button class="pg-btn" data-a="shopPage" data-i="-1" aria-label="${esc(L('หน้าก่อน', 'Previous page'))}">‹</button>
       <span class="pg-dots">${pages.map((_, k) => `<button class="pg-dot${k === shopPage ? ' on' : ''}" data-a="shopPageTo" data-i="${k}" aria-label="${esc(L(`หน้า ${k + 1}`, `Page ${k + 1}`))}"></button>`).join('')}</span>
       <button class="pg-btn" data-a="shopPage" data-i="1" aria-label="${esc(L('หน้าถัดไป', 'Next page'))}">›</button>
@@ -2193,6 +2249,8 @@ function bindShopPages() {
   const strip = $panel.querySelector<HTMLElement>('.shop2 .stall .shop');
   if (!strip) return;
   goShopPage(shopPage, true);
+  bindShopBar(strip);
+  bindLongPressPan(strip);
   if (!once(strip, 'pages')) return; // the same strip after a patch: already listening
   let t = 0;
   strip.addEventListener('scroll', () => {
@@ -2205,6 +2263,104 @@ function bindShopPages() {
       }
     }, 80);
   }, { passive: true });
+}
+
+/**
+ * The phone's carousel: a scrollbar under the cards instead of page dots (owner 2026-12-15: no snapping to a card, drag
+ * the bar left and right). The thumb shows where the strip is; dragging it (or pressing the track) scrolls the strip.
+ */
+/**
+ * The phone's carousel after a long press: Android ends the browser's own scroll for a touch once it counts as a long
+ * press (owner 2026-12-15: "touch a card, it highlights, then it will not drag"). A long press on a card does nothing
+ * else here (no menu, no details: the ⓘ has them), and from then on this moves the strip with the finger itself.
+ */
+function bindLongPressPan(strip: HTMLElement) {
+  if (!strip.closest('.carousel') || !once(strip, 'lpan')) return;
+  let x = 0;
+  let pan: { x: number; left: number } | null = null;
+  strip.addEventListener('touchstart', (e) => {
+    pan = null;
+    x = e.touches[0]?.clientX ?? 0;
+  }, { passive: true });
+  strip.addEventListener('touchmove', (e) => {
+    x = e.touches[0]?.clientX ?? x;
+    if (pan) strip.scrollLeft = pan.left - (x - pan.x);
+  }, { passive: true });
+  const end = () => (pan = null);
+  strip.addEventListener('touchend', end, { passive: true });
+  strip.addEventListener('touchcancel', end, { passive: true });
+  strip.addEventListener('contextmenu', (e) => {
+    if (!phoneShop()) return;
+    e.preventDefault();
+    e.stopPropagation(); // not the shop's long press (the details sheet)
+    pan = { x, left: strip.scrollLeft };
+  });
+}
+
+/** watches the carousel bar's width (the thumb's size follows it) */
+let barSize: ResizeObserver | null = null;
+function bindShopBar(strip: HTMLElement) {
+  const bar = strip.parentElement?.querySelector<HTMLElement>('.pg-bar');
+  const thumb = bar?.querySelector<HTMLElement>('.pg-thumb');
+  if (!bar || !thumb) return;
+  // the browser moves the thumb with the scroll itself (shop3.css animation-timeline): the script only sizes it
+  const native = typeof CSS !== 'undefined' && CSS.supports('animation-timeline: scroll()');
+  let raf = 0;
+  let size = '';
+  const paint = () => {
+    raf = 0;
+    const max = strip.scrollWidth - strip.clientWidth;
+    const track = bar.clientWidth;
+    const w = Math.max(36, (strip.clientWidth / Math.max(1, strip.scrollWidth)) * track);
+    const f = max > 0 ? strip.scrollLeft / max : 0;
+    const key = `${w}|${track}`;
+    if (key !== size) {
+      size = key;
+      thumb.style.width = `${w}px`;
+      thumb.style.setProperty('--run', `${track - w}px`);
+    }
+    if (!native) thumb.style.transform = `translate3d(${f * (track - w)}px, 0, 0)`;
+    bar.setAttribute('aria-valuenow', String(Math.round(f * 100)));
+  };
+  paint();
+  // the sizes change with the window; the position (no native timeline) and the value with the scroll, once a frame
+  if (once(strip, 'bar')) strip.addEventListener('scroll', () => (raf ||= requestAnimationFrame(paint)), { passive: true });
+  barSize?.disconnect(); // one watcher: a redraw brings a new bar
+  barSize = new ResizeObserver(() => paint());
+  barSize.observe(bar);
+  if (!once(bar, 'bar')) return;
+  bar.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const tb = thumb.getBoundingClientRect();
+    const onThumb = ev.clientX >= tb.left && ev.clientX <= tb.right;
+    // held by the thumb: it keeps the spot it was taken by; the track: the thumb centres on the finger
+    const grab = onThumb ? ev.clientX - tb.left : tb.width / 2;
+    bar.classList.add('held');
+    const to = (x: number) => {
+      const bb = bar.getBoundingClientRect();
+      const span = bb.width - tb.width;
+      const f = span > 0 ? Math.max(0, Math.min(1, (x - bb.left - grab) / span)) : 0;
+      strip.scrollLeft = f * (strip.scrollWidth - strip.clientWidth);
+    };
+    to(ev.clientX);
+    try {
+      bar.setPointerCapture(ev.pointerId);
+    } catch {
+      /* the pointer is already gone */
+    }
+    const move = (m: PointerEvent) => m.pointerId === ev.pointerId && to(m.clientX);
+    const up = (u: PointerEvent) => {
+      if (u.pointerId !== ev.pointerId) return;
+      bar.classList.remove('held');
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', up);
+      bar.removeEventListener('pointercancel', up);
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up);
+    bar.addEventListener('pointercancel', up);
+  });
 }
 
 /** the skills drawer in the shop is open (it opens after a buy and from "My skills"; closes on ✕ / Esc / next day) */
@@ -2230,7 +2386,7 @@ function keeperHTML(r: R.RunState) {
       : r.day === 1 && !r.skills.length
         ? holdToBuy()
           ? L('ยินดีต้อนรับ! กดค้างที่การ์ดเพื่อซื้อนะ', 'Welcome! Hold a card to buy it~')
-          : L('ยินดีต้อนรับ! แตะการ์ดเพื่อซื้อนะ', 'Welcome! Tap a card to buy it~')
+          : L('ยินดีต้อนรับ! เลื่อนดูการ์ด แล้วกด "ซื้อ" นะ', 'Welcome! Swipe through the cards and tap Buy~')
         : pickOne([L('ของใหม่มาแล้วจ้า', 'Fresh skills today~'), L('เลือกดูได้เลย!', 'Take your pick!'), L('วันนี้ลดราคา... ล้อเล่น!', 'Big sale today... kidding!')]));
   const mood = keeperMood;
   keeperLine = '';
@@ -3681,10 +3837,23 @@ function onClick(ev: Event) {
   // shop cards: one tap anywhere on the card buys it (its price button); with "hold to buy" on: tap = details,
   // hold = buy (bindHoldBuy), and the click that follows is not a second action
   // the phone's slot row with a mouse (touch is handled in slotRow.ts): a click on a skill = its details
+  // a phone's skill list: a tap on a row (not its ⓘ) opens the skill's tree (owner 2026-12-15)
+  const listRow = !el && view === 'shop' && run && phoneShop() ? (ev.target as HTMLElement).closest<HTMLElement>('.sv-drawer .skillrow[data-i]') : null;
+  if (listRow) {
+    const k = run!.skills[Number(listRow.dataset.i)];
+    if (!k || treeOpen) return;
+    hideTip();
+    treeOpen = { id: k.id, cur: k.v, offer: null };
+    render();
+    return;
+  }
   const srSlot = !el && view === 'shop' ? (ev.target as HTMLElement).closest<HTMLElement>('.slot-row .sr-slot') : null;
   if (srSlot) return openSheet(`g:${srSlot.dataset.si}`);
   const tapCard = !el && view === 'shop' && run ? (ev.target as HTMLElement).closest<HTMLElement>('.shopv .shop .card.offer') : null;
   if (tapCard) {
+    // a phone: only the card's own buttons act (Buy, ⓘ, the lock): a card is dragged, and a touch that ended a drag
+    // or a swipe must not buy it (owner 2026-12-15)
+    if (phoneShop()) return;
     if (holdToBuy() || (ev.target as HTMLElement).closest('.kw, .pchip, [data-kw], [data-ttxt], .cx-q-link')) return;
     const btn = tapCard.querySelector<HTMLButtonElement>('button.buy');
     if (!btn) return;
@@ -3912,7 +4081,13 @@ function onClick(ev: Event) {
       if (pickFocus !== arg) pickFocusDom(arg);
       return;
     case 'heroBack':
-      pickFocusDom(null);
+      // Back / Escape with a window open over the hero closes that window first
+      if (pickPeek) pickPeekDom(null);
+      else pickFocusDom(null);
+      return;
+    case 'heroPeek':
+      // the same button again closes it
+      pickPeekDom(pickPeek === arg || (arg !== 'info' && arg !== 'stats') ? null : arg);
       return;
     case 'pickRules':
       if (launching) return;
@@ -3926,11 +4101,24 @@ function onClick(ev: Event) {
       // a Ranked offer shown earlier may have been used in another tab: check it again (same offer = no re-render)
       if (pickMode === 'ranked' && rankedSeed !== null && rankedAsk !== 'loading') askRankedOffer();
       break;
-    case 'moonOpen':
+    case 'moonOpen': {
       if (launching || runActive()) return;
+      // small screens: the moon steps to the next mode, in the sky (no zoom; modeMoon.ts skySwitch)
+      if (MM.skySwitch()) {
+        const ms = moonModes();
+        setMoonMode(ms[(ms.indexOf(moonMode()) + 1) % ms.length]);
+        break;
+      }
       if (pickFocus) pickFocusDom(null);
       MM.openMoon($panel, render);
       return;
+    }
+    case 'moonSet':
+      // the small screens' mode switch in the sky
+      if (launching || runActive() || !(arg === 'sprint' || arg === 'classic' || arg === 'ranked')) return;
+      if (arg === moonMode()) return;
+      setMoonMode(arg);
+      break;
     case 'moonPick':
     case 'moonClose': {
       if (launching) return;
@@ -4139,6 +4327,10 @@ function onClick(ev: Event) {
     case 'slot':
       err = R.buySlot(run!);
       break;
+    case 'cardInfo':
+      // the shop card's ⓘ (phones): its details sheet, the same one a long press opens
+      if (arg && !treeOpen) openSheet(arg);
+      return;
     case 'lock':
       err = R.toggleLock(run!, n);
       break;
@@ -4449,6 +4641,8 @@ function onHover(ev: PointerEvent) {
 
 function onPointerDown(ev: PointerEvent) {
   if (ev.pointerType === 'mouse') return;
+  // a phone's shop card: a touch on it is a swipe (or its buttons): no glow, no tooltip
+  if (ev.pointerType === 'touch' && phoneShop() && (ev.target as Element).closest?.('.shopv .carousel .card.offer')) return hideTip();
   offerHints(ev);
   if ((ev.target as Element).closest?.('[data-drag]')) return hideTip();
   // touch: tap a keyword chip, a chart bar or a skill to see its details
@@ -4457,6 +4651,9 @@ function onPointerDown(ev: PointerEvent) {
   const tt = (ev.target as Element).closest?.('[data-ttxt]') as HTMLElement | null;
   if (tt) return showTip('raw:' + tt.dataset.ttxt, ev.clientX, ev.clientY);
   const el = (ev.target as Element).closest?.('[data-tip]') as HTMLElement | null;
+  // a shop card under a finger: no tooltip. A press there buys it, or (held) picks it up; the tooltip flashed over the
+  // card for the 0.3 s before it lifted. Its details: the card's ⓘ, or a hold without moving
+  if (el?.matches('.card.offer[data-tip^="s:"]') && ev.pointerType === 'touch') return hideTip();
   if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:')) && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   hideTip();
 }
@@ -4485,6 +4682,8 @@ function bindSheetGestures() {
     // "hold to buy" on: holding a shop card buys it (bindHoldBuy); on a phone a finger's held card is picked up
     // (slotRow.ts, touch events only: a pen keeps this long-press for the details)
     if (!t) return;
+    // a phone's skill list: no long-press (owner 2026-12-15): each row has its own ⓘ, and a held finger drags or scrolls
+    if (t.matches('.skillrow') && phoneShop()) return;
     if (t.matches('.card.offer') && (holdToBuy() || ((phoneShop() || wideShop()) && ev.pointerType === 'touch' && pickableCard(ev.target as Element)))) return;
     x0 = ev.clientX;
     y0 = ev.clientY;
@@ -4506,8 +4705,15 @@ function bindSheetGestures() {
     const t = sheetTarget(ev.target);
     if (!t) return;
     ev.preventDefault();
+    if (t.matches('.skillrow') && phoneShop() && (ev as PointerEvent).pointerType !== 'mouse') return;
     if (!treeOpen) openSheet(t.dataset.sheet!);
   });
+  // the hero pick's small-screen window: a press anywhere else closes it (and still does what it pressed)
+  document.addEventListener('pointerdown', (ev) => {
+    if (!pickPeek || view !== 'title') return;
+    if ((ev.target as HTMLElement).closest?.('.pk-peek-box, .pk-peek')) return;
+    pickPeekDom(null);
+  }, { capture: true });
   $panel.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter' && ev.key !== ' ') return;
     const t = ev.target as HTMLElement;
@@ -4714,6 +4920,8 @@ function setDrawer(open: boolean, instant = false) {
   if (wideShop() || phoneShop()) (open ? root.querySelector<HTMLElement>('.drawer-x') : root.querySelector<HTMLElement>('.sr-more'))?.focus({ preventScroll: true });
   sfx(open ? 'pickup' : 'drop');
 }
+/** what sheetInert locked beside the phone's Fight bar (unlocked again on the next call) */
+let fightLocked: HTMLElement[] = [];
 /** the list open as a sheet (phone, wide shop): everything behind it is out of reach (Tab, Enter) until it closes */
 function sheetInert() {
   const root = $panel.querySelector<HTMLElement>('.shopv.shop2');
@@ -4722,6 +4930,24 @@ function sheetInert() {
   root.querySelectorAll<HTMLElement>(':scope > *:not(.stall-wrap), :scope > .stall-wrap > *:not(.sv-drawer), .sv-drawer > .slot-row').forEach((el) => {
     el.inert = on;
   });
+  // a phone: the Fight bar stays above the sheet (its own layer, drawn over it), so it stays usable: a press on it
+  // closes the list and fights. Left inert, a tap on it went through to the coin jar under it and did nothing
+  // (it sits in a column that is locked whole: unlock the way down to it, and lock its neighbours instead)
+  for (const el of fightLocked) el.inert = false;
+  fightLocked = [];
+  if (on && phoneShop())
+    root.querySelectorAll<HTMLElement>('.sv-fight').forEach((bar) => {
+      for (let el: HTMLElement = bar; el !== root && el.parentElement; el = el.parentElement) {
+        if (!el.inert && el !== bar) continue;
+        el.inert = false;
+        if (el.parentElement === root) continue;
+        for (const sib of el.parentElement.children)
+          if (sib !== el && sib instanceof HTMLElement && !sib.inert) {
+            sib.inert = true;
+            fightLocked.push(sib);
+          }
+      }
+    });
   // the page header (shown above the shop on tall screens) waits too
   const hdr = document.querySelector<HTMLElement>('body > header, #app > header');
   if (hdr) hdr.inert = on;
@@ -4895,10 +5121,11 @@ export function startUI(st: Stage) {
   bindDrawerPeek();
   $panel.addEventListener('pointerover', onPreview);
   $panel.addEventListener('focusin', onPreview);
+  initRowSwipe($panel, { on: () => view === 'shop' && phoneShop(), onStart: hideTip, onSell: (i, at) => sellSkill(i, at) });
   initDrag($panel, {
     onPreview: previewOrder,
     onDrop: dropSkill,
-    onSell: (i) => sellSkill(i, document.querySelector('.sell-jar')?.getBoundingClientRect() ?? null),
+    onSell: (i, at) => sellSkill(i, at),
   });
   initShopDrag($panel, {
     run: () => (view === 'shop' ? run : null),
@@ -4921,7 +5148,8 @@ export function startUI(st: Stage) {
   // the row of round slots (phone and wide shop): drag to reorder / sell, drop a held card on a gap to buy it there
   initSlotRow($panel, {
     enabled: () => view === 'shop' && !!run && (phoneShop() || wideShop()) && !busy,
-    cardDrag: () => !holdToBuy(),
+    // a phone: no card drag at all (owner 2026-12-15: swipe to choose, Buy to buy); the wide shop keeps it
+    cardDrag: () => !holdToBuy() && !phoneShop(),
     run: () => (view === 'shop' ? run : null),
     why: (i) => (run && view === 'shop' ? offerWhy(run, i) : '-'),
     onReorder: (from, to) => dropSkill(from, to),

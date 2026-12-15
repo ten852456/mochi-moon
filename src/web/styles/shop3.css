@@ -254,6 +254,10 @@
     box-shadow: 0 -12px 40px rgba(8, 4, 24, 0.6); animation: sheet-up 0.28s cubic-bezier(0.22, 1.15, 0.36, 1) both;
   }
   .shopv.shop2.drawer-open .sv-drawer::before { content: ''; position: fixed; inset: 0; z-index: 49; background: rgba(10, 6, 30, 0.55); pointer-events: none; }
+  /* the Fight bar is drawn over the sheet's foot (and stays usable): the list ends above it, and the coin jar shows
+     only while a skill is dragged (it then waits at the top of the screen, shopux.css) */
+  .shopv.shop2.drawer-open .sv-drawer .drawer-body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  body:not(.skill-dragging) .shopv.shop2 .sv-drawer .sell-jar { display: none; }
   .shopv.shop2.drawer-open .sv-shop.stall::after { opacity: 0; }
 
   /* the bottom bar: Reroll, the big Fight button, home */
@@ -272,6 +276,7 @@
   body[data-view='shop'] #chain-toast { bottom: auto; top: calc(var(--hh, 56px) + 120px); }
 }
 @keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes pg-thumb { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(var(--run, 0px), 0, 0); } }
 
 /* a short upright phone: a smaller skill picture leaves the card's text its room */
 @media (--upright) and (--w-xl) and (--h-lg) {
@@ -417,6 +422,8 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 #panel .shopv.shop2.shop-wide .sr-slot { cursor: grab; }
 #panel .shopv.shop2.shop-wide .sr-slot:hover { box-shadow: 0 0 0 3px #ffe3a3, 0 3px 0 var(--ink-deep); }
 .shopv.shop2.shop-wide .sr-dragging .sr-slot, body.shop-dragging .shopv.shop2.shop-wide .sr-slots { cursor: grabbing; }
+/* the wide shop's cards are dragged up and down by touch (slotRow.ts, a passive listener): only sideways pans */
+.shopv.shop2.shop-wide .stall .card.offer { touch-action: pan-x; }
 .shopv.shop2.shop-wide .sr-target { box-shadow: inset 0 0 0 2px rgba(255, 227, 163, 0.5); border-radius: 20px; }
 
 /* the full list: a sheet in the middle of the screen, over a dimmed shop */
@@ -519,6 +526,14 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
   .shopv.shop2 .slot-row .sr-head > span { white-space: nowrap; }
   #panel .shopv.shop2 .slot-row .sr-more { min-height: 32px; height: 32px; }
   .shopv.shop2 .slot-row .sr-body { flex: 1 1 auto; min-width: 0; }
+  /* the left side is just the count and List: with the full "Your skills 1/3 · drag to reorder" the skills had 130 px,
+     and four ran over the coin jar */
+  .shopv.shop2 .slot-row .sr-ht, .shopv.shop2 .slot-row .sr-hint { display: none; }
+  .shopv.shop2 .slot-row .sr-n { font-size: 14px; color: #ffe3a3; }
+  #panel .shopv.shop2 .slot-row .sr-more { padding: 0 8px; }
+  /* and if it is still tight, the skills shrink rather than reach the jar */
+  #panel .shopv.shop2 .sr-slot { min-width: 22px; }
+  .shopv.shop2 .sr-empty { min-width: 20px; }
 }
 /* a wide screen under 800 px tall: a page of the shop is one row of 3 cards (ui.ts ROW_Q); two rows did not fit and
    the second hid behind the page arrows (1024x700, a tablet sideways with its browser bar) */
@@ -548,4 +563,264 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
    bars keep their own height (as auto rows they were squeezed to nothing once the shop was taller than the screen) */
 @media (--upright) and (--w-xl) and (--h-sm) {
   .shopv.shop2 { grid-template-rows: max-content max-content minmax(300px, 1fr) max-content max-content; overflow-y: auto; overscroll-behavior: contain; }
+}
+
+/* ==========================================================================
+   Phones: an easier shop (owner 2026-12-15: "hover, click and drag overlap", then "just scroll to choose").
+   Swipe = the next card · Buy = buy it · ⓘ = its details. Cards are not dragged on a phone, and a tap on the rest of
+   the card does nothing.
+   While a card is in the hand, the chains + timeline readout waits at the top of the screen (it sat between the card
+   and the row), the card is small and just above the finger, and the gap it snaps to opens wide.
+   ========================================================================== */
+.shopv .card.offer .card-info { display: none; }
+@media (--upright) and (--w-xl) {
+  /* the carousel scrolls freely (no snapping to a card) and every card is shown full size: the scrollbar under it
+     says where you are (owner 2026-12-15, it was page dots and a snap to each card) */
+  .shopv.shop2 .carousel .shop { scroll-snap-type: none; }
+  /* a swipe that starts on a card's text moves the cards: the text box scrolls only up and down, and only up and down
+     is kept to it (its "contain" took sideways swipes too: from the middle of a card, the cards did not move) */
+  .shopv.shop2 .carousel .offer-desc { overflow-x: hidden; overscroll-behavior-x: auto; }
+  /* a touch on a card is a swipe: no blue tap flash, no long-press menu or callout (they read as "it is picked") */
+  .shopv.shop2 .carousel .card.offer { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+  .shopv.shop2 .carousel .shop-page { transform: none; opacity: 1; transition: none; }
+  .shopv.shop2 .carousel .pg-bar {
+    position: relative; flex: none; height: 30px; margin: 0 14%; touch-action: none; cursor: pointer;
+  }
+  .shopv.shop2 .carousel .pg-bar::before {
+    content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 8px; margin-top: -4px; border-radius: 99px; background: rgba(212, 200, 247, 0.22);
+  }
+  .shopv.shop2 .carousel .pg-thumb {
+    position: absolute; left: 0; top: 50%; height: 14px; margin-top: -7px; border-radius: 99px; background: #ffe3a3;
+    box-shadow: 0 2px 0 var(--ink-deep), 0 0 10px rgba(255, 227, 163, 0.45); will-change: transform;
+  }
+  .shopv.shop2 .carousel .pg-bar.held .pg-thumb { height: 18px; margin-top: -9px; background: #fff1c9; }
+  /* where the browser can: the thumb follows the cards' own scroll on the compositor (no script, no frame behind);
+     ui.ts bindShopBar sets the sizes, and moves the thumb itself elsewhere */
+  @supports (animation-timeline: scroll()) {
+    .shopv.shop2 .shop-pager.carousel { timeline-scope: --cards; }
+    .shopv.shop2 .carousel .shop { scroll-timeline: --cards x; }
+    .shopv.shop2 .carousel .pg-thumb { animation: pg-thumb linear both; animation-timeline: --cards; }
+  }
+  /* each page of the carousel on its own layer: a swipe moves the pages, it does not paint the cards again */
+  .shopv.shop2 .carousel .shop-page { will-change: transform; }
+  #panel .shopv.shop2 .carousel .card.offer .card-info {
+    display: grid; place-items: center; position: absolute; top: 12px; right: 10px; z-index: 3; width: 36px; min-width: 36px; height: 36px; min-height: 36px;
+    padding: 0; border-radius: 50%; --fill: rgba(255, 244, 228, 0.12); --sh: none; border: 1.5px solid rgba(255, 232, 196, 0.45); color: var(--cream, #fff3e2);
+    font: italic 800 18px/1 Georgia, serif;
+  }
+  /* the readout: at the top of the screen, under the coins and hearts */
+  .slot-row .sr-live { position: fixed; left: 10px; right: 10px; top: calc(var(--hud-top, 56px) + 4px); bottom: auto; z-index: 72; }
+  /* smaller by its contents (a scale would also scale its position, which the transform sets) */
+  .drag-card.sr-float { padding: 3px 8px 3px 3px; border-radius: 14px; }
+  .drag-card.sr-float img { width: 34px; height: 34px; transition: width 0.12s, height 0.12s; }
+  .drag-card.sr-float .dc-price { font-size: 17px; }
+  .drag-card.sr-float.over img { width: 28px; height: 28px; }
+  .sr-target .sr-gap { flex-basis: 10px; }
+  .sr-target .sr-gap.on { flex-basis: 50px; box-shadow: 0 0 14px rgba(255, 227, 163, 0.55); }
+  .sr-target .sr-slots { outline: 2px dashed rgba(255, 227, 163, 0.35); outline-offset: 6px; border-radius: 26px; }
+  /* the undo: a small pill at the top (it covered the next card and its Buy button) */
+  body[data-view='shop'] .undo-toast {
+    top: calc(56px + env(safe-area-inset-top, 0px)); bottom: auto; width: auto; max-width: calc(100vw - 24px); padding: 3px 3px 3px 12px; gap: 8px;
+    border-radius: 999px; font-size: 13px; transform: translate(-50%, -160%);
+  }
+  body[data-view='shop'] .undo-toast.on { transform: translate(-50%, 0); }
+  body[data-view='shop'] .undo-toast.out { transform: translate(-50%, -160%); }
+  body[data-view='shop'] .undo-toast .ut-undo { min-height: 34px; min-width: 64px; border-radius: 999px; font-size: 13px; }
+}
+
+/* ==========================================================================
+   Phones held upright: small cards, two and a bit on screen (owner 2026-12-15, idea A). The one big card hid its
+   picture on most phones and left half of itself empty; you saw 1.35 cards of 7. Now each card is ~45% of the row:
+   🔓 and ⓘ in its top corners, the picture between them (always), the name, its tag, the stat chips (they scroll
+   inside, faded at the foot), and a full-width Buy. The details stay one tap away (ⓘ).
+   ========================================================================== */
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .carousel .shop { padding: 10px 12px 6px; scroll-padding: 0 12px; gap: 8px; }
+  .shopv.shop2 .carousel .shop-page { flex: 0 0 calc((100% - 8px) / 2.15); }
+  #panel .shopv.shop2 .carousel .card.offer { gap: 3px; padding: 8px 8px 8px; border-radius: 18px; }
+  /* the picture, always (short phones hid it) */
+  #panel .shopv.shop2 .carousel .card.offer .offer-icon { display: grid; width: 58px; height: 58px; margin: 2px 0 0; flex: none; }
+  .shopv.shop2 .carousel .offer-icon .skill-icon { width: 46px; height: 46px; }
+  .shopv.shop2 .carousel .offer-icon.offer-art { font-size: 34px; }
+  #panel .shopv.shop2 .carousel .card.offer .offer-name { padding: 0; font-size: 15px; line-height: 1.2; }
+  .shopv.shop2 .carousel .offer-name .on-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .shopv.shop2 .carousel .offer-meta { gap: 3px; font-size: 12px; }
+  .shopv.shop2 .carousel .offer-meta .mark, .shopv.shop2 .carousel .offer-meta .up { font-size: 12px; padding: 1px 6px; }
+  .shopv.shop2 .carousel .offer-body { gap: 3px; }
+  /* the chips: small, from the top, scrolling inside the card with a fade at the foot */
+  .shopv.shop2 .carousel .offer-desc {
+    flex: 1 1 auto; min-height: 0; font-size: 12px; gap: 3px; justify-content: flex-start;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 10px), transparent); mask-image: linear-gradient(#000 calc(100% - 10px), transparent);
+  }
+  .shopv.shop2 .carousel .offer-desc .chips-row { gap: 3px; }
+  .shopv.shop2 .carousel .offer-desc .chip, .shopv.shop2 .carousel .offer-desc .kw { font-size: 12px; padding: 1px 6px; }
+  #panel .shopv.shop2 .carousel .card.offer .buy { min-height: 40px; font-size: 15px; padding: 0 6px; flex: none; }
+  /* 🔓 and ⓘ: small round buttons in the top corners (a 44 px touch area round each, theme.css) */
+  #panel .shopv.shop2 .carousel .card.offer .offer-top { top: 6px; left: 6px; }
+  body.info-detail #panel .shopv.shop2 .carousel .card.offer .offer-top { left: 6px; }
+  #panel .shopv.shop2 .carousel .card.offer .offer-top button.lock { width: 30px; min-width: 30px; height: 30px; min-height: 30px; font-size: 14px; }
+  #panel .shopv.shop2 .carousel .card.offer .card-info { top: 6px; right: 6px; width: 30px; min-width: 30px; height: 30px; min-height: 30px; font-size: 15px; }
+  /* the ▲ badge of an upgrade sits on the card's top edge: the strip leaves it room */
+  .shopv.shop2 .carousel .up-badge { top: -9px; right: 4px; }
+}
+/* the chips sit in the middle of the room left (not a hole above Buy); a tall phone (over 800 px) gives the room to a
+   bigger picture and text */
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .carousel .offer-desc { justify-content: center; }
+  @supports (justify-content: safe center) { .shopv.shop2 .carousel .offer-desc { justify-content: safe center; } }
+}
+@media (--upright) and (--w-xl) and (--h-above-lg) {
+  #panel .shopv.shop2 .carousel .card.offer .offer-icon { width: 76px; height: 76px; margin-top: 8px; }
+  .shopv.shop2 .carousel .offer-icon .skill-icon { width: 60px; height: 60px; }
+  #panel .shopv.shop2 .carousel .card.offer .offer-name { font-size: 17px; }
+  .shopv.shop2 .carousel .offer-desc, .shopv.shop2 .carousel .offer-desc .chip, .shopv.shop2 .carousel .offer-desc .kw { font-size: 13px; }
+  #panel .shopv.shop2 .carousel .card.offer .buy { min-height: 46px; font-size: 16px; }
+}
+/* a short card (320×568: 155 px): it sizes to its own height (a container), not the screen's. Under 230 px the
+   picture is smaller; under 190 px the chips step out too (they are in the ⓘ), so Buy is never cut off */
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .carousel .shop-page { container: offer / size; }
+  @container offer (max-height: 230px) {
+    #panel .shopv.shop2 .carousel .card.offer .offer-icon { width: 44px; height: 44px; margin-top: 0; }
+    .shopv.shop2 .carousel .offer-icon .skill-icon { width: 34px; height: 34px; }
+    #panel .shopv.shop2 .carousel .card.offer .buy { min-height: 36px; font-size: 14px; }
+  }
+  @container offer (max-height: 190px) {
+    .shopv.shop2 .carousel .offer-desc { display: none; }
+    #panel .shopv.shop2 .carousel .card.offer .offer-name { font-size: 14px; }
+  }
+}
+/* an upgrade on a phone's small card: its changes are the stat chips, green pills inside the scrolling text (they
+   spilled out of the card as lines under the tags); elsewhere the lines stay and the pills are not shown */
+.up-chips { display: none; }
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .carousel .card.offer > .offer-body > .up-diff, .shopv.shop2 .carousel .card.offer > .offer-body > .sc-gain { display: none; }
+  .shopv.shop2 .carousel .offer-desc .up-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+  .shopv.shop2 .carousel .offer-desc .up-chips ~ .chips-row, .shopv.shop2 .carousel .offer-desc .up-chips ~ .sk-simple { display: none; }
+  .shopv.shop2 .carousel .upc {
+    padding: 2px 8px; border-radius: 999px; font-weight: 700; line-height: 1.25;
+    color: #9cf0b4; background: rgba(110, 220, 140, 0.14); border: 1.5px solid rgba(110, 220, 140, 0.45);
+  }
+  .shopv.shop2 .carousel .upc.worse { color: #ff9a9a; background: rgba(255, 110, 110, 0.12); border-color: rgba(255, 110, 110, 0.5); }
+  .shopv.shop2 .carousel .up-chips .sc-gain { margin: 0; font-size: 12px; text-align: center; }
+}
+/* a phone's small card that upgrades: the green "▲ Upgrade X · branch" line wraps to two lines at most (it ran off the
+   card's side); a branch choice lists its branches as one column of small pills that scrolls inside the card (two
+   boxes side by side were taller than the card and pushed "Pick a branch" out of it) */
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .carousel .offer-meta { max-width: 100%; }
+  .shopv.shop2 .carousel .offer-meta .up {
+    white-space: normal; max-width: 100%; min-width: 0; text-align: center; line-height: 1.2;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .shopv.shop2 .carousel .branch-pick.bp-mini { flex: 1 1 auto; min-height: 0; margin: 0; gap: 4px; justify-content: flex-end; }
+  .shopv.shop2 .carousel .bp-mini .bp-names {
+    flex: 0 1 auto; min-height: 0; flex-direction: column; gap: 3px; overflow-y: auto; overflow-x: hidden;
+    overscroll-behavior-x: auto; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 8px), transparent); mask-image: linear-gradient(#000 calc(100% - 8px), transparent);
+  }
+  .shopv.shop2 .carousel .bp-mini .bp-n {
+    flex: none; padding: 2px 6px; border-width: 1.5px; border-radius: 999px; font-size: 12px; line-height: 1.25;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .shopv.shop2 .carousel .bp-mini .bp-n i { display: none; }
+  #panel .shopv.shop2 .carousel .bp-mini .buy { flex: none; white-space: nowrap; font-size: 14px; gap: 4px; }
+}
+@media (--upright) and (--w-xl) {
+  @container offer (max-height: 190px) {
+    .shopv.shop2 .carousel .offer-meta .up { -webkit-line-clamp: 1; font-size: 11px; }
+    .shopv.shop2 .carousel .bp-mini .bp-names { display: none; }
+    #panel .shopv.shop2 .carousel .card.offer .buy { font-size: 13px; padding: 0 4px; gap: 3px; }
+  }
+}
+
+/* ==========================================================================
+   Phones held upright, your skills (owner 2026-12-15): selling is a pad in the bottom bar. While a skill is dragged
+   (from the strip or the list), Reroll and Pick for me step aside for "Drop to sell"; the coin jar beside the slots
+   (it took their room) and the list's jar (it covered the lowest rows) are gone. Each list row has its own ⓘ: the
+   long-press for details is gone (a held finger drags by ⠿ or scrolls).
+   ========================================================================== */
+.sell-drop, .row-info { display: none; }
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .slot-row .sr-jar, .shopv.shop2 .sv-drawer .sell-jar, body.skill-dragging .shopv.shop2 .sv-drawer .sell-jar { display: none; }
+  body.sell-drag .shopv.shop2 .sv-fight .fb-reroll, body.sell-drag .shopv.shop2 .sv-fight .fb-pick { display: none; }
+  body.sell-drag .shopv.shop2 .sv-fight .sell-drop {
+    display: flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 6px; min-height: 60px; padding: 0 8px;
+    border-radius: 16px; border: 3px dashed var(--m-gold, #ffd572); background: rgba(255, 213, 114, 0.1); color: #ffe7a8;
+    font-weight: 800; font-size: 15px; line-height: 1.15; text-align: center;
+  }
+  body.sell-drag .shopv.shop2 .sv-fight .fightbtn { flex: 1 1 0; }
+  body.sell-drag .shopv.shop2 .sv-fight .sell-drop { order: -1; }
+  .shopv.shop2 .sv-fight .sell-drop .coin-ico { width: 22px; height: 22px; flex: none; }
+  .shopv.shop2 .sv-fight .sell-drop .sd-amt { font-size: 18px; color: var(--m-gold, #ffd572); }
+  .shopv.shop2 .sv-fight .sell-drop.over { border-style: solid; background: linear-gradient(180deg, #5d4614, #392a0a); box-shadow: 0 0 22px rgba(240, 192, 64, 0.7); transform: scale(1.04); }
+  /* the lifted row moves on its own layer */
+  .shopv.shop2 .skillrow.lifted { will-change: transform; }
+  /* ⓘ: top-right of the row */
+  .shopv.shop2 .sv-drawer .skillrow[data-i] { position: relative; padding-right: 46px; }
+  #panel .shopv.shop2 .sv-drawer .skillrow .row-info {
+    display: grid; place-items: center; position: absolute; top: 8px; right: 8px; width: 34px; min-width: 34px; height: 34px; min-height: 34px;
+    padding: 0; border-radius: 50%; font: italic 800 16px/1 Georgia, serif; color: #f3eaff;
+    background: rgba(255, 255, 255, 0.1); border: 2px solid rgba(255, 255, 255, 0.28); box-shadow: none;
+  }
+}
+/* the list drag, smooth (owner 2026-12-15, "drag is laggy"): the rows that would chain and the drop line pulsed their
+   glow for ever, and each pulse painted the sheet's paper again (~650 ms of paint in a 4 s drag); they glow still now.
+   The drop line rides on its own layer (moved by transform, drag.ts) */
+.drop-line { top: 0; will-change: transform; }
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .skilllist.dragging .skillrow.synergy-preview, .shopv.shop2 .skilllist.dragging .drop-line.links { animation: none; }
+  .shopv.shop2 .skilllist.dragging .skillrow { transition: none; }
+  .shopv.shop2 .skilllist.dragging .skillrow.lifted { opacity: 1; }
+}
+@media (--upright) and (--w-xl) {
+  /* during a drag Reroll and Pick for me make room for the sell pad (daySize.css shows Pick with #panel) */
+  body.sell-drag #panel .shopv.shop2 .sv-fight .pickme.fb-pick, body.sell-drag #panel .shopv.shop2 .sv-fight .fb-reroll { display: none; }
+  /* the chain readout of a drag floats over the sheet's top: put in the flow, it pushed the whole list down mid-drag */
+  .shopv.shop2 .sv-drawer .sv-mine > .sv-h { position: relative; }
+  .shopv.shop2 .sv-drawer .sv-mine > .sv-h > .chain-diff { position: absolute; left: 0; right: 0; top: 100%; z-index: 8; margin: 0; }
+}
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .sv-drawer .chain-diff .cd-same { background: #2d2563; }
+}
+@media (--upright) and (--w-xl) {
+  body.sell-drag .shopv.shop2 .sv-fight .sell-drop.over { border-style: solid; border-color: #ffe08a; background: linear-gradient(180deg, #5d4614, #392a0a); box-shadow: 0 0 22px rgba(240, 192, 64, 0.7); transform: scale(1.04); }
+  /* the skill dragged from the strip stays above the bottom bar (it went under it, over the sell pad) */
+  body.sell-drag .shopv.shop2:not(.drawer-open) .sv-drawer { position: relative; z-index: 60; }
+}
+
+/* ==========================================================================
+   Phones held upright, a skill-list row (owner 2026-12-15): its left edge (⠿ and the picture) drags it; anywhere else
+   up and down scrolls and a tap opens its skill tree; ⓘ = its description; slide it left = its Sell button (far = sold,
+   rowSwipe.ts). The ⠿ handle covers the whole left edge, over the picture.
+   ========================================================================== */
+@media (--upright) and (--w-xl) {
+  .shopv.shop2 .sv-drawer .skilllist { position: relative; }
+  .shopv.shop2 .sv-drawer .skillrow[data-i] { touch-action: pan-y; z-index: 1; background-color: #2a2257; }
+  .shopv.shop2 .sv-drawer .skillrow[data-i] .grip {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 104px; z-index: 2; display: flex; align-items: center; padding-left: 8px;
+    background: none; border-radius: 18px 0 0 18px;
+  }
+  .shopv.shop2 .sv-drawer .skillrow[data-i] .grip:active { background: rgba(255, 226, 160, 0.08); }
+  .shopv.shop2 .sv-drawer .skillrow.swiped { will-change: transform; }
+  .shopv.shop2 .sv-drawer .swipe-sell {
+    position: absolute; right: 0; z-index: 0; display: flex; justify-content: flex-end; border-radius: 18px; overflow: hidden;
+    background: linear-gradient(90deg, #3a2c10, #5d4614);
+  }
+  .shopv.shop2 .sv-drawer .swipe-sell.go { background: linear-gradient(90deg, #6a4d12, #b8860b); }
+  #panel .shopv.shop2 .sv-drawer .swipe-sell-b {
+    flex: 0 0 104px; height: 100%; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: #ffe7a8; font-size: 14px; font-weight: 800;
+  }
+  .shopv.shop2 .sv-drawer .swipe-sell-b .coin-ico { width: 24px; height: 24px; }
+  .shopv.shop2 .sv-drawer .swipe-sell.go .swipe-sell-b { color: #fff6d6; }
+}
+@media (--upright) and (--w-xl) {
+  #panel .shopv.shop2 .sv-drawer .swipe-sell .swipe-sell-b { --fill: transparent; --sh: none; background: none; border-image: none; outline: 0; }
+}
+@media (--upright) and (--w-xl) {
+  /* the dragged row above every other row and gap (the rows' own z-index 1 put it under the ones below it) */
+  .shopv.shop2 .sv-drawer .skillrow[data-i].lifted { z-index: 30; }
+  /* the drop line shows over it: it marks where the row lands */
+  .shopv.shop2 .sv-drawer .skilllist .drop-line { z-index: 31; }
 }

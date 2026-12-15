@@ -136,7 +136,7 @@ const STEPS: Step[] = [
     text: () =>
       holdToBuy()
         ? L('กดค้างที่ skill นี้จนเต็มเพื่อซื้อ ตอนสู้มันจะทำงานเอง', 'Hold this skill until it fills to buy it. In a fight it fires all by itself.')
-        : L('แตะ skill นี้เพื่อซื้อ ตอนสู้มันจะทำงานเอง', 'Tap this skill to buy it. In a fight it fires all by itself.'),
+        : L('กด "ซื้อ" ที่ skill นี้ ตอนสู้มันจะทำงานเอง', 'Tap Buy on this skill. In a fight it fires all by itself.'),
     done: () => skills() >= 1,
   },
   {
@@ -153,10 +153,10 @@ const STEPS: Step[] = [
       H.run() && secondOffer(H.run()!) >= 0
         ? holdToBuy()
           ? L('กดค้างซื้อเลย มันจะไปวางติดกับตัวแรก', 'Hold to buy it: it goes right next to your first skill.')
-          : L('แตะซื้อเลย มันจะไปวางติดกับตัวแรก', 'Tap to buy it: it goes right next to your first skill.')
+          : L('กด "ซื้อ" เลย มันจะไปวางติดกับตัวแรก', 'Tap Buy: it goes right next to your first skill.')
         : holdToBuy()
           ? L('กดค้างซื้ออีก 1 skill', 'Hold to buy one more skill.')
-          : L('แตะซื้ออีก 1 skill', 'Tap to buy one more skill.'),
+          : L('กด "ซื้อ" อีก 1 skill', 'Tap Buy on one more skill.'),
     done: () => skills() >= 2 || !anyBuyable(),
   },
   {

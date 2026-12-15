@@ -109,7 +109,7 @@ export function nextStepHTML(r: RunState, tipped: boolean) {
   const free = slotsOf(r) - r.skills.length;
   const can = affordable(r);
   let t: string;
-  if (!r.skills.length) t = L('แตะการ์ดเพื่อซื้อ skill ใบแรก', 'tap a card to buy your first skill');
+  if (!r.skills.length) t = L('กด "ซื้อ" บนการ์ดเพื่อซื้อ skill ใบแรก', 'tap Buy on a card to get your first skill');
   else if (free > 0 && can > 0)
     t = L(`ซื้ออีก ${Math.min(free, can)} ใบ (เงินพอ ${can} ใบ) แล้วกด สู้!`, `buy ${Math.min(free, can)} more (gold for ${can}), then FIGHT!`);
   else if (can > 0) t = L(`อัปเกรดได้อีก ${can} ใบ (การ์ด ▲) หรือกด สู้!`, `${can} upgrade${can > 1 ? 's' : ''} you can afford (▲ cards), or FIGHT!`);

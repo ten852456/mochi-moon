@@ -8,6 +8,7 @@
  * re-render in the middle of a zoom keeps the right look (the phase is in the markup) and only restarts the motion.
  */
 import { L } from '../../../shared/i18n';
+import { LAYOUT, matches } from '../../app/breakpoints';
 import { rulesOf } from '../../../sim/rules';
 import { esc } from '../../ui/html';
 import { rulesName } from '../shop/daySize';
@@ -53,14 +54,26 @@ export const modeName = (m: MoonMode) => (m === 'ranked' ? L('แรงค์', 
 export const modeBadgeHTML = (m: MoonMode) =>
   `<span class="amm-badge amm-${m}" title="${esc(L('โหมดของรอบนี้', 'This run\'s mode'))}">${modeIcon(m)}<b>${esc(modeName(m))}</b></span>`;
 
-/** the moon in the sky (a button) and the pill under it naming the mode */
-export function moonButtonHTML(mode: MoonMode, name: string, meta: string) {
+/**
+ * Small screens (an upright phone, a phone on its side) change the mode in the sky itself: a three-way switch beside
+ * the moon, and a tap on the moon steps to the next mode. Only the sky changes (a crossfade, combatScene setSky) and the
+ * heroes are dealt again: no zoom. Zooming the whole arena and its canvas into the moon was too heavy to run smoothly
+ * on a phone. Bigger screens keep the zoom. CSS shows the switch at the same sizes (modemoon.css).
+ */
+export const skySwitch = () => matches(...LAYOUT.phoneUp) || matches(...LAYOUT.phoneSide);
+
+/** the moon in the sky (a button), the pill naming the mode, and (small screens) the mode switch with its numbers */
+export function moonButtonHTML(mode: MoonMode, name: string, meta: string, modes: MoonMode[]) {
   const label = L(`เปลี่ยนโหมด (ตอนนี้: ${name})`, `Change mode (now: ${name})`);
+  const seg = (m: MoonMode) =>
+    `<button class="amm-seg-b amm-${m}${m === mode ? ' on' : ''}" role="radio" aria-checked="${m === mode}" aria-label="${esc(modeName(m))}" title="${esc(modeName(m))}" data-a="moonSet" data-i="${m}">${modeIcon(m)}<b>${esc(modeName(m))}</b></button>`;
   return `<div class="amm-sky">
     <button class="amm-moon amm-${mode}" data-a="moonOpen" data-key="m" aria-label="${esc(label)}" title="${esc(label)}">
       <span class="amm-crater c1"></span><span class="amm-crater c2"></span><span class="amm-crater c3"></span>
     </button>
     <button class="amm-chip" data-a="moonOpen" aria-label="${esc(label)}">${modeIcon(mode)}<b>${esc(name)}</b><span>${esc(meta)}</span><small>${L('แตะดวงจันทร์เพื่อเปลี่ยน', 'tap the moon to change')}</small></button>
+    <div class="amm-seg" role="radiogroup" aria-label="${esc(L('โหมดสนามประลอง', 'Arena mode'))}">${modes.map(seg).join('')}</div>
+    <p class="amm-seg-meta">${esc(meta)}</p>
   </div>`;
 }
 
@@ -93,13 +106,14 @@ function showPhase(panel: HTMLElement) {
   document.body.dataset.moon = phase;
 }
 
-/** the arena canvas zooms with the HTML: same centre, in its own box */
+/** the arena canvas zooms with the HTML: same centre, inside its frame (the canvas zooms, #stage-clip clips it). Its
+ *  origin is measured from the canvas's own corner, before the zoom starts */
 function aimCanvas(panel: HTMLElement) {
-  const clip = document.getElementById('stage-clip');
-  if (!clip) return;
-  const c = clip.getBoundingClientRect();
+  const cv = document.querySelector<HTMLElement>('#stage canvas');
+  if (!cv) return;
+  const c = cv.getBoundingClientRect();
   const p = panel.getBoundingClientRect();
-  clip.style.transformOrigin = `${origin.x + p.left - c.left}px ${origin.y + p.top - c.top}px`;
+  cv.style.transformOrigin = `${origin.x + p.left - c.left}px ${origin.y + p.top - c.top}px`;
 }
 
 /** Tap on the moon: zoom in (then `render` shows the moon's face). Returns false if a zoom is already running. */
@@ -143,8 +157,8 @@ export function closeMoon(panel: HTMLElement, apply: () => void, render: () => v
 
 function clearCanvas() {
   delete document.body.dataset.moon;
-  const clip = document.getElementById('stage-clip');
-  if (clip) clip.style.transformOrigin = '';
+  const cv = document.querySelector<HTMLElement>('#stage canvas');
+  if (cv) cv.style.transformOrigin = '';
 }
 
 /** leaving the hero select (or any reset): no zoom, nothing left over */

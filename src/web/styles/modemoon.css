@@ -53,15 +53,69 @@
 #panel .amm-chip span { grid-area: meta; font-size: 13px; }
 #panel .amm-chip small { grid-area: hint; font-size: max(var(--fs-min, 0px), 11px); color: var(--lav, #d4c8f7); }
 
-/* ---- zoom: the arena (HTML and canvas) grows into the moon, then back ---- */
+/* ---- small screens: the mode switch in the sky (modeMoon.ts skySwitch) ----
+   An upright phone or a phone on its side changes mode in place: the three modes beside the moon, the picked one in
+   its colour, its wins and length under them. Only the sky changes; the moon zoom (below) is for bigger screens. */
+.amm-seg, .amm-seg-meta { display: none; }
+@media (--upright) and (--w-xl), (--wide) and (--h-sm) {
+  .amm-sky { flex-wrap: wrap; gap: 6px 10px; }
+  #panel .amm-chip { display: none; }
+  #panel .amm-moon { width: 44px; height: 44px; }
+  .amm-seg {
+    display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px;
+    background: rgba(10, 6, 24, 0.62); border: 1.5px solid rgba(212, 200, 247, 0.35);
+  }
+  #panel .amm-seg-b {
+    --c: #d4c8f7; display: inline-flex; align-items: center; gap: 4px; min-height: 38px; padding: 0 clamp(7px, 2.6vw, 12px);
+    border: 0; border-radius: 999px; --fill: transparent; --sh: none; color: var(--c); font-weight: 600; font-size: 13px;
+    white-space: nowrap; transition: background-color 0.25s, color 0.25s;
+  }
+  #panel .amm-seg-b.amm-sprint { --c: #9df0df; }
+  #panel .amm-seg-b.amm-classic { --c: #ffe3a3; }
+  #panel .amm-seg-b.amm-ranked { --c: #ffd572; }
+  #panel .amm-seg-b .amm-ico { width: 16px; height: 16px; flex: none; }
+  #panel .amm-seg-b.on { --fill: var(--c); color: #150e27; }
+  #panel .amm-seg-b:hover:not(:disabled):not(.on) { --fill: rgba(255, 255, 255, 0.08); transform: none; }
+  .amm-seg-meta { display: block; flex-basis: 100%; margin: 0; text-align: center; font-size: 13px; color: var(--ma); }
+  /* the eclipse's dashed ring sits closer: at 320 px it reached the back button and the screen's edge */
+  #panel .amm-moon.amm-ranked::after { inset: -8px; }
+}
+/* a phone on its side: the modes not picked show their icon only (the name stays for screen readers and as the
+   tooltip), and the numbers have a line of their own: with three names, or the numbers beside it, the switch ran
+   into the name box */
+@media (--wide) and (--h-sm) {
+  /* level with the back button: at the head's old top (1%) the switch and the moon began under the header's scallops */
+  .pk-head.has-moon { margin-top: 10px; }
+  #panel .amm-seg-b { padding: 0 10px; }
+  #panel .amm-seg-b:not(.on) b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (--reduced-motion) {
+  #panel .amm-seg-b { transition: none; }
+}
+
+/* ---- zoom: the arena (HTML and canvas) grows into the moon, then back ----
+   Each zoom stays inside a box that clips it: the HTML inside #panel, the canvas inside its frame (#stage-clip,
+   which only fades). Zooming the frame itself (a child of the page) made the page 7× its size: a phone
+   could drag into the empty space, and its browser widened the page to fit, so the game resized (a blip). The canvas
+   zooms, not #stage: Phaser fits the canvas to #stage's measured box every 500 ms, and a zoomed #stage (or frame)
+   stretched the canvas for a moment after the zoom. The `scale` property, so it adds to any transform. While the mode cards
+   are up nothing stays zoomed: a 7× canvas (11200 px wide at 390 px, ×3 for the screen) was more than a phone GPU
+   draws, and the arena failed to show again */
 .pickv[data-moon='in'] { animation: amm-zin 0.75s cubic-bezier(0.6, 0, 0.4, 1) forwards; transform-origin: var(--zx) var(--zy); }
-.pickv[data-moon='open'] { transform: scale(7); opacity: 0; visibility: hidden; transform-origin: var(--zx) var(--zy); }
+.pickv[data-moon='open'] { opacity: 0; visibility: hidden; }
 .pickv[data-moon='out'] { animation: amm-zout 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; transform-origin: var(--zx) var(--zy); }
-body[data-moon='in'] #stage-clip { animation: amm-zin 0.75s cubic-bezier(0.6, 0, 0.4, 1) forwards; }
-body[data-moon='open'] #stage-clip { transform: scale(7); opacity: 0; }
-body[data-moon='out'] #stage-clip { animation: amm-zout 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; }
+body[data-moon='in'] #stage canvas { animation: amm-szin 0.75s cubic-bezier(0.6, 0, 0.4, 1) forwards; }
+body[data-moon='open'] #stage canvas { opacity: 0; visibility: hidden; }
+body[data-moon='out'] #stage canvas { animation: amm-szout 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; }
+body[data-moon='in'] #stage-clip { animation: amm-fout 0.75s ease-in forwards; }
+body[data-moon='open'] #stage-clip { opacity: 0; }
+body[data-moon='out'] #stage-clip { animation: amm-fin 0.9s ease-out forwards; }
 @keyframes amm-zin { to { transform: scale(7); opacity: 0; } }
 @keyframes amm-zout { from { transform: scale(7); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes amm-szin { to { scale: 7; opacity: 0; } }
+@keyframes amm-szout { from { scale: 7; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes amm-fout { to { opacity: 0; } }
+@keyframes amm-fin { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---- the moon's face ---- */
 /* the night behind the moon while the arena is zoomed away (the panel is clear: the page's art would show) */

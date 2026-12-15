@@ -10,8 +10,10 @@ export interface DragHooks {
   onPreview(order: number[]): void;
   onDrop(from: number, to: number): void;
   /** dropped on the coin jar (.sell-jar): sell skill `from` */
-  onSell?(from: number): void;
+  onSell?(from: number, at: DOMRect | null): void;
 }
+
+import { sellDragOn, sellPad } from './sellPad';
 
 /** true while a drag is in progress (ui.ts hides tooltips then) */
 export let dragging = false;
@@ -41,14 +43,22 @@ function start(ev: PointerEvent, row: HTMLElement, list: HTMLElement, hooks: Dra
   if (from < 0) return;
   const pid = ev.pointerId;
   const y0 = ev.clientY;
-  const scroll0 = window.scrollY;
   const scroller = row.closest<HTMLElement>('.sv-sec');
-  const innerScroll0 = scroller?.scrollTop ?? 0;
-  // row midpoints in page coordinates (stable while the page scrolls)
-  const mids = rows.map((r) => {
-    const b = r.getBoundingClientRect();
-    return b.top + window.scrollY + b.height / 2;
-  });
+  // the list's real scroll end, taken before the lift: the moved row makes the scroll area taller, and scrolling after
+  // it ran away for ever (2,900 px down a 200 px list)
+  const innerMax = scroller ? scroller.scrollHeight - scroller.clientHeight : 0;
+  // the rows measured once, inside the list (owner 2026-12-15, "drag is laggy": every frame read every row, the jar
+  // and the panel right after moving the row, a full layout each time). Each frame reads only where the list is now,
+  // before writing anything: the page or the panel scrolling, or the chain readout above it, moves the list itself
+  // (the rows are measured once the drag has started: its classes change the list a little)
+  const listTop0 = list.getBoundingClientRect().top;
+  let geo: { mid: number; top: number; bottom: number }[] = [];
+  let mids: number[] = [];
+  let jb: DOMRect | null = null;
+  let jar: HTMLElement | null = null;
+  let sb: DOMRect | null = null;
+  let pv = 0;
+  let pendingOrder: number[] | null = null;
   let active = false;
   let to = from;
   let lastY = ev.clientY;
@@ -62,20 +72,21 @@ function start(ev: PointerEvent, row: HTMLElement, list: HTMLElement, hooks: Dra
 
   const placeLine = () => {
     if (!line) return;
-    const lr = list.getBoundingClientRect();
     // moving up: the gap above row `to`; moving down: the gap below it
-    const rb = rows[to].getBoundingClientRect();
-    const y = to <= from ? rb.top - lr.top - 4 : rb.bottom - lr.top + 1;
-    line.style.top = `${y}px`;
+    const y = to <= from ? geo[to].top - 4 : geo[to].bottom + 1;
+    // moved by transform (its own layer): setting top laid the list out again on every move
+    line.style.transform = `translate3d(0, ${y}px, 0)`;
     line.classList.toggle('same', to === from);
   };
   const update = () => {
-    const pageY = lastY + window.scrollY;
-    const innerDelta = (scroller?.scrollTop ?? 0) - innerScroll0;
-    const dy = lastY - y0 + (window.scrollY - scroll0) + innerDelta;
+    const listShift = list.getBoundingClientRect().top - listTop0;
+    // the row's centre stays between the top of the first row and the bottom of the last: past them there is nowhere
+    // to drop it. (It stopped at the last row's middle, which it then never passed: a row could not go to the bottom.)
+    const last = geo.length - 1;
+    const dy = Math.min(geo[last].bottom - 2 - mids[from], Math.max(geo[0].top + 2 - mids[from], lastY - y0 - listShift));
     row.style.transform = `translateY(${dy}px)`;
     // the drop index = how many other rows' midpoints the dragged row's centre has passed
-    const centre = mids[from] + (pageY - (y0 + scroll0)) + innerDelta;
+    const centre = mids[from] + dy;
     let n = 0;
     mids.forEach((m, i) => {
       if (i !== from && centre > m) n++;
@@ -84,19 +95,25 @@ function start(ev: PointerEvent, row: HTMLElement, list: HTMLElement, hooks: Dra
       to = n;
       const order = rows.map((_, i) => i).filter((i) => i !== from);
       order.splice(to, 0, from);
-      hooks.onPreview(order);
+      // the preview (chains, timeline) waits for the finger to rest a moment: a quick sweep past rows skips it
+      pendingOrder = order;
+      clearTimeout(pv);
+      pv = window.setTimeout(() => {
+        pv = 0;
+        if (active && pendingOrder) hooks.onPreview(pendingOrder);
+      }, 60);
       rows.forEach((r, i) => r.classList.toggle('drop-near', i === to && i !== from));
     }
     placeLine();
     // the coin jar: drop here to sell. Outside the skills panel a small chip follows the pointer (the row itself
     // can't leave its scrolling panel)
-    const jar = document.querySelector<HTMLElement>('.sell-jar');
-    const jb = jar?.getBoundingClientRect();
+    const was = overSell;
     overSell = !!jb && jb.width > 0 && lastX >= jb.left - 8 && lastX <= jb.right + 8 && lastY >= jb.top - 8 && lastY <= jb.bottom + 8;
-    jar?.classList.toggle('over', overSell);
-    row.classList.toggle('to-sell', overSell);
-    const sb = (scroller ?? list).getBoundingClientRect();
-    outside = lastX < sb.left || lastX > sb.right || lastY < sb.top || lastY > sb.bottom;
+    if (overSell !== was) {
+      jar?.classList.toggle('over', overSell);
+      row.classList.toggle('to-sell', overSell);
+    }
+    outside = !!sb && (lastX < sb.left || lastX > sb.right || lastY < sb.top || lastY > sb.bottom);
     if (outside && !float) {
       float = document.createElement('div');
       float.className = 'sell-float';
@@ -129,7 +146,7 @@ function start(ev: PointerEvent, row: HTMLElement, list: HTMLElement, hooks: Dra
       const bounds = scroller.getBoundingClientRect();
       v = lastY < bounds.top + EDGE_PX ? -10 : lastY > bounds.bottom - EDGE_PX ? 10 : 0;
       const before = scroller.scrollTop;
-      if (v) scroller.scrollBy(0, v);
+      if (v) scroller.scrollTop = Math.max(0, Math.min(innerMax, before + v));
       if (scroller.scrollTop === before) v = 0;
     } else {
       if ((v < 0 && window.scrollY <= 0) || (v > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1)) v = 0;
@@ -151,6 +168,17 @@ function start(ev: PointerEvent, row: HTMLElement, list: HTMLElement, hooks: Dra
       document.body.classList.add('no-select', 'skill-dragging');
       const amt = document.querySelector('.sell-jar .jar-amt');
       if (amt) amt.textContent = `+${sellN}`;
+      // the sell target and the panel, measured once now that the drag shows them
+      sellDragOn(true, `+${sellN}`);
+      jar = sellPad() ?? [...document.querySelectorAll<HTMLElement>('.sell-jar')].find((j) => j.getClientRects().length) ?? null;
+      jb = jar?.getBoundingClientRect() ?? null;
+      sb = (scroller ?? list).getBoundingClientRect();
+      const lt = list.getBoundingClientRect().top;
+      geo = rows.map((r) => {
+        const b = r.getBoundingClientRect();
+        return { mid: b.top - lt + b.height / 2, top: b.top - lt, bottom: b.bottom - lt };
+      });
+      mids = geo.map((g) => g.mid);
       line = document.createElement('div');
       line.className = 'drop-line';
       line.setAttribute('aria-hidden', 'true');
@@ -170,12 +198,16 @@ function start(ev: PointerEvent, row: HTMLElement, list: HTMLElement, hooks: Dra
     window.removeEventListener('pointerup', end);
     window.removeEventListener('pointercancel', end);
     if (raf) cancelAnimationFrame(raf);
+    clearTimeout(pv);
     if (!active) return;
     active = false;
     dragging = false;
     document.body.classList.remove('no-select', 'skill-dragging');
     float?.remove();
+    jar?.classList.remove('over');
     document.querySelector('.sell-jar')?.classList.remove('over');
+    const sellAt = jar?.getBoundingClientRect() ?? null;
+    sellDragOn(false);
     // swallow the click that follows a drag
     const stop = (c: Event) => {
       c.stopPropagation();
@@ -185,7 +217,7 @@ function start(ev: PointerEvent, row: HTMLElement, list: HTMLElement, hooks: Dra
     setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
     if (e.type !== 'pointercancel' && overSell && hooks.onSell) {
       line?.remove();
-      hooks.onSell(from);
+      hooks.onSell(from, sellAt);
       return;
     }
     if (e.type === 'pointercancel' || to === from || outside) {

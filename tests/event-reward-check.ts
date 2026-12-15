@@ -56,9 +56,12 @@ function playRun(playerId: string, runId: string, hero: string, event: ReturnTyp
   return { s, error: '' };
 }
 const finish = (playerId: string, s: import('../src/sim/run').RunState) => handleFinish({ runId: s.id, playerId, name: 'Bot', hero: s.hero, wins: s.wins, losses: s.losses, day: s.log.length, build: R.toBuild(s) });
-/** play runs until one ends with at least `min` wins (or at most `max` wins), each a new run id */
+/**
+ * play runs until one ends with at least `min` wins (or at most `max` wins), each a new run id. `settle`: finish the
+ * runs passed over (off when the run asked for must be the player's first to pay: a passed-over 3+ win run would pay)
+ */
 let runN = 0;
-function runWith(playerId: string, test: (w: number) => boolean, event: ReturnType<typeof E.eventFor> | null = todayEv, tier: 'easy' | 'hard' = 'hard') {
+function runWith(playerId: string, test: (w: number) => boolean, event: ReturnType<typeof E.eventFor> | null = todayEv, tier: 'easy' | 'hard' = 'hard', settle = true) {
   for (let i = 0; i < 12; i++) {
     const p = playRun(playerId, `${playerId}-r${runN++}`, 'knight', event, tier);
     if (p.error) {
@@ -66,7 +69,7 @@ function runWith(playerId: string, test: (w: number) => boolean, event: ReturnTy
       return { s: null, error: p.error, i };
     }
     if (test(p.s.wins)) return { ...p, i };
-    finish(playerId, p.s); // settle it (it may pay its own reward: callers look at the run they asked for)
+    if (settle) finish(playerId, p.s); // settle it (it may pay its own reward: callers look at the run they asked for)
   }
   return { s: null, error: 'no such run in 12 tries', i: -1 };
 }
@@ -77,7 +80,7 @@ check('the numbers: 20 stardust, 3 wins, 7 badges (one per kind)', S.EVENT_REWAR
 // ---------- a run with fewer than 3 wins pays nothing ----------
 {
   const P = 'evr-few';
-  const r = runWith(P, (w) => w < 3, todayEv, 'easy');
+  const r = runWith(P, (w) => w < 3, todayEv, 'easy', false);
   if (r.s) {
     const j = finish(P, r.s).json as J;
     check(`a run with ${r.s.wins} wins under the event: no reward`, !j.reward?.eventReward && !EV.eventMine(P).got, j.reward);

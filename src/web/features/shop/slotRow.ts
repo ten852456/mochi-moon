@@ -5,13 +5,13 @@
  * - drag a skill sideways in the row to reorder it; while dragging, the labels above the row say which chains form
  *   (+ green) and break (− red) and a one-line firing timeline moves with the order
  * - drag a skill onto the coin jar to sell it
- * - hold a shop card (~0.3 s) to pick it up, then drop it on a gap in the row to buy it into that spot (an upgrade
- *   card: anywhere on the row); let go without moving = the card's details
+ * - the wide shop (touch): drag a shop card up or down and drop it on the row to buy it into that spot (an upgrade
+ *   card: anywhere on the row). A phone has no card drag (owner 2026-12-15: swipe to choose, Buy to buy, ⓘ details)
  * - tap a skill = its details
- * The row itself never scrolls (touch-action: none), so a skill drag starts on the first move. A card drag starts
- * only after the hold, so a quick swipe still slides the carousel. Plain DOM over the HTML ui.ts renders; every
+ * The row itself never scrolls (touch-action: none), so a skill drag starts on the first move. Plain DOM over the HTML ui.ts renders; every
  * change goes back through the hooks (the same buy / sell / move code as everywhere else, undo included).
  */
+import { sellDragOn, sellPad } from './sellPad';
 import { L } from '../../../shared/i18n';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import { priceOf, sellPrice, slotsOf, upgradeOf, type RunState } from '../../../sim/run';
@@ -43,7 +43,6 @@ export interface SlotRowHooks {
 }
 
 const MOVE_PX = 8;
-const CARD_HOLD_MS = 300;
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The row: gaps and slots, empty slots, the coin jar, the "list" button, and the (hidden) drag readout above. */
@@ -64,7 +63,7 @@ export function slotRowHTML(r: RunState) {
   for (let k = n; k < slots; k++) parts.push(`<i class="sr-empty" data-pos="${n}" aria-hidden="true"></i>`);
   return `<div class="slot-row" aria-label="${esc(L('skill ของคุณ', 'Your skills'))}">
     <div class="sr-live" aria-live="polite"><div class="sr-chains"></div><div class="sr-tl"></div></div>
-    <div class="sr-head"><span>${L(`skill ของคุณ ${n}/${slots} · ลากเพื่อเรียง`, `Your skills ${n}/${slots} · drag to reorder`)}</span>
+    <div class="sr-head"><span><span class="sr-ht">${L('skill ของคุณ ', 'Your skills ')}</span><b class="sr-n">${n}/${slots}</b><span class="sr-hint">${L(' · ลากเพื่อเรียง', ' · drag to reorder')}</span></span>
       <button type="button" class="sr-more" data-a="drawer" aria-expanded="false" aria-controls="sv-drawer">${L('รายการ ▴', 'List ▴')}</button></div>
     <div class="sr-body">
       <div class="sr-slots">${parts.join('')}</div>
@@ -74,17 +73,37 @@ export function slotRowHTML(r: RunState) {
 }
 
 type Drag =
-  | { kind: 'skill'; i: number; el: HTMLElement; x0: number; y0: number; on: boolean; to: number; sell: boolean; selling: boolean; step: number; centres: number[] }
-  | { kind: 'card'; i: number; card: HTMLElement; x0: number; y0: number; on: boolean; timer: number; float: HTMLElement | null; pos: number; over: boolean; moved: boolean };
+  | { kind: 'skill'; i: number; el: HTMLElement; x0: number; y0: number; on: boolean; to: number; sell: boolean; selling: boolean; step: number; centres: number[]; jar?: HTMLElement | null; jb?: DOMRect | null }
+  | { kind: 'card'; i: number; card: HTMLElement; x0: number; y0: number; on: boolean; timer: number; float: HTMLElement | null; pos: number; over: boolean; moved: boolean; geo?: CardGeo };
 
 /** The shop card a touch on `t` picks up after the hold: the phone's carousel or the wide shop's cards (null = none:
  * not a card, or its lock / chips / codex). */
 export function pickableCard(t: Element) {
   const card = t.closest<HTMLElement>('.shopv .carousel .card.offer[data-tip^="s:"], .shopv.shop-wide .stall .card.offer[data-tip^="s:"]');
-  return card && !t.closest('.lock, [data-codex], .kw, .pchip, [data-kw]') ? card : null;
+  // anywhere on the card, its chips and text too (they took up most of it); only its own buttons keep the press. A
+  // quick tap on a chip still explains the chip (the hold is what picks the card up)
+  return card && !t.closest('button, [data-codex]') ? card : null;
 }
 
 let drag: Drag | null = null;
+/** the drag readouts already worked out (cleared when the drag ends) */
+const previews = new Map<string, { key: string; ch: string; tl: string }>();
+/** the held card's targets, measured once when it is lifted */
+interface CardGeo {
+  row: DOMRect;
+  above: number;
+  below: number;
+  centres: number[];
+  fw: number;
+  fh: number;
+}
+/** run f when the page has a quiet moment (soon, in any case) */
+function whenFree(f: () => void) {
+  const w = window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void };
+  if (w.requestIdleCallback) w.requestIdleCallback(f, { timeout: 300 });
+  else setTimeout(f, 30);
+}
+
 /** true while a skill or a card is being dragged on the row */
 export const rowDragging = () => !!drag?.on;
 
@@ -114,7 +133,7 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
       if (!card || !hooks.cardDrag()) return;
       const i = Number(card.dataset.tip!.slice(2));
       const d: Drag = { kind: 'card', i, card, x0: p.clientX, y0: p.clientY, on: false, timer: 0, float: null, pos: -1, over: false, moved: false };
-      d.timer = window.setTimeout(() => liftCard(d), CARD_HOLD_MS);
+      // no hold (owner 2026-12-15): the card follows the finger as soon as it moves up or down (touchmove)
       drag = d;
     },
     { passive: true },
@@ -128,12 +147,16 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
       const p = touchPt(e);
       const far = Math.hypot(p.clientX - d.x0, p.clientY - d.y0) > MOVE_PX;
       if (d.kind === 'card') {
-        // moved before the hold: a carousel swipe, not a pick-up
+        // the first real move decides: up or down = the card comes with the finger, at once; sideways = the carousel's
+        // swipe to the next card (the browser's own scroll: the cards only pan sideways, shop3.css)
         if (!d.on) {
-          if (far) cancel();
-          return;
+          if (!far) return;
+          const dx = Math.abs(p.clientX - d.x0);
+          const dy = Math.abs(p.clientY - d.y0);
+          if (dx > dy) return cancel();
+          liftCard(d);
+          if (!d.on) return;
         }
-        e.preventDefault(); // the card is in the hand: the carousel must not slide under it
         d.moved = d.moved || far;
         moveCard(d, p.clientX, p.clientY);
         return;
@@ -142,10 +165,13 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
         if (!far) return;
         startSkill(d);
       }
-      e.preventDefault();
       moveSkill(d, p.clientX, p.clientY);
     },
-    { passive: false },
+    // passive: a blocking touchmove here (on the whole shop) made every swipe of the card carousel wait for this
+    // script before it could scroll: a delay on a phone. Nothing here needs to stop a scroll: the row is
+    // touch-action: none, and the wide shop's cards pan only sideways (shop3.css), so a card held up or down never
+    // scrolls anything
+    { passive: true },
   );
 
   const end = (e: TouchEvent) => {
@@ -155,7 +181,7 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     if (d.kind === 'card') {
       clearTimeout(d.timer);
       if (!d.on) {
-        drag = null; // a plain tap: the click that follows buys (ui.ts)
+        drag = null; // a plain tap: the click goes to what was tapped (only the card's buttons do anything on a phone)
         return;
       }
       if (e.cancelable) e.preventDefault(); // no click after a pick-up
@@ -164,7 +190,7 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
       const { i, pos, over, moved } = d;
       cleanup();
       if (cancelled) return;
-      if (!moved) return hooks.onDetails(`s:${i}`);
+      if (!moved) return;
       dropCard(i, over, pos, from);
       return;
     }
@@ -258,6 +284,10 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     const amt = r.querySelector<HTMLElement>('.sr-jar-amt');
     const k = hooks.run()?.skills[d.i];
     if (amt && k) amt.textContent = `+${sellPrice(k)}`;
+    // where it sells, measured once (a phone: the pad in the bottom bar; else the jar at the row's end)
+    sellDragOn(true, k ? `+${sellPrice(k)}` : '');
+    d.jar = sellPad() ?? r.querySelector<HTMLElement>('.sr-jar');
+    d.jb = d.jar?.getBoundingClientRect() ?? null;
     navigator.vibrate?.(10);
     live(order(d.i, d.i), d.i);
   }
@@ -265,11 +295,10 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     const r = row();
     if (!r) return;
     d.el.style.transform = `translate(${x - d.x0}px, ${y - d.y0}px) scale(1.15)`;
-    const jar = r.querySelector<HTMLElement>('.sr-jar');
-    const jb = jar?.getBoundingClientRect();
+    const jb = d.jb;
     const up = wide() ? 4 : 24; // the wide shop's stall starts just above the jar
-    d.sell = !!jb && x >= jb.left - 10 && x <= jb.right + 10 && y >= jb.top - up && y <= jb.bottom + 24;
-    jar?.classList.toggle('over', d.sell);
+    d.sell = !!jb && jb.width > 0 && x >= jb.left - 10 && x <= jb.right + 10 && y >= jb.top - up && y <= jb.bottom + 24;
+    if (d.sell !== d.selling) d.jar?.classList.toggle('over', d.sell);
     let to = 0;
     d.centres.forEach((c, k) => {
       if (k !== d.i && c < x) to++;
@@ -323,6 +352,8 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     d.card.classList.add('drag-src');
     row()?.classList.add('sr-target');
     if (up) row()?.querySelector(`.sr-slot[data-si="${r.skills.indexOf(up)}"]`)?.classList.add('up-target');
+    d.geo = measure();
+    warm(d);
     moveCard(d, d.x0, d.y0);
   }
   function moveCard(d: Extract<Drag, { kind: 'card' }>, x: number, y: number) {
@@ -331,11 +362,16 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     const el = row();
     if (!r || !o || !el) return;
     // above the finger, so the gap it would land in stays in sight
-    if (d.float) d.float.style.transform = `translate(${x - 34}px, ${y - 96}px)`;
-    const rb = el.getBoundingClientRect();
-    // a phone has room above the row; in the wide shop the stall is right above it, so the target is the row itself
-    const above = el.closest('.shop-wide') ? 0 : 30;
-    d.over = x >= rb.left && x <= rb.right && y >= rb.top - above && y <= rb.bottom + 10;
+    // just above the finger (and small), so the gap it would land in stays in sight
+    if (d.float) d.float.style.transform = `translate3d(${x - 26}px, ${y - 74}px, 0)`;
+    const g = d.geo ?? (d.geo = measure());
+    // aimed with what you see: the card's centre (drawn above the finger) picks the spot. It counts over the whole skill
+    // panel, down to the Fight bar, and so does the finger itself (it used to be the finger alone: with the card on the
+    // slots the finger was below the panel, and the drop missed)
+    const cx = x - 26 + g.fw / 2;
+    const cy = y - 74 + g.fh / 2;
+    const inZone = (px: number, py: number) => px >= g.row.left && px <= g.row.right && py >= g.row.top - g.above && py <= g.below;
+    d.over = inZone(cx, cy) || inZone(x, y);
     d.float?.classList.toggle('over', d.over);
     const up = upgradeOf(r, o);
     if (up) {
@@ -351,12 +387,11 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     let pos = -1;
     if (d.over) {
       pos = 0;
-      el.querySelectorAll<HTMLElement>('.sr-slot').forEach((s) => {
-        const b = s.getBoundingClientRect();
-        if (b.left + b.width / 2 < x) pos++;
-      });
+      for (const c of g.centres) if (c < cx) pos++;
     }
     if (pos === d.pos) return;
+    // a tick for every spot it snaps to (the gap opens there)
+    if (pos >= 0) navigator.vibrate?.(8);
     d.pos = pos;
     el.querySelectorAll<HTMLElement>('.sr-gap').forEach((g) => g.classList.toggle('on', Number(g.dataset.pos) === pos));
     const gapOn = el.querySelector<HTMLElement>('.sr-gap.on');
@@ -373,7 +408,9 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     if (!r || !o || !over) return;
     const why = hooks.why(i);
     if (why) return hooks.onRefuse(why);
-    hooks.onBuy(i, upgradeOf(r, o) ? null : Math.max(0, pos), from);
+    // the card lets go on this frame; the buy (and the shop's redraw, the slow part) on the next
+    const at = upgradeOf(r, o) ? null : Math.max(0, pos);
+    requestAnimationFrame(() => setTimeout(() => hooks.onBuy(i, at, from), 0));
   }
 
   /** the readout above the row: chains vs the current build, and the firing timeline of `next` (null = hide) */
@@ -385,12 +422,69 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
     const ch = el.querySelector<HTMLElement>('.sr-chains');
     const tl = el.querySelector<HTMLElement>('.sr-tl');
     if (!next) {
-      if (ch) ch.innerHTML = '';
-      if (tl) tl.innerHTML = '';
+      for (const x of [ch, tl]) {
+        if (!x) continue;
+        x.innerHTML = '';
+        delete x.dataset.k;
+      }
       return;
     }
-    if (ch) ch.innerHTML = chainDiffHTML(r.skills, next);
-    if (tl) tl.innerHTML = miniTimelineHTML(next.slice(0, slotsOf(r)), r.hero, hot);
+    const v = preview(r, next, hot);
+    if (ch && ch.dataset.k !== v.key) {
+      ch.innerHTML = v.ch;
+      ch.dataset.k = v.key;
+    }
+    if (tl && tl.dataset.k !== v.key) {
+      tl.innerHTML = v.tl;
+      tl.dataset.k = v.key;
+    }
+  }
+  /** the readout for a build: worked out once per drag (the timeline runs the real fight engine: 100+ ms on a phone) */
+  function preview(r: RunState, next: SkillInstance[], hot: number) {
+    const key = `${hot}|${next.map((k) => `${k.id}:${k.v}:${k.star ?? 0}`).join(',')}`;
+    let v = previews.get(key);
+    if (!v) {
+      v = { key, ch: chainDiffHTML(r.skills, next), tl: miniTimelineHTML(next.slice(0, slotsOf(r)), r.hero, hot) };
+      previews.set(key, v);
+    }
+    return v;
+  }
+  /** the held card's every spot, one per quiet moment while the ring fills and the card travels to the row */
+  function warm(d: Extract<Drag, { kind: 'card' }>) {
+    const r = hooks.run();
+    const o = r?.shop[d.i];
+    if (!r || !o || upgradeOf(r, o)) return;
+    const k: SkillInstance = { id: o.id, v: '', bonus: (o.bonus ?? []).map((b) => ({ ...b })) };
+    let pos = 0;
+    const step = () => {
+      if (drag !== d || pos > r.skills.length) return;
+      const next = [...r.skills];
+      next.splice(pos, 0, k);
+      preview(r, next, pos);
+      pos++;
+      whenFree(step);
+    };
+    whenFree(step);
+  }
+  /** where things are, measured when the card is lifted (nothing on the shop moves while it is held) */
+  function measure(): CardGeo {
+    const el = row();
+    const rb = el?.getBoundingClientRect() ?? new DOMRect();
+    const wide = !!el?.closest('.shop-wide');
+    const bar = document.querySelector<HTMLElement>('.sv-fight')?.getBoundingClientRect();
+    const fb = drag?.kind === 'card' ? drag.float?.getBoundingClientRect() : undefined;
+    return {
+      row: rb,
+      // a phone: a little above the panel, and down to the Fight bar; the wide shop: the row itself (the stall is right above)
+      above: wide ? 0 : 30,
+      below: wide ? rb.bottom + 10 : Math.max(rb.bottom + 10, bar && bar.top > rb.bottom ? bar.top : rb.bottom + 40),
+      centres: [...(el?.querySelectorAll<HTMLElement>('.sr-slot') ?? [])].map((s) => {
+        const b = s.getBoundingClientRect();
+        return b.left + b.width / 2;
+      }),
+      fw: fb?.width || 88,
+      fh: fb?.height || 44,
+    };
   }
 
   function cancel() {
@@ -399,7 +493,12 @@ export function initSlotRow(root: HTMLElement, hooks: SlotRowHooks) {
   function cleanup() {
     const d = drag;
     drag = null;
+    previews.clear();
     if (!d) return;
+    if (d.kind === 'skill') {
+      d.jar?.classList.remove('over');
+      sellDragOn(false);
+    }
     const el = row();
     if (d.kind === 'card') {
       clearTimeout(d.timer);

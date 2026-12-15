@@ -426,6 +426,24 @@ function fieldMetrics(g: Phaser.Game) {
   });
 }
 
+/** true while setStageShown put the game loop to sleep (only that call wakes it) */
+let stageSlept = false;
+/**
+ * The arena is drawn nowhere on screen (a phone's shop: no stage slot): the game loop sleeps until it is shown again,
+ * so a drag in the shop does not share the frame with an arena no one sees. The watchdog skips a sleeping loop.
+ */
+export function setStageShown(on: boolean) {
+  const loop = game?.loop;
+  if (!loop) return;
+  if (!on && loop.running && !stageSlept) {
+    loop.sleep();
+    stageSlept = true;
+  } else if (on && stageSlept) {
+    stageSlept = false;
+    loop.wake(true);
+  }
+}
+
 /** Hook the game loop: frame cap for the tier, and the auto-mode watchdog. */
 export function attachPerf(g: Phaser.Game) {
   game = g;

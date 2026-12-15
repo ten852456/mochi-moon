@@ -14,6 +14,11 @@ export const IMAGES = {
   bannerVictory: `${BASE}img/banner-victory.webp`,
   /** defeat ribbon (empty, put the text on top), transparent, 900x551 */
   bannerDefeat: `${BASE}img/banner-defeat.webp`,
+  /** the ribbons with their word painted in (tools/assets/bake_banners.mjs), one per language */
+  bannerVictoryTh: `${BASE}img/banner-victory-th.webp`,
+  bannerVictoryEn: `${BASE}img/banner-victory-en.webp`,
+  bannerDefeatTh: `${BASE}img/banner-defeat-th.webp`,
+  bannerDefeatEn: `${BASE}img/banner-defeat-en.webp`,
   /** stardust (ผงดาว) currency icon, transparent, 256x313 */
   stardust: `${BASE}img/stardust.webp`,
   resWood: `${BASE}img/res-wood.webp`,

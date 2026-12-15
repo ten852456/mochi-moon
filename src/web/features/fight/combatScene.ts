@@ -12,7 +12,7 @@ import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '
 import { hashSeed } from '../../../sim/rng';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, lookKey, myLook } from '../../art/chibi';
 import { bakeArenaSky, drawArenaBackdrop, type ArenaSky } from '../town/townArt';
-import { L } from '../../../shared/i18n';
+import { L, getLang } from '../../../shared/i18n';
 import { chainPopup } from './fightChain';
 import { ArenaLife, HeroIdle } from './idle';
 import { IMAGES, SKILL_ICON_IDS, skillIcon } from '../../art/assets';
@@ -207,6 +207,10 @@ export class CombatScene extends Phaser.Scene {
     this.bannersAsked = true;
     this.load.image('banner_win', IMAGES.bannerVictory);
     this.load.image('banner_lose', IMAGES.bannerDefeat);
+    this.load.image('banner_win_th', IMAGES.bannerVictoryTh);
+    this.load.image('banner_win_en', IMAGES.bannerVictoryEn);
+    this.load.image('banner_lose_th', IMAGES.bannerDefeatTh);
+    this.load.image('banner_lose_en', IMAGES.bannerDefeatEn);
     this.load.start();
   }
 
@@ -326,16 +330,53 @@ export class CombatScene extends Phaser.Scene {
   /** the arena's sky layer and the mode it shows (setSky) */
   private skyImg: Phaser.GameObjects.Image | null = null;
   private sky: ArenaSky = 'classic';
+  /** a sky crossfade running: the old sky (destroyed at the end) and the timer */
+  private skyFade: { from: Phaser.GameObjects.Image; ev: Phaser.Time.TimerEvent } | null = null;
   private drawBackground() {
+    this.skyFade = null; // a new scene: its timers and images went with the old one
     this.skyImg = drawArenaBackdrop(this, W, H, GROUND, artRes(), this.sky);
   }
 
-  /** The arena mode's sky and moon (Sprint teal dawn, Classic plum night, Ranked eclipse): baked the first time. */
+  /**
+   * The arena mode's sky and moon (Sprint teal dawn, Classic plum night, Ranked eclipse): baked the first time. The new
+   * sky fades in over the old one (0.3 s; the mode switch in the sky on small screens, modeMoon.ts), at once with
+   * reduced motion. A timer, not a tween: the scene's tweens are all killed when a hero starts idling.
+   */
   setSky(sky: ArenaSky) {
     if (sky === this.sky) return;
     this.sky = sky;
-    if (!this.skyImg?.active) return; // drawn with this sky when the scene is made
-    this.skyImg.setTexture(bakeArenaSky(this, W, sky, artRes()));
+    const old = this.skyImg;
+    if (!old?.active) return; // drawn with this sky when the scene is made
+    this.endSkyFade();
+    const key = bakeArenaSky(this, W, sky, artRes());
+    if (reducedMotion()) {
+      old.setTexture(key);
+      return;
+    }
+    const next = this.add.image(old.x, old.y, key).setOrigin(0).setScale(old.scaleX, old.scaleY).setDepth(old.depth).setAlpha(0);
+    this.children.moveAbove(next, old);
+    this.skyImg = next;
+    const STEPS = 15;
+    let n = 0;
+    const ev = this.time.addEvent({
+      delay: 20,
+      repeat: STEPS - 1,
+      callback: () => {
+        n += 1;
+        next.setAlpha(n / STEPS);
+        if (n >= STEPS) this.endSkyFade();
+      },
+    });
+    this.skyFade = { from: old, ev };
+  }
+
+  /** finish a sky crossfade now: the new sky fully shown, the old one gone */
+  private endSkyFade() {
+    if (!this.skyFade) return;
+    this.skyFade.ev.remove();
+    this.skyFade.from.destroy();
+    this.skyImg?.setAlpha(1);
+    this.skyFade = null;
   }
 
   /** Shop / menu: show our hero standing alone. */
@@ -443,15 +484,23 @@ export class CombatScene extends Phaser.Scene {
     return w === null ? '' : w === 0 ? L('ชนะ!', 'Victory!') : w === 1 ? L('แพ้', 'Defeat') : L('เสมอ', 'Draw');
   }
 
-  /** win / lose: the banner art with the word on its ribbon; a draw or a Tower end label: the drawn plate */
+  /**
+   * win / lose: the banner art with its word painted in (one picture per language, owner 2026-12-15: the word typed
+   * over the empty ribbon never matched the art), or the empty ribbon with the word on it while those load; a draw or
+   * a Tower end label: the drawn plate
+   */
   private paintPlate() {
     const w = this.endWinner;
-    this.banner.setScale(1);
-    const key = w === 0 ? 'banner_win' : 'banner_lose';
+    this.banner.setScale(1).setVisible(true);
+    const base = w === 0 ? 'banner_win' : 'banner_lose';
+    const baked = `${base}_${getLang() === 'en' ? 'en' : 'th'}`;
+    const key = this.textures.exists(baked) ? baked : base;
     if ((w === 0 || w === 1) && !this.endLabel && this.textures.exists(key)) {
       this.bannerPlate.clear();
       const img = (this.bannerArt ??= this.add.image(W / 2, 0, key).setDepth(21));
       img.setTexture(key).setVisible(true).setAlpha(1);
+      // the painted word is the banner: the typed one stays hidden (it still runs the slam-in tween)
+      if (key === baked) this.banner.setVisible(false);
       const bw = Math.min(BANNER_W, this.view.w - 16);
       const k = bw / img.width;
       // the ribbon's centre is 57% (victory) / 50% (defeat) down the art: the word sits there

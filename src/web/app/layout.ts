@@ -17,6 +17,7 @@
  * - Phones held upright get a friendly, dismissible "turn your phone" hint.
  * - Animations pause while the tab is hidden.
  */
+import { setStageShown } from './perf';
 import { IMAGES } from '../art/assets';
 import { L } from '../../shared/i18n';
 import { onLang } from '../i18n/lang';
@@ -349,9 +350,13 @@ export function placeStage() {
   if (!slot || !r || r.width < 8 || r.height < 8) {
     clip.classList.add('off');
     panOn = false;
+    // the shop with no arena on screen (a phone): the arena stops drawing until it is back (the shop's heavy part,
+    // a drag, shared every frame with it). Only the shop: other screens may still wait on the arena's timers
+    setStageShown(document.body.dataset.view !== 'shop');
     return;
   }
   clip.classList.remove('off');
+  setStageShown(true);
   // a screen's CSS can also ask with --stage-fit: cover | fill (the fight fills its slot)
   const fitCss = getComputedStyle(slot).getPropertyValue('--stage-fit').trim();
   const cover = slot.dataset.stage === 'cover' || fitCss === 'cover';

@@ -1,6 +1,6 @@
 /* Graphics tiers (perf.ts sets html[data-perf]). Loaded last so it wins.
    medium: half the night sky and no lanterns, no glass blur (blur repaints whatever scrolls under it)
-   low:    no night sky, no decorative loops and glows that repaint every frame.
+   low:    a still night sky, no decorative loops and glows that repaint every frame.
            Pulses that tell the player something (guide, upgrade ready, low HP, last chance) stay. */
 
 html[data-perf='medium'] #ambient .amb-x { display: none; }
@@ -8,7 +8,10 @@ html[data-perf='medium'] #ambient .amb-lantern { display: none; } /* the sky's b
 html[data-perf='medium'] .sv-fight,
 html[data-perf='low'] .sv-fight { backdrop-filter: none; }
 
-html[data-perf='low'] #ambient { display: none; }
+/* low: the night sky is a still picture: stars painted once on one layer, nothing falls, rises or twinkles */
+html[data-perf='low'] #ambient .amb-petal,
+html[data-perf='low'] #ambient .amb-lantern { display: none; }
+html[data-perf='low'] #ambient .amb-star { animation: none; will-change: auto; opacity: 0.6; }
 html[data-perf='low'] header .logo-moon,
 html[data-perf='low'] .hud-heart { animation: none; filter: none; }
 html[data-perf='low'] header .logo-moon::after { display: none; }
@@ -20,11 +23,16 @@ html[data-perf='low'] .star-pips.max .sp-img,
 html[data-perf='low'] .mk-hidden .mk-c,
 html[data-perf='low'] .mk-hidden .mk-c .dart,
 html[data-perf='low'] .re-spot,
+html[data-perf='low'] #panel .amm-moon::before,
+html[data-perf='low'] .dg-dot,
+html[data-perf='low'] .keeper-bun,
+html[data-perf='low'] .kb-eyes,
 html[data-perf='low'] .rlm-risk,
 html[data-perf='low'] .cg-bead,
 html[data-perf='low'] .up-shine::before { animation: none; }
 html[data-perf='low'] .cgap.on .cg-line { animation: none; box-shadow: 0 0 6px var(--ch-gold); }
 html[data-perf='low'] .up-shine { display: none; }
+html[data-perf='low'] .keeper.k-happy .keeper-bun { animation: kb-hop 0.5s ease-out 2; } /* the hop after a buy stays, the endless bob goes */
 
 /* graphics row in the settings panel (soundPanel.ts) */
 .perf-set { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255, 226, 160, 0.25); }
@@ -42,3 +50,8 @@ html[data-perf='low'] .up-shine { display: none; }
   .perf-set { margin-top: 6px; padding-top: 5px; }
   .perf-opts button { min-height: 28px; }
 }
+
+/* Rest (perf.ts): no input for a while on a calm screen. The decorative loops wait; any tap starts them again. */
+html[data-rest] #ambient *,
+html[data-rest] header .logo-moon::after,
+html[data-rest] #panel .amm-moon::before { animation-play-state: paused; }

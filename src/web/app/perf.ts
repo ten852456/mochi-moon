@@ -41,12 +41,16 @@ export interface Profile {
   hoverGlow: boolean;
   /** confetti pieces multiplier */
   confetti: number;
+  /** frame cap for the calm scenes that ask for 30 or less (the town) */
+  calmFps: number;
+  /** seconds without a tap, key or scroll on a calm screen before the game rests (see rest below) */
+  restAfter: number;
 }
 
 export const PROFILES: Record<Tier, Profile> = {
-  high: { tier: 'high', fps: 0, zoom: 2, fightPx: 3_000_000, fx: 1, petals: 12, hops: true, hoverGlow: true, confetti: 1 },
-  medium: { tier: 'medium', fps: 0, zoom: 2, fightPx: 1_000_000, fx: 0.6, petals: 6, hops: true, hoverGlow: false, confetti: 0.6 },
-  low: { tier: 'low', fps: 30, zoom: 1.5, fightPx: 432_000, fx: 0.35, petals: 0, hops: false, hoverGlow: false, confetti: 0.3 },
+  high: { tier: 'high', fps: 0, zoom: 2, fightPx: 3_000_000, fx: 1, petals: 12, hops: true, hoverGlow: true, confetti: 1, calmFps: 30, restAfter: 90 },
+  medium: { tier: 'medium', fps: 0, zoom: 2, fightPx: 1_000_000, fx: 0.6, petals: 6, hops: true, hoverGlow: false, confetti: 0.6, calmFps: 30, restAfter: 60 },
+  low: { tier: 'low', fps: 30, zoom: 1.5, fightPx: 300_000, fx: 0.25, petals: 0, hops: false, hoverGlow: false, confetti: 0.2, calmFps: 20, restAfter: 30 },
 };
 
 const MODE_KEY = 'mochi.perf';
@@ -231,12 +235,60 @@ function sceneLimit(fps: number) {
   const ticks = Math.round(hz / fps);
   return ticks < 2 ? 0 : Math.round((hz / (ticks - 0.5)) * 10) / 10;
 }
-/** the tighter of the tier's cap and the scene's cap */
+/** the tighter of the tier's cap and the scene's cap (a calm scene: the tier's calmFps at most); resting: REST_FPS */
 const capOf = (p: Profile) => {
   const a = loopLimit(p);
-  const b = sceneCap ? sceneLimit(sceneCap) : 0;
-  return a && b ? Math.min(a, b) : a || b;
+  const want = sceneCap && sceneCap <= 30 ? Math.min(sceneCap, p.calmFps) : sceneCap;
+  const b = want ? sceneLimit(want) : 0;
+  const c = a && b ? Math.min(a, b) : a || b;
+  return resting ? Math.min(c || Infinity, REST_FPS + 2) : c;
 };
+
+// ------------------------------------------------------------------ rest
+//
+// A long session's cost is heat: a phone left on the town (a farm game is often left open) or a result screen keeps
+// drawing the map and the night sky's loops for nobody, warms up and then slows itself down. After the tier's
+// restAfter seconds without a tap, key, scroll or mouse move on a calm screen, the game rests: the loop steps at
+// REST_FPS and html[data-rest] pauses the decorative CSS loops (perf.css). Any input ends it at once. A fight, a replay
+// and a Tower climb play without input, so they never rest (and a rest ends when one starts).
+
+const REST_FPS = 12;
+const NO_REST = new Set(['fighting', 'replay', 'towerClimb', 'lastchance']);
+let resting = false;
+let lastInput = 0;
+/** the screen at the last check: a new screen counts as input (a result after a fight watched hands-off is fresh) */
+let lastView = '';
+
+function setRest(on: boolean) {
+  if (on === resting) return;
+  resting = on;
+  if (typeof document !== 'undefined') document.documentElement.toggleAttribute('data-rest', on);
+  applyFps(perf());
+}
+
+function restTick() {
+  const view = document.body.dataset.view ?? '';
+  if (view !== lastView) {
+    lastView = view;
+    lastInput = performance.now();
+  }
+  const busy = NO_REST.has(view);
+  if (resting && busy) setRest(false);
+  else if (!resting && !busy && !document.hidden && performance.now() - lastInput > perf().restAfter * 1000) setRest(true);
+}
+
+function watchInput() {
+  lastInput = performance.now();
+  const wake = () => {
+    lastInput = performance.now();
+    if (resting) setRest(false);
+  };
+  for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'])
+    addEventListener(e, wake, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) wake();
+  });
+}
 
 /** The cap of the scenes running now: the highest any of them asks for, none if one of them asks for none. */
 function runningCap() {
@@ -456,8 +508,10 @@ export function attachPerf(g: Phaser.Game) {
   });
   onPerf(applyFps);
   watchdog.reset();
+  watchInput();
   setInterval(() => {
     watchdog.tick();
+    restTick();
     // a 60 cap depends on the screen's rate, known once the loop has run a second (and a window can change screens)
     readHz();
     if (sceneCap > 30 && !document.hidden) applyFps(perf());
@@ -476,7 +530,7 @@ export function whenIdle(f: (d?: { timeRemaining(): number }) => void) {
 export function perfInfo() {
   const keys = game ? Object.keys(game.textures.list) : [];
   return {
-    mode, tier: current, boot: bootProfile.tier, device, learned: readLearned(), fps: game ? Math.round(game.loop.actualFps) : null, stepped, sceneCap,
+    mode, tier: current, boot: bootProfile.tier, device, learned: readLearned(), fps: game ? Math.round(game.loop.actualFps) : null, stepped, sceneCap, resting,
     /** textures in memory, and how many of them are hero looks (chibi.ts keeps a limited number) */
     textures: keys.length,
     chibi: keys.filter((k) => k.startsWith('chibi_')).length,

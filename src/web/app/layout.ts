@@ -580,7 +580,7 @@ export function setGameRefresh(fn: () => void, fill: typeof stageFill) {
 }
 
 // ---------- night sky behind the panels ----------
-// .amb-x = the half that medium graphics hides; low hides the whole sky (perf.css)
+// .amb-x = the half that medium graphics hides; low shows the stars still (perf.css)
 function mountAmbient() {
   if (document.getElementById('ambient')) return;
   const sky = document.createElement('div');

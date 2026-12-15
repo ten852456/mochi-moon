@@ -1,33 +1,33 @@
 /* ---------- post-fight explanation (explainView.ts): icons per line, coloured key words, main-reason callout ---------- */
 .explain.xv { padding: 8px 10px; line-height: 1.45; }
-.xv h4 { margin: 8px 0 5px; font-size: 0.95em; color: #d9d4f5; }
+.xv h4 { margin: 8px 0 5px; font-size: max(var(--fs-min, 0px), 0.95em); color: #d9d4f5; }
 
 /* headline: result badge + time / HP */
 .xv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .xv-res { font-weight: 700; padding: 1px 10px; border-radius: 999px; border: 1px solid currentColor; }
 .xv-res.xv-ok { color: #6fe08a; background: rgba(79, 209, 107, 0.12); }
 .xv-res.xv-bad { color: #ff8080; background: rgba(255, 107, 107, 0.12); }
-.xv-meta { color: var(--muted, #aab); font-size: 0.92em; }
+.xv-meta { color: var(--muted, #aab); font-size: max(var(--fs-min, 0px), 0.92em); }
 
 /* the main reason / tip for next time */
 .xv-callout { color: var(--text, #e8e6e3); border-radius: 10px; padding: 8px 10px; margin: 2px 0 8px; border: 1px solid; border-left-width: 5px; }
 .xv-callout.xv-bad { border-color: rgba(255, 107, 107, 0.55); background: linear-gradient(90deg, rgba(255, 107, 107, 0.16), rgba(255, 107, 107, 0.04)); }
 .xv-callout.xv-ok { border-color: rgba(79, 209, 107, 0.55); background: linear-gradient(90deg, rgba(79, 209, 107, 0.16), rgba(79, 209, 107, 0.04)); }
-.xv-cl-h { font-size: 0.8em; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; opacity: 0.9; margin-bottom: 2px; }
+.xv-cl-h { font-size: max(var(--fs-min, 0px), 0.8em); font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; opacity: 0.9; margin-bottom: 2px; }
 .xv-callout.xv-bad .xv-cl-h { color: #ff9a9a; }
 .xv-callout.xv-ok .xv-cl-h { color: #8eeaa4; }
 .xv-cl-body { display: flex; gap: 8px; align-items: flex-start; font-size: 1.04em; }
 .xv-tipbox { color: #f6ecd2; margin-top: 6px; padding: 6px 9px; border-radius: 8px; background: rgba(255, 217, 143, 0.12); border: 1px dashed rgba(255, 217, 143, 0.6); }
-.xv-tipbox > b { color: #ffd98f; font-size: 0.85em; display: block; }
+.xv-tipbox > b { color: #ffd98f; font-size: max(var(--fs-min, 0px), 0.85em); display: block; }
 
 /* lines with an icon */
 .xv-list { list-style: none; margin: 0; padding: 0; }
 .xv-line { display: flex; gap: 8px; align-items: flex-start; margin: 3px 0; padding: 3px 6px; border-radius: 6px; }
 .xv-list.reasons .xv-line { background: rgba(255, 255, 255, 0.04); }
 .xv-facts { margin-top: 6px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); column-gap: 10px; }
-.xv-facts .xv-line { color: var(--muted, #aab); font-size: 0.9em; margin: 1px 0; padding: 1px 4px; }
+.xv-facts .xv-line { color: var(--muted, #aab); font-size: max(var(--fs-min, 0px), 0.9em); margin: 1px 0; padding: 1px 4px; }
 .xv-ico { flex: 0 0 1.4em; text-align: center; line-height: 1.45; }
-.xv-tip { display: flex; gap: 6px; margin-top: 2px; font-size: 0.92em; color: #f3e7c6; }
+.xv-tip { display: flex; gap: 6px; margin-top: 2px; font-size: max(var(--fs-min, 0px), 0.92em); color: #f3e7c6; }
 .xv-tip .xv-ico { flex-basis: 1.2em; }
 
 /* key words */
@@ -50,8 +50,8 @@
 .xv-draw { color: #ffd98f; font-weight: 700; }
 .xv b.who { font-weight: 700; }
 
-@media (max-height: 500px) {
-  .explain.xv { padding: 6px 8px; font-size: 0.92em; }
+@media (--h-sm) {
+  .explain.xv { padding: 6px 8px; font-size: max(var(--fs-min, 0px), 0.92em); }
   .xv-callout { padding: 6px 8px; margin-bottom: 6px; }
   .xv-facts { grid-template-columns: 1fr; }
 }
@@ -86,7 +86,7 @@
 .rc-mvp img { width: 28px; height: 28px; }
 .rc-mvp b { color: #ffe3a3; }
 #panel .rv-actions .rv-next { min-height: 56px; font: 700 20px Mitr, Kanit, sans-serif; padding: 6px 26px; border-radius: 16px; flex: 1 1 auto; }
-@media (max-height: 500px) {
+@media (--h-sm) {
   .rc { gap: 5px; margin: 4px 0; }
   .rc-why { padding: 4px 0; font-size: 12.5px; }
   .rc-why > img { width: 24px; height: 24px; }
@@ -94,7 +94,7 @@
 }
 /* the result box shrinks and scrolls inside the side column, so the buttons under it stay on screen */
 .rv-side .mm-result:has(.rc) { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-@media (orientation: landscape) and (max-height: 500px) {
+@media (--wide) and (--h-sm) {
   .rc-why small, .rc-mvp { display: none; }
   .rc-hearts { font-size: 13px; }
   .rc-hearts b { font-size: 17px; }

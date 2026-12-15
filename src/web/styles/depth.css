@@ -105,9 +105,9 @@
 .star-card .sc-gain b { color: var(--star); }
 
 /* ---------- marks ---------- */
-.mk { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; vertical-align: 0; cursor: help; font-size: 11px; font-weight: 600; }
+.mk { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; vertical-align: 0; cursor: help; font-size: max(var(--fs-min, 0px), 11px); font-weight: 600; }
 .mk-c {
-  width: 18px; height: 18px; display: inline-grid; place-items: center; font-style: normal; font-size: 11px; line-height: 1; border-radius: 50%;
+  width: 18px; height: 18px; display: inline-grid; place-items: center; font-style: normal; font-size: max(var(--fs-min, 0px), 11px); line-height: 1; border-radius: 50%;
   border: 2px solid var(--ink-deep); background: var(--mkc, var(--m-lav)); color: var(--ink); box-shadow: 0 1.5px 0 var(--ink-deep);
 }
 .mk-n { color: var(--mkc, #d9c8ff); }
@@ -117,7 +117,7 @@
 @keyframes mk-spin { to { filter: hue-rotate(360deg); } }
 .mk-count { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: #d9cff5; cursor: help; }
 .mk-count b { color: var(--m-moon); margin-left: 2px; }
-.mk-dot { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-style: normal; font-size: 10px; line-height: 1; border: 1.5px solid var(--ink-deep); background: var(--mkc, var(--m-lav)); color: var(--ink); }
+.mk-dot { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-style: normal; font-size: max(var(--fs-min, 0px), 10px); line-height: 1; border: 1.5px solid var(--ink-deep); background: var(--mkc, var(--m-lav)); color: var(--ink); }
 .mk-dot.off { background: transparent; border: 1.5px dashed rgba(212, 200, 247, 0.4); }
 /* the reveal on the result screen */
 .mk-reveal {
@@ -135,7 +135,7 @@
 .ult-chk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: #d9cff5; cursor: help; margin-top: 4px; }
 .uc-name { color: var(--m-moon); font-weight: 600; width: 100%; }
 .uc-step { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px 2px 4px; border-radius: 999px; background: rgba(21, 14, 39, 0.45); border: 1.5px solid rgba(255, 232, 196, 0.14); }
-.uc-step b { font-size: 11px; color: #f3ecff; margin-right: 2px; }
+.uc-step b { font-size: max(var(--fs-min, 0px), 11px); color: #f3ecff; margin-right: 2px; }
 .uc-step small { color: #a99fd0; margin-left: 3px; }
 .uc-step em { font-style: normal; color: var(--ok); font-weight: 800; margin-left: 2px; }
 .uc-step.done { border-color: rgba(178, 235, 203, 0.55); background: rgba(178, 235, 203, 0.1); }
@@ -157,10 +157,10 @@ i.up.l3.on { background: var(--epic); }
 /* ---------- branch choice: compact chooser on the card + the side-by-side picker ---------- */
 .branch-pick.bp-mini { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; width: 100%; }
 .bp-mini .bp-names { display: flex; gap: 4px; }
-.bp-mini .bp-n { flex: 1 1 0; min-width: 0; font-size: 11.5px; line-height: 1.25; padding: 3px 5px; border-radius: 8px; border: 2px solid rgba(255, 232, 196, 0.2); background: rgba(21, 14, 39, 0.45); color: #efe6ff; overflow-wrap: anywhere; }
+.bp-mini .bp-n { flex: 1 1 0; min-width: 0; font-size: max(var(--fs-min, 0px), 11.5px); line-height: 1.25; padding: 3px 5px; border-radius: 8px; border: 2px solid rgba(255, 232, 196, 0.2); background: rgba(21, 14, 39, 0.45); color: #efe6ff; overflow-wrap: anywhere; }
 .bp-mini .bp-n.rar-epic { border-color: var(--epic); background: rgba(180, 140, 255, 0.16); }
 .bp-mini .bp-n.rar-rare { border-color: var(--rare); background: rgba(156, 203, 255, 0.12); }
-.bp-mini .bp-n i { font-style: normal; display: block; font-size: 10px; opacity: 0.85; }
+.bp-mini .bp-n i { font-style: normal; display: block; font-size: max(var(--fs-min, 0px), 10px); opacity: 0.85; }
 .bp-mini .bp-n.rar-epic i { color: #d9c4ff; } .bp-mini .bp-n.rar-rare i { color: #cfe8ff; }
 .bp-mini .buy { width: 100%; }
 .modal-box.bp-box { width: min(720px, 100%); gap: 10px; }
@@ -234,16 +234,16 @@ i.up.l3.on { background: var(--epic); }
 .bc-sk.st3 { border-color: var(--star); box-shadow: 0 0 0 2px rgba(255, 211, 77, 0.25), 0 0 12px rgba(255, 211, 77, 0.3); }
 .bc-sk.st3.rar-epic { box-shadow: 0 0 0 3px var(--epic); }
 .bc-nm { font-size: 13px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bc-meta { font-size: 11px; color: #a99fd0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-meta { font-size: max(var(--fs-min, 0px), 11px); color: #a99fd0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bc-tags { display: flex; align-items: center; gap: 3px; min-height: 16px; flex-wrap: wrap; }
 .bc-tags .star-pips { margin-left: 0; }
 .bc-tags .mk { margin-left: 0; }
-.bc-rar { font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 6px; background: var(--epic); color: #fff; }
+.bc-rar { font-size: max(var(--fs-min, 0px), 11px); font-weight: 700; padding: 0 5px; border-radius: 6px; background: var(--epic); color: #fff; }
 .bc-sk.rar-rare .bc-rar { background: var(--rare); color: var(--rare-deep); }
 .bc-relics { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .bc-relic { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
 .bc-log { display: flex; flex-wrap: wrap; gap: 4px; }
-.bc-day { width: 22px; height: 22px; border-radius: 7px; display: inline-grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; border: 2px solid var(--ink-deep); }
+.bc-day { width: 22px; height: 22px; border-radius: 7px; display: inline-grid; place-items: center; font-style: normal; font-size: max(var(--fs-min, 0px), 11px); font-weight: 700; border: 2px solid var(--ink-deep); }
 .bc-day.w { background: var(--ok); color: #173d2a; }
 .bc-day.l { background: #ff9b9b; color: #5a1010; }
 .bc-day.d { background: #c6c1e8; color: var(--ink); }
@@ -276,7 +276,7 @@ i.up.l3.on { background: var(--epic); }
 .cx-entry b { color: var(--m-moon); font-weight: 600; }
 .cx-entry.cx-hit { border-color: var(--m-moon); box-shadow: 0 0 0 3px rgba(255, 227, 163, 0.25); animation: cx-hit 1.2s ease-out; }
 @keyframes cx-hit { from { background: rgba(255, 227, 163, 0.22); } }
-.cx-from { display: block; font-size: 11px; color: #a99fd0; font-weight: 400; }
+.cx-from { display: block; font-size: max(var(--fs-min, 0px), 11px); color: #a99fd0; font-weight: 400; }
 .cx-count, .cx-empty { color: #c9bde9; font-size: 13px; }
 .cx-link { color: var(--m-moon); text-decoration: underline dotted; cursor: pointer; }
 .cx-line { display: inline-block; padding: 0 8px; border-radius: 999px; background: rgba(21, 14, 39, 0.55); border: 1.5px solid rgba(255, 232, 196, 0.2); font-size: 13px; white-space: nowrap; }
@@ -285,7 +285,7 @@ i.up.l3.on { background: var(--epic); }
 .cx-table { border-collapse: collapse; font-size: 13px; width: 100%; min-width: 460px; }
 .cx-table th, .cx-table td { padding: 5px 6px; border-bottom: 1px solid rgba(255, 232, 196, 0.12); text-align: left; vertical-align: top; }
 .cx-table td.cx-win { color: var(--ok); white-space: nowrap; font-size: 16px; }
-.cx-table td.cx-win small { display: block; white-space: normal; font-size: 11px; color: #b9e9cf; }
+.cx-table td.cx-win small { display: block; white-space: normal; font-size: max(var(--fs-min, 0px), 11px); color: #b9e9cf; }
 .cx-table td.cx-lose { color: #ffb0b0; font-size: 16px; white-space: nowrap; }
 .cx-skh { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cx-skh .skill-icon { width: 32px; height: 32px; }
@@ -308,7 +308,7 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
 .lc-when { display: block; margin-top: 4px; font-size: 12.5px; color: var(--ink); background: rgba(255, 255, 255, 0.45); border-radius: 8px; padding: 2px 6px; }
 .lc-when b { color: #1f6b3f; }
 .hero.lc-best { box-shadow: 0 0 0 3px var(--ok), 0 4px 0 var(--ink-deep) !important; }
-.lc-badge { align-self: center; font-size: 11px; font-weight: 700; padding: 0 8px; border-radius: 999px; background: var(--ok); color: #173d2a; border: 2px solid var(--ink-deep); }
+.lc-badge { align-self: center; font-size: max(var(--fs-min, 0px), 11px); font-weight: 700; padding: 0 8px; border-radius: 999px; background: var(--ok); color: #173d2a; border: 2px solid var(--ink-deep); }
 
 /* ---------- wish card ---------- */
 .wish .wish-kind { display: inline-block; font-weight: 700; padding: 0 8px; border-radius: 999px; border: 2px solid var(--ink-deep); font-size: 12px; }
@@ -317,7 +317,7 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
 .wish .wish-kind.no { background: #9a92ba; color: #2a2150; }
 
 /* ---------- phones ---------- */
-@media (max-width: 440px) {
+@media (--w-md) {
   /* the header gained the codex button: everything a little tighter so it still fits 360–390 px */
   header { gap: 4px; padding: 0 6px; }
   header > b.logo { font-size: 15px; letter-spacing: 0; }
@@ -327,7 +327,7 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
   header .cx-open { font-size: 0; padding: 0; }
   header .cx-open::before { content: '📖'; font-size: 17px; }
 }
-@media (max-width: 760px) {
+@media (--w-2xl) {
   .relic-shop { grid-template-columns: 1fr; gap: 14px; }
   .relic-card.rl-card { display: grid; grid-template-columns: auto 1fr; align-items: center; text-align: left; column-gap: 12px; padding: 16px 12px 10px; }
   .relic-card.rl-card .rlm-lg { --sz: 54px; grid-row: 1; }
@@ -351,14 +351,14 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
   .bc-hero .hero-art { width: 64px; height: 64px; }
   .bc-hn { font-size: 19px; }
 }
-@media (orientation: landscape) and (max-height: 500px) {
+@media (--wide) and (--h-sm) {
   .relic-shop { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .relic-card.rl-card { display: flex; text-align: center; padding: 12px 6px 6px; gap: 3px; }
   .relic-card.rl-card .rlm-lg { --sz: 38px; border-width: 2.5px; }
-  .rl-risk { width: calc(100% + 12px); margin: 2px -6px 0; padding: 3px 6px; font-size: 11.5px; }
+  .rl-risk { width: calc(100% + 12px); margin: 2px -6px 0; padding: 3px 6px; font-size: max(var(--fs-min, 0px), 11.5px); }
   .rl-risk b { font-size: 12px; }
   .rl-card .rl-take { min-height: 34px; padding: 2px 6px; }
-  .rl-ribbon { font-size: 11px; padding: 0 6px; }
+  .rl-ribbon { font-size: max(var(--fs-min, 0px), 11px); padding: 0 6px; }
   .relic-view h2 { font-size: 18px; }
   .relic-view .rv-lead { margin-bottom: 2px; }
   .rl-card .rl-body { align-items: center; }
@@ -368,7 +368,7 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
   .cx-head { flex-wrap: nowrap; }
   .cx-q { order: 0; flex-basis: auto; }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   .rlm-risk, .star-pips.max .sp.on, .mk-hidden .mk-c, .mk-reveal, .mk-reveal .mk-big, .cx-entry.cx-hit { animation: none; }
 }
 /* the shop card's "▲ upgrade …" line gets its own row, the tags wrap under it */
@@ -391,9 +391,9 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
 .shopv .sk-tags .mark { margin-left: 0; }
 .cx-list > *, .cx-body, .cx-entry { min-width: 0; }
 .cx-tablewrap { max-width: 100%; }
-@media (max-width: 760px) {
+@media (--w-2xl) {
   .cx-table { min-width: 0; font-size: 12px; }
-  .cx-table td.cx-win small { font-size: 10.5px; }
+  .cx-table td.cx-win small { font-size: max(var(--fs-min, 0px), 10.5px); }
   .cx-line { padding: 0 5px; }
 }
 .cx-lv1 { font-size: 13px !important; color: #d9cff5 !important; }
@@ -449,12 +449,12 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
 /* narrowest phones (≤ 380 px, e.g. 360): the logo keeps only its moon (it is still the home button) */
 /* the version chip (v0.0.2) made the header 54-104 px too wide on 390-440 px phones: up to 440 px the logo keeps
    only its moon, and the chip gets smaller */
-@media (max-width: 440px) {
+@media (--w-md) {
   header > b.logo { font-size: 0; gap: 0; }
   header > b.logo .logo-moon { font-size: 20px; }
   /* only the moon shows: it is still a whole finger's target (back to the town) */
   header > b.logo { min-width: 44px; min-height: 40px; justify-content: center; }
-  header .ver-chip { font-size: 11px; padding: 1px 6px; }
+  header .ver-chip { font-size: max(var(--fs-min, 0px), 11px); padding: 1px 6px; }
   /* the Simple / Detailed switch shows only its ⓘ (its name is in the tooltip and aria-label) */
   header .info-btn .ib-l, header .tut-open .hb-l, header .cx-open .hb-l { display: none; } /* the codex label too: it showed faintly beside its 40 px button */
   header .info-btn { min-width: 36px; padding: 0 8px; }
@@ -463,7 +463,7 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
   header .tut-open > span[aria-hidden], header .cx-open > span[aria-hidden] { font-size: 18px; }
 }
 /* phones held sideways: relic cards go compact (icon beside the name) so "Take it" is on screen */
-@media (orientation: landscape) and (max-height: 500px) {
+@media (--wide) and (--h-sm) {
   .relic-view h2 { font-size: 16px; margin: 0; }
   .relic-view .rv-lead { display: none; }
   .relic-view .relic-tray { margin-top: 2px; gap: 4px; }
@@ -473,7 +473,7 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
   .relic-card.rl-card .rlm-lg { --sz: 34px; }
   .rl-card .rl-body { align-items: flex-start; gap: 1px; }
   .rl-card .rl-name { font-size: 14px; }
-  .rl-group { justify-content: flex-start; font-size: 11px; }
+  .rl-group { justify-content: flex-start; font-size: max(var(--fs-min, 0px), 11px); }
   .rl-card .rl-desc { grid-column: 1 / -1; font-size: 12px; line-height: 1.3; margin: 0; }
   .rl-card .rl-hint { display: none; }
   .rl-card .rl-risk, .rl-card .rl-take { grid-column: 1 / -1; }
@@ -482,7 +482,7 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
   .relic-view .actions { margin-top: 6px; }
 }
 /* the painted relic frame needs width: sideways phones keep the CSS card (compact grid) */
-@media (orientation: landscape) and (max-height: 500px) {
+@media (--wide) and (--h-sm) {
   .depth-art .relic-card.rl-card { border: 1px solid rgba(255, 232, 196, 0.2); border-image: none; border-radius: 14px; padding: 12px 6px 6px; }
   .depth-art .relic-card.rl-card .rl-ribbon { top: -11px; }
   .depth-art .relic-card.rl-card .rl-risk { width: calc(100% + 12px); margin: 2px -6px 0; }
@@ -492,6 +492,24 @@ header .cx-open { background: var(--m-mint); white-space: nowrap; padding: 4px 1
 .ult-chk .uc-how { flex-basis: 100%; font-size: 12.5px; color: #ffe39a; line-height: 1.35; }
 .ult-chk .uc-slots { display: inline-flex; gap: 3px; vertical-align: middle; }
 .ult-chk .uc-sk { width: 22px; height: 22px; }
-.ult-chk .uc-empty { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px dashed rgba(255, 227, 154, 0.55); font-style: normal; font-size: 11px; opacity: 0.75; }
+.ult-chk .uc-empty { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px dashed rgba(255, 227, 154, 0.55); font-style: normal; font-size: max(var(--fs-min, 0px), 11px); opacity: 0.75; }
 .hero .hero-ult-how { display: block; margin-top: 6px; font-size: 12.5px; color: #ffe39a; line-height: 1.35; }
 html.big-text .ult-chk .uc-how, html.big-text .hero .hero-ult-how { font-size: 14.5px; }
+
+/* ---------- relic pick on a phone on its side ---------- */
+@media (--wide) and (--h-sm) {
+  /* relic pick: the stage takes a third, each relic is a row (picture, name and tag, Take; its text under them).
+     They were 87 px columns with one word a line, cut at the bottom */
+  .lay:has(.relic-view) { grid-template-columns: minmax(0, 0.55fr) minmax(0, 1fr); }
+  .relic-view .relic-shop { display: flex !important; flex-direction: column; gap: 8px; margin-top: 8px; }
+  #panel .relic-view .card.offer {
+    display: grid !important; grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: 'ic bd go' 'ds ds ds';
+    align-items: center; align-content: start; column-gap: 10px; row-gap: 4px;
+    width: auto; height: auto !important; min-height: 0 !important; flex: none !important; padding: 8px 10px; text-align: left;
+  }
+  .relic-view .card.offer .rlm { grid-area: ic; --sz: 44px; }
+  .relic-view .card.offer .rl-body { grid-area: bd; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: auto; min-width: 0; }
+  .relic-view .card.offer .rl-body > * { margin: 0; }
+  .relic-view .card.offer .rl-desc { grid-area: ds; width: auto; margin: 0; font-size: 13px; line-height: 1.4; }
+  #panel .relic-view .card.offer .rl-take { grid-area: go; width: auto; min-width: 72px; min-height: 44px; margin: 0; }
+}

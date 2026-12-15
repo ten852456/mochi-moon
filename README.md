@@ -52,7 +52,8 @@ src/
     ui/       shared widgets and helpers (html, icons, skill text, info mode, sound panel, codex)
     art/      asset manifest, sound, procedural art
     i18n/     language switch, English text
-    styles/   the play page's global sheets (imported by play/main.ts in cascade order)
+    styles/   the play page's global sheets (imported by play/main.ts in cascade order); screen sizes are
+              media tokens from app/breakpoints.ts (`@media (--upright) and (--w-xl)`, expanded by vite.config.ts)
     public/   images, sounds, voices (served as /assets)
 onchain/      Anchor program, Rust engine (parity-tested against src/sim), codegen, devnet scripts
 tests/        checks run by npm test, server checks (security, farm API, smoke), e2e (Playwright)

@@ -21,15 +21,15 @@
 
 /* ---------- keyboard shortcut badges (a mouse that can hover only) ---------- */
 .kb-hint { display: none; }
-@media (hover: hover) and (pointer: fine) {
+@media (--mouse) {
   .kb-hint {
     display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px;
-    font: 600 11px/1 Kanit, sans-serif; color: var(--cream); background: rgba(10, 6, 30, 0.6);
+    font: 600 max(var(--fs-min, 0px), 11px)/1 Kanit, sans-serif; color: var(--cream); background: rgba(10, 6, 30, 0.6);
     border: 1px solid rgba(255, 226, 160, 0.45); box-shadow: 0 2px 0 rgba(10, 6, 30, 0.6); vertical-align: middle;
   }
   .shopv.shop2 .stall .card.offer > .kb-hint { position: absolute; left: 50%; top: -9px; transform: translateX(-50%); z-index: 3; }
   .shopv .reroll .kb-hint, .shopv .fightbtn .kb-hint { margin-left: 6px; }
-  .shopv .sv-note kbd { font: 600 11px/1 Kanit, sans-serif; padding: 1px 4px; border-radius: 4px; background: rgba(10, 6, 30, 0.5); border: 1px solid rgba(255, 226, 160, 0.35); }
+  .shopv .sv-note kbd { font: 600 max(var(--fs-min, 0px), 11px)/1 Kanit, sans-serif; padding: 1px 4px; border-radius: 4px; background: rgba(10, 6, 30, 0.5); border: 1px solid rgba(255, 226, 160, 0.35); }
 }
 
 /* ---------- tap to buy: a pressed card gives a little ---------- */
@@ -58,12 +58,12 @@
 .undo-toast.on.held { opacity: 0; visibility: hidden; pointer-events: none; } /* visibility: its Undo also leaves the Tab order */
 .undo-toast.held .ut-bar { animation-play-state: paused; }
 /* wide screens: on the stall's awning, because the bottom row of cards (and their buy buttons) is at the bottom centre */
-@media (min-aspect-ratio: 1/1) and (min-height: 501px) {
+@media (--wide) and (--h-above-sm) {
   body[data-view='shop'] .undo-toast { top: 72px; bottom: auto; transform: translate(-50%, -140%); }
   body[data-view='shop'] .undo-toast.on { transform: translate(-50%, 0); }
 }
 /* taller than 820px the page header shows above the shop (layout.css) */
-@media (min-aspect-ratio: 1/1) and (min-height: 821px) { body[data-view='shop'] .undo-toast { top: calc(var(--hh) + 72px); } }
+@media (--wide) and (--h-above-lg) { body[data-view='shop'] .undo-toast { top: calc(var(--hh) + 72px); } }
 
 /* ---------- the day card: small, at the top, fades out by itself, never blocks the shop ---------- */
 .day-splash {
@@ -101,7 +101,7 @@
 @keyframes dc-out { to { opacity: 0; transform: translateY(-14px); } }
 
 /* ---------- the rotate-phone hint: a small chip (theme.css panels and mochi buttons are too big for it) ---------- */
-@media (orientation: portrait) and (max-width: 760px) and (pointer: coarse) {
+@media (--upright) and (--w-2xl) and (--touch) {
   body .rotate-tip { border: 1.5px solid var(--moon-line, rgba(255, 226, 160, 0.5)); border-radius: 999px; outline: 0; border-image: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45); }
   body .rotate-tip button.rotate-x { --fill: transparent; --sh: none; border: 0; border-image: none; color: var(--moon); }
   /* the shop has its own phone layout (and its HUD sits where the chip would) */
@@ -120,7 +120,7 @@
 /* ==========================================================================
    Phone held upright
    ========================================================================== */
-@media (max-aspect-ratio: 1/1) and (max-width: 640px) {
+@media (--upright) and (--w-xl) {
   .shopv.shop2 {
     grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     grid-template-areas: 'top' 'path' 'stall' 'mine' 'fight'; gap: 6px;
@@ -128,17 +128,19 @@
   .shopv.shop2 > .sv-side, .shopv.shop2 > .stall-wrap { display: contents; }
 
   /* one HUD row: hearts, day, wins, gold (+ codex / give up) */
-  .shopv.shop2 > .sv-top.hud { grid-area: top; flex-wrap: nowrap; gap: 5px; min-height: 0; overflow: hidden; }
+  /* the row's gaps and buttons are fluid (2-5 px; 30 px at 320 to 36 px from 360): it fits a 320 px screen with no
+     breakpoint of its own */
+  .shopv.shop2 > .sv-top.hud { grid-area: top; flex-wrap: nowrap; gap: clamp(2px, 1vw, 5px); min-height: 0; overflow: hidden; }
   .shopv.shop2 .hud-chip { height: 38px; padding: 0 8px 0 6px; gap: 4px; border-radius: 12px; box-shadow: 0 3px 0 rgba(10, 6, 30, 0.55); }
   .shopv.shop2 .hud-hp { flex: none; min-width: 0; }
   .shopv.shop2 .hud-hp .hud-k, .shopv.shop2 .hud-hp .hud-bar, .shopv.shop2 .hud-tag { display: none; }
   /* the day keeps a short label: a bare "1" beside a moon said nothing (playtest audit 2026-12-06) */
-  .shopv.shop2 .hud-day .hud-k { font-size: 11.5px; }
+  .shopv.shop2 .hud-day .hud-k { font-size: max(var(--fs-min, 0px), 11.5px); }
   .shopv.shop2 .hud-day .hud-moon { display: none; }
   .shopv.shop2 .hud-heart { width: 20px; height: 19px; }
   .shopv.shop2 .hud-moon { width: 22px; height: 22px; }
   .shopv.shop2 .hud-n { font-size: 19px; }
-  .shopv.shop2 .hud-of { font-size: 11.5px; }
+  .shopv.shop2 .hud-of { font-size: max(var(--fs-min, 0px), 11.5px); }
   .shopv.shop2 .hud-wins { order: 0; flex: none; gap: 3px; }
   /* ten stars → one star (the path shows the rest) */
   .shopv.shop2 .hud-stars .hud-star { display: none; }
@@ -149,17 +151,16 @@
   .shopv.shop2 .hud .hud-gold .gold-pill { height: 34px; padding-right: 10px; }
   .shopv.shop2 .hud .hud-gold .coin-ico { width: 22px; height: 22px; }
   .shopv.shop2 .hud .hud-gold .gold-n { font-size: 20px; }
-  .shopv.shop2 .hud .stats-right { order: 9; margin-left: 0; display: flex; gap: 4px; }
+  .shopv.shop2 .hud .stats-right { order: 9; margin-left: 0; display: flex; gap: clamp(2px, 1vw, 4px); }
   .shopv.shop2 .hud .cx-hud { display: none; } /* the codex is in the header */
   /* the back-to-town corner first, as an icon; the mode's moon gives it the room (the run path and the hero pick show
      the mode) */
-  #panel .shopv.shop2 .hud .home-corner { width: 34px; min-width: 34px; height: 38px; min-height: 38px; padding: 0; border-radius: 12px; }
-  .shopv.shop2 > .sv-top.hud { gap: 4px; }
+  #panel .shopv.shop2 .hud .home-corner { width: clamp(30px, 9.5vw, 34px); min-width: clamp(30px, 9.5vw, 34px); height: 38px; min-height: 38px; padding: 0; border-radius: 12px; }
   .shopv.shop2 .hud .hud-gold .gold-pill { padding-right: 7px; }
   .shopv.shop2 .hud .home-corner .hc-l, .shopv.shop2 .hud .amm-badge { display: none; }
   /* the wins out of how many: the run path under the row says it ("wins 0/10"); Give up at the row's end fits the screen */
   .shopv.shop2 .hud-wins .hud-of { display: none; }
-  #panel .shopv.shop2 .hud .stats-right > button { min-width: 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; font-size: 14px; overflow: hidden; }
+  #panel .shopv.shop2 .hud .stats-right > button { min-width: clamp(30px, 15vw - 18px, 36px); width: clamp(30px, 15vw - 18px, 36px); height: 36px; min-height: 36px; padding: 0; font-size: 14px; overflow: hidden; }
   #panel .shopv.shop2 .hud .concede-btn { font-size: 0 !important; }
   #panel .shopv.shop2 .hud .concede-btn::before { content: '🏳'; font-size: 15px; }
   .shopv.shop2 .hud .concede-box { position: fixed; left: 12px; right: 12px; top: calc(var(--hh, 56px) + 50px); z-index: 30; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 16px; background: #2a2150; border: 2px solid #ffe3a3; }
@@ -168,7 +169,7 @@
   .shopv.shop2 > .run-path { grid-area: path; display: block; padding: 7px 10px 5px; border-radius: 16px; background: #2a2150; border: 2px solid #43387a; }
   .rp-line { display: flex; align-items: center; }
   .rp-line > i {
-    flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 700 11px/1 Kanit, sans-serif; font-style: normal;
+    flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 700 max(var(--fs-min, 0px), 11px)/1 Kanit, sans-serif; font-style: normal;
     background: #43387a; color: #9a92ba;
   }
   .rp-line > i svg { width: 13px; height: 13px; }
@@ -184,7 +185,7 @@
   .rp-line > i.rp-sprint { border-color: #8fe3c8; color: #8fe3c8; }
   .rp-link { flex: 1 1 4px; min-width: 3px; max-width: 12px; height: 3px; background: #4b4175; }
   .rp-link.rp-fill { max-width: none; flex: 1 1 auto; }
-  .rp-cap { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 11.5px; color: #d4c8f7; }
+  .rp-cap { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: max(var(--fs-min, 0px), 11.5px); color: #d4c8f7; }
   .rp-cap span:first-child { color: #e3d4ff; }
 
   /* the stall: no bunny / header on a phone (gold sits in the HUD, reroll in the bottom bar) */
@@ -195,11 +196,13 @@
   .shopv.shop2 .stall-head, .shopv.shop2 .stall .tip-line, .shopv.shop2 .stall .sv-note { display: none; }
   .shopv.shop2 .next-step { margin: 10px 10px 0; font-size: 13px; padding: 6px 10px; -webkit-line-clamp: 2; }
 
-  /* the carousel: one big card in the middle, the neighbours peek in at the edges */
+  /* the carousel: one big card in the middle, the neighbours peek in at the edges (the 13% padding each side). A page
+     is the whole box inside that padding: a flex-basis % counts from inside the padding, so the old 74% made the
+     card 74% of 74%, about half the stall (163 px on a 320 px phone, its name broken over two lines) */
   .shopv.shop2 .shop-pager.carousel { gap: 4px; }
   .shopv.shop2 .carousel .shop { position: relative; padding: 14px 13% 6px; scroll-padding: 0 13%; scroll-snap-type: x mandatory; gap: 10px; }
   .shopv.shop2 .carousel .shop-page {
-    flex: 0 0 74%; display: flex; padding: 0; scroll-snap-align: center; scroll-snap-stop: always;
+    flex: 0 0 100%; display: flex; padding: 0; scroll-snap-align: center; scroll-snap-stop: always;
     transform: scale(0.9); opacity: 0.55; transition: transform 0.22s ease-out, opacity 0.22s;
   }
   .shopv.shop2 .carousel .shop-page.cur { transform: none; opacity: 1; }
@@ -224,9 +227,8 @@
   #panel .shopv.shop2 .carousel .pg-btn { width: 44px; min-width: 44px; height: 34px; min-height: 34px; }
   #panel .shopv.shop2 .carousel .pg-dot { width: 9px; min-width: 9px; height: 9px; min-height: 9px; }
   #panel .shopv.shop2 .carousel .pg-dot.on { width: 22px; border-radius: 5px; }
-  /* a short card (360×740): the name and its tags keep their height and the text scrolls under them (centred, a
-     text too tall for its box spilled up over the tags) */
-  .shopv.shop2 .carousel .offer-name, .shopv.shop2 .carousel .offer-meta { flex-shrink: 0; }
+  /* a short card (360×740): the text scrolls under the name and its tags (they keep their height, shop2.css); centred,
+     a text too tall for its box spilled up over the tags */
   .shopv.shop2 .carousel .offer-desc { justify-content: flex-start; }
   @supports (justify-content: safe center) { .shopv.shop2 .carousel .offer-desc { justify-content: safe center; } }
 
@@ -272,29 +274,21 @@
 @keyframes sheet-up { from { transform: translateY(100%); } }
 
 /* a short upright phone: a smaller skill picture leaves the card's text its room */
-@media (max-aspect-ratio: 1/1) and (max-width: 640px) and (max-height: 780px) {
+@media (--upright) and (--w-xl) and (--h-lg) {
   #panel .shopv.shop2 .carousel .card.offer .offer-icon { width: 62px; height: 62px; margin: 6px 0 0; }
   .shopv.shop2 .carousel .offer-icon .skill-icon { width: 50px; height: 50px; }
 }
 /* shorter still (a phone with the browser bar showing): no picture (the text had no room left at all), the name
    beside the lock button, and the "Next:" hint on one line */
-@media (max-aspect-ratio: 1/1) and (max-width: 640px) and (max-height: 700px) {
+@media (--upright) and (--w-xl) and (--h-md) {
   #panel .shopv.shop2 .carousel .card.offer .offer-icon { display: none; }
   #panel .shopv.shop2 .carousel .card.offer .offer-name { padding: 12px 44px 0; font-size: 16px; }
   /* the text scrolls inside the card: its cut-off line fades out rather than ending in half a line */
   .shopv.shop2 .carousel .offer-desc { -webkit-mask-image: linear-gradient(#000 calc(100% - 12px), transparent); mask-image: linear-gradient(#000 calc(100% - 12px), transparent); }
   .shopv.shop2 .next-step { -webkit-line-clamp: 1; }
 }
-/* a 360 px phone: a tighter HUD row, or Give up at its end is cut off by the screen edge */
-@media (max-aspect-ratio: 1/1) and (max-width: 374px) {
-  .shopv.shop2 > .sv-top.hud { gap: 3px; }
-  .shopv.shop2 .hud-chip { padding: 0 5px 0 4px; }
-  .shopv.shop2 .hud .hud-gold .gold-pill { padding-right: 7px; }
-  #panel .shopv.shop2 .hud .stats-right > button { min-width: 34px; width: 34px; }
-  .shopv.shop2 .hud-hp .hud-of { display: none; } /* room for the back-to-town corner */
-}
 /* phones sideways: the toast sits low and small */
-@media (orientation: landscape) and (max-height: 500px) {
+@media (--wide) and (--h-sm) {
   /* while a skill is dragged, the coin jar waits at the top of the screen: the drawer is short, and at its bottom
      almost every downward reorder ended on the jar and sold the skill */
   body.skill-dragging .shopv.shop2 .sv-drawer .sell-jar { position: fixed; left: auto; right: 12px; top: 6px; bottom: auto; width: min(320px, 46vw); z-index: 50; margin: 0; }
@@ -306,7 +300,7 @@
   .shopv.shop2 .next-step { display: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   .undo-toast, .shopv.shop2 .carousel .shop-page { transition: none; }
   .undo-toast.on .ut-bar, .ds-time { animation: none; }
   .day-splash .ds-card, .day-splash.out .ds-card, .shopv.shop2.drawer-open .sv-drawer .drawer-body { animation: none !important; }
@@ -321,7 +315,7 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 .slot-row { display: none; }
 /* a phone held upright, and the wide shop (the same tests as ui.ts PHONE_Q and WIDE_Q, so the row shows exactly when
    ui.ts renders one of the two) */
-@media (max-aspect-ratio: 1/1) and (max-width: 640px), (min-aspect-ratio: 1001/1000) and (min-height: 501px) and (min-width: 900px) {
+@media (--upright) and (--w-xl), (--wide) and (--h-above-sm) and (--w-above-3xl) {
   #panel .shopv.shop2 .peek-tab { display: none; }
   .slot-row { display: flex; flex-direction: column; gap: 4px; position: relative; padding: 6px 10px 8px; }
   .sr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #d4c8f7; min-height: 28px; }
@@ -349,7 +343,7 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
   }
   .sr-jar {
     flex: none; width: 52px; height: 52px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-    background: #3a2f12; border: 2px dashed rgba(255, 213, 114, 0.55); color: #ffd572; font: 600 11px Kanit, sans-serif; transition: transform 0.12s, background 0.12s;
+    background: #3a2f12; border: 2px dashed rgba(255, 213, 114, 0.55); color: #ffd572; font: 600 max(var(--fs-min, 0px), 11px) Kanit, sans-serif; transition: transform 0.12s, background 0.12s;
   }
   .sr-jar .coin-ico { width: 20px; height: 20px; }
   .sr-dragging .sr-jar { border-style: solid; }
@@ -378,8 +372,8 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 .mt-ico { position: absolute; width: 22px; height: 22px; margin-left: -11px; top: calc(2px + var(--lane, 0) * 11px); border-radius: 50%; background: #1a1444; transition: left 0.18s ease-out; }
 .mt-ico.hot { box-shadow: 0 0 0 2px #ffe3a3; z-index: 1; }
 .mt-ico.trig { box-shadow: 0 0 0 2px #ffd34d; }
-.mt-ax { display: flex; justify-content: space-between; margin: 0 4px; font-size: 10.5px; color: #9a92ba; }
-@media (prefers-reduced-motion: reduce) {
+.mt-ax { display: flex; justify-content: space-between; margin: 0 4px; font-size: max(var(--fs-min, 0px), 10.5px); color: #9a92ba; }
+@media (--reduced-motion) {
   #panel .shopv.shop2 .sr-slot, .sr-gap, .mt-ico, .sr-jar { transition: none; }
 }
 
@@ -441,5 +435,117 @@ html[data-perf='low'] .shopv.shop2 .carousel .shop-page { transition: none; }
 /* Fight (and home) under the hero, beside the skill row */
 .shopv.shop2.shop-wide > .sv-fight { grid-area: fight; flex-direction: row; align-items: stretch; gap: 8px; padding: 6px; border-radius: 20px; }
 .shopv.shop2.shop-wide .sv-fight .fightbtn { flex: 1 1 auto; min-height: 50px; }
-.shopv.shop2.shop-wide .sv-fight .fightbtn small.warn-empty, .shopv.shop2.shop-wide .sv-fight .fightbtn small.slot-up { font-size: 11px; }
-@media (prefers-reduced-motion: reduce) { .shopv.shop2.shop-wide.drawer-open .sv-drawer .drawer-body { animation: none; } }
+.shopv.shop2.shop-wide .sv-fight .fightbtn small.warn-empty, .shopv.shop2.shop-wide .sv-fight .fightbtn small.slot-up { font-size: max(var(--fs-min, 0px), 11px); }
+@media (--reduced-motion) { .shopv.shop2.shop-wide.drawer-open .sv-drawer .drawer-body { animation: none; } }
+
+/* ---------- small screens: every card, Give up, the top bar and the stall keep to the screen (UI audit 2026-12-14) ---------- */
+/* ---------- shop cards (every size): a card fits its row ----------
+   A card's content could be taller than the row it sat in: it grew under the page arrows (they covered Buy and Lock)
+   and its last lines ("every 4.5 s") sat clipped behind Buy. The card now keeps to its row; its text scrolls, and a
+   fade at the bottom says there is more. */
+.shopv.shop2 .stall .card.offer { min-height: 0; }
+.shopv.shop2 .stall .offer-desc {
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 10px), transparent); mask-image: linear-gradient(#000 calc(100% - 10px), transparent);
+}
+.shopv.shop2 .stall .offer-desc::-webkit-scrollbar { display: none; }
+/* centred only while it fits: centred text taller than its box spilled out at the top too, where nothing scrolls to it
+   (768x960: a card's first chip row showed as a sliver under the name) */
+.shopv.shop2 .stall .offer-desc { justify-content: flex-start; }
+@supports (justify-content: safe center) { .shopv.shop2 .stall .offer-desc { justify-content: safe center; } }
+.shopv.shop2 .stall .offer-desc > :last-child { margin-bottom: 8px; }
+.shopv.shop2 .shop-pager { min-height: 0; }
+.shopv.shop2 .shop-page { min-height: 0; }
+
+/* ---------- "Give up?" (every size): a card in the middle of a dimmed screen ----------
+   It opened inside the top bar: on a sideways phone a column of single words at the screen's edge that pushed the
+   whole shop off the screen, upright small buttons over the shop. */
+#panel .shopv .hud .concede-box {
+  position: fixed; left: 50%; top: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); z-index: 60;
+  width: min(360px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin: 0;
+  padding: 20px 18px 18px; background: #352b63; border: 2px solid var(--m-moon, #ffe3a3); border-radius: 22px;
+  box-shadow: 0 0 0 100vmax rgba(12, 8, 34, 0.72), 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+#panel .shopv .hud .concede-box .concede-ask { margin: 0 0 6px; font-size: 17px; line-height: 1.45; text-align: center; color: #fff4e4; white-space: normal; }
+#panel .shopv .hud .concede-box > button {
+  width: 100%; min-width: 0; height: auto; min-height: 48px !important; margin: 0; padding: 0 16px; font-size: 16px !important;
+}
+#panel .shopv .hud .concede-box > button.ghost { --fill: var(--m-lav, #d4c8f7); color: #2a2150 !important; border-color: var(--ink-deep, #150e27); opacity: 1 !important; }
+#panel .shopv .hud .concede-box > button::before { content: none !important; }
+/* a phone on its side */
+@media (--wide) and (--h-sm) {
+  /* the shop's top bar on one row: it wrapped to two (132 of 320 px) and left each card 49 px, its name only */
+  .shopv.shop2 > .sv-top.hud { flex-wrap: nowrap; gap: 6px; min-height: 0; height: 44px; align-items: center; overflow: visible; }
+  .shopv.shop2 .hud-chip { height: 40px; padding: 0 10px 0 8px; gap: 4px; border-radius: 12px; }
+  .shopv.shop2 .hud-hp { flex: none; }
+  .shopv.shop2 .hud-hp .hud-k, .shopv.shop2 .hud-hp .hud-bar, .shopv.shop2 .hud-day .hud-moon { display: none; }
+  .shopv.shop2 .hud-stars .hud-star { display: none; }
+  .shopv.shop2 .hud-stars .hud-star:first-child { display: inline-flex; }
+  .shopv.shop2 .hud .hud-rate, .shopv.shop2 .hud .streak, .shopv.shop2 .hud .hud-size, .shopv.shop2 .hud .amm-badge { display: none; }
+  .shopv.shop2 .hud .stats-right { margin-left: auto; display: flex; gap: 6px; flex-wrap: nowrap; }
+  #panel .shopv.shop2 .hud .stats-right > button { min-width: 44px; height: 44px; min-height: 44px; padding: 0 8px; }
+  #panel .shopv.shop2 .hud .home-corner .hc-l { display: none; }
+  #panel .shopv.shop2 .hud .home-corner { min-width: 44px; height: 44px; min-height: 44px; padding: 0; }
+
+  /* the cards take the stall: the bunny's bubble and the awning step aside (gold, Pick for me and Reroll stay); the
+     badge row (Ultimate +1, signature) is in the card's details, so the skill's own lines show */
+  .shopv.shop2 .keeper, .shopv.shop2 .stall-awning { display: none; }
+  .shopv.shop2 .stall-head { min-height: 0; padding-top: 2px; padding-bottom: 2px; }
+  .shopv.shop2 .stall .card.offer .offer-meta { display: none; }
+  .shopv.shop2 .stall .card.offer .offer-desc { flex: 1 1 auto; min-height: 34px; }
+  .shopv.shop2 .stall .card.offer .offer-body { gap: 3px; }
+  .shopv.shop2 .stall .card.offer .sp { padding-top: 1px; padding-bottom: 1px; font-size: 13px; }
+  #panel .shopv.shop2 .stall .card.offer .buy { min-height: 40px; height: 40px; font-size: 15px; }
+  .shopv.shop2 .stall .pg-nav { margin: 2px 0 0; gap: 8px; }
+  #panel .shopv.shop2 .stall .pg-btn { min-height: 36px; height: 36px; min-width: 48px; }
+}
+/* a short phone (a browser bar showing): the shop card had 96 px and its Buy was cut off. The day path keeps its dots
+   and loses its caption, the bottom buttons are 56 px, the skills row sits beside its title */
+@media (--upright) and (--w-xl) and (--h-md) {
+  .shopv.shop2 > .run-path { padding: 4px 10px; }
+  .shopv.shop2 .rp-cap { display: none; }
+  .shopv.shop2 .stall-awning { height: 6px; }
+  .shopv.shop2 .next-step { margin: 8px 10px 0; padding: 4px 10px; }
+  .shopv.shop2 .sv-fight .fb-reroll, .shopv.shop2 .sv-fight .fightbtn, .shopv.shop2 .sv-fight .fb-pick, .shopv.shop2 .sv-fight > .ghost { min-height: 56px !important; height: 56px; }
+  .shopv.shop2 .sv-fight .fb-reroll svg, .shopv.shop2 .sv-fight .fb-pick svg { width: 18px; height: 18px; }
+  .shopv.shop2 .sv-fight .fightbtn { flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: center; column-gap: 6px; row-gap: 0; font-size: 20px; }
+  .shopv.shop2 .sv-fight .fightbtn svg { width: 22px; height: 22px; }
+  .shopv.shop2 .sv-fight .fightbtn small.fb-lose { flex-basis: 100%; text-align: center; }
+  body[data-view='shop'] .undo-toast { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (--upright) and (--w-above-xs) and (--w-xl) and (--h-md) {
+  .shopv.shop2 .slot-row { flex-direction: row; align-items: center; gap: 8px; padding: 4px 10px; }
+  .shopv.shop2 .slot-row .sr-head { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: 12px; line-height: 1.2; }
+  .shopv.shop2 .slot-row .sr-head > span { white-space: nowrap; }
+  #panel .shopv.shop2 .slot-row .sr-more { min-height: 32px; height: 32px; }
+  .shopv.shop2 .slot-row .sr-body { flex: 1 1 auto; min-width: 0; }
+}
+/* a wide screen under 800 px tall: a page of the shop is one row of 3 cards (ui.ts ROW_Q); two rows did not fit and
+   the second hid behind the page arrows (1024x700, a tablet sideways with its browser bar) */
+@media (--wide) and (--h-above-sm) and (--h-lg) {
+  .shopv.shop2 .shop-page { grid-template-rows: minmax(0, 1fr); }
+}
+/* the shop's top bar up to 429 px: Give up at its end was cut by the screen's edge at 375 px (iPhone SE, 13 mini).
+   The chips' sides are fluid (5 px at 400 px down to 3 at 320): nothing else in the row gives, and a run with wider
+   numbers (gold, day, wins) pushed Give up 3 px off a 320 px screen */
+@media (--upright) and (--w-md) {
+  .shopv.shop2 .hud-chip { padding: 0 clamp(3px, 2.5vw - 5px, 5px) 0 clamp(2px, 2.5vw - 6px, 4px); }
+  .shopv.shop2 .hud .hud-gold .gold-pill { padding-right: clamp(4px, 3.75vw - 8px, 7px); }
+  .shopv.shop2 .hud-hp .hud-of { display: none; }
+}
+/* 320-340 px: the day chip is "Day" over its number (the label beside it pushed Give up off the screen) */
+@media (--upright) and (--w-xs) {
+  .shopv.shop2 .hud-day { flex-direction: column; justify-content: center; gap: 0; line-height: 1; }
+  .shopv.shop2 .hud-day .hud-n { font-size: 16px; }
+}
+/* wide screens under 800 px tall: the hero box beside the shop scrolls (its relic slots sat under the scout chip) */
+@media (--wide) and (--h-above-sm) and (--h-lg) {
+  .shopv.shop2 .sv-hero { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+
+/* a phone held up under 500 px tall (320x500 with the browser bars): the stall had 173 px and a card showed its name
+   and Buy, no text. The stall keeps the height a whole card needs and the shop scrolls instead (about 100 px); the
+   bars keep their own height (as auto rows they were squeezed to nothing once the shop was taller than the screen) */
+@media (--upright) and (--w-xl) and (--h-sm) {
+  .shopv.shop2 { grid-template-rows: max-content max-content minmax(300px, 1fr) max-content max-content; overflow-y: auto; overscroll-behavior: contain; }
+}

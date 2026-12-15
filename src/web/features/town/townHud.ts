@@ -241,7 +241,7 @@ function todayHTML(ctx: TownHudCtx): string {
   // done rows sink to the bottom, the rest keep their order
   const open = rows.filter((r) => !r.done);
   const duel = ctx.duel?.html ? ctx.duel : null;
-  // the bar's See all / Close (phone.css shows it only on a short upright phone, where Today is a slim bar)
+  // the bar's See all / Close (farm.css shows it only on a short upright phone, where Today is a slim bar)
   const more = `<button class="tn-more" data-a="todaySheet" aria-expanded="${!!ctx.todayOpen}">${ctx.todayOpen ? L('▼ ย่อ', '▼ Close') : L('▲ ดูทั้งหมด', '▲ See all')}</button>`;
   return `${ctx.todayOpen ? `<button class="tn-sheet-bg" data-a="todaySheet" aria-label="${esc(L('ปิด', 'Close'))}"></button>` : ''}<section class="tn-card tn-today${ctx.todayOpen ? ' sheet' : ''}" aria-label="${esc(L('วันนี้ทำอะไรได้บ้าง', 'Today'))}">
     <div class="tn-card-h"><b>${L('วันนี้ทำอะไรได้บ้าง', 'Today')}</b><span>${f ? L(`${done}/${rows.length} เสร็จ`, `${done}/${rows.length} done`) : ''}</span>${more}</div>

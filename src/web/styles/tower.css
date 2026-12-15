@@ -10,13 +10,13 @@
 .tw-box > summary::before { content: '▸'; color: var(--tw-gold); transition: transform 0.15s; }
 .tw-box[open] > summary::before { transform: rotate(90deg); }
 .tw-box > summary small { opacity: 0.7; }
-.tw-sub { margin: 6px 0 0; font-size: 0.82em; opacity: 0.75; }
+.tw-sub { margin: 6px 0 0; font-size: max(var(--fs-min, 0px), 0.82em); opacity: 0.75; }
 .tw-warn { margin: 0 0 6px; color: var(--tw-gold); font-weight: 600; }
 
 /* wide window: the three steps on the left, today's floors on the right */
 .tw-main { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; align-items: start; }
 .tw-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-@media (max-width: 900px) { .tw-main { grid-template-columns: 1fr; } }
+@media (--w-3xl) { .tw-main { grid-template-columns: 1fr; } }
 
 /* header */
 .tw-head { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding: 12px 14px; border-radius: 16px;
@@ -24,24 +24,24 @@
   border: 1px solid rgba(255, 217, 138, 0.5); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 0 24px rgba(255, 213, 107, 0.08); }
 .tw-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tw-title b { display: block; font-size: 1.35em; letter-spacing: 0.02em; color: #fff3cf; text-shadow: 0 2px 0 #3a2400, 0 0 12px rgba(255, 213, 107, 0.4); }
-.tw-title small { display: block; opacity: 0.75; font-size: 0.8em; }
+.tw-title small { display: block; opacity: 0.75; font-size: max(var(--fs-min, 0px), 0.8em); }
 .tw-crest { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 12px; font-size: 26px; background: linear-gradient(160deg, #6b4fd8, #2c1d6a); border: 2px solid var(--tw-gold); box-shadow: 0 0 14px rgba(255, 213, 107, 0.35); }
 .tw-tickets { display: flex; gap: 6px; align-items: center; }
 .tw-ticket { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.15); }
 .tw-ticket i { font-style: normal; font-size: 20px; }
-.tw-ticket small { display: block; font-size: 0.7em; opacity: 0.75; line-height: 1.3; } /* 1.3: Thai marks above and below stay clear of the number */
+.tw-ticket small { display: block; font-size: max(var(--fs-min, 0px), 0.7em); opacity: 0.75; line-height: 1.3; } /* 1.3: Thai marks above and below stay clear of the number */
 .tw-ticket b { font-size: 1.2em; line-height: 1.1; }
-.tw-ticket b small { display: inline; font-size: 0.65em; }
+.tw-ticket b small { display: inline; font-size: max(var(--fs-min, 0px), 0.65em); }
 .tw-ticket.gold { background: linear-gradient(180deg, rgba(255, 213, 107, 0.28), rgba(255, 213, 107, 0.1)); border-color: rgba(255, 213, 107, 0.7); color: #fff3cf; }
 .tw-rules { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; }
-.tw-rule { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 4px; border-radius: 999px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.1); font-size: 0.8em; }
+.tw-rule { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 4px; border-radius: 999px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.1); font-size: max(var(--fs-min, 0px), 0.8em); }
 .tw-rule i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-style: normal; font-size: 12px; background: rgba(255, 255, 255, 0.1); }
 
 /* numbered steps */
 .tw-step h4 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; font-size: 1.02em; }
 .tw-step h4 small { opacity: 0.65; }
 .tw-step h4 button { margin-left: auto; }
-.tw-num { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 0.85em; font-weight: 800; color: #3a2400; background: linear-gradient(180deg, #ffe7a0, #f0b429); box-shadow: 0 2px 0 #8a5a00; }
+.tw-num { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: max(var(--fs-min, 0px), 0.85em); font-weight: 800; color: #3a2400; background: linear-gradient(180deg, #ffe7a0, #f0b429); box-shadow: 0 2px 0 #8a5a00; }
 
 /* team cards */
 .tw-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -51,18 +51,18 @@
 .tw-card:first-child { border-color: var(--tw-gold); box-shadow: 0 0 14px rgba(255, 213, 107, 0.25), inset 0 -16px 24px rgba(0, 0, 0, 0.25); }
 .tw-card.empty { justify-content: center; min-height: 150px; border-style: dashed; border-color: rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.02); opacity: 0.8; }
 .tw-plus { font-size: 28px; opacity: 0.5; }
-.tw-pos { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); padding: 1px 10px; border-radius: 999px; font-size: 0.68em; font-weight: 800; letter-spacing: 0.08em; white-space: nowrap; color: #1d1612; background: var(--pa); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+.tw-pos { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); padding: 1px 10px; border-radius: 999px; font-size: max(var(--fs-min, 0px), 0.68em); font-weight: 800; letter-spacing: 0.08em; white-space: nowrap; color: #1d1612; background: var(--pa); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
 .tw-card:first-child .tw-pos { background: var(--tw-gold); }
 .tw-card.empty .tw-pos { background: #6f6890; color: #fff; }
 .tw-face { display: block; width: 72px; height: 72px; flex: none; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.4)); }
 .tw-face svg { width: 100%; height: 100%; }
-.tw-name { font-size: 0.98em; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.tw-line { display: inline-flex; align-items: center; gap: 3px; font-size: 0.75em; opacity: 0.9; }
+.tw-name { font-size: max(var(--fs-min, 0px), 0.98em); line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tw-line { display: inline-flex; align-items: center; gap: 3px; font-size: max(var(--fs-min, 0px), 0.75em); opacity: 0.9; }
 .tw-lic { width: 16px; height: 16px; vertical-align: middle; }
 .tw-gear { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; margin-top: 2px; }
-.tw-hint { font-size: 0.68em; opacity: 0.6; line-height: 1.2; min-height: 2.4em; }
+.tw-hint { font-size: max(var(--fs-min, 0px), 0.68em); opacity: 0.6; line-height: 1.2; min-height: 2.4em; }
 .tw-ctl { display: flex; gap: 4px; margin-top: 2px; }
-#panel .tw .tw-ib { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 6px; border-radius: 8px; font-size: 0.85em; font-weight: 700; line-height: 1; cursor: pointer;
+#panel .tw .tw-ib { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 6px; border-radius: 8px; font-size: max(var(--fs-min, 0px), 0.85em); font-weight: 700; line-height: 1; cursor: pointer;
   border-width: 2px; }
 
 
@@ -76,20 +76,20 @@
 #panel .tw .tw-bench-h:hover:not(:disabled) { --fill: color-mix(in srgb, var(--pa) 18%, transparent); transform: translateY(-1px); }
 #panel .tw .tw-bench-h:disabled { opacity: 0.4; cursor: default; }
 #panel .tw .tw-bench-h .tw-face { width: 36px; height: 36px; }
-#panel .tw .tw-bench-h b { display: block; font-size: 0.85em; }
-#panel .tw .tw-bench-h small { display: flex; align-items: center; gap: 2px; font-size: 0.7em; opacity: 0.75; }
+#panel .tw .tw-bench-h b { display: block; font-size: max(var(--fs-min, 0px), 0.85em); }
+#panel .tw .tw-bench-h small { display: flex; align-items: center; gap: 2px; font-size: max(var(--fs-min, 0px), 0.7em); opacity: 0.75; }
 #panel .tw .tw-bench-h .tw-lic { width: 12px; height: 12px; }
 
 /* supplies */
 .tw-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
 .tw-item { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 6px 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); }
 .tw-icon { grid-row: 1 / 3; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; font-size: 22px; background: rgba(0, 0, 0, 0.3); }
-.tw-itxt b { display: block; font-size: 0.9em; }
-.tw-itxt small { display: block; font-size: 0.72em; opacity: 0.7; }
+.tw-itxt b { display: block; font-size: max(var(--fs-min, 0px), 0.9em); }
+.tw-itxt small { display: block; font-size: max(var(--fs-min, 0px), 0.72em); opacity: 0.7; }
 .tw-count { display: flex; align-items: center; gap: 6px; }
 .tw-count b { min-width: 14px; text-align: center; font-size: 1.15em; }
 .tw-seg { display: inline-flex; margin-top: 8px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.1); }
-#panel .tw .tw-seg button { padding: 4px 12px; border: 0; border-radius: 8px; cursor: pointer; font-size: 0.85em; color: inherit; --fill: transparent; --sh: none; opacity: 0.75; }
+#panel .tw .tw-seg button { padding: 4px 12px; border: 0; border-radius: 8px; cursor: pointer; font-size: max(var(--fs-min, 0px), 0.85em); color: inherit; --fill: transparent; --sh: none; opacity: 0.75; }
 #panel .tw .tw-seg button.on { opacity: 1; color: #3a2400; font-weight: 700; --fill: linear-gradient(180deg, #ffe7a0, #f0b429); --sh: 0 2px 0 #8a5a00; }
 
 /* climb buttons */
@@ -97,7 +97,7 @@
 #panel .tw .tw-cta { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 10px 9px; border-radius: 14px; cursor: pointer; color: #3a2400;
   --fill: linear-gradient(180deg, #ffeeb0, #f0b429 55%, #d8941a); --sh: inset 0 3px 0 rgba(255, 255, 255, 0.55), 0 4px 0 #8a5a00, 0 8px 18px rgba(240, 180, 41, 0.35); border: 2.5px solid #5a3a00; }
 #panel .tw .tw-cta b { font-size: 1.15em; letter-spacing: 0.02em; }
-#panel .tw .tw-cta small { font-size: 0.72em; opacity: 0.85; }
+#panel .tw .tw-cta small { font-size: max(var(--fs-min, 0px), 0.72em); opacity: 0.85; }
 #panel .tw .tw-cta:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.05); }
 #panel .tw .tw-cta:active:not(:disabled) { transform: translateY(3px); --sh: 0 1px 0 #8a5a00; }
 #panel .tw .tw-cta:disabled { cursor: default; filter: grayscale(0.85) brightness(0.7); --sh: 0 3px 0 rgba(0, 0, 0, 0.4); }
@@ -110,11 +110,11 @@
 .tw-rhead { display: flex; align-items: center; gap: 12px; }
 .tw-big { display: flex; flex-direction: column; align-items: center; flex: none; min-width: 74px; padding: 4px 10px; border-radius: 12px; font-size: 2em; font-weight: 900; line-height: 1;
   color: #fff3cf; background: rgba(0, 0, 0, 0.3); border: 2px solid var(--tw-gold); text-shadow: 0 2px 0 #3a2400; }
-.tw-big small { font-size: 0.32em; font-weight: 600; letter-spacing: 0.1em; opacity: 0.8; margin-bottom: 2px; text-transform: uppercase; }
+.tw-big small { font-size: max(var(--fs-min, 0px), 0.32em); font-weight: 600; letter-spacing: 0.1em; opacity: 0.8; margin-bottom: 2px; text-transform: uppercase; }
 .tw-rinfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.tw-kind { font-size: 0.72em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; }
+.tw-kind { font-size: max(var(--fs-min, 0px), 0.72em); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; }
 .tw-why { font-weight: 600; }
-.tw-got { display: inline-flex; flex-wrap: wrap; gap: 6px; font-size: 0.9em; color: var(--tw-gold); }
+.tw-got { display: inline-flex; flex-wrap: wrap; gap: 6px; font-size: max(var(--fs-min, 0px), 0.9em); color: var(--tw-gold); }
 .tw-trophy { margin-left: auto; font-size: 34px; animation: tw-bob 1.6s ease-in-out infinite; }
 @keyframes tw-bob { 50% { transform: translateY(-4px) rotate(-6deg); } }
 .tw-pips { display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; margin: 10px 0 4px; }
@@ -122,7 +122,7 @@
 .tw-pip.boss { height: 12px; margin-top: -2px; outline: 1px solid rgba(255, 213, 107, 0.6); }
 .tw-pip.ok { background: var(--tw-green); }
 .tw-pip.bad { background: var(--tw-red); box-shadow: 0 0 8px var(--tw-red); }
-.tw-log > summary { cursor: pointer; margin-top: 6px; font-size: 0.85em; opacity: 0.8; }
+.tw-log > summary { cursor: pointer; margin-top: 6px; font-size: max(var(--fs-min, 0px), 0.85em); opacity: 0.8; }
 
 /* today's floors: a little tower */
 .tw-tower { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 8px; border-radius: 12px;
@@ -134,24 +134,24 @@
 .tw-floor.t-clear { border-color: rgba(143, 220, 176, 0.7); }
 .tw-floor.t-clear .tw-mon { opacity: 0.55; filter: grayscale(0.4); }
 .tw-floor.t-lost { border-color: var(--tw-red); box-shadow: 0 0 12px rgba(255, 122, 138, 0.5); }
-.tw-fn { position: absolute; top: 2px; left: 4px; font-size: 0.66em; font-weight: 800; opacity: 0.8; }
+.tw-fn { position: absolute; top: 2px; left: 4px; font-size: max(var(--fs-min, 0px), 0.66em); font-weight: 800; opacity: 0.8; }
 .tw-crown { position: absolute; top: -8px; right: 3px; font-size: 14px; }
 .tw-mon { font-size: 22px; line-height: 1.1; }
 .tw-floor.t-boss .tw-mon { font-size: 28px; }
 .tw-mimg { width: 1.5em; height: 1.5em; object-fit: contain; vertical-align: -0.4em; }
-.tw-mname { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.66em; opacity: 0.85; }
+.tw-mname { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: max(var(--fs-min, 0px), 0.66em); opacity: 0.85; }
 .tw-wk { display: flex; gap: 1px; }
 .tw-wk .tw-lic { width: 13px; height: 13px; }
 .tw-mods { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
-.tw-mod { padding: 0 4px; border-radius: 4px; font-size: 0.58em; background: rgba(255, 122, 138, 0.3); border: 1px solid rgba(255, 122, 138, 0.5); }
-.tw-st { position: absolute; top: 2px; right: 4px; font-size: 0.75em; font-weight: 900; }
+.tw-mod { padding: 0 4px; border-radius: 4px; font-size: max(var(--fs-min, 0px), 0.58em); background: rgba(255, 122, 138, 0.3); border: 1px solid rgba(255, 122, 138, 0.5); }
+.tw-st { position: absolute; top: 2px; right: 4px; font-size: max(var(--fs-min, 0px), 0.75em); font-weight: 900; }
 .t-clear .tw-st { color: var(--tw-green); }
 .t-lost .tw-st { color: var(--tw-red); }
 .tw-floor.t-boss .tw-st { right: 18px; }
 
 .tw-lock { text-align: center; }
 
-@media (max-width: 560px) {
+@media (--w-lg) {
   .tw-head { grid-template-columns: 1fr; }
   .tw-cards { gap: 5px; }
   .tw-face { width: 56px; height: 56px; }
@@ -160,7 +160,7 @@
   .tw-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
   .tw-mname, .tw-mods { display: none; }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   .tw-trophy { animation: none; }
 }
 
@@ -173,8 +173,8 @@
 #panel .tw .tw-tab.on { color: #3a2400; --fill: #ffd572; --sh: 0 3px 0 #8a5a00; font-weight: 700; }
 .tw-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a wide window shows the floors beside the team: no tab for them */
-@media (min-width: 901px) { #panel .tw .tw-tab.tw-t-floors { display: none; } .tw-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 900px) { .tw-wide { display: none; } }
+@media (--w-above-3xl) { #panel .tw .tw-tab.tw-t-floors { display: none; } .tw-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (--w-3xl) { .tw-wide { display: none; } }
 .tw-strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border-radius: 12px; background: #211a40; font-size: 14px; }
 .tw-equal { margin: 0; padding: 6px 12px; border-radius: 12px; background: #211a40; color: #9ccbff; font-size: 13px; }
 
@@ -231,12 +231,12 @@
 .tw-pz-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .tw-pz-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; }
 .tw-pz-head b { color: #fff4e4; }
-.tw-pz-tag { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.tw-pz-tag { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px; font-size: max(var(--fs-min, 0px), 11px); font-weight: 800; }
 .tw-pz-tag svg { width: 12px; height: 12px; }
 .tw-pz-tag.next { background: #ffd572; color: #3a2508; }
 .tw-pz-tag.got { background: rgba(178, 235, 203, 0.16); color: #b2ebcb; }
 .tw-pz-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.tw-pz-row > small { min-width: 74px; font-size: 11px; color: #d4c8f7; }
+.tw-pz-row > small { min-width: 74px; font-size: max(var(--fs-min, 0px), 11px); color: #d4c8f7; }
 .tw-pz-chip { --c: #c6c1e8; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 3px; border-radius: 999px; font-size: 12px; background: #211a40; border: 2px solid var(--c); color: #fff4e4; white-space: nowrap; }
 .tw-pz-chip .it-ic, .tw-pz-chip .eggimg { width: 18px; height: 18px; object-fit: contain; }
 .tw-pz-chip svg { width: 15px; height: 15px; color: var(--c); }
@@ -246,9 +246,9 @@
 .tw-pz-chip.title b { color: var(--c); }
 .tw-prize.got .tw-pz-row.first .tw-pz-chip { opacity: 0.55; border-style: dashed; }
 .tw-prize.got .tw-pz-row.first .tw-pz-chip::after { content: '✓'; color: #b2ebcb; font-weight: 800; }
-.tw-mname { font-size: 11px; opacity: 1; overflow: visible; white-space: normal; line-height: 1.3; }
-.tw-mod { font-size: 11px; }
-.tw-fn { font-size: 11px; opacity: 1; }
+.tw-mname { font-size: max(var(--fs-min, 0px), 11px); opacity: 1; overflow: visible; white-space: normal; line-height: 1.3; }
+.tw-mod { font-size: max(var(--fs-min, 0px), 11px); }
+.tw-fn { font-size: max(var(--fs-min, 0px), 11px); opacity: 1; }
 .tw-crown { color: #ffd572; }
 .tw-crown svg { width: 15px; height: 15px; }
 
@@ -301,7 +301,7 @@
 .tw-now small { color: #d4c8f7; }
 .tw-mates { display: flex; flex-wrap: wrap; gap: 6px; }
 .tw-mate { flex: 1 1 0; min-width: 84px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px; border-radius: 12px; background: #352b63; font-size: 13px; }
-.tw-mate small { color: #d4c8f7; font-size: 11px; }
+.tw-mate small { color: #d4c8f7; font-size: max(var(--fs-min, 0px), 11px); }
 .tw-mate .tw-face { width: 40px; height: 40px; }
 .tclimbv .fv-side { overflow-y: auto; }
 /* the climb's details in a drawer at the right edge, like the shop's skills: the fight takes the width, a tab peeks in,
@@ -340,17 +340,17 @@
 }
 #panel .tclimbv .tc-ctl button { min-height: 44px; min-width: 48px; }
 #panel .tclimbv .tc-ctl .speed-cycle { min-width: 64px; font-weight: 700; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { #panel .tclimbv.tc-peek .tc-drawer { transition: none; } .tc-pk-arrow { animation: none; } }
+@media (--reduced-motion) { #panel .tclimbv.tc-peek .tc-drawer { transition: none; } .tc-pk-arrow { animation: none; } }
 
 /* the climb has its own columns in simple mode too (arenaux.css lays a duel's side panel under the arena) */
-@media (min-aspect-ratio: 1/1) {
+@media (--wide) {
   body:not(.info-detail) .fightv.tclimbv { grid-template-columns: minmax(0, 1.9fr) minmax(230px, 1fr); grid-template-rows: minmax(0, 1fr); }
   body:not(.info-detail) .fightv.tclimbv .fv-side { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; }
   .tclimbv .fv-slot { --stage-zoom: 1.12; }
 }
-@media (max-aspect-ratio: 1/1) { .tclimbv .fv-slot { --stage-zoom: 1.2; aspect-ratio: 640 / 360; } }
-@media (max-height: 520px), (max-width: 560px) { body[data-view='towerClimb'] header { display: none; } }
-@media (max-height: 520px) {
+@media (--upright) { .tclimbv .fv-slot { --stage-zoom: 1.2; aspect-ratio: 640 / 360; } }
+@media (--h-sm), (--w-lg) { body[data-view='towerClimb'] header { display: none; } }
+@media (--h-sm) {
   .tc-info .tw-mates, .tc-info .tw-modline { display: none; }
   .tclimbv .fv-side .actions { margin: 0; }
   .tw-head { padding: 6px 10px; }
@@ -360,7 +360,7 @@
   #panel .tw .tw-tab { min-height: 36px; }
   .tw-bar { padding-top: 4px; padding-bottom: 10px; }
 }
-@media (max-width: 560px) {
+@media (--w-lg) {
   .tw-head { grid-template-columns: 1fr auto; padding: 8px 10px; }
   .tw-title .tw-crest { width: 36px; height: 36px; }
   .tw-title small { display: none; }
@@ -374,18 +374,18 @@
   .tw-mod { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #panel .tw .tw-tab { flex-direction: column; gap: 0; font-size: 12px; min-height: 46px; }
 }
-@media (max-width: 375px) { .tw-mname { font-size: 10px; } }
+@media (--w-sm) { .tw-mname { font-size: max(var(--fs-min, 0px), 10px); } }
 /* narrow phones: the title gets the whole row and the climb counters go under it (side by side they left the
    title one word per line at 360 px) */
-@media (max-width: 420px) {
+@media (--w-md) {
   .tw-head { grid-template-columns: minmax(0, 1fr); }
   .tw-tickets { justify-content: flex-start; }
 }
-@media (max-width: 900px) { .tw-gearv .tw-col:last-child { order: -1; } }
+@media (--w-3xl) { .tw-gearv .tw-col:last-child { order: -1; } }
 .tclimbv .fv-side > .actions:last-child { margin-top: auto; }
 .tclimbv .fv-side > .actions:last-child button { width: 100%; }
 /* upright phone: one row per hero (face, stats and gear, order buttons), front on top */
-@media (max-width: 560px) {
+@media (--w-lg) {
   .tw-cards { grid-template-columns: 1fr; gap: 12px; }
   .tw-card { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto; grid-template-areas: 'who stats stats stats' 'who gear gear gear' 'hint hint ctl x'; /* the hint runs under the face: beside the order buttons it was one word a line */ align-items: center; justify-items: start; gap: 2px 8px; padding: 10px 8px 6px; text-align: left; }
   .tw-card.empty { display: flex; min-height: 70px; align-items: center; }
@@ -401,7 +401,7 @@
   .tw-ctl .tw-ib { transform: rotate(90deg); }
 }
 /* phone on its side: the hero beside its stats, so a card is one thumb tall */
-@media (max-height: 520px) {
+@media (--h-sm) {
   .tw-face { width: 44px; height: 44px; }
   .tw-card { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'who stats' 'gear gear' 'hint ctl'; align-items: center; gap: 2px 6px; padding: 12px 6px 6px; }
   #panel .tw .tw-who { grid-area: who; }
@@ -413,7 +413,7 @@
   .tw-card.empty { display: flex; min-height: 90px; }
 }
 /* three narrow cards: the stat's icon stands for its word (the card on tap / hover spells it out) */
-@media (min-width: 561px) { .tw-card .it-w { display: none; } }
+@media (--w-above-lg) { .tw-card .it-w { display: none; } }
 .tw-box > h4 { margin: 0 0 6px; }
 /* the key cap sits in the button's corner, not on a line of its own */
 #panel .tw .tw-cta { position: relative; }

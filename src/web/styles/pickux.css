@@ -174,16 +174,16 @@ body.info-detail .pk-back { justify-content: flex-start; }
 @keyframes pk-flash { 0% { opacity: 0; } 45% { opacity: 1; } 100% { opacity: 0.9; background: #fff7e0; } }
 
 /* ---- small screens ---- */
-@media (max-height: 520px) {
+@media (--h-sm) {
   .pickv { --ch: min(290px, 70vh); --cw: clamp(150px, 17vw, 200px); }
   .pk-front .hero-art { --s: 3.4; }
   .pk-head { top: 2%; } .pk-title { font-size: 22px; } .pk-rules { font-size: 12px; }
   .pk-cards { top: 58%; }
 }
-@media (max-width: 640px) {
+@media (--w-xl) {
   .pickv { --cw: 30vw; --ch: min(250px, 46vh); --gap: 8px; }
   .pk-front .hero-art { --s: 2.6; }
-  .pk-nm { font-size: 15px; } .pk-tag { font-size: 11px; padding: 1px 8px; }
+  .pk-nm { font-size: 15px; } .pk-tag { font-size: max(var(--fs-min, 0px), 11px); padding: 1px 8px; }
   /* upright phone: the open card is centred and wider, its foot just over Start. The row stays centred as the card
      widens, so moving it by the other cards' room is enough (taking off half its extra width too put it ~100 px off
      the left edge). Down by: Start's top (96% of the view less its 52 px and a gap) less the card's foot (54% + half
@@ -206,7 +206,7 @@ body.info-detail .pk-back { justify-content: flex-start; }
   .pickv.has-focus .pk-stats { transform: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   .pk-card, .pk-inner, .pk-veil, .pk-head { transition-duration: 0.01s !important; }
   .deal .pk-card, .deal .pk-head, .deal .pk-veil, .pk-shine, .pk-front .hero-art, .pk-start::after, .rd-shape, .rd-dot { animation: none !important; }
   .pk-stats, .pk-start, .pk-all { transition-duration: 0.01s !important; }
@@ -237,18 +237,25 @@ html[data-perf='low'] .pk-front .hero-art { animation: none; }
 .pk-chip.own-none { background: #3a3360; color: #d6cdf5; }
 .pk-chip.own-none .hero-art { filter: grayscale(1) brightness(0.8); }
 .pk-chip .hero-art { --s: 0.55; width: 26px; height: 26px; }
-@media (max-width: 1180px), (max-height: 560px) { .pk-all { display: none; } }
-@media (max-width: 720px), (max-height: 500px) { .pk-state { font-size: 11px; } }
+@media (--w-4xl), (--h-sm) { .pk-all { display: none; } }
+@media (--w-2xl), (--h-sm) { .pk-state { font-size: max(var(--fs-min, 0px), 11px); } }
 
 /* narrower screens (no hero column): how many are yours and on trial, under the title */
 .pk-mine { display: none; justify-content: center; gap: 6px; margin: 6px 0 0; font-size: 12px; font-weight: 700; }
 .pk-mine span { padding: 2px 10px; border-radius: 999px; } .pk-mine .own-have { background: #2fbf71; color: #0e2a1a; } .pk-mine .own-trial { background: #4aa3ff; color: #0d1e36; }
-@media (max-width: 1180px), (max-height: 560px) { .pk-mine { display: flex; } }
+@media (--w-4xl), (--h-sm) { .pk-mine { display: flex; } }
 /* a phone on its side: the counts sit beside the wins / HP pill, so the head stays one row above the cards */
-@media (max-height: 520px) { .pk-mine { display: inline-flex; vertical-align: middle; margin: 4px 0 0 6px; } }
+@media (--h-sm) { .pk-mine { display: inline-flex; vertical-align: middle; margin: 4px 0 0 6px; } }
 
 /* the last run's results, one tap away after a reload (Play now opens the hero pick, not the old end screen) */
 #panel .pk-rules .pk-last { all: unset; cursor: pointer; pointer-events: auto; color: #ffe2a0 !important; background: none !important; box-shadow: none !important; border: 0 !important;
   text-decoration: underline; text-underline-offset: 3px; font-weight: 700; padding: 6px 2px; margin: -6px 0; min-height: 0 !important; }
 #panel .pk-rules .pk-last::before, #panel .pk-rules .pk-last::after { display: none !important; }
 #panel .pk-rules .pk-last:focus-visible { outline: 2px solid var(--moon, #ffe2a0); border-radius: 6px; }
+
+/* ---------- hero pick on phones ---------- */
+/* hero pick: the three cards sit at the bottom of the stage, under the title and the mode (centred, they slid up over
+   "Pick a hero" and the wins / HP line) */
+@media (--upright) {
+  .pickv:not(.has-focus) .pk-cards { top: auto; bottom: 4%; transform: none; }
+}

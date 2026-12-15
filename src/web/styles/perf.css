@@ -36,7 +36,7 @@ html[data-perf='low'] .up-shine { display: none; }
 .perf-note b { color: #ffe2a0; font-weight: 600; }
 .perf-reload { margin-left: 4px; padding: 0 8px; min-height: 26px; border-radius: 8px; font-size: 12px; cursor: pointer;
   background: rgba(255, 207, 107, 0.15); color: #ffe2a0; border: 1px solid rgba(255, 207, 107, 0.5); }
-@media (max-height: 500px), (max-width: 420px) {
+@media (--h-sm), (--w-md) {
   .perf-set { margin-top: 6px; padding-top: 5px; }
   .perf-opts button { min-height: 28px; }
 }

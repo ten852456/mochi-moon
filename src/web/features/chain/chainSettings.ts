@@ -50,7 +50,7 @@ header .chain-open.on{background:#ab9ff2;color:#1c1530}
 #chain-set .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:8px}
 #chain-set .note{font-size:12px;opacity:.7}
 #chain-set .warn{background:rgba(250,204,21,.12);border:1px solid rgba(250,204,21,.35);border-radius:10px;padding:8px 10px;font-size:12px;margin:6px 0 2px}
-#chain-set .tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+#chain-set .tag{font-size:max(var(--fs-min,0px),11px);font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
 #chain-set .tag.chain{background:rgba(74,222,128,.18);color:#86efac}#chain-set .tag.server{background:rgba(255,255,255,.1);color:#d6cce6}
 `;
 

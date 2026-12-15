@@ -33,5 +33,8 @@ li b { color: var(--gold); }
 .path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 10px; font-weight: 700; }
 .path span { padding: 4px 10px; border-radius: 10px; background: var(--panel2); border: 2px solid var(--line-c); }
 .path i { font-style: normal; color: var(--muted); }
-.note { color: var(--muted); font-size: 0.92rem; }
-.foot { margin-top: 36px; padding-top: 12px; border-top: 2px solid var(--line-c); color: var(--muted); font-size: 0.88rem; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.note { color: var(--muted); font-size: max(var(--fs-min, 0px), 0.92rem); }
+.foot { margin-top: 36px; padding-top: 12px; border-top: 2px solid var(--line-c); color: var(--muted); font-size: max(var(--fs-min, 0px), 0.88rem); display: flex; flex-wrap: wrap; gap: 6px 16px; }
+
+/* touch: no text under 12 px (every smaller size is written max(var(--fs-min, 0px), <size>)) */
+@media (--touch) { :root { --fs-min: 12px; } }

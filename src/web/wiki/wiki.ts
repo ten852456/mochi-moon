@@ -3,6 +3,7 @@
 // build time (wikiFacts.ts, __WIKI__), so the wiki changes with the rules. Each part says whether it is on today or
 // waits behind a server switch (docs/FACTS.md: built vs planned).
 import '../app/errors'; // first: script errors are reported from here on (admin → Errors)
+import { matches } from '../app/breakpoints';
 import { setLangValue, type Lang } from '../../shared/i18n';
 import { esc } from '../ui/html';
 import { followLangInUrl, setPageMeta, urlLang } from '../ui/pageMeta';
@@ -542,7 +543,7 @@ function measure() {
   const top = document.querySelector<HTMLElement>('.top');
   const side = document.querySelector<HTMLElement>('.side');
   const h = top?.offsetHeight ?? 58;
-  const narrow = matchMedia('(max-width: 820px)').matches;
+  const narrow = matches('w-3xl');
   document.documentElement.style.setProperty('--toph', `${h}px`);
   document.documentElement.style.scrollPaddingTop = `${h + (narrow ? (side?.offsetHeight ?? 0) : 0) + 12}px`;
 }

@@ -48,10 +48,10 @@ main h1 img { width: 44px; height: 44px; object-fit: contain; }
 .lead { margin: 6px 0 14px; color: var(--muted); font-size: 1.08rem; }
 main h2 { margin: 30px 0 10px; font-size: 1.35rem; padding-bottom: 6px; border-bottom: 2px solid var(--line-c); }
 main p { margin: 0 0 10px; max-width: 72ch; }
-.note { color: var(--muted); font-size: 0.92rem; }
+.note { color: var(--muted); font-size: max(var(--fs-min, 0px), 0.92rem); }
 
 /* status of a part: on / behind a switch / with a season */
-.status { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; padding: 6px 12px; border-radius: 12px; font-size: 0.92rem; border: 2px solid; }
+.status { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; padding: 6px 12px; border-radius: 12px; font-size: max(var(--fs-min, 0px), 0.92rem); border: 2px solid; }
 .st-on { border-color: #2fbf71; background: #173527; color: var(--mint); }
 .st-switch { border-color: #e0a050; background: #3a2a14; color: #ffd9a8; }
 .st-season { border-color: var(--sky); background: #182a44; color: var(--sky); }
@@ -65,12 +65,12 @@ main p { margin: 0 0 10px; max-width: 72ch; }
 /* key facts */
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin: 8px 0 12px; }
 .facts div { padding: 10px 12px; border-radius: 14px; background: var(--panel2); min-width: 0; }
-.facts dt { font-size: 0.85rem; color: var(--muted); letter-spacing: 0.02em; }
+.facts dt { font-size: max(var(--fs-min, 0px), 0.85rem); color: var(--muted); letter-spacing: 0.02em; }
 .facts dd { margin: 2px 0 0; font-weight: 700; }
 
 /* tables scroll inside themselves on a phone */
 .tw { overflow-x: auto; margin: 8px 0 12px; border-radius: 14px; border: 2px solid var(--line-c); }
-table { border-collapse: collapse; width: 100%; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; font-size: max(var(--fs-min, 0px), 0.95rem); font-variant-numeric: tabular-nums; }
 th, td { padding: 8px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid #3a3070; }
 thead th { background: var(--panel); color: var(--gold); font-weight: 700; white-space: nowrap; }
 tbody th { font-weight: 700; white-space: nowrap; }
@@ -80,11 +80,11 @@ table.ladder td:not(:last-child), table.tiers td { text-align: right; white-spac
 table.ladder td:last-child { color: var(--mint); min-width: 15em; }
 table.ladder thead th:not(:first-child):not(:last-child), table.tiers thead th:not(:first-child) { text-align: right; }
 
-.chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 3px; margin: 1px 0; border-radius: 999px; background: var(--panel2); white-space: nowrap; font-size: 0.92rem; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 3px; margin: 1px 0; border-radius: 999px; background: var(--panel2); white-space: nowrap; font-size: max(var(--fs-min, 0px), 0.92rem); }
 .chip .ic { width: 20px; height: 20px; }
 .ic { width: 24px; height: 24px; object-fit: contain; vertical-align: middle; }
 .lines { display: flex; flex-wrap: wrap; gap: 6px; }
-.tag { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--gold); color: var(--plum); font-size: 0.78rem; font-weight: 700; vertical-align: middle; }
+.tag { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--gold); color: var(--plum); font-size: max(var(--fs-min, 0px), 0.78rem); font-weight: 700; vertical-align: middle; }
 .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--c); margin-right: 8px; vertical-align: middle; }
 
 /* the loop */
@@ -96,7 +96,7 @@ table.ladder thead th:not(:first-child):not(:last-child), table.tiers thead th:n
 /* heroes */
 .roster { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .roster li { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 16px; background: var(--panel2); min-width: 0; }
-.roster p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.roster p { margin: 0; color: var(--muted); font-size: max(var(--fs-min, 0px), 0.9rem); }
 .roster small { color: var(--ink); }
 .face { display: block; position: relative; overflow: hidden; aspect-ratio: 168 / 195; width: min(100%, 110px); margin: 0 auto; }
 .face img { position: absolute; left: calc(var(--i) * -100%); top: 0; width: 1000%; height: 100%; max-width: none; }
@@ -107,13 +107,13 @@ table.ladder thead th:not(:first-child):not(:last-child), table.tiers thead th:n
 .hits a:hover, .hits a:focus-visible { border-color: var(--gold); }
 .where { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: 700; color: var(--gold); }
 .where img { width: 24px; height: 24px; object-fit: contain; }
-.snip { color: var(--muted); font-size: 0.92rem; overflow-wrap: anywhere; }
+.snip { color: var(--muted); font-size: max(var(--fs-min, 0px), 0.92rem); overflow-wrap: anywhere; }
 mark { background: var(--gold); color: var(--plum); border-radius: 4px; padding: 0 2px; }
 
-.foot { margin-top: 36px; padding-top: 12px; border-top: 2px solid var(--line-c); color: var(--muted); font-size: 0.88rem; }
+.foot { margin-top: 36px; padding-top: 12px; border-top: 2px solid var(--line-c); color: var(--muted); font-size: max(var(--fs-min, 0px), 0.88rem); }
 
 /* phone and narrow: the side list becomes a row of chips under the top bar */
-@media (max-width: 820px) {
+@media (--w-3xl) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 12px; }
   .side { position: sticky; top: var(--toph, 58px); z-index: 4; flex-direction: row; overflow-x: auto; gap: 6px; padding: 8px 0; margin: 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); padding-inline: max(16px, env(safe-area-inset-left, 0px)); background: var(--bg); scrollbar-width: none; }
   .side a { flex: none; padding: 6px 10px; background: var(--panel2); white-space: nowrap; }
@@ -123,11 +123,14 @@ mark { background: var(--gold); color: var(--plum); border-radius: 4px; padding:
   main h1 { font-size: 1.6rem; }
   html { scroll-padding-top: 120px; }
 }
-@media (max-width: 600px) {
+@media (--w-lg) {
   .top { flex-wrap: wrap; row-gap: 8px; }
   .search { order: 9; flex-basis: 100%; max-width: none; margin-left: 0; }
   .lang { margin-left: auto; }
 }
-@media (max-width: 420px) {
+@media (--w-md) {
   .title { display: none; }
 }
+
+/* touch: no text under 12 px (every smaller size is written max(var(--fs-min, 0px), <size>)) */
+@media (--touch) { :root { --fs-min: 12px; } }

@@ -90,6 +90,7 @@ import { esc } from '../ui/html';
 import * as IC from '../features/town/itemCards';
 import { initHotkeys, keyName, typingOrModified } from '../ui/hotkeys';
 import { initLayers, openLayer, syncLayers, type LayerSpec } from '../ui/layers';
+import { LAYOUT, matches as screenIs, mq } from './breakpoints';
 
 export interface Stage {
   town: TownScene;
@@ -148,9 +149,9 @@ let townTab: TH.TownTab | null = 'today';
 let townTabPicked = false;
 /** a short upright phone: Today's whole list is open as a sheet over the map (its slim bar shows the next step) */
 let todayOpen = false;
-const wideTown = () => typeof matchMedia === 'function' && matchMedia('(min-aspect-ratio: 1/1)').matches;
-/** the town's short landscape layout (farm.css: min-aspect-ratio 1/1 and max-height 520px): both cards stay folded */
-const shortTown = () => typeof matchMedia === 'function' && matchMedia('(min-aspect-ratio: 1/1) and (max-height: 520px)').matches;
+const wideTown = () => screenIs('wide');
+/** the town's short landscape layout (farm.css: (--wide) and (--h-sm)): both cards stay folded */
+const shortTown = () => screenIs(...LAYOUT.phoneSide);
 let restoreOpen = false;
 let run: R.RunState | null = null;
 let view: View = 'title';
@@ -1902,22 +1903,22 @@ function renderRelic() {
 }
 
 /** a mouse (or trackpad) that can hover: the keyboard shortcut hints show */
-const finePointer = () => typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+const finePointer = () => screenIs('mouse');
 /** a phone held upright: the shop is one column with a swipeable card carousel (shop3.css uses the same query) */
-const PHONE_Q = '(max-aspect-ratio: 1/1) and (max-width: 640px)';
+const PHONE_Q = mq(...LAYOUT.phoneUp);
 const phoneShop = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).matches;
 /** a phone on its side: the stall is too short for two rows of cards, so a page is one row of 3 (shop2.css) */
-const SHORT_Q = '(orientation: landscape) and (max-height: 500px)';
+const SHORT_Q = mq(...LAYOUT.phoneSide);
 const shortShop = () => typeof matchMedia === 'function' && matchMedia(SHORT_Q).matches;
 /** a wide screen under 800px tall (a tablet sideways with its browser bar, a laptop): two rows of cards did not fit
  * the stall (264 of 342px at 1024x700) and the second hid behind the page arrows, so a page is one row of 3 there too
- * (phone.css) */
-const ROW_Q = '(min-aspect-ratio: 1/1) and (min-height: 501px) and (max-height: 800px)';
+ * (shop3.css) */
+const ROW_Q = mq(...LAYOUT.wideMid);
 const rowShop = () => typeof matchMedia === 'function' && matchMedia(ROW_Q).matches;
 /** a landscape screen taller than a sideways phone and at least 900px wide (PC, tablet; a narrower window keeps the
  * edge drawer: eight slots and the jar need the room): the cards beside the hero, the skill row under them with Fight
  * beside it, and the full skill list as a sheet on demand (shop3.css .shop-wide, same query) */
-const WIDE_Q = '(min-aspect-ratio: 1001/1000) and (min-height: 501px) and (min-width: 900px)'; // wider than square: the upright rules (max-aspect-ratio: 1/1) never apply
+const WIDE_Q = mq(...LAYOUT.desk); // wider than square: the upright rules never apply
 const wideShop = () => typeof matchMedia === 'function' && matchMedia(WIDE_Q).matches && !phoneShop();
 /** keyboard shortcut badge (desktop only, CSS) */
 const kbd = (k: string) => `<kbd class="kb-hint" aria-hidden="true">${k}</kbd>`;
@@ -4876,7 +4877,7 @@ export function startUI(st: Stage) {
   // the town: crossing upright / wide / short landscape changes which card shows by itself (a card the player picked
   // stays picked)
   if (typeof matchMedia === 'function')
-    for (const q of ['(min-aspect-ratio: 1/1)', '(min-aspect-ratio: 1/1) and (max-height: 520px)'])
+    for (const q of [mq('wide'), SHORT_Q])
       matchMedia(q).addEventListener?.('change', () => {
         if (view === 'town' && !selected && !restoreOpen) render();
       });

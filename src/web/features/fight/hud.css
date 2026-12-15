@@ -60,12 +60,12 @@
 .fh-chips.open .fh-chip { box-shadow: 0 2px 6px rgba(8, 4, 24, 0.6); }
 .fh-more {
   display: inline-flex; align-items: center; height: var(--chip-h); padding: 0 8px; border-radius: 11px; cursor: pointer;
-  background: #352b63; border: 2px solid #d4c8f7; color: #fff4e4; font: 700 11.5px Kanit, sans-serif; line-height: 1;
+  background: #352b63; border: 2px solid #d4c8f7; color: #fff4e4; font: 700 max(var(--fs-min, 0px), 11.5px) Kanit, sans-serif; line-height: 1;
 }
 .fh-more:focus-visible { outline: 2px solid #ffe3a3; outline-offset: 1px; }
 .fh-chip {
   display: inline-flex; align-items: center; gap: 3px; height: 22px; min-height: 0; padding: 0 7px 0 1px; margin: 0; border-radius: 11px;
-  background: #1b1433; border: 2px solid var(--c); color: #fff4e4; font: 600 11.5px Kanit, sans-serif; white-space: nowrap; cursor: help;
+  background: #1b1433; border: 2px solid var(--c); color: #fff4e4; font: 600 max(var(--fs-min, 0px), 11.5px) Kanit, sans-serif; white-space: nowrap; cursor: help;
   box-shadow: none; line-height: 1;
 }
 .fh-chip.buff { border-color: #ffd572; }
@@ -73,7 +73,7 @@
 .fh-chip b:empty { display: none; }
 .fh-chip b { color: var(--c); font-weight: 700; }
 .fh-chip.buff b { color: #ffd572; }
-.fh-dn { font-size: 8px; font-style: normal; color: var(--c); margin-left: -1px; }
+.fh-dn { font-size: max(var(--fs-min, 0px), 8px); font-style: normal; color: var(--c); margin-left: -1px; }
 .fh-ring {
   --p: 1; width: 18px; height: 18px; border-radius: 50%; padding: 2px; box-sizing: border-box; display: flex; flex: none;
   background: conic-gradient(var(--c) calc(var(--p) * 360deg), #3a2f63 0);
@@ -85,7 +85,7 @@
 .fh-qs { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; background: rgba(42, 33, 80, 0.85); border-radius: 14px; }
 .fh-qw { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .fh-qw.s1 { align-items: flex-end; }
-.fh-ql { font: 500 11px Kanit, sans-serif; color: #9ccbff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.fh-ql { font: 500 max(var(--fs-min, 0px), 11px) Kanit, sans-serif; color: #9ccbff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .fh-qw.s1 .fh-ql { color: #ffb3c7; }
 .fh-ql b { color: #ffe3a3; font-weight: 600; }
 .fh-qfz { color: #8fd8ff; }
@@ -163,7 +163,7 @@
 .fh-ctxt small { font: 600 12px Kanit, sans-serif; color: #6a4b2a; }
 .fh-ctxt b { font: 700 clamp(22px, 5vw, 40px) Mitr, Kanit, sans-serif; color: #3a2b48; }
 
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   .fh-beat.on, .fq.fire, .fh-f.near .fh-barw::after { animation: none; }
   .fh-cut.on { animation: fh-cut-still var(--ms, 600ms) linear both; }
   @keyframes fh-cut-still { 0%, 100% { opacity: 0; transform: none; } 10%, 90% { opacity: 1; transform: none; } }
@@ -215,7 +215,7 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
 .fv-ctl:not(:has(.fv-cc)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
 /* big screens: roomier band */
-@media (min-width: 900px) and (min-height: 600px) {
+@media (--w-above-3xl) and (--h-above-sm) {
   .fh-band { padding: 10px 14px 8px; gap: 5px 16px; grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1fr); }
   .fh-por { width: 54px; height: 54px; }
   .fh-barw { --bar-h: 26px; }
@@ -229,7 +229,7 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
   .fi { font-size: 14px; }
   .fh-beat { left: 40px; }
 }
-@media (min-width: 1500px) and (min-height: 800px) {
+@media (--w-above-4xl) and (--h-above-lg) {
   .fh-por { width: 64px; height: 64px; }
   .fh-barw { --bar-h: 34px; }
   .fh-nm { font-size: 18px; }
@@ -238,7 +238,7 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
 }
 
 /* PC / tablet: the strip keeps one height, so the arena does not shrink as feed lines arrive */
-@media (min-aspect-ratio: 1/1) and (min-height: 501px) {
+@media (--wide) and (--h-above-sm) {
   #panel .fv2 .fh-feedw { padding: 5px 10px; }
   #panel .fv2 .fh-fh { display: none; }
   #panel .fv2 .fh-feed { -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
@@ -252,7 +252,7 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
 }
 
 /* upright: stacked */
-@media (max-aspect-ratio: 1/1) {
+@media (--upright) {
   body[data-view='fighting'] #panel, body[data-view='replay'] #panel { padding: 8px; }
   #panel .fightv.fv2 {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -270,7 +270,7 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
 }
 
 /* phone on its side: one screen, no scroll; the arena has the full height */
-@media (orientation: landscape) and (max-height: 500px) {
+@media (--wide) and (--h-sm) {
   body[data-view='fighting'] #panel, body[data-view='replay'] #panel { padding: 6px 8px; }
   #panel .fightv.fv2 {
     grid-template-columns: 148px minmax(0, 1fr) 148px;
@@ -282,19 +282,19 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
   .fh-band { padding: 5px 8px 4px; gap: 2px 8px; grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr); }
   .fh-por { width: 32px; height: 32px; border-width: 2px; }
   .fh-barw { --bar-h: 16px; }
-  .fh-nm { font-size: 11.5px; }
+  .fh-nm { font-size: max(var(--fs-min, 0px), 11.5px); }
   .fh-clock b { width: 32px; height: 32px; font-size: 12px; }
   .fh-chips { --chip-h: 20px; }
-  .fh-chip { height: 20px; font-size: 11px; }
+  .fh-chip { height: 20px; font-size: max(var(--fs-min, 0px), 11px); }
   .fh-chip .fh-w { display: none; }
   .fq { width: 30px; height: 30px; padding: 2px; }
   #panel .fv2 .fh-qw { padding: 4px 6px; }
-  .fh-ql { font-size: 10.5px; }
+  .fh-ql { font-size: max(var(--fs-min, 0px), 10.5px); }
   #panel .fv2 .fv-top { align-self: end; height: auto; flex-wrap: wrap; gap: 2px 8px; padding: 3px 6px; font-size: 12px; }
   .fv-stars i { width: 7px; height: 7px; }
   .fh-feedw { padding: 5px 7px; gap: 2px; }
   .fh-fh { display: none; }
-  .fi { font-size: 11.5px; gap: 5px; line-height: 1.2; align-items: flex-start; }
+  .fi { font-size: max(var(--fs-min, 0px), 11.5px); gap: 5px; line-height: 1.2; align-items: flex-start; }
   .fi > img, .fi-e, .fi-por { width: 18px; height: 18px; }
   .fi:nth-child(n + 6) { display: none; }
   .fv-ctl { grid-template-columns: 40px minmax(0, 1fr); gap: 4px; }
@@ -302,4 +302,16 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
   .fv-ctl:not(:has(.fv-cc)) { grid-template-columns: minmax(0, 1fr); }
   #panel .fv-ctl > button { min-height: 40px; font-size: 13px; border-radius: 12px; padding: 0 4px; }
   .fh-beat { left: 22px; font-size: 14px; }
+}
+
+/* ---------- fight on a narrow phone ---------- */
+/* fight on a 320-374 px phone: one star and "0/10" (ten stars pushed "Day 1" into a one-letter column and the hearts
+   onto two lines); smaller fighter pictures leave the names room */
+@media (--upright) and (--w-sm) {
+  .fv-top { flex-wrap: nowrap; gap: 8px; }
+  .fv-top .fv-day, .fv-top .fv-hearts { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .fv-top .fv-stars { flex: 0 1 auto; min-width: 0; }
+  .fv-top .fv-stars > :not(:last-child):not(:first-child) { display: none; }
+  .fh-band .fh-por { flex: none; width: 32px; height: 32px; }
+  .fh-band .fh-main { flex: 1 1 auto; min-width: 0; }
 }

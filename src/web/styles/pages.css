@@ -2,7 +2,7 @@
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---------- profile: name + rename ---------- */
-.mm-profile .pf-label { margin: 0; font-size: 0.8rem; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--m-gold); }
+.mm-profile .pf-label { margin: 0; font-size: max(var(--fs-min, 0px), 0.8rem); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--m-gold); }
 .mm-profile .pf-name { margin: 2px 0 10px; font-size: clamp(1.4rem, 3vw, 1.9rem); line-height: 1.1; word-break: break-word; }
 .pf-rename { display: flex; gap: 8px; align-items: stretch; }
 .pf-rename input {
@@ -16,14 +16,14 @@
 /* ---------- leaderboard ---------- */
 .lb-rule { margin: 8px 0 0; }
 .lb-you {
-  display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700;
+  display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: max(var(--fs-min, 0px), 0.72rem); font-weight: 700;
   background: #8ec9ff; color: #10203a; vertical-align: 1px;
 }
 .lb-mine {
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center;
   margin-top: 12px; padding: 10px 14px; border-radius: 16px; background: rgba(142, 201, 255, 0.1); border: 2px solid rgba(142, 201, 255, 0.55);
 }
-.lb-mine-h { grid-column: 1 / -1; font-size: 0.78rem; font-weight: 600; color: #b9dcff; text-transform: uppercase; letter-spacing: 1px; }
+.lb-mine-h { grid-column: 1 / -1; font-size: max(var(--fs-min, 0px), 0.78rem); font-weight: 600; color: #b9dcff; text-transform: uppercase; letter-spacing: 1px; }
 .lb-mine-r { font-size: 2rem; line-height: 1; color: var(--cream, #fff4e4); }
 .lb-mine-s { color: #dfe9ff; font-weight: 500; }
 .lb-mine.none { grid-template-columns: 1fr; }
@@ -50,10 +50,10 @@
 .lb-pod.p1 .lb-medal .ico { width: 28px; height: 28px; }
 .lb-pod.p3 .lb-medal { background: #e0a375; }
 .lb-pname { max-width: 100%; font-weight: 700; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lb-phero { font-size: 0.82rem; color: #c9bde9; min-height: 1.2em; }
+.lb-phero { font-size: max(var(--fs-min, 0px), 0.82rem); color: #c9bde9; min-height: 1.2em; }
 .lb-pwins, .lb-wl { display: inline-flex; align-items: baseline; gap: 3px; font-variant-numeric: tabular-nums; }
 .lb-pwins b, .lb-wl b { font-size: 1.15rem; color: var(--m-gold); }
-.lb-pwins span, .lb-wl span { font-size: 0.75rem; color: #c9bde9; margin-right: 4px; }
+.lb-pwins span, .lb-wl span { font-size: max(var(--fs-min, 0px), 0.75rem); color: #c9bde9; margin-right: 4px; }
 .lb-pwins em, .lb-wl em { font-style: normal; font-weight: 700; color: #ffb4b4; }
 .lb-step {
   align-self: stretch; margin-top: 8px; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 1.4rem;
@@ -69,15 +69,15 @@
   padding: 8px 12px; border-radius: 12px; background: rgba(26, 20, 64, 0.82); border: 2px solid rgba(185, 168, 255, 0.25);
 }
 .lb-row.me { border-color: #8ec9ff; background: rgba(142, 201, 255, 0.12); }
-.lb-headrow { background: none; border: none; padding-top: 0; padding-bottom: 0; font-size: 0.75rem; font-weight: 600; color: #c9bde9; text-transform: uppercase; letter-spacing: 0.5px; }
+.lb-headrow { background: none; border: none; padding-top: 0; padding-bottom: 0; font-size: max(var(--fs-min, 0px), 0.75rem); font-weight: 600; color: #c9bde9; text-transform: uppercase; letter-spacing: 0.5px; }
 .lb-rank { font-weight: 800; text-align: center; color: #e8e0ff; font-variant-numeric: tabular-nums; }
 .lb-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lb-hero { color: #c9bde9; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 560px) {
+.lb-hero { color: #c9bde9; font-size: max(var(--fs-min, 0px), 0.88rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (--w-lg) {
   .lb-row { grid-template-columns: 34px minmax(0, 1fr) auto; }
   .lb-row .lb-hero, .lb-headrow span:nth-child(3) { display: none; }
   .lb-podium { gap: 6px; }
-  .lb-pname { font-size: 0.85rem; }
+  .lb-pname { font-size: max(var(--fs-min, 0px), 0.85rem); }
 }
 
 /* chain mode: the profile page's on-chain card (app/ui.ts chainProfileCard) */

@@ -10,7 +10,7 @@
 .mk-money b { font-size: 16px; color: #ffe2a0; font-variant-numeric: tabular-nums; }
 .mk-money.big b { font-size: 19px; }
 .mk-money .ficon { width: 20px; height: 20px; }
-.mk-coin { display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff1b8, #f2c14e 55%, #b07a12); color: #6b4300; font: 700 11px/1 Kanit, system-ui, sans-serif; font-style: normal; box-shadow: 0 1px 0 #5a3a00; }
+.mk-coin { display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff1b8, #f2c14e 55%, #b07a12); color: #6b4300; font: 700 max(var(--fs-min, 0px), 11px)/1 Kanit, system-ui, sans-serif; font-style: normal; box-shadow: 0 1px 0 #5a3a00; }
 
 /* tabs: Buy · Sell · My listings */
 .mk-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
@@ -32,7 +32,7 @@
 .mk-q::placeholder, .mk-max::placeholder { color: #8f84b8; }
 .mk-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 6px; margin-bottom: 4px; }
 .mk-filters label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.mk-filters label > span { font-size: 11px; color: #d4c8f7; }
+.mk-filters label > span { font-size: max(var(--fs-min, 0px), 11px); color: #d4c8f7; }
 #panel .mk-reset { min-height: 40px; }
 
 /* rows: icon · name, rarity, what it does, note · price */
@@ -42,9 +42,9 @@
 .mk-row[hidden] { display: none; }
 .mk-row .it-big { pointer-events: auto; }
 .mk-price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
-.mk-price > small { font-size: 11px; color: #d4c8f7; white-space: nowrap; }
+.mk-price > small { font-size: max(var(--fs-min, 0px), 11px); color: #d4c8f7; white-space: nowrap; }
 .mk-pl { font-weight: 700; color: #ffe2a0; }
-.mk-rar { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: 2px; }
+.mk-rar { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; font-size: max(var(--fs-min, 0px), 11px); font-weight: 600; vertical-align: 2px; }
 .mk-r-common { background: rgba(212, 200, 247, 0.18); color: #d4c8f7; }
 .mk-r-rare { background: rgba(156, 203, 255, 0.22); color: #bfe0ff; }
 .mk-r-unique { background: linear-gradient(90deg, #f6d365, #fda085); color: #2b1a00; }
@@ -76,7 +76,7 @@
 .mk-sh-top small { font-size: 12px; color: #d4c8f7; }
 .mk-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; }
 .mk-fact { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: 12px; background: #211a40; }
-.mk-fact > small { font-size: 11px; color: #d4c8f7; }
+.mk-fact > small { font-size: max(var(--fs-min, 0px), 11px); color: #d4c8f7; }
 .mk-fact > b { font-size: 16px; color: #fff4e4; }
 .mk-hist { margin: 0; font-size: 13px; color: #fff4e4; }
 .mk-hist small { color: #d4c8f7; margin-right: 4px; }
@@ -93,7 +93,7 @@
 .mk-confirm small { color: #d4c8f7; }
 
 /* upright phone: filters two by two, rows tighter */
-@media (max-width: 560px) {
+@media (--w-lg) {
   .mk-long { display: none; }
   .mk-short { display: inline; }
   .mk-more { margin-bottom: 6px; }

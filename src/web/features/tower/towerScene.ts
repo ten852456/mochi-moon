@@ -616,6 +616,9 @@ export class TowerScene extends Phaser.Scene {
   }
 
   update(_t: number, dt: number) {
+    // still building in idle time (buildIdle): the effects layer and the bars do not exist yet (Phaser ran update
+    // before them: "Cannot read properties of undefined (reading 'update')" on opening the Tower, audit 2026-12-14)
+    if (this.todo) return;
     const k = Math.min(1, dt * 0.005);
     this.camZ += (this.tZ - this.camZ) * k;
     this.camY += (this.tY - this.camY) * k;

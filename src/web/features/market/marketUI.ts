@@ -6,6 +6,7 @@
 // Market items (Moonstone, Kit, Seals, Tower equipment) work only in the Tower, never in the Arena. Equipment is traded
 // between players only: no bot sells or buys it (owner 2026-12-03), so it is listed, never sold now.
 import { api, type MarketGear, type MarketView } from '../../app/api';
+import { matches } from '../../app/breakpoints';
 import { baseFx, gearName, leftShort, SLOT_WORD, SPECIAL_COL, specialFx, TIER_COL } from '../tower/gearFacts';
 import { SLOT_ICON } from '../tower/gearUI';
 import type { CharmKind, GearSlot, GearSpecial, GearTier } from '../../../sim/towerGear';
@@ -185,7 +186,7 @@ const ago = (t: number) => {
 
 // ---------------------------------------------------------------- screen
 /** wider than an upright phone: the filters stay unfolded (a phone folds them under "Filters & sort") */
-const wideScreen = () => typeof matchMedia !== 'function' || matchMedia('(min-width: 561px)').matches;
+const wideScreen = () => typeof matchMedia !== 'function' || matches('w-above-lg');
 const muted = (s: string) => `<p class="muted">${s}</p>`;
 const empty = (icon: string, title: string, hint: string, btn = '') => `<div class="mk-empty"><div class="mk-empty-i" aria-hidden="true">${icon}</div><b>${title}</b><p>${hint}</p>${btn}</div>`;
 const whereToGet = () =>

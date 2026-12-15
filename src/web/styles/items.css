@@ -46,7 +46,7 @@ button[data-item] { cursor: pointer; }
 .it-pick > small { width: 100%; text-align: right; font-size: 12px; color: #d4c8f7; }
 #panel .it-face { display: inline-flex; align-items: center; gap: 3px; min-height: 36px; padding: 2px 8px 2px 3px; border-radius: 12px; font-size: 12px; color: #fff4e4; --fill: #211a40; --sh: none; }
 #panel .it-face .tw-face { width: 28px; height: 28px; }
-.it-face-link { font-style: normal; font-weight: 700; font-size: 11px; padding: 1px 5px; margin-left: 2px; border-radius: 999px; color: #fff4e4; border: 1.5px solid var(--c, #ffd572); white-space: nowrap; }
+.it-face-link { font-style: normal; font-weight: 700; font-size: max(var(--fs-min, 0px), 11px); padding: 1px 5px; margin-left: 2px; border-radius: 999px; color: #fff4e4; border: 1.5px solid var(--c, #ffd572); white-space: nowrap; }
 .it-more { grid-column: 1 / -1; }
 .it-more > summary { cursor: pointer; font-size: 13px; color: #d4c8f7; padding: 4px 0; }
 .it-more p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0; }
@@ -58,7 +58,7 @@ button[data-item] { cursor: pointer; }
 .it-row:has(.it-pick) > .it-act { grid-column: 1 / -1; max-width: none; justify-content: flex-start; }
 .it-pick { justify-content: flex-start; align-items: center; }
 .it-pick > small { width: auto; margin-right: 4px; }
-@media (max-width: 600px) {
+@media (--w-lg) {
   .it-row { grid-template-columns: auto minmax(0, 1fr); }
   .it-act { grid-column: 1 / -1; max-width: none; justify-content: flex-start; }
   .it-pick { justify-content: flex-start; }
@@ -86,11 +86,11 @@ button[data-item] { cursor: pointer; }
 .it-row.v-card > .it-act { grid-column: 1 / -1; max-width: none; justify-content: flex-start; }
 .v-pips i { width: 16px; height: 6px; border-radius: 3px; background: #3a3360; } .v-pips i.on { background: var(--c); }
 .v-wearer { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 3px; border-radius: 14px; border: 2px solid var(--c); background: #1b1430; }
-.v-wearer .tw-face { width: 40px; height: 40px; } .v-wearer > span { display: flex; flex-direction: column; line-height: 1.15; } .v-wearer small { font-size: 11px; color: #d6cdf5; } .v-wearer b { color: var(--c); }
+.v-wearer .tw-face { width: 40px; height: 40px; } .v-wearer > span { display: flex; flex-direction: column; line-height: 1.15; } .v-wearer small { font-size: max(var(--fs-min, 0px), 11px); color: #d6cdf5; } .v-wearer b { color: var(--c); }
 .v-whos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 14px; background: rgba(21, 15, 40, 0.5); font-size: 13px; }
 .v-who { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 999px; background: #2a2049; border: 2px solid transparent; }
-.v-who .tw-face { width: 34px; height: 34px; } .v-who > span { display: flex; flex-direction: column; line-height: 1.15; } .v-who small { font-size: 11px; color: var(--c); }
-.v-who i { position: absolute; left: 22px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; background: var(--c); color: #1b1430; border: 2px solid #1b1430; }
+.v-who .tw-face { width: 34px; height: 34px; } .v-who > span { display: flex; flex-direction: column; line-height: 1.15; } .v-who small { font-size: max(var(--fs-min, 0px), 11px); color: var(--c); }
+.v-who i { position: absolute; left: 22px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: max(var(--fs-min, 0px), 11px); font-weight: 700; background: var(--c); color: #1b1430; border: 2px solid #1b1430; }
 .v-who.suggest { border-color: #ffd572; background: #3a2f14; } .v-who.suggest small { color: #ffd572; } .v-who.suggest i { background: #ffd572; }
 /* the run-end suggestion: put the new Seal on this hero */
 .re-equip { display: inline-flex; flex-wrap: wrap; gap: 6px; } .re-equip button { display: inline-flex; align-items: center; gap: 6px; } .re-equip .tw-face { width: 26px; height: 26px; }

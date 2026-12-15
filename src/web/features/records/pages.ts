@@ -12,6 +12,7 @@ import type { Explanation, Lock } from '../../../sim/explain';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { LINE_NAME, lineLabel } from '../../../sim/skills';
 import { LINES } from '../../../sim/types';
+import { mq } from '../../app/breakpoints';
 import { noteText, runBestText, type FinishRunResult, type FightNote, type LbEntry, type Leaderboard, type Period, type Profile, type RunSummary, type Scout } from './meta';
 import { esc } from '../../ui/html';
 import { buildCardHTML } from '../../ui/depthUI';
@@ -205,7 +206,7 @@ function defendBlock(d: OverData) {
 }
 
 /** the run-end screen is one column (layout.css stacks .over-box under this same query); ui.ts redraws when it flips */
-export const UPRIGHT_Q = '(max-aspect-ratio: 1/1)';
+export const UPRIGHT_Q = mq('upright');
 const uprightOver = () => typeof matchMedia === 'function' && matchMedia(UPRIGHT_Q).matches;
 
 export function runOverPage(d: OverData) {

@@ -55,7 +55,7 @@
 .hud-body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .hud-line { display: flex; align-items: baseline; gap: 5px; }
 .hud-hp .hud-n { color: var(--hp-hi); }
-.hud-tag { font-size: 11px; color: #c9c3f5; border: 1px solid rgba(201, 195, 245, 0.5); border-radius: 999px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }
+.hud-tag { font-size: max(var(--fs-min, 0px), 11px); color: #c9c3f5; border: 1px solid rgba(201, 195, 245, 0.5); border-radius: 999px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }
 .hud-bar { display: block; height: 9px; border-radius: 6px; background: rgba(10, 6, 30, 0.75); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
 .hud-bar > i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--hp), var(--hp-hi)); box-shadow: 0 0 8px rgba(255, 111, 154, 0.6); transition: width 0.6s var(--spring); }
 .hud-hp.low .hud-bar > i { background: linear-gradient(90deg, #ff4060, #ff8f9f); }
@@ -201,7 +201,7 @@
 .drag-card img { width: 42px; height: 42px; object-fit: contain; }
 .drag-card .dc-t { display: flex; flex-direction: column; line-height: 1.25; }
 .drag-card .dc-t b { font-size: 14px; }
-.drag-card .dc-t small { font-size: 11.5px; color: var(--lav, #c9bff0); }
+.drag-card .dc-t small { font-size: max(var(--fs-min, 0px), 11.5px); color: var(--lav, #c9bff0); }
 .drag-card .dc-price { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; font-size: 20px; font-weight: 600; color: var(--gold); text-shadow: var(--outline); }
 .drag-card .dc-price .coin-ico { width: 22px; height: 22px; }
 .drag-card.over { rotate: 0deg; border-color: #fff; }
@@ -248,12 +248,12 @@ body.skill-dragging .sell-jar { border-color: var(--gold); color: var(--cream, #
 .tt-delta i { font-style: normal; color: #8c86b8; }
 
 /* ---------- phone on its side ---------- */
-@media (orientation: landscape) and (max-height: 500px) {
+@media (--wide) and (--h-sm) {
   .shopv > .sv-top.hud { min-height: 48px; gap: 5px; overflow: visible; }
   .hud-chip { height: 44px; padding: 0 9px 0 7px; gap: 5px; border-radius: 14px; box-shadow: 0 3px 0 rgba(10, 6, 30, 0.55); }
   .hud-n { font-size: 22px; }
   .hud-of { font-size: 12px; }
-  .hud-k { font-size: 11px; }
+  .hud-k { font-size: max(var(--fs-min, 0px), 11px); }
   .hud-hp { min-width: 150px; }
   .hud-heart { width: 24px; height: 22px; }
   .hud-moon { width: 26px; height: 26px; }
@@ -267,7 +267,7 @@ body.skill-dragging .sell-jar { border-color: var(--gold); color: var(--cream, #
   .shopv .card.offer.can-up .offer-lv { display: none; }
   .up-badge { height: 24px; font-size: 13px; top: -10px; right: -5px; padding: 0 7px 0 6px; }
   body:not(.skill-dragging) .sell-jar { display: none; }
-  .sell-jar { min-height: 40px; padding: 4px 10px 4px 6px; font-size: 11.5px; bottom: -8px; margin-top: 6px; }
+  .sell-jar { min-height: 40px; padding: 4px 10px 4px 6px; font-size: max(var(--fs-min, 0px), 11.5px); bottom: -8px; margin-top: 6px; }
   .jar-ico { width: 28px; height: 26px; }
   .skilllist .put-here { min-height: 48px; padding: 4px 8px; }
   .put-here .ph-ico { width: 30px; height: 30px; }
@@ -275,7 +275,7 @@ body.skill-dragging .sell-jar { border-color: var(--gold); color: var(--cream, #
 }
 
 /* ---------- upright ---------- */
-@media (max-aspect-ratio: 1/1) {
+@media (--upright) {
   .shopv > .sv-top.hud { flex-wrap: wrap; gap: 6px; min-height: 0; }
   .hud-chip { height: 46px; padding: 0 10px 0 8px; gap: 6px; }
   .hud-hp { flex: 1 1 170px; min-width: 0; }
@@ -288,7 +288,7 @@ body.skill-dragging .sell-jar { border-color: var(--gold); color: var(--cream, #
   body.skill-dragging .sell-jar { position: fixed; left: 12px; right: 12px; top: 64px; bottom: auto; z-index: 50; margin: 0; }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   .hud-heart, .up-badge, .up-shine::before, .skilllist .put-here, .shopv .skillrow.up-pulse, .sell-jar.over .jar-ico { animation: none !important; }
   .hud-chip.bump, .gold-pill.bump, .pill.bump, .hud-chip.hit, .hud-star.fly svg, .shopv .skillrow.newpop, .shopv .skillrow.lvpop,
   .shopv .skillrow.lvpop .skill-icon, .shopv .skillrow.lvpop .lvpips i, .put-here.mode-drag { animation: none !important; }
@@ -303,8 +303,8 @@ body.skill-dragging .sell-jar { border-color: var(--gold); color: var(--cream, #
   background: linear-gradient(180deg, #fff3c4, #ffd36b) !important; color: #3a2400 !important; border: 2px solid #3a2400 !important;
   box-shadow: 0 8px 20px rgba(5, 3, 25, 0.55), 0 0 18px rgba(255, 226, 160, 0.6); animation: up-bob 1.2s ease-in-out infinite;
 }
-@media (max-aspect-ratio: 1/1) { .pick-go { display: inline-flex; } }
-@media (prefers-reduced-motion: reduce) { .pick-go { animation: none; } }
+@media (--upright) { .pick-go { display: inline-flex; } }
+@media (--reduced-motion) { .pick-go { animation: none; } }
 
 /* ---------- the last lost fight's tip, carried into the shop (ui.ts tipIds) ---------- */
 .shopv .card.offer.tip-pick { box-shadow: 0 0 0 3px #ffd56b, 0 0 18px rgba(255, 213, 107, 0.55); }
@@ -317,7 +317,7 @@ body.skill-dragging .sell-jar { border-color: var(--gold); color: var(--cream, #
 /* "you can still buy something" nudge before a fight (simple mode, once a day) */
 .shopv .card.offer.nudge { animation: nudge-glow 0.5s ease-in-out 3 alternate; }
 @keyframes nudge-glow { from { box-shadow: 0 0 0 0 rgba(255, 213, 107, 0); } to { box-shadow: 0 0 0 4px #ffd56b, 0 0 22px rgba(255, 213, 107, 0.8); } }
-@media (prefers-reduced-motion: reduce) { .shopv .card.offer.nudge { animation: none; box-shadow: 0 0 0 4px #ffd56b; } }
+@media (--reduced-motion) { .shopv .card.offer.nudge { animation: none; box-shadow: 0 0 0 4px #ffd56b; } }
 /* "▼ more cards" chip in the shop header while the shop panel can scroll further (ui.ts watchMoreBelow) */
 .more-below {
   display: none; flex: none; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; color: #2a1f4a;

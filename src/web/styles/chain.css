@@ -12,10 +12,10 @@
   font-size: 12px; white-space: nowrap; cursor: help; vertical-align: middle; position: relative;
   border: 1px dashed rgba(170, 164, 214, 0.38); color: var(--ch-mute); background: rgba(10, 8, 34, 0.35);
 }
-.pchip .pc-dir { font-style: normal; font-size: 9.5px; letter-spacing: -1px; opacity: 0.85; margin-right: 1px; }
+.pchip .pc-dir { font-style: normal; font-size: max(var(--fs-min, 0px), 9.5px); letter-spacing: -1px; opacity: 0.85; margin-right: 1px; }
 .pchip .pc-ico { width: 22px; height: 22px; object-fit: contain; flex: none; filter: grayscale(1) brightness(0.8); opacity: 0.6; }
 .pchip .pc-amt { font-weight: 600; font-variant-numeric: tabular-nums; }
-.pchip .pc-ok { position: absolute; left: 20px; top: -4px; font-style: normal; font-size: 10px; font-weight: 700; color: #1d3a1f;
+.pchip .pc-ok { position: absolute; left: 20px; top: -4px; font-style: normal; font-size: max(var(--fs-min, 0px), 10px); font-weight: 700; color: #1d3a1f;
   background: #b8f5c4; border-radius: 50%; width: 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center;
   box-shadow: 0 0 0 1.5px var(--ch-ink); }
 .pchip.rev .pc-ok { left: 16px; }
@@ -33,7 +33,7 @@
 
 /* shop card: "Pairs with:" */
 .pairs { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px 4px; margin-top: 5px; }
-.pairs-h { font-size: 11.5px; color: var(--mn-mute, var(--ch-mute)); margin-right: 2px; }
+.pairs-h { font-size: max(var(--fs-min, 0px), 11.5px); color: var(--mn-mute, var(--ch-mute)); margin-right: 2px; }
 .pairs .pchip { padding-right: 6px; }
 
 /* ---------- 2. connectors between rows ---------- */
@@ -143,7 +143,7 @@
 /* the panel sits above the list now; the list column no longer needs a side column for it */
 .shopv .list-wrap { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'list' 'tl'; }
 /* landscape PC: the skills column scrolls inside, so keep the chain panel pinned to its top */
-@media (min-width: 1000px) and (min-height: 550px) {
+@media (--w-above-3xl) and (--h-above-sm) {
   .shopv > .sv-sec .chain-panel { position: sticky; top: -12px; z-index: 7; }
 }
 
@@ -185,13 +185,13 @@
 @keyframes cpop-still { 0%, 100% { opacity: 0; } 12%, 80% { opacity: 1; } }
 .chain-pop.still { animation-name: cpop-still; }
 
-@media (max-width: 520px) {
-  .cg-lbl { font-size: 11.5px; padding: 1px 7px 1px 5px; }
+@media (--w-lg) {
+  .cg-lbl { font-size: max(var(--fs-min, 0px), 11.5px); padding: 1px 7px 1px 5px; }
   .pchip .pc-ico { width: 20px; height: 20px; }
   .ceq-ico { width: 26px; height: 26px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   .cgap.on .cg-line, .cg-bead, .cgap.fresh .cg-line, .cgap.fresh .cg-bead, .cgap.fresh .cg-lbl,
   .shopv .skillrow.synergy-preview, .drop-line.links, .skilllist .put-here { animation: none; }
   .cg-spark { display: none; }

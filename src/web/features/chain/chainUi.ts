@@ -7,6 +7,7 @@ import * as C from './chain';
 import { serverGameUrl } from './chainMode';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { L } from '../../../shared/i18n';
+import { mq } from '../../app/breakpoints';
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -74,7 +75,7 @@ const CSS = `
 #chain-badge .dot.sending,#chain-badge .dot.connecting,#chain-badge .dot.approve{background:#facc15;animation:cw-pulse 1s ease-in-out infinite}
 @keyframes cw-pulse{50%{opacity:.35}}
 #chain-badge .cw-full{display:inline-flex;align-items:center;gap:8px}
-#chain-badge .cw-net{font-size:11px;font-weight:700;padding:3px 7px;border-radius:999px;background:rgba(212,200,247,.16);color:#d4c8f7}
+#chain-badge .cw-net{font-size:max(var(--fs-min,0px),11px);font-weight:700;padding:3px 7px;border-radius:999px;background:rgba(212,200,247,.16);color:#d4c8f7}
 #chain-badge .cw-sol{color:#ffe3a3}#chain-badge .cw-state{color:#d4c8f7;font-weight:500}
 #chain-badge.cta{background:linear-gradient(180deg,#e0d6ff,#ab9ff2);color:#1c1530;border-color:transparent;font-weight:700}
 #chain-badge.cta:hover{filter:brightness(1.06)}
@@ -84,9 +85,9 @@ const CSS = `
 #chain-badge .cw-note.err{border-color:#f87171}
 /* the town's bar: the gear's size */
 .tn-top>#chain-badge{height:38px;margin-left:auto}.tn-strip~#chain-badge{margin-left:0}
-@media (max-aspect-ratio:1/1){.tn-top>#chain-badge{grid-row:1;grid-column:2;justify-self:end;margin-right:8px}}
+@media ${mq('upright')}{.tn-top>#chain-badge{grid-row:1;grid-column:2;justify-self:end;margin-right:8px}}
 /* phones and short windows, and the floating button: icon and dot only (a call to act keeps its short word) */
-@media (max-aspect-ratio:1/1),(max-height:520px){
+@media ${mq('upright')},${mq('h-sm')}{
   #chain-badge .cw-full{display:none}#chain-badge{width:38px;height:38px;padding:0;justify-content:center}
   #chain-badge.cta{width:auto;padding:0 12px}.tn-top>#chain-badge{height:34px;width:34px}.tn-top>#chain-badge.cta{width:auto}}
 /* the shop's own row (header folded away): its buttons' size */
@@ -137,7 +138,7 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 #chain-gate .cg-freenote{color:#b9addf}
 #chain-gate [data-g="login"].ghost{margin-top:4px}
 #chain-gate .cg-small a,#chain-gate .cg-small button{color:#ab9ff2;background:none;border:0;padding:0;font:inherit;text-decoration:underline;cursor:pointer}
-#chain-gate .cg-net{display:inline-block;margin-top:14px;padding:3px 10px;border-radius:999px;background:rgba(171,159,242,.14);color:#ab9ff2;font-size:11px;letter-spacing:.04em}
+#chain-gate .cg-net{display:inline-block;margin-top:14px;padding:3px 10px;border-radius:999px;background:rgba(171,159,242,.14);color:#ab9ff2;font-size:max(var(--fs-min,0px),11px);letter-spacing:.04em}
 #chain-modal{position:fixed;inset:0;z-index:10000;background:radial-gradient(ellipse at 50% 20%,rgba(40,26,90,.55),rgba(8,5,20,.72));
   display:flex;align-items:flex-start;justify-content:center;padding:64px 16px 16px;overflow:auto;animation:cm-in .18s ease}
 @keyframes cm-in{from{opacity:0}}
@@ -152,7 +153,7 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 #chain-modal .cm-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 10px}
 #chain-modal .cm-tile{background:rgba(20,14,50,.5);border:1px solid rgba(185,168,255,.25);border-radius:14px;padding:8px 10px;text-align:center}
 #chain-modal .cm-tile b{display:block;font:500 20px/1.2 Mitr,Kanit,${FONT};color:var(--moon,#ffe2a0)}
-#chain-modal .cm-tile small{color:#b9addf;font-size:11px}
+#chain-modal .cm-tile small{color:#b9addf;font-size:max(var(--fs-min,0px),11px)}
 #chain-modal .sec{background:rgba(20,14,50,.42);border:1px solid rgba(185,168,255,.18);border-radius:14px;padding:8px 12px;margin:8px 0}
 #chain-modal .row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:3px 0;flex-wrap:wrap}
 #chain-modal .k{color:#b9addf}#chain-modal .v{font-weight:500;text-align:right}
@@ -161,7 +162,7 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 #chain-modal button{font:500 13px/1 Kanit,${FONT};border:1px solid rgba(185,168,255,.45);background:rgba(62,50,134,.82);color:var(--cream,#fff3e2);
   border-radius:12px;padding:8px 14px;cursor:pointer}
 #chain-modal button:hover{border-color:var(--moon,#ffe2a0)}
-#chain-modal button[data-copy]{padding:3px 7px;font-size:11px;border-radius:8px;background:rgba(20,14,50,.5)}
+#chain-modal button[data-copy]{padding:3px 7px;font-size:max(var(--fs-min,0px),11px);border-radius:8px;background:rgba(20,14,50,.5)}
 #chain-modal button.warn{background:rgba(120,30,60,.5);border-color:rgba(248,113,113,.6);color:#fecaca}
 #chain-modal button.primary{background:linear-gradient(180deg,#fff0c2,#ffcf6b);color:#3a2400;border:none;box-shadow:0 0 18px rgba(255,217,138,.3)}
 #chain-modal .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:10px}
@@ -209,13 +210,13 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 @keyframes cb-spin{to{transform:rotate(360deg)}}
 #chain-busy .cb-txt{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
 #chain-busy .cb-title{font-weight:700;font-size:14px;color:#ffe9c2}
-#chain-busy .cb-steps{display:flex;gap:6px;align-items:center;font-size:11px;color:#a99fc6;flex-wrap:wrap}
+#chain-busy .cb-steps{display:flex;gap:6px;align-items:center;font-size:max(var(--fs-min,0px),11px);color:#a99fc6;flex-wrap:wrap}
 #chain-busy .cb-steps i{font-style:normal;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.06)}
 #chain-busy .cb-steps i.done{color:#86efac}#chain-busy .cb-steps i.now{color:#1c1530;background:#ab9ff2;font-weight:700}
-#chain-busy .cb-meta{font-size:11px;color:#a99fc6;display:flex;gap:8px;flex-wrap:wrap}
-#chain-busy .cb-meta code{font-size:11px;color:#d4c8f7}
+#chain-busy .cb-meta{font-size:max(var(--fs-min,0px),11px);color:#a99fc6;display:flex;gap:8px;flex-wrap:wrap}
+#chain-busy .cb-meta code{font-size:max(var(--fs-min,0px),11px);color:#d4c8f7}
 #chain-busy .cb-note{font-size:12px;color:#e9e1ff}
-#chain-busy .cb-slow{font-size:11px;color:#facc15}
+#chain-busy .cb-slow{font-size:max(var(--fs-min,0px),11px);color:#facc15}
 @media (prefers-reduced-motion:reduce){#chain-busy .cb-orbit::after{animation:none}#chain-busy,#chain-busy .cb-card{transition:none}}
 `;
 
@@ -263,7 +264,7 @@ function renderBadge() {
 }
 
 /** keep the button in the bar the screen shows (screens redraw their bars, and the bars hide by screen size) */
-const UPRIGHT = matchMedia('(max-aspect-ratio: 1/1)');
+const UPRIGHT = matchMedia(mq('upright'));
 function placeBadge() {
   const shown = (el: Element | null): el is HTMLElement => !!el && el.getClientRects().length > 0;
   const town = document.querySelector('#panel .tn-top');

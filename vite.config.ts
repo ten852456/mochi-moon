@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { siteFacts } from './src/web/landing/siteFacts';
 import { wikiFacts } from './src/web/wiki/wikiFacts';
+import { expandMedia } from './src/web/app/breakpoints';
 
 /** the game version (package.json) for the client: release notes and the "new version" banner */
 const VERSION = JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8')).version as string;
@@ -14,6 +15,12 @@ export default defineConfig({
   // __SITE__: what the landing page quotes from the game code (its browser bundle has no sim in it)
   // __WIKI__: the same for the wiki page (/wiki): every rule number and the game's own rule texts
   define: { __APP_VERSION__: JSON.stringify(VERSION), __SITE__: JSON.stringify(siteFacts()), __WIKI__: JSON.stringify(wikiFacts()) },
+  // the media tokens of src/web/app/breakpoints.ts: `@media (--upright) and (--w-xl)` becomes the real query
+  css: {
+    postcss: {
+      plugins: [{ postcssPlugin: 'mochi-media', AtRule: { media: (at) => void (at.params = expandMedia(at.params, at.source?.input.file)) } }],
+    },
+  },
   plugins: [
     {
       // dev only: /play, /admin, /wiki and /playtest (no trailing slash, query kept) are their pages, as the production server does;

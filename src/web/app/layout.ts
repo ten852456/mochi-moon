@@ -134,9 +134,14 @@ function setCamCentre(p: Placed, cx: number, cy: number) {
   panX = (GW / 2 - cx) * p.s;
   panY = (GH / 2 - cy) * p.s;
 }
-/** the camera that puts the canvas and its margins in the middle of the free area */
+/**
+ * The camera that puts the canvas and its margins in the middle of the free area. Across, an upright screen centres
+ * on the slot itself: what narrows its free area there is small corner chips (the zoom buttons, the idle tip), and
+ * centring on what they left pushed the zoomed-out town to one side, with more to drag one way than the other
+ * (owner, phone, 2026-12-14). A wide screen's Today card covers a real part of the map: it keeps the free area.
+ */
 const homeCentre = (p: Placed): [number, number] => [
-  GW / 2 - (p.free.x + p.free.w / 2 - p.rw / 2) / p.s,
+  GW / 2 - (window.innerWidth < window.innerHeight ? 0 : (p.free.x + p.free.w / 2 - p.rw / 2) / p.s),
   GH / 2 - ((world?.margin.top ?? 0) - (world?.margin.side ?? 0)) / 2 - (p.free.y + p.free.h / 2 - p.rh / 2) / p.s,
 ];
 

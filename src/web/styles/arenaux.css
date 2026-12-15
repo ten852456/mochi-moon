@@ -21,7 +21,7 @@ body:not(.info-detail) .shopv .card.offer:not(.star-card) .offer-name { margin-t
 #panel .sv-fight .fightbtn.finding { --fill: #b9b0d6; flex-direction: row; cursor: progress; }
 .sv-fight .fightbtn .fb-find { font-size: 15px; font-weight: 600; white-space: nowrap; animation: fb-find 0.9s ease-in-out infinite alternate; }
 @keyframes fb-find { from { opacity: 0.55; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .sv-fight .fightbtn .fb-find { animation: none; } }
+@media (--reduced-motion) { .sv-fight .fightbtn .fb-find { animation: none; } }
 /* the result of a fight that ran here because the server could not be reached */
 .rv-offline { margin: 4px 0; padding: 6px 10px; border-radius: 10px; font-size: 13px; line-height: 1.35; color: var(--ink, #3a2b48); background: var(--m-moon, #ffe3a3); border: 2px solid var(--ink-deep, #150e27); }
 
@@ -48,7 +48,7 @@ body:not(.info-detail) .shopv .card.offer:not(.star-card) .offer-name { margin-t
 
 /* ---- fight: one speed button; in simple mode (no log) the arena takes the full width ---- */
 .mm-speed .speed-cycle { min-width: 64px; font-weight: 700; font-variant-numeric: tabular-nums; }
-@media (min-aspect-ratio: 1/1) { /* sideways: the upright layout (layout.css, max-aspect-ratio 1/1) stacks the arena over the side */
+@media (--wide) { /* sideways: the upright layout (layout.css, max-aspect-ratio 1/1) stacks the arena over the side */
   body:not(.info-detail) .fightv { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   body:not(.info-detail) .fightv .fv-side { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 8px 14px; }
   body:not(.info-detail) .fightv .fv-side .fv-dots { margin: 0; }
@@ -56,6 +56,6 @@ body:not(.info-detail) .shopv .card.offer:not(.star-card) .offer-name { margin-t
   body:not(.info-detail) .fightv .fv-slot { aspect-ratio: auto; height: 100%; }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   .coach, .coach-ico { animation: none !important; }
 }

@@ -15,7 +15,7 @@ header .vol-btn { min-width: 44px; min-height: 44px; padding: 0 6px; font-size: 
 .vol-row input[type=range] { width: 100%; accent-color: #ffcf6b; height: 28px; cursor: pointer; }
 .vol-mute { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; color: #d8d0f4; cursor: pointer; }
 .vol-mute input { width: 18px; height: 18px; accent-color: #ff9cb8; }
-@media (max-height: 500px), (max-width: 420px) {
+@media (--h-sm), (--w-md) {
   header .vol-btn { min-width: 34px; min-height: 34px; font-size: 15px; }
   .vol-panel { top: 46px; padding: 8px 12px 10px; max-height: calc(100dvh - 54px); }
   .vol-row { padding: 2px 0; }

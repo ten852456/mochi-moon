@@ -38,15 +38,15 @@
   100% { opacity: 0; transform: rotate(var(--a)) translateY(-110px) rotate(540deg); }
 }
 .mm-result.won { box-shadow: 0 0 0 2px rgba(255, 207, 107, 0.5), 0 0 26px rgba(255, 207, 107, 0.35); }
-@media (max-height: 500px) {
+@media (--h-sm) {
   .win-reward { padding: 6px 8px 8px; margin-top: 6px; }
   .wr-title { font-size: 16px; }
   .wr-star { width: 16px; height: 16px; }
   .wr-stars { margin: 4px 0; }
   .wr-chip { font-size: 12px; padding: 2px 8px; }
 }
-@media (prefers-reduced-motion: reduce) { .win-reward, .wr-star.new, .wr-chip, .wr-bit { animation: none; } .wr-bit { display: none; } }
-@media (max-height: 500px) {
+@media (--reduced-motion) { .win-reward, .wr-star.new, .wr-chip, .wr-bit { animation: none; } .wr-bit { display: none; } }
+@media (--h-sm) {
   /* phones on their side: one compact line (title + stars), the "Wins x/10" line is the stars already */
   .mm-result.won > p:last-of-type { display: none; }
   .win-reward { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 4px; }

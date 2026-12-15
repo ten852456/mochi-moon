@@ -9,6 +9,21 @@
    Skins: set --skin-btn / --skin-panel / --skin-card to a border-image value to swap in painted 9-slice art.
    ========================================================================== */
 
+/* ---------- responsive tokens (the screen sizes themselves: src/web/app/breakpoints.ts) ----------
+   --fs-min: the smallest text. Every font size under 12 px is written max(var(--fs-min, 0px), <size>), so a touch
+             screen reads at least 12 px and a mouse screen keeps the denser desktop sizes.
+   --tap:    the smallest tap area on a touch screen. A button smaller than that gets an invisible ::after around it
+             (buttons draw nothing with ::after), so the tap reaches 44 px and nothing on the screen moves. */
+@media (--touch) {
+  :root { --fs-min: 12px; --tap: 44px; }
+  /* <small> with no size of its own: the browser's "smaller" (5/6 of its parent), floored too */
+  :where(small) { font-size: max(var(--fs-min), 0.8333em); }
+  /* :where() keeps both rules at zero specificity, so a button's own position always wins. Not the shop's page dots:
+     they sit 8 px apart, and each one's area took the taps meant for the one before */
+  :where(button:not(.pg-dot), summary, [role='button']) { position: relative; }
+  :where(button:not(.pg-dot), summary, [role='button'])::after { content: ''; position: absolute; inset: min(0px, (100% - var(--tap)) / 2); }
+}
+
 :root {
   --ink: #3a2b48;
   --ink-deep: #150e27;
@@ -306,7 +321,7 @@ body.skill-dragging .sell-jar { border-color: var(--m-gold); box-shadow: 0 0 0 3
 .pick-rules { text-shadow: none; }
 
 /* phones held sideways: thinner edges so nothing grows */
-@media (max-height: 500px) {
+@media (--h-sm) {
   .glass, .sv-sec, .mm-card, .mm-result, .over-detail, .modal-box, .tut, .vol-panel, .mm-over, .shopv > .sv-fight, .pick-rules {
     border-width: 2.5px; border-radius: 18px; box-shadow: 0 3px 0 var(--ink-deep), 0 10px 20px rgba(8, 4, 24, 0.3); outline-offset: -6px;
   }
@@ -314,7 +329,7 @@ body.skill-dragging .sell-jar { border-color: var(--m-gold); box-shadow: 0 0 0 3
   #panel button, .modal button, .tut button { border-width: 2px; }
   #stage-clip { box-shadow: 0 0 0 2px var(--ink-deep), 0 0 0 4px #e8c98a, 0 0 0 6px var(--ink-deep), 0 4px 0 6px var(--ink-deep); }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (--reduced-motion) {
   #panel button, header button { transition: none; }
 }
 
@@ -349,11 +364,11 @@ body.skill-dragging .sell-jar { border-color: var(--m-gold); box-shadow: 0 0 0 3
    every pixel of height goes to the game. Header buttons show only their icon, the HUD is slimmer,
    the shop drops its small arena picture (the fight screen shows the arena) and panels scroll inside.
    ========================================================================== */
-@media (orientation: landscape) and (max-height: 500px) {
+@media (--wide) and (--h-sm) {
   header .hb-l, header .ib-l { display: none; }
   header .cx-open, header .tut-open, header .info-btn { min-width: 36px; padding: 0 8px; }
 }
-@media (orientation: landscape) and (max-height: 420px) {
+@media (--wide) and (--h-xs) {
   :root { --hh: 34px; --gap: 6px; --pad: 5px; }
   header > b { font-size: 15px; }
   header button, header .lang button, header .tut-open, header .mute-btn { min-height: 28px !important; }

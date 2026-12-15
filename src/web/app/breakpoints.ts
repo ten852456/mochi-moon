@@ -12,7 +12,7 @@
  * - height: h-xs ≤ 430 (a phone on its side with its browser bars), h-sm ≤ 500 (any phone on its side: the "short"
  *   layouts), h-md ≤ 700 (a short upright phone, a browser bar showing), h-lg ≤ 800 (a laptop, a tablet on its side).
  * - width: w-xs ≤ 359 (320 px phones), w-sm ≤ 389 (360-375 px), w-md ≤ 429 (390-414 px; 430 px phones are past
- *   it), w-lg ≤ 560 (a narrow panel), w-xl ≤ 640 (every phone held up), w-2xl ≤ 760, w-3xl ≤ 900 (a tablet held
+ *   it), w-ml ≤ 440 (every phone held up, the 430 px Pro Max too: the header's phone rules), w-lg ≤ 560 (a narrow panel), w-xl ≤ 640 (every phone held up), w-2xl ≤ 760, w-3xl ≤ 900 (a tablet held
  *   up), w-4xl ≤ 1180 (a small laptop). The `above-` tokens are their exact opposites.
  * - input: `touch` (a finger: 44 px tap areas), `mouse` (hover and a fine pointer: key hints, hover cards),
  *   `reduced-motion`.
@@ -35,6 +35,7 @@ export const MEDIA = {
   'w-xs': '(max-width: 359px)',
   'w-sm': '(max-width: 389px)',
   'w-md': '(max-width: 429px)',
+  'w-ml': '(max-width: 440px)',
   'w-lg': '(max-width: 560px)',
   'w-xl': '(max-width: 640px)',
   'w-2xl': '(max-width: 760px)',

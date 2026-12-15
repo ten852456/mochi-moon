@@ -529,7 +529,7 @@ body[data-view='fighting'] #ambient *, body[data-view='replay'] #ambient * { ani
 }
 
 /* narrow phones: the "how to play" button shows just "?" (its full label stays for screen readers) */
-@media (--w-md) {
+@media (--w-ml) {
   header { gap: 6px; padding: 0 8px; }
   header > b { font-size: 18px; }
   header .tut-open { font-size: 0; padding: 0; min-width: 44px; }

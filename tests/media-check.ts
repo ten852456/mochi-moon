@@ -40,7 +40,7 @@ check(threw, 'an unknown token stops the build');
 // the width and height steps go one way: each wider (taller) than the one before
 const px = (k: keyof typeof MEDIA) => Number(/(\d+)px/.exec(MEDIA[k])?.[1]);
 const steps = (ks: (keyof typeof MEDIA)[]) => ks.every((k, i) => i === 0 || px(k) > px(ks[i - 1]));
-check(steps(['w-xs', 'w-sm', 'w-md', 'w-lg', 'w-xl', 'w-2xl', 'w-3xl', 'w-4xl']), 'width steps grow');
+check(steps(['w-xs', 'w-sm', 'w-md', 'w-ml', 'w-lg', 'w-xl', 'w-2xl', 'w-3xl', 'w-4xl']), 'width steps grow');
 check(steps(['h-xs', 'h-sm', 'h-md', 'h-lg']), 'height steps grow');
 check(px('w-above-xs') === px('w-xs') + 1 && px('w-above-lg') === px('w-lg') + 1 && px('w-above-xl') === px('w-xl') + 1 && px('w-above-3xl') === px('w-3xl') + 1, 'each above- token starts 1 px past its step');
 check(px('h-above-sm') === px('h-sm') + 1 && px('h-above-lg') === px('h-lg') + 1, 'each above- height starts 1 px past its step');

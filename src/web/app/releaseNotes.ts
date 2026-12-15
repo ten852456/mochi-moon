@@ -18,6 +18,22 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.16',
+    date: '2026-12-15',
+    th: [
+      'มือถือและแท็บเล็ต: ตัวหนังสืออ่านง่ายขึ้น ปุ่มใหญ่ขึ้นกดง่าย ทุกหน้าจอพอดีจอแม้จอแคบแค่ 320 px',
+      'ร้านค้าบนมือถือ: เลื่อนแถวการ์ดลื่นขึ้น การ์ดเล็กลง เห็นได้หลายใบพร้อมรูป',
+      'รายการสกิลบนมือถือ: ลากจากขอบซ้ายเพื่อย้าย ปัดซ้ายเพื่อขาย แตะเพื่อเปิดต้นสกิล',
+      'ป้ายแพ้ชนะหลังจบไฟต์เป็นภาพวาดใหม่',
+    ],
+    en: [
+      'Phones and tablets: easier-to-read text, bigger buttons, and every screen fits, even 320 px wide',
+      'Phone shop: the card row scrolls smoothly, with smaller cards so you see several at once, pictures included',
+      'Phone skill list: drag from the left edge to move, slide left to sell, tap to open the skill tree',
+      'New painted win and lose ribbons after a fight',
+    ],
+  },
+  {
     v: '0.0.15',
     date: '2026-12-12',
     th: [

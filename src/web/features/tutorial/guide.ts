@@ -48,6 +48,11 @@ interface Step {
    */
   paged?: boolean;
   enter?: () => void;
+  /**
+   * Other controls that do the same thing as the target: taps on them go through too (the town step: the big Play
+   * button enters the Arena just like the building on the map, and a new player reaches for it first).
+   */
+  also?: () => Element[];
 }
 
 const $ = (sel: string) => document.querySelector(sel);
@@ -107,6 +112,7 @@ const STEPS: Step[] = [
     id: 'town',
     view: 'town',
     target: arenaTarget,
+    also: () => [...document.querySelectorAll('[data-a="enterArena"]')],
     text: () => L('นี่คือสนามประลอง แตะเพื่อเข้าไปสู้!', 'This is the Arena. Tap it to go in and fight!'),
     done: () => H.view() === 'title',
   },
@@ -396,7 +402,13 @@ function guard(e: Event) {
   else if ((e as TouchEvent).touches?.[0]) [x, y] = [(e as TouchEvent).touches[0].clientX, (e as TouchEvent).touches[0].clientY];
   const h = holeRect;
   if (h && x >= h.left && x <= h.right && y >= h.top && y <= h.bottom) return;
+  if (t && (STEPS[idx]?.also?.() ?? []).some((el) => el.contains(t))) return;
   e.stopPropagation();
+  // a blocked tap is not silent: the spotlight flashes, so the player sees where the guide wants the tap
+  if (e.type === 'pointerdown' && h && !ring.classList.contains('gd-nudge')) {
+    ring.classList.add('gd-nudge');
+    ring.addEventListener('animationend', () => ring.classList.remove('gd-nudge'), { once: true });
+  }
   // touchstart/pointerdown keep their default so the page can still be scrolled with a finger
   if (e.type === 'click' || e.type === 'mousedown' || e.type === 'dblclick' || e.type === 'contextmenu') e.preventDefault();
 }

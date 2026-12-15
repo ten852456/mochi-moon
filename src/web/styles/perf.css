@@ -1,15 +1,17 @@
 /* Graphics tiers (perf.ts sets html[data-perf]). Loaded last so it wins.
-   medium: half the night sky, no glass blur (blur repaints whatever scrolls under it)
+   medium: half the night sky and no lanterns, no glass blur (blur repaints whatever scrolls under it)
    low:    no night sky, no decorative loops and glows that repaint every frame.
            Pulses that tell the player something (guide, upgrade ready, low HP, last chance) stay. */
 
 html[data-perf='medium'] #ambient .amb-x { display: none; }
+html[data-perf='medium'] #ambient .amb-lantern { display: none; } /* the sky's biggest glows: a large layer each */
 html[data-perf='medium'] .sv-fight,
 html[data-perf='low'] .sv-fight { backdrop-filter: none; }
 
 html[data-perf='low'] #ambient { display: none; }
 html[data-perf='low'] header .logo-moon,
 html[data-perf='low'] .hud-heart { animation: none; filter: none; }
+html[data-perf='low'] header .logo-moon::after { display: none; }
 html[data-perf='low'] .hero-art svg,
 html[data-perf='low'] .mm-sky i,
 html[data-perf='low'] .mm-over.won .mm-over-hero .hero-art svg,

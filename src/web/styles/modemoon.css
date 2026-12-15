@@ -22,8 +22,15 @@
   border-radius: 50%; border: 0; cursor: pointer; overflow: visible;
   --fill: radial-gradient(circle at 40% 35%, #fffaf0, #fff4e4 55%, #ffe3a3);
   --sh: 0 0 34px rgba(255, 227, 163, 0.75);
-  animation: amm-pulse 2.6s ease-in-out infinite; transition: transform 0.25s ease;
+  transition: transform 0.25s ease;
 }
+/* the moon breathes: a light layer fades in and out on the compositor (a filter pulse repainted the moon every frame) */
+#panel .amm-moon::before {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 40% 35%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.22) 70%);
+  opacity: 0; animation: amm-pulse 2.6s ease-in-out infinite;
+}
+#panel .amm-moon.amm-ranked::before { background: radial-gradient(circle, transparent 0 58%, rgba(255, 240, 200, 0.32) 64%, transparent 71%); }
 #panel .amm-moon:hover:not(:disabled), #panel .amm-moon:focus-visible { transform: scale(1.1); }
 #panel .amm-moon .amm-crater { position: absolute; border-radius: 50%; background: rgba(214, 190, 150, 0.45); }
 .amm-crater.c1 { left: 20%; top: 24%; width: 20%; height: 20%; }
@@ -41,7 +48,7 @@
   border: 2px dashed rgba(255, 213, 114, 0.55); animation: amm-spin 30s linear infinite;
 }
 @keyframes amm-spin { to { transform: rotate(360deg); } }
-@keyframes amm-pulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.12); } }
+@keyframes amm-pulse { 50% { opacity: 1; } }
 
 #panel .amm-chip {
   display: inline-grid; grid-template-columns: auto auto; grid-template-areas: 'ico name' 'ico meta' 'ico hint';
@@ -173,7 +180,7 @@ body[data-moon] #panel { background-color: #0d0820; }
   .amm-medal { width: 48px; }
 }
 @media (--reduced-motion) {
-  #panel .amm-moon, #panel .amm-moon.amm-ranked::after { animation: none; }
+  #panel .amm-moon, #panel .amm-moon::before, #panel .amm-moon.amm-ranked::after { animation: none; }
 }
 
 

@@ -20,6 +20,13 @@
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.04); opacity: 0.55; }
 }
+/* a tap the guide blocked: the spotlight jumps twice so the player sees where to tap (guide.ts guard) */
+.gd-ring.gd-nudge { animation: gd-nudge 0.5s ease-out 2; }
+@keyframes gd-nudge {
+  0% { transform: scale(1); opacity: 1; }
+  40% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
 /* no target: a centred card on a fully dimmed screen */
 .gd-root.nohole .gd-hole { left: 50% !important; top: 50% !important; width: 0 !important; height: 0 !important; transition: none; }
 .gd-root.nohole .gd-ring { display: none; }
@@ -57,6 +64,8 @@
 }
 @media (--reduced-motion) {
   .gd-ring { animation: none; }
+  /* no jump: the ring turns white for a moment instead */
+  .gd-ring.gd-nudge { animation: gd-nudge-still 0.4s linear 2; }
   .gd-hole, .gd-ring, .gd-bubble { transition: none; }
 }
 
@@ -75,3 +84,4 @@
 .gd-zones { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .gd-help-box .gd-zones button { min-height: 36px; }
 .gd-help-x { position: absolute; top: 8px; right: 8px; min-width: 44px; }
+@keyframes gd-nudge-still { 0%, 100% { border-color: var(--gd-gold); } 50% { border-color: #fff; } }

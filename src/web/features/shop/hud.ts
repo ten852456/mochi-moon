@@ -95,9 +95,13 @@ export function rollNumber(el: HTMLElement | null, from: number, to: number) {
   if (from === to || reduced()) return;
   replay(el.closest('.gold-pill, .pill, .hud-chip'), 'bump', 450);
   const t0 = performance.now();
+  // write only when the number shown changes: every write lays the HUD out again, and a 3 → 0 roll has 4 numbers
+  // to show over ~24 frames (writing each frame cost a layout per frame on a slow phone)
+  let shown = from;
   const step = (t: number) => {
     const k = Math.min(1, (t - t0) / 400);
-    el.textContent = String(Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))));
+    const n = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+    if (n !== shown) el.textContent = String((shown = n));
     if (k < 1) requestAnimationFrame(step);
   };
   el.textContent = String(from);

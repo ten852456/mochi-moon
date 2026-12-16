@@ -21,7 +21,7 @@ import { HEROES_BY_ID } from '../../../sim/heroes';
 import { hashSeed } from '../../../sim/rng';
 import { TPS } from '../../../sim/combat';
 import { music } from '../../art/audio';
-import { towerMusic } from '../../art/assets';
+import { towerMusic, type MusicTrack } from '../../art/assets';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import { MONSTERS_BY_ID, type MonsterKind } from '../../../sim/monsters';
 import { MOD_NAME, REST_EVERY, SEAL_DEFS, SEAL_LINK_P, TOWER_FLOORS, fightSecs, replayFloor, type FloorLog, type ModId, type Token } from '../../../sim/tower';
@@ -175,6 +175,8 @@ interface Bar {
 class Cancelled extends Error {}
 
 export class TowerScene extends Phaser.Scene {
+  /** the Knight demo's music in place of the floors' zone pieces */
+  demoMusic?: MusicTrack;
   /** playback speed: 1, 2 or 4 */
   speed = 2;
   mode: TowerMode = 'tower';
@@ -430,7 +432,7 @@ export class TowerScene extends Phaser.Scene {
     this.show = show;
     this.hooks = {};
     this.resetRooms();
-    music(towerMusic(1));
+    music(this.demoMusic ?? towerMusic(1));
     const z = 0.75;
     this.camZ = this.tZ = z;
     this.camY = this.tY = this.clampY(BASE - 70, z);
@@ -491,7 +493,7 @@ export class TowerScene extends Phaser.Scene {
       this.roof.setAlpha(0);
     }
     this.applyCam();
-    music(towerMusic(n));
+    music(this.demoMusic ?? towerMusic(n));
     this.given = res;
     const gen = this.gen;
     let done = false;

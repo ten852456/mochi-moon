@@ -4,16 +4,16 @@
  * cut-scene (the garden zone's intro) and her fight, which ends with her Body Slam. Under the scene, the arena's skill
  * queue (hud.css: cooldown rings, the next skill glows, a used skill pops) with his portrait and HP. The page that
  * hosts it (ui.ts) puts the Tower scene on screen (`DemoHost`). Starts at once for a new player (no question first);
- * "I already play: connect my wallet" is always there.
+ * "I already play: connect my wallet" is always there. Every skill shows the game's tooltip (ui.ts tipFor `k:<id>`).
+ * The fights play to the arena's battle music. When the Knight falls the screen fades to black and the story starts.
  * Plays with no wallet, no account, no server call and no transaction. Its state lives in sessionStorage
  * (`mm.demo.run`, cleared at the end): a reload continues the demo, nothing of it ever reaches the real game.
  *
- * Ends with the defeat, then the story (the prologue, framed as the Knight waking in the real world of Mochi Moon),
- * then resolves: the caller goes on to the wallet onboarding.
+ * Ends with the Knight's fall, a fade to black, then the story (the prologue), then resolves: the caller goes on to the
+ * wallet onboarding.
  */
 import { L } from '../../../shared/i18n';
-import { playPrologue, playStory, replayZone } from '../story/story';
-import type { Panel } from '../story/storyData';
+import { playPrologue, replayZone } from '../story/story';
 import type { TowerScene, ClimbShow } from '../tower/towerScene';
 import type { TowerClimbView } from '../../app/api';
 import { skillIcon, LINE_COLORS, type LineIconId } from '../../art/assets';
@@ -32,7 +32,6 @@ import './demo.css';
 const RUN_KEY = 'mm.demo.run';
 /** the demo was played to the end (or skipped) in this browser: a UX mark only, never progress */
 export const DEMO_DONE_KEY = 'mm.onboard.demoDone';
-const IMG = `${import.meta.env.BASE_URL}assets/img/`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export const demoDone = () => { try { return localStorage.getItem(DEMO_DONE_KEY) === '1'; } catch { return false; } };
@@ -44,14 +43,6 @@ function loadRun(): DemoState | null {
   } catch { return null; }
 }
 function saveRun(s: DemoState) { try { sessionStorage.setItem(RUN_KEY, JSON.stringify(s)); } catch { /* private mode */ } }
-
-/** the story's last panel: the Knight wakes in the real Mochi Moon (story art reused; no narration clip) */
-const OUTRO: Panel = {
-  id: 'demo-wake', img: 'story-hope', voice: '', ms: 7000,
-  th: 'อัศวินลืมตาตื่น... นั่นเป็นแค่ฝันถึงหอคอย ตอนนี้คุณอยู่ในโลกจริงของโมจิมูน ที่ทุกไฟต์ ทุกฮีโร่ และทุกอย่างที่สร้าง เป็นของคุณจริงๆ',
-  en: 'The Knight wakes... it was only a dream of the Tower. Now you stand in the real Mochi Moon, where every fight, every hero and everything you build is truly yours.',
-  cam: [{ x: 0, y: 2, s: 1.16 }, { x: 0, y: -2, s: 1.06 }], fx: 'stars', glow: '#ffe08a',
-};
 
 /** what the game page gives the demo: the Tower scene on screen, and the way back */
 export interface DemoHost {
@@ -109,7 +100,7 @@ class KnightBar {
   setSkills(skills: string[], hp?: { hp: number; max: number }) {
     this.skills = skills;
     this.el.querySelector('.fh-q')!.innerHTML = skills
-      .map((id) => `<span class="fq" style="--c:${lineColor(id)};--p:1" title="${esc(skillName(id))}"><img src="${skillIcon(id)}" alt="${esc(skillName(id))}"></span>`)
+      .map((id) => `<span class="fq" style="--c:${lineColor(id)};--p:1" data-tip="k:${id}"><img src="${skillIcon(id)}" alt="${esc(skillName(id))}"></span>`)
       .join('');
     this.el.querySelector('.fh-ql')!.textContent = L('สกิลของอัศวิน', "The Knight's skills");
     if (hp) this.paintHp(hp.hp, 0, hp.max);
@@ -214,6 +205,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
   document.body.appendChild(box);
   const scene = await host.enter();
   scene.teamPanel = false;
+  scene.demoMusic = 'battle';
   track('demo', { act: 'start', step: state.floor + 1 });
 
   let ended: (how: 'done' | 'skipped') => void = () => {};
@@ -236,12 +228,16 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     box.querySelector<HTMLElement>('.dm-pop button')?.focus();
   };
 
+  // the fall: black over the scene (under the story's layer), kept until the story ends
+  const dark = document.createElement('div');
+  dark.className = 'dm-dark';
   const finish = (how: 'done' | 'skipped') => {
     if (stopped) return;
     stopped = true;
     markDone();
     bar.stop();
     scene.stop();
+    scene.demoMusic = undefined;
     box.remove();
     hud = null;
     document.removeEventListener('keydown', onKey, true);
@@ -252,9 +248,11 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
       ended(how);
       return;
     }
-    // the story: the prologue (the real world's tale), then the Knight wakes in it; the wallet screen waits (demo-on)
+    // the story: the prologue (the real world's tale) over the black; the wallet screen waits (demo-on)
     try { sessionStorage.setItem('mm.onboard.storySeen', '1'); } catch { /* private mode */ }
-    void playPrologue({ startCard: false }).then(() => playStory([OUTRO])).finally(() => {
+    void playPrologue({ startCard: false }).finally(() => {
+      dark.classList.add('out');
+      setTimeout(() => dark.remove(), 600);
       document.body.classList.remove('demo-on');
       ended('done');
     });
@@ -279,7 +277,6 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
       return;
     }
     if (b.dataset.d === 'have') finish('skipped');
-    else if (b.dataset.d === 'story') finish('done');
   });
 
   void (async () => {
@@ -294,11 +291,13 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     while (!stopped) {
       floorTag();
       if (state.done) {
-        pop(`<div class="dm-card dm-defeat">
-          <img class="dm-banner" src="${IMG}banner-defeat-${L('th', 'en')}.webp" alt="${L('พ่ายแพ้', 'Defeat')}">
-          <p>${L(`${monName('bigslime')} ทับอัศวินทั้งตัว... แต่เรื่องยังไม่จบ`, `${monName('bigslime')} flattened the Knight with her Body Slam... but the story is not over.`)}</p>
-          <button type="button" class="primary dm-go" data-d="story">${L('ไปต่อ ▶', 'Continue ▶')}</button>
-        </div>`);
+        // the Knight fell: a moment on his stone, then the screen fades to black and the story begins
+        await new Promise((r) => setTimeout(r, 900));
+        if (stopped) return;
+        document.body.appendChild(dark);
+        box.classList.add('dm-quiet');
+        await new Promise((r) => setTimeout(r, 1400));
+        finish('done');
         return;
       }
       if (state.offer) {
@@ -309,7 +308,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
           pop(`<div class="dm-card dm-pick">
             <h2>${first ? L('ก่อนเข้าหอคอย เลือกสกิลเพิ่ม 1 อย่าง', 'Before the Tower: pick one more skill') : L(`ผ่านชั้น ${state.floor}! เลือกสกิลเพิ่ม 1 อย่าง`, `Floor ${state.floor} cleared! Pick one more skill`)}</h2>
             <p>${first ? L(`อัศวินมี "${skillName(STARTER.id)}" อยู่แล้ว`, `The Knight already has ${skillName(STARTER.id)}.`) : L('อัศวินพักที่โคมไฟ เลือดเต็ม ชั้นต่อไปยากขึ้น', 'The Knight rests at the lantern and heals up. The next floor is harder.')}</p>
-            <div class="dm-skills">${offer.map((k, i) => { const s = SKILL_BY_ID[k]; return `<button type="button" class="dm-skill ${s.kind}" data-k="${k}"><img src="${skillIcon(k)}" alt=""><b>${esc(L(s.th, s.en))}</b><small>${esc(L(s.thDesc, s.enDesc))}</small><kbd>${i + 1}</kbd></button>`; }).join('')}</div>
+            <div class="dm-skills">${offer.map((k, i) => { const s = SKILL_BY_ID[k]; return `<button type="button" class="dm-skill ${s.kind}" data-k="${k}" data-tip="k:${k}"><img src="${skillIcon(k)}" alt=""><b>${esc(L(s.th, s.en))}</b><small>${esc(L(s.thDesc, s.enDesc))}</small><kbd>${i + 1}</kbd></button>`; }).join('')}</div>
           </div>`);
         });
         pick = null;

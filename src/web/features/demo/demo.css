@@ -11,8 +11,9 @@
 #demo .dm-top{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 #demo .dm-floor{font-weight:700;color:#ffd56b;background:rgba(20,14,34,.78);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:5px 14px}
 #demo .dm-have{font-size:12px!important;min-height:32px!important;padding:4px 12px!important;background:rgba(0,0,0,.4)!important;text-decoration:underline}
-/* the Knight's card at the bottom: portrait, name and what he just used, HP, the skill queue (cooldown rings) */
-#demo .dm-knight{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;width:min(560px,calc(100% - 20px));
+/* the Knight's card at the bottom left: portrait, name and what he just used, HP, the skill queue (cooldown rings; each
+   icon shows the game's skill tooltip on hover or tap) */
+#demo .dm-knight{position:absolute;left:12px;bottom:12px;display:flex;gap:10px;align-items:center;width:min(440px,calc(100% - 24px));pointer-events:auto;
   background:rgba(42,33,80,.9);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:8px 12px;box-shadow:0 8px 28px rgba(0,0,0,.4)}
 #demo .dm-por{width:56px;height:56px;flex:none;border-radius:50%;overflow:hidden;background:#2a2150;border:2px solid #9ccbff}
 #demo .dm-por svg{width:100%;height:100%}
@@ -39,7 +40,6 @@
 #demo .dm-skill.atk{border-color:rgba(255,160,120,.6)}#demo .dm-skill.def{border-color:rgba(130,190,255,.6)}
 #demo .dm-skill:hover,#demo .dm-skill:focus-visible{background:rgba(255,255,255,.16);transform:translateY(-2px)}
 #demo .dm-skill kbd{position:absolute;top:6px;right:8px;font-size:11px;opacity:.6}
-#demo .dm-banner{width:min(360px,90%);height:auto}
 @keyframes dm-in{from{opacity:0}to{opacity:1}}
 @keyframes dm-used{0%{opacity:0;transform:translateY(4px)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0}}
 @media (--w-lg){
@@ -51,6 +51,12 @@
   #demo .fq{width:30px;height:30px}
 }
 @media (--reduced-motion){#demo *{animation:none!important;transition:none!important}}
+/* the game's skill tooltip over the demo's layer */
+body.demo-on .tooltip{z-index:9700}
+/* the Knight's fall: the screen fades to black; the story plays over it (its layer is above) */
+.dm-dark{position:fixed;inset:0;z-index:1100;background:#000;animation:dm-dark 1.3s ease-in forwards;pointer-events:none}
+.dm-dark.out{animation:none;opacity:0;transition:opacity .6s}
+@keyframes dm-dark{from{opacity:0}to{opacity:1}}
 /* the game's top bar and the wallet screen wait until the demo and its story are over */
 body.demo-on header{visibility:hidden}
 body.demo-on #chain-gate{display:none !important}

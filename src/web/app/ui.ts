@@ -634,6 +634,8 @@ function upDeltaHTML(owned: SkillInstance, v: string) {
 }
 
 function tipFor(key: string): string {
+  // any skill at its first level, on any screen (the Knight demo's skills): k:<skill id>
+  if (key.startsWith('k:')) return SKILLS[key.slice(2)] ? tipBody({ id: key.slice(2), v: '' }) : '';
   // a skill of a Hero Book build (kept or waiting): b:<hero>:<k|p>:<index>
   if (key.startsWith('b:')) {
     const [, h, w, i] = key.split(':');
@@ -4644,7 +4646,7 @@ function onHover(ev: PointerEvent) {
   if (tt) return showTip('raw:' + tt.dataset.ttxt, ev.clientX, ev.clientY);
   const el = (ev.target as Element).closest?.('[data-tip]') as HTMLElement | SVGElement | null;
   // the shop's cards and skills; a Hero Book build's skills on any screen
-  if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:'))) showTip(el.dataset.tip!, ev.clientX, ev.clientY);
+  if (el && (view === 'shop' || /^[bk]:/.test(el.dataset.tip!))) showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   else hideTip();
 }
 
@@ -4663,7 +4665,7 @@ function onPointerDown(ev: PointerEvent) {
   // a shop card under a finger: no tooltip. A press there buys it, or (held) picks it up; the tooltip flashed over the
   // card for the 0.3 s before it lifted. Its details: the card's ⓘ, or a hold without moving
   if (el?.matches('.card.offer[data-tip^="s:"]') && ev.pointerType === 'touch') return hideTip();
-  if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:')) && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
+  if (el && (view === 'shop' || /^[bk]:/.test(el.dataset.tip!)) && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   hideTip();
 }
 

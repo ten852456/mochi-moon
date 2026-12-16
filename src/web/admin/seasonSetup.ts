@@ -1,7 +1,8 @@
 // /admin → Seasons → New season: the Game Admin creates and sets up a season from the page (it replaces
 // `onchain/scripts/devnet-e2e.mts --ui`; docs/design/SEASON-ADMIN.md §11). The steps, in the order the program needs:
-//   1. Solana: create_season (+ the hash of a new season secret) and init_season_secret; the ranking, pool (shard 0),
-//      monument and Tower board; `delegate` of the five to the TEE       → one wallet approval (signAllTransactions)
+//   1. Solana: create_season (+ the hash of a new season secret) and init_season_secret; the ranking, the pool shards
+//      (0 … shards-1; 6 seats each), monument and Tower board; `delegate` of them all to the TEE
+//                                                                         → one wallet approval (signAllTransactions)
 //   2. TEE login (the wallet signs the TEE's challenge)                   → one approval (signMessage)
 //   3. TEE: `set_permission` (season secret private with no members; the others public) and set_season_secret
 //                                                                         → one approval
@@ -9,6 +10,8 @@
 // A Draft season (a setup stopped half-way: a closed tab, a refused step) is continued from the page: what is done is
 // read from the chain and skipped. The season secret lives only in this tab (sessionStorage) until the TEE holds it;
 // if it is gone, a new one is made and the Draft's commitment replaced (edit_season, Draft only).
+// More players than the season's seats: `addPoolShards` adds shards to a running season (init_pool is allowed while
+// it is Active or Paused; players take a seat in any shard of the season: join_pool).
 // The program checks every signer and state: this page only builds the calls.
 import '../features/chain/chainPolyfill';
 import bs58 from 'bs58';
@@ -42,7 +45,13 @@ export interface SetupOpts {
   activate: boolean;
   /** end the running season first so this one starts now */
   takeOver: boolean;
+  /** pool shards to make (6 seats each; shard 0 is the one activate_season checks) */
+  shards: number;
 }
+/** a pool shard holds 6 players (pool.rs SEATS); the client looks at shards 0 … chain.json `shards`-1 (default 16) */
+export const POOL_SEATS = 6;
+export const MAX_SHARDS = 16;
+export const DEFAULT_SHARDS = 4;
 
 const DLP = new PublicKey('DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh');
 const PERMISSION_PROGRAM = new PublicKey('ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1');
@@ -100,6 +109,8 @@ export function setupCardHTML(cfg: ConfigView, rows: SeasonRow[], now: number): 
       (storage rent of the season's accounts, plus fees).</p>
     <p><label>Start <input type="datetime-local" data-setup-start value="${local(draft?.start ?? start)}"></label>
       <label>End <input type="datetime-local" data-setup-end value="${local(draft?.end ?? end)}"></label></p>
+    <p><label>Pool shards <input type="number" min="1" max="${MAX_SHARDS}" value="${DEFAULT_SHARDS}" data-setup-shards></label>
+      <span class="note">${POOL_SEATS} players each (${DEFAULT_SHARDS} = ${DEFAULT_SHARDS * POOL_SEATS} players). More can be added while the season runs.</span></p>
     <p><label><input type="checkbox" data-setup-activate checked> Start it as soon as it is set up (else it stays Scheduled: start it later from the list)</label></p>
     ${running ? `<p><label><input type="checkbox" data-setup-takeover> End the running season ${running.id} now so this one starts (players can still finish runs that already ended)</label></p>` : ''}
     <p><button data-setup-go>${draft ? 'Continue setup' : 'Create and set up'}</button></p>
@@ -118,15 +129,15 @@ export function readSetupForm(root: ParentNode, cfg: ConfigView, rows: SeasonRow
   const takeOver = !!(root.querySelector('[data-setup-takeover]') as HTMLInputElement | null)?.checked;
   if (activate && cfg.current && !takeOver && rows.some((r) => r.id === cfg.current && (r.state === S.ACTIVE || r.state === S.PAUSED)))
     return `Season ${cfg.current} is running: tick "End the running season" to start this one now, or untick "Start it as soon as it is set up" to queue it.`;
-  return { draft, start, end, activate, takeOver };
+  const shards = Number((root.querySelector('[data-setup-shards]') as HTMLInputElement | null)?.value ?? 1);
+  if (!Number.isInteger(shards) || shards < 1 || shards > MAX_SHARDS) return `Pool shards: a whole number from 1 to ${MAX_SHARDS}.`;
+  return { draft, start, end, activate, takeOver, shards };
 }
 
-/** create (or continue) and set up a season; throws with the failing step */
-export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
-  const { c, program, config, wallet: me } = x;
-  if (!x.net.tee || !x.net.validator) throw new Error('this network has no TEE in chain.json (tee, validator)');
+/** the season's accounts and the calls that make them (runSetup, addPoolShards) */
+function calls(x: SetupCtx, id: number) {
+  const { program, config, wallet: me } = x;
   const pda = (seeds: Uint8Array[], p = program) => PublicKey.findProgramAddressSync(seeds, p)[0];
-  const id = o.draft?.id ?? x.cfg.count + 1;
   const sid = le(id, 4);
   const acc = {
     season: pda([enc('season'), sid]), ss: pda([enc('season_secret'), sid]), ranking: pda([enc('ranking'), sid]),
@@ -134,17 +145,95 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   };
   const ix = async (name: string, data: Uint8Array[], keys: AccountMeta[]) => new TransactionInstruction({ programId: program, keys, data: Buffer.from(cat(await disc(name), ...data)) });
   const sys = R(SystemProgram.programId);
-  const kindArgs = (k: number) => [Uint8Array.of(k), sid, le(SHARD, 2)];
-  const delegateIx = (kind: number, a: PublicKey, withSeason: boolean) => ix('delegate', kindArgs(kind), [
+  const kindArgs = (k: number, shard = SHARD) => [Uint8Array.of(k), sid, le(shard, 2)];
+  const delegateIx = (kind: number, a: PublicKey, withSeason: boolean, shard = SHARD) => ix('delegate', kindArgs(kind, shard), [
     R(me, true), R(withSeason ? acc.season : program),
     W(pda([enc('buffer'), a.toBytes()])), W(pda([enc('delegation'), a.toBytes()], DLP)), W(pda([enc('delegation-metadata'), a.toBytes()], DLP)),
     W(a), R(new PublicKey(x.net.validator!)), R(withSeason ? config : program), R(program), R(DLP), sys,
   ]);
-  const permissionIx = (kind: number, a: PublicKey, withSeason: boolean) => ix('set_permission', kindArgs(kind), [
+  const permissionIx = (kind: number, a: PublicKey, withSeason: boolean, shard = SHARD) => ix('set_permission', kindArgs(kind, shard), [
     W(me, true), R(withSeason ? acc.season : program), W(a), W(pda([enc('permission:'), a.toBytes()], PERMISSION_PROGRAM)), R(PERMISSION_PROGRAM), W(MAGIC_VAULT), R(MAGIC_PROGRAM),
     R(withSeason ? config : program),
   ]);
+  const poolOf = (n: number) => pda([enc('pool'), sid, le(n, 2)]);
+  return { pda, sid, acc, ix, sys, delegateIx, permissionIx, poolOf };
+}
 
+/** log in to the TEE with the admin wallet (one approval: it signs the TEE's challenge) */
+async function teeLogin(x: SetupCtx): Promise<Connection> {
+  const me = x.wallet;
+  const teeUrl = x.net.tee!.startsWith('/') ? `${location.origin}${x.net.tee}` : x.net.tee!;
+  const { challenge } = await (await fetch(`${teeUrl}/auth/challenge?pubkey=${me.toBase58()}`)).json();
+  const { signature } = await x.phantom.signMessage(enc(challenge), 'utf8');
+  const login = await (await fetch(`${teeUrl}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pubkey: me.toBase58(), challenge, signature: bs58.encode(signature) }) })).json();
+  if (!login.token) throw new Error('TEE login failed');
+  return new Connection(`${teeUrl}?token=${login.token}`, 'confirmed');
+}
+/** wait until delegated accounts show on the TEE (a little after the delegation) */
+async function waitOnTee(tee: Connection, want: PublicKey[]) {
+  for (let i = 0; ; i++) {
+    const seen = await tee.getMultipleAccountsInfo(want).catch(() => [] as null[]);
+    if (seen.length === want.length && seen.every((a) => !!a)) return;
+    if (i > 60) throw new Error('the accounts did not reach the TEE in 3 minutes: try again (what is done is skipped)');
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+/** the season's pool shards that exist on Solana (0 … MAX_SHARDS-1) */
+export async function readPoolShards(x: SetupCtx, id: number): Promise<number[]> {
+  const { poolOf } = calls(x, id);
+  const ids = Array.from({ length: MAX_SHARDS }, (_, i) => i);
+  const infos = await retry(() => x.c.getMultipleAccountsInfo(ids.map(poolOf), 'confirmed'), x.log);
+  return ids.filter((i) => !!infos[i]);
+}
+
+/**
+ * More seats for a set-up season (Active, Paused or Scheduled): `add` new pool shards after the last one, made and
+ * handed to the TEE (one approval), the TEE login (one), their public permission (one). Continued when run again.
+ */
+export async function addPoolShards(x: SetupCtx, id: number, add: number): Promise<number[]> {
+  if (!x.net.tee || !x.net.validator) throw new Error('this network has no TEE in chain.json (tee, validator)');
+  const { acc, ix, sys, delegateIx, permissionIx, poolOf } = calls(x, id);
+  const have = await readPoolShards(x, id);
+  const from = have.length ? Math.max(...have) + 1 : 0;
+  const to = Math.min(MAX_SHARDS, from + add);
+  // a shard made earlier but not handed over / permitted yet (a stopped run) is finished too
+  const pending = have.filter((n) => n > 0);
+  const ids = [...pending, ...Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i)];
+  const pools = ids.map(poolOf);
+  const infos = await retry(() => x.c.getMultipleAccountsInfo(pools, 'confirmed'), x.log);
+  const sol: TransactionInstruction[][] = [];
+  const inits: TransactionInstruction[] = [], dels: TransactionInstruction[] = [];
+  for (const [i, n] of ids.entries()) {
+    if (!infos[i]) inits.push(await ix('init_pool', [le(id, 4), le(n, 2)], [W(x.wallet, true), W(pools[i]), sys, R(x.config), R(acc.season)]));
+    if (!infos[i]?.owner.equals(DLP)) dels.push(await delegateIx(K.POOL, pools[i], false, n));
+  }
+  const fresh = ids.filter((_, i) => !infos[i]?.owner.equals(DLP));
+  if (!fresh.length) { x.log(`Pool shards ${have.join(', ')} are set up already (the limit is ${MAX_SHARDS}).`); return have; }
+  for (let i = 0; i < inits.length; i += 4) sol.push(inits.slice(i, i + 4));
+  for (let i = 0; i < dels.length; i += 3) sol.push(dels.slice(i, i + 3));
+  x.log(`1/3 Solana: pool shards ${fresh.join(', ')} for season ${id}, handed to the TEE (${sol.length} transactions, one approval)…`);
+  await sendAll(x.c, x.wallet, x.phantom, sol, x.log);
+  x.log('2/3 TEE login: approve the message in your wallet…');
+  const tee = await teeLogin(x);
+  const freshPools = fresh.map(poolOf);
+  await waitOnTee(tee, freshPools);
+  const perms: TransactionInstruction[] = [];
+  for (const [i, n] of fresh.entries()) perms.push(await permissionIx(K.POOL, freshPools[i], false, n));
+  const groups: TransactionInstruction[][] = [];
+  for (let i = 0; i < perms.length; i += 3) groups.push(perms.slice(i, i + 3));
+  x.log('3/3 TEE: the new shards are public like shard 0 (one approval)…');
+  await sendAll(tee, x.wallet, x.phantom, groups, x.log);
+  x.log(`Season ${id} now has ${have.length + fresh.filter((n) => !have.includes(n)).length} pool shards (${POOL_SEATS} seats each).`);
+  return readPoolShards(x, id);
+}
+
+/** create (or continue) and set up a season; throws with the failing step */
+export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
+  const { c, program, config, wallet: me } = x;
+  if (!x.net.tee || !x.net.validator) throw new Error('this network has no TEE in chain.json (tee, validator)');
+  const id = o.draft?.id ?? x.cfg.count + 1;
+  const { pda, sid, acc, ix, sys, delegateIx, permissionIx } = calls(x, id);
   // the season secret: kept in this tab only until the TEE holds it
   const key = secretKey(program, id);
   let secret: Uint8Array;
@@ -182,6 +271,16 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   if (!delegated.ranking) dels.push(await delegateIx(K.RANKING, acc.ranking, false));
   if (!delegated.monument) dels.push(await delegateIx(K.MONUMENT, acc.monument, false));
   if (!delegated.board) dels.push(await delegateIx(K.BOARD, acc.board, false));
+  // the other pool shards (1 …): made and handed over in the same approval
+  const extra = Array.from({ length: Math.max(0, o.shards - 1) }, (_, i) => i + 1);
+  const extraPools = extra.map((n) => pda([enc('pool'), sid, le(n, 2)]));
+  const extraInfos = extra.length ? await retry(() => c.getMultipleAccountsInfo(extraPools, 'confirmed'), x.log) : [];
+  const extraInits: TransactionInstruction[] = [];
+  for (const [i, n] of extra.entries()) {
+    if (!extraInfos[i]) extraInits.push(await ix('init_pool', [sid, le(n, 2)], [W(me, true), W(extraPools[i]), sys, R(config), R(acc.season)]));
+    if (!extraInfos[i]?.owner.equals(DLP)) dels.push(await delegateIx(K.POOL, extraPools[i], false, n));
+  }
+  for (let i = 0; i < extraInits.length; i += 4) solA.push(extraInits.slice(i, i + 4));
   for (let i = 0; i < dels.length; i += 3) solA.push(dels.slice(i, i + 3));
   if (solA.length) {
     x.log(`1/4 Solana: ${o.draft ? 'the missing setup' : `create season ${id}`}, its accounts, hand them to the TEE (${solA.length} transactions, one approval)…`);
@@ -189,20 +288,9 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   } else x.log('1/4 Solana: already done');
 
   // ---- 2. TEE login (one approval: the wallet signs the TEE's challenge) ----
-  const teeUrl = x.net.tee.startsWith('/') ? `${location.origin}${x.net.tee}` : x.net.tee;
   x.log('2/4 TEE login: approve the message in your wallet…');
-  const { challenge } = await (await fetch(`${teeUrl}/auth/challenge?pubkey=${me.toBase58()}`)).json();
-  const { signature } = await x.phantom.signMessage(enc(challenge), 'utf8');
-  const login = await (await fetch(`${teeUrl}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pubkey: me.toBase58(), challenge, signature: bs58.encode(signature) }) })).json();
-  if (!login.token) throw new Error('TEE login failed');
-  const tee = new Connection(`${teeUrl}?token=${login.token}`, 'confirmed');
-  // the delegated accounts reach the TEE a little after the delegation
-  for (let i = 0; ; i++) {
-    const seen = await tee.getMultipleAccountsInfo([acc.pool, acc.ranking, acc.monument, acc.board]).catch(() => [] as null[]);
-    if (seen.length === 4 && seen.every((a) => !!a)) break;
-    if (i > 60) throw new Error('the season accounts did not reach the TEE in 3 minutes: try "Continue setup" again');
-    await new Promise((r) => setTimeout(r, 3000));
-  }
+  const tee = await teeLogin(x);
+  await waitOnTee(tee, [acc.pool, acc.ranking, acc.monument, acc.board, ...extraPools]);
 
   // ---- 3. TEE: permissions + the season secret (one approval) ----
   x.log('3/4 TEE: who may read what (season secret private, the rest public) and the season secret (one approval)…');
@@ -211,6 +299,10 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
     [await permissionIx(K.MONUMENT, acc.monument, false), await permissionIx(K.BOARD, acc.board, false)],
     [await ix('set_season_secret', [secret], [W(me, true), R(acc.season), W(acc.ss), R(config)])],
   ];
+  // the other shards' permissions (public, like shard 0): before the secret, in groups of 3
+  const extraPerms: TransactionInstruction[] = [];
+  for (const [i, n] of extra.entries()) extraPerms.push(await permissionIx(K.POOL, extraPools[i], false, n));
+  for (let i = 0; i < extraPerms.length; i += 3) teeTxs.splice(teeTxs.length - 1, 0, extraPerms.slice(i, i + 3));
   try {
     await sendAll(tee, me, x.phantom, teeTxs, x.log);
   } catch (e) {

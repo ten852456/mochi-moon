@@ -109,9 +109,9 @@ export async function openChainSettings() {
       ${row(L('เล่นบน chain', 'Play on chain'), on ? L('เปิด', 'on') : L('ปิด', 'off'))}
       ${on ? row(L('สถานะ', 'Status'), esc(L(...STATE[st.state])) + (st.msg ? ` <span class="note">${esc(st.msg)}</span>` : '')) : ''}
       <div class="actions">${on
-        ? `<button data-x="off">${L('กลับไปเล่นเวอร์ชันปกติ', 'Back to the normal game')}</button>`
+        ? `<button data-x="off">${L('เล่นแบบไม่ใช้กระเป๋า (เกมบนเซิร์ฟเวอร์)', 'Play without a wallet (server game)')}</button>`
         : `<button class="main" data-x="on"${cfg ? '' : ' disabled'}>${L('เล่นบน chain (devnet)', 'Play on chain (devnet)')}</button>`}</div>
-      ${on ? '' : `<div class="note">${L('ต้องใช้ Phantom ที่ตั้งเป็น devnet และ SOL ทดสอบเล็กน้อย (~0.03)', 'Needs Phantom set to devnet and a little test SOL (~0.03)')}</div>`}
+      ${on ? '' : `<div class="note">${L('ต้องใช้กระเป๋า (อีเมล/Google หรือ Phantom) และ SOL ทดสอบจาก faucet.solana.com ครั้งเดียว (~0.1)', 'Needs a wallet (email / Google or Phantom) and test SOL from faucet.solana.com, once (~0.1)')}</div>`}
     </div>
     <div class="sec">
       <h4>${L('เครือข่าย', 'Network')}</h4>
@@ -120,17 +120,17 @@ export async function openChainSettings() {
       ${row('Solana RPC', `<code>${esc(host(cfg.rpc))}</code>`)}
       ${tee ? row('TEE', `<code>${esc(host(cfg.tee))}</code>`) : ''}
       ${row('Program', link(cfg.program))}
-      ${row(L('ซีซัน', 'Season'), C.chainInfo() ? `<code>${C.chainInfo()!.season}</code> · shard ${cfg.shard}` : L('อ่านจาก Config บนเชนตอนเชื่อมต่อ', 'read from the on-chain Config when you connect'))}
+      ${row(L('ซีซัน', 'Season'), C.chainInfo() ? `<code>${C.chainInfo()!.season}</code> · pool ${C.chainInfo()!.shard}` : L('อ่านจาก Config บนเชนตอนเชื่อมต่อ', 'read from the on-chain Config when you connect'))}
       ${row(L('กติกาเกม', 'Game rules'), `sim v${SIM_VERSION} · run v${RUN_VERSION}`)}
       <div class="note">${L('กติกาบน chain เป็น Rust ที่ตรวจทุก tick ว่าได้ผลเหมือนเกมนี้ทุกประการ · ความลับของรันอยู่ใน TEE จนรันจบ แล้วใครก็ตรวจย้อนหลังได้', 'The on-chain rules are a Rust port checked tick by tick to give exactly the same results as this game · a run\'s secret stays in the TEE until the run ends, then anyone can re-check every roll')}</div>`
       : `<div class="note">${L('บิลด์นี้ไม่มีการตั้งค่า chain (/chain.json)', 'This build has no chain config (/chain.json)')}</div>`}
     </div>
     ${on ? `<div class="sec">
       <h4>Wallet</h4>
-      ${info ? `${row(L('เจ้าของ', 'Owner'), `${info.phantom ? 'Phantom ' : 'burner '}${link(info.owner)}`)}
+      ${info ? `${row(L('เจ้าของ', 'Owner'), `${info.wallet ?? 'burner'} ${link(info.owner)}`)}
       ${row(L('Session key (เบราว์เซอร์นี้)', 'Session key (this browser)'), `<code>${esc(short(info.session))}</code>`)}
       ${row(L('บัญชีซีซัน', 'Season account'), link(info.player))}`
-      : `<div class="note">${L('ยังไม่ได้เชื่อม wallet · กดปุ่ม ◎ มุมขวาบนเพื่อเชื่อม Phantom', 'No wallet yet · tap the ◎ badge at the top right to connect Phantom')}</div>`}
+      : `<div class="note">${L('ยังไม่ได้เชื่อม wallet · กดปุ่ม ◎ มุมขวาบนเพื่อเลือกกระเป๋า', 'No wallet yet · tap the ◎ badge at the top right to choose a wallet')}</div>`}
       <div class="note">${L('Session key เล่นแทนคุณได้อย่างเดียว ย้ายเงินไม่ได้ และหมดอายุใน 7 วัน', 'The session key can only play for you, never move funds, and expires within 7 days')}</div>
       ${info ? `<div class="actions"><button data-x="profile">${L('โปรไฟล์บน chain · ยกเลิก session · ออกจากระบบ', 'On-chain profile · revoke · log out')}</button></div>` : ''}
     </div>` : ''}

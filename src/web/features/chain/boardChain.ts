@@ -162,7 +162,8 @@ export async function chainLeaderboard(): Promise<Leaderboard> {
  * pick_opponent sees them; no ghost = the next opponent is an AI. */
 export async function chainScout(day: number): Promise<Scout | null> {
   const c = parts();
-  const a = await c.game.getAccountInfo(c.pda([c.enc('pool'), c.u32(c.cfg.season), c.u16(c.cfg.shard)]), 'confirmed');
+  // the player's own shard (its seat's): the ghosts it meets
+  const a = await c.game.getAccountInfo(c.poolPda(), 'confirmed');
   if (!a) return null;
   const ghosts = decodePool(new Uint8Array(a.data)).filter((g) => g.endDay >= day);
   // no finished run reached this day yet: the next opponent is an AI (the chip shows nothing, as M.scout does)

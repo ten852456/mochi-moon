@@ -2,15 +2,18 @@
  * On-chain mode (opt-in: `/play?chain=1`; the server game is the default): the authoritative run lives in the `mochi-game` program (onchain/programs/mochi-game),
  * whose rules are the Rust port of src/sim (bit-exact, sim v22). Randomness: onchain/docs/RANDOMNESS.md.
  *
- * Wallets: the owner is Phantom (or a burner key with `&wallet=burner`). A new wallet approves twice (Phantom shows
- * each as one popup, a popup may sign more than one transaction):
- *   1. Solana: create the season account + its secret account, the town (Profile) and the Tower, fund the session
- *      key, delegate them to the TEE; an ended season's accounts are closed in the same go (their rent comes back)
- *   2. game RPC: approve the session key for ≤ 7 days on the season account, the town and the Tower (+ the TEE
- *      privacy: player / town / Tower = owner + session; secret = nobody)
- * The Tower's fight storage (most of the setup's rent) is made only before the wallet's first counted climb
- * (`chainEnsureSlices`: 2 more approvals, once). What each costs is priced and checked before the first popup
- * (setupCost.ts). After that a browser session key signs every action (no wallet popups) until it expires.
+ * Wallets (ownerWallet.ts): the owner is Phantom or a Privy embedded wallet (or a burner key with `&wallet=burner`).
+ * A new wallet's one-time setup is ONE approval that signs every transaction at once:
+ *   1. Solana: the season account + its secret account, the town (Profile), the Tower, the name, and (when the wallet
+ *      holds enough) the Tower's fight storage, all delegated to the TEE; an ended season's accounts are closed in
+ *      the same go (their rent comes back)
+ *   2. the TEE (MagicBlock's private rollup, its own blockhashes): approve the browser's game key for ≤ 7 days on
+ *      the season account, the town and the Tower (+ the TEE privacy: player / town / Tower = owner + game key;
+ *      secret = nobody). Signed in the same approval with a TEE blockhash and sent once the accounts reach the TEE;
+ *      if that blockhash ran out meanwhile, the wallet is asked a second time for this part only.
+ * What it costs is priced and checked before the approval (setupCost.ts). After that the browser's game key
+ * (gameKey.ts: non-extractable, in this browser only) signs every action, with no wallet prompt, until it expires.
+ * Pool shards: a player's seat is taken on chain (`join_pool`); a full shard sends it to the next one.
  *
  * How it plugs into the UI (sim v22, request + apply):
  * - DETERMINISTIC actions (buy, sell, move, lock, slot, pick relic, concede) play at once on the local TS RunState
@@ -27,8 +30,7 @@
 import './chainPolyfill';
 import { chainOn, setChainNoLink } from './chainMode';
 export { chainOn } from './chainMode';
-import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction } from '@solana/web3.js';
-import { ed25519 } from '@noble/curves/ed25519';
+import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { sha256 } from '@noble/hashes/sha256';
 import bs58 from 'bs58';
 import { HEROES } from '../../../sim/heroes';
@@ -41,10 +43,12 @@ import { TOWER_FIGHT_VERSION } from '../../../sim/towerFight';
 import { EVENT_KINDS, eventFor, type DailyEvent } from '../../../sim/events';
 import { RULES, type RulesId } from '../../../sim/rules';
 import { dayOf } from '../../../shared/vault';
-import { costText, SESSION_LOW, SESSION_TOP_UP, setupCost, SIZES, sol, type Acct, type SetupCost } from './setupCost';
+import { costText, SESSION_LOW, setupCost, SIZES, sol, type Acct, type SetupCost } from './setupCost';
 import { friendlyChainError, gameErrorOf } from './chainErrors';
 import { canConnect, canJoin, isConfig, isGameSeason, readConfig, readGameSeason, seasonPhase, type SeasonPhase } from './seasonConfig';
 import { L } from '../../../shared/i18n';
+import { forgetGameKey, loadGameKey, type GameKey } from './gameKey';
+import { connectPhantom, phantomInstalled, rememberedKind, rememberKind, type OwnerWallet, type WalletKind } from './ownerWallet';
 
 /** /chain.json: where the game is. A `season` in an old file is ignored: the Config on chain names the season. */
 export interface ChainNet {
@@ -56,23 +60,19 @@ export interface ChainNet {
   /** TEE validator identity (tee mode) */
   validator?: string;
   program: string;
+  /** the first pool shard to try (the program seats a player in any shard of its season) */
   shard: number;
+  /** pool shards to look at (0 .. shards-1; default 16): the season admin makes them, more while it runs */
+  shards?: number;
+  /** lamports for the browser's game key in TEE mode (default 0: the TEE charges no fees; setupCost.ts) */
+  sessionTopUp?: number;
+  /** a Privy app id (privyWallet.ts): the "email / Google" wallet is offered when set */
+  privyAppId?: string;
 }
 /** the network, and the season this connection plays: Config.current_season when it connected (fixed until the next
  * connect, so an action in flight never changes accounts under it) */
 export interface ChainConfig extends ChainNet {
   season: number;
-}
-
-interface Phantom {
-  isPhantom?: boolean;
-  publicKey?: PublicKey;
-  connect(opts?: { onlyIfTrusted?: boolean }): Promise<{ publicKey: PublicKey }>;
-  disconnect(): Promise<void>;
-  signTransaction(tx: Transaction): Promise<Transaction>;
-  /** one popup for several transactions */
-  signAllTransactions?(txs: Transaction[]): Promise<Transaction[]>;
-  on?(ev: 'accountChanged' | 'disconnect', cb: (pk?: PublicKey | null) => void): void;
 }
 
 const LOGIN_KEY = 'arena.chain.login';
@@ -105,20 +105,10 @@ function resetIfNewSeason(season: number): void {
     }
   } catch { /* private mode */ }
 }
-/** keys in this browser: the burner owner, and one session key per owner wallet (so wallets never share one) */
+/** keys in this browser (gameKey.ts): the burner owner, and one game key per owner wallet (wallets never share one) */
 const BURNER_KEY = 'arena.chain.burner';
 const SESSION_STORE = 'arena.chain.key.';
 const sessionStore = (o: PublicKey) => `${SESSION_STORE}${o.toBase58()}`;
-function loadKey(name: string, create: boolean): Keypair | null {
-  try {
-    const s = localStorage.getItem(name);
-    if (s) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(s)));
-  } catch { /* none */ }
-  if (!create) return null;
-  const k = Keypair.generate();
-  try { localStorage.setItem(name, JSON.stringify([...k.secretKey])); } catch { /* private mode */ }
-  return k;
-}
 /**
  * One tab plays a wallet at a time (two tabs sending from the same session key would race on the same account).
  * `take` moves the game to this tab: the other tab is told and stops.
@@ -156,11 +146,14 @@ let cfg: ChainConfig | null = null;
 let base: Connection;
 /** where gameplay runs and private state is read: the TEE (tee mode, with the session key's token) or Solana */
 let game: Connection;
-/** the wallet that owns the season account (Phantom, or the session key itself in burner mode) */
+/** the wallet that owns the season account (its address; the session key itself in burner mode) */
 let owner: PublicKey;
-let phantom: Phantom | null = null;
-/** browser session key: signs (and pays for) gameplay transactions */
-let session: Keypair;
+/** the owner's wallet (Phantom, Privy); null in burner mode */
+let wallet: OwnerWallet | null = null;
+/** browser session key ("game key"): signs gameplay transactions (gameKey.ts) */
+let session: GameKey;
+/** the pool shard of this season's Player (its seat's shard once seated; the config's first guess before) */
+let myShard = 0;
 const queue: [number, number, number][] = [];
 const DLP = new PublicKey('DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh');
 const PERMISSION_PROGRAM = new PublicKey('ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1');
@@ -259,7 +252,8 @@ const seasonPda = () => seasonPdaOf(cfg!.season);
 /** the program's Config (season.rs): names THE current season; the Tower, the town and a Crack must name it too */
 const configPda = () => pda([enc('config')]);
 const seasonSecretPda = () => pda([enc('season_secret'), u32(cfg!.season)]);
-const poolPda = () => pda([enc('pool'), u32(cfg!.season), u16(cfg!.shard)]);
+const poolOf = (season: number, shard: number) => pda([enc('pool'), u32(season), u16(shard)]);
+const poolPda = () => poolOf(cfg!.season, myShard);
 const rankPda = () => pda([enc('ranking'), u32(cfg!.season)]);
 const playerPda = () => pda([enc('player'), u32(cfg!.season), owner.toBytes()]);
 const secretPda = () => pda([enc('secret'), u32(cfg!.season), owner.toBytes()]);
@@ -322,8 +316,12 @@ function permissionIx(kind: number, acc: PublicKey, shard?: number): Transaction
   ]);
 }
 
-async function confirm(c: Connection, sig: string): Promise<string> {
-  for (let i = 0; i < 200; i++) {
+/** add a key's signature (the game key never leaves gameKey.ts: it signs the message, nothing reads its secret) */
+async function signWith(tx: Transaction, k: GameKey): Promise<void> {
+  tx.addSignature(k.publicKey, Buffer.from(await k.sign(tx.serializeMessage())));
+}
+async function confirm(c: Connection, sig: string, tries = 200): Promise<string> {
+  for (let i = 0; i < tries; i++) {
     const st = (await c.getSignatureStatuses([sig])).value[0];
     if (st?.err) {
       const t = await c.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' }).catch(() => null);
@@ -341,7 +339,7 @@ function sendSession(ixs: TransactionInstruction[], units = 1_400_000, opts: { q
     const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units }), ...ixs);
     tx.feePayer = session.publicKey;
     tx.recentBlockhash = (await game.getLatestBlockhash('confirmed')).blockhash;
-    tx.sign(session);
+    await signWith(tx, session);
     const sig = await game.sendRawTransaction(tx.serialize(), { skipPreflight: true });
     if (!opts.quiet) busySig(sig);
     return confirm(game, sig);
@@ -365,35 +363,53 @@ async function sendOwner(c: Connection, ixs: TransactionInstruction[]): Promise<
  * (each may need the one before): a failure stops there, and the next connect carries on from what exists on chain.
  */
 async function sendOwnerAll(c: Connection, list: TransactionInstruction[][]): Promise<string[]> {
-  if (!list.some((ixs) => ixs.length)) return [];
-  const bh = (await c.getLatestBlockhash('confirmed')).blockhash;
-  const txs = list.filter((ixs) => ixs.length).map((ixs) => {
-    const tx = new Transaction().add(...ixs);
-    tx.feePayer = owner;
-    tx.recentBlockhash = bh;
-    return tx;
-  });
-  let signed: Transaction[];
-  if (phantom) {
-    const ph = phantom;
-    signed = await chainTrack('sign', async () => {
-      const out = ph.signAllTransactions && txs.length > 1
-        ? await within(ph.signAllTransactions(txs), 180_000, 'Phantom approval')
-        : [await within(ph.signTransaction(txs[0]), 180_000, 'Phantom approval')];
-      // a wallet without signAllTransactions: one popup per transaction
-      for (let i = out.length; i < txs.length; i++) out.push(await within(ph.signTransaction(txs[i]), 180_000, 'Phantom approval'));
-      return out;
-    });
-  } else {
-    for (const tx of txs) tx.sign(session);
-    signed = txs;
-  }
+  const groups = list.filter((ixs) => ixs.length).map((ixs) => ({ c, ixs }));
+  if (!groups.length) return [];
+  const signed = await signOwnerPlan(groups);
   const sigs: string[] = [];
   await chainTrack('send', async () => {
-    for (const tx of signed) { const sig = await c.sendRawTransaction(tx.serialize(), sendOpts(c)); busySig(sig); sigs.push(await confirm(c, sig)); }
+    for (const s of signed) sigs.push(await sendSigned(s));
   });
   return sigs;
 }
+/** an owner transaction signed and not sent yet: where it goes, and the blockhash it was signed with */
+interface SignedTx { c: Connection; tx: Transaction; bh: string }
+/**
+ * Sign every group as one transaction, ALL WITH ONE APPROVAL (one wallet popup; a Privy wallet: the game's confirm
+ * screen first), each with its own network's blockhash (Solana's, or the TEE's). Nothing is sent.
+ */
+async function signOwnerPlan(groups: { c: Connection; ixs: TransactionInstruction[] }[]): Promise<SignedTx[]> {
+  const hashes = new Map<Connection, string>();
+  for (const g of groups) if (!hashes.has(g.c)) hashes.set(g.c, (await g.c.getLatestBlockhash('confirmed')).blockhash);
+  const txs = groups.map((g) => {
+    const tx = new Transaction().add(...g.ixs);
+    tx.feePayer = owner;
+    tx.recentBlockhash = hashes.get(g.c)!;
+    return tx;
+  });
+  let signed: Transaction[];
+  if (wallet) {
+    const w = wallet;
+    signed = await chainTrack('sign', async () => {
+      // a wallet with no popup of its own (Privy): the game asks the player first, with what is being approved
+      if (!w.ownPopup) await ownerConfirm(status.msg, txs.length);
+      return w.signAll(txs);
+    });
+    if (signed.length !== txs.length) throw new Error('the wallet signed fewer transactions than asked');
+  } else {
+    for (const tx of txs) await signWith(tx, session);
+    signed = txs;
+  }
+  return signed.map((tx, i) => ({ c: groups[i].c, tx, bh: hashes.get(groups[i].c)! }));
+}
+async function sendSigned(s: SignedTx, tries?: number): Promise<string> {
+  const sig = await s.c.sendRawTransaction(s.tx.serialize(), sendOpts(s.c));
+  busySig(sig);
+  return confirm(s.c, sig, tries);
+}
+/** the game's own approval screen for a wallet without a popup (set by the UI; no UI: approved) */
+let ownerConfirm: (what: string, n: number) => Promise<void> = async () => {};
+export const setOwnerConfirm = (f: (what: string, n: number) => Promise<void>) => { ownerConfirm = f; };
 
 // ---------------- what is in flight (the UI's busy layer, chainUi.ts) ----------------
 /** step: 'sign' a wallet approval, 'send' a transaction on its way to confirmation, 'random' waiting for the VRF answer */
@@ -482,7 +498,7 @@ async function teeToken(url: string): Promise<string> {
     if (t && t.pk === session.publicKey.toBase58() && t.exp > Date.now() + 3600e3) return t.token;
   } catch { /* none */ }
   const { challenge } = await (await fetch(`${url}/auth/challenge?pubkey=${session.publicKey.toBase58()}`)).json();
-  const sig = ed25519.sign(new TextEncoder().encode(challenge), session.secretKey.slice(0, 32));
+  const sig = await session.sign(new TextEncoder().encode(challenge));
   const r = await (await fetch(`${url}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pubkey: session.publicKey.toBase58(), challenge, signature: bs58.encode(sig) }) })).json();
   if (!r.token) throw new Error('TEE login failed');
   try { localStorage.setItem(k, JSON.stringify({ pk: session.publicKey.toBase58(), token: r.token, exp: r.expiresAt ?? Date.now() + 29 * 86400e3 })); } catch { /* private mode */ }
@@ -493,7 +509,7 @@ async function teeToken(url: string): Promise<string> {
 const OFF = {
   vrfSlot: 8, pendSlot: 8 + 8, sessionExpiry: 8 + 32, sessionKey: 8 + 72, runNo: 8 + 208, bestScore: 8 + 216, lastSeed: 8 + 224,
   lookSeed: 8 + 220, revealedRun: 8 + 232, pendReq: 8 + 236, seat: 8 + 252, status: 8 + 253, lastDay: 8 + 255, lastResult: 8 + 256, lastKind: 8 + 257,
-  pendState: 8 + 263, choices: 8 + 264, run: 8 + 268, prev: 8 + 268 + 184, lastOpp: 8 + 268 + 184 + 93,
+  shard: 8 + 248, pendState: 8 + 263, choices: 8 + 264, run: 8 + 268, prev: 8 + 268 + 184, lastOpp: 8 + 268 + 184 + 93,
   /** after run, prev, last_opp, journal (1323), claim_proof (128): the day-1 shop of each offered hero */
   preview: 8 + 268 + 184 + 93 + 93 + 1323 + 128,
   /** layout 5: the run's arena mode (0 Ranked, 1 Casual), after the preview and the random log */
@@ -545,7 +561,8 @@ async function pollRandom(done: (p: Uint8Array) => boolean, retry: () => Transac
 }
 
 // ---------------- public API for the UI ----------------
-export const chainInfo = () => (cfg && owner && session ? { mode: cfg.mode ?? 'local', owner: owner.toBase58(), session: session.publicKey.toBase58(), phantom: !!phantom, player: playerPda().toBase58(), season: cfg.season } : null);
+/** `wallet`: the owner wallet's name ("Phantom", "Email wallet"), null for the burner test wallet */
+export const chainInfo = () => (cfg && owner && session ? { mode: cfg.mode ?? 'local', owner: owner.toBase58(), session: session.publicKey.toBase58(), wallet: wallet?.label ?? null, walletKind: wallet?.kind ?? null, player: playerPda().toBase58(), season: cfg.season, shard: myShard } : null);
 export interface ChainStart {
   status: number;
   /** the run in progress (status RUN / ENDED) */
@@ -576,17 +593,63 @@ const startOf = (p: Uint8Array): ChainStart => {
   return { status: st, run: st === ST.RUN || st === ST.ENDED ? p.slice(OFF.run, OFF.run + 184) : null, choices: st === ST.PICK ? choicesOf(p) : null, preview: st === ST.PICK ? previewOf(p) : null, pending: p[OFF.pendState] === 1, lookSeed: dvOf(p).getUint32(OFF.lookSeed, true), mode: modeOf(p), rules: rulesOfPlayer(p) };
 };
 
+/** What a wallet with something to set up is about to do: the onboarding screens show it and choose (chainUi.ts). */
+export interface SetupPlan {
+  /** the owner wallet's address */
+  wallet: string;
+  /** a new player this season (a season account is made) */
+  fresh: boolean;
+  /** the wallet chose its name before (else the setup can claim one in the same approval) */
+  named: boolean;
+  /** the Tower's fight storage is not made yet (can be made in the same approval, or before the first counted climb) */
+  storageMissing: boolean;
+  /** what the setup costs with / without the name and the fight storage (lamports; `need` = what to hold) */
+  price(o: { name: boolean; storage: boolean }): SetupCost;
+  /** the game key's approval lasts this many days */
+  sessionDays: number;
+  /** a test network (devnet / local): SOL comes free from a faucet */
+  testNet: boolean;
+}
+export interface SetupChoice {
+  /** a name to claim now (absent: none, or the wallet has one) */
+  name?: string;
+  /** make the Tower's fight storage now (no approval later before the first counted climb) */
+  storage: boolean;
+}
+export interface ConnectOpts {
+  /** the owner wallet to use (default: the one this browser used last, else Phantom when installed) */
+  wallet?: WalletKind;
+  /** a setup is needed: the UI explains it, asks for the name, makes sure of the SOL, then resolves (or rejects to stop) */
+  onSetup?: (plan: SetupPlan) => Promise<SetupChoice>;
+  /** scripts only (onchain/scripts/devnet-zero-key.mts): a ready owner wallet (a test key), used as is */
+  owner?: OwnerWallet;
+  /** scripts only: the game key's top-up for this connect (lamports; overrides chain.json `sessionTopUp`) */
+  topUp?: number;
+}
+export class SetupCancelled extends Error {}
+/** the onboarding asked which wallet to use: no wallet was chosen yet (the UI shows the choice) */
+export class NoWalletChosen extends Error {}
+
+/** this network's config (chain.json / chain-local.json), read once per page */
+let netCache: Promise<ChainNet> | null = null;
+export function chainNet(): Promise<ChainNet> {
+  netCache ??= fetch(new URLSearchParams(location.search).get('net') === 'local' ? '/chain-local.json' : '/chain.json', { cache: 'no-store' }).then(async (r) => {
+    if (!r.ok) { netCache = null; throw new Error(`chain network config: HTTP ${r.status}`); }
+    return (await r.json()) as ChainNet;
+  });
+  return netCache;
+}
+
 /**
- * Connect the owner wallet, set up the season account, its secret account and the session key if needed (≤ 2
- * owner signatures, first time only), and return the chain's current run (if any).
+ * Connect the owner wallet, set up what is missing for it (the one-time setup: one approval, a second only if the
+ * TEE part ran out of time), approve this browser's game key if needed, take a pool seat, and return the chain's
+ * current run (if any).
  */
-export async function chainConnect(onStatus: (s: string) => void = () => {}, silent = false, take = false): Promise<ChainStart> {
-  // &net=local: the local validator config; default: /chain.json (devnet + TEE)
-  const r = await fetch(new URLSearchParams(location.search).get('net') === 'local' ? '/chain-local.json' : '/chain.json', { cache: 'no-store' });
-  if (!r.ok) throw new Error(`chain network config: HTTP ${r.status}`);
-  const net = (await r.json()) as ChainNet;
+export async function chainConnect(onStatus: (s: string) => void = () => {}, silent = false, take = false, opts: ConnectOpts = {}): Promise<ChainStart> {
+  const net = await chainNet();
   stopSeasonWatch();
-  cfg = { mode: net.mode, rpc: net.rpc, tee: net.tee, validator: net.validator, program: net.program, shard: net.shard ?? 0, season: 0 };
+  cfg = { mode: net.mode, rpc: net.rpc, tee: net.tee, validator: net.validator, program: net.program, shard: net.shard ?? 0, shards: net.shards, sessionTopUp: net.sessionTopUp, privyAppId: net.privyAppId, season: 0 };
+  myShard = cfg.shard;
   base = new Connection(cfg.rpc, 'confirmed');
   // the season: the program's Config, now. No fallback: a season this browser cannot read is not played.
   setChainStatus('connecting', L('กำลังอ่านซีซันจากเชน…', 'reading the season from the chain…'));
@@ -597,26 +660,36 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   resetIfNewSeason(cfg.season);
   setSeasonView({ ...sv, bound: cfg.season });
   owner = undefined as unknown as PublicKey;
-  session = undefined as unknown as Keypair;
-  const w = window as unknown as { phantom?: { solana?: Phantom }; solana?: Phantom };
-  const ph = w.phantom?.solana ?? (w.solana?.isPhantom ? w.solana : undefined);
+  session = undefined as unknown as GameKey;
   const burner = new URLSearchParams(location.search).get('wallet') === 'burner';
   const say = (state: ChainStatus, msg: string) => { console.info('[chain] step:', msg || state); setChainStatus(state, msg); onStatus(msg); };
-  if (ph && !burner) {
-    say('connecting', L('กำลังเชื่อมต่อ Phantom…', 'connecting Phantom…'));
-    phantom = ph;
+  if (!burner) {
+    const kind = opts.owner?.kind ?? opts.wallet ?? rememberedKind() ?? (silent && phantomInstalled() ? 'phantom' : null);
+    if (!kind) {
+      setChainStatus('loggedout');
+      throw silent ? new NotLoggedIn('not logged in') : new NoWalletChosen('choose a wallet');
+    }
+    say('connecting', kind === 'privy' ? L('กำลังเปิดกระเป๋าอีเมล…', 'opening your email wallet…') : L('กำลังเชื่อมต่อ Phantom…', 'connecting Phantom…'));
+    let w: OwnerWallet;
     try {
-      owner = (await within(ph.connect(silent ? { onlyIfTrusted: true } : undefined), silent ? 15_000 : 120_000, 'Phantom connect (open / unlock Phantom)')).publicKey;
+      w = opts.owner ?? (kind === 'privy' ? await (await import('./privyWallet')).connectPrivy({ appId: cfg.privyAppId, silent, rpc: cfg.rpc }) : await connectPhantom(silent));
     } catch (e) {
-      phantom = null;
+      wallet = null;
       setChainStatus('loggedout');
       throw silent ? new NotLoggedIn('not logged in') : e;
     }
-    wireWallet(ph);
-    session = loadKey(sessionStore(owner), true)!;
+    wallet = w;
+    w.onGone((reload) => {
+      if (wallet !== w) return;
+      if (reload) location.reload();
+      else if (!loggingOut) walletGone();
+    });
+    rememberKind(w.kind);
+    owner = w.publicKey;
+    session = (await loadGameKey(sessionStore(owner), true))!;
   } else {
-    phantom = null;
-    session = loadKey(BURNER_KEY, true)!;
+    wallet = null;
+    session = (await loadGameKey(BURNER_KEY, true))!;
     owner = session.publicKey;
   }
   if (!(await lockTab(owner, take))) {
@@ -636,20 +709,26 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   const burnerOwner = owner.equals(session.publicKey);
   rate = 0;
   say('connecting', L('กำลังหาบัญชีของคุณ…', 'looking for your accounts…'));
-  const [pInfo, profInfo, towerInfo] = await within(base.getMultipleAccountsInfo([playerPda(), profilePda(), towerPda()], 'confirmed'), 30_000, 'Solana RPC (accounts)');
+  const slices = [0, 1, 2].map((i) => slicePda(i));
+  const [pInfo, profInfo, towerInfo, ...sliceInfo] = await within(base.getMultipleAccountsInfo([playerPda(), profilePda(), towerPda(), ...slices], 'confirmed'), 30_000, 'Solana RPC (accounts)');
   const fresh = !pInfo, noProfile = !profInfo, noTower = !towerInfo;
+  const storageMissing = sliceInfo.some((a) => !a || a.data.length !== SIZES.slice || (tee() && a.owner.equals(prog())));
   // a season that is over takes no new account (init_player refuses it); a wallet already in it may still look and
   // archive a run that ended
   if (!canConnect(sv.phase, !fresh)) throw new SeasonUnavailable(sv);
-  // the game key's SOL: topped up only when it runs low (a key kept from an earlier season or visit still has its SOL)
-  const topUp = tee() && !burnerOwner && (await base.getBalance(session.publicKey)) < SESSION_LOW ? SESSION_TOP_UP : 0;
+  // the game key's SOL: in TEE mode none (the TEE charges no fees) unless chain.json says otherwise; topped up only
+  // when it runs low (a key kept from an earlier season or visit still has its SOL)
+  const topUpAmt = tee() ? Math.max(0, opts.topUp ?? cfg!.sessionTopUp ?? 0) : 0;
+  const topUp = topUpAmt > 0 && !burnerOwner && (await base.getBalance(session.publicKey)) < SESSION_LOW ? topUpAmt : 0;
   // this wallet's ended seasons (finalized, back on Solana): closed in the same approval, their rent comes back
   const old = fresh ? await endedSeasons() : [];
-  // owner approval 1 (Solana; one popup for both transactions): what is missing is made and delegated to the TEE
+  // the pool shard: a first guess with a free seat (the program seats the player wherever it finds one)
+  if (fresh) myShard = await pickShard();
+  // owner approval (Solana): what is missing is made and delegated to the TEE
   const made: Acct[] = [];
   const setup: TransactionInstruction[] = old.map((o) => closePlayerIx(o.season));
   if (fresh) {
-    setup.push(ix('init_player', [...u32(cfg!.season), ...u16(cfg!.shard)], [W(owner, true), W(playerPda()), W(secretPda()), Rd(SystemProgram.programId), Rd(seasonPda())]));
+    setup.push(ix('init_player', [...u32(cfg!.season), ...u16(myShard)], [W(owner, true), W(playerPda()), W(secretPda()), Rd(SystemProgram.programId), Rd(seasonPda())]));
     made.push('player', 'secret');
   }
   if (noProfile) {
@@ -661,38 +740,25 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     if (fresh) setup.push(delegateIx(K_PLAYER, playerPda()), delegateIx(K_SECRET, secretPda()));
     if (noProfile) setup.push(delegateIx(K_PROFILE, profilePda()));
   }
-  // the Tower (Hero Book, Seals, climbs): its own transaction (with the season account's it would not fit in one)
+  // the Tower (Hero Book, Seals, climbs): made at setup, so the first runs already fill the Hero Book
   const tower: TransactionInstruction[] = [];
   if (noTower) {
     tower.push(ix('init_tower', [], [W(owner, true), W(towerPda()), Rd(SystemProgram.programId)]));
     if (tee()) tower.push(delegateIx(K_TOWER, towerPda()));
     made.push('tower');
   }
-  if (setup.length || tower.length) {
-    const cost = setupCost({ rate: await rentRate(), make: made, delegate: tee() ? made : [], topUp, txs: [setup, tower].filter((t) => t.length).length, refund: old.reduce((s, o) => s + o.lamports, 0) });
-    await checkFunds(cost);
-    const what = [fresh ? L('บัญชีซีซัน', 'your season account') : '', noProfile ? L('เมืองของคุณ', 'your town') : '', noTower ? L('หอคอยของคุณ', 'your Tower') : '', topUp ? L(`${sol(topUp)} SOL สำหรับกุญแจเกมของเบราว์เซอร์นี้`, `${sol(topUp)} SOL for this browser's game key`) : ''].filter(Boolean).join(', ');
-    const back = old.length ? sol(old.reduce((s, o) => s + o.lamports, 0)) : '';
-    say('approve', L(`อนุมัติใน wallet: ${what || 'ตั้งค่า'} (${sol(cost.total)} SOL${back ? `, ได้คืน ${back} จากซีซันที่แล้ว` : ''})`, `approve in your wallet: ${what || 'set up'} (${sol(cost.total)} SOL${back ? `, ${back} back from your last season` : ''})`));
-    await sendOwnerAll(base, [setup, tower]);
-  }
-  const waitPlayer = async (what: string) => {
-    say('connecting', what);
-    let q: Uint8Array | null = null;
-    for (let i = 0; i < 60 && !(q = await player()); i++) await sleep(1500);
-    if (!q) throw new Error('season account not visible on the game RPC');
-    return q;
-  };
+  const refund = old.reduce((s, o) => s + o.lamports, 0);
+  const rateNow = setup.length || tower.length ? await rentRate() : 0;
+  // the season account as it is (a wallet already in this season: read before anything is signed)
   let p: Uint8Array | null = null;
-  if (fresh || burnerOwner) p = await waitPlayer(tee() ? L('กำลังรอบัญชีของคุณบน TEE…', 'waiting for your account on the TEE…') : L('กำลังอ่านบัญชีของคุณ…', 'reading your account…'));
-  else {
+  if (!fresh) {
     say('connecting', L('กำลังอ่านบัญชีของคุณ…', 'reading your account…'));
     for (let i = 0; i < 3 && !(p = await player()); i++) await sleep(1000);
   }
-  // owner approval 2 (game RPC; first time / new browser key / after expiry): approve this browser's key on the season
-  // account, the town and the Tower, with the TEE privacy (player / town / Tower = owner + session; secret = nobody).
-  // A town or Tower made just now has no session key / permission yet: approved in the same transaction.
-  const live = !noProfile && !!p && new PublicKey(p.subarray(OFF.sessionKey, OFF.sessionKey + 32)).equals(session.publicKey) && Number(dvOf(p).getBigInt64(OFF.sessionExpiry, true)) > Date.now() / 1000 + 600;
+  if (p) myShard = shardOf(p);
+  // the game key's approval (TEE; first time / new browser key / after expiry): this browser's key on the season
+  // account, the town and the Tower, with the TEE privacy (player / town / Tower = owner + key; secret = nobody)
+  const live = !noProfile && !!p && keyLive(p, 600);
   const tw = towerPda();
   const twMark = `${tw.toBase58()}:${session.publicKey.toBase58()}`;
   let twKnown = false;
@@ -701,47 +767,260 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     twKnown = k?.mark === twMark && k.until > Date.now() / 1000 + 600;
   } catch { /* private mode */ }
   const towerSession = noTower || (!twKnown && !burnerOwner);
-  const until = Math.floor(Date.now() / 1000) + 7 * 86400 - 120;
-  const approve: TransactionInstruction[] = [];
-  if (!live && !burnerOwner) {
-    approve.push(
-      ix('set_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(playerPda())]),
-      ix('set_profile_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(profilePda())]),
-    );
+  const until = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 - 120;
+  const approve = approveIxs({ live, burnerOwner, towerSession, until });
+
+  // ---- the one-time setup: the onboarding screens explain it, take the name, make sure of the SOL ----
+  let choice: SetupChoice = { storage: false };
+  const named = !!(await chainMyName().catch(() => null));
+  const price = (o: { name: boolean; storage: boolean }) => setupCost({
+    rate: rateNow,
+    make: [...made, ...(o.name && !named ? ['name' as const] : []), ...(o.storage && storageMissing ? ['slice' as const, 'slice' as const, 'slice' as const] : [])],
+    delegate: tee() ? [...made, ...(o.storage && storageMissing ? ['slice' as const, 'slice' as const, 'slice' as const] : [])] : [],
+    topUp,
+    txs: (setup.length ? 1 : 0) + (tower.length ? 1 : 0) + (o.name && !named ? 1 : 0) + (o.storage && storageMissing ? sliceSetupGroups(sliceInfo).filter((g) => g.length).length : 0),
+    refund,
+  });
+  if ((setup.length || tower.length) && opts.onSetup) {
+    choice = await opts.onSetup({ wallet: owner.toBase58(), fresh, named, storageMissing, price, sessionDays: SESSION_DAYS, testNet: chainTestNet() });
   }
-  if (!live && tee()) approve.push(permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()), permissionIx(K_PROFILE, profilePda()));
-  if (towerSession) {
-    approve.push(ix('set_tower_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(tw)]));
-    if (tee()) approve.push(permissionIx(K_TOWER, tw));
+  const nameIxs = choice.name && !named ? await nameClaimIxs(choice.name) : [];
+  const storage = choice.storage && storageMissing && !!(setup.length || tower.length);
+  const sliceGroups = storage ? sliceSetupGroups(sliceInfo) : [];
+  const solGroups = [setup, tower, nameIxs, ...sliceGroups].filter((g) => g.length);
+  let signedTee: SignedTx[] = [];
+  if (solGroups.length) {
+    const cost = setupCost({
+      rate: rateNow,
+      make: [...made, ...(nameIxs.length ? ['name' as const] : []), ...(storage ? sliceInfo.flatMap((a) => (a && a.data.length === SIZES.slice ? [] : ['slice' as const])) : [])],
+      delegate: tee() ? [...made, ...(storage ? sliceInfo.flatMap((a) => (a && a.data.length === SIZES.slice && !a.owner.equals(prog()) ? [] : ['slice' as const])) : [])] : [],
+      topUp, txs: solGroups.length, refund,
+    });
+    await checkFunds(cost);
+    const what = [fresh ? L('บัญชีซีซัน', 'your season account') : '', noProfile ? L('เมืองของคุณ', 'your town') : '', noTower ? L('หอคอยของคุณ', 'your Tower') : '', nameIxs.length ? L(`ชื่อ ${choice.name}`, `your name ${choice.name}`) : '', storage ? L('พื้นที่ไฟต์หอคอย', 'your Tower fight storage') : '', topUp ? L(`${sol(topUp)} SOL สำหรับกุญแจเกมของเบราว์เซอร์นี้`, `${sol(topUp)} SOL for this browser's game key`) : ''].filter(Boolean).join(', ');
+    const back = old.length ? sol(refund) : '';
+    // the TEE part is signed in the same approval (its own blockhash); sent once the accounts are on the TEE
+    const teeGroups = tee() && !burnerOwner ? [approve, storage ? slices.map((k, i) => permissionIx(K_TSLICE, k, i)) : []].filter((g) => g.length) : [];
+    say('approve', L(`อนุมัติครั้งเดียวใน wallet: ${what || 'ตั้งค่า'} และกุญแจเกม ${SESSION_DAYS} วัน (${sol(cost.total)} SOL${back ? `, ได้คืน ${back} จากซีซันที่แล้ว` : ''})`, `approve once in your wallet: ${what || 'set up'}${teeGroups.length ? ` and this browser's game key for ${SESSION_DAYS} days` : ''} (${sol(cost.total)} SOL${back ? `, ${back} back from your last season` : ''})`));
+    const signed = await signOwnerPlan([...solGroups.map((ixs) => ({ c: base, ixs })), ...teeGroups.map((ixs) => ({ c: game, ixs }))]);
+    signedTee = signed.slice(solGroups.length);
+    await chainTrack('send', async () => {
+      for (const s of signed.slice(0, solGroups.length)) await sendSigned(s);
+    });
+    names.delete(owner.toBase58());
+    if (storage) try { localStorage.setItem(SLICES_KEY, tw.toBase58()); } catch { /* private mode */ }
+  }
+  const waitPlayer = async (what: string) => {
+    say('connecting', what);
+    let q: Uint8Array | null = null;
+    for (let i = 0; i < 60 && !(q = await player()); i++) await sleep(1500);
+    if (!q) throw new Error('season account not visible on the game RPC');
+    return q;
+  };
+  if (fresh || (burnerOwner && !p)) p = await waitPlayer(tee() ? L('กำลังรอบัญชีของคุณบน TEE…', 'waiting for your account on the TEE…') : L('กำลังอ่านบัญชีของคุณ…', 'reading your account…'));
+  if (approve.length) {
     // only a Tower made just now: its delegation has to reach the TEE first, and with no permission yet anyone reads
     // it there. A Tower that exists is private to the owner and its old browser key: this browser's new key cannot
-    // read it until the approval below, so waiting for it only cost 90 s on every new browser (2026-12-11).
+    // read it until the approval, so waiting for it only cost 90 s on every new browser (2026-12-11).
     if (tee() && noTower) {
       say('connecting', L('กำลังรอหอคอยของคุณบน TEE…', 'waiting for your Tower on the TEE…'));
       for (let i = 0; i < 60 && !(await game.getAccountInfo(tw, 'confirmed').catch(() => null)); i++) await sleep(1500);
     }
-  }
-  if (approve.length) {
-    if (!burnerOwner) say('approve', L('อนุมัติใน wallet: ให้เบราว์เซอร์นี้เล่นได้ 7 วัน', 'approve in your wallet: let this browser play for 7 days'));
-    await sendOwner(game, approve);
+    if (tee() && storage) {
+      say('connecting', 'waiting for your Tower storage on the TEE…');
+      for (let i = 0; i < 60; i++) {
+        const a = await game.getMultipleAccountsInfo(slices, 'confirmed').catch(() => []);
+        if (a.length === 3 && a.every(Boolean)) break;
+        await sleep(1500);
+      }
+    }
+    const sent = signedTee.length ? await sendPresigned(signedTee) : false;
+    if (!sent) {
+      // no setup (a returning wallet on a new browser, an expired key), or the signed TEE part ran out of time
+      if (!burnerOwner) say('approve', L(`อนุมัติใน wallet: ให้เบราว์เซอร์นี้เล่นได้ ${SESSION_DAYS} วัน`, `approve in your wallet: let this browser play for ${SESSION_DAYS} days`));
+      await sendOwnerAll(game, [approve, storage && tee() ? slices.map((k, i) => permissionIx(K_TSLICE, k, i)) : []]);
+    }
     if (!live && !burnerOwner) p = await waitPlayer('reading your account…');
   }
   // a burner owner signs as itself (it is its own session key): its Tower approval never runs out
   if (towerSession || burnerOwner) {
     try { localStorage.setItem(TOWER_SESSION_KEY, JSON.stringify({ mark: twMark, until: burnerOwner ? Number.MAX_SAFE_INTEGER : until })); } catch { /* private mode */ }
   }
-  if (p![OFF.seat] === 255 && canJoin(sv.phase)) {
-    await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolPda())])]);
-    p = await player();
-  }
+  if (p![OFF.seat] === 255 && canJoin(sv.phase)) p = await joinPool();
+  myShard = shardOf(p!);
   // earlier seasons: a run there that ended but was never archived is archived now (finish_run has no season check,
   // so its rewards and its Hero Book entry are not lost to the season change). Found from the chain, not from this
   // browser's memory: retried at every connect until it lands or the season is wound up (finalize_player).
   await archiveOldRuns(prevSeason, burnerOwner);
   try { localStorage.setItem(LOGIN_KEY, '1'); } catch { /* private mode */ }
   startSeasonWatch();
+  startKeyWatch();
   say('ready', '');
   return startOf(p!);
+}
+
+/** how long the game key's approval lasts (the program's MAX_SESSION is 7 days) */
+export const SESSION_DAYS = 7;
+const shardOf = (p: Uint8Array) => dvOf(p).getUint16(OFF.shard, true);
+/** this browser's key is the season account's approved key for at least `marginS` more seconds */
+const keyLive = (p: Uint8Array, marginS: number) => new PublicKey(p.subarray(OFF.sessionKey, OFF.sessionKey + 32)).equals(session.publicKey) && Number(dvOf(p).getBigInt64(OFF.sessionExpiry, true)) > Date.now() / 1000 + marginS;
+/** the owner's game-key approval: the season account, the town, the Tower (+ their TEE privacy) */
+function approveIxs(o: { live: boolean; burnerOwner: boolean; towerSession: boolean; until: number }): TransactionInstruction[] {
+  const out: TransactionInstruction[] = [];
+  if (!o.live && !o.burnerOwner) {
+    out.push(
+      ix('set_session', [...session.publicKey.toBytes(), ...i64(o.until)], [Rd(owner, true), W(playerPda())]),
+      ix('set_profile_session', [...session.publicKey.toBytes(), ...i64(o.until)], [Rd(owner, true), W(profilePda())]),
+    );
+  }
+  if (!o.live && tee()) out.push(permissionIx(K_PLAYER, playerPda()), permissionIx(K_SECRET, secretPda()), permissionIx(K_PROFILE, profilePda()));
+  if (o.towerSession) {
+    out.push(ix('set_tower_session', [...session.publicKey.toBytes(), ...i64(o.until)], [Rd(owner, true), W(towerPda())]));
+    if (tee()) out.push(permissionIx(K_TOWER, towerPda()));
+  }
+  return out;
+}
+/**
+ * Send the TEE part signed in the setup's approval. False (nothing landed; the caller asks the wallet again) when its
+ * blockhash is no longer valid there, or when it does not land in 20 s. A late landing after the caller re-signed is
+ * harmless: the approvals are idempotent (same key, same expiry; permissions are updated in place).
+ */
+async function sendPresigned(list: SignedTx[]): Promise<boolean> {
+  try {
+    for (const s of list) {
+      const ok = await s.c.isBlockhashValid(s.bh, { commitment: 'confirmed' }).then((r) => r.value, () => true);
+      if (!ok) { console.info('[chain] the signed game-key approval ran out of time: asking the wallet again'); return false; }
+      await chainTrack('send', () => sendSigned(s, 130));
+    }
+    return true;
+  } catch (e) {
+    console.warn('[chain] the signed game-key approval did not land: asking the wallet again', e);
+    return false;
+  }
+}
+
+// ---------------- pool shards (["pool", season, shard], SEATS seats each) ----------------
+/** seats per shard (program SEATS) */
+export const POOL_SEATS = 6;
+/** Pool: 8 disc + nonce 8, magic 4, season 4, layout 2, sim 2, shard 2, used 1 */
+const POOL_USED = 8 + 8 + 4 + 4 + 2 + 2 + 2;
+/** the season's shards that exist and how full they are (read on the game RPC, where they live) */
+async function readShards(): Promise<{ shard: number; used: number }[]> {
+  const n = Math.max(1, Math.min(64, cfg!.shards ?? 16));
+  const ids = Array.from({ length: n }, (_, i) => i);
+  const accs = await game.getMultipleAccountsInfo(ids.map((i) => poolOf(cfg!.season, i)), 'confirmed').catch(() => ids.map(() => null));
+  return ids.flatMap((i) => (accs[i] && accs[i]!.data.length > POOL_USED ? [{ shard: i, used: accs[i]!.data[POOL_USED] }] : []));
+}
+/**
+ * The shards to try, best first: among those with a free seat, the fullest (players meet more ghosts in a full
+ * shard), the config's own shard first on a tie. Pure: tests/onboarding-check.ts.
+ */
+export function shardOrder(shards: { shard: number; used: number }[], first: number, seats = POOL_SEATS): number[] {
+  return shards.filter((s) => s.used < seats).sort((a, b) => b.used - a.used || (a.shard === first ? -1 : b.shard === first ? 1 : a.shard - b.shard)).map((s) => s.shard);
+}
+/** the first guess for init_player (a player is seated by join_pool, in any shard with a free seat) */
+async function pickShard(): Promise<number> {
+  const order = shardOrder(await readShards(), cfg!.shard);
+  return order[0] ?? cfg!.shard;
+}
+/** the season's pool is full: every shard's seats are taken (the season admin adds a shard: init_pool) */
+export class SeasonFull extends Error {}
+/**
+ * Take a seat: the player's own shard first, then the others with a free seat. The program takes the seat under the
+ * shard's lock and refuses a full one (PoolFull), so two players racing for the last seat both end up seated: the
+ * loser moves on to the next shard.
+ */
+async function joinPool(): Promise<Uint8Array> {
+  const tried = new Set<number>();
+  for (let round = 0; round < 3; round++) {
+    const order = [myShard, ...shardOrder(await readShards(), myShard)].filter((s, i, a) => a.indexOf(s) === i && !tried.has(s));
+    for (const shard of order) {
+      tried.add(shard);
+      try {
+        await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolOf(cfg!.season, shard))])]);
+        const q = (await player())!;
+        if (q[OFF.seat] !== 255) { myShard = shardOf(q); return q; }
+      } catch (e) {
+        const g = gameErrorOf((e as Error & { raw?: string }).raw ?? (e as Error).message);
+        if (g === 'PoolFull') { console.info(`[chain] pool shard ${shard} is full: trying the next`); continue; }
+        // an older program seats a player only in the shard of its init_player
+        if (g === 'BadAccount' && shard !== myShard) continue;
+        throw e;
+      }
+    }
+    if (!order.length) break;
+  }
+  throw new SeasonFull(L('ทุกที่นั่งของซีซันนี้เต็มแล้ว ผู้ดูแลต้องเพิ่มพูลก่อน (บัญชีของคุณสร้างไว้แล้ว ลองใหม่ภายหลัง)', 'Every seat of this season is taken: the season admin has to add a pool first (your account is made: try again later)'));
+}
+
+/** the name's claim (claim_name): a random #tag 0001-FFFF that nobody has with this name */
+async function nameClaimIxs(name: string): Promise<TransactionInstruction[]> {
+  const why = nameProblem(name);
+  if (why) throw new Error(`bad name: ${why}`);
+  for (let i = 0; i < 12; i++) {
+    const tag = 1 + Math.floor(Math.random() * 0xffff);
+    if (await base.getAccountInfo(claimPda(name, tag), 'confirmed')) continue;
+    const data = [...u32(enc(name).length), ...enc(name), tag & 0xff, tag >> 8, ...nameKey(name)];
+    return [ix('claim_name', data, [W(owner, true), W(pnamePda(owner)), W(claimPda(name, tag)), Rd(SystemProgram.programId)])];
+  }
+  throw new Error('no free tag found for that name: try another name');
+}
+/** the Tower fight storage's Solana part (make + delegate: 2 transactions), for what is missing */
+function sliceSetupGroups(infos: (import('@solana/web3.js').AccountInfo<Buffer> | null)[]): TransactionInstruction[][] {
+  const keys = [0, 1, 2].map((i) => slicePda(i));
+  const made = infos.map((a) => !!a && a.data.length === SIZES.slice);
+  const toDelegate = tee() ? [0, 1, 2].filter((i) => !made[i] || infos[i]!.owner.equals(prog())) : [];
+  const init = made.every(Boolean) ? [] : [ix('init_tower_slices', [], [W(owner, true), W(keys[0]), W(keys[1]), W(keys[2]), Rd(SystemProgram.programId)])];
+  const del = toDelegate.map((i) => delegateIx(K_TSLICE, keys[i], i));
+  return [[...init, ...del.slice(0, 1)], del.slice(1)];
+}
+
+// ---------------- the game key while playing: renew before it runs out ----------------
+let keyTimer: ReturnType<typeof setInterval> | null = null;
+const keyFns: (() => void)[] = [];
+/** the game key's approval runs out soon (or did): the UI offers a renewal (one approval) */
+export const onKeyExpiring = (f: () => void) => keyFns.push(f);
+let keyEnds = 0;
+/** unix seconds the game key's approval ends (0: unknown / burner) */
+export const chainKeyEnds = () => keyEnds;
+function startKeyWatch() {
+  if (keyTimer) clearInterval(keyTimer);
+  const check = async () => {
+    if (!cfg || !session || !owner || owner.equals(session.publicKey)) return;
+    const q = await player().catch(() => null);
+    if (!q || !new PublicKey(q.subarray(OFF.sessionKey, OFF.sessionKey + 32)).equals(session.publicKey)) return;
+    keyEnds = Number(dvOf(q).getBigInt64(OFF.sessionExpiry, true));
+    // a day before the end: ask once at a quiet moment (the renewal keeps the same key: one approval, no setup)
+    if (keyEnds - Date.now() / 1000 < 86400) for (const f of keyFns) f();
+  };
+  void check();
+  keyTimer = setInterval(() => void check(), 15 * 60_000);
+}
+/**
+ * Renew this browser's game key for another SESSION_DAYS (one approval, nothing paid): the same key, a new end. Its
+ * TEE permissions already name it, so only the three session records change.
+ */
+export async function chainRenewKey(): Promise<void> {
+  if (!cfg || !owner || !session || owner.equals(session.publicKey)) return;
+  const until = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 - 120;
+  const ixs = [
+    ix('set_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(playerPda())]),
+    ix('set_profile_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(profilePda())]),
+  ];
+  if (await game.getAccountInfo(towerPda(), 'confirmed').catch(() => null)) ixs.push(ix('set_tower_session', [...session.publicKey.toBytes(), ...i64(until)], [Rd(owner, true), W(towerPda())]));
+  setChainStatus('approve', L(`อนุมัติใน wallet: ให้เบราว์เซอร์นี้เล่นต่ออีก ${SESSION_DAYS} วัน`, `approve in your wallet: let this browser play ${SESSION_DAYS} more days`));
+  try {
+    await sendOwner(game, ixs);
+  } finally {
+    setChainStatus('ready');
+  }
+  keyEnds = until;
+  try { localStorage.setItem(TOWER_SESSION_KEY, JSON.stringify({ mark: `${towerPda().toBase58()}:${session.publicKey.toBase58()}`, until })); } catch { /* private mode */ }
+}
+/** the owner wallet's SOL on Solana (lamports), for the onboarding's balance check; null before a wallet connects */
+export async function chainOwnerBalance(): Promise<number | null> {
+  if (!base || !owner) return null;
+  return base.getBalance(owner, 'confirmed');
 }
 
 let oldRunsLeft: number[] = [];
@@ -772,7 +1051,7 @@ async function archiveOldRuns(prev: number, burnerOwner: boolean): Promise<void>
   }
 }
 async function finishOldRun(season: number, q: Uint8Array, burnerOwner: boolean): Promise<void> {
-  const pool = pda([enc('pool'), u32(season), u16(cfg!.shard)]), rank = pda([enc('ranking'), u32(season)]);
+  const pool = poolOf(season, shardOf(q)), rank = pda([enc('ranking'), u32(season)]);
   const finish = (signer: PublicKey) => ix('finish_run', [], [Rd(signer, true), W(playerPdaOf(season)), W(secretPdaOf(season)), W(pool), W(rank), W(profilePda()), Rd(seasonPdaOf(season)), W(towerPda())]);
   const keyLive = new PublicKey(q.subarray(OFF.sessionKey, OFF.sessionKey + 32)).equals(session.publicKey) && Number(dvOf(q).getBigInt64(OFF.sessionExpiry, true)) > Date.now() / 1000 + 60;
   if (burnerOwner || keyLive) {
@@ -888,7 +1167,7 @@ export const chainLastSetupCost = () => lastCost;
 /** the wallet can't pay a setup step: nothing was sent (no fee, no half-made setup) */
 export class NotEnoughSol extends Error {
   constructor(readonly have: number, readonly cost: SetupCost) {
-    super(`wallet ${owner.toBase58()} ${costText(cost, have)}${cfg?.mode === 'tee' ? ' · get devnet SOL at faucet.solana.com (Phantom: Testnet Mode → Solana Devnet)' : ''}`);
+    super(`wallet ${owner.toBase58()} ${costText(cost, have)}${chainTestNet() ? ' · get devnet SOL at faucet.solana.com' : ''}`);
   }
 }
 /** checked before the first popup of a step: the wallet holds what the step costs (+ the buffer it gets back) */
@@ -905,19 +1184,8 @@ let noSol: { wallet: string; have: number; need: number } | null = null;
 export const chainNoSol = () => noSol;
 /** the network is a test network (devnet or a local validator): its SOL is free, from a faucet or an airdrop */
 export const chainTestNet = () => !!cfg && (cfg.mode !== 'tee' || /devnet|localhost|127\.0\.0\.1/.test(cfg.rpc));
-/**
- * Ask the network for free test SOL for the wallet that needs it (devnet / local only; devnet's airdrop is rate
- * limited and often refuses: the screen then points to faucet.solana.com). Resolves with the new balance.
- */
-export async function chainAirdrop(lamports = 1_000_000_000): Promise<number> {
-  if (!noSol || !chainTestNet()) throw new Error('no test SOL on this network');
-  const pk = new PublicKey(noSol.wallet);
-  const sig = await within(base.requestAirdrop(pk, lamports), 30_000, 'Solana RPC (airdrop)');
-  await within(base.confirmTransaction(sig, 'confirmed'), 60_000, 'Solana RPC (airdrop)');
-  const have = await base.getBalance(pk, 'confirmed');
-  noSol = { ...noSol, have };
-  return have;
-}
+/** the public devnet faucet (devnet's RPC airdrop is closed: requestAirdrop answers 410 since 2026-12) */
+export const FAUCET_URL = 'https://faucet.solana.com/';
 
 /** a Player's owner and season (Player layout; the status is OFF.status) */
 const P_OWNER = 8 + 40, P_SEASON = 8 + 204;
@@ -1214,23 +1482,15 @@ export const chainMyName = () => (owner ? chainNameOf(owner) : Promise.resolve(n
  * and the program refuses a taken one anyway). On Solana, paid by the owner (one approval). Returns "name#TAG".
  */
 export async function chainClaimName(name: string): Promise<string> {
-  const why = nameProblem(name);
-  if (why) throw new Error(`bad name: ${why}`);
-  for (let i = 0; i < 12; i++) {
-    const tag = 1 + Math.floor(Math.random() * 0xffff);
-    if (await base.getAccountInfo(claimPda(name, tag), 'confirmed')) continue;
-    const data = [...u32(enc(name).length), ...enc(name), tag & 0xff, tag >> 8, ...nameKey(name)];
-    await sendOwner(base, [ix('claim_name', data, [W(owner, true), W(pnamePda(owner)), W(claimPda(name, tag)), Rd(SystemProgram.programId)])]);
-    // the claim landed: wait for the RPC to show it, never send a second claim because a read lagged behind
-    for (let k = 0; k < 20; k++) {
-      names.delete(owner.toBase58());
-      const got = await chainMyName();
-      if (got) return got;
-      await sleep(500);
-    }
-    throw new Error(L('บันทึกชื่อแล้ว อีกสักครู่จะขึ้นที่นี่', 'your name is saved: it shows here in a moment'));
+  await sendOwner(base, await nameClaimIxs(name));
+  // the claim landed: wait for the RPC to show it, never send a second claim because a read lagged behind
+  for (let k = 0; k < 20; k++) {
+    names.delete(owner.toBase58());
+    const got = await chainMyName();
+    if (got) return got;
+    await sleep(500);
   }
-  throw new Error('no free tag found for that name: try another name');
+  throw new Error(L('บันทึกชื่อแล้ว อีกสักครู่จะขึ้นที่นี่', 'your name is saved: it shows here in a moment'));
 }
 /** the last fight's ghost: its owner's name#TAG (null for a bot, a nameless player, or an old account) */
 export async function chainGhostName(p?: Uint8Array): Promise<string | null> {
@@ -1287,26 +1547,6 @@ let townTail: Promise<unknown> = Promise.resolve();
 export const townSettled = () => townTail.catch(() => {});
 export const setTownTail = (p: Promise<unknown>) => { townTail = p; };
 let walletGone: () => void = () => {};
-/**
- * The wallet's events, wired ONCE per Phantom object (a log out and log in again gets the same object: wiring on
- * every connect piled the handlers up, and each pile fired walletGone and a silent connect again).
- */
-let wiredWallet: Phantom | null = null;
-function wireWallet(ph: Phantom) {
-  if (wiredWallet === ph) return;
-  wiredWallet = ph;
-  ph.on?.('accountChanged', () => { if (phantom === ph) location.reload(); });
-  // the site disconnected in Phantom (or Phantom locked it out): the game stops until a wallet connects again
-  ph.on?.('disconnect', () => { if (phantom === ph && !loggingOut) walletGone(); });
-  // Phantom sends no event (and keeps isConnected true) when the site is removed in its Connected apps: when the
-  // player comes back to this tab, ask Phantom silently whether the site is still trusted (as a page load does)
-  const recheck = () => {
-    if (phantom !== ph || document.visibilityState !== 'visible' || loggingOut) return;
-    ph.connect({ onlyIfTrusted: true }).catch(() => { if (phantom === ph && !loggingOut) walletGone(); });
-  };
-  addEventListener('focus', recheck);
-  document.addEventListener('visibilitychange', recheck);
-}
 export const onWalletGone = (f: () => void) => { walletGone = f; };
 
 // ---------------- what the chain UI shows (chainUi.ts) ----------------
@@ -1331,7 +1571,8 @@ export interface ChainProfile {
   mode: 'local' | 'tee';
   network: string;
   owner: string;
-  phantom: boolean;
+  /** the owner wallet's name, null for the burner test wallet */
+  wallet: string | null;
   session: string;
   sessionExpiresAt: number | null;
   player: string;
@@ -1357,7 +1598,7 @@ export async function chainProfile(): Promise<ChainProfile | null> {
   return {
     mode: cfg.mode ?? 'local',
     network: cfg.mode === 'tee' ? 'Solana devnet + MagicBlock TEE' : 'local validator',
-    owner: owner.toBase58(), phantom: !!phantom, session: session.publicKey.toBase58(),
+    owner: owner.toBase58(), wallet: wallet?.label ?? null, session: session.publicKey.toBase58(),
     sessionExpiresAt: sessionLive && dv ? Number(dv.getBigInt64(OFF.sessionExpiry, true)) * 1000 : null,
     player: playerPda().toBase58(), program: cfg.program, season: cfg.season,
     ownerSol: ownerSol / 1e9, sessionSol: sessionSol / 1e9,
@@ -1402,7 +1643,7 @@ async function logoutNow(forget: boolean): Promise<void> {
   stopSeasonWatch();
   // the session key stays valid on chain for up to 7 days unless revoked: ask the wallet once (best effort: a
   // refused or failed approval still logs out, and the key is forgotten in this browser below)
-  if (forget && cfg && session && owner && phantom && !owner.equals(session.publicKey)) {
+  if (forget && cfg && session && owner && wallet && !owner.equals(session.publicKey)) {
     try {
       await within(sendOwner(game, await revokeIxs()), 120_000, 'revoke the session key');
     } catch (e) {
@@ -1417,14 +1658,15 @@ async function logoutNow(forget: boolean): Promise<void> {
         const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: session.publicKey, toPubkey: owner, lamports: bal - fee }));
         tx.feePayer = session.publicKey;
         tx.recentBlockhash = (await base.getLatestBlockhash('confirmed')).blockhash;
-        tx.sign(session);
+        await signWith(tx, session);
         await confirm(base, await base.sendRawTransaction(tx.serialize(), { skipPreflight: true }));
       }
     } catch (e) {
       console.warn('[chain] could not return the session SOL', e);
     }
   }
-  try { await phantom?.disconnect(); } catch { /* already */ }
+  try { await wallet?.disconnect(); } catch { /* already */ }
+  if (forget) rememberKind(null);
   const mine = owner && session && !owner.equals(session.publicKey) ? [sessionStore(owner)] : [];
   releaseTab?.();
   releaseTab = null;
@@ -1432,7 +1674,11 @@ async function logoutNow(forget: boolean): Promise<void> {
   for (const k of forget ? [...mine, 'arena.chain.key', 'arena.chain.teeToken', LOGIN_KEY] : []) {
     try { localStorage.removeItem(k); } catch { /* private mode */ }
   }
-  phantom = null;
+  // the game key itself (non-extractable, in IndexedDB): gone with the log out; a new one is approved next time
+  if (forget) for (const k of mine) await forgetGameKey(k);
+  if (keyTimer) clearInterval(keyTimer);
+  keyTimer = null;
+  wallet = null;
   cfg = null;
   queue.length = 0;
   lastFight = null;

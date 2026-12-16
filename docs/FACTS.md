@@ -217,6 +217,24 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   not yet seen on devnet).
   The client prices each step from live rent and refuses it before any popup when the wallet is short (before: a
   fixed 0.02 SOL check). Account sizes: Player 6,416 B, RunSecret 128, Profile 1,568, Tower 3,672, slice 8,920.
+- **New-player onboarding (2026-12-16, branch feat/frictionless-onboarding-privy, not merged, not deployed):** a new
+  browser plays a 1-minute Knight demo in the browser (4 floors, a skill pick after each of the first 3, a scripted
+  loss to Big Mama Slime; no wallet, no server, nothing kept), then the prologue, then the wallet choice: Phantom or
+  an email / Google wallet (Privy; off until a Privy app id is set in `chain.json`, not yet tested with a real Privy
+  app). Steps after: what the game key is (7 days), the name, the SOL check with a panel for the public faucet
+  (faucet.solana.com only, checked every 30 s), and ONE approval for the whole setup (the TEE part pre-signed; a
+  second approval only if its blockhash expires: not yet verified on devnet). "Play without a wallet" moved to the
+  chain settings. A browser that played the server game keeps it.
+  **Setup cost, corrected:** the TEE delegation deposit is 6,960 lamports per byte delegated (kept by MagicBlock for
+  session and commit fees: counted as spent), rent 2,575 per byte on devnet; these reproduce the devnet measurements
+  of 2026-12-15 to the lamport. A new wallet's setup (accounts, Tower, name) costs 0.0461 devnet SOL and needs 0.0638
+  in the wallet (a buffer comes back in the same transaction); with the 0.01 game-key top-up still on, 0.0738. The
+  full setup with the Tower's fight storage: 0.1256 (hold 0.1432). Mainnet, new wallet without name or top-up: 0.0767 (TEE prices on mainnet not confirmed). The game-key top-up
+  stays until `onchain/scripts/devnet-zero-key.mts` (written, not run) shows the TEE accepts a 0-SOL game key.
+  **Pool shards:** `join_pool` seats a player in any shard of the season with a free seat (6 seats each) and
+  `init_pool` works while the season runs; the client tries the fullest shard first and moves on when one fills; the
+  admin page makes N shards at setup (default 4) and adds more later. Program change tested on the host only, not
+  deployed (devnet season 6 has 1 shard, 2 of 6 seats used).
 - **Season end:** top-16 ranking and a Merkle root of rewards published on Solana; players claim with a proof
   (in-game currency).
 - **Tested on devnet 2026-11-26 (19/19):** setup and privacy of every account, a full run with the real VRF oracle
@@ -263,6 +281,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-16: frictionless onboarding (branch feat/frictionless-onboarding-privy from main b99fdf2; owner spec "move from planning to implementation"; not merged, not deployed, no devnet transactions): Knight demo, Privy email / Google wallet (plain SDK, sign only), one setup approval, faucet panel (public faucet only, no treasury), game key in IndexedDB (non-extractable WebCrypto key), corrected setup cost model, pool shards over 6 players (program + admin), tutorial Start / Skip. See "Onchain (built)".
 - 2026-12-15: v0.0.16 prepared (PR chore/release-0.0.16): version 0.0.16 and "What's new" in Thai and English: phones and tablets (#153: one breakpoint scale, 12 px text, 44 px taps, down to 320 px wide) and the phone shop (#154: smoother card row, smaller cards, skill list gestures, painted win / lose ribbons). #143 and #117 are on main but change chain mode only. Live is v0.0.15 on playmochimoon.com (`/api/version` 0.0.15). Client only; `SIM_VERSION` 23 unchanged.
 - 2026-12-14: phones and tablets (branch feat/responsive, not merged, not live; owner on a phone: "everything is too small and too tight", then "fix all" after a UI audit). Every screen played at 11 sizes (320-430 px upright, 667-915 px sideways, 768x960 and 1024x700) and each button and text hit-tested: hidden, cut or covered items 471 → 297, buttons out of reach 39 → 8. The fight result's Continue stays on the screen (it was under a short phone's edge); the zoomed-out town is centred upright; a sideways shop has a one-row top bar and cards that show their text and Buy; "Give up?" is a card in the middle of the screen; a short upright phone's shop card shows Buy; the hero cards stay under the title; on a short upright phone Today is a slim bar and "See all" opens its list as a sheet; sideways relic pick is rows; a wide screen under 800 px tall shows one row of 3 shop cards a page (two did not fit); bigger tap areas and no text under 12 px on touch screens. Fixed the script error on opening the Tower (its scene ran before it was built; on small screens its window then did not open). Display only: `src/sim`, server checks and on-chain code untouched, `SIM_VERSION` 23. 2026-12-15, same branch: one set of screen sizes (`src/web/app/breakpoints.ts`, 25 named sizes; CSS writes `@media (--w-md)`, scripts use the same table, and `tests/media-check.ts` fails on a raw size), so the 210 media queries and their 30-odd different pixel values collapse to one scale. `phone.css` is gone: its rules moved into the sheet of the screen they change. On touch screens every text under 12 px is floored to 12 px and every small button gets an invisible 44 px tap area; mouse screens are unchanged (desktop 1280 and 1440 px: no style difference on any screen). The phone shop's card is the width its design meant (it was about half the stall, a flex-basis counted inside the padding). Audit at 10 sizes, ~280 screens: text under 12 px 1121 → 732 (most of the rest on mouse screens), taps under 40 px 1352 → 1019, cut or off-screen items 33 → 27, no page scrolls sideways.
 - 2026-12-14: `main` (v0.0.13–v0.0.15) merged into feat/onchain-catchup (PR #143). Not on chain yet, off chain only in chain mode: the Daily Event reward and its badges, "Welcome back", the first week, Moon Duel days that never reset; the chain game keeps the Moon Gift window. No program or devnet change.

@@ -1,67 +1,41 @@
-/* The Knight demo (demoUi.ts): full screen, above the game and the wallet screen. */
-#demo[hidden]{display:none !important}
-#demo{position:fixed;inset:0;z-index:10060;color:#fff8ec;font:15px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;
-  display:flex;flex-direction:column;overflow:auto;background:#140f22}
-#demo .dm-bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:brightness(.55) saturate(1.1)}
-#demo .dm-body{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;min-height:100%}
-#demo button{font:inherit;cursor:pointer;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:inherit;padding:8px 14px;min-height:44px}
+/* The Knight demo (demoUi.ts): its controls and pop-ups over the game's Tower scene (the scene is the page's own
+   stage, shown by ui.ts's 'demo' view). The layer lets clicks through to the scene except on its own parts. */
+#demo{position:fixed;inset:0;z-index:9600;pointer-events:none;color:#fff8ec;font:15px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif}
+#demo button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(28,20,44,.78);color:inherit;padding:8px 14px;min-height:44px}
 #demo button.primary{background:linear-gradient(#ffd27a,#f3a73b);color:#3a2205;border-color:#ffd27a;font-weight:800;font-size:17px;padding:10px 26px}
-#demo button.ghost{background:transparent}
+#demo button.ghost{background:rgba(0,0,0,.25)}
 #demo button.small{font-size:13px;padding:6px 12px}
-#demo .dm-card{width:min(560px,100%);background:rgba(28,20,44,.86);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:18px 18px 16px;
-  text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
-#demo h2{margin:0;font-size:22px}
+/* the strip at the top: who, which floor, the skills; the controls */
+#demo .dm-bar{position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+#demo .dm-who{pointer-events:auto;display:flex;align-items:center;gap:8px;background:rgba(20,14,34,.78);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:4px 12px 4px 14px}
+#demo .dm-floor{font-weight:800;color:#ffd56b}
+#demo .dm-sk{display:flex;gap:3px}
+#demo .dm-sk img{width:30px;height:30px}
+#demo .dm-ctl{display:flex;gap:6px}
+#demo .dm-have{flex-basis:100%;margin-left:auto;max-width:max-content;font-size:12px!important;min-height:32px!important;padding:4px 10px!important;background:rgba(0,0,0,.35)!important;text-decoration:underline}
+/* a pop-up over the room: the skill pick, the defeat */
+#demo .dm-pop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(10,6,20,.45);pointer-events:auto;animation:dm-in .25s ease}
+#demo .dm-card{width:min(600px,100%);background:rgba(28,20,44,.94);border:1px solid rgba(255,255,255,.16);border-radius:20px;padding:18px 18px 16px;
+  text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#demo h2{margin:0;font-size:21px}
 #demo p{margin:0;opacity:.9}
-#demo .dm-logo{width:min(240px,70%);height:auto}
-#demo .dm-hero{width:120px;height:140px}
-#demo .dm-hero svg,#demo .dm-fig svg{width:100%;height:100%}
-#demo .dm-top{width:min(900px,100%);display:flex;justify-content:space-between;align-items:center}
-#demo .dm-floor{font-weight:800;font-size:18px;background:rgba(0,0,0,.35);padding:4px 14px;border-radius:999px}
-#demo .dm-floor.boss{background:rgba(160,30,60,.7)}
-#demo .dm-arena{width:min(900px,100%);display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px}
-#demo .dm-side{display:flex;flex-direction:column;align-items:center;gap:6px}
-#demo .dm-name{font-weight:700}
-#demo .dm-bar{position:relative;width:min(240px,90%);height:16px;border-radius:999px;background:rgba(0,0,0,.5);overflow:hidden;border:1px solid rgba(255,255,255,.25)}
-#demo .dm-bar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(#7ef0a0,#2fbf68);transition:width .35s}
-#demo .dm-f .dm-bar i{background:linear-gradient(#ff9a9a,#e2475a)}
-#demo .dm-bar b{position:relative;display:block;text-align:center;font-size:12px;line-height:16px;text-shadow:0 1px 2px #000}
-#demo .dm-fig{position:relative;width:min(220px,38vw);height:min(240px,40vw);display:flex;align-items:flex-end;justify-content:center}
-#demo .dm-fig img{max-width:100%;max-height:100%}
-#demo .dm-f.boss .dm-fig{width:min(280px,44vw);height:min(280px,44vw)}
-#demo .dm-fig.hit{animation:dm-hit .3s}
-#demo .dm-fig.grow{transition:transform .4s;transform:scale(1.08)}
-#demo .dm-vs{font-weight:900;font-size:22px;opacity:.75;align-self:center}
-#demo .dm-pop{position:absolute;top:10%;left:50%;transform:translateX(-50%);font-weight:900;font-size:26px;color:#fff;text-shadow:0 2px 0 #7a1730,0 0 8px #000;
-  animation:dm-pop .9s forwards;pointer-events:none;white-space:nowrap}
-#demo .dm-pop.crit{color:#ffd23f;font-size:34px}#demo .dm-pop.heal{color:#7ef0a0;text-shadow:0 2px 0 #145c2e}
-#demo .dm-pop.thorn{color:#ffb0e0}#demo .dm-pop.stun{color:#bfe3ff;font-size:20px}
-#demo .dm-log{min-height:1.5em;font-weight:600;text-align:center;background:rgba(0,0,0,.35);padding:4px 14px;border-radius:10px}
-#demo .dm-build{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-#demo .dm-chip{display:inline-flex;align-items:center;gap:5px;font-size:13px;background:rgba(255,255,255,.1);border-radius:999px;padding:3px 10px 3px 4px}
-#demo .dm-chip img{width:22px;height:22px}
 #demo .dm-skills{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%}
 #demo .dm-skill{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 8px;border-radius:16px;min-height:150px}
 #demo .dm-skill img{width:56px;height:56px}
 #demo .dm-skill small{opacity:.85;font-size:13px}
-#demo .dm-skill.attack{border-color:rgba(255,160,120,.55)}#demo .dm-skill.defense{border-color:rgba(130,190,255,.55)}
+#demo .dm-skill.atk{border-color:rgba(255,160,120,.6)}#demo .dm-skill.def{border-color:rgba(130,190,255,.6)}
 #demo .dm-skill:hover,#demo .dm-skill:focus-visible{background:rgba(255,255,255,.16);transform:translateY(-2px)}
 #demo .dm-skill kbd{position:absolute;top:6px;right:8px;font-size:11px;opacity:.6}
 #demo .dm-banner{width:min(360px,90%);height:auto}
-#demo.swallow .dm-k .dm-fig{animation:dm-sink 1.4s forwards}
-#demo.swallow .dm-f .dm-fig{animation:dm-gulp 1.4s}
-@keyframes dm-hit{25%{transform:translateX(-8px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
-@keyframes dm-pop{from{opacity:1;transform:translate(-50%,0)}to{opacity:0;transform:translate(-50%,-48px)}}
-@keyframes dm-sink{to{transform:translate(40%,20%) scale(.2);opacity:0;filter:grayscale(1)}}
-@keyframes dm-gulp{40%{transform:scale(1.25)}70%{transform:scale(.95)}}
+@keyframes dm-in{from{opacity:0}to{opacity:1}}
 @media (--w-lg){
   #demo .dm-skills{grid-template-columns:1fr}
   #demo .dm-skill{flex-direction:row;min-height:0;text-align:left;justify-content:flex-start}
   #demo .dm-skill img{width:40px;height:40px}
   #demo .dm-skill small{flex:1}
-  #demo .dm-arena{gap:2px}
-  #demo .dm-vs{font-size:16px}
+  #demo .dm-sk img{width:24px;height:24px}
 }
 @media (--reduced-motion){#demo *{animation:none!important;transition:none!important}}
-body.demo-on{overflow:hidden}
-/* the wallet screen waits until the demo and its story are over */
+/* the game's top bar and the wallet screen wait until the demo and its story are over */
+body.demo-on header{visibility:hidden}
 body.demo-on #chain-gate{display:none !important}

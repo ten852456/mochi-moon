@@ -108,7 +108,9 @@ export interface Stage {
 
 type View =
   | 'town' | 'title' | 'shop' | 'relic' | 'fighting' | 'result' | 'lastchance' | 'mark' | 'over' | 'replay' | 'replayDone'
-  | 'profile' | 'leaderboard' | 'towerClimb';
+  | 'profile' | 'leaderboard' | 'towerClimb'
+  /** the Knight demo of a new browser (features/demo): the Tower scene with its own controls on top */
+  | 'demo';
 
 // ---------- C2: fight names, end-of-run reward, profile / leaderboard / scouting state ----------
 /** damage events of the fight on screen that are thorns reflections (the thorns skill also uses src 'thorns') */
@@ -734,7 +736,7 @@ function arenaUp(then: () => void): boolean {
 TU.onTeamChange(() => render());
 function render() {
   forgetOpenRow();
-  if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && !arenaUp(render)) return;
+  if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && view !== 'demo' && !arenaUp(render)) return;
   // leaving the hero select resets it: the next visit deals the 3 cards again, nothing open
   if (view !== 'title') {
     pickDealt = false;
@@ -751,9 +753,9 @@ function render() {
     shownView = view;
     onEnterView(view);
   }
-  if (view !== 'towerClimb') stage.tower?.stop();
+  if (view !== 'towerClimb' && view !== 'demo') stage.tower?.stop();
   if (view === 'town' && selected === 'tower') void stage.needTower(false);
-  stage.show(view === 'town' || view === 'profile' || view === 'leaderboard' ? 'town' : view === 'towerClimb' ? 'tower' : 'combat');
+  stage.show(view === 'town' || view === 'profile' || view === 'leaderboard' ? 'town' : view === 'towerClimb' || view === 'demo' ? 'tower' : 'combat');
   // low run HP: the screen edges glow red in the shop (the fight has its own red vignette)
   const hpFrac = run && runActive() && view === 'shop' ? run.hp / R.startHpOf(run) : 1;
   document.body.classList.toggle('low-hp', hpFrac <= 0.3);
@@ -783,6 +785,8 @@ function render() {
     replay: renderFighting,
     replayDone: renderReplayDone,
     towerClimb: renderTowerClimb,
+    // the demo draws its own controls over the scene (demoUi.ts)
+    demo: () => `<div class="fightv tclimbv demov"><div class="fv-arena">${stageSlot(false, 'fv-slot')}</div></div>`,
   }[view]();
   hideTip();
   // shop → shop: keep each panel's inner scroll (buying or selling must not jump the lists back to the top)
@@ -3727,6 +3731,8 @@ async function openClimbShow() {
   );
 }
 let climbNow = '';
+/** the screen the Knight demo goes back to */
+let leaveDemoTo: View = 'town';
 
 function renderTowerClimb() {
   const c = TU.lastClimb();
@@ -5374,7 +5380,22 @@ async function chainBoot(interactive = false, take = false, kind?: WalletKind) {
     // a new browser: the browser-only Knight demo and the story before the wallet (once; skippable). Existing players
     // land here only in a new browser: the demo's first screen has "I already play: connect my wallet".
     const demo = await import('../features/demo/demoUi');
-    if (!demo.demoDone() && !q.has('replay')) await demo.runKnightDemo();
+    if (!demo.demoDone() && !q.has('replay'))
+      await demo.runKnightDemo({
+        enter: async () => {
+          const back = view;
+          view = 'demo';
+          render();
+          const t = await stage.needTower();
+          leaveDemoTo = back;
+          render();
+          return t;
+        },
+        leave: () => {
+          view = leaveDemoTo;
+          render();
+        },
+      });
     track('onboard', { act: 'wallet' });
     render();
     return;

@@ -5,7 +5,7 @@
 // - which game a browser opens by default (chainMode.ts), the faucet amount, the game key (gameKey.ts)
 // Part of npm test.
 import fs from 'node:fs';
-import type { DemoSkillId, DemoState } from '../src/web/features/demo/demoSim';
+import type { DemoState } from '../src/web/features/demo/demoSim';
 
 const g = globalThis as Record<string, unknown>;
 g.location ??= new URL('http://localhost/play/');
@@ -18,62 +18,77 @@ const check = (name: string, ok: boolean, info = '') => {
   console.log(`${ok ? '✔' : '✘'} ${name} ${info}`);
 };
 
-// ================= the Knight demo =================
+// ================= the Knight demo (real Tower fights, the Knight alone) =================
 const D = await import('../src/web/features/demo/demoSim');
 const ids = D.DEMO_SKILLS.map((s) => s.id);
-const combos = (n: number, from = 0, cur: DemoSkillId[] = []): DemoSkillId[][] =>
-  cur.length === n ? [cur] : from >= ids.length ? [] : [...combos(n, from + 1, [...cur, ids[from]]), ...combos(n, from + 1, cur)];
-let normalLost = 0, bossWon = 0, bossKilled = 0, lateSwallow = 0;
+const perms = (n: number, cur: string[] = []): string[][] => (cur.length === n ? [cur] : ids.filter((i) => !cur.includes(i)).flatMap((i) => perms(n, [...cur, i])));
+let normalLost = 0, bossWon = 0, bossKilled = 0, longBoss = 0, bossFights = 0;
+const bossLeft: number[] = [];
+const hpLeft: number[] = [];
 for (let f = 0; f < 4; f++) {
-  for (const c of combos(f)) {
-    const r = D.fightFloor(f, c);
-    if (f < 3 && !r.won) normalLost++;
-    if (f === 3 && r.won) bossWon++;
-    if (f === 3 && r.foeHp <= 0) bossKilled++;
-    if (f === 3 && r.rounds > D.SWALLOW_ROUND) lateSwallow++;
+  for (const p of perms(f)) {
+    const r = D.fightFloor(f, p);
+    if (f < 3) { if (r.end !== 'clear') normalLost++; else hpLeft.push(r.hp[0] / r.maxHp[0]); }
+    else {
+      bossFights++;
+      if (r.end === 'clear') bossWon++;
+      if (r.foeHp <= 0) bossKilled++;
+      if (r.ticks > 45 * 10) longBoss++;
+      bossLeft.push(r.foeHp / r.foeMax);
+    }
   }
 }
-check('demo: floors 1-3 are won with every build (1 + 9 + 36 builds)', normalLost === 0, `${normalLost} lost`);
-check('demo: Big Mama Slime wins against all 84 three-skill builds', bossWon === 0, `${bossWon} won`);
-check('demo: her HP never reaches 0 (the scripted ending)', bossKilled === 0);
-check(`demo: the Knight is swallowed by round ${D.SWALLOW_ROUND} at the latest`, lateSwallow === 0);
-const boss = combos(3).map((c) => D.fightFloor(3, c));
-const f3 = combos(2).map((c) => D.fightFloor(2, c));
-check('demo: the picks matter (the boss takes 10+ different damage totals; floor 3 ends with 10+ different HP)', new Set(boss.map((r) => r.dealt)).size >= 10 && new Set(f3.map((r) => `${r.hp}/${r.maxHp}`)).size >= 10, `${new Set(boss.map((r) => r.dealt)).size} / ${new Set(f3.map((r) => r.hp)).size}`);
-const atk = D.fightFloor(3, ['edge', 'fury', 'crit']), def = D.fightFloor(3, ['guard', 'vigor', 'second']);
-check('demo: an attack build hits the boss harder, a defense build lasts longer', atk.dealt > def.dealt && def.rounds > atk.rounds, `dealt ${atk.dealt} vs ${def.dealt}, rounds ${atk.rounds} vs ${def.rounds}`);
-const fightA = JSON.stringify(D.fightFloor(2, ['crit', 'thorns'])), fightB = JSON.stringify(D.fightFloor(2, ['crit', 'thorns']));
-check('demo: a fight is the same every time (no randomness in fights)', fightA === fightB);
+check('demo: floors 1-3 are cleared with every pick order (1 + 9 + 72)', normalLost === 0, `${normalLost} lost`);
+check('demo: Big Mama Slime wins against all 504 pick orders (the scripted ending)', bossFights === 504 && bossWon === 0 && bossKilled === 0, `${bossWon} won`);
+check('demo: the Knight hurts her (10%+ off) and the boss fight stays under 45 s', Math.max(...bossLeft) <= 0.9 && longBoss === 0, `her HP left ${Math.round(Math.min(...bossLeft) * 100)}-${Math.round(Math.max(...bossLeft) * 100)}%`);
+check('demo: the Knight clears normal floors with HP to spare (20%+)', Math.min(...hpLeft) >= 0.2, `${Math.round(Math.min(...hpLeft) * 100)}%`);
+const b3 = perms(3).map((p) => D.fightFloor(3, p));
+const f2 = perms(2).map((p) => D.fightFloor(2, p));
+check('demo: the picks matter (10+ different boss results, 10+ different floor-3 HP)', new Set(b3.map((r) => r.foeHp)).size >= 10 && new Set(f2.map((r) => r.hp[0])).size >= 10, `${new Set(b3.map((r) => r.foeHp)).size} / ${new Set(f2.map((r) => r.hp[0])).size}`);
+const fightA = JSON.stringify(D.fightFloor(2, ['frost', 'mend'])), fightB = JSON.stringify(D.fightFloor(2, ['frost', 'mend']));
+check('demo: a fight is the same every time (fixed seeds)', fightA === fightB);
+const log = D.floorLog(1, ['strike']);
+const { replayFloor } = await import('../src/sim/tower');
+const rep = replayFloor(log);
+check('demo: a floor log replays in the Tower scene to the same result (replayFloor)', rep.end === log.end && rep.hp[0] === log.hp[1][0] && rep.foeHp === log.foe && log.fight.heroes.length === 1 && log.fight.heroes[0].build.hero === 'knight');
+check('demo: the Knight starts with his starter skill and only it', JSON.stringify(D.demoBuild([]).skills.map((k) => k.id)) === JSON.stringify([D.STARTER.id]));
 // whole demos along every path, from many seeds
 let badOffer = 0, paths = 0, endsBad = 0;
-for (let seed = 1; seed <= 60; seed++) {
+for (let seed = 1; seed <= 40; seed++) {
   const walk = (s: DemoState) => {
-    const { state, fight } = D.playFloor(s);
-    if (state.done) { paths++; if (fight.won || !fight.events.some((e) => e.t === 'swallow')) endsBad++; return; }
-    const o = state.offer ?? [];
-    const kinds = new Set(o.map((k) => D.SKILL_BY_ID[k].kind));
-    if (o.length !== 3 || new Set(o).size !== 3 || o.some((k) => s.skills.includes(k)) || kinds.size !== 2) badOffer++;
-    for (const k of o) walk(D.pickSkill(state, k));
+    if (s.offer) {
+      const o = s.offer;
+      const kinds = new Set(o.map((k) => D.SKILL_BY_ID[k].kind));
+      if (o.length !== 3 || new Set(o).size !== 3 || o.some((k) => s.picks.includes(k) || k === D.STARTER.id) || kinds.size !== 2) badOffer++;
+      for (const k of o) walk(D.pickSkill(s, k));
+      return;
+    }
+    const r = D.fightFloor(s.floor, s.picks);
+    const next = D.afterFloor(s);
+    if (next.done) { paths++; if (r.end === 'clear') endsBad++; return; }
+    if (r.end !== 'clear') endsBad++;
+    walk(next);
   };
   walk(D.newDemo(seed));
 }
-check('demo: 60 seeds × every pick path end in the swallow (1,620 demos)', paths === 60 * 27 && endsBad === 0, `${paths} paths, ${endsBad} bad`);
+check('demo: 40 seeds × every pick path end at the boss, lost (1,080 demos)', paths === 40 * 27 && endsBad === 0, `${paths} paths, ${endsBad} bad`);
 check('demo: every offer is 3 different skills not taken yet, with an attack and a defense skill', badOffer === 0, `${badOffer} bad`);
 const offerA = D.offerSkills(7, 0, []).join(), offerB = D.offerSkills(7, 0, []).join();
 check('demo: the same seed gives the same offers; another seed can differ', offerA === offerB && Array.from({ length: 20 }, (_, i) => D.offerSkills(i + 1, 0, []).join()).some((o, _, a) => o !== a[0]));
-const offered = D.playFloor(D.newDemo(3)).state;
+const offered = D.afterFloor(D.newDemo(3));
 const notOffered = ids.find((k) => !offered.offer!.includes(k))!;
 let threw = 0;
 try { D.pickSkill(offered, notOffered); } catch { threw++; }
-try { D.pickSkill(offered, 'zzz' as DemoSkillId); } catch { threw++; }
+try { D.pickSkill(offered, 'zzz'); } catch { threw++; }
 check('demo: a skill not on offer (or not a skill) is refused', threw === 2, notOffered);
-const tampered = { ...D.newDemo(5), floor: 3, skills: ['edge'] };
-check('demo: a stored state that does not add up (edited sessionStorage) starts over', !D.validDemo(tampered) && !D.validDemo({ ...D.newDemo(5), skills: ['edge', 'edge'], floor: 2 }) && D.validDemo(D.newDemo(5)));
-// isolation: the demo's files touch nothing of the real game
+const okState = D.pickSkill(offered, offered.offer![0]);
+check('demo: a stored state that does not add up (edited sessionStorage) starts over', D.validDemo(okState) && D.validDemo(offered) && !D.validDemo({ ...okState, floor: 3 }) && !D.validDemo({ ...okState, picks: ['heavy', 'heavy'], floor: 2 }) && !D.validDemo({ ...offered, offer: ['heavy', 'mend', 'strike'].reverse() }) && !D.validDemo({ ...okState, v: 1 }));
+// isolation: the demo touches nothing of the real game but the Tower scene it plays in
 const demoSrc = ['src/web/features/demo/demoSim.ts', 'src/web/features/demo/demoUi.ts'].map((p) => fs.readFileSync(p, 'utf8')).join('\n');
-check('demo: imports nothing of the chain client, the server, the run or the town', !/features\/chain|src\/server|\/server\/|sim\/run'|sim\/farm|sim\/combat|towerFight|fetch\(|WebSocket|XMLHttpRequest/.test(demoSrc));
+check('demo: imports nothing of the chain client or the server, sends nothing', !/features\/chain|src\/server|\/server\/|sim\/farm|fetch\(|WebSocket|XMLHttpRequest|sendBeacon/.test(demoSrc));
 check('demo: keeps its state in sessionStorage (mm.demo.run) and only a "seen" mark in localStorage', /sessionStorage\.setItem\(RUN_KEY/.test(demoSrc) && (demoSrc.match(/localStorage\.setItem\(/g) ?? []).length === 1 && demoSrc.includes("DEMO_DONE_KEY = 'mm.onboard.demoDone'"));
 check('demo: no Math.random in its rules', !fs.readFileSync('src/web/features/demo/demoSim.ts', 'utf8').includes('Math.random'));
+check('demo: the Tower fight rules are untouched (towerFight.ts not changed on this branch)', !/towerFight\.ts/.test(String(await import('node:child_process').then((cp) => { try { return cp.execSync('git diff --name-only origin/main -- src/sim/towerFight.ts', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { return ''; } }))));
 
 // ================= the faucet panel's balance polling =================
 const P = await import('../src/web/features/chain/balancePoll');

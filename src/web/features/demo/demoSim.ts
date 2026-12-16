@@ -1,85 +1,97 @@
 /**
- * The Knight demo's fights (the first thing a new player plays, in the browser, before any wallet): 4 floors, one
- * monster each; after floors 1-3 the player picks 1 of 3 skills for the Knight; floor 4 is Big Mama Slime, who wins.
- *
- * ISOLATED ON PURPOSE: this is not the game's combat (src/sim, ported bit-exact to Rust on chain) and shares nothing
- * with it but the monsters' names and looks. Nothing here is saved, sent or carried into the real game: no skill,
- * stat, reward or progress. Pure and seeded (no global randomness, no clock): tests/onboarding-check.ts plays every build.
- *
- * Balance rules the tests hold for every seed and every skill path:
- * - floors 1-3 are won (with any picks; the first one with no skill at all);
- * - floor 4 is lost: the slime grows every round and swallows the Knight on round SWALLOW_ROUND at the latest; her
- *   HP never reaches 0 (the scripted ending);
- * - the picks matter: different builds clear the floors with different HP left and in different rounds, and deal
- *   different damage to the boss before the end.
+ * The Knight demo's rules (features/demo): a new player's first minute, played in the browser only. The Knight climbs
+ * 4 Tower floors ALONE with the real Tower fight (sim/towerFight.ts, untouched): Puff Slime, Moon Bat, Ember Imp, then
+ * Big Mama Slime. He starts with one skill (Raise Shield) and picks one more after each cleared floor, from 3 offered
+ * out of a fixed pool of real skills. Floors 1-3 are always cleared and Big Mama Slime always wins (the story goes on
+ * from there): the monster scales below are tuned for that and tests/onboarding-check.ts plays every pick order.
+ * Nothing here is saved, sent or carried into the game: no wallet, no server, no chain, no reward.
+ * Pure: the fights use fixed seeds and the offers a seeded generator (no global randomness, no clock).
  */
+import { TOWER_DAY, type FloorLog } from '../../../sim/tower';
+import { towerFight, type TowerFightIn, type TowerFightOut } from '../../../sim/towerFight';
+import { MONSTERS_BY_ID } from '../../../sim/monsters';
+import { P } from '../../../sim/fixed';
+import { hashSeed } from '../../../sim/rng';
+import type { Build } from '../../../sim/types';
 
-export type DemoSkillId = 'edge' | 'fury' | 'crit' | 'lifesteal' | 'guard' | 'vigor' | 'bash' | 'second' | 'thorns';
 export interface DemoSkill {
-  id: DemoSkillId;
-  kind: 'attack' | 'defense';
-  /** the skill icon file under assets/img/skills (an existing game icon used for the look only) */
-  icon: string;
+  id: string;
+  kind: 'atk' | 'def';
   th: string;
   en: string;
   thDesc: string;
   enDesc: string;
 }
+/** the skill the Knight starts with */
+export const STARTER: DemoSkill = { id: 'shield', kind: 'def', th: 'ยกโล่', en: 'Raise Shield', thDesc: 'ได้โล่ แล้วตีเบาๆ', enDesc: 'A shield, then a light hit' };
+/** the controlled pool (real skills of the game, Lv1) */
 export const DEMO_SKILLS: DemoSkill[] = [
-  { id: 'edge', kind: 'attack', icon: 'strike', th: 'ดาบคมกริบ', en: 'Sharp Edge', thDesc: 'โจมตี +5', enDesc: '+5 attack' },
-  { id: 'fury', kind: 'attack', icon: 'rampage', th: 'โทสะ', en: 'Fury', thDesc: 'ทุกรอบโจมตีแรงขึ้น +2', enDesc: '+2 attack every round of a fight' },
-  { id: 'crit', kind: 'attack', icon: 'heavy', th: 'ฟันโชคดี', en: 'Lucky Strike', thDesc: 'ทุกการโจมตีที่ 3 แรงสองเท่า', enDesc: 'Every 3rd hit deals double damage' },
-  { id: 'lifesteal', kind: 'attack', icon: 'feast', th: 'ดาบจันทรา', en: 'Moon Blade', thDesc: 'ฟื้นเลือด 35% ของดาเมจที่ทำ', enDesc: 'Heal 35% of the damage you deal' },
-  { id: 'guard', kind: 'defense', icon: 'shield', th: 'โล่เหล็ก', en: 'Iron Guard', thDesc: 'รับดาเมจน้อยลง 3 ต่อครั้ง', enDesc: 'Take 3 less damage from each hit' },
-  { id: 'vigor', kind: 'defense', icon: 'ironwill', th: 'พลังชีวิต', en: 'Vigor', thDesc: 'เลือดสูงสุด +30', enDesc: '+30 max HP' },
-  { id: 'bash', kind: 'defense', icon: 'bulwark', th: 'กระแทกโล่', en: 'Shield Bash', thDesc: 'ทุกรอบที่ 3 ศัตรูมึนงง ไม่ได้โจมตี', enDesc: 'Every 3rd round the foe is stunned and skips its attack' },
-  { id: 'second', kind: 'defense', icon: 'mend', th: 'ลมหายใจที่สอง', en: 'Second Wind', thDesc: 'ครั้งเดียวต่อไฟต์: เลือดต่ำกว่า 35% ฟื้น 40%', enDesc: 'Once a fight: under 35% HP, heal 40% of max HP' },
-  { id: 'thorns', kind: 'defense', icon: 'thorns', th: 'หนามสะท้อน', en: 'Thorns', thDesc: 'สะท้อน 50% ของดาเมจที่ได้รับ', enDesc: 'Reflect 50% of the damage you take' },
+  { id: 'strike', kind: 'atk', th: 'ฟัน', en: 'Strike', thDesc: 'ฟันเร็ว ใช้บ่อย', enDesc: 'A quick, frequent hit' },
+  { id: 'heavy', kind: 'atk', th: 'ทุบหนัก', en: 'Heavy Blow', thDesc: 'ตีแรง ทะลุโล่ครึ่งหนึ่ง', enDesc: 'A big hit, half of it through shields' },
+  { id: 'bulwark', kind: 'atk', th: 'โล่กระแทก', en: 'Shield Bash', thDesc: 'ตีแรงขึ้นตามโล่ที่มี', enDesc: 'Hits harder the more shield you have' },
+  { id: 'rampage', kind: 'atk', th: 'คลั่ง', en: 'Rampage', thDesc: 'ตี 2 ครั้ง ดูดเลือดกลับ', enDesc: 'Two hits that heal you a little' },
+  { id: 'frost', kind: 'atk', th: 'ลูกน้ำแข็ง', en: 'Frost Bolt', thDesc: 'ตีแรงและแช่แข็งศัตรู 1 วิ', enDesc: 'A strong hit that freezes the foe for 1 s' },
+  { id: 'ignite', kind: 'atk', th: 'จุดไฟ', en: 'Ignite', thDesc: 'เผาศัตรูต่อเนื่อง', enDesc: 'Sets the foe on fire' },
+  { id: 'stoneskin', kind: 'def', th: 'ผิวหิน', en: 'Stoneskin', thDesc: 'ได้โล่ แล้วตีตามโล่', enDesc: 'A shield, then a hit from it' },
+  { id: 'mend', kind: 'def', th: 'ฟื้นฟู', en: 'Mend', thDesc: 'ฟื้นเลือด และยืนหยัดได้นานขึ้น', enDesc: 'Heals, and helps you hold on' },
+  { id: 'ironwill', kind: 'def', th: 'ใจเหล็ก', en: 'Iron Will', thDesc: 'รอดจากการโดนตีที่ควรล้ม', enDesc: 'Survives a blow that would knock you down' },
 ];
-export const SKILL_BY_ID: Record<DemoSkillId, DemoSkill> = Object.fromEntries(DEMO_SKILLS.map((s) => [s.id, s])) as Record<DemoSkillId, DemoSkill>;
+export const SKILL_BY_ID: Record<string, DemoSkill> = Object.fromEntries([STARTER, ...DEMO_SKILLS].map((s) => [s.id, s]));
+export type DemoSkillId = string;
 
-export interface DemoFoe {
-  /** a monster id of src/sim/monsters.ts (its name and look; none of its game stats) */
-  mob: string;
-  hp: number;
-  atk: number;
-  /** the boss grows: + this to its attack every round */
-  grow?: number;
-  boss?: boolean;
+export interface DemoFloor {
+  n: number;
+  monster: string;
+  /** the monster's HP and damage ×ppm (the Knight fights alone: the Tower's numbers are made for 3 heroes) */
+  hpP: number;
+  atkP: number;
 }
-export const FLOORS: DemoFoe[] = [
-  { mob: 'slime', hp: 32, atk: 6 },
-  { mob: 'bat', hp: 46, atk: 8 },
-  { mob: 'imp', hp: 60, atk: 9 },
-  { mob: 'bigslime', hp: 260, atk: 10, grow: 4, boss: true },
+export const FLOORS: DemoFloor[] = [
+  { n: 1, monster: 'slime', hpP: P(0.012), atkP: P(0.4) },
+  { n: 2, monster: 'bat', hpP: P(0.02), atkP: P(0.4) },
+  { n: 3, monster: 'imp', hpP: P(0.035), atkP: P(0.25) },
+  { n: 4, monster: 'bigslime', hpP: P(0.12), atkP: P(0.5) },
 ];
-export const KNIGHT = { hp: 70, atk: 9 } as const;
-/** the round the slime swallows the Knight whatever the build (the scripted ending) */
-export const SWALLOW_ROUND = 9;
-/** a fight that lasts this long is over for the slime's sake too (never reached on floors 1-3: tests) */
-const MAX_ROUNDS = 40;
+export const BOSS_FLOOR = FLOORS.length - 1;
 
-export type DemoEvent =
-  | { t: 'hit'; by: 'knight' | 'foe'; dmg: number; crit?: boolean; k: number; f: number }
-  | { t: 'heal'; amount: number; k: number; why: 'lifesteal' | 'second' }
-  | { t: 'reflect'; dmg: number; f: number }
-  | { t: 'stun'; round: number }
-  | { t: 'grow'; atk: number }
-  | { t: 'swallow'; k: number };
-export interface DemoFight {
-  won: boolean;
-  rounds: number;
-  /** the Knight's HP at the end (0 when lost) and the max */
-  hp: number;
-  maxHp: number;
-  /** damage the Knight dealt */
-  dealt: number;
-  foeHp: number;
-  events: DemoEvent[];
+export const demoBuild = (picks: readonly string[]): Build => ({ hero: 'knight', skills: [STARTER.id, ...picks].map((id) => ({ id, v: '' })) });
+
+/** the fight's input: the Knight at full HP (he rests at the lantern between floors), a fixed seed per floor */
+export function floorInput(f: number, picks: readonly string[]): TowerFightIn {
+  const fl = FLOORS[f];
+  return { heroes: [{ build: demoBuild(picks) }], monster: fl.monster, foe: { hpP: fl.hpP, atkP: fl.atkP }, day: TOWER_DAY, seed: hashSeed('mm-knight-demo', fl.n) };
+}
+export function fightFloor(f: number, picks: readonly string[]): TowerFightOut {
+  return towerFight(floorInput(f, picks), { events: false });
+}
+/** the floor as the Tower scene replays it (towerScene.ts playRoom: replayFloor(log) runs the fight again) */
+export function floorLog(f: number, picks: readonly string[]): FloorLog {
+  const fl = FLOORS[f];
+  const input = floorInput(f, picks);
+  const r = towerFight(input, { events: false });
+  return {
+    n: fl.n, mods: [], monster: fl.monster, kind: MONSTERS_BY_ID[fl.monster].kind, cleared: r.end === 'clear', end: r.end, ticks: r.ticks,
+    hp: [[r.maxHp[0]], [r.hp[0]]], maxHp: r.maxHp, foe: r.foeHp, foeMax: r.foeMax, tokens: r.breaks ? [{ k: 'break', n: r.breaks }] : [], fight: input,
+  };
 }
 
-/** mulberry32: the demo's own seeded generator (only the skill offers use it; the fights need none) */
-export function demoRng(seed: number): () => number {
+// ---------- the demo's state (sessionStorage while it plays; never anywhere else) ----------
+export interface DemoState {
+  v: 2;
+  seed: number;
+  /** the floor being played, or the floor just cleared while `offer` is open (0-3) */
+  floor: number;
+  /** skills picked after floors 1, 2, 3 (the starter is not in it) */
+  picks: string[];
+  /** 3 skills offered after the floor just cleared (null: none open) */
+  offer: string[] | null;
+  /** the boss fight was played (the Knight lost) */
+  done: boolean;
+}
+export const newDemo = (seed: number): DemoState => ({ v: 2, seed: seed >>> 0, floor: 0, picks: [], offer: null, done: false });
+
+/** small seeded generator (mulberry32) for the offers */
+export function demoRng(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -89,113 +101,43 @@ export function demoRng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-
-/** one floor's fight for a build (the skills picked so far). Deterministic: the same build gives the same fight. */
-export function fightFloor(floor: number, skills: readonly DemoSkillId[]): DemoFight {
-  const foe = FLOORS[floor];
-  const has = (s: DemoSkillId) => skills.includes(s);
-  const maxHp = KNIGHT.hp + (has('vigor') ? 30 : 0);
-  let k = maxHp, f = foe.hp, dealt = 0, hits = 0, foeAtk = foe.atk, second = has('second');
-  const ev: DemoEvent[] = [];
-  let round = 0;
-  for (round = 1; round <= MAX_ROUNDS; round++) {
-    // the Knight strikes first
-    hits++;
-    const crit = has('crit') && hits % 3 === 0;
-    let dmg = (KNIGHT.atk + (has('edge') ? 5 : 0) + (has('fury') ? 2 * (round - 1) : 0)) * (crit ? 2 : 1);
-    // the boss is never beaten: at most down to 1 HP (the scripted ending)
-    if (foe.boss) dmg = Math.min(dmg, f - 1);
-    f -= dmg;
-    dealt += dmg;
-    ev.push({ t: 'hit', by: 'knight', dmg, ...(crit ? { crit } : {}), k, f });
-    if (has('lifesteal') && dmg > 0) {
-      const h = Math.min(maxHp - k, Math.round(dmg * 0.35));
-      if (h > 0) { k += h; ev.push({ t: 'heal', amount: h, k, why: 'lifesteal' }); }
-    }
-    if (f <= 0) return { won: true, rounds: round, hp: k, maxHp, dealt, foeHp: 0, events: ev };
-    if (foe.boss && round >= SWALLOW_ROUND) {
-      ev.push({ t: 'swallow', k: 0 });
-      return { won: false, rounds: round, hp: 0, maxHp, dealt, foeHp: f, events: ev };
-    }
-    // the foe answers (unless stunned)
-    if (has('bash') && round % 3 === 0) ev.push({ t: 'stun', round });
-    else {
-      const taken = Math.max(1, foeAtk - (has('guard') ? 3 : 0));
-      k = Math.max(0, k - taken);
-      ev.push({ t: 'hit', by: 'foe', dmg: taken, k, f });
-      if (has('thorns')) {
-        const r = Math.max(1, Math.round(taken * 0.5));
-        const back = foe.boss ? Math.min(r, f - 1) : r;
-        f -= back;
-        dealt += back;
-        ev.push({ t: 'reflect', dmg: back, f });
-        if (f <= 0) return { won: true, rounds: round, hp: k, maxHp, dealt, foeHp: 0, events: ev };
-      }
-      if (k <= 0) {
-        if (foe.boss) ev.push({ t: 'swallow', k: 0 });
-        return { won: false, rounds: round, hp: 0, maxHp, dealt, foeHp: f, events: ev };
-      }
-      if (second && k < maxHp * 0.35) {
-        second = false;
-        const h = Math.round(maxHp * 0.4);
-        k = Math.min(maxHp, k + h);
-        ev.push({ t: 'heal', amount: h, k, why: 'second' });
-      }
-    }
-    if (foe.grow) {
-      foeAtk += foe.grow;
-      ev.push({ t: 'grow', atk: foeAtk });
-    }
-  }
-  return { won: false, rounds: MAX_ROUNDS, hp: k, maxHp, dealt, foeHp: f, events: ev };
-}
-
-/**
- * The 3 skills offered after `floor` (0-2): from the skills not taken yet, always at least one attack and one
- * defense skill, drawn by the demo's seed (a different demo, different offers; the same seed, the same offers).
- */
-export function offerSkills(seed: number, floor: number, taken: readonly DemoSkillId[]): DemoSkillId[] {
-  const rnd = demoRng((seed ^ Math.imul(floor + 1, 0x9e3779b1)) >>> 0);
-  const free = DEMO_SKILLS.filter((s) => !taken.includes(s.id));
-  const pick = (from: DemoSkill[]) => from.splice(Math.floor(rnd() * from.length), 1)[0];
-  const atk = free.filter((s) => s.kind === 'attack'), def = free.filter((s) => s.kind === 'defense');
+/** 3 different skills not taken yet, at least one attack and one defense skill while both remain */
+export function offerSkills(seed: number, floor: number, taken: readonly string[]): string[] {
+  const rnd = demoRng(hashSeed('mm-demo-offer', seed, floor));
+  const left = DEMO_SKILLS.filter((s) => !taken.includes(s.id));
+  const atk = left.filter((s) => s.kind === 'atk'), def = left.filter((s) => s.kind === 'def');
+  const take = (from: DemoSkill[]) => from.splice(Math.floor(rnd() * from.length), 1)[0];
   const out: DemoSkill[] = [];
-  if (atk.length) out.push(pick(atk));
-  if (def.length) out.push(pick(def));
+  if (atk.length) out.push(take(atk));
+  if (def.length) out.push(take(def));
   const rest = [...atk, ...def];
-  while (out.length < 3 && rest.length) out.push(pick(rest));
-  // shown in a stable order (attack first), not in draw order
-  return out.sort((a, b) => (a.kind === b.kind ? DEMO_SKILLS.indexOf(a) - DEMO_SKILLS.indexOf(b) : a.kind === 'attack' ? -1 : 1)).map((s) => s.id);
+  while (out.length < 3 && rest.length) out.push(take(rest));
+  // shuffle the 3 so the attack skill is not always first
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out.map((s) => s.id);
 }
 
-/** The demo's whole state (kept in sessionStorage while it plays; never in the real game's storage). */
-export interface DemoState {
-  v: 1;
-  seed: number;
-  /** the floor being played or just played (0-3) */
-  floor: number;
-  skills: DemoSkillId[];
-  /** the offer waiting for a pick (after a won floor 0-2) */
-  offer: DemoSkillId[] | null;
-  done: boolean;
+/** the floor was played: a normal floor opens the offer; the boss ends the demo */
+export function afterFloor(s: DemoState): DemoState {
+  if (s.floor >= BOSS_FLOOR) return { ...s, done: true, offer: null };
+  return { ...s, offer: offerSkills(s.seed, s.floor, s.picks) };
 }
-export const newDemo = (seed: number): DemoState => ({ v: 1, seed: seed >>> 0, floor: 0, skills: [], offer: null, done: false });
-/** play the current floor; a won floor 0-2 brings the next offer, floor 3 ends the demo */
-export function playFloor(s: DemoState): { state: DemoState; fight: DemoFight } {
-  const fight = fightFloor(s.floor, s.skills);
-  const last = s.floor === FLOORS.length - 1;
-  return { fight, state: { ...s, offer: fight.won && !last ? offerSkills(s.seed, s.floor, s.skills) : null, done: last } };
+/** a skill from the offer: on to the next floor */
+export function pickSkill(s: DemoState, id: string): DemoState {
+  if (!s.offer?.includes(id)) throw new Error(`demo: ${id} is not on offer`);
+  return { ...s, picks: [...s.picks, id], offer: null, floor: s.floor + 1 };
 }
-/** take one of the offered skills and go up a floor */
-export function pickSkill(s: DemoState, id: DemoSkillId): DemoState {
-  if (!s.offer?.includes(id)) throw new Error(`skill ${id} is not on offer`);
-  return { ...s, skills: [...s.skills, id], offer: null, floor: s.floor + 1 };
-}
-/** a stored state is one the demo could have made (an edited or old one starts over) */
+/** a stored state that adds up (sessionStorage can be edited: anything else starts over) */
 export function validDemo(x: unknown): x is DemoState {
   const s = x as DemoState;
-  if (s?.v !== 1 || typeof s.seed !== 'number' || !Array.isArray(s.skills) || typeof s.floor !== 'number') return false;
-  if (s.floor < 0 || s.floor >= FLOORS.length || s.skills.length !== s.floor) return false;
-  if (new Set(s.skills).size !== s.skills.length || !s.skills.every((k) => k in SKILL_BY_ID)) return false;
-  return s.offer === null || (Array.isArray(s.offer) && s.offer.every((k) => k in SKILL_BY_ID && !s.skills.includes(k)));
+  if (s?.v !== 2 || typeof s.seed !== 'number' || !Array.isArray(s.picks) || typeof s.floor !== 'number' || typeof s.done !== 'boolean') return false;
+  if (!Number.isInteger(s.floor) || s.floor < 0 || s.floor > BOSS_FLOOR) return false;
+  if (new Set(s.picks).size !== s.picks.length || !s.picks.every((k) => DEMO_SKILLS.some((d) => d.id === k))) return false;
+  if (s.picks.length !== s.floor) return false;
+  if (s.offer !== null && (!Array.isArray(s.offer) || s.offer.join() !== offerSkills(s.seed, s.floor, s.picks).join())) return false;
+  if (s.done && (s.floor !== BOSS_FLOOR || s.offer !== null)) return false;
+  return true;
 }

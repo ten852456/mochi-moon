@@ -419,6 +419,33 @@ export class TowerScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * The Knight demo (features/demo): play floor `n` of `show` and stay in the room on its result (the demo opens its
+   * skill pick there). No tower intro and no zone story; `fresh` starts the camera from the tower view (the first
+   * floor), else it climbs on from the room it is in. Resolves true once the result is on screen, false if stopped.
+   */
+  playDemoFloor(show: ClimbShow, n: number, fresh: boolean, hooks: ClimbHooks = {}): Promise<boolean> {
+    const cam = { camY: this.camY, camZ: this.camZ, tY: this.tY, tZ: this.tZ };
+    this.stop();
+    this.show = show;
+    this.hooks = hooks;
+    this.resetRooms();
+    if (!fresh) {
+      Object.assign(this, cam);
+      this.shellLayer.setAlpha(0);
+      this.roof.setAlpha(0);
+      this.applyCam();
+    }
+    music(towerMusic(n));
+    const gen = this.gen;
+    return new Promise<boolean>((resolve) => {
+      void this.guard(async () => {
+        await this.playRoom(n, gen, false);
+        resolve(true);
+      }).finally(() => resolve(false));
+    });
+  }
+
   /** Zoom into an entered floor and play its fight, then back to the tower view. */
   watchFloor(n: number) {
     if (!this.show || n < 1 || n > this.show.climb.climb.floors.length) return;

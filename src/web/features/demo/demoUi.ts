@@ -5,7 +5,7 @@
  * queue (hud.css: cooldown rings, the next skill glows, a used skill pops) with his portrait and HP. The page that
  * hosts it (ui.ts) puts the Tower scene on screen (`DemoHost`). Starts at once for a new player (no question first);
  * "I already play: connect my wallet" is always there. Every skill shows the game's tooltip (ui.ts tipFor `k:<id>`).
- * The fights play to the arena's battle music. When the Knight falls the screen fades to black and the story starts.
+ * The fights play to the arena's battle music, Big Mama Slime's to the Tower's summit piece (its hardest). When the Knight falls the screen fades to black and the story starts.
  * Plays with no wallet, no account, no server call and no transaction. Its state lives in sessionStorage
  * (`mm.demo.run`, cleared at the end): a reload continues the demo, nothing of it ever reaches the real game.
  *
@@ -17,14 +17,12 @@ import { playPrologue, replayZone } from '../story/story';
 import type { TowerScene, ClimbShow } from '../tower/towerScene';
 import type { TowerClimbView } from '../../app/api';
 import { skillIcon, LINE_COLORS, type LineIconId } from '../../art/assets';
-import { myLook } from '../../art/chibi';
 import { portraitSVG } from '../fight/hud';
 import { track } from '../../app/track';
+import { music } from '../../art/audio';
 import { MONSTERS_BY_ID } from '../../../sim/monsters';
-import { HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
-import { hashSeed } from '../../../sim/rng';
-import { TOWER_DAY } from '../../../sim/tower';
+import { TOWER_DAY, TOWER_FLOORS } from '../../../sim/tower';
 import type { TowerFightOut } from '../../../sim/towerFight';
 import { BOSS_FLOOR, FLOORS, SKILL_BY_ID, STARTER, afterFloor, demoBuild, fightFloor, fightOut, floorLog, newDemo, pickSkill, picksFor, validDemo, type DemoState } from './demoSim';
 import './demo.css';
@@ -53,7 +51,6 @@ export interface DemoHost {
 const skillName = (id: string) => { const k = SKILL_BY_ID[id]; return k ? L(k.th, k.en) : id; };
 const monName = (id: string) => { const m = MONSTERS_BY_ID[id]; return m ? L(m.name.th, m.name.en) : id; };
 const lineColor = (id: string) => LINE_COLORS[(SKILLS[id]?.line ?? 'none') as LineIconId] ?? '#c6c1e8';
-const knightLook = () => myLook('knight', hashSeed(HEROES_BY_ID.knight?.name ?? 'knight', 'knight'));
 
 /** the climb as the Tower scene shows it: floors 1 … f+1, each with the skills the Knight had then */
 function showOf(s: DemoState, f: number, last?: TowerFightOut): ClimbShow {
@@ -87,7 +84,7 @@ class KnightBar {
   private raf = 0;
   constructor(box: HTMLElement, private scene: TowerScene) {
     box.insertAdjacentHTML('beforeend', `<div class="dm-knight">
-      <div class="dm-por">${portraitSVG('knight', knightLook())}</div>
+      <div class="dm-por">${portraitSVG('knight', 0)}</div>
       <div class="dm-kmain">
         <div class="dm-kname"><b>${L('อัศวิน', 'The Knight')}</b><span class="dm-used" aria-live="polite"></span></div>
         <div class="dm-hpw"><i class="dm-hp"></i><i class="dm-sh"></i><span class="dm-hpt"></span></div>
@@ -205,6 +202,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
   document.body.appendChild(box);
   const scene = await host.enter();
   scene.teamPanel = false;
+  scene.plainLook = true;
   scene.demoMusic = 'battle';
   track('demo', { act: 'start', step: state.floor + 1 });
 
@@ -220,7 +218,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     const f = FLOORS[state.floor];
     box.querySelector('.dm-floor')!.textContent = state.floor === 0 && !state.picks.length
       ? L('หอคอยแห่งจันทร์', 'The Moon Tower')
-      : L(`ชั้น ${f.n}/${FLOORS.length} · ${monName(f.monster)}`, `Floor ${f.n}/${FLOORS.length} · ${monName(f.monster)}`);
+      : L(`ชั้น ${f.n}/${TOWER_FLOORS} · ${monName(f.monster)}`, `Floor ${f.n}/${TOWER_FLOORS} · ${monName(f.monster)}`);
   };
   const pop = (html: string) => {
     box.querySelector('.dm-pop')?.remove();
@@ -238,6 +236,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     bar.stop();
     scene.stop();
     scene.demoMusic = undefined;
+    scene.plainLook = false;
     box.remove();
     hud = null;
     document.removeEventListener('keydown', onKey, true);
@@ -323,6 +322,10 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
       const f = state.floor;
       const picks = picksFor(f, state.picks);
       const res = fightOut(f, picks);
+      // her fight: the Tower's summit piece (brass, choir, distorted guitars, war drums) in place of the arena's battle;
+      // asked for before her cut-scene, so the music the story hands back to is already hers
+      scene.demoMusic = f === BOSS_FLOOR ? 'tower_summit' : 'battle';
+      music(scene.demoMusic);
       if (f === BOSS_FLOOR) {
         // her cut-scene: the garden zone's intro (Big Mama Slime rules it); the demo's own bar waits under it
         box.classList.add('dm-quiet');

@@ -175,6 +175,8 @@ interface Bar {
 class Cancelled extends Error {}
 
 export class TowerScene extends Phaser.Scene {
+  /** the Knight demo: heroes in their class's default look (look 0), never a saved Dressing Room look */
+  plainLook = false;
   /** the Knight demo's music in place of the floors' zone pieces */
   demoMusic?: MusicTrack;
   /** playback speed: 1, 2 or 4 */
@@ -444,7 +446,7 @@ export class TowerScene extends Phaser.Scene {
     const img = this.add.image(CX - 330, y, '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(HERO_H)).setDepth(21).setVisible(false);
     this.roomObjs.push(img);
     try {
-      const p = await ensureChibi(this, build.hero, myLook(build.hero, lookOf(build, heroName(build.hero))));
+      const p = await ensureChibi(this, build.hero, this.lookFor(build, heroName(build.hero)));
       if (gen !== this.gen) return false;
       img.setTexture(p + '_idle').setVisible(true);
       const dur = this.beat(2600);
@@ -503,6 +505,11 @@ export class TowerScene extends Phaser.Scene {
     });
     this.given = undefined;
     return done && gen === this.gen;
+  }
+
+  /** a hero's look: the player's own (Dressing Room) or its build's; the class's default in the demo */
+  private lookFor(b: Build, name: string) {
+    return this.plainLook ? 0 : myLook(b.hero, lookOf(b, name));
   }
 
   /** the fight on screen: its replay clock (ticks) and how many of its events have played (null: no fight playing) */
@@ -1011,7 +1018,7 @@ export class TowerScene extends Phaser.Scene {
         // the player's own Tower team: each hero in its Dressing Room look
         // a rules 3 climb: the worn weapon's tier ornament and special glow (looks only)
         const arm = armOf(this.show?.climb.team.heroes.find((h) => h.build.hero === b.hero)?.gear?.weapon);
-        const p = await ensureChibi(this, b.hero, myLook(b.hero, lookOf(b, heroName(a.id))), arm);
+        const p = await ensureChibi(this, b.hero, this.lookFor(b, heroName(a.id)), arm);
         if (gen !== this.gen) return;
         a.prefix = p;
         a.img.setTexture(p + '_idle');

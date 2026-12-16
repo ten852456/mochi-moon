@@ -1,8 +1,10 @@
 /**
- * The Knight demo's screen (demoSim.ts has the rules): the game's real Tower scene (towerScene.ts) with the Knight
- * alone, his skills on a strip at the top, the game's controls (speed, skip) and two pop-ups: the skill pick after a
- * cleared floor, and the defeat after Big Mama Slime. The page that hosts it (ui.ts) puts the Tower scene on screen
- * (`DemoHost`). Starts at once for a new player (no question first); "Skip" and "I already play" are always there.
+ * The Knight demo's screen (demoSim.ts has the rules): the game's real Tower scene (towerScene.ts), full screen, with
+ * the Knight alone. He walks up to the Tower, a pop-up offers a skill before each of floors 1-4, then Big Mama Slime's
+ * cut-scene (the garden zone's intro) and her fight, which ends with her Body Slam. Under the scene, the arena's skill
+ * queue (hud.css: cooldown rings, the next skill glows, a used skill pops) with his portrait and HP. The page that
+ * hosts it (ui.ts) puts the Tower scene on screen (`DemoHost`). Starts at once for a new player (no question first);
+ * "I already play: connect my wallet" is always there.
  * Plays with no wallet, no account, no server call and no transaction. Its state lives in sessionStorage
  * (`mm.demo.run`, cleared at the end): a reload continues the demo, nothing of it ever reaches the real game.
  *
@@ -10,15 +12,21 @@
  * then resolves: the caller goes on to the wallet onboarding.
  */
 import { L } from '../../../shared/i18n';
-import { playPrologue, playStory } from '../story/story';
+import { playPrologue, playStory, replayZone } from '../story/story';
 import type { Panel } from '../story/storyData';
 import type { TowerScene, ClimbShow } from '../tower/towerScene';
 import type { TowerClimbView } from '../../app/api';
-import { skillIcon } from '../../art/assets';
+import { skillIcon, LINE_COLORS, type LineIconId } from '../../art/assets';
+import { myLook } from '../../art/chibi';
+import { portraitSVG } from '../fight/hud';
 import { track } from '../../app/track';
 import { MONSTERS_BY_ID } from '../../../sim/monsters';
+import { HEROES_BY_ID } from '../../../sim/heroes';
+import { SKILLS, nodeOf } from '../../../sim/skills';
+import { hashSeed } from '../../../sim/rng';
 import { TOWER_DAY } from '../../../sim/tower';
-import { BOSS_FLOOR, FLOORS, SKILL_BY_ID, STARTER, afterFloor, demoBuild, floorLog, newDemo, pickSkill, validDemo, type DemoState } from './demoSim';
+import type { TowerFightOut } from '../../../sim/towerFight';
+import { BOSS_FLOOR, FLOORS, SKILL_BY_ID, STARTER, afterFloor, demoBuild, fightFloor, fightOut, floorLog, newDemo, pickSkill, picksFor, validDemo, type DemoState } from './demoSim';
 import './demo.css';
 
 const RUN_KEY = 'mm.demo.run';
@@ -53,18 +61,142 @@ export interface DemoHost {
 
 const skillName = (id: string) => { const k = SKILL_BY_ID[id]; return k ? L(k.th, k.en) : id; };
 const monName = (id: string) => { const m = MONSTERS_BY_ID[id]; return m ? L(m.name.th, m.name.en) : id; };
+const lineColor = (id: string) => LINE_COLORS[(SKILLS[id]?.line ?? 'none') as LineIconId] ?? '#c6c1e8';
+const knightLook = () => myLook('knight', hashSeed(HEROES_BY_ID.knight?.name ?? 'knight', 'knight'));
 
-/** the climb as the Tower scene replays it: floors 1 … `upTo`+1, each with the skills the Knight had then */
-function showOf(s: DemoState, upTo: number): ClimbShow {
-  const floors = Array.from({ length: upTo + 1 }, (_, i) => floorLog(i, s.picks.slice(0, i)));
-  const reached = floors.filter((f) => f.cleared).length;
+/** the climb as the Tower scene shows it: floors 1 … f+1, each with the skills the Knight had then */
+function showOf(s: DemoState, f: number, last?: TowerFightOut): ClimbShow {
+  const floors = Array.from({ length: f + 1 }, (_, i) => floorLog(i, picksFor(i, s.picks), i === f ? last : undefined));
+  const reached = floors.filter((x) => x.cleared).length;
   const climb = {
     day: TOWER_DAY, counted: false, seed: s.seed,
     climb: { reached, floors, used: { ration: 0, spareHeart: 0 }, hp: floors.at(-1)!.hp[1] },
-    team: { heroes: [{ build: demoBuild(s.picks) }], supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 } },
+    team: { heroes: [{ build: demoBuild(picksFor(f, s.picks)) }], supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 } },
     floorsFull: [], rewards: { ore: 0, moonstone: 0, firstClear: [] },
   } as unknown as TowerClimbView;
-  return { climb, info: FLOORS.map((f) => ({ n: f.n, mods: [], monster: f.monster, kind: MONSTERS_BY_ID[f.monster].kind })) };
+  return { climb, info: FLOORS.map((x) => ({ n: x.n, mods: [], monster: x.monster, kind: MONSTERS_BY_ID[x.monster].kind })) };
+}
+/** before any floor: the Tower from outside, nothing played */
+function emptyShow(s: DemoState): ClimbShow {
+  const sh = showOf(s, 0);
+  sh.climb = { ...sh.climb, climb: { ...sh.climb.climb, floors: [], reached: 0 } };
+  return sh;
+}
+
+/** the Knight's card under the scene: the arena's skill queue (cooldown rings) with his portrait and HP */
+class KnightBar {
+  private el: HTMLElement;
+  private res: TowerFightOut | null = null;
+  private skills: string[] = [];
+  /** per skill: the ticks it is cast at in this fight */
+  private casts: number[][] = [];
+  private ei = 0;
+  private started = false;
+  private next = -1;
+  private raf = 0;
+  constructor(box: HTMLElement, private scene: TowerScene) {
+    box.insertAdjacentHTML('beforeend', `<div class="dm-knight">
+      <div class="dm-por">${portraitSVG('knight', knightLook())}</div>
+      <div class="dm-kmain">
+        <div class="dm-kname"><b>${L('อัศวิน', 'The Knight')}</b><span class="dm-used" aria-live="polite"></span></div>
+        <div class="dm-hpw"><i class="dm-hp"></i><i class="dm-sh"></i><span class="dm-hpt"></span></div>
+        <div class="fh-qw s0"><span class="fh-ql"></span><div class="fh-q"></div></div>
+      </div>
+    </div>`);
+    this.el = box.querySelector('.dm-knight')!;
+  }
+  /** the skills he has now (between fights: full rings, nothing next) */
+  setSkills(skills: string[], hp?: { hp: number; max: number }) {
+    this.skills = skills;
+    this.el.querySelector('.fh-q')!.innerHTML = skills
+      .map((id) => `<span class="fq" style="--c:${lineColor(id)};--p:1" title="${esc(skillName(id))}"><img src="${skillIcon(id)}" alt="${esc(skillName(id))}"></span>`)
+      .join('');
+    this.el.querySelector('.fh-ql')!.textContent = L('สกิลของอัศวิน', "The Knight's skills");
+    if (hp) this.paintHp(hp.hp, 0, hp.max);
+  }
+  /** a fight starts: its casts drive the rings */
+  watch(res: TowerFightOut, skills: string[]) {
+    this.setSkills(skills, { hp: res.maxHp[0], max: res.maxHp[0] });
+    this.res = res;
+    this.casts = skills.map((_, i) => res.events.filter((e) => e.type === 'cast' && e.w === 0 && e.idx === i && !e.echo).map((e) => e.t));
+    this.ei = 0;
+    this.started = false;
+    this.next = -1;
+    cancelAnimationFrame(this.raf);
+    const tick = () => {
+      this.paint();
+      if (this.res) this.raf = requestAnimationFrame(tick);
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+  stop() {
+    this.res = null;
+    cancelAnimationFrame(this.raf);
+  }
+  private paintHp(hp: number, sh: number, max: number) {
+    const m = Math.max(1, max);
+    (this.el.querySelector('.dm-hp') as HTMLElement).style.width = `${Math.max(0, Math.min(100, (100 * hp) / m))}%`;
+    (this.el.querySelector('.dm-sh') as HTMLElement).style.width = `${Math.max(0, Math.min(100, (100 * sh) / m))}%`;
+    this.el.querySelector('.dm-hpt')!.textContent = `${Math.max(0, hp)} / ${m}${sh > 0 ? ` · 🛡${sh}` : ''}`;
+    this.el.classList.toggle('low', hp > 0 && hp < m * 0.25);
+  }
+  private paint() {
+    const res = this.res;
+    if (!res) return;
+    const at = this.scene.fightAt;
+    const evs = res.events;
+    if (!at) {
+      // not started yet (the walk-in), or over: its last state stays
+      if (this.started) {
+        const last = evs.at(-1);
+        if (last) this.paintHp(last.s.hp[0], last.s.sh[0], res.maxHp[0]);
+        this.stop();
+      }
+      return;
+    }
+    this.started = true;
+    const clock = at.clock;
+    const q = this.el.querySelector('.fh-q')!;
+    let fired = -1;
+    // as far as the scene has played (it holds on a boss's ultimate cut-scene while its clock stands past it)
+    while (this.ei < Math.min(evs.length, at.played)) {
+      const e = evs[this.ei++];
+      if (e.type === 'cast' && e.w === 0 && !e.echo) fired = e.idx;
+    }
+    const now = evs[Math.max(0, this.ei - 1)];
+    if (now) this.paintHp(now.s.hp[0], now.s.sh[0], res.maxHp[0]);
+    let next = -1;
+    let best = Infinity;
+    this.skills.forEach((id, i) => {
+      const ts = this.casts[i];
+      const prev = [...ts].reverse().find((t) => t <= clock) ?? 0;
+      const nx = ts.find((t) => t > clock);
+      const span = nx !== undefined ? nx - prev : Math.max(1, nodeOf({ id, v: '' }).cd * 10);
+      const p = Math.max(0, Math.min(1, (clock - prev) / Math.max(1, span)));
+      (q.children[i] as HTMLElement | undefined)?.style.setProperty('--p', p.toFixed(3));
+      const left = nx !== undefined ? nx - clock : Infinity;
+      if (left < best) { best = left; next = i; }
+    });
+    if (next !== this.next) {
+      if (this.next >= 0) q.children[this.next]?.classList.remove('next');
+      if (next >= 0) q.children[next]?.classList.add('next');
+      this.next = next;
+      this.el.querySelector('.fh-ql')!.innerHTML = next >= 0 ? `${L('สกิลของอัศวิน', "The Knight's skills")} · <b>${L('ถัดไป', 'next')}: ${esc(skillName(this.skills[next]))}</b>` : L('สกิลของอัศวิน', "The Knight's skills");
+    }
+    if (fired >= 0) {
+      const el = q.children[fired] as HTMLElement | undefined;
+      if (el) {
+        el.classList.remove('fire');
+        void el.offsetWidth;
+        el.classList.add('fire');
+      }
+      const used = this.el.querySelector<HTMLElement>('.dm-used')!;
+      used.textContent = L(`ใช้ ${skillName(this.skills[fired])}!`, `Uses ${skillName(this.skills[fired])}!`);
+      used.classList.remove('on');
+      void used.offsetWidth;
+      used.classList.add('on');
+    }
+  }
 }
 
 let hud: HTMLElement | null = null;
@@ -82,7 +214,6 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
   document.body.appendChild(box);
   const scene = await host.enter();
   scene.teamPanel = false;
-  scene.speed = 2;
   track('demo', { act: 'start', step: state.floor + 1 });
 
   let ended: (how: 'done' | 'skipped') => void = () => {};
@@ -90,20 +221,14 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
   let pick: ((id: string) => void) | null = null;
   let stopped = false;
 
-  const bar = () => {
-    const skills = [STARTER.id, ...state.picks];
-    const fl = Math.min(state.floor, BOSS_FLOOR) + 1;
-    box.querySelector('.dm-bar')?.remove();
-    box.insertAdjacentHTML('afterbegin', `<div class="dm-bar">
-      <div class="dm-who"><b>${L('อัศวิน', 'The Knight')}</b> <span class="dm-floor">${L(`ชั้น ${fl}/${FLOORS.length}`, `Floor ${fl}/${FLOORS.length}`)}</span>
-        <span class="dm-sk">${skills.map((id) => `<img src="${skillIcon(id)}" alt="${esc(skillName(id))}" title="${esc(skillName(id))}">`).join('')}</span></div>
-      <div class="dm-ctl">
-        <button type="button" class="small" data-d="speed">▶ ${scene.speed}x</button>
-        <button type="button" class="small" data-d="skipfight">⏭ ${L('ข้ามไฟต์', 'Skip fight')}</button>
-        <button type="button" class="small ghost" data-d="skip">${L('ข้ามเดโม', 'Skip demo')}</button>
-      </div>
-      <button type="button" class="dm-have" data-d="have">${L('เล่นอยู่แล้ว? เชื่อมต่อกระเป๋า', 'Already playing? Connect your wallet')}</button>
-    </div>`);
+  box.insertAdjacentHTML('afterbegin', `<div class="dm-top"><span class="dm-floor"></span>
+    <button type="button" class="dm-have" data-d="have">${L('เล่นอยู่แล้ว? เชื่อมต่อกระเป๋า', 'Already playing? Connect your wallet')}</button></div>`);
+  const bar = new KnightBar(box, scene);
+  const floorTag = () => {
+    const f = FLOORS[state.floor];
+    box.querySelector('.dm-floor')!.textContent = state.floor === 0 && !state.picks.length
+      ? L('หอคอยแห่งจันทร์', 'The Moon Tower')
+      : L(`ชั้น ${f.n}/${FLOORS.length} · ${monName(f.monster)}`, `Floor ${f.n}/${FLOORS.length} · ${monName(f.monster)}`);
   };
   const pop = (html: string) => {
     box.querySelector('.dm-pop')?.remove();
@@ -115,6 +240,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     if (stopped) return;
     stopped = true;
     markDone();
+    bar.stop();
     scene.stop();
     box.remove();
     hud = null;
@@ -134,18 +260,14 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     });
   };
 
-  // on the document: the keys work wherever the focus is (1-3 pick a skill, Space skips the fight)
+  // on the document: the keys work wherever the focus is (1-3 pick a skill)
   function onKey(ev: KeyboardEvent) {
-    if (stopped || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (stopped || !pick || !state.offer || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const i = Number(ev.key) - 1;
-    if (pick && state.offer && i >= 0 && i < state.offer.length) {
+    if (i >= 0 && i < state.offer.length) {
       ev.preventDefault();
       ev.stopPropagation();
       pick(state.offer[i]);
-    } else if (ev.key === ' ' && !pick && !state.done) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      scene.skipFight();
     }
   }
   document.addEventListener('keydown', onKey, true);
@@ -156,35 +278,37 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
       pick?.(b.dataset.k);
       return;
     }
-    const d = b.dataset.d;
-    if (d === 'speed') {
-      scene.speed = scene.speed === 1 ? 2 : scene.speed === 2 ? 4 : 1;
-      bar();
-    } else if (d === 'skipfight') scene.skipFight();
-    else if (d === 'skip' || d === 'have') finish('skipped');
-    else if (d === 'story') finish('done');
+    if (b.dataset.d === 'have') finish('skipped');
+    else if (b.dataset.d === 'story') finish('done');
   });
 
   void (async () => {
+    // a new demo: the Knight walks up to the Tower first
     let fresh = true;
+    floorTag();
+    const maxHp = fightFloor(0, []).maxHp[0];
+    bar.setSkills([STARTER.id, ...state.picks], { hp: maxHp, max: maxHp });
+    if (state.floor === 0 && !state.picks.length) {
+      if (!(await scene.demoApproach(emptyShow(state), demoBuild([]))) || stopped) return;
+    }
     while (!stopped) {
-      bar();
+      floorTag();
       if (state.done) {
         pop(`<div class="dm-card dm-defeat">
           <img class="dm-banner" src="${IMG}banner-defeat-${L('th', 'en')}.webp" alt="${L('พ่ายแพ้', 'Defeat')}">
-          <p>${L(`${monName('bigslime')} กลืนอัศวินไปทั้งตัว... แต่เรื่องยังไม่จบ`, `${monName('bigslime')} swallowed the Knight whole... but the story is not over.`)}</p>
+          <p>${L(`${monName('bigslime')} ทับอัศวินทั้งตัว... แต่เรื่องยังไม่จบ`, `${monName('bigslime')} flattened the Knight with her Body Slam... but the story is not over.`)}</p>
           <button type="button" class="primary dm-go" data-d="story">${L('ไปต่อ ▶', 'Continue ▶')}</button>
         </div>`);
         return;
       }
       if (state.offer) {
         const offer = state.offer;
-        const cleared = state.floor + 1;
+        const first = state.floor === 0;
         const id = await new Promise<string>((resolve) => {
           pick = resolve;
           pop(`<div class="dm-card dm-pick">
-            <h2>${L(`ผ่านชั้น ${cleared}! เลือกสกิลเพิ่ม 1 อย่าง`, `Floor ${cleared} cleared! Pick one more skill`)}</h2>
-            <p>${L('อัศวินพักที่โคมไฟ เลือดเต็ม ชั้นต่อไปยากขึ้น', 'The Knight rests at the lantern and heals up. The next floor is harder.')}</p>
+            <h2>${first ? L('ก่อนเข้าหอคอย เลือกสกิลเพิ่ม 1 อย่าง', 'Before the Tower: pick one more skill') : L(`ผ่านชั้น ${state.floor}! เลือกสกิลเพิ่ม 1 อย่าง`, `Floor ${state.floor} cleared! Pick one more skill`)}</h2>
+            <p>${first ? L(`อัศวินมี "${skillName(STARTER.id)}" อยู่แล้ว`, `The Knight already has ${skillName(STARTER.id)}.`) : L('อัศวินพักที่โคมไฟ เลือดเต็ม ชั้นต่อไปยากขึ้น', 'The Knight rests at the lantern and heals up. The next floor is harder.')}</p>
             <div class="dm-skills">${offer.map((k, i) => { const s = SKILL_BY_ID[k]; return `<button type="button" class="dm-skill ${s.kind}" data-k="${k}"><img src="${skillIcon(k)}" alt=""><b>${esc(L(s.th, s.en))}</b><small>${esc(L(s.thDesc, s.enDesc))}</small><kbd>${i + 1}</kbd></button>`; }).join('')}</div>
           </div>`);
         });
@@ -193,11 +317,24 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
         pop('');
         state = pickSkill(state, id);
         saveRun(state);
-        track('demo', { act: 'pick', step: state.floor, kind: id });
+        bar.setSkills([STARTER.id, ...state.picks]);
+        track('demo', { act: 'pick', step: state.floor + 1, kind: id });
         continue;
       }
-      // the floor, in the Tower scene
-      const ok = await scene.playDemoFloor(showOf(state, state.floor), FLOORS[state.floor].n, fresh);
+      const f = state.floor;
+      const picks = picksFor(f, state.picks);
+      const res = fightOut(f, picks);
+      if (f === BOSS_FLOOR) {
+        // her cut-scene: the garden zone's intro (Big Mama Slime rules it); the demo's own bar waits under it
+        box.classList.add('dm-quiet');
+        await replayZone('garden');
+        box.classList.remove('dm-quiet');
+        if (stopped) return;
+      }
+      const skills = [STARTER.id, ...picks];
+      const watching = scene.playDemoFloor(showOf(state, f, res), FLOORS[f].n, res, fresh);
+      bar.watch(res, skills);
+      const ok = await watching;
       fresh = false;
       if (!ok || stopped) return;
       state = afterFloor(state);

@@ -786,7 +786,7 @@ function render() {
     replayDone: renderReplayDone,
     towerClimb: renderTowerClimb,
     // the demo draws its own controls over the scene (demoUi.ts)
-    demo: () => `<div class="fightv tclimbv demov"><div class="fv-arena">${stageSlot(false, 'fv-slot')}</div></div>`,
+    demo: () => `<div class="demov">${stageSlot(true, 'demo-slot')}</div>`,
   }[view]();
   hideTip();
   // shop → shop: keep each panel's inner scroll (buying or selling must not jump the lists back to the top)

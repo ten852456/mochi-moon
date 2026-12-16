@@ -1,19 +1,32 @@
-/* The Knight demo (demoUi.ts): its controls and pop-ups over the game's Tower scene (the scene is the page's own
-   stage, shown by ui.ts's 'demo' view). The layer lets clicks through to the scene except on its own parts. */
-#demo{position:fixed;inset:0;z-index:9600;pointer-events:none;color:#fff8ec;font:15px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif}
+/* The Knight demo (demoUi.ts): the game's Tower scene full screen (ui.ts's 'demo' view, a cover stage slot), and over
+   it the demo's own layer: the floor line, the Knight's card with the arena's skill queue (hud.css) and the pop-ups.
+   The layer lets clicks through to the scene except on its own parts. */
+.demov{position:fixed;inset:0}
+.demov .demo-slot{position:absolute;inset:0}
+#demo{position:fixed;inset:0;z-index:9600;pointer-events:none;color:#fff8ec;font:15px/1.45 Kanit,system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;transition:opacity .3s}
+#demo.dm-quiet{opacity:0;visibility:hidden}
 #demo button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(28,20,44,.78);color:inherit;padding:8px 14px;min-height:44px}
 #demo button.primary{background:linear-gradient(#ffd27a,#f3a73b);color:#3a2205;border-color:#ffd27a;font-weight:800;font-size:17px;padding:10px 26px}
-#demo button.ghost{background:rgba(0,0,0,.25)}
-#demo button.small{font-size:13px;padding:6px 12px}
-/* the strip at the top: who, which floor, the skills; the controls */
-#demo .dm-bar{position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-#demo .dm-who{pointer-events:auto;display:flex;align-items:center;gap:8px;background:rgba(20,14,34,.78);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:4px 12px 4px 14px}
-#demo .dm-floor{font-weight:800;color:#ffd56b}
-#demo .dm-sk{display:flex;gap:3px}
-#demo .dm-sk img{width:30px;height:30px}
-#demo .dm-ctl{display:flex;gap:6px}
-#demo .dm-have{flex-basis:100%;margin-left:auto;max-width:max-content;font-size:12px!important;min-height:32px!important;padding:4px 10px!important;background:rgba(0,0,0,.35)!important;text-decoration:underline}
-/* a pop-up over the room: the skill pick, the defeat */
+/* top: where we are; the way out for players who already play */
+#demo .dm-top{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+#demo .dm-floor{font-weight:700;color:#ffd56b;background:rgba(20,14,34,.78);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:5px 14px}
+#demo .dm-have{font-size:12px!important;min-height:32px!important;padding:4px 12px!important;background:rgba(0,0,0,.4)!important;text-decoration:underline}
+/* the Knight's card at the bottom: portrait, name and what he just used, HP, the skill queue (cooldown rings) */
+#demo .dm-knight{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;width:min(560px,calc(100% - 20px));
+  background:rgba(42,33,80,.9);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:8px 12px;box-shadow:0 8px 28px rgba(0,0,0,.4)}
+#demo .dm-por{width:56px;height:56px;flex:none;border-radius:50%;overflow:hidden;background:#2a2150;border:2px solid #9ccbff}
+#demo .dm-por svg{width:100%;height:100%}
+#demo .dm-kmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+#demo .dm-kname{display:flex;align-items:baseline;gap:10px;font-size:14px}
+#demo .dm-used{color:#ffe3a3;font-weight:600;font-size:13px;opacity:0}
+#demo .dm-used.on{animation:dm-used 1.4s ease-out}
+#demo .dm-hpw{position:relative;height:14px;border-radius:999px;background:rgba(0,0,0,.5);overflow:hidden;border:1px solid rgba(255,255,255,.2)}
+#demo .dm-hp{position:absolute;inset:0 auto 0 0;background:linear-gradient(#7ef0a0,#2fbf68);transition:width .25s}
+#demo .dm-knight.low .dm-hp{background:linear-gradient(#ffc07a,#f08a3c)}
+#demo .dm-sh{position:absolute;left:0;top:0;height:3px;background:#9fd3ff;transition:width .25s}
+#demo .dm-hpt{position:relative;display:block;text-align:center;font-size:11px;line-height:13px;text-shadow:0 1px 2px #000}
+#demo .fh-q{flex-wrap:nowrap}
+/* a pop-up over the scene: the skill pick, the defeat */
 #demo .dm-pop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(10,6,20,.45);pointer-events:auto;animation:dm-in .25s ease}
 #demo .dm-card{width:min(600px,100%);background:rgba(28,20,44,.94);border:1px solid rgba(255,255,255,.16);border-radius:20px;padding:18px 18px 16px;
   text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
@@ -28,12 +41,14 @@
 #demo .dm-skill kbd{position:absolute;top:6px;right:8px;font-size:11px;opacity:.6}
 #demo .dm-banner{width:min(360px,90%);height:auto}
 @keyframes dm-in{from{opacity:0}to{opacity:1}}
+@keyframes dm-used{0%{opacity:0;transform:translateY(4px)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0}}
 @media (--w-lg){
   #demo .dm-skills{grid-template-columns:1fr}
   #demo .dm-skill{flex-direction:row;min-height:0;text-align:left;justify-content:flex-start}
   #demo .dm-skill img{width:40px;height:40px}
   #demo .dm-skill small{flex:1}
-  #demo .dm-sk img{width:24px;height:24px}
+  #demo .dm-por{width:44px;height:44px}
+  #demo .fq{width:30px;height:30px}
 }
 @media (--reduced-motion){#demo *{animation:none!important;transition:none!important}}
 /* the game's top bar and the wallet screen wait until the demo and its story are over */

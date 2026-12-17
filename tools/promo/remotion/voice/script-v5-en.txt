@@ -1,0 +1,18 @@
+Mochi Moon trailer v5 (English): voiceover with Gemini TTS gemini-3.8-flash-tts, voice Achird, 1.05x tempo without pitch change.
+Same cut and timing as the Thai v5 (27.0 s); on-screen text in English; the game footage itself is the Thai UI.
+Every line was checked back with Gemini ASR; the full mix transcribes as written.
+
+time (s)        shot                              voiceover
+0.10 - 2.48     hook: ice ultimate                Build a cute team, then let them fight!
+2.75 - 5.59     loop 1-2-3                        Pick a hero, buy skills, and watch your build go!
+8.05 - 10.75    split: one hero, two builds       Same hero, new build, new fight!
+11.05 - 12.96   43 skills / gear                  Build smarter, win bigger!
+14.00 - 16.84   Tower, bosses, town               Climb the tower, beat the bosses, then chill in town.
+22.90 - 24.55   KO with 5 HP left                 So close, but a win!
+24.95 - 26.98   end card + URL                    Mochi Moon! Play free now!
+
+On screen: "Build a cute team / it fights on its own!" (small: auto-battler) · loop bar "1 Pick › 2 Shop › 3 Auto-battle" ·
+"10 heroes" · "Buy skills, make a build" · "Your build fights itself!" · "One hero, two builds" (Ice build / Poison build) ·
+"43 skills · 10 lines" · "Tower team + gear" · "3 modes" · "Tower: 4 zones" · "Boss F5" · "New zone" · "Boss F10" ·
+"Your cute town" · "Market" · "New rule every day" · "Gifts every day" · "5 HP left / still wins!" ·
+end card "Build a cute team!" · "Play free on the web" · mochi-list-production.up.railway.app · "No download · phone and PC · link in the post"

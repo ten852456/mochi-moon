@@ -1,0 +1,18 @@
+{
+  "_": "Idea 1 of docs/promo/CONTENT-PLAN.md: 'คืนที่พระจันทร์หายไป', a 20 s trailer; this cut has no tela shots (the story paintings with a slow push in instead) for posts outside the MiniMax-H3 licence's territory. Sources: rec/<format>/<file> (record.mjs), tela/<format>/<file> (tela.mjs). start: seconds into the source, or 'ult-0.6' (the first ult mark of the clip's .json, minus 0.6 s). fit: cover (fill and crop) | arena (the fight stage, punched in over a blurred copy of the screen) | card (a full-frame HTML card).",
+  "name": "trailer-noai",
+  "music": "src/web/public/assets/music/battle.mp3",
+  "musicStart": 0,
+  "sfx": [{ "file": "src/web/public/assets/voice/th/hero/{hero}_ult.mp3", "heroFrom": { "9x16": "rec/fight-d5.mp4", "4x5": "rec/fight-d4.mp4" }, "at": 0.35, "gain": 1.0 }],
+  "arena": { "9x16": [0, 0.04, 1, 0.52], "4x5": [0, 0.04, 1, 0.52] },
+  "segments": [
+    { "src": { "9x16": "rec/fight-d5.mp4", "4x5": "rec/fight-d4.mp4" }, "start": "ult-0.4", "dur": 2.6, "fit": "arena", "text": "ท่าไม้ตายแบบนี้<br>ใครไหว?", "pos": "top" },
+    { "image": "src/web/public/assets/img/story/story-eclipse.webp", "dur": 3.0, "fit": "cover", "text": "คืนหนึ่ง<br>พระจันทร์หายไป…", "pos": "top" },
+    { "image": "src/web/public/assets/img/story/story-heroes.webp", "dur": 2.6, "fit": "cover", "text": "10 ฮีโร่โมจิ<br>ออกไปเอาคืน!", "pos": "bottom" },
+    { "src": "rec/pick.mp4", "start": 0.6, "dur": 1.8, "fit": "cover", "text": "สุ่มฮีโร่ 3 ตัว<br>เลือก 1", "pos": "bottom" },
+    { "src": "rec/shop.mp4", "start": 1.2, "dur": 2.2, "fit": "cover", "text": "ซื้อสกิล จัดบิลด์<br>วันละนิด", "pos": "middle" },
+    { "src": { "9x16": "rec/fight-d5.mp4", "4x5": "rec/fight-d5.mp4" }, "start": "result-3.2", "dur": 3.4, "fit": "arena", "text": "ปล่อยให้บิลด์<br>สู้แทนคุณ", "pos": "top" },
+    { "src": "rec/town.mp4", "start": 0.8, "dur": 2.6, "fit": "cover", "text": "ซ่อมเมืองพระจันทร์<br>ให้กลับมาสว่าง", "pos": "middle" },
+    { "fit": "card", "dur": 2.8, "card": "end" }
+  ]
+}

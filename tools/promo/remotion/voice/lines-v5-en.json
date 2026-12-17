@@ -1,0 +1,56 @@
+{
+ "voice": "gemini-3.8-flash-tts/Achird",
+ "style": "",
+ "asrPrompt": "Transcribe this English narration exactly. Then rate the voice. Reply as JSON: {\"transcript\": str, \"gender\": \"male\"|\"female\", \"warmth\": 1-10, \"clarity\": 1-10, \"naturalness\": 1-10, \"issues\": str (mispronounced words, odd stress, glitches; empty if none)}",
+ "lines": [
+  {
+   "id": "en1-hook",
+   "at": 0.1,
+   "max": 2.5,
+   "speed": 1.05,
+   "say": "Build a cute team, then let them fight!"
+  },
+  {
+   "id": "en2-loop",
+   "at": 2.75,
+   "max": 3.1,
+   "speed": 1.05,
+   "say": "Pick a hero, buy skills, and watch your build go!"
+  },
+  {
+   "id": "en3-depth",
+   "at": 8.05,
+   "max": 2.8,
+   "speed": 1.05,
+   "say": "Same hero, new build, new fight!"
+  },
+  {
+   "id": "en4-more",
+   "at": 11.05,
+   "max": 2.7,
+   "speed": 1.05,
+   "say": "Build smarter, win bigger!"
+  },
+  {
+   "id": "en5-variety",
+   "at": 14.0,
+   "max": 3.5,
+   "speed": 1.05,
+   "say": "Climb the tower, beat the bosses, then chill in town."
+  },
+  {
+   "id": "en6-ko",
+   "at": 22.9,
+   "max": 1.85,
+   "speed": 1.05,
+   "say": "So close, but a win!"
+  },
+  {
+   "id": "en7-end",
+   "at": 24.95,
+   "max": 2.05,
+   "speed": 1.05,
+   "say": "Mochi Moon! Play free now!"
+  }
+ ]
+}

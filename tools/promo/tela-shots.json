@@ -1,0 +1,29 @@
+{
+  "_": "tela image-to-video shots from the game's own painted art. crop: the part of the picture to keep, as the centre x (0..1) of a box of the output's shape; size: the render size (multiples of 32); frames: 17k+5 at 24 fps (73 = 3.0 s, 90 = 3.75 s, 107 = 4.5 s). The upscaler doubles the size.",
+  "shots": [
+    {
+      "id": "eclipse",
+      "src": "src/web/public/assets/img/story/story-eclipse.webp",
+      "crop": 0.5,
+      "frames": 90,
+      "seed": 7,
+      "prompt": "Hand-painted 2D anime storybook illustration coming alive. A dark purple shadow slowly slides across the glowing crescent moon in the night sky while pink cherry blossom petals swirl in the wind, paper lanterns sway and the little bunny villagers tremble and look up. Slow push in toward the moon, soft wind and distant festival drums fading, ambient sound only."
+    },
+    {
+      "id": "heroes",
+      "src": "src/web/public/assets/img/story/story-heroes.webp",
+      "crop": 0.5,
+      "frames": 90,
+      "seed": 11,
+      "prompt": "Hand-painted 2D anime storybook illustration coming alive. The cute chibi mochi heroes stand together on a rocky hill under the huge full moon; their capes and banners ripple in the night wind, the knight raises his sword, the wizard's staff glows, cherry petals drift past. Slow upward tilt with a gentle push in, wind gusts and a soft heroic hum, ambient sound only."
+    },
+    {
+      "id": "hydra",
+      "src": "src/web/public/assets/img/story/zone-summit.webp",
+      "crop": 0.5,
+      "frames": 90,
+      "seed": 3,
+      "prompt": "Hand-painted 2D anime storybook illustration coming alive. The three-headed blue moon hydra coils on the summit shrine under the giant full moon; its three heads sway and roar with glowing yellow eyes, stars twinkle, small clouds drift and the cracked egg beside it wobbles. Slow push in toward the hydra, deep rumbling roar and mountain wind, ambient sound only."
+    }
+  ]
+}

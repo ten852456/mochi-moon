@@ -47,6 +47,7 @@ import { costText, SESSION_LOW, setupCost, SIZES, sol, type Acct, type SetupCost
 import { friendlyChainError, gameErrorOf } from './chainErrors';
 import { canConnect, canJoin, isConfig, isGameSeason, readConfig, readGameSeason, seasonPhase, type SeasonPhase } from './seasonConfig';
 import { L } from '../../../shared/i18n';
+import { baseConnection } from './rpcFallback';
 import { forgetGameKey, loadGameKey, type GameKey } from './gameKey';
 import { connectPhantom, phantomInstalled, rememberedKind, rememberKind, type OwnerWallet, type WalletKind } from './ownerWallet';
 
@@ -55,6 +56,10 @@ export interface ChainNet {
   mode?: 'local' | 'tee';
   /** Solana RPC (local validator or devnet) */
   rpc: string;
+  /** RPCs tried in order when `rpc` answers 429, a 5xx or nothing (rpcFallback.ts) */
+  rpcFallback?: string[];
+  /** at most this many accounts per getMultipleAccounts on the Solana RPC (QuickNode's free plan: 5) */
+  rpcBatch?: number;
   /** TEE RPC path or URL (tee mode), e.g. "/tee" (dev-server proxy to devnet-tee.magicblock.app) */
   tee?: string;
   /** TEE validator identity (tee mode) */
@@ -680,9 +685,9 @@ export function chainNet(): Promise<ChainNet> {
 export async function chainConnect(onStatus: (s: string) => void = () => {}, silent = false, take = false, opts: ConnectOpts = {}): Promise<ChainStart> {
   const net = await chainNet();
   stopSeasonWatch();
-  cfg = { mode: net.mode, rpc: net.rpc, tee: net.tee, validator: net.validator, program: net.program, shard: net.shard ?? 0, shards: net.shards, sessionTopUp: net.sessionTopUp, privyAppId: net.privyAppId, season: 0 };
+  cfg = { mode: net.mode, rpc: net.rpc, rpcFallback: net.rpcFallback, rpcBatch: net.rpcBatch, tee: net.tee, validator: net.validator, program: net.program, shard: net.shard ?? 0, shards: net.shards, sessionTopUp: net.sessionTopUp, privyAppId: net.privyAppId, season: 0 };
   myShard = cfg.shard;
-  base = new Connection(cfg.rpc, 'confirmed');
+  base = baseConnection(cfg);
   // the season: the program's Config, now. No fallback: a season this browser cannot read is not played.
   setChainStatus('connecting', L('กำลังอ่านซีซันจากเชน…', 'reading the season from the chain…'));
   const sv = await within(readSeasonNow(), 30_000, 'Solana RPC (season)');

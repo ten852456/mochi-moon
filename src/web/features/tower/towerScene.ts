@@ -29,10 +29,11 @@ import { ONE } from '../../../sim/fixed';
 import type { TowerEvent, TowerFightOut } from '../../../sim/towerFight';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
 import { armOf } from './gearFacts';
+import { BOSS_DROPS, GIFT_FLOOR } from '../../../shared/gear';
 import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId } from '../../art/assets';
 import { floorTone } from './towerTone';
 import { FxLayer, calmCamera, fxPlan, type FxKind } from '../fight/fx';
-import { fightSfx, heroVoice, sfx } from '../../art/audio';
+import { fightSfx, heroVoice, monsterVoice, sfx } from '../../art/audio';
 import { ART, ROOM, ROOM_LOOKS, paintTowerArt, roomKey, zoneOf } from './towerArt';
 import { CUT, CUT_NONE, RIG_H, makeRig, type BossRig } from './bossRig';
 import { type MobLook, mobLook } from './mobLooks';
@@ -645,6 +646,7 @@ export class TowerScene extends Phaser.Scene {
     this.skip = false;
     this.snap(res.events.at(-1)?.s ?? res.init, true);
     if (fl.cleared) {
+      monsterVoice(this.foeId, 'die');
       if (this.rig) this.rig.die();
       else this.tweens.add({ targets: this.foe?.img, angle: 80, alpha: 0, y: '+=10', duration: 500, ease: 'Quad.easeIn' });
       this.dizzy?.setVisible(false);
@@ -653,17 +655,22 @@ export class TowerScene extends Phaser.Scene {
       this.tweens.add({ targets: this.weakObjs, alpha: 0, duration: 300 });
       if (this.foe) this.puff(this.foe.homeX, this.foe.img.y - 40, 0xffe3a3);
     }
+    // the loot bursts out of the monster and flies to the team before the result
+    if (fl.cleared && !this.skip) await this.loot(n, gen);
     const counter = fl.tokens.filter((k) => k.k === 'countered');
     if (counter.length) this.tokens(counter);
     const restNext = fl.cleared && n % REST_EVERY === 0 && fi < s.climb.floors.length - 1;
     if (restNext) this.float(CX, roomTop(n) + 170, L('🌙 พัก: คนที่ยืนอยู่ HP เต็ม', '🌙 Rest: the standing heal to full'), '#cfe8ff', 16, 400);
     this.cameras.main.shake(260, 0.012);
-    sfx(fl.cleared ? 'win' : 'lose', { force: true });
+    // the Knight demo's fall has its own music (the defeat sting, demoUi.ts)
+    if (fl.cleared || !this.demoMusic) sfx(fl.cleared ? 'win' : 'lose', { force: true });
     // an ultimate's cut-in finishes before the result card
     const busy = this.busyUntil - this.time.now;
     if (busy > 0) await this.wait(busy, gen);
-    const card = this.resultCard(fl, res);
-    await this.wait(this.beat(2200), gen);
+    // the Knight demo's fall has its own words over the scene (demoUi.ts): no result card under them
+    const demoFall = !fl.cleared && !!this.demoMusic;
+    const card = demoFall ? null : this.resultCard(fl, res);
+    await this.wait(this.beat(demoFall ? 600 : 2200), gen);
     if (next && fl.cleared) {
       this.tweens.add({ targets: card, alpha: 0, duration: 200 });
       await this.walkOut(gen);
@@ -1164,6 +1171,7 @@ export class TowerScene extends Phaser.Scene {
     if (!this.rig) this.tweens.add({ targets: foe.img, angle: boss ? 6 : 3, duration: 90, yoyo: true, repeat: boss ? 3 : 1, ease: 'Quad.easeOut', onComplete: () => foe.img.setAngle(0) });
     this.cameras.main.shake(boss ? 420 : 220, boss ? 0.012 : 0.006);
     fightSfx('thump');
+    monsterVoice(this.foeId, boss ? 'ult' : 'appear');
     if (boss) {
       fightSfx('bell', { pitch: -8 });
       await this.introCard(fl, gen);
@@ -1330,6 +1338,74 @@ export class TowerScene extends Phaser.Scene {
   }
 
   /** a little cloud of dust */
+  /**
+   * What a cleared floor drops, as pieces (a picture only: what the player really gets is on the result screens).
+   * The Tower: moonlight shards on every floor (the guiding lantern's), a boss floor many more and the gem of its gear
+   * (shared/gear.ts BOSS_DROPS: F5 weapon, F10 armour, F15 charm, F20 a pick), F3 the first-clear gift. The Knight
+   * demo: mock gold coins.
+   */
+  private lootOf(n: number): { shape: 'shard' | 'coin' | 'gem'; color: number }[] {
+    const out: { shape: 'shard' | 'coin' | 'gem'; color: number }[] = [];
+    const add = (k: number, shape: 'shard' | 'coin' | 'gem', color: number) => { for (let i = 0; i < k; i++) out.push({ shape, color }); };
+    if (this.demoMusic) {
+      add(7 + Math.min(4, n), 'coin', 0xffd56b);
+      return out;
+    }
+    const boss = BOSS_DROPS[n];
+    add(boss ? 12 : 4, 'shard', 0xbfe6ff);
+    if (boss) add(1, 'gem', boss.slot === 'weapon' ? 0xff9a4a : boss.slot === 'armour' ? 0x7fb8ff : boss.slot === 'charm' ? 0xff8fd0 : 0xffe27a);
+    if (n === GIFT_FLOOR) add(1, 'gem', 0xa8f0b0);
+    return out;
+  }
+
+  /** the loot: pieces burst from the fallen monster, bounce on the floor, then fly one by one into the front hero */
+  private async loot(n: number, gen: number) {
+    const foe = this.foe;
+    const to = this.heroes.find((h) => !h.down);
+    if (!foe || !to) return;
+    const items = this.lootOf(n);
+    const from = { x: foe.homeX, y: foe.img.y - foe.h * 0.45 };
+    const floorY = this.standY() - 6;
+    const burst = this.beat(520);
+    const rest = this.beat(260);
+    const gap = this.beat(55);
+    const fly = this.beat(340);
+    fightSfx('pop', { pitch: 4 });
+    fightSfx('bell', { pitch: 12, vol: 0.5 });
+    items.forEach((it, i) => {
+      const big = it.shape === 'gem';
+      const glow = this.add.circle(0, 0, big ? 13 : 7, it.color, 0.35).setBlendMode(Phaser.BlendModes.ADD);
+      const body =
+        it.shape === 'coin'
+          ? this.add.circle(0, 0, 5, it.color).setStrokeStyle(1.5, 0xb07a10)
+          : this.add.star(0, 0, it.shape === 'gem' ? 6 : 4, big ? 4 : 2, big ? 10 : 6, it.color).setStrokeStyle(1, 0xffffff, 0.9);
+      const p = this.add.container(from.x, from.y, [glow, body]).setDepth(12).setScale(0.2);
+      // out of the monster: a spread towards the team's side, falling to the floor with a bounce
+      const lx = from.x - 20 - ((i * 37) % 120) + (i % 2 ? 14 : -8);
+      this.tweens.add({ targets: p, scale: big ? 1.3 : 1, duration: this.beat(160), ease: 'Back.easeOut' });
+      this.tweens.add({ targets: p, x: { value: lx, ease: 'Quad.easeOut' }, y: { value: floorY - (big ? 6 : 0), ease: 'Bounce.easeOut' }, angle: (i % 2 ? 1 : -1) * 220, duration: burst });
+      this.tweens.add({ targets: glow, alpha: 0.12, duration: 260, yoyo: true, repeat: -1, delay: (i * 70) % 260 });
+      // then into the hero, one after another, each with a rising pickup note
+      const target = this.chest(to);
+      this.tweens.add({
+        targets: p, x: target.x, y: target.y, scale: 0.35, duration: fly, ease: 'Quad.easeIn', delay: burst + rest + i * gap,
+        onComplete: () => {
+          p.destroy();
+          if (gen !== this.gen) return;
+          fightSfx('coin', { pitch: Math.min(14, Math.floor(i * 0.8)) + (big ? -5 : 0), vol: big ? 1 : 0.8 });
+          const ring = this.add.circle(target.x, target.y, big ? 10 : 5, it.color, 0.6).setDepth(12).setBlendMode(Phaser.BlendModes.ADD);
+          this.tweens.add({ targets: ring, scale: big ? 3.2 : 2, alpha: 0, duration: 260, ease: 'Quad.easeOut', onComplete: () => ring.destroy() });
+          if (big) fightSfx('bell', { pitch: 9, vol: 0.7 });
+        },
+      });
+    });
+    await this.wait(burst + rest + items.length * gap + fly + this.beat(120), gen);
+    // all in: the hero glows for a moment
+    to.img.setTintFill(0xfff2c0);
+    this.time.delayedCall(90, () => to.img.clearTint());
+    fightSfx('heal', { pitch: 7, vol: 0.7 });
+  }
+
   private puff(x: number, y: number, color: number) {
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2;
@@ -1593,6 +1669,7 @@ export class TowerScene extends Phaser.Scene {
         this.rig?.windup(this.bar.wind.ms);
         this.banner(L(`⚠ ${name} กำลังมา! ตีให้สะดุด!`, `⚠ ${name} incoming! Break it!`), '#ff8a8a');
         fightSfx('bell', { pitch: -10, vol: 0.8 });
+        monsterVoice(this.foeId, 'windup');
         break;
       }
       case 'interrupt':
@@ -1748,6 +1825,7 @@ export class TowerScene extends Phaser.Scene {
     const rig = this.rig;
     const foe = this.foe;
     if (!rig || !foe) return;
+    monsterVoice(this.foeId, 'ult');
     const look = CUT[move] ?? CUT_NONE;
     const now = this.time.now;
     const rt = roomTop(this.roomN);
@@ -2112,7 +2190,12 @@ export class TowerScene extends Phaser.Scene {
       this.time.delayedCall(this.beat(500), () => this.mode === 'room' && (this.tZ = Z_ROOM));
       fightSfx('thump');
       fightSfx('bell', { pitch: -6 });
-    } else fightSfx('whoosh', { pitch: -4, vol: 0.7 });
+      // a rigged monster roared at its cut-in (monsterCut): here it lands
+      monsterVoice(this.foeId, this.rig ? 'big' : 'ult');
+    } else {
+      fightSfx('whoosh', { pitch: -4, vol: 0.45 });
+      monsterVoice(this.foeId, targets.length > 1 ? 'big' : 'attack');
+    }
     const glyph = this.moveGlyph(id);
     const aoe = targets.length > 1;
     const t0 = targets.length ? this.heroes[targets[0]] : undefined;
@@ -2199,6 +2282,7 @@ export class TowerScene extends Phaser.Scene {
     if (!onFoe) this.pose(a, 'hit', 180);
     if (onFoe) a.img.setTint(0xffb0b0);
     if (onFoe) this.rig?.hurt(big);
+    if (onFoe && big && a.hp > 0) monsterVoice(this.foeId, 'hurt');
     else a.img.setTintFill(0xffffff);
     a.flashUntil = this.time.now + 70;
     if (kind === 'burn') fightSfx('sizzle', { vol: 0.5 });

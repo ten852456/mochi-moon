@@ -39,6 +39,8 @@ declare const __APP_VERSION__: string;
 const toGame = [...new URLSearchParams(location.search).keys()].some((k) => k !== 'lang');
 if (toGame) location.replace('/play' + location.search + location.hash);
 
+/** every Play button: the on-chain game (owner 2026-12-17), with the Knight demo first for a new player */
+const PLAY_URL = '/play/?chain=1';
 const LANG_KEY = 'mochi.lang';
 // the saved choice, else the browser's language, like the game (i18n/lang.ts initLang): a Thai browser gets Thai
 let lang: Lang = (() => {
@@ -109,7 +111,7 @@ function heroHTML() {
       <img class="hero-logo" src="${IMG}logo.webp" alt="Mochi Moon" width="560" height="153">
       <h1>${t('<span>Draft the build.</span> <span>It fights for you.</span>', '<span>จัดบิลด์ให้เทพ</span> <span>แล้วปล่อยให้มันสู้แทน</span>')}</h1>
       <p class="lead">${t('A cozy auto-battler with an idle town on the moon.', 'auto-battler สุดน่ารัก กับเมือง idle บนดวงจันทร์')}</p>
-      <a class="btn btn-gold btn-xl" href="/play" data-play="hero"><b>${playLabel()}</b><small>${t('free · no sign-up · no wallet', 'ฟรี · ไม่ต้องสมัคร · ไม่ต้องมี wallet')}</small></a>
+      <a class="btn btn-gold btn-xl" href="${PLAY_URL}" data-play="hero"><b>${playLabel()}</b><small>${t('free · no sign-up · no wallet', 'ฟรี · ไม่ต้องสมัคร · ไม่ต้องมี wallet')}</small></a>
       <ul class="facts">
         <li><b>${t(`~${SPRINT_MIN} min`, `~${SPRINT_MIN} นาที`)}</b> <span>${t(`a ${SPRINT_WINS}-win Moon Sprint`, `สปรินต์ ชนะ ${SPRINT_WINS} ครั้ง`)}</span></li>
         <li><b>${t(`~${DAY_MIN} min`, `~${DAY_MIN} นาที`)}</b> <span>${t('a day: one shop, one fight', 'ต่อวัน: ร้านค้า แล้วสู้ 1 ไฟต์')}</span></li>
@@ -184,7 +186,7 @@ function parts(): string[] {
         <button type="button" data-lang="en" aria-pressed="${lang === 'en'}">EN</button>
         <button type="button" data-lang="th" aria-pressed="${lang === 'th'}">TH</button>
       </div>
-      <a class="btn btn-gold btn-sm" href="/play" data-play="nav">${playLabel()}</a>
+      <a class="btn btn-gold btn-sm" href="${PLAY_URL}" data-play="nav">${playLabel()}</a>
     </div>
   </nav>
   ${heroHTML()}
@@ -205,7 +207,7 @@ function parts(): string[] {
       ${size('Moon Sprint', t(`${SPRINT_WINS} wins · ~${SPRINT_MIN} min`, `ชนะ ${SPRINT_WINS} · ~${SPRINT_MIN} นาที`), t('The short run, for a break.', 'รอบสั้น เล่นช่วงพัก'), t('start here', 'เริ่มที่นี่'))}
       ${size(t('Classic', 'คลาสสิก'), t(`${WIN_TARGET} wins · ~${CLASSIC_MIN} min`, `ชนะ ${WIN_TARGET} · ~${CLASSIC_MIN} นาที`), t('The full run. Its builds climb the Tower; Ranked plays it.', 'รอบเต็ม บิลด์จากรอบนี้ใช้ขึ้นหอเวท แรงค์เล่นแบบนี้'))}
       ${size('Moon Duel', t(`daily · ~${DAY_MIN} min`, `ทุกวัน · ~${DAY_MIN} นาที`), t('One fight a day: a build you saved meets another player’s.', 'วันละ 1 ไฟต์: บิลด์ที่คุณบันทึกไว้ เจอกับบิลด์ของผู้เล่นอื่น'))}
-      <li class="again"><p>${t('Stop after any fight. Your run waits in the town.', 'หยุดหลังไฟต์ไหนก็ได้ รอบของคุณรออยู่ในเมือง')}</p><a class="btn btn-gold" href="/play" data-play="how">${playLabel()}</a></li>
+      <li class="again"><p>${t('Stop after any fight. Your run waits in the town.', 'หยุดหลังไฟต์ไหนก็ได้ รอบของคุณรออยู่ในเมือง')}</p><a class="btn btn-gold" href="${PLAY_URL}" data-play="how">${playLabel()}</a></li>
     </ul>
   </section>
   ${CUT}
@@ -289,11 +291,11 @@ function parts(): string[] {
   ${CUT}
   <section class="sec final">
     <h2>${t('The moon is up. Who do you pick?', 'พระจันทร์ขึ้นแล้ว จะเลือกใคร?')}</h2>
-    <a class="btn btn-gold btn-xl" href="/play" data-play="final">${playLabel()}</a>
+    <a class="btn btn-gold btn-xl" href="${PLAY_URL}" data-play="final">${playLabel()}</a>
     <p class="early">${t(`You are early: this is a prototype, and about ${PLAYTESTERS} invited playtesters have played it so far. Play a run, then`, `คุณมาเร็วมาก: นี่คือเกมต้นแบบ มีผู้ทดสอบรับเชิญเล่นมาแล้วราว ${PLAYTESTERS} คน ลองเล่นสักรอบ แล้ว`)} <button type="button" class="linkish" data-feedback>${t('tell us what to fix', 'บอกเราว่าควรแก้อะไร')}</button>.</p>
   </section>
 
-  <div class="mbar"><a class="btn btn-gold" href="/play" data-play="mbar">${t('Play now · free', 'เล่นเลย · ฟรี')}</a></div>
+  <div class="mbar"><a class="btn btn-gold" href="${PLAY_URL}" data-play="mbar">${t('Play now · free', 'เล่นเลย · ฟรี')}</a></div>
 
   <footer class="foot">
     <div class="foot-links">
@@ -456,7 +458,7 @@ root.addEventListener('submit', async (e) => {
       }),
     });
     if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || 'error');
-    form.innerHTML = `<div class="joined"><b>${t('You are on the list! 🌙', 'ลงชื่อเรียบร้อย! 🌙')}</b><span>${t('We will message you at each milestone.', 'เราจะแจ้งเมื่อมีความคืบหน้าสำคัญ')}</span><a class="btn btn-gold btn-sm" href="/play" data-play="joined">${t('Play while you wait', 'เล่นระหว่างรอ')}</a></div>`;
+    form.innerHTML = `<div class="joined"><b>${t('You are on the list! 🌙', 'ลงชื่อเรียบร้อย! 🌙')}</b><span>${t('We will message you at each milestone.', 'เราจะแจ้งเมื่อมีความคืบหน้าสำคัญ')}</span><a class="btn btn-gold btn-sm" href="${PLAY_URL}" data-play="joined">${t('Play while you wait', 'เล่นระหว่างรอ')}</a></div>`;
   } catch (err) {
     btn.disabled = false;
     msg.textContent = t('Could not sign you up: ', 'ลงชื่อไม่สำเร็จ: ') + (err as Error).message;

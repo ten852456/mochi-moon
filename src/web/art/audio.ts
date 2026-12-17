@@ -259,9 +259,9 @@ export function linkChime(links = 1) {
  * bubble pop when a shield breaks, a heal chime and a rising chain note (+2 semitones per chain step).
  * Each is a handful of short-lived Web Audio nodes; throttled per kind and overall so fast forward stays light.
  */
-export type FightSound = 'squish' | 'thump' | 'bell' | 'crack' | 'shatter' | 'sizzle' | 'whoosh' | 'pop' | 'heal' | 'chain';
+export type FightSound = 'squish' | 'thump' | 'bell' | 'crack' | 'shatter' | 'sizzle' | 'whoosh' | 'pop' | 'heal' | 'chain' | 'coin';
 const SYNTH_GAP: Record<FightSound, number> = {
-  squish: 45, thump: 70, bell: 90, crack: 90, shatter: 120, sizzle: 160, whoosh: 70, pop: 90, heal: 120, chain: 60,
+  squish: 45, thump: 70, bell: 90, crack: 90, shatter: 120, sizzle: 160, whoosh: 70, pop: 90, heal: 120, chain: 60, coin: 30,
 };
 let noiseBuf: AudioBuffer | null = null;
 let synthRecent: number[] = [];
@@ -380,6 +380,12 @@ export function fightSfx(kind: FightSound, opts: { pitch?: number; vol?: number 
       tone('triangle', 2350, 2350, 0.07, 0.04, 0.3);
       len = 0.6;
       break;
+    case 'coin': // loot reaching the team: a bright two-note pickup (the caller raises the pitch piece by piece)
+      tone('triangle', 1318.5, 1318.5, 0, 0.34, 0.08);
+      tone('sine', 1975.5, 1975.5, 0.045, 0.32, 0.2);
+      hiss('highpass', 7000, 0.7, 0.045, 0.06, 0.05);
+      len = 0.3;
+      break;
     case 'chain': // rising pluck (pitch goes up 2 semitones per chain step)
       tone('triangle', 1046.5, 1046.5, 0, 0.42, 0.32);
       tone('sine', 1568, 1568, 0.05, 0.3, 0.36);
@@ -389,6 +395,190 @@ export function fightSfx(kind: FightSound, opts: { pitch?: number; vol?: number 
       break;
   }
   setTimeout(() => out.disconnect(), (len + 0.2) * 1000);
+}
+
+// ---------- monster voices ----------
+/**
+ * The monsters' own cries (Tower and the Knight demo), synthesized like the fight beats above: no sound files. Each
+ * monster has a voice family (a slime blorps, a bat squeaks and flaps, a spore puffs, an imp cackles…) and a pitch
+ * (Big Mama Slime is a slime 7 semitones down, and louder). Cues: it appears, a normal attack, an area move, the
+ * wind-up of its ultimate (a charge that rises), the ultimate, a hurt yelp (throttled: not every hit) and its fall.
+ */
+export type MonsterCue = 'appear' | 'attack' | 'big' | 'windup' | 'ult' | 'hurt' | 'die';
+type VoiceFamily = 'slime' | 'bat' | 'spore' | 'imp' | 'bone' | 'wisp' | 'beast' | 'ghost' | 'stone';
+/** monster id → [family, semitones, loudness]; an unknown monster growls (beast) */
+const MONSTER_VOICE: Record<string, [VoiceFamily, number, number]> = {
+  slime: ['slime', 0, 1], bigslime: ['slime', -7, 1.35], bat: ['bat', 0, 0.85], spore: ['spore', 0, 1], imp: ['imp', 0, 0.9],
+  boneknight: ['bone', 0, 1], wisp: ['wisp', 0, 0.85], thornbeast: ['beast', 0, 1], wraith: ['ghost', 0, 1],
+  golem: ['stone', 0, 1.3], hydra: ['beast', -5, 1.3],
+};
+const CUE_GAP: Record<MonsterCue, number> = { appear: 400, attack: 160, big: 300, windup: 500, ult: 600, hurt: 900, die: 600 };
+export const monsterVoiceOf = (id: string) => MONSTER_VOICE[id] ?? (['beast', 0, 1] as const);
+
+export function monsterVoice(id: string, cue: MonsterCue) {
+  if (!unlocked || !ctx || !gains || settings.muted) return;
+  const now = performance.now();
+  const key = `mv:${cue}`;
+  if (now - (lastPlayed.get(key) ?? -1e9) < CUE_GAP[cue]) return;
+  lastPlayed.set(key, now);
+  const [fam, semis, loud] = monsterVoiceOf(id);
+  const c = ctx;
+  const out = c.createGain();
+  out.gain.value = 0.5 * loud;
+  out.connect(gains.sfx);
+  const t0 = c.currentTime + 0.005;
+  const pm = Math.pow(2, (semis + (Math.random() * 2 - 1) * 0.4) / 12);
+  /** an oscillator with a glide, an envelope, and an optional vibrato (Hz, depth as a fraction of the pitch) */
+  const tone = (type: OscillatorType, f0: number, f1: number, at: number, peak: number, dec: number, vib = 0, depth = 0.04) => {
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0 * pm, t0 + at);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1 * pm, t0 + at + dec);
+    if (vib) {
+      const l = c.createOscillator();
+      const lg = c.createGain();
+      l.frequency.value = vib;
+      lg.gain.value = f0 * pm * depth;
+      l.connect(lg).connect(o.frequency);
+      l.start(t0 + at);
+      l.stop(t0 + at + dec + 0.02);
+    }
+    g.gain.setValueAtTime(0, t0 + at);
+    g.gain.linearRampToValueAtTime(peak, t0 + at + Math.min(0.03, dec * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0006, t0 + at + dec);
+    o.connect(g).connect(out);
+    o.start(t0 + at);
+    o.stop(t0 + at + dec + 0.02);
+  };
+  /** a growl or roar: a sawtooth through a lowpass that opens and closes, with a rough vibrato */
+  const growl = (f0: number, f1: number, at: number, peak: number, dur: number, cut0: number, cut1: number) => {
+    const o = c.createOscillator();
+    const f = c.createBiquadFilter();
+    const g = c.createGain();
+    const l = c.createOscillator();
+    const lg = c.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0 * pm, t0 + at);
+    o.frequency.exponentialRampToValueAtTime(f1 * pm, t0 + at + dur);
+    l.frequency.value = 11;
+    lg.gain.value = f0 * pm * 0.08;
+    l.connect(lg).connect(o.frequency);
+    f.type = 'lowpass';
+    f.Q.value = 4;
+    f.frequency.setValueAtTime(cut0, t0 + at);
+    f.frequency.exponentialRampToValueAtTime(cut1, t0 + at + dur * 0.4);
+    f.frequency.exponentialRampToValueAtTime(cut0, t0 + at + dur);
+    g.gain.setValueAtTime(0, t0 + at);
+    g.gain.linearRampToValueAtTime(peak, t0 + at + dur * 0.2);
+    g.gain.exponentialRampToValueAtTime(0.0006, t0 + at + dur);
+    o.connect(f).connect(g).connect(out);
+    for (const x of [o, l]) { x.start(t0 + at); x.stop(t0 + at + dur + 0.02); }
+  };
+  /** filtered noise: splashes, flaps, puffs, fire, rumble */
+  const hiss = (ftype: BiquadFilterType, freq: number, q: number, at: number, peak: number, dec: number, sweepTo = 0) => {
+    const s = c.createBufferSource();
+    s.buffer = noiseBuffer(c);
+    const f = c.createBiquadFilter();
+    f.type = ftype;
+    f.frequency.setValueAtTime(freq, t0 + at);
+    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t0 + at + dec);
+    f.Q.value = q;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t0 + at);
+    g.gain.linearRampToValueAtTime(peak, t0 + at + Math.min(0.02, dec * 0.3));
+    g.gain.exponentialRampToValueAtTime(0.0006, t0 + at + dec);
+    s.connect(f).connect(g).connect(out);
+    s.start(t0 + at, Math.random() * 0.3);
+    s.stop(t0 + at + dec + 0.02);
+  };
+  /** the ultimate's wind-up: a low charge that rises under the family's own call */
+  const charge = (dur: number) => {
+    tone('sine', 70, 280, 0, 0.35, dur, 7, 0.06);
+    hiss('lowpass', 300, 1, 0, 0.22, dur, 1600);
+  };
+  let len = 0.5;
+  switch (fam) {
+    case 'slime':
+      if (cue === 'attack') { tone('sine', 340, 120, 0, 0.6, 0.16); hiss('lowpass', 900, 0.8, 0.02, 0.3, 0.1); len = 0.2; }
+      else if (cue === 'big') { tone('sine', 300, 110, 0, 0.55, 0.15); tone('sine', 380, 120, 0.09, 0.5, 0.15); hiss('bandpass', 1800, 0.8, 0.08, 0.35, 0.28, 500); len = 0.4; }
+      else if (cue === 'windup') { charge(0.8); tone('sine', 120, 300, 0.1, 0.4, 0.6, 9, 0.12); len = 0.9; }
+      else if (cue === 'ult') { growl(80, 55, 0, 0.5, 0.75, 300, 1100); tone('sine', 190, 45, 0, 0.6, 0.6); hiss('lowpass', 1200, 0.7, 0.2, 0.45, 0.5, 300); len = 0.85; }
+      else if (cue === 'hurt') { tone('sine', 300, 560, 0, 0.45, 0.1); len = 0.15; }
+      else if (cue === 'die') { tone('sine', 420, 60, 0, 0.55, 0.55, 8, 0.1); for (let i = 0; i < 3; i++) tone('sine', 900 + i * 260, 1300 + i * 260, 0.25 + i * 0.08, 0.18, 0.06); len = 0.7; }
+      else { tone('sine', 220, 60, 0, 0.6, 0.25); hiss('lowpass', 700, 0.8, 0, 0.45, 0.2); tone('sine', 330, 520, 0.22, 0.35, 0.1); len = 0.4; }
+      break;
+    case 'bat':
+      if (cue === 'attack') { tone('sine', 2600, 3400, 0, 0.3, 0.05); tone('sine', 3000, 2200, 0.06, 0.28, 0.05); hiss('bandpass', 1200, 2, 0, 0.3, 0.06); len = 0.15; }
+      else if (cue === 'big' || cue === 'ult') { tone('square', 2200, 3600, 0, 0.12, 0.35, 23, 0.05); tone('sawtooth', 2900, 2100, 0.05, 0.08, 0.3); hiss('highpass', 4000, 0.7, 0, 0.2, 0.3); len = 0.4; }
+      else if (cue === 'windup') { charge(0.6); tone('sine', 1800, 3600, 0.1, 0.22, 0.45, 18, 0.04); len = 0.7; }
+      else if (cue === 'hurt') { tone('sine', 3200, 1800, 0, 0.3, 0.08); len = 0.12; }
+      else if (cue === 'die') { tone('sine', 3000, 500, 0, 0.32, 0.4); hiss('bandpass', 900, 2, 0.05, 0.25, 0.08); hiss('bandpass', 900, 2, 0.16, 0.18, 0.08); len = 0.5; }
+      else { for (let i = 0; i < 3; i++) hiss('bandpass', 900, 2, i * 0.08, 0.32, 0.06); tone('sine', 2800, 3600, 0.24, 0.26, 0.06); len = 0.35; }
+      break;
+    case 'spore':
+      if (cue === 'attack') { tone('triangle', 420, 300, 0, 0.5, 0.08); hiss('bandpass', 1500, 2, 0, 0.25, 0.04); len = 0.12; }
+      else if (cue === 'big' || cue === 'ult') { hiss('lowpass', 1800, 0.8, 0, 0.4, 0.55, 380); tone('sine', 200, 150, 0, 0.25, 0.4); len = 0.6; }
+      else if (cue === 'windup') { charge(0.6); hiss('lowpass', 500, 1, 0.1, 0.3, 0.5, 2000); len = 0.7; }
+      else if (cue === 'hurt') { tone('triangle', 620, 360, 0, 0.4, 0.07); len = 0.1; }
+      else if (cue === 'die') { hiss('lowpass', 1500, 0.8, 0, 0.4, 0.65, 200); tone('sine', 320, 70, 0.05, 0.4, 0.5); len = 0.75; }
+      else { hiss('bandpass', 700, 1.2, 0, 0.4, 0.18); tone('triangle', 400, 300, 0.12, 0.4, 0.08); len = 0.3; }
+      break;
+    case 'imp': {
+      const cackle = (at: number, n: number, v: number) => { for (let i = 0; i < n; i++) tone('square', 760 - i * 70, 640 - i * 70, at + i * 0.075, v, 0.06); };
+      if (cue === 'attack') { cackle(0, 2, 0.09); hiss('bandpass', 800, 1.2, 0.08, 0.3, 0.25, 2600); len = 0.35; }
+      else if (cue === 'big') { tone('square', 500, 950, 0, 0.1, 0.1); tone('sine', 160, 60, 0.12, 0.55, 0.16); len = 0.3; }
+      else if (cue === 'windup') { charge(0.6); cackle(0.1, 3, 0.08); len = 0.7; }
+      else if (cue === 'ult') { cackle(0, 4, 0.1); hiss('bandpass', 600, 1, 0.1, 0.45, 0.5, 3000); len = 0.65; }
+      else if (cue === 'hurt') { tone('square', 950, 620, 0, 0.1, 0.08); len = 0.12; }
+      else if (cue === 'die') { tone('square', 820, 180, 0, 0.11, 0.38); hiss('highpass', 2500, 0.7, 0.05, 0.2, 0.3); len = 0.5; }
+      else cackle(0, 3, 0.1);
+      break;
+    }
+    case 'bone': {
+      const clack = (at: number, v = 0.4) => hiss('bandpass', 2600, 8, at, v, 0.035);
+      if (cue === 'attack') { clack(0); clack(0.05, 0.3); tone('triangle', 1400, 1350, 0.06, 0.18, 0.25); len = 0.35; }
+      else if (cue === 'big' || cue === 'ult') { tone('triangle', 900, 880, 0, 0.3, 0.4); tone('triangle', 1350, 1320, 0, 0.18, 0.35); clack(0, 0.5); len = 0.5; }
+      else if (cue === 'windup') { charge(0.6); for (let i = 0; i < 4; i++) clack(0.1 + i * 0.07, 0.3); len = 0.7; }
+      else if (cue === 'hurt') { clack(0, 0.45); len = 0.08; }
+      else if (cue === 'die') { for (let i = 0; i < 7; i++) clack(i * 0.045, 0.4 - i * 0.04); tone('sine', 200, 70, 0.1, 0.3, 0.35); len = 0.55; }
+      else { for (let i = 0; i < 4; i++) clack(i * 0.06, 0.35); len = 0.3; }
+      break;
+    }
+    case 'wisp':
+      if (cue === 'attack') { tone('sine', 1200, 1500, 0, 0.3, 0.2, 9, 0.03); hiss('highpass', 3000, 0.7, 0, 0.15, 0.2); len = 0.25; }
+      else if (cue === 'big' || cue === 'ult') { tone('sine', 1600, 900, 0, 0.32, 0.4, 7, 0.04); hiss('highpass', 5000, 0.7, 0.05, 0.25, 0.3); len = 0.5; }
+      else if (cue === 'windup') { charge(0.6); tone('sine', 900, 1700, 0.1, 0.25, 0.5, 9, 0.03); len = 0.7; }
+      else if (cue === 'hurt') { tone('sine', 1500, 1100, 0, 0.3, 0.1); len = 0.12; }
+      else if (cue === 'die') { tone('sine', 1400, 300, 0, 0.35, 0.65, 6, 0.05); len = 0.7; }
+      else { tone('sine', 700, 1300, 0, 0.3, 0.35, 6, 0.04); hiss('highpass', 3500, 0.7, 0, 0.12, 0.35); len = 0.4; }
+      break;
+    case 'beast':
+      if (cue === 'attack') { growl(120, 100, 0, 0.35, 0.25, 350, 900); hiss('lowpass', 500, 0.8, 0, 0.2, 0.12); len = 0.3; }
+      else if (cue === 'big' || cue === 'ult') { growl(95, 70, 0, 0.5, cue === 'ult' ? 0.85 : 0.6, 300, 1500); tone('sine', 55, 45, 0, 0.45, 0.6); len = 0.9; }
+      else if (cue === 'windup') { charge(0.7); growl(70, 110, 0.1, 0.3, 0.6, 250, 900); len = 0.8; }
+      else if (cue === 'hurt') { growl(170, 140, 0, 0.3, 0.14, 500, 1300); len = 0.18; }
+      else if (cue === 'die') { growl(130, 45, 0, 0.45, 0.75, 900, 300); len = 0.8; }
+      else { growl(90, 80, 0, 0.45, 0.6, 300, 1300); len = 0.65; }
+      break;
+    case 'ghost':
+      if (cue === 'attack') { tone('sine', 600, 900, 0, 0.25, 0.35, 6, 0.05); hiss('bandpass', 1200, 1, 0, 0.12, 0.3); len = 0.4; }
+      else if (cue === 'big' || cue === 'ult') { tone('sine', 400, 1000, 0, 0.3, 0.8, 5, 0.06); tone('sine', 410, 1020, 0, 0.2, 0.8, 5.5, 0.06); len = 0.85; }
+      else if (cue === 'windup') { charge(0.7); tone('sine', 300, 700, 0.1, 0.25, 0.6, 5, 0.06); len = 0.8; }
+      else if (cue === 'hurt') { tone('sine', 900, 650, 0, 0.25, 0.15, 6, 0.04); len = 0.2; }
+      else if (cue === 'die') { tone('sine', 800, 150, 0, 0.32, 0.85, 5, 0.06); len = 0.9; }
+      else { tone('sine', 300, 750, 0, 0.3, 0.7, 5, 0.06); len = 0.75; }
+      break;
+    case 'stone':
+      if (cue === 'attack') { hiss('lowpass', 220, 1, 0, 0.5, 0.3); tone('sine', 60, 40, 0, 0.5, 0.3); len = 0.35; }
+      else if (cue === 'big' || cue === 'ult') { hiss('lowpass', 260, 1, 0, 0.6, 0.7); tone('sine', 55, 35, 0, 0.6, 0.6); hiss('bandpass', 1200, 2, 0.05, 0.3, 0.12); len = 0.8; }
+      else if (cue === 'windup') { charge(0.7); hiss('lowpass', 150, 1, 0.1, 0.45, 0.6, 500); len = 0.8; }
+      else if (cue === 'hurt') { hiss('bandpass', 1400, 3, 0, 0.35, 0.06); len = 0.1; }
+      else if (cue === 'die') { hiss('lowpass', 600, 0.8, 0, 0.55, 0.85, 150); for (let i = 0; i < 3; i++) tone('sine', 70, 40, 0.15 + i * 0.18, 0.4, 0.18); len = 0.95; }
+      else { hiss('lowpass', 180, 1, 0, 0.55, 0.6, 400); tone('sine', 45, 60, 0, 0.45, 0.6); len = 0.65; }
+      break;
+  }
+  setTimeout(() => out.disconnect(), (len + 0.3) * 1000);
 }
 
 // ---------- voice ----------
@@ -569,7 +759,8 @@ function startMusic(track: MusicTrack | null, fade: number) {
   playing = null;
   if (old) fadeOutMusic(old, fade);
   if (!track) return;
-  if (track === 'battle') void load(musicFileUrl('defeat', ext)); // the defeat sting is ready when a fight is lost
+  // the defeat sting is ready when a fight is lost (the arena's battle; the Knight demo's boss fight on the summit piece)
+  if (track === 'battle' || track === 'tower_summit') void load(musicFileUrl('defeat', ext));
   const r = resume[track];
   const bar = BAR_SECONDS[track];
   const from = r && bar && performance.now() - r.when < RESUME_FOR ? Math.floor(r.pos / bar) * bar : 0;
@@ -621,8 +812,11 @@ function scheduleTown(token: number, file: MusicTrack | 'ambient', dur: number, 
  * When it cannot be heard or would be out of place, the `lose` sound effect plays instead: music turned off (the
  * effects channel still carries the cue), or the player already left the fight (the next screen's music stays on).
  */
-export function musicSting(name: 'defeat') {
-  if (!unlocked || !ctx || !gains || storyOn || settings.muted || settings.music < 0.05 || wantTrack !== 'battle') {
+export function musicSting(name: 'defeat', o: { over?: MusicTrack; resume?: boolean } = {}) {
+  // `over`: the loop it steps in for (default the battle's); `resume: false`: that loop does not come back after it
+  // (the Knight demo's fall: the story follows)
+  const over = o.over ?? 'battle';
+  if (!unlocked || !ctx || !gains || storyOn || settings.muted || settings.music < 0.05 || wantTrack !== over) {
     sfx('lose', { force: true }); // (sfx itself stays silent before the first gesture or when muted)
     return;
   }
@@ -641,7 +835,7 @@ export function musicSting(name: 'defeat') {
     // the lost fight, or the result screen, keep their music as before
     sting.src.onended = () => {
       if (stingPlay === sting) stingPlay = null;
-      if (token === musicToken && wantTrack === 'battle' && !playing && !storyOn) startMusic('battle', 1.5);
+      if (o.resume !== false && token === musicToken && wantTrack === over && !playing && !storyOn) startMusic(over, 1.5);
     };
   });
 }

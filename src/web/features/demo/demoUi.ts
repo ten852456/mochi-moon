@@ -19,7 +19,7 @@ import type { TowerClimbView } from '../../app/api';
 import { skillIcon, LINE_COLORS, type LineIconId } from '../../art/assets';
 import { portraitSVG } from '../fight/hud';
 import { track } from '../../app/track';
-import { music } from '../../art/audio';
+import { music, musicSting } from '../../art/audio';
 import { MONSTERS_BY_ID } from '../../../sim/monsters';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import { TOWER_DAY, TOWER_FLOORS } from '../../../sim/tower';
@@ -82,7 +82,19 @@ class KnightBar {
   private started = false;
   private next = -1;
   private raf = 0;
+  private koDone = false;
+  /** the red danger layers over the scene: a vignette that deepens as his HP drops, and a flash on every hit */
+  private danger: HTMLElement;
+  private flash: HTMLElement;
+  /** the Knight's HP has just hit 0 (the demo's defeat begins) */
+  onKo: () => void = () => {};
   constructor(box: HTMLElement, private scene: TowerScene) {
+    // on the page, not in the demo's box: they stay through the fall's words (the box hides then), under the black
+    this.danger = document.createElement('div');
+    this.danger.className = 'dm-danger';
+    this.flash = document.createElement('div');
+    this.flash.className = 'dm-flash';
+    for (const el of [this.danger, this.flash]) { el.setAttribute('aria-hidden', 'true'); document.body.appendChild(el); }
     box.insertAdjacentHTML('beforeend', `<div class="dm-knight">
       <div class="dm-por">${portraitSVG('knight', 0)}</div>
       <div class="dm-kmain">
@@ -110,6 +122,7 @@ class KnightBar {
     this.ei = 0;
     this.started = false;
     this.next = -1;
+    this.koDone = false;
     cancelAnimationFrame(this.raf);
     const tick = () => {
       this.paint();
@@ -121,12 +134,30 @@ class KnightBar {
     this.res = null;
     cancelAnimationFrame(this.raf);
   }
+  /** the demo is over: the red layers go too */
+  dispose() {
+    this.stop();
+    this.danger.remove();
+    this.flash.remove();
+  }
   private paintHp(hp: number, sh: number, max: number) {
     const m = Math.max(1, max);
     (this.el.querySelector('.dm-hp') as HTMLElement).style.width = `${Math.max(0, Math.min(100, (100 * hp) / m))}%`;
     (this.el.querySelector('.dm-sh') as HTMLElement).style.width = `${Math.max(0, Math.min(100, (100 * sh) / m))}%`;
     this.el.querySelector('.dm-hpt')!.textContent = `${Math.max(0, hp)} / ${m}${sh > 0 ? ` · 🛡${sh}` : ''}`;
     this.el.classList.toggle('low', hp > 0 && hp < m * 0.25);
+    // the vignette: nothing at full HP, deep red near 0 (and a heartbeat under 25 %)
+    const lost = 1 - Math.max(0, Math.min(1, hp / m));
+    this.danger.style.setProperty('--d', (lost * lost * 0.85).toFixed(3));
+    this.danger.classList.toggle('beat', hp > 0 && hp < m * 0.25);
+  }
+  /** a hit on the Knight: a red flash as strong as the hit (his fall: the strongest, and it stays) */
+  private hurt(share: number, ko: boolean) {
+    const f = this.flash;
+    f.style.setProperty('--f', (ko ? 0.75 : Math.min(0.5, 0.12 + share * 2.2)).toFixed(3));
+    f.classList.remove('on', 'ko');
+    void f.offsetWidth;
+    f.classList.add(ko ? 'ko' : 'on');
   }
   private paint() {
     const res = this.res;
@@ -150,6 +181,11 @@ class KnightBar {
     while (this.ei < Math.min(evs.length, at.played)) {
       const e = evs[this.ei++];
       if (e.type === 'cast' && e.w === 0 && !e.echo) fired = e.idx;
+      if (e.type === 'damage' && e.w === 0 && e.amount > 0) {
+        const ko = e.s.hp[0] <= 0;
+        this.hurt(e.amount / Math.max(1, res.maxHp[0]), ko);
+        if (ko && !this.koDone) { this.koDone = true; this.onKo(); }
+      }
     }
     const now = evs[Math.max(0, this.ei - 1)];
     if (now) this.paintHp(now.s.hp[0], now.s.sh[0], res.maxHp[0]);
@@ -214,6 +250,11 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
   box.insertAdjacentHTML('afterbegin', `<div class="dm-top"><span class="dm-floor"></span>
     <button type="button" class="dm-have" data-d="have">${L('เล่นอยู่แล้ว? เชื่อมต่อกระเป๋า', 'Already playing? Connect your wallet')}</button></div>`);
   const bar = new KnightBar(box, scene);
+  // his fall: the music stops for the defeat sting (no loop after it: the story follows) and the scene drains of colour
+  bar.onKo = () => {
+    musicSting('defeat', { over: scene.demoMusic ?? 'tower_summit', resume: false });
+    document.body.classList.add('dm-lost');
+  };
   const floorTag = () => {
     const f = FLOORS[state.floor];
     box.querySelector('.dm-floor')!.textContent = state.floor === 0 && !state.picks.length
@@ -233,7 +274,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     if (stopped) return;
     stopped = true;
     markDone();
-    bar.stop();
+    bar.dispose();
     scene.stop();
     scene.demoMusic = undefined;
     scene.plainLook = false;
@@ -242,6 +283,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     document.removeEventListener('keydown', onKey, true);
     host.leave();
     track('demo', { act: 'end', kind: how, step: state.floor + 1 });
+    document.body.classList.remove('dm-lost');
     if (how === 'skipped') {
       document.body.classList.remove('demo-on');
       ended(how);
@@ -290,12 +332,27 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     while (!stopped) {
       floorTag();
       if (state.done) {
-        // the Knight fell: a moment on his stone, then the screen fades to black and the story begins
-        await new Promise((r) => setTimeout(r, 900));
+        // the Knight fell: a moment on his stone, then the words, then a slow fade to black, then the story
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        document.body.classList.add('dm-lost');
+        await wait(1200);
         if (stopped) return;
-        document.body.appendChild(dark);
+        const fall = document.createElement('div');
+        fall.className = 'dm-fall';
+        fall.setAttribute('role', 'status');
+        fall.innerHTML = `<b>${L('อัศวินล้มลงแล้ว…', 'The Knight has fallen…')}</b>
+          <span>${L('แม่สไลม์ยักษ์แข็งแกร่งเกินกว่าที่ใครคนเดียวจะรับไหว', 'Big Mama Slime was too strong for one hero alone.')}</span>
+          <small>${L('แต่เรื่องราวของหอคอยแห่งจันทร์ เพิ่งเริ่มต้นเท่านั้น', 'But the story of the Moon Tower is only beginning.')}</small>`;
+        document.body.appendChild(fall);
         box.classList.add('dm-quiet');
-        await new Promise((r) => setTimeout(r, 1400));
+        await wait(3000);
+        if (stopped) { fall.remove(); return; }
+        document.body.appendChild(dark);
+        await wait(3600);
+        fall.classList.add('out');
+        await wait(1000);
+        fall.remove();
+        document.body.classList.remove('dm-lost');
         finish('done');
         return;
       }

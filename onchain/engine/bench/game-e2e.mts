@@ -254,7 +254,7 @@ try {
   const sp = await C.chainBeginRun('casual', 'sprint');
   check('Moon Sprint: begin_sprint draws a Casual offer with the Sprint rules', sp.mode === 'casual' && sp.rules === 'sprint' && sp.choices.length > 0, `${sp.rules}: ${sp.choices.join(', ')}`);
   adopt((await C.chainPickHero(0)).run);
-  check('Moon Sprint: the run starts with the Sprint rules (8 HP, 9 gold, day-1 relic)', run!.rules === 'sprint' && run!.hp === 8 && (run!.phase === 'relic' || run!.gold === 9), `hp ${run!.hp}, gold ${run!.gold}, phase ${run!.phase}`);
+  check('Moon Sprint: the run starts with the Sprint rules (8 HP, 9 gold, day-1 relic)', run!.rules === 'sprint' && run!.hp === 8 && run!.gold === 9 && run!.phase === 'relic', `hp ${run!.hp}, gold ${run!.gold}, phase ${run!.phase}`);
   check("Casual run plays under today's Daily Event (fixed at begin)", !!run!.event && run!.event.kind === today.kind && run!.event.hero === today.hero && run!.event.line === today.line, `${run!.event?.kind ?? 'none'} vs today ${today.kind}`);
   const sdSprint = (await TC.chainFarm()).stardust;
   const rs = await playOut(40);

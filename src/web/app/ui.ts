@@ -737,6 +737,9 @@ function arenaUp(then: () => void): boolean {
 TU.onTeamChange(() => render());
 function render() {
   forgetOpenRow();
+  // the shop only while the run is in its shop phase: a relic day, a last chance or a mark is chosen first (a shop
+  // shown then would offer buys the run refuses; on chain, a Sprint's day-1 relic)
+  if (view === 'shop' && run && runActive() && run.phase !== 'shop') view = phaseView(run);
   if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && view !== 'demo' && !arenaUp(render)) return;
   // leaving the hero select resets it: the next visit deals the 3 cards again, nothing open
   if (view !== 'title') {
@@ -5481,7 +5484,8 @@ async function chainStart(hero: string) {
     }
     track('run_start', { hero, mode: 'chain' });
     heroVoice(hero, 'pick', true);
-    view = 'shop';
+    // the run's own phase: a Sprint opens on its day-1 relic pick, a Classic run on the shop
+    view = phaseView(run!);
   } catch (e) {
     toast = (e as Error).message;
   }

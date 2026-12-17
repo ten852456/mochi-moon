@@ -144,6 +144,9 @@ const D = await import('../src/web/features/demo/demoSim');
   check('chain: a roll (reroll, wish, …) redraws as soon as it is sent', /async function chainRollUi[\s\S]*?busy = true;\r?\n {2}render\(\);/.test(ui));
   check('chain: Start redraws as soon as it is sent', /async function chainStart[\s\S]*?busy = true;\r?\n {2}render\(\);/.test(ui));
   check('chain: every render marks Start and the rolls disabled while busy', /markChainWait\(\);\r?\n {2}IC\.keepItemCard/.test(ui) && /\['start', \.\.\.Object\.keys\(CHAIN_ROLL\)\]/.test(ui) && /el\.disabled = true/.test(ui));
+  // a Sprint opens on its day-1 relic pick, on chain as off chain (the chain's run decides the screen)
+  check('chain: after the hero pick the screen follows the run\'s phase (a Sprint\'s day-1 relic)', /heroVoice\(hero, 'pick', true\);[\s\S]{0,160}view = phaseView\(run!\);/.test(ui) && !/heroVoice\(hero, 'pick', true\);\s*view = 'shop';/.test(ui));
+  check('the shop never shows while the run is in another phase (relic, last chance, mark)', /if \(view === 'shop' && run && runActive\(\) && run\.phase !== 'shop'\) view = phaseView\(run\);/.test(ui));
   const hk = fs.readFileSync('src/web/ui/hotkeys.ts', 'utf8');
   check('key caps the page adds are marked, so the DOM patch never stacks caps', /kb\.dataset\.deco = '1'/.test(hk));
 }

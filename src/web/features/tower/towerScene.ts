@@ -29,7 +29,7 @@ import { ONE } from '../../../sim/fixed';
 import type { TowerEvent, TowerFightOut } from '../../../sim/towerFight';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
 import { armOf } from './gearFacts';
-import { BOSS_DROPS, GIFT_FLOOR } from '../../../shared/gear';
+import type { FloorLoot } from '../../../shared/towerLoot';
 import { demoCoins } from '../demo/demoSim';
 import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId } from '../../art/assets';
 import { floorTone } from './towerTone';
@@ -132,6 +132,8 @@ export type TowerMode = 'intro' | 'tower' | 'room';
 export interface ClimbHooks {
   /** the mode changed (intro → room → tower …) or the room being watched did; `text` describes it */
   onMode?: (mode: TowerMode, n: number, text: string) => void;
+  /** a floor was won: what it gave (null: no rewards, e.g. Practice) */
+  onLoot?: (n: number, loot: FloorLoot | null) => void;
 }
 
 interface Actor {
@@ -658,6 +660,7 @@ export class TowerScene extends Phaser.Scene {
     }
     // the loot bursts out of the monster and flies to the team before the result
     if (fl.cleared && !this.skip) await this.loot(n, gen);
+    if (fl.cleared && !this.demoMusic) this.hooks.onLoot?.(n, this.floorLoot(n));
     const counter = fl.tokens.filter((k) => k.k === 'countered');
     if (counter.length) this.tokens(counter);
     const restNext = fl.cleared && n % REST_EVERY === 0 && fi < s.climb.floors.length - 1;
@@ -1339,11 +1342,15 @@ export class TowerScene extends Phaser.Scene {
   }
 
   /** a little cloud of dust */
+  /** what floor n of the climb being shown gave (shared/towerLoot.ts; none on Practice) */
+  private floorLoot(n: number): FloorLoot | null {
+    return this.show?.climb.rewards.floors?.find((e) => e.n === n) ?? null;
+  }
+
   /**
-   * What a cleared floor drops, as pieces (a picture only: what the player really gets is on the result screens).
-   * The Tower: moonlight shards on every floor (the guiding lantern's), a boss floor many more and the gem of its gear
-   * (shared/gear.ts BOSS_DROPS: F5 weapon, F10 armour, F15 charm, F20 a pick), F3 the first-clear gift. The Knight
-   * demo: mock gold coins.
+   * What a cleared floor drops, as pieces: exactly what it gave (one piece per ore, stardust, Moonstone, egg, equipment
+   * drop and light shard; capped so a big floor stays readable). Practice gives nothing, so nothing drops. The Knight
+   * demo: its own coins (demoSim demoCoins).
    */
   private lootOf(n: number): { shape: 'shard' | 'coin' | 'gem'; color: number }[] {
     const out: { shape: 'shard' | 'coin' | 'gem'; color: number }[] = [];
@@ -1352,10 +1359,14 @@ export class TowerScene extends Phaser.Scene {
       add(demoCoins(n), 'coin', 0xffd56b);
       return out;
     }
-    const boss = BOSS_DROPS[n];
-    add(boss ? 12 : 4, 'shard', 0xbfe6ff);
-    if (boss) add(1, 'gem', boss.slot === 'weapon' ? 0xff9a4a : boss.slot === 'armour' ? 0x7fb8ff : boss.slot === 'charm' ? 0xff8fd0 : 0xffe27a);
-    if (n === GIFT_FLOOR) add(1, 'gem', 0xa8f0b0);
+    const e = this.floorLoot(n);
+    if (!e) return out;
+    add(Math.min(e.ore, 8), 'coin', 0xb9a58c);
+    add(Math.min(e.stardust, 8), 'shard', 0xffe27a);
+    add(Math.min(e.shards, 8), 'shard', 0xbfe6ff);
+    add(e.moonstone, 'gem', 0xbfd4ff);
+    for (const k of e.eggs) add(1, 'gem', k === 'boss' ? 0xff9cc2 : 0xfff1c9);
+    add(e.gear, 'gem', 0xff9a4a);
     return out;
   }
 
@@ -1365,6 +1376,7 @@ export class TowerScene extends Phaser.Scene {
     const to = this.heroes.find((h) => !h.down);
     if (!foe || !to) return;
     const items = this.lootOf(n);
+    if (!items.length) return;
     const from = { x: foe.homeX, y: foe.img.y - foe.h * 0.45 };
     const floorY = this.standY() - 6;
     const burst = this.beat(520);

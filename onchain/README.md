@@ -211,7 +211,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-11, slot 531831530) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,386,240 B, branch feat/onchain-catchup (sim v23, layout 7, Tower 2, guided run, server board order), season 6, market shards made | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-17, slot 534001584) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,387,880 B (code sha256 `0264d28a…`, the same on Solana and the TEE), branch feat/tower-floor-rewards (main + pool shards + Tower floor stardust; sim v23, layout 7, Tower 2), season 7, market shards made | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL. (2026-12-09: the copy was retargeted with the Windows node

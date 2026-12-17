@@ -4,6 +4,7 @@
 // 2. the end of a Tower climb and of the Knight demo show what that run earned (the climb's server rewards; the demo's
 //    coins, floors and skills, counted from the same fights and loot the scene played)
 // 3. the demo's skills are picked by tap only: no number-key pick, no key badge, no focus highlight
+// 4. each Tower floor shows the rewards it really gave (stardust a floor on chain, eggs on their floor, the scene's loot)
 // Part of npm test.
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -138,6 +139,45 @@ const D = await import('../src/web/features/demo/demoSim');
   check('outside the demo: the shop keys are still bound', /shopKey\(e\)/.test(shop));
 }
 
+// ---------- 4. the Tower's floors: each cleared floor's real rewards (the scene's loot and the floor panel) ----------
+{
+  const TL = await import('../src/shared/towerLoot');
+  const TWs = await import('../src/sim/tower');
+  const floors = TWs.floorsFor(7, 20_000, 2);
+  const all = floors.map((f) => ({ n: f.n, kind: f.kind, cleared: true }));
+  check('tower floors: bosses on F5, F10, F15, F20', all.filter((f) => f.kind !== 'normal').map((f) => f.n).join() === '5,10,15,20');
+  const base = TL.floorLootBase(all, { ore: 2, oreFloors: 15, dust: true });
+  const tot = TL.lootTotal(base);
+  check('chain: a little stardust a floor (1, a boss 3): 28 for all 20, as climb.rs climb_dust', tot.stardust === 28 && base[4].stardust === 3 && base[3].stardust === 1, String(tot.stardust));
+  check('chain: ore 2 a floor up to F15 (30)', tot.ore === 30 && base[15].ore === 0);
+  // the server: eggs on the floor they rolled on, gear on its floor, light shards in the zone the climb stopped in
+  const seven = all.slice(0, 7).concat([{ n: 8, kind: 'normal', cleared: false }]);
+  const sv = TL.serverFloorLoot(seven, { moonstone: 0, firstClear: [5], gear: [{ floor: 5 }], light: { zone: 1, shards: 3 } }, new Map([[6, { got: ['tower'], missed: 0 }], [2, { got: [], missed: 1 }]]), { ore: 2, oreFloors: 19, firstMoon: [10, 20], top: 20, zoneFloors: 5 });
+  const at = (n: number) => sv.find((e) => e.n === n)!;
+  check('server: only cleared floors, no stardust off chain', sv.length === 7 && TL.lootTotal(sv).stardust === 0);
+  check('server: the egg on F6, the full-bag loss on F2', at(6).eggs.length === 1 && at(2).missed === 1 && TL.lootTotal(sv).eggs === 1);
+  check('server: the F5 boss drop and first clear on F5', at(5).gear === 1 && at(5).first && !at(4).first);
+  check('server: light shards on F6, F7 (zone 2), the damage share on F7', at(6).shards === 1 && at(7).shards === 2 && TL.lootTotal(sv).shards === 3);
+  // Moonstone: the F10 first clear on F10, the weekly top floor on F20
+  const moon = TL.floorLootBase(all, { ore: 2, oreFloors: 15, dust: true });
+  TL.addClears(moon, [10, 15, 20], { firstMoon: [10, 20], top: 20, total: 3 });
+  check('Moonstone on its floors: F10 1, F20 2 (first clear + weekly)', moon[9].moonstone === 1 && moon[19].moonstone === 2 && moon[14].moonstone === 0 && moon[14].first);
+  // the chain client: the egg rolls replayed exactly as the program rolls them (climb.rs test egg_rolls_match_the_browser)
+  const RNG = await import('../src/sim/rng');
+  const h = RNG.hashSeed('tower-eggs', 3_000_000_123, 7);
+  const r = new RNG.Rng(h);
+  check('chain egg rolls: the browser seed and rolls = the program (pinned in climb.rs)', h === 3_058_075_991 && Math.round(r.next() * 2 ** 32) === 3_509_421_464 && Math.round(r.next() * 2 ** 32) === 3_040_203_307);
+  // the panel after a floor is won
+  const panel = TU.floorGotHTML(5, base[4]);
+  check('floor panel: the floor and its rewards', has(panel, 'F5') && has(panel, '+2') && has(panel, '+3') && has(panel, 'aria-live'));
+  check('floor panel: a floor that gave nothing says so', /No reward on this floor|ชั้นนี้ไม่มีรางวัล/.test(TU.floorGotHTML(16, { ...base[15], stardust: 0 })));
+  check('end card: the chain climb\'s stardust', TU.rewardChips({ rewards: { ore: 0, moonstone: 0, firstClear: [], stardust: 28 } } as never).some((x) => x.includes('+28')));
+  // the scene drops exactly the floor's rewards, never a fixed picture
+  const scene = fs.readFileSync('src/web/features/tower/towerScene.ts', 'utf8');
+  check('scene: the loot comes from the floor\'s rewards (no fixed shards or boss gems)', /rewards\.floors\?\.find/.test(scene) && !/BOSS_DROPS|GIFT_FLOOR/.test(scene) && /if \(!items\.length\) return;/.test(scene));
+  const ui = fs.readFileSync('src/web/app/ui.ts', 'utf8');
+  check('climb view: the floor panel shows on a won floor of a counted climb', /onLoot: \(n, loot\)/.test(ui) && /c\.counted \|\| c\.taster \? \{ n, loot \}/.test(ui) && /\$\{done\}\$\{got\}/.test(ui));
+}
 // ---------- 5. Arena on chain: Start and the rolls wait visibly for a slow RPC ----------
 {
   const ui = fs.readFileSync('src/web/app/ui.ts', 'utf8');

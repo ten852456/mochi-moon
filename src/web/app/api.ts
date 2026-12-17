@@ -323,7 +323,7 @@ export interface TowerView {
   firstClears: number[];
   craft: { cost: Record<import('../../shared/craft').CraftId, { wood?: number; ore?: number; crystal?: number }>; perDay: number };
   board: { pure: TowerBoardLine[]; fair: TowerBoardLine[]; full: TowerBoardLine[]; mine: { pure: number; fair: number; full: number; climbs: number } | null };
-  rules: { floors: number; restEvery: number; supplyMax: number; kitWear: number; sealWear: number; oreFloors: number; orePerFloor: number; moonFloor: number; firstClearMoon: number[] };
+  rules: { floors: number; restEvery: number; supplyMax: number; kitWear: number; sealWear: number; oreFloors: number; orePerFloor: number; moonFloor: number; firstClearMoon: number[]; /** chain: stardust a cleared floor pays (monster, boss) */ dust?: [number, number] };
 }
 export interface TowerClimbView {
   /** the game day the climb ran on (its floors) */
@@ -350,6 +350,10 @@ export interface TowerClimbView {
     gear?: import('../../shared/gear').DropOut[];
     broke?: string[];
     light?: { zone: number; shards: number };
+    /** chain: stardust for the floors cleared (a little a floor) */
+    stardust?: number;
+    /** what each cleared floor gave (the scene's loot and the floor's reward panel show it) */
+    floors?: import('../../shared/towerLoot').FloorLoot[];
   };
   /** equipment on: the store after the climb (wear and drops) */
   vault?: VaultView;

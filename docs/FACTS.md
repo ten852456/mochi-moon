@@ -164,6 +164,10 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   build; 0.008 SOL): the chain board sorts like the server's (wins, then fewer losses, then the earlier end day;
   was wins × 100 + HP left). Season 6 ended early 2026-12-17 (owner: "restart new season and make everyone come in
   as a new player"); **the game plays season 7** (Active until 2027-01-16). Players' names, towns and Towers on this program stay; season runs start fresh.
+  2026-12-17 (owner: "you can upgrade program on tee"): upgraded to 1,387,880 B (slot 534001584, code sha256
+  `0264d28a…` on Solana and in the TEE, = the build of branch feat/tower-floor-rewards; 0.0115 SOL from the upgrade
+  authority, the buffer came back): pool shards past 6 players (join any shard) and stardust for every Tower floor
+  cleared. Same account layout: season 7 keeps running.
 - **Town on chain (stage 1, 2026-12-03, test program only):** one lasting `Profile` per wallet (fresh start on
   chain; the player pays its rent) holds the town, resources, hero unlocks, tickets, free runs, stamps, lucky finds,
   mastery, eggs, hatching machines, owned and worn looks, and stardust. Rust port of `src/sim/farm.ts` +

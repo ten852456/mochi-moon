@@ -199,3 +199,13 @@
   #chain-toast { transition: opacity 0.2s; transform: translate(-50%, 0); }
   .chain-pop { animation-name: cpop-still; }
 }
+
+/* a chain transaction on its way (ui.ts markChainWait): Start, the hero cards and the rolls wait for it */
+#panel [aria-busy='true'] { cursor: progress; }
+#panel [aria-busy='true']:not(button) { pointer-events: none; opacity: 0.6; }
+#panel button[aria-busy='true']::after {
+  content: ''; position: static; inset: auto; display: inline-block; width: 0.8em; height: 0.8em; margin-left: 0.4em; vertical-align: -0.1em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: chain-wait-spin 0.8s linear infinite;
+}
+@keyframes chain-wait-spin { to { transform: rotate(360deg); } }
+@media (--reduced-motion) { #panel button[aria-busy='true']::after { animation: none; border-right-color: currentColor; opacity: 0.5; } }

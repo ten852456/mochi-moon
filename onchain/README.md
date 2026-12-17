@@ -308,6 +308,7 @@ follows the Config too.
 ```bash
 node onchain/scripts/session-test.mjs [program] [rpc]           # session key rules (local validator)
 npx tsx onchain/engine/bench/local-e2e.mts [rpc]                 # randomness: request + apply, TS replay, S1-S8
+npx tsx onchain/engine/bench/slow-approval-e2e.mts              # a wallet approval slower than a blockhash lasts: asked again (local validator, ~2 min)
 npx tsx onchain/engine/bench/cost-e2e.mts [rpc]                  # player cost, season end, claim, close_player
 npx tsx onchain/engine/bench/season-client-e2e.mts               # the browser client across pause / resume / a new
                                                                  #   season / no Config / RPC down / season over

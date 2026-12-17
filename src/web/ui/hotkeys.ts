@@ -123,6 +123,8 @@ function decorate() {
     if (!cap) continue;
     const kb = document.createElement('kbd');
     kb.className = 'kb-hint';
+    // added by the page, not by the screen's HTML: the DOM patch (morph.ts) leaves it in place
+    kb.dataset.deco = '1';
     kb.setAttribute('aria-hidden', 'true');
     kb.textContent = cap;
     el.appendChild(kb);

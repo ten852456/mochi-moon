@@ -178,6 +178,24 @@ const D = await import('../src/web/features/demo/demoSim');
   const ui = fs.readFileSync('src/web/app/ui.ts', 'utf8');
   check('climb view: the floor panel shows on a won floor of a counted climb', /onLoot: \(n, loot\)/.test(ui) && /c\.counted \|\| c\.taster \? \{ n, loot \}/.test(ui) && /\$\{done\}\$\{got\}/.test(ui));
 }
+// ---------- 5. Arena on chain: Start and the rolls wait visibly for a slow RPC ----------
+{
+  const ui = fs.readFileSync('src/web/app/ui.ts', 'utf8');
+  check('chain: a roll (reroll, wish, …) redraws as soon as it is sent', /async function chainRollUi[\s\S]*?busy = true;\r?\n {2}render\(\);/.test(ui));
+  check('chain: Start redraws as soon as it is sent', /async function chainStart[\s\S]*?busy = true;\r?\n {2}render\(\);/.test(ui));
+  check('chain: every render marks Start and the rolls disabled while busy', /markChainWait\(\);\r?\n {2}IC\.keepItemCard/.test(ui) && /\['start', \.\.\.Object\.keys\(CHAIN_ROLL\)\]/.test(ui) && /el\.disabled = true/.test(ui));
+  // a Sprint opens on its day-1 relic pick, on chain as off chain (the chain's run decides the screen)
+  check('chain: after the hero pick the screen follows the run\'s phase (a Sprint\'s day-1 relic)', /heroVoice\(hero, 'pick', true\);[\s\S]{0,160}view = phaseView\(run!\);/.test(ui) && !/heroVoice\(hero, 'pick', true\);\s*view = 'shop';/.test(ui));
+  check('the shop never shows while the run is in another phase (relic, last chance, mark)', /if \(view === 'shop' && run && runActive\(\) && run\.phase !== 'shop'\) view = phaseView\(run\);/.test(ui));
+  // a wallet approval slower than a blockhash lasts (~36 s on devnet) is asked again, not a failed connect
+  const ch = fs.readFileSync('src/web/features/chain/chain.ts', 'utf8');
+  const stale = /blockhash not found|block height exceeded/i;
+  check('chain: an expired blockhash is recognised (preflight and confirm wording)', stale.test('Transaction simulation failed: Blockhash not found') && stale.test('Signature x has expired: block height exceeded.') && !stale.test('custom program error: 0x1771'));
+  check('chain: the setup and owner sends ask the wallet again when the approval ran out of time', /signedTee = \(await sendOwnerPlan\(/.test(ch) && /return \(await sendOwnerPlan\(groups, groups\.length\)\)\.sigs;/.test(ch) && /instanceof StaleSign\) \|\| round >= 2/.test(ch) && /groups = groups\.slice\(i\);/.test(ch));
+  check('chain: the setup approval says how long the player has', /approve within 30 s/.test(ch));
+  const hk = fs.readFileSync('src/web/ui/hotkeys.ts', 'utf8');
+  check('key caps the page adds are marked, so the DOM patch never stacks caps', /kb\.dataset\.deco = '1'/.test(hk));
+}
 
 if (fails) {
   console.error(`ux: ${fails} check(s) failed`);

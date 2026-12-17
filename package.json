@@ -30,6 +30,7 @@
     "tune": "tsx tools/tune.ts",
     "i18n": "tsx tests/i18n-check.ts",
     "facts": "tsx tools/facts.ts",
+    "predeploy": "tsx tools/predeploy.ts",
     "ts-to-rust": "tsx tools/ts-to-rust.ts"
   },
   "dependencies": {

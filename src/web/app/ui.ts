@@ -814,6 +814,7 @@ function render() {
     if (ds.length === boxKeep.open.length) ds.forEach((d, k) => (d.open = boxKeep.open[k]));
     box1.scrollTop = boxKeep.top;
   }
+  markChainWait();
   IC.keepItemCard($panel);
   clearPick($panel);
   if (view === 'town' && selected === 'market') MK.marketAfterRender($panel);
@@ -5237,9 +5238,25 @@ function adoptChain(bytes: Uint8Array) {
   run = Object.assign(C.runOf(bytes, keep.id), keep);
   saveRun();
 }
+/**
+ * Chain mode: while a transaction is on its way (busy: a hero pick, a roll, a fight), the controls that send one are
+ * disabled and show it is working, so a slow RPC does not invite more taps (each would be refused anyway). The next
+ * render without busy drops it: the new HTML has no `disabled` / `aria-busy` there, so the patch removes them.
+ */
+function markChainWait() {
+  if (!busy || !chainOn()) return;
+  // built here, not at load: render can run before this part of the module has been evaluated
+  const sends = ['start', ...Object.keys(CHAIN_ROLL)].map((x) => `[data-a="${x}"]`).join(',');
+  for (const el of $panel.querySelectorAll<HTMLElement>(sends)) {
+    el.setAttribute('aria-busy', 'true');
+    if (el instanceof HTMLButtonElement) el.disabled = true;
+    else el.setAttribute('aria-disabled', 'true');
+  }
+}
 async function chainRollUi(code: number, a: number, what: string) {
   if (busy || !run) return;
   busy = true;
+  render(); // the buttons show the wait at once
   const before = run;
   try {
     const r = await C.chainRoll(code, a, 0, L('กำลังสุ่มบน chain…', 'rolling on chain…'));
@@ -5450,6 +5467,7 @@ async function chainLogout(walletGone = false) {
 async function chainStart(hero: string) {
   if (busy || !chainChoices?.includes(hero)) return;
   busy = true;
+  render(); // Start shows the wait at once
   try {
     const picked = await C.chainPickHero(chainChoices.indexOf(hero));
     chainChoices = null;

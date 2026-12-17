@@ -138,6 +138,16 @@ const D = await import('../src/web/features/demo/demoSim');
   check('outside the demo: the shop keys are still bound', /shopKey\(e\)/.test(shop));
 }
 
+// ---------- 5. Arena on chain: Start and the rolls wait visibly for a slow RPC ----------
+{
+  const ui = fs.readFileSync('src/web/app/ui.ts', 'utf8');
+  check('chain: a roll (reroll, wish, …) redraws as soon as it is sent', /async function chainRollUi[\s\S]*?busy = true;\r?\n {2}render\(\);/.test(ui));
+  check('chain: Start redraws as soon as it is sent', /async function chainStart[\s\S]*?busy = true;\r?\n {2}render\(\);/.test(ui));
+  check('chain: every render marks Start and the rolls disabled while busy', /markChainWait\(\);\r?\n {2}IC\.keepItemCard/.test(ui) && /\['start', \.\.\.Object\.keys\(CHAIN_ROLL\)\]/.test(ui) && /el\.disabled = true/.test(ui));
+  const hk = fs.readFileSync('src/web/ui/hotkeys.ts', 'utf8');
+  check('key caps the page adds are marked, so the DOM patch never stacks caps', /kb\.dataset\.deco = '1'/.test(hk));
+}
+
 if (fails) {
   console.error(`ux: ${fails} check(s) failed`);
   process.exit(1);

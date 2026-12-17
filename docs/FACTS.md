@@ -222,8 +222,8 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   fight, the Knight alone: he walks up to the Tower with 1 starter skill, picks a skill before each of floors 1-4, then
   Big Mama Slime's cut-scene and fight on floor 5, real until her Body Slam, which is scripted to knock him out; no
   wallet, no server, nothing kept), then the prologue, then the wallet choice: Phantom or
-  an email / Google wallet (Privy; off until a Privy app id is set in `chain.json`, not yet tested with a real Privy
-  app). Steps after: what the game key is (7 days), the name, the SOL check with a panel for the public faucet
+  an email / Google wallet (Privy; dev app id set in `chain.json` 2026-12-17; email login, the setup, the 7-day key
+  approval and the silent reconnect tested on devnet on localhost; Google login not yet). Steps after: what the game key is (7 days), the name, the SOL check with a panel for the public faucet
   (faucet.solana.com only, checked every 30 s), and ONE approval for the whole setup (the TEE part pre-signed; a
   second approval only if its blockhash expires: not yet verified on devnet). "Play without a wallet" moved to the
   chain settings. A browser that played the server game keeps it.
@@ -283,6 +283,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-17: Privy dev app id in `chain.json`; email wallet tested on devnet from localhost (login, setup, 7-day key, reconnect). Fixes: the email wallet's approval card could not be clicked (the busy layer held its clicks); confirming on the public devnet RPC polled every 150 ms and got 429s mid-setup (now 1 s, and a 429 slows the polling instead of failing).
 - 2026-12-16: Knight demo now runs in the Tower scene (full screen) with the real Tower fight, starts right after Play: walk to the Tower, starter skill + a pick before floors 1-4, Big Mama Slime on F5 with a scripted Body Slam finish, the arena's skill queue under the scene (same branch).
 - 2026-12-16: frictionless onboarding (branch feat/frictionless-onboarding-privy from main b99fdf2; owner spec "move from planning to implementation"; not merged, not deployed, no devnet transactions): Knight demo, Privy email / Google wallet (plain SDK, sign only), one setup approval, faucet panel (public faucet only, no treasury), game key in IndexedDB (non-extractable WebCrypto key), corrected setup cost model, pool shards over 6 players (program + admin), tutorial Start / Skip. See "Onchain (built)".
 - 2026-12-15: v0.0.16 prepared (PR chore/release-0.0.16): version 0.0.16 and "What's new" in Thai and English: phones and tablets (#153: one breakpoint scale, 12 px text, 44 px taps, down to 320 px wide) and the phone shop (#154: smoother card row, smaller cards, skill list gestures, painted win / lose ribbons). #143 and #117 are on main but change chain mode only. Live is v0.0.15 on playmochimoon.com (`/api/version` 0.0.15). Client only; `SIM_VERSION` 23 unchanged.

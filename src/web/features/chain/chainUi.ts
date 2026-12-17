@@ -429,8 +429,14 @@ function mountBusy() {
   busyEl.id = 'chain-busy';
   busyEl.setAttribute('aria-hidden', 'true');
   document.body.appendChild(busyEl);
-  // no clicks reach the game under it (the element covers the screen); keys are held too while it shows
-  const hold = (e: Event) => { if (busyEl?.classList.contains('on')) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  // no clicks reach the game under it (the element covers the screen); keys are held too while it shows. Not the
+  // onboarding cards (#onboard: the email wallet's approval screen, which an outer step may open while busy)
+  const hold = (e: Event) => {
+    if (!busyEl?.classList.contains('on')) return;
+    if (e.target instanceof Element && e.target.closest('#onboard')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
   for (const t of ['keydown', 'keyup', 'pointerdown', 'click', 'wheel']) addEventListener(t, hold, { capture: true, passive: false });
   C.onChainBusy(() => {
     if (!C.chainBusy().n) busyEnded = Date.now();

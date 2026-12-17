@@ -4,8 +4,10 @@ The on-chain game offers two owner wallets on its wallet screen: Phantom and **E
 Privy makes for a login. Code: `src/web/features/chain/privyWallet.ts` (Privy's plain client `@privy-io/js-sdk-core`,
 no React), loaded only when a player picks it.
 
-Status (2026-12-16, branch `feat/frictionless-onboarding-privy`): written against the SDK's types (0.82.2); **not yet
-tested with a real Privy app**. Until `privyAppId` is set, the button shows "not set up on this site yet" and is off.
+Status (2026-12-17, branch `feat/frictionless-onboarding-privy`): a dev Privy app's id is in `chain.json`. Tested on
+devnet from `http://localhost:18173`: email login, the setup, the 7-day key approval on the game's own approval card,
+and the silent reconnect after a reload. Google login: own Google OAuth client set in the dashboard, not tested yet.
+Without a `privyAppId` the button shows "not set up on this site yet" and is off.
 
 ## What the owner sets up (Privy dashboard, https://dashboard.privy.io)
 

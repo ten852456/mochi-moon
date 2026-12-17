@@ -30,7 +30,7 @@
 import './chainPolyfill';
 import { chainOn, setChainNoLink } from './chainMode';
 export { chainOn } from './chainMode';
-import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction, type SignatureStatus } from '@solana/web3.js';
 import { sha256 } from '@noble/hashes/sha256';
 import bs58 from 'bs58';
 import { HEROES } from '../../../sim/heroes';
@@ -320,15 +320,35 @@ function permissionIx(kind: number, acc: PublicKey, shard?: number): Transaction
 async function signWith(tx: Transaction, k: GameKey): Promise<void> {
   tx.addSignature(k.publicKey, Buffer.from(await k.sign(tx.serializeMessage())));
 }
+/** the RPC asked us to slow down (HTTP 429; web3.js gives up after its own few retries) */
+const rateLimited = (e: unknown) => /\b429\b|too many requests/i.test(e instanceof Error ? e.message : String(e));
+/**
+ * Wait until a transaction is confirmed (or failed), for about `tries` × 150 ms. The TEE is asked every 150 ms; the
+ * public Solana RPC every 1 s (it allows ~40 calls of one method per 10 s: polling it at 150 ms got 429s while the
+ * setup's transactions were confirming, and the setup stopped after it was sent, 2026-12-17), and a 429 there only
+ * slows the polling down, it is not a failure.
+ */
 async function confirm(c: Connection, sig: string, tries = 200): Promise<string> {
-  for (let i = 0; i < tries; i++) {
-    const st = (await c.getSignatureStatuses([sig])).value[0];
+  const until = Date.now() + tries * 150;
+  const every = c === base ? 1000 : 150;
+  let wait = every;
+  while (Date.now() < until) {
+    let st: SignatureStatus | null;
+    try {
+      st = (await c.getSignatureStatuses([sig])).value[0];
+      wait = every;
+    } catch (e) {
+      if (!rateLimited(e)) throw e;
+      wait = Math.min(wait * 2, 8000);
+      await new Promise((r) => setTimeout(r, wait));
+      continue;
+    }
     if (st?.err) {
       const t = await c.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' }).catch(() => null);
       throw new Error(`transaction failed: ${(t?.meta?.logMessages ?? []).filter((l) => l.includes('Error') || l.includes('rejected')).slice(-2).join(' | ') || JSON.stringify(st.err)}`);
     }
     if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) return sig;
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, wait));
   }
   throw new Error('transaction timeout');
 }
@@ -390,11 +410,10 @@ async function signOwnerPlan(groups: { c: Connection; ixs: TransactionInstructio
   let signed: Transaction[];
   if (wallet) {
     const w = wallet;
-    signed = await chainTrack('sign', async () => {
-      // a wallet with no popup of its own (Privy): the game asks the player first, with what is being approved
-      if (!w.ownPopup) await ownerConfirm(status.msg, txs.length);
-      return w.signAll(txs);
-    });
+    // a wallet with no popup of its own (Privy): the game asks the player first, with what is being approved. Asked
+    // BEFORE the busy layer: that layer holds every click, and held the approval card's own buttons (2026-12-17)
+    if (!w.ownPopup) await ownerConfirm(status.msg, txs.length);
+    signed = await chainTrack('sign', () => w.signAll(txs));
     if (signed.length !== txs.length) throw new Error('the wallet signed fewer transactions than asked');
   } else {
     for (const tx of txs) await signWith(tx, session);

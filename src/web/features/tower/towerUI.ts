@@ -5,6 +5,7 @@
 // Nothing here enters the Arena: Tower teams use Hero Book Saves, Seals and Kit, which never reach a Ranked fight.
 import { eggImg, eggName } from '../town/eggs';
 import { api, type TowerClimbView, type TowerView, type TowerToken } from '../../app/api';
+import type { FloorLoot } from '../../../shared/towerLoot';
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { MONSTERS_BY_ID, type MonsterDef, type MoveFx } from '../../../sim/monsters';
@@ -326,6 +327,12 @@ function prizeHTML(t: TowerView, z: (typeof ZONES)[number], next: boolean) {
   every.push(chip(eggImg('boss', 'tw-pz-egg'), L(`ไข่บอส ${egg}%`, `Boss egg ${egg}%`), L('ไข่บอสออกชุดหายากบ่อยกว่าไข่อื่น', 'Boss eggs hatch rare looks more often than other eggs'), 'egg', '', 'egg:boss'));
   const ore = Math.max(0, Math.min(n, t.rules.oreFloors) - (z.floor - 1)) * t.rules.orePerFloor;
   if (ore) every.push(chip(resImg('ore'), L(`แร่ +${ore}`, `Ore +${ore}`), L(`แร่ ${t.rules.orePerFloor} ต่อชั้น ชั้น ${z.floor}-${Math.min(n, t.rules.oreFloors)}`, `${t.rules.orePerFloor} ore a floor, F${z.floor}-${Math.min(n, t.rules.oreFloors)}`), 'ore', '', 'res:ore'));
+  // chain: a little stardust for every floor of the zone (its monsters, then the boss)
+  if (t.rules.dust) {
+    const [per, boss] = t.rules.dust;
+    const dust = (n - z.floor) * per + boss;
+    every.push(chip(resImg('stardust'), L(`ผงดาว +${dust}`, `Stardust +${dust}`), L(`ผงดาว ${per} ต่อชั้น บอส ${boss} ชั้น ${z.floor}-${n}`, `${per} stardust a floor, ${boss} for the boss, F${z.floor}-${n}`), 'ore', '', 'res:stardust'));
+  }
   const d = BOSS_DROPS[n];
   if (gearOpen() && d) {
     const what = d.slot ? SLOT_WORD[d.slot]() : L('อุปกรณ์เลือกเอง', 'gear of your choice');
@@ -599,12 +606,37 @@ export function rewardChips(c: TowerClimbView, gear = false): string[] {
   const rw = c.rewards;
   return [
     rw.ore ? `<span class="tw-rw"${itemAttr('res:ore')}>${resImg('ore')}<b>+${rw.ore}</b></span>` : '',
+    rw.stardust ? `<span class="tw-rw"${itemAttr('res:stardust')}>${resImg('stardust')}<b>+${rw.stardust}</b></span>` : '',
     rw.moonstone ? `<span class="tw-rw"${itemAttr('res:moonstone')}>${resImg('moonstone')}<b>+${rw.moonstone}</b></span>` : '',
     ...(rw.eggs ?? []).map((k) => `<span class="tw-rw tw-egg">${eggImg(k)}<b>${eggName(k)}</b></span>`),
     rw.eggsMissed ? `<span class="tw-rw tw-egg-miss">${L(`ถุงไข่เต็ม: หาย ${rw.eggsMissed}`, `bag full: ${rw.eggsMissed} egg(s) lost`)}</span>` : '',
     rw.firstClear.length ? `<span class="tw-rw">${icon('crown')}${L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`)}</span>` : '',
     ...(gear ? gearRewardChips(c) : []),
   ].filter(Boolean);
+}
+
+/** what one cleared floor gave, as chips (the floor's reward panel on the scene) */
+export function floorGotChips(e: FloorLoot): string[] {
+  const chip = (ic: string, text: string, ref = '') => `<span class="tw-rw"${ref ? itemAttr(ref) : ''}>${ic}<b>${text}</b></span>`;
+  return [
+    e.ore ? chip(resImg('ore'), `+${e.ore}`, 'res:ore') : '',
+    e.stardust ? chip(resImg('stardust'), `+${e.stardust}`, 'res:stardust') : '',
+    e.moonstone ? chip(resImg('moonstone'), `+${e.moonstone}`, 'res:moonstone') : '',
+    ...e.eggs.map((k) => `<span class="tw-rw tw-egg">${eggImg(k)}<b>${eggName(k)}</b></span>`),
+    e.missed ? `<span class="tw-rw tw-egg-miss">${L(`ถุงไข่เต็ม: หาย ${e.missed}`, `bag full: ${e.missed} lost`)}</span>` : '',
+    e.gear ? chip(icon('shield'), L(`อุปกรณ์ ×${e.gear}`, `equipment ×${e.gear}`)) : '',
+    e.shards ? chip(icon('star'), L(`เศษแสง +${e.shards}`, `light shards +${e.shards}`)) : '',
+    e.first ? chip(icon('crown'), L('ผ่านครั้งแรก', 'first clear')) : '',
+  ].filter(Boolean);
+}
+
+/** the panel on the scene after a floor is won: what that floor gave (the counted climb's real rewards) */
+export function floorGotHTML(n: number, e: FloorLoot | null): string {
+  const chips = e ? floorGotChips(e) : [];
+  return `<section class="tc-got" aria-live="polite" aria-label="${esc(L(`รางวัลชั้น ${n}`, `Floor ${n} rewards`))}">
+    <b>${L(`ชนะ F${n}`, `F${n} won`)}</b>
+    ${chips.length ? `<div class="tw-got">${chips.join('')}</div>` : `<small class="muted">${L('ชั้นนี้ไม่มีรางวัล', 'No reward on this floor')}</small>`}
+  </section>`;
 }
 
 /** the card over the finished climb (the Tower scene's last view): how far, and what the climb earned */

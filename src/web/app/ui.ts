@@ -3716,6 +3716,7 @@ async function openClimbShow() {
   if (view !== 'town' || !TU.tower) return;
   view = 'towerClimb';
   climbNow = '';
+  climbGot = null;
   climbDrawer = false;
   bindClimbDrawer();
   // no team panel under the room (owner 2026-12-10: "try remove it"); the drawer lists the team
@@ -3728,10 +3729,17 @@ async function openClimbShow() {
         climbNow = text;
         if (view === 'towerClimb') render();
       },
+      // a counted climb's floor was won: its rewards on the scene until the next floor starts
+      onLoot: (n, loot) => {
+        climbGot = c.counted || c.taster ? { n, loot } : null;
+        if (view === 'towerClimb') render();
+      },
     },
   );
 }
 let climbNow = '';
+/** the floor just won and what it gave (the floor reward panel) */
+let climbGot: { n: number; loot: import('../../shared/towerLoot').FloorLoot | null } | null = null;
 /** the screen the Knight demo goes back to */
 let leaveDemoTo: View = 'town';
 
@@ -3741,6 +3749,8 @@ function renderTowerClimb() {
   // the climb is over (the whole tower in view): what it earned, on the scene itself, so a phone (drawer closed) sees it
   const done = c && t.mode === 'tower' ? TU.climbDoneHTML(c) : '';
   const room = t.mode === 'room';
+  // the floor just won, while its room is still in view
+  const got = room && climbGot && climbGot.n === t.roomN ? TU.floorGotHTML(climbGot.n, climbGot.loot) : '';
   // the detail panel is a drawer like the shop's skills (owner 2026-12-10: "hide it and show when hover only"): the
   // fight takes the width, a tab peeks in at the right edge, pointing at it (or tapping it) slides the panel out
   // Speed, Skip and feedback sit on the scene, outside the drawer, so a phone (where the drawer is closed) still sees
@@ -3751,7 +3761,7 @@ function renderTowerClimb() {
     ${feedbackBtnHTML('small ghost')}
   </div>`;
   return `<div class="fightv tclimbv tc-peek${climbDrawer ? ' tc-open' : ''}">
-  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${ctl}${done}</div>
+  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${ctl}${done}${got}</div>
   <aside class="fv-side glass tc-drawer" id="tc-drawer" aria-label="${esc(L('รายละเอียดการปีน', 'Climb details'))}">
   <button class="tc-pk" data-a="tcDrawer" aria-expanded="${climbDrawer}" aria-controls="tc-drawer" title="${esc(L('รายละเอียดการปีน', 'Climb details'))}">${TU.climbPeekHTML(t.mode, t.roomN)}<span class="tc-pk-arrow" aria-hidden="true">◂</span></button>
   <div class="tc-body">

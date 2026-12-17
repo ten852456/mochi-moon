@@ -356,8 +356,21 @@
 #panel .tclimbv .tc-done-got .tw-rw svg, #panel .tclimbv .tc-done-got .tw-rw img { width: 22px; height: 22px; }
 #panel .tclimbv .tc-done > button { align-self: flex-end; }
 #panel .tclimbv.tc-peek .tc-done { left: calc(50% - 29px); }
+/* the floor just won: what it gave, top centre of the room (the room's fight is over by then) */
+#panel .tclimbv .tc-got {
+  --tw-gold: #ffd56b; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 11; pointer-events: auto;
+  max-width: min(440px, calc(100% - 24px)); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px;
+  padding: 6px 12px; border-radius: 14px; background: rgba(21, 14, 39, 0.86); border: 2px solid rgba(143, 220, 176, 0.7);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); color: var(--tw-gold); font-size: max(var(--fs-min, 0px), 0.88rem);
+  animation: tc-done-in 0.3s ease-out both;
+}
+#panel .tclimbv .tc-got > b { color: #bdf5d3; }
+#panel .tclimbv .tc-got .tw-got { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+#panel .tclimbv .tc-got .tw-rw { padding: 2px 7px; border-radius: 10px; background: rgba(255, 255, 255, 0.07); }
+#panel .tclimbv .tc-got .tw-rw svg, #panel .tclimbv .tc-got .tw-rw img { width: 20px; height: 20px; }
+#panel .tclimbv.tc-peek .tc-got { left: calc(50% - 29px); }
 @keyframes tc-done-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translateX(-50%); } }
-@media (--reduced-motion) { #panel .tclimbv.tc-peek .tc-drawer { transition: none; } .tc-pk-arrow { animation: none; } #panel .tclimbv .tc-done { animation: none; } }
+@media (--reduced-motion) { #panel .tclimbv.tc-peek .tc-drawer { transition: none; } .tc-pk-arrow { animation: none; } #panel .tclimbv .tc-done, #panel .tclimbv .tc-got { animation: none; } }
 
 /* the climb has its own columns in simple mode too (arenaux.css lays a duel's side panel under the arena) */
 @media (--wide) {

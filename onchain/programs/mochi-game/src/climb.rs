@@ -53,6 +53,14 @@ pub const ORE_PER_FLOOR: i64 = 2;
 /// without equipment ore stops at F15 (ORE_FLOORS = 15 while GEAR_ON is off)
 pub const ORE_FLOORS: i64 = 15;
 pub const FIRST_CLEARS: [u8; 4] = [5, 10, 15, 20];
+/// stardust a cleared floor pays on chain (owner 2026-12-17: "each floor gets a little"): a monster floor 1, a boss
+/// floor 3 (at most 28 a climb, about a 3-win Arena run); into the Profile like a run's stardust
+pub const DUST_FLOOR: i64 = 1;
+pub const DUST_BOSS: i64 = 3;
+/// the stardust a climb that cleared floors 1..=reached pays (towerChain.ts climbDust mirrors it)
+pub fn climb_dust(floors: &[mochi_engine::tower::Floor], reached: u8) -> i64 {
+    floors.iter().take(reached as usize).map(|f| if f.kind != 0 { DUST_BOSS } else { DUST_FLOOR }).sum()
+}
 /// the town's ore (farm res index: wood, ore, crystal)
 const RES_ORE: usize = 1;
 /// vault.ts dayOf: game days count from 2026-11-30 00:00 (UTC+7)
@@ -145,7 +153,8 @@ pub struct Tower {
     /// Tower made before). roll_record refuses to roll into a lower or equal id. The Config current-season check
     /// is the real guard; this one holds even if that check were ever missed.
     pub season_guard: [u8; 4],
-    pub _p3: [u8; 1],
+    /// stardust the last climb paid (climb_dust; was padding, 0 in every Tower made before)
+    pub dust_new: u8,
     pub _pad: [u8; TOWER_PAD],
 }
 // the browser reads the Tower at fixed offsets (features/chain/towerChain.ts): climb state 224 B, the store at 2,576,
@@ -447,6 +456,7 @@ pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3], rule: u8, ration: u8, s
         t.eggs_missed = 0;
         t.first_new = 0;
         t.moon_new = 0;
+        t.dust_new = 0;
         t.score = 0;
         t.state = TS_SEEDING;
         t.lock_slot = slot;
@@ -597,6 +607,10 @@ fn pay_climb(t: &mut Tower, p: &mut Profile, c: &ClimbState, floors: &[mochi_eng
     t.eggs_missed = missed as u8;
     f.updated_at = now;
     p.farm = *f.as_bytes();
+    // stardust: a little for every floor cleared
+    let dust = climb_dust(floors, c.reached);
+    p.stardust += dust;
+    t.dust_new = dust as u8;
     // the store: unused supplies back, the worn Seals and Kit worn down
     store::climb_end_gear(&mut t.store, c.used_ration, c.used_heart);
     // Moonstone: a counted clear of F20 (weekly cap); first clears this season, F10 / F20 give 1 bound each
@@ -630,7 +644,7 @@ fn pay_climb(t: &mut Tower, p: &mut Profile, c: &ClimbState, floors: &[mochi_eng
     }
     t.state = TS_DONE;
     t.fight_on = 0;
-    msg!("tower climb {} done: F{} score {} ore {} eggs {}/{}", t.climb_no, c.reached, sc, ore, got, missed);
+    msg!("tower climb {} done: F{} score {} ore {} dust {} eggs {}/{}", t.climb_no, c.reached, sc, ore, dust, got, missed);
     Ok(())
 }
 
@@ -789,4 +803,31 @@ pub struct TowerPlay<'info> {
     /// CHECK: ["tboard", the climb's season] (checked in board_add; may not exist)
     #[account(mut)]
     pub board: Option<UncheckedAccount<'info>>,
+}
+
+#[cfg(test)]
+mod dust_tests {
+    use super::*;
+    #[test]
+    fn floor_stardust_is_small() {
+        let floors = floors_for(7, 20_000);
+        let bosses: Vec<u8> = floors.iter().filter(|f| f.kind != 0).map(|f| f.n).collect();
+        assert_eq!(bosses, vec![5, 10, 15, 20]);
+        assert_eq!(climb_dust(&floors, 0), 0);
+        assert_eq!(climb_dust(&floors, 4), 4);
+        assert_eq!(climb_dust(&floors, 5), 7);
+        assert_eq!(climb_dust(&floors, 20), 28);
+        // the Tower's spare byte holds it
+        assert!(climb_dust(&floors, 20) <= u8::MAX as i64);
+        assert_eq!(core::mem::offset_of!(Tower, dust_new), 3663);
+    }
+    /// the browser replays the climb's egg rolls (towerChain.ts chainFloorLoot: hashSeed + Rng): the same numbers
+    /// (tests/tower-loot-check.ts pins the same values on the TS side)
+    #[test]
+    fn egg_rolls_match_the_browser() {
+        let h = Fnv::new().s("tower-eggs").n(3_000_000_123).n(7).get();
+        assert_eq!(h, 3_058_075_991);
+        let mut r = Rng::new(h);
+        assert_eq!((r.next_u32(), r.next_u32()), (3_509_421_464, 3_040_203_307));
+    }
 }

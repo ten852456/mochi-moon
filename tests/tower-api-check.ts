@@ -91,6 +91,15 @@ check('a bad supply rule', (await climb({ supplyRule: 'always' }))[0] === 400);
   const reached = j.climb.reached;
   check('counted: supplies the climb used are gone', j.supplies.ration === 2 - j.climb.used.ration && j.supplies.spareHeart === 1 - j.climb.used.spareHeart);
   check('counted: first clears at F5 / F10 / F15 / F20', JSON.stringify(j.rewards.firstClear) === JSON.stringify([5, 10, 15, 20].filter((n) => reached >= n)), `F${reached}`);
+  {
+    // each cleared floor's rewards (the scene's loot and the floor panel): they add up to the climb's rewards
+    type FL = { n: number; ore: number; stardust: number; eggs: string[]; missed: number; gear: number; shards: number; moonstone: number; first: boolean };
+    const fl: FL[] = j.rewards.floors ?? [];
+    const sum = (f: (e: FL) => number) => fl.reduce((a, e) => a + f(e), 0);
+    check('counted: rewards per cleared floor add up (ore, eggs, lost eggs, gear, light, Moonstone, first clears)',
+      fl.length === reached && fl.every((e, i) => e.n === i + 1) && sum((e) => e.ore) === j.rewards.ore && sum((e) => e.eggs.length) === j.rewards.eggs.length && sum((e) => e.missed) === j.rewards.eggsMissed && sum((e) => e.gear) === (j.rewards.gear?.length ?? 0) && sum((e) => e.shards) === (j.rewards.light?.shards ?? 0) && sum((e) => e.moonstone) === j.rewards.moonstone && sum((e) => +e.first) === j.rewards.firstClear.length && sum((e) => e.stardust) === 0,
+      JSON.stringify({ floors: fl.length, reached, ore: [sum((e) => e.ore), j.rewards.ore], eggs: [sum((e) => e.eggs.length), j.rewards.eggs?.length], light: j.rewards.light }));
+  }
   const [, v] = await get('/api/vault?playerId=' + P);
   if (GEAR) {
     const left = v.gear?.items?.find((g: { id: string }) => g.id === piece)?.left;

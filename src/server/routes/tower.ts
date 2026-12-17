@@ -25,6 +25,8 @@ import { allow } from './site';
 import { ev } from './telemetry';
 import { MARKET_OPEN, TEST_CLOCK_SCALE, rnd, vaultOf, vaultViewFor } from './vault';
 import * as F from '../../sim/farm';
+import { serverFloorLoot, type FloorLoot } from '../../shared/towerLoot';
+import { ZONE_FLOORS } from '../../sim/towerGear';
 import type { EggKind } from '../../sim/cosmetics';
 import { CRAFTS_PER_DAY, CRAFT_COST, CRAFT_IDS, type CraftId } from '../../shared/craft';
 
@@ -39,6 +41,7 @@ export const MOON_FLOOR = 20;
 /** first clears this season: these floors give 1 bound Moonstone each, outside the weekly cap [I] */
 export const FIRST_CLEAR_MOON = [10, 20];
 export const FIRST_CLEARS = [5, 10, 15, 20];
+
 /** Kit wears 2 uses a counted climb, a Seal 1 */
 export const KIT_WEAR = 2;
 export const SEAL_WEAR = 1;
@@ -236,10 +239,11 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
   } catch (e) {
     return bad(String((e as Error).message ?? e));
   }
-  const rewards: { ore: number; moonstone: number; firstClear: number[]; eggs: EggKind[]; eggsMissed: number; gear?: G.DropOut[]; broke?: string[]; light?: { zone: number; shards: number } } = { ore: 0, moonstone: 0, firstClear: [], eggs: [], eggsMissed: 0 };
+  const rewards: { ore: number; moonstone: number; firstClear: number[]; eggs: EggKind[]; eggsMissed: number; gear?: G.DropOut[]; broke?: string[]; light?: { zone: number; shards: number }; floors?: FloorLoot[] } = { ore: 0, moonstone: 0, firstClear: [], eggs: [], eggsMissed: 0 };
   let columns: { pure: number; fair: number; full: number } | undefined;
   // telemetry: the titles held before this climb (a first clear may earn one)
   const titles0 = counted ? titlesOf(playerId) : [];
+  const eggsAt = new Map<number, { got: ('tower' | 'boss')[]; missed: number }>();
   if (counted) {
     r.bank--;
     const pure = TW.climb(team, floors, seed, { band: 'pure' });
@@ -273,9 +277,14 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
         ledgerAdd('ore', 'mint', rewards.ore);
       }
       // eggs: each cleared floor may drop one (a Tower egg from a monster, a Boss egg from a boss), more often higher up
-      const drop = F.towerEggs(farm, full.floors.map((x) => ({ n: x.n, boss: x.kind !== 'normal', cleared: x.cleared })), () => randomInt(0, 1_000_000) / 1_000_000, now);
-      rewards.eggs = drop.got;
-      rewards.eggsMissed = drop.missed;
+      // floor by floor (the same rolls in the same order as one call), so each floor's eggs are known
+      const roll = () => randomInt(0, 1_000_000) / 1_000_000;
+      for (const x of full.floors) {
+        const drop = F.towerEggs(farm, [{ n: x.n, boss: x.kind !== 'normal', cleared: x.cleared }], roll, now);
+        rewards.eggs.push(...drop.got);
+        rewards.eggsMissed += drop.missed;
+        if (drop.got.length || drop.missed) eggsAt.set(x.n, { got: drop.got as ('tower' | 'boss')[], missed: drop.missed });
+      }
     }
     if (plain.reached >= MOON_FLOOR) rewards.moonstone += V.grantMoonstone(v, 1, 'weekly', MARKET_OPEN, now, TEST_CLOCK_SCALE);
     for (const n of FIRST_CLEARS) {
@@ -284,6 +293,7 @@ export function handleTowerClimb(raw: unknown, ip: string): Res {
       rewards.firstClear.push(n);
       if (FIRST_CLEAR_MOON.includes(n)) rewards.moonstone += V.grantMoonstone(v, 1, 'firstClear', MARKET_OPEN, now, TEST_CLOCK_SCALE);
     }
+    rewards.floors = serverFloorLoot(full.floors, rewards, eggsAt, { ore: rewards.ore ? ORE_PER_FLOOR : 0, oreFloors: ORE_FLOORS, firstMoon: FIRST_CLEAR_MOON, top: MOON_FLOOR, zoneFloors: ZONE_FLOORS });
     // the board
     const board = boardOf();
     const name = Object.hasOwn(db.players, playerId) ? db.players[playerId].name : 'player';

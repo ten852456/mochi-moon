@@ -15,7 +15,10 @@ import { CRAFT_COST, CRAFT_IDS, type CraftId } from '../../../shared/craft';
 import { CLOCK_EPOCH, DAY_MS, dayOf, weekOf, type SealGrade } from '../../../shared/vault';
 import { aiBuild } from '../../../sim/bot';
 import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
-import { hashSeed } from '../../../sim/rng';
+import { hashSeed, Rng } from '../../../sim/rng';
+import { towerDropChance } from '../../../sim/cosmetics';
+import { NEST } from '../../../sim/farm';
+import { addClears, CHAIN_DUST_BOSS, CHAIN_DUST_FLOOR, floorLootBase, type FloorLoot } from '../../../shared/towerLoot';
 import * as TW from '../../../sim/tower';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView, TowerView, VaultOpReq, VaultView } from '../../app/api';
@@ -28,7 +31,7 @@ const T = {
   climbSeason: 8 + 120, climbDay: 8 + 124, climbs: 8 + 128, runs: 8 + 136,
   state: 8 + 142, bank: 8 + 143, firstClears: 8 + 144, reached: 8 + 146, ore: 8 + 147, eggsGot: 8 + 148, eggsMissed: 8 + 149, firstNew: 8 + 150, moonNew: 8 + 151,
   team: 8 + 152, saves: 8 + 152 + 279 + 224, pending: 8 + 152 + 279 + 224 + 960, store: 8 + 2576,
-  bandScore: 8 + 3624, bandBest: 8 + 3640, band: 8 + 3656, bandReached: 8 + 3657,
+  bandScore: 8 + 3624, bandBest: 8 + 3640, band: 8 + 3656, bandReached: 8 + 3657, dustNew: 8 + 3663,
 };
 /** store.rs Store offsets (from T.store; 1,048 B) */
 const S = {
@@ -247,7 +250,7 @@ export async function chainTower(): Promise<TowerView> {
     firstClears: FIRST_CLEARS.filter((_, k) => rec.firstClears & (1 << k)),
     craft: { cost: CRAFT_COST, perDay: CRAFTS_PER_DAY },
     board: { pure: board.pure, fair: board.fair, full: board.full, mine: rec.climbs ? { pure: bandBest(0), fair: bandBest(1), full: best, climbs: rec.climbs } : null },
-    rules: { floors: TW.TOWER_FLOORS, restEvery: TW.REST_EVERY, supplyMax: 2, kitWear: 2, sealWear: 1, oreFloors: ORE_FLOORS, orePerFloor: ORE_PER_FLOOR, moonFloor: TW.TOWER_FLOORS, firstClearMoon: [10, 20] },
+    rules: { floors: TW.TOWER_FLOORS, restEvery: TW.REST_EVERY, supplyMax: 2, kitWear: 2, sealWear: 1, oreFloors: ORE_FLOORS, orePerFloor: ORE_PER_FLOOR, moonFloor: TW.TOWER_FLOORS, firstClearMoon: [10, 20], dust: [CHAIN_DUST_FLOOR, CHAIN_DUST_BOSS] },
   };
 }
 
@@ -522,6 +525,42 @@ async function countedClimbRun(body: ClimbReq, onStatus: (s: string) => void): P
   return climbView(t, eggsBefore);
 }
 
+/**
+ * What each cleared floor gave on chain (climb.rs pay_climb): ore F1-15, stardust (a little a floor), the eggs (the
+ * program rolls Rng(Fnv "tower-eggs" | seed | climb no) once per cleared floor, in order, into a bag of `bag` eggs:
+ * replayed here exactly), first clears and their Moonstone. If the replay does not match the chain's egg counts, the
+ * eggs go on the last floor (the totals are the chain's either way).
+ */
+export function chainFloorLoot(t: Uint8Array, floors: readonly { n: number; kind: string; cleared: boolean }[], bag: number): FloorLoot[] {
+  const d = dv(t);
+  const reached = t[T.reached];
+  const cleared = floors.filter((f) => f.cleared && f.n <= reached);
+  const out = floorLootBase(cleared, { ore: ORE_PER_FLOOR, oreFloors: ORE_FLOORS, dust: true });
+  const rng = new Rng(hashSeed('tower-eggs', d.getUint32(T.seed, true), d.getUint32(T.climbNo, true)));
+  let got = 0, missed = 0;
+  for (const e of out) {
+    const boss = cleared.find((f) => f.n === e.n)!.kind !== 'normal';
+    if (rng.next() >= towerDropChance(e.n, boss)) continue;
+    if (bag >= NEST) (e.missed++, missed++);
+    else (e.eggs.push(boss ? 'boss' : 'tower'), bag++, got++);
+  }
+  if (got !== t[T.eggsGot] || missed !== t[T.eggsMissed]) {
+    console.error('[chain] tower: the egg replay differs', `${got}/${missed}`, 'the chain', `${t[T.eggsGot]}/${t[T.eggsMissed]}`);
+    for (const e of out) (e.eggs = [], e.missed = 0);
+    const last = out.at(-1);
+    if (last) (last.eggs = Array.from({ length: t[T.eggsGot] }, () => 'tower' as const), last.missed = t[T.eggsMissed]);
+  }
+  // the chain's own totals win: stardust stored by the program (0 on a Tower from before the rule)
+  const dust = t[T.dustNew];
+  if (out.reduce((a, e) => a + e.stardust, 0) !== dust) {
+    for (const e of out) e.stardust = 0;
+    const last = out.at(-1);
+    if (last) last.stardust = dust;
+  }
+  addClears(out, FIRST_CLEARS.filter((_, k) => t[T.firstNew] & (1 << k)), { firstMoon: [10, 20], top: TW.TOWER_FLOORS, total: t[T.moonNew] });
+  return out;
+}
+
 /** the finished counted climb as the server's answer: replayed in the browser from its team, floors and seed */
 async function climbView(t: Uint8Array, eggsBefore: number): Promise<TowerClimbView> {
   const d = dv(t);
@@ -533,13 +572,14 @@ async function climbView(t: Uint8Array, eggsBefore: number): Promise<TowerClimbV
   const farm = await chainFarm();
   const got = t[T.eggsGot];
   const eggs = got ? farm.eggs.slice(Math.max(eggsBefore, farm.eggs.length - got)).map((e) => e.kind as 'tower' | 'boss') : [];
+  const floorLoot = chainFloorLoot(t, climb.floors, Math.max(0, farm.eggs.length - got));
   const nowSeason = parts().cfg.season, nowDay = dayOf(Date.now());
   const sc = Number(d.getBigInt64(T.score, true));
   const st = storeOf(t);
   return {
     day, counted: true, seed, climb, team, floorsFull: floors.slice(0, climb.floors.length),
     columns: { pure: Number(d.getBigInt64(T.bandScore, true)), fair: Number(d.getBigInt64(T.bandScore + 8, true)), full: sc },
-    rewards: { ore: t[T.ore], moonstone: t[T.moonNew], firstClear: FIRST_CLEARS.filter((_, k) => t[T.firstNew] & (1 << k)), eggs, eggsMissed: t[T.eggsMissed] },
+    rewards: { ore: t[T.ore], moonstone: t[T.moonNew], firstClear: FIRST_CLEARS.filter((_, k) => t[T.firstNew] & (1 << k)), eggs, eggsMissed: t[T.eggsMissed], stardust: t[T.dustNew], floors: floorLoot },
     left: leftOf(t, nowSeason, nowDay),
     supplies: st.supplies, moonstone: st.moon, res: farm.res,
   };

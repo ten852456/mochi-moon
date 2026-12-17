@@ -529,6 +529,23 @@ pub mod mochi_game {
         Ok(())
     }
 
+    /// LOCAL VALIDATOR ONLY (feature "local", never deployed): a hero's Save in the Hero Book from a given build, so
+    /// the local e2e climbs the Tower with a team that clears floors (an Arena run's Save is a day-1 build). The
+    /// season's admin signs.
+    #[cfg(feature = "local")]
+    pub fn local_save(ctx: Context<LocalGrant>, build: Vec<u8>) -> Result<()> {
+        require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
+        require!(build.len() == BUILD_BYTES && (build[0] as usize) < NH, GameError::BadArgs);
+        let mut t = ctx.accounts.tower.load_mut()?;
+        let at = build[0] as usize * climb::SAVE_BYTES;
+        t.saves[at] = 1;
+        t.saves[at + 1] = 10;
+        t.saves[at + 2] = 0;
+        t.saves[at + 3..at + climb::SAVE_BYTES].copy_from_slice(&build);
+        t.pending[at] = 0;
+        Ok(())
+    }
+
     /// LOCAL VALIDATOR ONLY (feature "local", never deployed): the admin stands in for the VRF oracle.
     #[cfg(feature = "local")]
     pub fn local_vrf(ctx: Context<LocalVrf>, randomness: [u8; 32], run_no: u32) -> Result<()> {

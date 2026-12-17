@@ -39,6 +39,52 @@ async function grant(stardust: number, res: [number, number, number], moon: numb
   const sig = await conn.sendRawTransaction(tx.serialize());
   await conn.confirmTransaction(sig, 'confirmed');
 }
+/** local_save (feature "local" only): a hero's Save from a given build, so the counted climb clears floors */
+async function localSave(build: Uint8Array) {
+  const cfg = JSON.parse(fs.readFileSync(new URL('../../.local-season.json', import.meta.url), 'utf8'));
+  const admin = Keypair.fromSecretKey(Uint8Array.from(cfg.admin));
+  const P = C.chainParts()!;
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(build.length);
+  const data = Buffer.concat([createHash('sha256').update('global:local_save').digest().subarray(0, 8), len, Buffer.from(build)]);
+  const keys = [{ pubkey: admin.publicKey, isSigner: true, isWritable: false }, { pubkey: P.seasonPda(), isSigner: false, isWritable: false }, { pubkey: P.towerPda(), isSigner: false, isWritable: true }, { pubkey: P.profilePda(), isSigner: false, isWritable: true }];
+  const conn = new Connection(cfg.rpc, 'confirmed');
+  const tx = new Transaction().add(new TransactionInstruction({ programId: new PublicKey(cfg.program), keys, data }));
+  tx.feePayer = admin.publicKey;
+  tx.recentBlockhash = (await conn.getLatestBlockhash()).blockhash;
+  tx.sign(admin);
+  const sig = await conn.sendRawTransaction(tx.serialize());
+  await conn.confirmTransaction(sig, 'confirmed');
+}
+/** a Build as the engine's 93 bytes (chain.ts buildOf reads them back): hero, n, relics[3], 8 × 11-byte skills */
+async function buildBytes(b: import('../../../src/sim/types').Build): Promise<Uint8Array> {
+  const { HEROES } = await import('../../../src/sim/heroes');
+  const { SKILL_LIST, VARIANTS } = await import('../../../src/sim/skills');
+  const { MARKS } = await import('../../../src/sim/run');
+  const { BONUS_KINDS } = await import('../../../src/sim/links');
+  const { RELICS } = await import('../../../src/sim/relics');
+  const { LINES } = await import('../../../src/sim/types');
+  const out = new Uint8Array(93);
+  const skills = b.skills.slice(0, 8);
+  out[0] = HEROES.findIndex((h) => h.id === b.hero);
+  out[1] = skills.length;
+  const rel = (b.relics ?? []).map((r) => RELICS.findIndex((x) => x.id === r));
+  for (let i = 0; i < 3; i++) out[2 + i] = rel[i] ?? 255;
+  skills.forEach((k, i) => {
+    const o = 5 + 11 * i;
+    out[o] = SKILL_LIST.findIndex((x) => x.id === k.id);
+    out[o + 1] = VARIANTS.indexOf(k.v);
+    out[o + 2] = k.mark ? MARKS.indexOf(k.mark) + 1 : 0;
+    out[o + 3] = k.star ?? 0;
+    const bs = (k.bonus ?? []).slice(0, 3);
+    out[o + 4] = bs.length;
+    bs.forEach((x, j) => {
+      out[o + 5 + 2 * j] = x.t.startsWith('line:') ? 200 + LINES.indexOf(x.t.slice(5) as never) : SKILL_LIST.findIndex((s) => s.id === x.t);
+      out[o + 6 + 2 * j] = BONUS_KINDS.indexOf(x.e);
+    });
+  });
+  return out;
+}
 const C = await import('../../../src/web/features/chain/chain');
 const { gameErrorOf } = await import('../../../src/web/features/chain/chainErrors');
 const R = await import('../../../src/web/features/chain/runChain');
@@ -385,17 +431,45 @@ try {
     await refused('Tower: a hero without a Save cannot climb', () => TW.chainTowerClimb({ heroes: [saved[0], saved[1], three.find((h) => !saved.includes(h))!], counted: false, ...none }), /Save/);
     if (seal) await step('Seal worn for the counted climb', async () => { vault = await TW.chainVaultOps([{ op: 'equip', id: seal.id, hero: saved[0] }]); return `on ${saved[0]}`; });
     if (tv.left.counted > 0) {
+      // an Arena run's Save is a day-1 build that falls on F1: strong Saves (day-9 bot builds, as the taster's) so
+      // the counted climb clears floors and pays them (local only: local_save)
+      const { aiBuild } = await import('../../../src/sim/bot');
+      const { hashSeed } = await import('../../../src/sim/rng');
+      const { HEROES_BY_ID } = await import('../../../src/sim/heroes');
+      let same = true;
+      for (const h of saved) {
+        const line = HEROES_BY_ID[h].line;
+        const b = aiBuild(h, 9, [line, line === 'hit' ? 'gold' : 'hit'], hashSeed('e2e-save', h), 'normal');
+        const bytes = await buildBytes(b);
+        const back = C.buildOf(bytes);
+        const sig = (x: typeof b) => [x.hero, ...x.skills.slice(0, 8).map((k) => `${k.id}:${k.v}:${k.mark ?? ''}:${k.star ?? 0}:${(k.bonus ?? []).map((y) => y.t + y.e).join()}`), ...(x.relics ?? [])].join('|');
+        same &&= sig(back) === sig(b);
+        await localSave(bytes);
+      }
+      check('local: strong Saves for the counted climb (bytes read back as the same builds)', same);
       const t1 = Date.now();
       // the client logs "the browser replay reached …" when the chain's climb and the TS replay differ
       const errs: string[] = [];
       const logErr = console.error;
       console.error = (...a: unknown[]) => { errs.push(a.map(String).join(' ')); logErr(...a); };
+      const sdClimb = (await TC.chainFarm()).stardust;
+      let cv: Awaited<ReturnType<typeof TW.chainTowerClimb>> | null = null;
       await step('Tower counted climb on chain (chunked fights, bands, rewards)', async () => {
-        const c = await TW.chainTowerClimb({ heroes: saved, counted: true, supplyRule: 'auto', supplies: { ration: Math.min(1, vault.supplies.ration ?? 0), spareHeart: 0 } });
-        return `reached ${c.climb.floors.length}, ore ${c.rewards.ore}, moonstone ${c.rewards.moonstone}, ${Math.round((Date.now() - t1) / 1000)} s`;
+        const c = (cv = await TW.chainTowerClimb({ heroes: saved, counted: true, supplyRule: 'auto', supplies: { ration: Math.min(1, vault.supplies.ration ?? 0), spareHeart: 0 } }));
+        return `reached ${c.climb.floors.length}, ore ${c.rewards.ore}, stardust ${c.rewards.stardust}, moonstone ${c.rewards.moonstone}, ${Math.round((Date.now() - t1) / 1000)} s`;
       });
       console.error = logErr;
       check('the counted climb on chain = its replay in the browser (TS engine)', !errs.some((e) => e.includes('replay reached')), errs.join(' | ').slice(0, 120));
+      if (cv) {
+        const c = cv as NonNullable<typeof cv>;
+        const fl = c.rewards.floors ?? [];
+        const sum = (k: 'ore' | 'stardust') => fl.reduce((a, e) => a + e[k], 0);
+        const want = c.climb.floors.filter((f) => f.cleared).reduce((a, f) => a + (f.kind !== 'normal' ? 3 : 1), 0);
+        const sdNow = (await TC.chainFarm()).stardust;
+        check('Tower floors pay stardust on chain (1 a floor, 3 a boss) into the Profile', c.rewards.stardust === want && sdNow - sdClimb === want, `paid ${c.rewards.stardust}, rule ${want}, Profile ${sdClimb} → ${sdNow}`);
+        check('each cleared floor has its rewards (ore, stardust add up to the chain totals)', fl.length === c.climb.reached && sum('ore') === c.rewards.ore && sum('stardust') === c.rewards.stardust, `${fl.length} floors, ore ${sum('ore')}/${c.rewards.ore}, stardust ${sum('stardust')}/${c.rewards.stardust}`);
+        check('the eggs per floor = the chain egg rolls replayed in the browser', !errs.some((e) => e.includes('egg replay')) && fl.reduce((a, e) => a + e.eggs.length, 0) === (c.rewards.eggs?.length ?? 0), errs.find((e) => e.includes('egg replay')) ?? `${fl.filter((e) => e.eggs.length).map((e) => 'F' + e.n).join(' ') || 'no eggs'}`);
+      }
       const tv2 = await TW.chainTower();
       const sl1 = await sliceInfo();
       check('player cost: the counted climb made the Tower fight storage (3 slices of the program, 8,920 B)', sl1.every((x) => !!x && x.data.length === 8920 && x.owner.toBase58() === C.chainParts()!.cfg.program), sl1.map((x) => x?.data.length ?? 0).join(','));

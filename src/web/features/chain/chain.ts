@@ -403,12 +403,59 @@ async function sendOwner(c: Connection, ixs: TransactionInstruction[]): Promise<
 async function sendOwnerAll(c: Connection, list: TransactionInstruction[][]): Promise<string[]> {
   const groups = list.filter((ixs) => ixs.length).map((ixs) => ({ c, ixs }));
   if (!groups.length) return [];
-  const signed = await signOwnerPlan(groups);
+  return (await sendOwnerPlan(groups, groups.length)).sigs;
+}
+/**
+ * A signed Solana transaction that can never land: its blockhash ran out before it was sent. A blockhash lasts 150
+ * blocks, and devnet makes ~4.2 a second (250 a minute, measured 2026-12-17): about 36 s from the moment the game
+ * asks for the approval. A player who reads the wallet popup longer than that got "Blockhash not found" and the
+ * connect failed (2026-12-17).
+ */
+class StaleSign extends Error {}
+const staleHash = (e: unknown) => /blockhash not found|block height exceeded/i.test(e instanceof Error ? e.message : String(e));
+/** send one signed owner transaction; StaleSign when (and only when) it can no longer land */
+async function sendFresh(s: SignedTx): Promise<string> {
+  const valid = () => s.c.isBlockhashValid(s.bh, { commitment: 'confirmed' }).then((r) => r.value, () => true);
+  if (s.c === base && !(await valid())) throw new StaleSign('the approval ran out of time');
+  try {
+    return await sendSigned(s);
+  } catch (e) {
+    if (s.c !== base) throw e;
+    if (staleHash(e)) throw new StaleSign('the approval ran out of time');
+    // sent but never seen: if its blockhash is gone too, it cannot land any more, so signing it again is safe
+    if (e instanceof Error && e.message === 'transaction timeout' && !(await valid())) {
+      const sig = bs58.encode(s.tx.signature!);
+      const st = (await s.c.getSignatureStatuses([sig], { searchTransactionHistory: true }).catch(() => null))?.value[0];
+      if (!st) throw new StaleSign('the approval ran out of time');
+      if (!st.err) return sig;
+    }
+    throw e;
+  }
+}
+/**
+ * Sign every group with ONE approval, then send and confirm the first `sendN` in order (each may need the one before);
+ * the rest stay signed and unsent (the TEE part of the setup). When the approval took longer than a blockhash lasts,
+ * the wallet is asked again for what has not landed yet (at most twice): the player sees why.
+ */
+async function sendOwnerPlan(groups: { c: Connection; ixs: TransactionInstruction[] }[], sendN: number): Promise<{ sigs: string[]; rest: SignedTx[] }> {
   const sigs: string[] = [];
-  await chainTrack('send', async () => {
-    for (const s of signed) sigs.push(await sendSigned(s));
-  });
-  return sigs;
+  let signed = await signOwnerPlan(groups);
+  for (let round = 0; ; round++) {
+    let i = 0;
+    try {
+      await chainTrack('send', async () => {
+        for (; i < sendN; i++) sigs.push(await sendFresh(signed[i]));
+      });
+      return { sigs, rest: signed.slice(sendN) };
+    } catch (e) {
+      if (!(e instanceof StaleSign) || round >= 2) throw e;
+      console.info('[chain] the wallet approval took longer than a blockhash lasts: asking again', { sent: i, left: sendN - i });
+      groups = groups.slice(i);
+      sendN -= i;
+      setChainStatus('approve', L('อนุมัติไม่ทันเวลา (ธุรกรรมบนเชนใช้ได้ราว 30 วินาที): กรุณาอนุมัติอีกครั้งใน wallet', 'the approval took too long (a chain transaction lasts about 30 s): please approve again in your wallet'));
+      signed = await signOwnerPlan(groups);
+    }
+  }
 }
 /** an owner transaction signed and not sent yet: where it goes, and the blockhash it was signed with */
 interface SignedTx { c: Connection; tx: Transaction; bh: string }
@@ -842,12 +889,9 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     const back = old.length ? sol(refund) : '';
     // the TEE part is signed in the same approval (its own blockhash); sent once the accounts are on the TEE
     const teeGroups = tee() && !burnerOwner ? [approve, storage ? slices.map((k, i) => permissionIx(K_TSLICE, k, i)) : []].filter((g) => g.length) : [];
-    say('approve', L(`อนุมัติครั้งเดียวใน wallet: ${what || 'ตั้งค่า'} และกุญแจเกม ${SESSION_DAYS} วัน (${sol(cost.total)} SOL${back ? `, ได้คืน ${back} จากซีซันที่แล้ว` : ''})`, `approve once in your wallet: ${what || 'set up'}${teeGroups.length ? ` and this browser's game key for ${SESSION_DAYS} days` : ''} (${sol(cost.total)} SOL${back ? `, ${back} back from your last season` : ''})`));
-    const signed = await signOwnerPlan([...solGroups.map((ixs) => ({ c: base, ixs })), ...teeGroups.map((ixs) => ({ c: game, ixs }))]);
-    signedTee = signed.slice(solGroups.length);
-    await chainTrack('send', async () => {
-      for (const s of signed.slice(0, solGroups.length)) await sendSigned(s);
-    });
+    say('approve', L(`อนุมัติครั้งเดียวใน wallet: ${what || 'ตั้งค่า'} และกุญแจเกม ${SESSION_DAYS} วัน (${sol(cost.total)} SOL${back ? `, ได้คืน ${back} จากซีซันที่แล้ว` : ''})`, `approve once in your wallet: ${what || 'set up'}${teeGroups.length ? ` and this browser's game key for ${SESSION_DAYS} days` : ''} (${sol(cost.total)} SOL${back ? `, ${back} back from your last season` : ''})`) + L(' · กดอนุมัติภายใน 30 วินาที', ' · approve within 30 s'));
+    // a slow approval (longer than a blockhash lasts) is asked again for what has not landed, not a failed connect
+    signedTee = (await sendOwnerPlan([...solGroups.map((ixs) => ({ c: base, ixs })), ...teeGroups.map((ixs) => ({ c: game, ixs }))], solGroups.length)).rest;
     names.delete(owner.toBase58());
     if (storage) try { localStorage.setItem(SLICES_KEY, tw.toBase58()); } catch { /* private mode */ }
   }

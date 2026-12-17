@@ -3,8 +3,10 @@
 // for the stardust reward, profiles and leaderboards. API: docs/API.md. Storage: ./store.ts (data/db.json).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serveStatic } from './http/static';
+import { withKeyedRpc } from '../shared/chainRpc';
 import { canonicalRedirect, noindex } from './http/host';
 import { handleFight, handleScout, type Res } from './routes/fight';
 import { handleFinish, handleLeaderboard, handleLook, handleRank, handleProfile, handleRename } from './routes/meta';
@@ -227,6 +229,12 @@ const server = createServer(async (req, res) => {
     if (to) {
       res.writeHead(301, { location: to, 'cache-control': 'public, max-age=3600' });
       return res.end();
+    }
+    // /chain.json with the keyed Solana RPC first (SOLANA_RPC, never committed: src/shared/chainRpc.ts)
+    if (req.method === 'GET' && url.pathname === '/chain.json' && process.env.SOLANA_RPC) {
+      const body = withKeyedRpc(await readFile(join(DIST, 'chain.json'), 'utf8'), process.env);
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end(body);
     }
     await serveStatic(
       DIST, req, res, req.url ?? '/',

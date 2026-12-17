@@ -232,3 +232,24 @@ script its own fresh server. On Windows, node sometimes ends a finished script w
 
 `lib.mjs` holds the shared helpers (sessions with pre-set localStorage keys, taps that are real touch taps on touch
 screens, the one-screen check, the summary).
+
+## `e2e-onboard.mjs`: the on-chain game's first visit
+
+The landing page's Play buttons (all `/play/?chain=1`), the Knight demo played to its fall (skill picks, the red
+danger layer, the grey scene, "The Knight has fallen"), the story after it, the wallet choice (Email or Google with a
+Privy app id, Phantom), the game's own email card (opened and cancelled: no code is sent), a returning visitor
+(straight to the wallet choice), "Already playing?" (skips the demo), the wallet choice on an upright phone, and no
+secret key in localStorage. No wallet logs in and nothing is signed; the page reads devnet like any visitor
+(`CHAIN_NET=0` blocks Solana and the TEE). `npm run predeploy` runs it (stage `browser`) when `E2E_TOOLS` names the
+scratch folder with Playwright.
+
+## Before an on-chain deploy: `npm run predeploy`
+
+`tools/predeploy.ts` runs every check above that applies to the chain game, in stages (`--only` / `--skip`): code
+(typecheck, lint, tests, facts, build), server (the CI's API checks on fresh servers, ports 18760-18765), engine (TS →
+Rust parity, `cargo test -p mochi-game`; `CARGO=wsl` for WSL), config (chain.json on devnet only, versions agree,
+the landing's Play, no key material in the build or the repo), devnet (read only: genesis, program and upgrade
+authority, room for a new build with `--so <file>`, the TEE's copy of the code, the Config's season and its versions,
+delegated accounts, pool shards and free seats), browser (this folder's `e2e-onboard.mjs`) and, only when asked
+(`--local`), the local-validator suites of `onchain/README.md`. It sends no transaction. A report goes to
+`$OUT/report.md` (default `<tmp>/mochi-predeploy`); exit code 1 when a check fails.

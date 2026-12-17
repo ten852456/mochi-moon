@@ -109,6 +109,9 @@ export function floorLog(f: number, picks: readonly string[], r: TowerFightOut =
 /** the skills the Knight has on floor f: the starter, then one pick before each floor up to f (none before the boss) */
 export const picksFor = (f: number, picks: readonly string[]) => picks.slice(0, Math.min(f + 1, BOSS_FLOOR));
 
+/** coins a cleared demo floor drops: the Tower scene's loot burst shows exactly this many (towerScene lootOf) */
+export const demoCoins = (n: number) => 7 + Math.min(4, n);
+
 // ---------- the demo's state (sessionStorage while it plays; never anywhere else) ----------
 export interface DemoState {
   v: 3;
@@ -164,6 +167,16 @@ export function afterFloor(s: DemoState): DemoState {
 export function pickSkill(s: DemoState, id: string): DemoState {
   if (!s.offer?.includes(id)) throw new Error(`demo: ${id} is not on offer`);
   return { ...s, picks: [...s.picks, id], offer: null };
+}
+/**
+ * What this demo run earned, for its last screen: the floors it cleared (the same fights the scene played), the coins
+ * their loot dropped, and the skills the Knight learned. Demo only: none of it carries into the game.
+ */
+export function demoRewards(s: DemoState): { cleared: number[]; coins: number; skills: string[] } {
+  const last = s.done ? s.floor : s.floor - 1;
+  const cleared: number[] = [];
+  for (let f = 0; f <= Math.min(last, BOSS_FLOOR); f++) if (fightOut(f, picksFor(f, s.picks)).end === 'clear') cleared.push(FLOORS[f].n);
+  return { cleared, coins: cleared.reduce((a, n) => a + demoCoins(n), 0), skills: [STARTER.id, ...s.picks] };
 }
 /** a stored state that adds up (sessionStorage can be edited: anything else starts over) */
 export function validDemo(x: unknown): x is DemoState {

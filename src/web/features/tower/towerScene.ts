@@ -30,6 +30,7 @@ import type { TowerEvent, TowerFightOut } from '../../../sim/towerFight';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, myLook } from '../../art/chibi';
 import { armOf } from './gearFacts';
 import { BOSS_DROPS, GIFT_FLOOR } from '../../../shared/gear';
+import { demoCoins } from '../demo/demoSim';
 import { LINE_COLORS, LINE_ICON_IDS, SKILL_ICON_IDS, lineIcon, type LineIconId } from '../../art/assets';
 import { floorTone } from './towerTone';
 import { FxLayer, calmCamera, fxPlan, type FxKind } from '../fight/fx';
@@ -1348,7 +1349,7 @@ export class TowerScene extends Phaser.Scene {
     const out: { shape: 'shard' | 'coin' | 'gem'; color: number }[] = [];
     const add = (k: number, shape: 'shard' | 'coin' | 'gem', color: number) => { for (let i = 0; i < k; i++) out.push({ shape, color }); };
     if (this.demoMusic) {
-      add(7 + Math.min(4, n), 'coin', 0xffd56b);
+      add(demoCoins(n), 'coin', 0xffd56b);
       return out;
     }
     const boss = BOSS_DROPS[n];

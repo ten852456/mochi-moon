@@ -86,8 +86,20 @@
   background: #2a2150; color: var(--c); font: 600 0.82rem Kanit, sans-serif; cursor: pointer;
 }
 .rk-tt.on { background: #ffe3a3; color: #3a2b48; border-color: #ffd572; }
-.rk-tt.locked { opacity: 0.45; cursor: default; color: #9a92ba; }
-.rk-tt.locked small { margin-left: 4px; font-weight: 500; }
+.rk-tt.locked { cursor: default; color: #b3abd2; border-color: #3a3166; border-style: dashed; }
+/* every title: the name, and under it how it is earned (✓ earned · 🔒 locked) */
+.rk-tt:has(.rk-how) { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 5px 12px; text-align: left; }
+.rk-tt .rk-how { font: 500 max(var(--fs-min, 0px), 0.72rem) Kanit, sans-serif; color: #d4c8f7; opacity: 0.85; }
+.rk-tt.on .rk-how { color: #3a2b48; }
+.rk-tt-help { margin: -2px 0 8px; }
+.rk-dust { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.rk-dust li { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: 12px; background: #2a2150; border: 2px solid #43387a; }
+.rk-dust li b { font: 600 max(var(--fs-min, 0px), 0.82rem) Kanit, sans-serif; color: #ffe3a3; }
+.rk-dust li small { font-size: max(var(--fs-min, 0px), 0.72rem); color: #d4c8f7; }
+.rk-dust li.locked { border-style: dashed; border-color: #3a3166; }
+.rk-dust li.locked b { color: #b3abd2; }
+.rk-dust li.now { border-color: #ffd572; background: #3a3060; }
+.rk-dust li i { position: absolute; top: 5px; right: 8px; font: 600 0.65rem Kanit, sans-serif; font-style: normal; color: #ffd572; }
 .rk-bdgs { display: flex; flex-wrap: wrap; gap: 8px; }
 .rk-bdg-pick {
   display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 84px; flex: 1; padding: 8px 4px; border-radius: 14px;
@@ -219,6 +231,7 @@ html[data-perf='low'] .rk-rays { animation: none; }
 
 /* the game's buttons are "mochi dough" (theme.css: --fill / --sh on #panel button): set the colours through them */
 #panel button.rk-tt { --fill: #2a2150; color: var(--c); border-color: #43387a; min-height: 34px; padding: 0 12px; font-size: max(var(--fs-min, 0px), 0.82rem); }
+#panel button.rk-tt:has(.rk-how) { padding: 5px 12px; }
 #panel button.rk-tt.on { --fill: #ffe3a3; color: #3a2b48; border-color: var(--ink-deep); }
 #panel button.rk-bdg-pick { --fill: #2a2150; color: #d4c8f7; border-color: #43387a; padding: 8px 4px; }
 #panel button.rk-bdg-pick.on { --fill: #3a3060; border-color: #ffd572; }

@@ -38,8 +38,9 @@
 #demo .dm-skill img{width:56px;height:56px}
 #demo .dm-skill small{opacity:.85;font-size:13px}
 #demo .dm-skill.atk{border-color:rgba(255,160,120,.6)}#demo .dm-skill.def{border-color:rgba(130,190,255,.6)}
-#demo .dm-skill:hover,#demo .dm-skill:focus-visible{background:rgba(255,255,255,.16);transform:translateY(-2px)}
-#demo .dm-skill kbd{position:absolute;top:6px;right:8px;font-size:11px;opacity:.6}
+#demo .dm-skill:hover{background:rgba(255,255,255,.16);transform:translateY(-2px)}
+/* no keyboard highlight on a skill (picked by tap or click only); the card that takes the focus shows no ring */
+#demo .dm-skill:focus,#demo .dm-pick:focus{outline:none}
 @keyframes dm-in{from{opacity:0}to{opacity:1}}
 @keyframes dm-used{0%{opacity:0;transform:translateY(4px)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0}}
 @media (--w-lg){
@@ -77,10 +78,21 @@ body.dm-lost canvas{filter:grayscale(.85) sepia(.25) hue-rotate(-25deg) brightne
   pointer-events:none;text-align:center;padding:24px;color:#ffe9e9;text-shadow:0 2px 14px #000,0 0 30px rgba(160,0,20,.7);
   font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif;animation:dm-fall-in 1.4s ease-out both;
   background:radial-gradient(ellipse 60% 45% at 50% 50%,rgba(12,0,4,.72),rgba(12,0,4,.3) 70%,rgba(12,0,4,0))}
-.dm-fall b{font-size:clamp(28px,5vw,54px);letter-spacing:.02em;color:#ff8a8a}
-.dm-fall span{font-size:clamp(16px,2.2vw,22px);opacity:.95;animation:dm-fall-in 1.4s .6s ease-out both}
-.dm-fall small{font-size:clamp(14px,1.8vw,18px);opacity:.8;font-style:italic;animation:dm-fall-in 1.4s 1.6s ease-out both}
+.dm-fall>b{font-size:clamp(28px,5vw,54px);letter-spacing:.02em;color:#ff8a8a}
+.dm-fall>span{font-size:clamp(16px,2.2vw,22px);opacity:.95;animation:dm-fall-in 1.4s .6s ease-out both}
+.dm-fall>small{font-size:clamp(14px,1.8vw,18px);opacity:.8;font-style:italic;animation:dm-fall-in 1.4s 1.6s ease-out both}
+/* what the demo run earned (demoRewards): coins, floors, skills; it stays in the demo */
+.dm-got{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:min(560px,92vw);padding:12px 16px;border-radius:16px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,213,107,.35);animation:dm-fall-in 1.4s 1.1s ease-out both}
+.dm-got h3{margin:0;font-size:clamp(14px,1.8vw,17px);color:#ffd56b;letter-spacing:.04em}
+.dm-got-row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:clamp(14px,1.8vw,18px)}
+.dm-got-coin b{color:#ffd56b;font-size:1.3em}
+.dm-got-coin i{font-style:normal;margin-right:4px}
+.dm-got-skills{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.dm-got-skills span{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:10px;background:rgba(0,0,0,.3);font-size:clamp(12px,1.5vw,14px)}
+.dm-got-skills img{width:20px;height:20px}
+.dm-got em{font-size:clamp(12px,1.5vw,14px);opacity:.75}
 .dm-fall.out{animation:dm-fall-out 1s ease-in forwards}
 @keyframes dm-fall-in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes dm-fall-out{to{opacity:0}}
-@media (--reduced-motion){.dm-danger.beat{animation:none}.dm-flash.on,.dm-flash.ko{animation-duration:.01s}}
+@media (--reduced-motion){.dm-got{animation:none}.dm-danger.beat{animation:none}.dm-flash.on,.dm-flash.ko{animation-duration:.01s}}

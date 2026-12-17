@@ -5,7 +5,7 @@
 import { L } from '../../../shared/i18n';
 import { IMAGES } from '../../art/assets';
 import { icon } from '../../ui/icons';
-import { nWins, titleFor, type Fresh, type Recap, type RevealPlan } from './records';
+import { nWins, stardustLadder, titleFor, type Fresh, type Recap, type RevealPlan } from './records';
 import type { Goal } from '../run-end/replay';
 import { displayName } from '../../i18n/lang';
 import type { Explanation, Lock } from '../../../sim/explain';
@@ -347,19 +347,26 @@ export function profilePage(p: Profile | null, name: string, loading: boolean, a
       <input id="pname" maxlength="24" autocomplete="nickname" value="${esc(shownName)}" placeholder="${L('ชื่อใหม่', 'New name')}">
       <button class="primary small" data-a="rename">${L('บันทึกชื่อ', 'Save name')}</button>
     </div><p class="muted small pf-hint">${L('ชื่อนี้แสดงบนกระดานผู้นำและให้คู่ต่อสู้เห็น (ไม่เกิน 24 ตัว)', 'Shown on the leaderboard and to your rivals (up to 24 characters)')}</p></details>`;
-  // title picker: every title, the earned ones tappable; "none" first
+  // title picker: every title with how it is earned (TitleDef.how), the earned ones tappable; "none" first
   const shownTitle = rk?.card.title ?? null;
   const titles = rk
-    ? `<section class="mm-card rk-box"><h3>${L('ฉายา (เลือกได้ 1)', 'Title (pick 1)')}</h3><div class="rk-titles" role="group" aria-label="${L('ฉายา', 'Titles')}">
+    ? `<section class="mm-card rk-box"><h3>${L('ฉายา (เลือกได้ 1)', 'Title (pick 1)')}</h3><p class="muted small rk-tt-help">${L(`ได้แล้ว ${rk.titles.length}/${RK.TITLES.length} · ใต้ชื่อคือเงื่อนไขที่ได้ฉายานั้น`, `${rk.titles.length}/${RK.TITLES.length} earned · under each name: how to earn it`)}</p><div class="rk-titles" role="group" aria-label="${L('ฉายา', 'Titles')}">
         <button class="rk-tt${shownTitle === null ? ' on' : ''}" data-a="pickTitle" data-i="" aria-pressed="${shownTitle === null}">${L('ไม่ใช้ฉายา', 'No title')}</button>
         ${RK.TITLES.map((t) => {
           const got = rk.titles.includes(t.id);
           const on = shownTitle === t.id;
+          const how = esc(RU.titleHow(t.id));
           return got
-            ? `<button class="rk-tt${on ? ' on' : ''}" style="--c:${t.color}" data-a="pickTitle" data-i="${t.id}" aria-pressed="${on}">${esc(RU.titleText(t.id))}</button>`
-            : `<span class="rk-tt locked" title="${esc(RU.titleHow(t.id))}">${esc(RU.titleText(t.id))} <small>· ${esc(RU.titleHow(t.id))}</small></span>`;
+            ? `<button class="rk-tt got${on ? ' on' : ''}" style="--c:${t.color}" data-a="pickTitle" data-i="${t.id}" aria-pressed="${on}"><b>${esc(RU.titleText(t.id))}</b><small class="rk-how">✓ ${how}</small></button>`
+            : `<span class="rk-tt locked" aria-label="${esc(`${RU.titleText(t.id)}: ${L('ยังไม่ได้', 'locked')} · ${RU.titleHow(t.id)}`)}"><b>${esc(RU.titleText(t.id))}</b><small class="rk-how">🔒 ${how}</small></span>`;
         }).join('')}</div></section>`
     : '';
+  // the stardust titles (records.ts TITLES): each name and the stardust it takes, the one held now marked
+  const ladder = stardustLadder(p.stardust);
+  const nextDust = ladder.find((x) => !x.got);
+  const dustTitles = `<section class="mm-card rk-box"><h3>${L('ฉายาผงดาว', 'Stardust titles')}</h3><p class="muted small rk-tt-help">${nextDust ? L(`อีก ${nextDust.at - p.stardust} ผงดาว ได้ «${nextDust.name}» · ผงดาวได้จากจบรอบในสนามประลอง`, `${nextDust.at - p.stardust} more stardust to «${nextDust.name}» · stardust comes from finishing Arena runs`) : L('ได้ครบทุกฉายาผงดาวแล้ว!', 'Every stardust title reached!')}</p><ol class="rk-dust">${ladder
+    .map((x) => `<li class="${x.got ? 'got' : 'locked'}${x.now ? ' now' : ''}"><b>${esc(x.name)}</b><small>${x.got ? '✓' : '🔒'} ${x.at ? L(`ผงดาวรวม ${x.at}`, `${x.at} stardust total`) : L('เริ่มต้น', 'from the start')}</small>${x.now ? `<i>${L('ตอนนี้', 'now')}</i>` : ''}</li>`)
+    .join('')}</ol></section>`;
   const picked = new Set(rk?.card.badges.map((b) => b.id) ?? []);
   const badges = rk
     ? `<section class="mm-card rk-box"><h3>${L(`ตราที่โชว์ (${picked.size}/${RK.BADGE_SLOTS})`, `Badges shown (${picked.size}/${RK.BADGE_SLOTS})`)}</h3>${
@@ -394,6 +401,7 @@ export function profilePage(p: Profile | null, name: string, loading: boolean, a
   </section>
   ${profileLadder(rk)}
   ${titles}
+  ${dustTitles}
   ${badges}
   </div>
   <section class="page-main glass">

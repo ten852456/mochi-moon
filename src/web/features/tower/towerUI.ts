@@ -24,7 +24,7 @@ import { IMAGES, LINE_COLORS, lineIcon, type LineIconId } from '../../art/assets
 import { icon } from '../../ui/icons';
 import { bossPortrait } from './bossPortrait';
 import { SLOT_WORD, TIER_COL } from './gearFacts';
-import { SLOT_ICON, climbGearHTML, gearAction, gearHome, gearOpen, gearScreenHTML, wornOn } from './gearUI';
+import { SLOT_ICON, climbGearHTML, gearRewardChips, gearAction, gearHome, gearOpen, gearScreenHTML, wornOn } from './gearUI';
 import { mobPortrait } from './mobArt';
 import { towerDropChance } from '../../../sim/cosmetics';
 import { TITLE_BY_ID, TOWER_TITLES } from '../../../shared/rank';
@@ -593,6 +593,33 @@ function tips(c: TowerClimbView): string[] {
   return out.slice(0, 3);
 }
 
+/** what this climb earned (the server's answer, c.rewards), as chips: ore, moonstone, eggs, first clears; with `gear`
+ * also the equipment drops and light shards (the result page shows those in its own equipment block) */
+export function rewardChips(c: TowerClimbView, gear = false): string[] {
+  const rw = c.rewards;
+  return [
+    rw.ore ? `<span class="tw-rw"${itemAttr('res:ore')}>${resImg('ore')}<b>+${rw.ore}</b></span>` : '',
+    rw.moonstone ? `<span class="tw-rw"${itemAttr('res:moonstone')}>${resImg('moonstone')}<b>+${rw.moonstone}</b></span>` : '',
+    ...(rw.eggs ?? []).map((k) => `<span class="tw-rw tw-egg">${eggImg(k)}<b>${eggName(k)}</b></span>`),
+    rw.eggsMissed ? `<span class="tw-rw tw-egg-miss">${L(`ถุงไข่เต็ม: หาย ${rw.eggsMissed}`, `bag full: ${rw.eggsMissed} egg(s) lost`)}</span>` : '',
+    rw.firstClear.length ? `<span class="tw-rw">${icon('crown')}${L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`)}</span>` : '',
+    ...(gear ? gearRewardChips(c) : []),
+  ].filter(Boolean);
+}
+
+/** the card over the finished climb (the Tower scene's last view): how far, and what the climb earned */
+export function climbDoneHTML(c: TowerClimbView): string {
+  const chips = rewardChips(c, true);
+  const lost = c.climb.floors.find((f) => !f.cleared);
+  const kind = c.taster ? L('ลองปีน', 'Taster') : c.counted ? L('ปีนนับผล', 'Counted climb') : L('ฝึก (ไม่นับผล)', 'Practice (not counted)');
+  const none = c.counted || c.taster ? L('ไม่ได้รางวัลจากการปีนนี้', 'No rewards from this climb') : L('ฝึกไม่มีรางวัล ไม่เสียอะไร', 'Practice: no rewards, nothing spent');
+  return `<section class="tc-done${lost ? '' : ' win'}" aria-label="${esc(L('ผลการปีนและรางวัล', 'Climb result and rewards'))}">
+    <div class="tc-done-head"><span class="tw-big"><small>${L('ถึงชั้น', 'Reached')}</small>F${c.climb.reached}</span><span><span class="tw-kind">${kind}</span><b>${L('รางวัลที่ได้', 'Rewards earned')}</b></span></div>
+    ${chips.length ? `<div class="tw-got tc-done-got">${chips.join('')}</div>` : `<p class="small muted">${none}</p>`}
+    <button class="small" data-a="tcBack">${L('ดูผลทั้งหมด', 'Full result')}</button>
+  </section>`;
+}
+
 /** step 4: how far, why it stopped, what to try */
 function resultHTML() {
   const c = last;
@@ -638,14 +665,7 @@ function resultHTML() {
       ${countered.map((x) => `<p class="tw-modline"><b>${esc(modName(x))}</b> ${esc(L(MOD_TIP[x][0], MOD_TIP[x][1]))}</p>`).join('')}`;
   }
   const tp = tips(c);
-  const rw = c.rewards;
-  const rows = [
-    rw.ore ? `<span class="tw-rw"${itemAttr('res:ore')}>${resImg('ore')}<b>+${rw.ore}</b></span>` : '',
-    rw.moonstone ? `<span class="tw-rw"${itemAttr('res:moonstone')}>${resImg('moonstone')}<b>+${rw.moonstone}</b></span>` : '',
-    ...(rw.eggs ?? []).map((k) => `<span class="tw-rw tw-egg">${eggImg(k)}<b>${eggName(k)}</b></span>`),
-    rw.eggsMissed ? `<span class="tw-rw tw-egg-miss">${L(`ถุงไข่เต็ม: หาย ${rw.eggsMissed}`, `bag full: ${rw.eggsMissed} egg(s) lost`)}</span>` : '',
-    rw.firstClear.length ? `<span class="tw-rw">${icon('crown')}${L(`ผ่านครั้งแรก ${rw.firstClear.map((n) => 'F' + n).join(' ')}`, `first clear ${rw.firstClear.map((n) => 'F' + n).join(' ')}`)}</span>` : '',
-  ].filter(Boolean).join('');
+  const rows = rewardChips(c).join('');
   const cols = c.columns
     ? `<div class="tw-cols">${(['pure', 'fair', 'full'] as const).map((k) => `<span${itemAttr(`rule:${k}`)}>${k === 'pure' ? 'Pure' : k === 'fair' ? 'Fair' : 'Full'} <b>F${Math.floor(c.columns![k] / 1e6)}</b></span>`).join('')}</div>`
     : '';

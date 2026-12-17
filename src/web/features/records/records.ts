@@ -169,6 +169,12 @@ export function titleFor(total: number) {
   return { name: tName(cur), next: next ? { name: tName(next), at: next.at } : null, frac: Math.max(0, Math.min(1, frac)), index: i };
 }
 
+/** every stardust title with what it takes (its stardust total), which are reached and which one is held now */
+export function stardustLadder(total: number) {
+  const now = titleFor(total).index;
+  return TITLES.map((t, i) => ({ name: tName(t), at: t.at, got: total >= t.at, now: i === now }));
+}
+
 // ---------- reveal timing (shared by the page's CSS delays and the sounds / count-ups) ----------
 export interface RevealPlan {
   /** hero / crown drop */

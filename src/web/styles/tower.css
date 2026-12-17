@@ -340,7 +340,24 @@
 }
 #panel .tclimbv .tc-ctl button { min-height: 44px; min-width: 48px; }
 #panel .tclimbv .tc-ctl .speed-cycle { min-width: 64px; font-weight: 700; font-variant-numeric: tabular-nums; }
-@media (--reduced-motion) { #panel .tclimbv.tc-peek .tc-drawer { transition: none; } .tc-pk-arrow { animation: none; } }
+/* the finished climb: what it earned, on the scene (top centre, clear of Speed / Skip at the bottom left) */
+#panel .tclimbv .tc-done {
+  --tw-gold: #ffd56b; position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 11; pointer-events: auto;
+  width: min(440px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 16px;
+  background: rgba(21, 14, 39, 0.88); border: 2px solid rgba(255, 138, 138, 0.6); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  animation: tc-done-in 0.35s ease-out both;
+}
+#panel .tclimbv .tc-done.win { border-color: rgba(143, 220, 176, 0.75); }
+#panel .tclimbv .tc-done-head { display: flex; align-items: center; gap: 10px; }
+#panel .tclimbv .tc-done-head > span:last-child { display: flex; flex-direction: column; }
+#panel .tclimbv .tc-done .tw-big { font-size: 1.5em; color: var(--tw-gold); }
+#panel .tclimbv .tc-done-got { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--tw-gold); font-size: max(var(--fs-min, 0px), 0.9rem); }
+#panel .tclimbv .tc-done-got .tw-rw { padding: 3px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.07); }
+#panel .tclimbv .tc-done-got .tw-rw svg, #panel .tclimbv .tc-done-got .tw-rw img { width: 22px; height: 22px; }
+#panel .tclimbv .tc-done > button { align-self: flex-end; }
+#panel .tclimbv.tc-peek .tc-done { left: calc(50% - 29px); }
+@keyframes tc-done-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translateX(-50%); } }
+@media (--reduced-motion) { #panel .tclimbv.tc-peek .tc-drawer { transition: none; } .tc-pk-arrow { animation: none; } #panel .tclimbv .tc-done { animation: none; } }
 
 /* the climb has its own columns in simple mode too (arenaux.css lays a duel's side panel under the arena) */
 @media (--wide) {

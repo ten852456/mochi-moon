@@ -14,6 +14,7 @@
 // it is Active or Paused; players take a seat in any shard of the season: join_pool).
 // The program checks every signer and state: this page only builds the calls.
 import '../features/chain/chainPolyfill';
+import { confirmPolling } from '../features/chain/rpcFallback';
 import bs58 from 'bs58';
 import { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction, type AccountMeta } from '@solana/web3.js';
 import { esc } from '../ui/html';
@@ -346,7 +347,7 @@ async function sendAll(c: Connection, me: PublicKey, phantom: SetupPhantom, grou
     // no preflight (the TEE's simulation differs); a failure is read from the confirmed transaction's logs
     const raw = tx.serialize();
     const sig = await retry(() => c.sendRawTransaction(raw, { skipPreflight: true }), log);
-    const r = await retry(() => c.confirmTransaction(sig, 'confirmed'), log);
+    const r = await retry(() => confirmPolling(c, sig), log);
     if (r.value.err) {
       const t = await c.getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }).catch(() => null);
       const code = (t?.meta?.logMessages ?? []).join('\n').match(/Error Code: (\w+)/)?.[1];

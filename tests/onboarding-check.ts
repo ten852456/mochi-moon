@@ -2,6 +2,7 @@
 // - the Knight demo (src/web/features/demo/demoSim.ts): every skill path, the scripted defeat, the offers, isolation
 // - the faucet panel's balance polling (src/web/features/chain/balancePoll.ts) with a fake clock
 // - pool shards: the join order (chain.ts shardOrder) and more than 6 players racing for seats
+// - the Solana RPC with fallbacks (rpcFallback.ts)
 // - which game a browser opens by default (chainMode.ts), the faucet amount, the game key (gameKey.ts)
 // Part of npm test.
 import fs from 'node:fs';
@@ -242,10 +243,104 @@ const K = await import('../src/web/features/chain/gameKey');
   try { await crypto.subtle.exportKey('pkcs8', pair.privateKey); } catch { exported = false; }
   check('game key: a key made non-extractable cannot be read back (what gameKey.ts stores in IndexedDB)', !exported);
 }
+// a new season: everyone in again as a new player (chain.ts NEW_PLAYER_MARK): the demo and the per-wallet story and
+// guide marks go; the server game's own marks (no wallet suffix) and other keys stay
+{
+  const gone = ['mm.onboard.demoDone', 'mm.story.prologue.v1:4VnRvhCPKcybwq9WPPyvRhueeffFjJDbJscTyxHdB3GW', 'mm.story.zones.v1:M5uq', 'mm.guide.v1:M5uq'];
+  const kept = ['mm.story.prologue.v1', 'mm.story.zones.v1', 'mm.guide.v1', 'mm.tutorial.v1', 'mm.onboard.demoDone.x', 'arena.chain.key.M5uq', 'mm.lang'];
+  check('new season: the new-player marks are cleared', gone.every((k) => C.NEW_PLAYER_MARK.test(k)), gone.filter((k) => !C.NEW_PLAYER_MARK.test(k)).join(' '));
+  check('new season: the server game\'s marks and the game keys are kept', kept.every((k) => !C.NEW_PLAYER_MARK.test(k)), kept.filter((k) => C.NEW_PLAYER_MARK.test(k)).join(' '));
+}
 // the onboarding source: no treasury, only the public faucet; no RPC airdrop left
 const chainSrc = fs.readFileSync('src/web/features/chain/chain.ts', 'utf8') + fs.readFileSync('src/web/features/chain/chainUi.ts', 'utf8') + fs.readFileSync('src/web/features/chain/onboardUi.ts', 'utf8');
 check('faucet: the public faucet only (faucet.solana.com); the broken RPC airdrop button is gone', chainSrc.includes("FAUCET_URL = 'https://faucet.solana.com/'") && !/chainAirdrop|data-g="airdrop"/.test(chainSrc) && !/treasury/i.test(chainSrc));
 check('wallets: the chain client talks to wallets only through ownerWallet.ts (no Phantom object in chain.ts)', !/window as unknown as \{ phantom/.test(fs.readFileSync('src/web/features/chain/chain.ts', 'utf8')));
+
+// ---------- the Solana RPC with fallbacks (rpcFallback.ts) ----------
+{
+  const { fallbackFetch, rpcList } = await import('../src/web/features/chain/rpcFallback');
+  const urls = ['https://a', 'https://b', 'https://c'];
+  let answers: Record<string, number | 'down'> = {};
+  const asked: string[] = [];
+  const fake = (async (u: RequestInfo | URL) => {
+    asked.push(String(u));
+    const a = answers[String(u)];
+    if (a === 'down') throw new TypeError('Failed to fetch');
+    return new Response('{}', { status: a ?? 200 });
+  }) as typeof fetch;
+  let t = 0;
+  const f = fallbackFetch(urls, fake, () => t);
+  const body = { method: 'POST', body: '{"jsonrpc":"2.0","id":1,"method":"getSlot"}' };
+  const r1 = await f(urls[0], body);
+  check('rpc: the first RPC answers when it is fine', r1.status === 200 && asked.join() === 'https://a');
+  answers = { 'https://a': 429, 'https://b': 'down' };
+  asked.length = 0;
+  const r2 = await f(urls[0], body);
+  check('rpc: a 429 and a network error move the same request on', r2.status === 200 && asked.join() === 'https://a,https://b,https://c', asked.join());
+  asked.length = 0;
+  t = 30_000;
+  await f(urls[0], body);
+  check('rpc: the RPC that answered is tried first next time', asked[0] === 'https://c', asked.join());
+  answers = {};
+  asked.length = 0;
+  t = 100_000;
+  await f(urls[0], body);
+  check('rpc: the first RPC gets another chance after a minute', asked.join() === 'https://a', asked.join());
+  answers = { 'https://a': 429, 'https://b': 503, 'https://c': 429 };
+  const r3 = await f(urls[0], body);
+  check('rpc: every RPC refusing gives the last answer back (web3.js retries a 429)', r3.status === 429);
+  answers = { 'https://a': 'down', 'https://b': 'down', 'https://c': 'down' };
+  check('rpc: every RPC down throws', await f(urls[0], body).then(() => false, () => true));
+  answers = { 'https://a': 400 };
+  asked.length = 0;
+  t = 300_000;
+  check('rpc: a 4xx other than 429 is an answer (a bad request is bad everywhere)', (await f(urls[0], body)).status === 400 && asked.length === 1);
+  check('rpc: the list is rpc then rpcFallback, no repeats', rpcList({ rpc: 'x', rpcFallback: ['y', 'x', 'z'] }).join() === 'x,y,z');
+  // getMultipleAccounts split to the plan's limit
+  const { batchFetch } = await import('../src/web/features/chain/rpcFallback');
+  const sizes: number[] = [];
+  const node = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+    const q = JSON.parse(String(init?.body));
+    if (q.method !== 'getMultipleAccounts') return new Response(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: 7 }));
+    sizes.push(q.params[0].length);
+    if (q.params[0].length > 5) return new Response('{"error":"limited to a 5 range"}', { status: 413 });
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: { context: { slot: 1 }, value: q.params[0].map((k: string) => (k === 'k3' ? null : { k })) } }));
+  }) as typeof fetch;
+  const bf = batchFetch(node, 5);
+  const many = Array.from({ length: 16 }, (_, i) => `k${i}`);
+  const jr = await (await bf('x', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'getMultipleAccounts', params: [many, { encoding: 'base64' }] }) })).json();
+  check('rpc: 16 accounts are read in calls of 5, in order', sizes.join() === '5,5,5,1' && jr.id === 9 && jr.result.value.length === 16 && jr.result.value[3] === null && jr.result.value[15].k === 'k15', sizes.join());
+  sizes.length = 0;
+  await bf('x', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [['a', 'b'], {}] }) });
+  check('rpc: a small read is one call', sizes.join() === '2');
+  check('rpc: other methods pass through', (await (await bf('x', { method: 'POST', body: '{"jsonrpc":"2.0","id":2,"method":"getSlot"}' })).json()).result === 7);
+  // confirming without a WebSocket (QuickNode's domain whitelist does not cover WebSockets)
+  const { confirmPolling } = await import('../src/web/features/chain/rpcFallback');
+  const seq = [null, { confirmationStatus: 'processed', err: null }, { confirmationStatus: 'confirmed', err: null }];
+  let polls = 0;
+  const conn = { getSignatureStatuses: async () => ({ value: [seq[Math.min(polls++, 2)]] }) } as never;
+  const ok1 = await confirmPolling(conn, 'sig', 5000, 1);
+  check('rpc: a confirm polls over HTTPS until confirmed', ok1.value.err === null && polls === 3, `${polls} polls`);
+  const failed = await confirmPolling({ getSignatureStatuses: async () => ({ value: [{ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'Custom'] } }] }) } as never, 'sig', 5000, 1);
+  check('rpc: a failed transaction comes back as its error', !!failed.value.err);
+  check('rpc: no confirmation in time throws', await confirmPolling({ getSignatureStatuses: async () => ({ value: [null] }) } as never, 'sig', 30, 5).then(() => false, () => true));
+  const wsUse = ['src/web/features/chain/chain.ts', 'src/web/admin/seasons.ts', 'src/web/admin/seasonSetup.ts'].flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter((l) => /\.(confirmTransaction|on(Account|Signature|ProgramAccount|Logs|Slot)Change|onSignature)\(/.test(l) && !/requestAirdrop/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 60)}`));
+  check('rpc: no WebSocket subscription on the Solana RPC (the local airdrop aside)', !wsUse.length, wsUse.join(' | '));
+  // the keyed RPC: added by the server from SOLANA_RPC, never committed (src/shared/chainRpc.ts)
+  const { withKeyedRpc, hasRpcKey } = await import('../src/shared/chainRpc');
+  const file = JSON.stringify({ mode: 'tee', rpc: 'https://api.devnet.solana.com', rpcFallback: ['https://solana-devnet.api.onfinality.io/public'], program: 'p' });
+  const QN = 'https://name.solana-devnet.quiknode.pro/0123456789abcdef0123456789abcdef01234567/';
+  const served = JSON.parse(withKeyedRpc(file, { SOLANA_RPC: QN }));
+  check('rpc: SOLANA_RPC goes first, the committed RPCs become fallbacks, batch 5', served.rpc === QN && served.rpcFallback.join() === 'https://api.devnet.solana.com,https://solana-devnet.api.onfinality.io/public' && served.rpcBatch === 5 && served.program === 'p');
+  check('rpc: no SOLANA_RPC, chain.json as committed', withKeyedRpc(file, {}) === file);
+  check('rpc: SOLANA_RPC_BATCH=0 means no batch limit', !('rpcBatch' in JSON.parse(withKeyedRpc(file, { SOLANA_RPC: QN, SOLANA_RPC_BATCH: '0' }))));
+  check('rpc: a local validator is never swapped', withKeyedRpc(JSON.stringify({ mode: 'local', rpc: 'http://127.0.0.1:18899' }), { SOLANA_RPC: QN }).includes('127.0.0.1'));
+  check('rpc: SOLANA_RPC must be https', (() => { try { withKeyedRpc(file, { SOLANA_RPC: 'wss://x' }); return false; } catch { return true; } })());
+  check('rpc: a keyed URL is spotted, a public one is not', hasRpcKey(QN) && hasRpcKey('https://x.io/rpc?api-key=abc') && !hasRpcKey('https://api.devnet.solana.com') && !hasRpcKey('https://solana-devnet.api.onfinality.io/public'));
+  const net = JSON.parse(fs.readFileSync('src/web/public/chain.json', 'utf8'));
+  check('rpc: chain.json has fallbacks on other hosts', rpcList(net).length >= 2 && new Set(rpcList(net).map((u) => new URL(u).host)).size === rpcList(net).length);
+  check('rpc: the committed chain.json carries no RPC key (the repo is public)', !rpcList(net).some(hasRpcKey), rpcList(net).join(' '));
+}
 
 if (fails) {
   console.error(`onboarding: ${fails} check(s) failed`);

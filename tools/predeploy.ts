@@ -31,6 +31,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Connection, PublicKey } from '@solana/web3.js';
 import * as SC from '../src/web/features/chain/seasonConfig';
+import { baseConnection } from '../src/web/features/chain/rpcFallback';
+import { hasRpcKey, withKeyedRpc } from '../src/shared/chainRpc';
 import { SIM_VERSION } from '../src/sim/combat';
 import { TOWER_FIGHT_VERSION } from '../src/sim/towerFight';
 
@@ -108,7 +110,9 @@ process.on('exit', stopAll);
 process.on('SIGINT', () => { stopAll(); process.exit(130); });
 
 const readJson = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
-const NET = readJson('src/web/public/chain.json');
+const NET_FILE = readJson('src/web/public/chain.json');
+/** chain.json as players get it: with SOLANA_RPC first when it is set here (as on Railway) */
+const NET = JSON.parse(withKeyedRpc(JSON.stringify(NET_FILE), process.env));
 const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 const MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
 const isKey = (s: unknown) => { try { return typeof s === 'string' && new PublicKey(s).toBytes().length === 32; } catch { return false; } };
@@ -155,8 +159,11 @@ async function stageEngine() {
 
 async function stageConfig() {
   const host = (u: string) => { try { return new URL(u).host; } catch { return ''; } };
-  check('chain.json: RPC is Solana devnet', host(NET.rpc) === 'api.devnet.solana.com' || /devnet/.test(host(NET.rpc)), NET.rpc);
+  check('chain.json: RPC is Solana devnet', host(NET.rpc) === 'api.devnet.solana.com' || /devnet/.test(host(NET.rpc)), host(NET.rpc)); // the host only: SOLANA_RPC carries a key
   check('chain.json: nothing points at mainnet', !/mainnet/i.test(JSON.stringify(NET)));
+  const keyed = [NET_FILE.rpc, ...(NET_FILE.rpcFallback ?? [])].filter(hasRpcKey);
+  check('chain.json (committed): no RPC with a key in it (the repo is public: SOLANA_RPC)', !keyed.length, keyed.map((u) => new URL(u).host).join(', '));
+  rec('RPC players get', process.env.SOLANA_RPC ? 'pass' : 'warn', process.env.SOLANA_RPC ? `SOLANA_RPC ${new URL(NET.rpc).host} first, then ${(NET.rpcFallback ?? []).map((u: string) => new URL(u).host).join(', ')}` : `no SOLANA_RPC here: the public ${new URL(NET.rpc).host} (rate limited when busy)`);
   check('chain.json: TEE is the devnet TEE', NET.mode !== 'tee' || /devnet/.test(host(NET.tee)), NET.tee);
   check('chain.json: program and TEE validator ids are valid keys', isKey(NET.program) && (NET.mode !== 'tee' || isKey(NET.validator)));
   check('chain.json: no season pinned (the game reads the Config)', !('season' in NET), 'season' in NET ? `season ${NET.season} is ignored` : '', true);
@@ -187,7 +194,7 @@ async function stageConfig() {
   const hit = scan(tracked.map((f) => path.join(ROOT, f))).map((f) => path.relative(ROOT, f));
   check('repo: no key material in tracked files', !hit.length, hit.join(', ') || `${tracked.length} files`);
   const built = path.join(ROOT, 'dist/chain.json');
-  if (fs.existsSync(built)) check('build: dist/chain.json = src/web/public/chain.json', fs.readFileSync(built, 'utf8') === fs.readFileSync(path.join(ROOT, 'src/web/public/chain.json'), 'utf8'));
+  if (fs.existsSync(built)) check('build: dist/chain.json = src/web/public/chain.json', fs.readFileSync(built, 'utf8') === fs.readFileSync(path.join(ROOT, 'src/web/public/chain.json'), 'utf8'), 'rebuild', true);
 
   const g = (a: string[]) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
   const dirty = g(['status', '--porcelain']);
@@ -195,7 +202,7 @@ async function stageConfig() {
 }
 
 async function stageDevnet() {
-  const c = new Connection(NET.rpc, 'confirmed');
+  const c = baseConnection(NET); // as the game reads it: fallbacks and the plan's batch limit (rpcFallback.ts)
   const P = new PublicKey(NET.program);
   const LOADER = 'BPFLoaderUpgradeab1e11111111111111111111111';
   const DLP = 'DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh';

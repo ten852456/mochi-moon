@@ -47,6 +47,7 @@ import { costText, SESSION_LOW, setupCost, SIZES, sol, type Acct, type SetupCost
 import { friendlyChainError, gameErrorOf } from './chainErrors';
 import { canConnect, canJoin, isConfig, isGameSeason, readConfig, readGameSeason, seasonPhase, type SeasonPhase } from './seasonConfig';
 import { L } from '../../../shared/i18n';
+import { baseConnection } from './rpcFallback';
 import { forgetGameKey, loadGameKey, type GameKey } from './gameKey';
 import { connectPhantom, phantomInstalled, rememberedKind, rememberKind, type OwnerWallet, type WalletKind } from './ownerWallet';
 
@@ -55,6 +56,10 @@ export interface ChainNet {
   mode?: 'local' | 'tee';
   /** Solana RPC (local validator or devnet) */
   rpc: string;
+  /** RPCs tried in order when `rpc` answers 429, a 5xx or nothing (rpcFallback.ts) */
+  rpcFallback?: string[];
+  /** at most this many accounts per getMultipleAccounts on the Solana RPC (QuickNode's free plan: 5) */
+  rpcBatch?: number;
   /** TEE RPC path or URL (tee mode), e.g. "/tee" (dev-server proxy to devnet-tee.magicblock.app) */
   tee?: string;
   /** TEE validator identity (tee mode) */
@@ -93,18 +98,31 @@ export function chainResetBrowser(): void {
 function lastSeason(): number {
   try { return Number(localStorage.getItem('arena.chain.season')) || 0; } catch { return 0; }
 }
-/** a new season (or &reset=1 in the URL) starts this browser clean */
-function resetIfNewSeason(season: number): void {
+/**
+ * A new season (or &reset=1 in the URL) starts this browser clean. True when this browser played an EARLIER season:
+ * everyone comes into a new season as a new player (owner, 2026-12-17), so the new-player path's marks go too (the
+ * Knight demo, and the chain game's per-wallet story and tutorial marks) and the caller reloads the page to start it.
+ * The server game's own marks (no wallet suffix) are left alone.
+ */
+export function resetIfNewSeason(season: number): boolean {
   try {
     const url = new URL(location.href);
-    if (url.searchParams.get('reset') === '1' || localStorage.getItem('arena.chain.season') !== String(season)) {
+    const prev = Number(localStorage.getItem('arena.chain.season')) || 0;
+    if (url.searchParams.get('reset') === '1' || prev !== season) {
       console.info('[chain] step: clearing this browser\'s old chain data');
       chainResetBrowser();
       localStorage.setItem('arena.chain.season', String(season));
       if (url.searchParams.has('reset')) { url.searchParams.delete('reset'); history.replaceState(history.state, '', url); }
+      if (prev && prev !== season) {
+        for (const k of Object.keys(localStorage)) if (NEW_PLAYER_MARK.test(k)) localStorage.removeItem(k);
+        return true;
+      }
     }
   } catch { /* private mode */ }
+  return false;
 }
+/** what a new player has not seen: the Knight demo (demoUi.ts), and per wallet the story (story.ts) and the guide (guide.ts) */
+export const NEW_PLAYER_MARK = /^(mm\.onboard\.demoDone$|mm\.story\.[^:]+:.|mm\.guide\.v1:.)/;
 /** keys in this browser (gameKey.ts): the burner owner, and one game key per owner wallet (wallets never share one) */
 const BURNER_KEY = 'arena.chain.burner';
 const SESSION_STORE = 'arena.chain.key.';
@@ -667,16 +685,20 @@ export function chainNet(): Promise<ChainNet> {
 export async function chainConnect(onStatus: (s: string) => void = () => {}, silent = false, take = false, opts: ConnectOpts = {}): Promise<ChainStart> {
   const net = await chainNet();
   stopSeasonWatch();
-  cfg = { mode: net.mode, rpc: net.rpc, tee: net.tee, validator: net.validator, program: net.program, shard: net.shard ?? 0, shards: net.shards, sessionTopUp: net.sessionTopUp, privyAppId: net.privyAppId, season: 0 };
+  cfg = { mode: net.mode, rpc: net.rpc, rpcFallback: net.rpcFallback, rpcBatch: net.rpcBatch, tee: net.tee, validator: net.validator, program: net.program, shard: net.shard ?? 0, shards: net.shards, sessionTopUp: net.sessionTopUp, privyAppId: net.privyAppId, season: 0 };
   myShard = cfg.shard;
-  base = new Connection(cfg.rpc, 'confirmed');
+  base = baseConnection(cfg);
   // the season: the program's Config, now. No fallback: a season this browser cannot read is not played.
   setChainStatus('connecting', L('กำลังอ่านซีซันจากเชน…', 'reading the season from the chain…'));
   const sv = await within(readSeasonNow(), 30_000, 'Solana RPC (season)');
   if (sv.phase === 'none' || sv.phase === 'noconfig' || sv.phase === 'bad') { setSeasonView(sv); throw new SeasonUnavailable(sv); }
   cfg.season = sv.current;
   const prevSeason = lastSeason();
-  resetIfNewSeason(cfg.season);
+  if (resetIfNewSeason(cfg.season) && !opts.owner) {
+    // a new season: in again as a new player, from the top (the Knight demo, the story, then the wallet)
+    location.reload();
+    return new Promise<never>(() => {});
+  }
   setSeasonView({ ...sv, bound: cfg.season });
   owner = undefined as unknown as PublicKey;
   session = undefined as unknown as GameKey;

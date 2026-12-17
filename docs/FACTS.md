@@ -162,8 +162,8 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   `a78bace3…`, 0.02 SOL; same account layout, so season 5 keeps running).
   Same day (owner: "yes", the board order): upgraded to 1,386,240 B (slot 531831530, sha256 `f1d11e6c…`, matches the
   build; 0.008 SOL): the chain board sorts like the server's (wins, then fewer losses, then the earlier end day;
-  was wins × 100 + HP left). Season 5 ended; **the game plays season 6** (`65MuHAx3…`, Active until 2027-01-10;
-  0.062 SOL from the Game Admin). Players' names, towns and Towers on this program stay; season runs start fresh.
+  was wins × 100 + HP left). Season 6 ended early 2026-12-17 (owner: "restart new season and make everyone come in
+  as a new player"); **the game plays season 7** (Active until 2027-01-16). Players' names, towns and Towers on this program stay; season runs start fresh.
 - **Town on chain (stage 1, 2026-12-03, test program only):** one lasting `Profile` per wallet (fresh start on
   chain; the player pays its rent) holds the town, resources, hero unlocks, tickets, free runs, stamps, lucky finds,
   mastery, eggs, hatching machines, owned and worn looks, and stardust. Rust port of `src/sim/farm.ts` +
@@ -236,7 +236,7 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   **Pool shards:** `join_pool` seats a player in any shard of the season with a free seat (6 seats each) and
   `init_pool` works while the season runs; the client tries the fullest shard first and moves on when one fills; the
   admin page makes N shards at setup (default 4) and adds more later. Program change tested on the host only, not
-  deployed (devnet season 6 has 1 shard, 2 of 6 seats used).
+  deployed (devnet season 7 has 1 shard).
 - **Season end:** top-16 ranking and a Merkle root of rewards published on Solana; players claim with a proof
   (in-game currency).
 - **Tested on devnet 2026-11-26 (19/19):** setup and privacy of every account, a full run with the real VRF oracle
@@ -284,7 +284,9 @@ fallback if TEE costs do not fit.
 ## Change log
 
 - 2026-12-17: UI: every title on the profile shows how it is earned (✓ earned, 🔒 locked, from `TitleDef.how`), plus a Stardust titles list with the stardust each takes; the end of a Tower climb shows its rewards on the scene (the server's rewards: ore, moonstone, eggs, first clears, equipment drops, light shards); the demo's fall card shows the run's coins, floors and skills (demo only, nothing carries over); demo skills are picked by tap or click only (no number keys, no keyboard highlight).
+- 2026-12-17: chain game's Solana RPC: the public devnet RPC refused ~60% of calls (429, a limit shared on its node). The keyed RPC (QuickNode) is set by `SOLANA_RPC` on the server (Railway Variables; `.env.local` in dev), never committed (public repo): the server puts it first in `/chain.json`, the committed keyless RPCs become fallbacks (`rpcFallback.ts`: 429 / 5xx / network error → next RPC; getMultipleAccounts split to 5 for QuickNode's free plan). Admin season transactions confirm by HTTPS polling (QuickNode's domain whitelist does not cover WebSockets). Not yet set on Railway.
 - 2026-12-17: every landing-page Play button opens the on-chain game (`/play/?chain=1`). Knight demo: monster voices (synthesized per monster), a red danger layer and screen flash on hits, a slower fall with the defeat sting and a "The Knight has fallen" card before the story. Tower and demo: loot bursts from a beaten monster and flies to the team (demo: coins; Tower: Lantern shards, more on boss floors, plus a gem for the boss drop or the F3 gift; visual only). `npm run predeploy` (`tools/predeploy.ts`): code, server API, TS→Rust parity, program tests, chain.json and read-only devnet checks before an on-chain deploy; first run 2026-12-17 all passed, devnet season 7 has 1 pool shard (5 of 6 seats free).
+- 2026-12-17: devnet season 6 ended and season 7 started (30 days, until 2027-01-16; `devnet-new-season.mts --take-over`). Everyone comes into a new season as a new player: a browser that played an earlier season clears the Knight demo mark and the per-wallet story and tutorial marks, and reloads into the demo (chain.ts `resetIfNewSeason`, `NEW_PLAYER_MARK`). Towns, Towers and names stay on chain (one per wallet).
 - 2026-12-17: Privy dev app id in `chain.json`; email wallet tested on devnet from localhost (login, setup, 7-day key, reconnect). Fixes: the email wallet's approval card could not be clicked (the busy layer held its clicks); confirming on the public devnet RPC polled every 150 ms and got 429s mid-setup (now 1 s, and a 429 slows the polling instead of failing).
 - 2026-12-16: Knight demo now runs in the Tower scene (full screen) with the real Tower fight, starts right after Play: walk to the Tower, starter skill + a pick before floors 1-4, Big Mama Slime on F5 with a scripted Body Slam finish, the arena's skill queue under the scene (same branch).
 - 2026-12-16: frictionless onboarding (branch feat/frictionless-onboarding-privy from main b99fdf2; owner spec "move from planning to implementation"; not merged, not deployed, no devnet transactions): Knight demo, Privy email / Google wallet (plain SDK, sign only), one setup approval, faucet panel (public faucet only, no treasury), game key in IndexedDB (non-extractable WebCrypto key), corrected setup cost model, pool shards over 6 players (program + admin), tutorial Start / Skip. See "Onchain (built)".

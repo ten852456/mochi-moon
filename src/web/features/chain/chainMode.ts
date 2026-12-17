@@ -1,8 +1,11 @@
 /**
- * Chain mode, checked without loading wallet dependencies. The game page (/play) is the server game by default (owner,
- * 2026-12-11: the server game ships to live first; the on-chain game stays opt-in until the owner says otherwise).
- * `?chain=1` opens the on-chain game; `?chain=0` opens the server game. Other pages (landing, wiki, admin, rigs) never
- * are.
+ * Chain mode, checked without loading wallet dependencies. `?chain=1` opens the on-chain game; `?chain=0` opens the
+ * server game ("Play without a wallet", in the settings). Other pages (landing, wiki, admin, rigs) never are.
+ *
+ * With no flag and no choice remembered: `CHAIN_BY_DEFAULT` (branch feat/frictionless-onboarding-privy: the new
+ * player's journey starts on chain, with the browser demo and the wallet onboarding). A browser that already played
+ * the server game (it has a server player id) keeps the server game: an existing player is never sent through the new
+ * player's onboarding. Owner, 2026-12-11, before this branch: the server game was the default ("ships to live first").
  *
  * The choice of the on-chain game is remembered in this browser (`?chain=1`, e.g. "Play on chain" in the settings), so
  * a plain `/play` link (the landing page, the wiki, the playtest page) opens the game the player chose. `?chain=0`
@@ -41,12 +44,33 @@ if (onPlay()) {
   else if (f === '0') rememberChainGame(false);
 }
 
+/** a new browser on /play gets the on-chain game (see above); false = the server game stays the default */
+export const CHAIN_BY_DEFAULT = true;
+/** this browser played the server game before (features/records/meta.ts keeps its player id there) */
+function serverPlayer(): boolean {
+  try {
+    return !!localStorage.getItem('mochi.pid');
+  } catch {
+    return false;
+  }
+}
+/** what this browser opens with no flag in the address: pure (tests/onboarding-check.ts) */
+export function defaultGame(o: { remembered: boolean; serverPlayer: boolean; byDefault: boolean }): 'chain' | 'server' {
+  if (o.remembered) return 'chain';
+  return o.byDefault && !o.serverPlayer ? 'chain' : 'server';
+}
+let decided: boolean | null = null;
 export const chainOn = () => {
   if (!onPlay()) return false;
   const f = flag();
   if (f === '1') return true;
   if (f === '0') return false;
-  return remembered();
+  if (decided === null) {
+    decided = defaultGame({ remembered: remembered(), serverPlayer: serverPlayer(), byDefault: CHAIN_BY_DEFAULT }) === 'chain';
+    // a new browser sent to the chain by default stays there (the server id the page may make later never moves it)
+    if (decided && !remembered()) rememberChainGame(true);
+  }
+  return decided;
 };
 
 /**

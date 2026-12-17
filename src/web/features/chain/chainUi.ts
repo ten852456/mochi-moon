@@ -4,19 +4,22 @@
  * Self-contained DOM + CSS: the game's screens are not touched (the button moves itself into their bars).
  */
 import * as C from './chain';
-import { serverGameUrl } from './chainMode';
+import { phantomInstalled, type WalletKind } from './ownerWallet';
+import { openChainSettings } from './chainSettings';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { L } from '../../../shared/i18n';
 import { mq } from '../../app/breakpoints';
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+const fmtSol = (n: number) => (n / 1e9).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 let badge: HTMLElement;
 let connectSince = 0;
 // re-render once a second while connecting so the "stuck? reset" hint appears
 setInterval(() => { const s = C.chainStatus().state; if (badge && (s === 'connecting' || s === 'approve' || (s === 'error' && errorAt && Date.now() - errorAt < ERROR_NOTE_MS + 1500))) renderBadge(); }, 1000);
 /** set by the UI: log in (connect the wallet) and log out (forget this browser's session) */
-let handlers: { login: () => void; logout: () => Promise<void>; take: () => void } = { login: () => {}, logout: async () => {}, take: () => {} };
+/** `login(kind)`: connect with that wallet (none: the one this browser used last) */
+let handlers: { login: (kind?: WalletKind) => void; logout: () => Promise<void>; take: () => void } = { login: () => {}, logout: async () => {}, take: () => {} };
 /** A board score (lib.rs run_score: wins × 10,000 + (100 − losses) × 100 + (100 − end day)) back as "8W · 7L · day 15". */
 export function bestRunText(score: number): string {
   if (!score) return L('ยังไม่มี', 'none yet');
@@ -131,11 +134,10 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 #chain-gate .cg-sol{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 12px}
 #chain-gate .cg-sol code{padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.08);font-size:13px}
 #chain-gate .cg-alt{display:block;margin:10px 0;font-size:13px;color:#c4b5fd}
-#chain-gate .cg-or{display:flex;align-items:center;gap:10px;margin:14px 0 10px;color:#9d90c9;font-size:12px}
-#chain-gate .cg-or::before,#chain-gate .cg-or::after{content:'';flex:1;height:1px;background:rgba(255,255,255,.14)}
-#chain-gate .cg-free{display:inline-flex;align-items:center;justify-content:center;min-width:220px;padding:10px 18px;border-radius:999px;border:1.5px solid rgba(255,226,160,.55);color:var(--moon,#ffe2a0);font-weight:600;text-decoration:none}
-#chain-gate .cg-free:hover,#chain-gate .cg-free:focus-visible{background:rgba(255,226,160,.1)}
-#chain-gate .cg-freenote{color:#b9addf}
+#chain-gate .cg-wallets{display:flex;flex-direction:column;gap:10px;align-items:center}
+#chain-gate .cg-wallets .cg-go{width:min(300px,100%);flex-wrap:wrap;text-decoration:none;min-height:52px}
+#chain-gate .cg-go small{flex-basis:100%;font:400 12px/1.2 Kanit,${FONT};opacity:.75}
+#chain-gate .cg-wallets .cg-go:disabled{cursor:not-allowed;opacity:.55}
 #chain-gate [data-g="login"].ghost{margin-top:4px}
 #chain-gate .cg-small a,#chain-gate .cg-small button{color:#ab9ff2;background:none;border:0;padding:0;font:inherit;text-decoration:underline;cursor:pointer}
 #chain-gate .cg-net{display:inline-block;margin-top:14px;padding:3px 10px;border-radius:999px;background:rgba(171,159,242,.14);color:#ab9ff2;font-size:max(var(--fs-min,0px),11px);letter-spacing:.04em}
@@ -242,7 +244,7 @@ function renderBadge() {
     return set(`${ico('')}<span>${L('เล่นที่นี่', 'Play here')}</span>`, L('กระเป๋านี้เล่นอยู่ในอีกแท็บ กดเพื่อย้ายมาเล่นที่แท็บนี้ (แท็บเดิมจะหยุด)', 'This wallet is playing in another tab. Click to move the game here (the other tab stops).'), true);
   }
   if (st.state === 'loggedout') {
-    return set(`${ico('')}<span>${L('เชื่อมต่อ', 'Connect')}</span>`, L(`เชื่อมต่อ Phantom เพื่อเล่นบน chain (${net})`, `Connect Phantom to play on chain (${net})`), true);
+    return set(`${ico('')}<span>${L('เชื่อมต่อ', 'Connect')}</span>`, L(`เชื่อมต่อกระเป๋าเพื่อเล่นบน chain (${net})`, `Connect a wallet to play on chain (${net})`), true);
   }
   const busy = st.state === 'connecting' || st.state === 'approve';
   if (busy) { if (!connectSince) connectSince = Date.now(); } else connectSince = 0;
@@ -252,7 +254,7 @@ function renderBadge() {
     return set(`${ico(st.state)}<span>${L('ค้าง? รีเซ็ต', 'Stuck? Reset')}</span>`, L('ค้างอยู่ กดเพื่อล้างข้อมูล chain ของเบราว์เซอร์นี้แล้วเริ่มใหม่ (บัญชีบน chain ยังอยู่)', 'Stuck. Click to forget this browser\'s chain data and start over (your account on chain is kept).'), true);
   }
   const state = { connecting: L('กำลังเชื่อมต่อ…', 'Connecting…'), approve: L('รออนุมัติ…', 'Approve…'), error: L('ผิดพลาด', 'Error') }[st.state as 'connecting'] ?? '';
-  const wallet = info ? `${info.phantom ? 'Phantom' : 'burner'} ${short(info.owner)}` : '';
+  const wallet = info ? `${info.wallet ?? 'burner'} ${short(info.owner)}` : '';
   const sol = solCache !== null ? `${solCache.toFixed(3)} SOL` : '';
   const full = `<span class="cw-full"><span class="cw-net">${net}</span>${state ? `<span class="cw-state">${state}</span>` : `${info ? `<span>${esc(short(info.owner))}</span>` : ''}${sol ? `<span class="cw-sol">${sol}</span>` : ''}`}</span>`;
   const msg = st.msg ?? '';
@@ -332,7 +334,7 @@ async function openModal() {
       <div class="cm-tile"><b>${p.ownerSol.toFixed(3)}</b><small>SOL</small></div>
     </div>
     <div class="sec">
-      <div class="row"><span class="k">${L('Wallet (เจ้าของ)', 'Wallet (owner)')}</span><span class="v">${p.phantom ? 'Phantom ' : ''}${link(p.owner)}</span></div>
+      <div class="row"><span class="k">${L('Wallet (เจ้าของ)', 'Wallet (owner)')}</span><span class="v">${p.wallet ? `${esc(p.wallet)} ` : ''}${link(p.owner)}</span></div>
       <div class="row"><span class="k">SOL</span><span class="v">${p.ownerSol.toFixed(4)} SOL</span></div>
       <div class="row"><span class="k">${L('บัญชีซีซันของคุณ', 'Your season account')}</span><span class="v">${link(p.player)}</span></div>
       <div class="row"><span class="k">Program</span><span class="v">${link(p.program)}</span></div>
@@ -345,7 +347,7 @@ async function openModal() {
     </div>
     <div class="sec">
       <div class="row"><span class="k">${L('Session key (เบราว์เซอร์นี้)', 'Session key (this browser)')}</span><span class="v"><code>${short(p.session)}</code> · ${p.sessionSol.toFixed(4)} SOL</span></div>
-      <div class="row"><span class="k">${L('หมดอายุใน', 'Expires in')}</span><span class="v">${p.phantom ? leftTxt : L('— (burner)', '— (burner)')}</span></div>
+      <div class="row"><span class="k">${L('หมดอายุใน', 'Expires in')}</span><span class="v">${p.wallet ? leftTxt : L('— (burner)', '— (burner)')}</span></div>
       <div class="note">${L('Session key เล่นแทนคุณได้อย่างเดียว ย้ายเงินไม่ได้ · ทุกการกระทำส่งไป TEE โดยไม่ต้องกด wallet', 'The session key can only play — it cannot move funds · every action goes to the TEE without a wallet popup')}</div>
     </div>
     ${lf ? `<div class="sec">
@@ -355,7 +357,7 @@ async function openModal() {
       <div class="note">${p.mode === 'tee' ? L('ธุรกรรมบน TEE เป็นส่วนตัว ไม่แสดงใน explorer สาธารณะ', 'TEE transactions are private and do not appear on public explorers') : ''}</div>
     </div>` : ''}
     <div class="actions">
-      ${p.phantom ? `<button class="warn" data-x="revoke">${L('ยกเลิก session key', 'Revoke session key')}</button>` : ''}
+      ${p.wallet ? `<button class="warn" data-x="revoke">${L('ยกเลิก session key', 'Revoke session key')}</button>` : ''}
       <button class="warn" data-x="logout">${L('ออกจากระบบ', 'Log out')}</button>
       <button data-x="refresh">${L('รีเฟรช', 'Refresh')}</button>
       <button class="primary" data-x="done">${L('กลับไปเล่น', 'Back to the game')}</button>
@@ -412,7 +414,7 @@ function renderBusy() {
   const sec = Math.floor((Date.now() - b.since) / 1000);
   const title = { sign: L('อนุมัติใน wallet ของคุณ', 'Approve in your wallet'), send: L('กำลังบันทึกลง Solana…', 'Writing to Solana…'), random: L('รอผลสุ่มจาก VRF…', 'Waiting for the VRF roll…') }[b.step];
   // the steps this action has shown so far (a roll is only listed once it is waited for: a plain action has none)
-  const order: C.BusyStep[] = [...(C.chainInfo()?.phantom ? ['sign' as const] : []), 'send', ...(b.step === 'random' ? ['random' as const] : [])];
+  const order: C.BusyStep[] = [...(C.chainInfo()?.wallet ? ['sign' as const] : []), 'send', ...(b.step === 'random' ? ['random' as const] : [])];
   const name = { sign: L('เซ็น', 'Sign'), send: L('ยืนยัน', 'Confirm'), random: L('สุ่ม', 'Roll') };
   const at = order.indexOf(b.step);
   const steps = order.map((k, i) => `<i class="${i < at ? 'done' : i === at ? 'now' : ''}">${i < at ? '✓ ' : ''}${name[k]}</i>`).join('<span aria-hidden="true">›</span>');
@@ -427,8 +429,14 @@ function mountBusy() {
   busyEl.id = 'chain-busy';
   busyEl.setAttribute('aria-hidden', 'true');
   document.body.appendChild(busyEl);
-  // no clicks reach the game under it (the element covers the screen); keys are held too while it shows
-  const hold = (e: Event) => { if (busyEl?.classList.contains('on')) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  // no clicks reach the game under it (the element covers the screen); keys are held too while it shows. Not the
+  // onboarding cards (#onboard: the email wallet's approval screen, which an outer step may open while busy)
+  const hold = (e: Event) => {
+    if (!busyEl?.classList.contains('on')) return;
+    if (e.target instanceof Element && e.target.closest('#onboard')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
   for (const t of ['keydown', 'keyup', 'pointerdown', 'click', 'wheel']) addEventListener(t, hold, { capture: true, passive: false });
   C.onChainBusy(() => {
     if (!C.chainBusy().n) busyEnded = Date.now();
@@ -472,7 +480,7 @@ const TIP_KEY = 'arena.chain.tipSeen';
 /** once per browser, after the first connect: why no wallet window pops up while playing */
 function showConnectTip() {
   try { if (localStorage.getItem(TIP_KEY)) return; localStorage.setItem(TIP_KEY, '1'); } catch { return; }
-  const ph = C.chainInfo()?.phantom;
+  const ph = !!C.chainInfo()?.wallet;
   const text = ph
     ? L('อนุมัติครั้งเดียวพอ: session key ในเบราว์เซอร์นี้เซ็นทุกการเล่นให้คุณ จึงไม่มีป๊อปอัป wallet ระหว่างเล่น (มันย้ายเงินไม่ได้) ทุกการกระทำเป็นธุรกรรมบน Solana', 'Approved once: a session key in this browser signs your moves, so no wallet popups while you play (it cannot move funds). Every move is a Solana transaction.')
     : L('กระเป๋าทดสอบในเบราว์เซอร์นี้เซ็นทุกการเล่นให้คุณ ไม่มีป๊อปอัประหว่างเล่น ทุกการกระทำเป็นธุรกรรมบน Solana', 'A test wallet in this browser signs your moves: no popups while you play. Every move is a Solana transaction.');
@@ -486,6 +494,22 @@ function mountReceipt() {
   receiptEl.setAttribute('aria-live', 'polite');
   document.body.appendChild(receiptEl);
   C.onChainReceipt(showReceipt);
+  // the game key's approval ends within a day: offer the renewal once per page (one approval, nothing to pay)
+  let keyAsked = false;
+  C.onKeyExpiring(() => {
+    if (keyAsked || C.chainStatus().state !== 'ready') return;
+    keyAsked = true;
+    const left = Math.max(0, C.chainKeyEnds() - Date.now() / 1000);
+    const when = left < 3600 ? L('ภายในชั่วโมงนี้', 'within the hour') : L(`ในอีก ${Math.round(left / 3600)} ชม.`, `in ${Math.round(left / 3600)} h`);
+    showChip(`<span>🔑 ${L(`กุญแจเกมของเบราว์เซอร์นี้จะหมดอายุ${when}`, `This browser's game key runs out ${when}`)}</span><button type="button" data-k="renew">${L(`ต่ออายุ ${C.SESSION_DAYS} วัน`, `Renew for ${C.SESSION_DAYS} days`)}</button>`, 'tip', 0);
+    receiptEl?.querySelector('[data-k="renew"]')?.addEventListener('click', () => {
+      receiptEl?.classList.remove('on');
+      void C.chainRenewKey().then(
+        () => showChip(`<b>✓ ${L('ต่ออายุกุญแจเกมแล้ว', 'Game key renewed')}</b>`, '', 3000),
+        (e) => { keyAsked = false; showChip(`<span>${esc((e as Error).message)}</span>`, '', 6000); },
+      );
+    });
+  });
   let wasReady = false;
   C.onChain(() => {
     const ready = C.chainStatus().state === 'ready';
@@ -529,24 +553,11 @@ function stepText(m: string): string {
   }
   return m;
 }
-/** the connect screen's test-SOL request: in flight, and what it answered */
-let airdropping = false, solNote = '', solErr = false;
-async function airdrop() {
-  if (airdropping) return;
-  airdropping = true;
-  solNote = '';
-  renderGate();
-  try {
-    const have = await C.chainAirdrop();
-    solNote = L(`ได้แล้ว: ตอนนี้มี ${(have / 1e9).toFixed(3)} SOL กด "ลองอีกครั้ง"`, `Done: the wallet has ${(have / 1e9).toFixed(3)} SOL now. Press "try again".`);
-    solErr = false;
-  } catch {
-    solNote = L('ตอนนี้ขอ SOL ทดสอบไม่ได้ (จำกัดจำนวนครั้ง) ใช้ faucet.solana.com แทน', 'Test SOL is not available right now (rate limited): use faucet.solana.com instead');
-    solErr = true;
-  }
-  airdropping = false;
-  renderGate();
-}
+/** the wallet screen's small note (copied, …) */
+let solNote = '', solErr = false;
+/** the network allows the email wallet (a Privy app id in chain.json), read once */
+let privyOn: boolean | null = null;
+void C.chainNet().then((n) => { privyOn = !!n.privyAppId; if (gate && !gate.hidden) renderGate(); }, () => { privyOn = false; });
 function renderGate() {
   const st = C.chainStatus();
   const show = gateShown();
@@ -556,8 +567,7 @@ function renderGate() {
   const info = C.chainInfo();
   const net = info?.mode === 'local' || new URLSearchParams(location.search).get('net') === 'local' ? 'Local' : 'Solana Devnet';
   const burner = new URLSearchParams(location.search).get('wallet') === 'burner';
-  const w = window as unknown as { phantom?: { solana?: unknown }; solana?: { isPhantom?: boolean } };
-  const hasPhantom = burner || !!(w.phantom?.solana ?? (w.solana?.isPhantom ? w.solana : undefined));
+  const hasPhantom = burner || phantomInstalled();
   const busy = st.state === 'connecting' || st.state === 'approve';
   if (busy) { if (!gateSince) gateSince = Date.now(); } else gateSince = 0;
   const stuck = busy && Date.now() - gateSince > 25_000;
@@ -567,31 +577,27 @@ function renderGate() {
     text = L('กระเป๋านี้เปิดเล่นอยู่ในอีกแท็บ เล่นได้ทีละแท็บ', 'This wallet is playing in another tab. It plays in one tab at a time.');
     btn = `<button class="cg-go" data-g="take">${L('เล่นที่แท็บนี้', 'Play in this tab')}</button>`;
   } else if (busy) {
-    text = st.state === 'approve' ? L('อนุมัติใน Phantom เพื่อไปต่อ', 'Approve in Phantom to go on') : L('กำลังเชื่อมต่อกระเป๋าและบัญชีบนเชน…', 'Connecting your wallet and your account on chain…');
+    text = st.state === 'approve' ? L('อนุมัติในกระเป๋าของคุณเพื่อไปต่อ', 'Approve in your wallet to go on') : L('กำลังเชื่อมต่อกระเป๋าและบัญชีบนเชน…', 'Connecting your wallet and your account on chain…');
     btn = `<button class="cg-go" disabled><span class="cg-spin" aria-hidden="true"></span>${st.state === 'approve' ? L('รออนุมัติ…', 'Waiting for approval…') : L('กำลังเชื่อมต่อ…', 'Connecting…')}</button>`;
     msg = stepText(st.msg);
   } else {
-    text = L('เชื่อมต่อกระเป๋าเพื่อเริ่มเล่น ฮีโร่ เมือง และทุกไฟต์ของคุณบันทึกบน Solana', 'Connect your wallet to play. Your heroes, your town and every fight are saved on Solana.');
-    btn = hasPhantom
-      ? `<button class="cg-go" data-g="login">${WALLET_ICON}${st.state === 'error' ? L('ลองอีกครั้ง', 'Try again') : L(`เชื่อมต่อ ${who}`, `Connect ${who}`)}</button>`
-      : `<a class="cg-go" href="https://phantom.app/download" target="_blank" rel="noopener">${WALLET_ICON}${L('ติดตั้ง Phantom', 'Install Phantom')}</a>`;
+    // the wallet choice: an email / Google wallet (Privy) or Phantom; the program and the flow after are the same
+    text = L('เลือกกระเป๋าเพื่อเริ่มเล่น ฮีโร่ เมือง และทุกไฟต์ของคุณบันทึกบน Solana', 'Choose a wallet to play. Your heroes, your town and every fight are saved on Solana.');
+    const ph = burner || hasPhantom;
+    btn = `<div class="cg-wallets">
+      <button class="cg-go" data-g="privy"${privyOn ? '' : ' disabled'}>✉️ ${L('อีเมล หรือ Google', 'Email or Google')}<small>${privyOn ? L('ไม่ต้องติดตั้งอะไร', 'nothing to install') : privyOn === null ? '…' : L('ยังไม่เปิดในเว็บนี้', 'not set up on this site yet')}</small></button>
+      ${ph ? `<button class="cg-go" data-g="phantom">${WALLET_ICON}${L(`เชื่อมต่อ ${who}`, `Connect ${who}`)}<small>${L('กระเป๋าส่วนขยายเบราว์เซอร์', 'browser extension')}</small></button>`
+        : `<a class="cg-go" href="https://phantom.app/download" target="_blank" rel="noopener">${WALLET_ICON}${L('ติดตั้ง Phantom', 'Install Phantom')}<small>${L('แล้วโหลดหน้านี้ใหม่', 'then reload this page')}</small></a>`}
+    </div>`;
     if (st.state === 'error') { msg = st.msg; err = true; }
-    else if (!hasPhantom) msg = L('ติดตั้ง Phantom แล้วโหลดหน้านี้ใหม่', 'Install Phantom, then reload this page');
-    // a new wallet without the SOL its accounts cost: say how much, and where test SOL comes from
+    else msg = L('เล่นอยู่แล้ว? เชื่อมต่อกระเป๋าเดิม บัญชีของคุณอยู่บนเชน', 'Already playing? Connect the same wallet: your accounts are on chain.');
+    // a step stopped for want of SOL (not the onboarding's own check): where test SOL comes from
     const need = st.state === 'error' ? C.chainNoSol() : null;
     if (need) {
-      const f = (n: number) => (n / 1e9).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
-      text = L(
-        `กระเป๋านี้ต้องมีประมาณ ${f(need.need)} SOL เพื่อเริ่ม (ค่าเก็บข้อมูลบัญชีเกม ส่วนใหญ่ได้คืนตอนจบซีซันหรือเก็บไว้ในบัญชีของคุณ) ตอนนี้มี ${f(need.have)} SOL`,
-        `This wallet needs about ${f(need.need)} SOL to start (storage rent for your game accounts: most of it comes back at season end or stays in your accounts). It has ${f(need.have)} SOL.`,
-      );
-      const test = C.chainTestNet();
-      btn = `<div class="cg-sol"><code title="${esc(need.wallet)}">${esc(short(need.wallet))}</code><button class="ghost small" data-g="copy">${L('คัดลอกที่อยู่', 'Copy address')}</button></div>
-        ${test ? `<button class="cg-go" data-g="airdrop"${airdropping ? ' disabled' : ''}>${airdropping ? `<span class="cg-spin" aria-hidden="true"></span>${L('กำลังขอ SOL ทดสอบ…', 'Asking for test SOL…')}` : L('รับ SOL ทดสอบฟรี 1 SOL', 'Get 1 free test SOL')}</button>
-        <a class="cg-alt" href="https://faucet.solana.com" target="_blank" rel="noopener">${L('หรือขอที่ faucet.solana.com (เลือก Devnet)', 'or get it at faucet.solana.com (choose Devnet)')}</a>` : ''}
-        <button class="${test ? 'ghost' : 'cg-go'}" data-g="login">${L('มี SOL แล้ว ลองอีกครั้ง', 'I have SOL now: try again')}</button>`;
-      msg = solNote || (test ? L('Phantom: Settings → Developer Settings → Testnet Mode → Solana Devnet', 'Phantom: Settings → Developer Settings → Testnet Mode → Solana Devnet') : '');
-      err = !!solNote && solErr;
+      text = L(`กระเป๋านี้ต้องมีประมาณ ${fmtSol(need.need)} SOL (มี ${fmtSol(need.have)} SOL)`, `This wallet needs about ${fmtSol(need.need)} SOL (it has ${fmtSol(need.have)} SOL).`);
+      if (C.chainTestNet()) btn += `<a class="cg-alt" href="${C.FAUCET_URL}" target="_blank" rel="noopener">${L('ขอ SOL ทดสอบที่ faucet.solana.com (เลือก Devnet)', 'Get test SOL at faucet.solana.com (choose Devnet)')}</a>
+        <div class="cg-sol"><code title="${esc(need.wallet)}">${esc(short(need.wallet))}</code><button class="ghost small" data-g="copy">${L('คัดลอกที่อยู่', 'Copy address')}</button></div>`;
+      if (solNote) { msg = solNote; err = solErr; }
     }
   }
   gate.innerHTML = `<div class="cg-card" role="dialog" aria-modal="true" aria-labelledby="cg-h">
@@ -601,12 +607,10 @@ function renderGate() {
     ${btn}
     <div class="cg-msg${err ? ' err' : ''}" role="status">${esc(msg.length > 180 ? `${msg.slice(0, 180)}…` : msg)}</div>
     ${stuck ? `<div class="cg-small"><button data-g="reset">${L('ค้างอยู่? ล้างข้อมูลเชนของเบราว์เซอร์นี้แล้วเริ่มใหม่', 'Stuck? Forget this browser’s chain data and start over')}</button></div>` : ''}
-    <div class="cg-or"><span>${L('หรือ', 'or')}</span></div>
-    <a class="cg-free" href="${esc(serverGameUrl())}" data-g="server">${L('เล่นแบบไม่ใช้กระเป๋า', 'Play without a wallet')}</a>
-    <div class="cg-small cg-freenote">${L('ฟรี ไม่ต้องสมัคร ความคืบหน้าเก็บบนเซิร์ฟเวอร์ของเกม กลับมาเล่นบนเชนได้จากปุ่มตั้งค่า 🎚️ ในเกม', 'Free, no sign-up. Your progress is kept on the game’s server. You can come back to on-chain play from the 🎚️ settings in the game.')}</div>
+    <div class="cg-small"><button class="cg-set" data-g="settings">⚙ ${L('ตั้งค่าและตัวเลือกอื่น', 'Settings and other options')}</button></div>
     <span class="cg-net">${net}</span>
   </div>`;
-  const go = gate.querySelector<HTMLElement>('[data-g="login"],[data-g="take"]');
+  const go = gate.querySelector<HTMLElement>('[data-g="take"],[data-g="privy"]:not([disabled]),[data-g="phantom"]');
   if (go && !gate.contains(document.activeElement)) go.focus();
 }
 function mountGate() {
@@ -617,23 +621,28 @@ function mountGate() {
   gate.addEventListener('click', (e) => {
     const g = (e.target as HTMLElement).closest<HTMLElement>('[data-g]')?.dataset.g;
     if (g === 'login') handlers.login();
+    else if (g === 'phantom') handlers.login('phantom');
+    else if (g === 'privy') handlers.login('privy');
+    else if (g === 'settings') void openChainSettings();
     else if (g === 'take') handlers.take();
     else if (g === 'reset') { C.chainResetBrowser(); location.reload(); }
-    else if (g === 'airdrop') void airdrop();
     else if (g === 'copy') {
       const w = C.chainNoSol()?.wallet;
       if (w) void navigator.clipboard?.writeText(w).then(() => { solNote = L('คัดลอกที่อยู่แล้ว', 'Address copied'); solErr = false; renderGate(); }, () => {});
     }
   });
-  // the game's keyboard shortcuts stay off behind the gate (Tab stays inside it)
+  // the game's keyboard shortcuts stay off behind the gate (Tab stays inside it). Not the windows above the gate: the
+  // Knight demo and its story (the gate is not shown then), the onboarding steps, the tutorial question
+  const ABOVE = '#demo, .st-root, #onboard, .gd-help';
+  const above = (t: EventTarget | null) => t instanceof Element && !!t.closest(ABOVE);
   const block = (e: KeyboardEvent) => {
-    if (gate.hidden || (e.target instanceof Node && gate.contains(e.target))) return;
+    if (gate.hidden || document.body.classList.contains('demo-on') || above(e.target) || (e.target instanceof Node && gate.contains(e.target))) return;
     e.stopPropagation();
     e.preventDefault();
     gate.querySelector<HTMLElement>('button,a')?.focus();
   };
   window.addEventListener('keydown', block, true);
-  window.addEventListener('keyup', (e) => { if (!gate.hidden && !(e.target instanceof Node && gate.contains(e.target))) e.stopPropagation(); }, true);
+  window.addEventListener('keyup', (e) => { if (!gate.hidden && !document.body.classList.contains('demo-on') && !above(e.target) && !(e.target instanceof Node && gate.contains(e.target))) e.stopPropagation(); }, true);
   C.onChain(renderGate);
   setInterval(() => { if (!gate.hidden && gateSince) renderGate(); }, 1000);
   renderGate();
@@ -649,7 +658,7 @@ async function askName() {
   naming = true;
   modal = document.createElement('div');
   modal.id = 'chain-modal';
-  const ph = C.chainInfo()?.phantom;
+  const ph = !!C.chainInfo()?.wallet;
   modal.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="cn-h">
     <h3 id="cn-h">✨ ${L('ตั้งชื่อของคุณ', 'Choose your name')}</h3>
     <div class="sub">${L('ชื่อนี้ขึ้นกระดานผู้นำ และผู้เล่นที่เจอผีของคุณในสนามจะเห็นชื่อนี้ ระบบเติม #แท็ก 4 หลัก (เช่น #1A2B) ให้ไม่ซ้ำใคร ตั้งได้ครั้งเดียว', 'It shows on the leaderboard and to players who fight your ghost in the arena. A 4-digit #tag (like #1A2B) is added so it is yours alone. You choose it once.')}</div>

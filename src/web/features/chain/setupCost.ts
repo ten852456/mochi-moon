@@ -6,26 +6,42 @@
  */
 
 /** bytes on Solana, discriminator included (program test `account_sizes_for_the_client`; keep in step) */
-export const SIZES = { player: 6720, secret: 128, profile: 1568, tower: 3672, slice: 8920, claim: 49, wallet: 48 } as const;
+export const SIZES = { player: 6720, secret: 128, profile: 1568, tower: 3672, slice: 8920, claim: 49, wallet: 48, pname: 86, nameClaim: 40 } as const;
 /** Solana's base fee per signature, lamports */
 export const SIG_FEE = 5000;
-/** what the browser's game key gets from the wallet (pays its own transactions; back to the wallet on logout) */
+/**
+ * What the browser's game key gets from the wallet in LOCAL mode (no TEE: the key pays Solana fees for every move;
+ * back to the wallet on logout). In TEE mode the game key pays nothing: the private rollup charges 0 lamports for its
+ * transactions (devnet, 2026-12-15: a never-funded key played 3 whole runs, 77 transactions), so no SOL goes to it
+ * unless `/chain.json` sets `sessionTopUp` (lamports), a switch kept until every flow is verified on devnet
+ * (onchain/scripts/devnet-zero-key.mts).
+ */
 export const SESSION_TOP_UP = 10_000_000;
 /** the game key is topped up again under this */
 export const SESSION_LOW = 3_000_000;
 
-export type Acct = 'player' | 'secret' | 'profile' | 'tower' | 'slice';
+export type Acct = 'player' | 'secret' | 'profile' | 'tower' | 'slice' | 'name';
 /** the seeds' lengths (delegation metadata keeps them) and the TEE permission's members (program `prefund`) */
-const SEEDS: Record<Acct, number[]> = { player: [6, 4, 32], secret: [6, 4, 32], profile: [7, 32], tower: [5, 32], slice: [6, 32, 2] };
-const MEMBERS: Record<Acct, number> = { player: 2, secret: 0, profile: 2, tower: 2, slice: 0 };
+const SEEDS: Record<Exclude<Acct, 'name'>, number[]> = { player: [6, 4, 32], secret: [6, 4, 32], profile: [7, 32], tower: [5, 32], slice: [6, 32, 2] };
+/** TEE permission members (none: the name lives on Solana only, never delegated) */
+const MEMBERS: Record<Acct, number> = { player: 2, secret: 0, profile: 2, tower: 2, slice: 0, name: -1 };
 /** a season account comes back at season end (`close_player`); the others are kept for good */
-const BACK: Record<Acct, Back> = { player: 'season end', secret: 'season end', profile: 'kept', tower: 'kept', slice: 'kept' };
-const NAMES: Record<Acct, string> = { player: 'season account', secret: 'run secret', profile: 'town', tower: 'Tower', slice: 'Tower fight storage' };
+const BACK: Record<Acct, Back> = { player: 'season end', secret: 'season end', profile: 'kept', tower: 'kept', slice: 'kept', name: 'kept' };
+const NAMES: Record<Acct, string> = { player: 'season account', secret: 'run secret', profile: 'town', tower: 'Tower', slice: 'Tower fight storage', name: 'name' };
+/** bytes of what an account type makes (the name: its PlayerName and its NameClaim, two accounts) */
+const BYTES: Record<Acct, number[]> = { player: [SIZES.player], secret: [SIZES.secret], profile: [SIZES.profile], tower: [SIZES.tower], slice: [SIZES.slice], name: [SIZES.pname, SIZES.nameClaim] };
 
 /** MagicBlock delegation records per delegated account: DelegationRecord (8 + 88 B) + DelegationMetadata
- *  (8 + 8 + 1 + 32 + 4 + Σ(4 + seed)); paid by the delegating wallet, back to it when the account is undelegated */
+ *  (8 + 8 + 1 + 32 + 4 + Σ(4 + seed)); paid by the delegating wallet. */
 export const DLP_RECORD = 96;
-export const dlpMetadata = (a: Acct) => 8 + 8 + 1 + 32 + 4 + SEEDS[a].reduce((s, n) => s + 4 + n, 0);
+export const dlpMetadata = (a: Exclude<Acct, 'name'>) => 8 + 8 + 1 + 32 + 4 + SEEDS[a].reduce((s, n) => s + 4 + n, 0);
+/**
+ * The delegation program prices its records at the LEGACY rent, 6,960 lamports per byte (3,480 × 2 years), not the
+ * cluster's live rate: devnet 2026-12-15, a new wallet's 4 delegations took 12,667,200 lamports = (459 + 459 + 452 +
+ * 450) × 6,960 to the lamport, while devnet rent is 2,575. MagicBlock keeps its session and commit fees out of this
+ * deposit at undelegation, so it is counted as spent, not as coming back.
+ */
+export const DLP_RATE = 6960;
 /** the TEE permission's rent, sent into the account first (program `prefund`): ephemeral rent (len + 60) × 32,
  *  len = 35 + (1 + members) × 33 */
 export const permissionPrefund = (members: number) => (35 + (1 + members) * 33 + 60) * 32;
@@ -62,13 +78,14 @@ export interface SetupInput {
 export function setupCost(o: SetupInput): SetupCost {
   const lines: CostLine[] = [];
   for (const a of o.make) {
-    lines.push({ what: NAMES[a], lamports: rentOf(o.rate, SIZES[a]), back: BACK[a] });
+    lines.push({ what: NAMES[a], lamports: BYTES[a].reduce((s, b) => s + rentOf(o.rate, b), 0), back: BACK[a] });
     // the program sends it at the account's creation (`prefund`), delegated or not
-    lines.push({ what: `${NAMES[a]}: TEE privacy`, lamports: permissionPrefund(MEMBERS[a]), back: 'spent' });
+    if (MEMBERS[a] >= 0) lines.push({ what: `${NAMES[a]}: TEE privacy`, lamports: permissionPrefund(MEMBERS[a]), back: 'spent' });
   }
   let buffer = 0;
   for (const a of o.delegate) {
-    lines.push({ what: `${NAMES[a]}: TEE delegation records`, lamports: rentOf(o.rate, DLP_RECORD) + rentOf(o.rate, dlpMetadata(a)), back: BACK[a] });
+    if (a === 'name') continue;
+    lines.push({ what: `${NAMES[a]}: TEE delegation deposit`, lamports: rentOf(DLP_RATE, DLP_RECORD) + rentOf(DLP_RATE, dlpMetadata(a)), back: 'spent' });
     buffer = Math.max(buffer, rentOf(o.rate, SIZES[a]));
   }
   if (o.topUp > 0) lines.push({ what: 'game key (this browser)', lamports: o.topUp, back: 'logout' });

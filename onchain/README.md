@@ -271,9 +271,19 @@ WALLET=<keypair.json> npx tsx onchain/scripts/devnet-cost-report.mts  # wait, CU
                                                                  #   → onchain/docs/devnet-cost.json
 npx tsx season-monument.mts                                      # a queued season's missing monument / Tower board (+ TEE)
 ADMIN_KEY=<payer> npx tsx onchain/scripts/devnet-market.mts     # the Moon Market's 4 shards (made once for every season, + TEE)
+DEVNET_KEYS=<new file> npx tsx onchain/scripts/devnet-zero-key.mts [--yes]  # can a 0-SOL game key play? (Arena, Town,
+                                                                 #   Tower, Store, Market, Duel, Crack; never-funded and drained
+                                                                 #   key). Plan only without --yes; owners funded by hand at
+                                                                 #   faucet.solana.com. Not run yet: until it passes, chain.json
+                                                                 #   keeps sessionTopUp (0.01 SOL)
 npx tsx onchain/scripts/season-e2e.mts prepare                   # season lifecycle + authority, adversarial: prints the
 npx tsx onchain/scripts/season-e2e.mts run                       #   validator command, then 97 checks (97/97 on 2026-12-09)
 ```
+
+Pool shards (6 seats each): a player takes a seat in any shard of the season with a free seat (`join_pool`); `init_pool`
+also works while the season is Active or Paused. /admin → Seasons makes N shards at setup ("Pool shards", default 4)
+and "pool shards" on a season row adds more. The scripts below still make shard 0 only. (Branch
+feat/frictionless-onboarding-privy: host tests only; the devnet program does not have this change yet.)
 
 Every script that makes a season goes through `scripts/season-lifecycle.mjs` (the Config, then create → set up →
 schedule → end the running season → activate). One season runs at a time: on a local validator each of

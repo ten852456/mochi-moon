@@ -184,8 +184,11 @@ pub mod mochi_game {
         season::do_end(ctx)
     }
 
+    /// A pool shard (SEATS seats). The Game Admin or the TEE Operator, while the season is set up AND while it runs
+    /// (Active / Paused): a season that fills its shards gets another without stopping (an empty shard changes no
+    /// one's run). Never once the season ended.
     pub fn init_pool(ctx: Context<InitPool>, season: u32, shard: u16) -> Result<()> {
-        check_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.admin.key(), false)?;
+        season::check_pool_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.admin.key())?;
         prefund(&ctx.accounts.admin, &ctx.accounts.pool.to_account_info(), &ctx.accounts.system_program, 0)?;
         let mut p = ctx.accounts.pool.load_init()?;
         p.magic = POOL_MAGIC;
@@ -240,24 +243,22 @@ pub mod mochi_game {
         Ok(())
     }
 
-    /// Take a seat in the player's pool shard (on the TEE, where the shard lives). Owner or session key.
+    /// Take a seat in a pool shard of the player's season (on the TEE, where the shards live). Owner or session key.
+    /// A player with no seat yet may take one in ANY shard of its season, and that shard becomes its own: the shard
+    /// picked at `init_player` is only a first guess, so a player who lost the last seat of a shard to someone else
+    /// (two joins racing) joins the next shard instead of being stuck. Once seated the shard never changes (the
+    /// player's ghosts and fights are in it). The seat itself is taken here, on chain, under the pool's lock: a full
+    /// shard refuses (`PoolFull`) whatever the client believed.
     pub fn join_pool(ctx: Context<JoinPool>) -> Result<()> {
         let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
         let mut pool = ctx.accounts.pool.load_mut()?;
         check_pool(&pool, pl.season)?;
-        require!(pool.shard == pl.shard && pl.seat == NO_SEAT, GameError::BadAccount);
+        require!(pl.seat == NO_SEAT, GameError::BadAccount);
         let owner = pl.owner;
-        let n = pool.used as usize;
-        let seat = match pool.owners[..n].iter().position(|k| *k == owner) {
-            Some(i) => i,
-            None => {
-                require!(n < SEATS, GameError::PoolFull);
-                pool.owners[n] = owner;
-                pool.used += 1;
-                n
-            }
-        };
+        let p = &mut *pool;
+        let seat = take_seat(&mut p.owners, &mut p.used, owner)?;
         pl.seat = seat as u8;
+        pl.shard = pool.shard;
         Ok(())
     }
 
@@ -1839,6 +1840,20 @@ fn owner_mut<'a>(acc: &'a AccountLoader<'_, Player>, owner: &Signer) -> Result<c
     require_keys_eq!(pl.owner, owner.key(), GameError::NotOwner);
     Ok(pl)
 }
+/// The seat of `owner` in a shard: its own seat again if it sat here before, else the next free one; a full shard
+/// refuses. Pure (host tests).
+fn take_seat(owners: &mut [Pubkey; SEATS], used: &mut u8, owner: Pubkey) -> core::result::Result<usize, GameError> {
+    let n = (*used as usize).min(SEATS);
+    if let Some(i) = owners[..n].iter().position(|k| *k == owner) {
+        return Ok(i);
+    }
+    if n >= SEATS {
+        return Err(GameError::PoolFull);
+    }
+    owners[n] = owner;
+    *used += 1;
+    Ok(n)
+}
 fn check_pool(p: &Pool, season: u32) -> Result<()> {
     require!(p.magic == POOL_MAGIC && p.layout == LAYOUT, GameError::BadLayout);
     require!(p.sim == SIM_VERSION as u16, GameError::SimVersion);
@@ -2691,6 +2706,47 @@ mod tests {
     /// the bytes a player's accounts take on Solana (8-byte discriminator included): the client prices the rent a
     /// setup needs from these (src/web/features/chain/setupCost.ts SIZES; keep them in step)
     #[test]
+    fn pool_seats_fill_then_refuse_and_a_seat_is_kept() {
+        let mut owners = [Pubkey::default(); SEATS];
+        let mut used = 0u8;
+        let k = |i: u8| Pubkey::new_from_array([i + 1; 32]);
+        for i in 0..SEATS as u8 {
+            assert_eq!(take_seat(&mut owners, &mut used, k(i)), Ok(i as usize));
+        }
+        // the 7th wallet: refused here (the client moves it to the next shard)
+        assert_eq!(take_seat(&mut owners, &mut used, k(6)), Err(GameError::PoolFull));
+        assert_eq!(used as usize, SEATS);
+        // a wallet already seated gets its seat back, also in a full shard (a retried join)
+        assert_eq!(take_seat(&mut owners, &mut used, k(3)), Ok(3));
+    }
+
+    #[test]
+    fn more_than_six_players_spread_over_shards() {
+        // 20 wallets over 4 shards, each joining the first shard that takes it (what the client does after PoolFull)
+        let mut shards = [([Pubkey::default(); SEATS], 0u8); 4];
+        let mut placed = 0;
+        for w in 0..20u8 {
+            let me = Pubkey::new_from_array([w + 1; 32]);
+            for (owners, used) in shards.iter_mut() {
+                if take_seat(owners, used, me).is_ok() {
+                    placed += 1;
+                    break;
+                }
+            }
+        }
+        assert_eq!(placed, 20);
+        assert_eq!(shards.iter().map(|s| s.1 as usize).sum::<usize>(), 20);
+        assert!(shards.iter().all(|s| s.1 as usize <= SEATS));
+        // the season holds 4 × 6 = 24: four more fit, the 25th is refused everywhere
+        for w in 20..24u8 {
+            let me = Pubkey::new_from_array([w + 1; 32]);
+            assert!(shards.iter_mut().any(|(o, u)| take_seat(o, u, me).is_ok()));
+        }
+        let late = Pubkey::new_from_array([200; 32]);
+        assert!(shards.iter_mut().all(|(o, u)| take_seat(o, u, late) == Err(GameError::PoolFull)));
+    }
+
+    #[test]
     fn account_sizes_for_the_client() {
         assert_eq!(8 + core::mem::size_of::<Player>(), 6720);
         assert_eq!(8 + core::mem::offset_of!(Player, guided), 8 + 6705);
@@ -2700,6 +2756,9 @@ mod tests {
         assert_eq!(SLICE_SIZE, 8920);
         assert_eq!(8 + ClaimReceipt::INIT_SPACE, 49);
         assert_eq!(8 + Wallet::INIT_SPACE, 48);
+        // the name (claim_name): PlayerName + NameClaim, priced in the setup (setupCost.ts SIZES.pname / nameClaim)
+        assert_eq!(8 + PlayerName::SPACE, 86);
+        assert_eq!(8 + 32, 40);
         // the TEE permission prefund (ephemeral rent: (len + 60) × 32 lamports; 33-byte members)
         assert_eq!(EphemeralPermission::size_of(2), 134);
         assert_eq!(ephemeral_rollups_sdk::ephemeral_accounts::rent(134), 6208);

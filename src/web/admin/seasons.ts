@@ -10,7 +10,7 @@
 import '../features/chain/chainPolyfill';
 import { Connection, PublicKey, Transaction, TransactionInstruction, type AccountMeta } from '@solana/web3.js';
 import { esc } from '../ui/html';
-import { readSetupForm, runSetup, setupCardHTML, type SetupPhantom } from './seasonSetup';
+import { addPoolShards, MAX_SHARDS, POOL_SEATS, readPoolShards, readSetupForm, runSetup, setupCardHTML, type SetupCtx, type SetupPhantom } from './seasonSetup';
 import { isConfig, isGameSeason, isLegacySeason, readConfig, readGameSeason, readLegacySeason, S, SEASON_STATES as STATES, type ConfigView, type SeasonRow } from '../features/chain/seasonConfig';
 
 interface Phantom extends SetupPhantom {
@@ -158,7 +158,8 @@ export async function seasonsTab(rerender: (html: string) => void): Promise<stri
     const mark = s.cfg && s.cfg.current === r.id ? ' · current' : s.cfg && s.cfg.next === r.id ? ' · next' : '';
     return `<tr><td>${r.id}</td><td>${esc(tag + mark)}</td><td>${when(r.start)}</td><td>${when(r.end)}</td>
       <td>${r.legacy ? '–' : `sim ${r.sim} · layout ${r.layout} · tower ${r.tower}`}</td><td>${r.legacy ? '–' : `${when(r.activated)}${r.pausedSecs ? ` · paused ${Math.round(r.pausedSecs / 60)} min` : ''}`}</td>
-      <td>${acts.map((a) => `<button data-season-act="${a}" data-id="${r.id}">${esc(a.replace('_season', '').replace('_', ' '))}</button>`).join(' ')}</td></tr>`;
+      <td>${acts.map((a) => `<button data-season-act="${a}" data-id="${r.id}">${esc(a.replace('_season', '').replace('_', ' '))}</button>`).join(' ')}
+        ${role === 'admin' && !r.legacy && (r.state === S.ACTIVE || r.state === S.PAUSED || r.state === S.SCHEDULED) ? `<button data-season-shards="${r.id}">pool shards</button>` : ''}</td></tr>`;
   });
   const html = `<section class="card"><h2>Seasons on chain</h2>
     <p class="note">${esc(net!.rpc)} · program <code>${esc(net!.program)}</code>. The program enforces every rule below; this screen only reads it and offers the calls your wallet's role may make.</p>
@@ -197,6 +198,40 @@ function bind(s: Snap, rerender: (html: string) => void) {
     status = '';
     void again();
   });
+  // more seats: pool shards for a set-up season (seasonSetup.ts addPoolShards)
+  document.querySelectorAll<HTMLButtonElement>('[data-season-shards]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const id = Number(b.dataset.seasonShards);
+      const slot = document.querySelector('[data-season-slot]')!;
+      const f = await snapshot();
+      if (!f.cfg || !wallet || !phantom) return;
+      const lines: string[] = [];
+      const ctx = (out: HTMLElement): SetupCtx => ({ c: f.c, program: f.program, config: f.config, cfg: f.cfg!, rows: f.rows, net: net!, wallet: wallet!, phantom: phantom!,
+        log: (l) => { lines.push(l); out.hidden = false; out.textContent = lines.join('\n'); } });
+      slot.innerHTML = `<section class="card"><h2>Pool shards · season ${id}</h2><p class="note">Reading…</p><pre class="setup-log" hidden></pre></section>`;
+      const out = slot.querySelector<HTMLElement>('pre')!;
+      const have = await readPoolShards(ctx(out), id).catch(() => [] as number[]);
+      slot.querySelector('.note')!.innerHTML = `Shards now: <b>${have.length ? have.join(', ') : 'none'}</b> (${have.length * POOL_SEATS} seats; the in-game join fills them). Up to ${MAX_SHARDS}.
+        Your wallet approves 3 times (Solana, TEE login, TEE permission); each shard costs its storage rent and delegation.
+        <br>Add <input type="number" min="1" max="${Math.max(1, MAX_SHARDS - have.length)}" value="2" data-shards-n> shards <button data-shards-go>Add</button> <button data-shards-cancel>Cancel</button>`;
+      slot.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      slot.querySelector('[data-shards-cancel]')!.addEventListener('click', () => { slot.innerHTML = ''; });
+      slot.querySelector<HTMLButtonElement>('[data-shards-go]')!.addEventListener('click', async (e) => {
+        const go = e.currentTarget as HTMLButtonElement;
+        const n = Number(slot.querySelector<HTMLInputElement>('[data-shards-n]')!.value);
+        if (!Number.isInteger(n) || n < 1) return;
+        go.disabled = true;
+        try {
+          const now = await addPoolShards(ctx(out), id, n);
+          status = `Season ${id}: pool shards ${now.join(', ')}.`;
+          void again();
+        } catch (err) {
+          ctx(out).log(`Stopped: ${(err as Error).message}. Press Add again to continue (what is done is skipped).`);
+          go.disabled = false;
+        }
+      });
+    }),
+  );
   // the Game Admin's new season (or the Draft's continuation): seasonSetup.ts
   document.querySelector<HTMLButtonElement>('[data-setup-go]')?.addEventListener('click', async (e) => {
     const go = e.currentTarget as HTMLButtonElement;

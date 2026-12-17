@@ -460,7 +460,7 @@ export function heroVoice(hero: string, kind: HeroVoiceKind, force = false) {
 }
 /** A story narration line (features/story): always plays (the player is watching the story); a missing clip is silent. */
 export function storyVoice(key: string) {
-  if (!unlocked || !ctx || !gains || settings.muted) return;
+  if (!key || !unlocked || !ctx || !gains || settings.muted) return;
   playVoice(storyVoiceUrl(lang, key, ext), duckStory);
 }
 /** Cut the line being spoken (the story was skipped). */

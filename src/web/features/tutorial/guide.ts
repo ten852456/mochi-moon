@@ -553,6 +553,47 @@ export function initGuide() {
     scope = ':' + wallet;
     setStoryScope(wallet);
     if (seen(GUIDE_KEY + scope) || H.runActive()) return;
-    begin();
+    // a new wallet: ask first (the onboarding already told the story when it ran in this tab: straight to the guide)
+    void askTutorial().then((go) => {
+      track('onboard', { act: 'tutorial', kind: go ? 'start' : 'skip' });
+      if (!go) return store('skipped');
+      if (storyJustSeen()) startGuide();
+      else begin();
+    });
   }, 750);
+}
+
+/** the onboarding (features/demo) played the story in this tab: the guide does not play it again */
+const storyJustSeen = () => {
+  try {
+    return sessionStorage.getItem('mm.onboard.storySeen') === '1';
+  } catch {
+    return false;
+  }
+};
+
+/** "Play the tutorial?" with Start and Skip (resolves true for Start). Skip: the "?" button offers it any time. */
+export function askTutorial(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.className = 'gd-help gd-ask';
+    box.innerHTML = `<div class="gd-help-box" role="dialog" aria-modal="true" aria-labelledby="gd-ask-h">
+      <h2 id="gd-ask-h">${L('🎉 พร้อมเล่นแล้ว!', '🎉 You are all set!')}</h2>
+      <p>${L('อยากลองเล่นตามการสอนสั้นๆ ไหม (1 นาที) สอนร้าน ไฟต์ และการเลือกฮีโร่ ข้ามได้ แล้วเปิดดูได้ทุกเมื่อจากปุ่ม ?', 'Want a short guided game (1 min)? It shows the shop, the fights and the hero pick. You can skip it and open it any time from the ? button.')}</p>
+      <button type="button" class="primary" data-a="start">${L('▶ เริ่มการสอน', '▶ Start the tutorial')}</button>
+      <button type="button" data-a="skip">${L('ข้าม เข้าเกมเลย', 'Skip, go to the game')}</button>
+    </div>`;
+    const done = (go: boolean) => {
+      if (!box.isConnected) return;
+      box.remove();
+      close();
+      resolve(go);
+    };
+    box.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
+      if (b) done(b.dataset.a === 'start');
+    });
+    document.body.appendChild(box);
+    const close = openLayer(box, () => done(false), { focus: box.querySelector<HTMLElement>('[data-a="start"]') ?? undefined });
+  });
 }

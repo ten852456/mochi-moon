@@ -24,6 +24,8 @@ import { friendlyChainError } from '../features/chain/chainErrors';
 import { chainOn, modeKey } from '../features/chain/chainMode';
 import type * as Board from '../features/chain/boardChain';
 import type * as ChainUi from '../features/chain/chainUi';
+import type * as OnboardUi from '../features/chain/onboardUi';
+import type { WalletKind } from '../features/chain/ownerWallet';
 
 import { GROUP_ICON, RELICS_BY_ID, relicFitsBuild, relicHint, relicText } from '../../sim/relics';
 import { T } from '../../sim/tuning';
@@ -106,7 +108,9 @@ export interface Stage {
 
 type View =
   | 'town' | 'title' | 'shop' | 'relic' | 'fighting' | 'result' | 'lastchance' | 'mark' | 'over' | 'replay' | 'replayDone'
-  | 'profile' | 'leaderboard' | 'towerClimb';
+  | 'profile' | 'leaderboard' | 'towerClimb'
+  /** the Knight demo of a new browser (features/demo): the Tower scene with its own controls on top */
+  | 'demo';
 
 // ---------- C2: fight names, end-of-run reward, profile / leaderboard / scouting state ----------
 /** damage events of the fight on screen that are thorns reflections (the thorns skill also uses src 'thorns') */
@@ -173,6 +177,7 @@ let launching = false;
 let C: typeof Chain;
 let CU: typeof ChainUi;
 let CB: typeof Board;
+let OU: typeof OnboardUi;
 let chainConn: 'off' | 'connecting' | 'ready' | 'error' = chainOn() ? 'connecting' : 'off';
 let chainChoices: string[] | null = null;
 /** their day-1 shops (published by the program with the choices) */
@@ -629,6 +634,8 @@ function upDeltaHTML(owned: SkillInstance, v: string) {
 }
 
 function tipFor(key: string): string {
+  // any skill at its first level, on any screen (the Knight demo's skills): k:<skill id>
+  if (key.startsWith('k:')) return SKILLS[key.slice(2)] ? tipBody({ id: key.slice(2), v: '' }) : '';
   // a skill of a Hero Book build (kept or waiting): b:<hero>:<k|p>:<index>
   if (key.startsWith('b:')) {
     const [, h, w, i] = key.split(':');
@@ -731,7 +738,7 @@ function arenaUp(then: () => void): boolean {
 TU.onTeamChange(() => render());
 function render() {
   forgetOpenRow();
-  if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && !arenaUp(render)) return;
+  if (view !== 'town' && view !== 'profile' && view !== 'leaderboard' && view !== 'towerClimb' && view !== 'demo' && !arenaUp(render)) return;
   // leaving the hero select resets it: the next visit deals the 3 cards again, nothing open
   if (view !== 'title') {
     pickDealt = false;
@@ -748,9 +755,9 @@ function render() {
     shownView = view;
     onEnterView(view);
   }
-  if (view !== 'towerClimb') stage.tower?.stop();
+  if (view !== 'towerClimb' && view !== 'demo') stage.tower?.stop();
   if (view === 'town' && selected === 'tower') void stage.needTower(false);
-  stage.show(view === 'town' || view === 'profile' || view === 'leaderboard' ? 'town' : view === 'towerClimb' ? 'tower' : 'combat');
+  stage.show(view === 'town' || view === 'profile' || view === 'leaderboard' ? 'town' : view === 'towerClimb' || view === 'demo' ? 'tower' : 'combat');
   // low run HP: the screen edges glow red in the shop (the fight has its own red vignette)
   const hpFrac = run && runActive() && view === 'shop' ? run.hp / R.startHpOf(run) : 1;
   document.body.classList.toggle('low-hp', hpFrac <= 0.3);
@@ -780,6 +787,8 @@ function render() {
     replay: renderFighting,
     replayDone: renderReplayDone,
     towerClimb: renderTowerClimb,
+    // the demo draws its own controls over the scene (demoUi.ts)
+    demo: () => `<div class="demov">${stageSlot(true, 'demo-slot')}</div>`,
   }[view]();
   hideTip();
   // shop → shop: keep each panel's inner scroll (buying or selling must not jump the lists back to the top)
@@ -3724,6 +3733,8 @@ async function openClimbShow() {
   );
 }
 let climbNow = '';
+/** the screen the Knight demo goes back to */
+let leaveDemoTo: View = 'town';
 
 function renderTowerClimb() {
   const c = TU.lastClimb();
@@ -4635,7 +4646,7 @@ function onHover(ev: PointerEvent) {
   if (tt) return showTip('raw:' + tt.dataset.ttxt, ev.clientX, ev.clientY);
   const el = (ev.target as Element).closest?.('[data-tip]') as HTMLElement | SVGElement | null;
   // the shop's cards and skills; a Hero Book build's skills on any screen
-  if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:'))) showTip(el.dataset.tip!, ev.clientX, ev.clientY);
+  if (el && (view === 'shop' || /^[bk]:/.test(el.dataset.tip!))) showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   else hideTip();
 }
 
@@ -4654,7 +4665,7 @@ function onPointerDown(ev: PointerEvent) {
   // a shop card under a finger: no tooltip. A press there buys it, or (held) picks it up; the tooltip flashed over the
   // card for the 0.3 s before it lifted. Its details: the card's ⓘ, or a hold without moving
   if (el?.matches('.card.offer[data-tip^="s:"]') && ev.pointerType === 'touch') return hideTip();
-  if (el && (view === 'shop' || el.dataset.tip!.startsWith('b:')) && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
+  if (el && (view === 'shop' || /^[bk]:/.test(el.dataset.tip!)) && !(ev.target as Element).closest('button')) return showTip(el.dataset.tip!, ev.clientX, ev.clientY);
   hideTip();
 }
 
@@ -5304,18 +5315,25 @@ async function chainPendingUi() {
   if (run && view !== 'town' && view !== 'title') view = phaseView(run);
   render();
 }
-/** on load: reconnect silently if this browser logged in before; otherwise wait for "Connect Phantom" */
-async function chainBoot(interactive = false, take = false) {
+/**
+ * On load: reconnect silently if this browser logged in before. A new browser: the Knight demo and the story first
+ * (features/demo, browser only), then the wallet choice (chainUi's gate). `kind`: the wallet the player picked.
+ */
+async function chainBoot(interactive = false, take = false, kind?: WalletKind) {
   if (!C) {
     try {
-      const [chain, ui, board] = await Promise.all([import('../features/chain/chain'), import('../features/chain/chainUi'), import('../features/chain/boardChain')]);
+      const [chain, ui, board, onboard, wallets] = await Promise.all([import('../features/chain/chain'), import('../features/chain/chainUi'), import('../features/chain/boardChain'), import('../features/chain/onboardUi'), import('../features/chain/ownerWallet')]);
       C = chain;
       CU = ui;
       CB = board;
+      OU = onboard;
+      // a wallet with no popup of its own (the email wallet) is asked on the game's own screen; its login too
+      chain.setOwnerConfirm(onboard.confirmOwner);
+      wallets.setEmailLoginUi(onboard.emailLogin);
       R.setChainQueue(chain.chainQueue);
       setUndoQueue({ mark: chain.chainQueued, trim: chain.chainQueueTrim });
       ui.mountChainUi();
-      ui.setChainHandlers({ login: () => void chainBoot(true), logout: () => chainLogout(), take: () => void chainBoot(true, true) });
+      ui.setChainHandlers({ login: (k) => void chainBoot(true, false, k), logout: () => chainLogout(), take: () => void chainBoot(true, true) });
       ui.setBusyQuiet(() => view === 'fighting');
       // a collect's lucky-find roll landed after the town already showed the collect: the finds, then the town again
       C.onChainFound((ids) => {
@@ -5355,16 +5373,39 @@ async function chainBoot(interactive = false, take = false) {
     toast = L('ย้ายไปเล่นในแท็บอื่นแล้ว', 'The game moved to another tab');
     render();
   });
-  if (!interactive && !C.chainRemembered() && new URLSearchParams(location.search).get('wallet') !== 'burner') {
+  const q = new URLSearchParams(location.search);
+  // back from Google's login (the email wallet): carry on with it
+  if (!interactive && q.has('privy_oauth_code')) return chainBoot(true, false, 'privy');
+  if (!interactive && !C.chainRemembered() && q.get('wallet') !== 'burner') {
     chainConn = 'off';
     C.setChainStatus('loggedout');
-    toast = L('เชื่อมต่อ Phantom (ปุ่มมุมขวาบน) เพื่อเล่นบน chain', 'Connect Phantom (top right) to play on chain');
+    // a new browser: the browser-only Knight demo and the story before the wallet (once; skippable). Existing players
+    // land here only in a new browser: the demo's first screen has "I already play: connect my wallet".
+    const demo = await import('../features/demo/demoUi');
+    if (!demo.demoDone() && !q.has('replay'))
+      await demo.runKnightDemo({
+        enter: async () => {
+          const back = view;
+          view = 'demo';
+          render();
+          const t = await stage.needTower();
+          leaveDemoTo = back;
+          render();
+          return t;
+        },
+        leave: () => {
+          view = leaveDemoTo;
+          render();
+        },
+      });
+    track('onboard', { act: 'wallet' });
     render();
     return;
   }
   chainConn = 'connecting';
   try {
-    const st = await C.chainConnect((msg) => { if (msg) { toast = msg; render(); } }, !interactive, take);
+    const st = await C.chainConnect((msg) => { if (msg) { toast = msg; render(); } }, !interactive, take, { wallet: kind, onSetup: OU.onboardSetup });
+    if (interactive) track('onboard', { act: 'ready', kind: C.chainInfo()?.walletKind ?? 'burner' });
     if (st.run) adoptChain(st.run);
     // a run that ended while the page was away (closed after the last fight): archive it now
     if (st.status === 3 && !st.pending) await C.chainFinish(playerName()).catch(() => { /* retried on the next connect */ });
@@ -5383,12 +5424,19 @@ async function chainBoot(interactive = false, take = false) {
     if (left.length) toast = L(`ยังเก็บผลรอบที่จบแล้วของซีซัน ${left.join(', ')} ไม่ได้: จะลองใหม่ตอนเชื่อมต่อครั้งหน้า`, `Your finished run from season ${left.join(', ')} is not archived yet: it is tried again at your next connect`);
     if (st.pending) void chainPendingUi();
   } catch (e) {
+    // the player stopped the onboarding, or no wallet was chosen yet: back to the wallet choice (no error)
+    if (e instanceof C.SetupCancelled || e instanceof C.NoWalletChosen || /user rejected|login closed/i.test((e as Error).message ?? '')) {
+      chainConn = 'off';
+      C.setChainStatus('loggedout');
+      render();
+      return;
+    }
     chainConn = e instanceof C.OtherTab || e instanceof C.NotLoggedIn ? 'off' : 'error';
     if (chainConn === 'error') C.setChainStatus('error', e instanceof C.NotEnoughSol ? (e as Error).message : friendlyChainError((e as Error).message));
     toast = e instanceof C.OtherTab
       ? L('กระเป๋านี้เล่นอยู่ในแท็บอื่น กดปุ่มมุมขวาบนเพื่อย้ายมาเล่นที่นี่', 'This wallet is playing in another tab: use the top-right button to play here')
       : e instanceof C.NotLoggedIn
-        ? L('เชื่อมต่อ Phantom (ปุ่มมุมขวาบน) เพื่อเล่นบน chain', 'Connect Phantom (top right) to play on chain')
+        ? L('เชื่อมต่อกระเป๋า (ปุ่มมุมขวาบน) เพื่อเล่นบน chain', 'Connect a wallet (top right) to play on chain')
         : L('เชื่อมต่อ chain ไม่ได้: ', 'Chain connection failed: ') + friendlyChainError((e as Error).message);
   }
   render();

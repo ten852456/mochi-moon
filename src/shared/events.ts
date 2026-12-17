@@ -29,6 +29,10 @@ export const CLIENT_EVENTS = [
   'first_week', 'mastery_up',
   // feedback and frame times
   'feedback_open', 'perf_summary',
+  // the new player's journey (on-chain game): the browser Knight demo (act start / pick / end; step = floor; kind =
+  // the skill, or how it ended: done / skipped) and the wallet onboarding (act = the screen reached: wallet, login,
+  // fund, explain, name, approve, ready, tutorial; kind = phantom / privy, or start / skip for the tutorial question)
+  'demo', 'onboard',
 ] as const;
 export type ClientEvent = (typeof CLIENT_EVENTS)[number];
 export const isClientEvent = (e: unknown): e is ClientEvent => typeof e === 'string' && (CLIENT_EVENTS as readonly string[]).includes(e);

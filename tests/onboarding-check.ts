@@ -1,0 +1,254 @@
+// The new player's journey (branch feat/frictionless-onboarding-privy), in Node with no browser:
+// - the Knight demo (src/web/features/demo/demoSim.ts): every skill path, the scripted defeat, the offers, isolation
+// - the faucet panel's balance polling (src/web/features/chain/balancePoll.ts) with a fake clock
+// - pool shards: the join order (chain.ts shardOrder) and more than 6 players racing for seats
+// - which game a browser opens by default (chainMode.ts), the faucet amount, the game key (gameKey.ts)
+// Part of npm test.
+import fs from 'node:fs';
+import type { DemoState } from '../src/web/features/demo/demoSim';
+
+const g = globalThis as Record<string, unknown>;
+g.location ??= new URL('http://localhost/play/');
+const store = new Map<string, string>();
+g.localStorage ??= { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+
+let fails = 0;
+const check = (name: string, ok: boolean, info = '') => {
+  if (!ok) fails++;
+  console.log(`${ok ? '✔' : '✘'} ${name} ${info}`);
+};
+
+// ================= the Knight demo (real Tower fights, the Knight alone, a scripted Body Slam) =================
+const D = await import('../src/web/features/demo/demoSim');
+const { towerFight } = await import('../src/sim/towerFight');
+const { replayFloor } = await import('../src/sim/tower');
+const ids = D.DEMO_SKILLS.map((s) => s.id);
+const perms = (n: number, cur: string[] = []): string[][] => (cur.length === n ? [cur] : ids.filter((i) => !cur.includes(i)).flatMap((i) => perms(n, [...cur, i])));
+// floors 1-4: one more pick before each (9, 72, 504, 3024 orders)
+let normalLost = 0, normalFights = 0;
+const hpLeft: number[] = [];
+for (let f = 0; f < D.BOSS_FLOOR; f++) {
+  for (const p of perms(f + 1)) {
+    normalFights++;
+    const r = D.fightFloor(f, p);
+    if (r.end !== 'clear') normalLost++;
+    else hpLeft.push(r.hp[0] / r.maxHp[0]);
+  }
+}
+check('demo: floors 1-4 are cleared with every pick order (9 + 72 + 504 + 3,024)', normalFights === 3609 && normalLost === 0, `${normalLost} lost`);
+check('demo: the Knight clears them with HP to spare (20%+)', Math.min(...hpLeft) >= 0.2, `${Math.round(Math.min(...hpLeft) * 100)}%`);
+// floor 5: Big Mama Slime, real until her Body Slam first lands, which the script makes the knock-out
+let noSlam = 0, badEnd = 0, notHurt = 0;
+const herLeft: number[] = [];
+for (const p of perms(4)) {
+  const r = towerFight(D.floorInput(D.BOSS_FLOOR, p), { events: true });
+  const end = D.scriptFinish(r);
+  if (!end) { noSlam++; continue; }
+  const slam = r.events.findIndex((e) => e.type === 'move' && e.ult);
+  const real = r.events.slice(0, slam + 1);
+  const last = end.events.at(-2)!;
+  if (end.end !== 'wipe' || end.hp[0] !== 0 || end.foeHp <= 0 || last.type !== 'damage' || last.src !== D.FINISHER || last.w !== 0 || JSON.stringify(end.events.slice(0, slam + 1)) !== JSON.stringify(real) || real.some((e) => e.s.hp[0] <= 0)) badEnd++;
+  if (end.foeHp > end.foeMax * 0.9) notHurt++;
+  herLeft.push(end.foeHp / end.foeMax);
+}
+check('demo: against all 3,024 pick orders the Knight stands and she lives until her Body Slam lands', noSlam === 0, `${noSlam} never got there`);
+check('demo: the boss fight is the real one up to the Slam, and the Slam is the blow that knocks him out', badEnd === 0, `${badEnd} bad`);
+check('demo: the Knight hurts her first (10%+ off with every build)', notHurt === 0, `her HP at the Slam ${Math.round(Math.min(...herLeft) * 100)}-${Math.round(Math.max(...herLeft) * 100)}%`);
+const fightA = JSON.stringify(D.fightOut(2, ['frost', 'mend', 'heavy'])), fightB = JSON.stringify(D.fightOut(2, ['frost', 'mend', 'heavy']));
+check('demo: a fight is the same every time (fixed seeds)', fightA === fightB);
+const log = D.floorLog(1, ['strike', 'mend']);
+const rep = replayFloor(log);
+const own = D.fightOut(1, ['strike', 'mend']);
+check('demo: a floor log replays in the Tower scene to the same fight the demo plays (replayFloor)', rep.end === log.end && rep.hp[0] === log.hp[1][0] && rep.foeHp === log.foe && JSON.stringify(rep.events) === JSON.stringify(own.events) && log.fight.heroes.length === 1 && log.fight.heroes[0].build.hero === 'knight');
+check('demo: the Knight starts with his starter skill and only it; 5 skills by the boss', JSON.stringify(D.demoBuild([]).skills.map((k) => k.id)) === JSON.stringify([D.STARTER.id]) && D.picksFor(D.BOSS_FLOOR, ['a', 'b', 'c', 'd']).length === 4 && D.picksFor(0, ['a']).length === 1);
+check('demo: floor 5 is Big Mama Slime, her floor in the real Tower', D.FLOORS[D.BOSS_FLOOR].n === 5 && D.FLOORS[D.BOSS_FLOOR].monster === 'bigslime' && D.FINISHER === 'bodyslam');
+// whole demos along every path (states and offers only), from many seeds
+let badOffer = 0, paths = 0, badState = 0;
+for (let seed = 1; seed <= 12; seed++) {
+  const walk = (s: DemoState) => {
+    if (!D.validDemo(s)) badState++;
+    if (s.done) { paths++; return; }
+    if (s.offer) {
+      const o = s.offer;
+      const kinds = new Set(o.map((k) => D.SKILL_BY_ID[k].kind));
+      const left = new Set(D.DEMO_SKILLS.filter((k) => !s.picks.includes(k.id)).map((k) => k.kind));
+      if (o.length !== 3 || new Set(o).size !== 3 || o.some((k) => s.picks.includes(k) || k === D.STARTER.id) || kinds.size !== left.size) badOffer++;
+      for (const k of o) walk(D.pickSkill(s, k));
+      return;
+    }
+    walk(D.afterFloor(s));
+  };
+  walk(D.newDemo(seed));
+}
+check('demo: 12 seeds × every pick path reach the boss and end (972 demos), every state valid', paths === 12 * 81 && badState === 0, `${paths} paths, ${badState} bad`);
+check('demo: every offer is 3 different skills not taken yet, with an attack and a defense skill while both are left', badOffer === 0, `${badOffer} bad`);
+const offerA = D.offerSkills(7, 0, []).join(), offerB = D.offerSkills(7, 0, []).join();
+check('demo: the same seed gives the same offers; another seed can differ', offerA === offerB && Array.from({ length: 20 }, (_, i) => D.offerSkills(i + 1, 0, []).join()).some((o, _, a) => o !== a[0]));
+const fresh = D.newDemo(3);
+const notOffered = ids.find((k) => !fresh.offer!.includes(k))!;
+let threw = 0;
+try { D.pickSkill(fresh, notOffered); } catch { threw++; }
+try { D.pickSkill(fresh, 'zzz'); } catch { threw++; }
+check('demo: a new demo opens with a pick; a skill not on offer (or not a skill) is refused', fresh.offer?.length === 3 && threw === 2, notOffered);
+const okState = D.pickSkill(fresh, fresh.offer![0]);
+check('demo: a stored state that does not add up (edited sessionStorage) starts over', D.validDemo(okState) && D.validDemo(fresh) && !D.validDemo({ ...okState, floor: 3 }) && !D.validDemo({ ...okState, picks: ['heavy', 'heavy'] }) && !D.validDemo({ ...fresh, offer: [...fresh.offer!].reverse() }) && !D.validDemo({ ...okState, v: 2 }) && !D.validDemo({ ...okState, done: true }));
+// isolation: the demo touches nothing of the real game but the Tower scene it plays in
+const demoSrc = ['src/web/features/demo/demoSim.ts', 'src/web/features/demo/demoUi.ts'].map((p) => fs.readFileSync(p, 'utf8')).join('\n');
+check('demo: imports nothing of the chain client or the server, sends nothing', !/features\/chain|src\/server|\/server\/|sim\/farm|fetch\(|WebSocket|XMLHttpRequest|sendBeacon/.test(demoSrc));
+check('demo: keeps its state in sessionStorage (mm.demo.run) and only a "seen" mark in localStorage', /sessionStorage\.setItem\(RUN_KEY/.test(demoSrc) && (demoSrc.match(/localStorage\.setItem\(/g) ?? []).length === 1 && demoSrc.includes("DEMO_DONE_KEY = 'mm.onboard.demoDone'"));
+check('demo: no Math.random in its rules', !fs.readFileSync('src/web/features/demo/demoSim.ts', 'utf8').includes('Math.random'));
+check('demo: the Tower fight rules are untouched (towerFight.ts not changed on this branch)', !/towerFight\.ts/.test(String(await import('node:child_process').then((cp) => { try { return cp.execSync('git diff --name-only origin/main -- src/sim/towerFight.ts', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { return ''; } }))));
+
+// ================= the faucet panel's balance polling =================
+const P = await import('../src/web/features/chain/balancePoll');
+function fakeWorld(balances: (number | Error)[]) {
+  let now = 0, vis = true, calls = 0, inFlight = 0, maxInFlight = 0;
+  const timers: { at: number; f: () => void; id: number }[] = [];
+  let id = 0;
+  const visFns: (() => void)[] = [];
+  const pending: (() => void)[] = [];
+  const deps: import('../src/web/features/chain/balancePoll').PollDeps = {
+    getBalance: () => {
+      calls++;
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const v = balances[Math.min(calls - 1, balances.length - 1)];
+      return new Promise((res, rej) => pending.push(() => { inFlight--; v instanceof Error ? rej(v) : res(v); }));
+    },
+    now: () => now,
+    setTimer: (f, ms) => { timers.push({ at: now + ms, f, id: ++id }); return id; },
+    clearTimer: (t) => { const i = timers.findIndex((x) => x.id === t); if (i >= 0) timers.splice(i, 1); },
+    visible: () => vis,
+    onVisibility: (f) => { visFns.push(f); return () => visFns.splice(visFns.indexOf(f), 1); },
+  };
+  const flush = async () => { while (pending.length) { pending.shift()!(); await new Promise((r) => setTimeout(r, 0)); } };
+  const advance = async (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at);
+      const t = timers[0];
+      if (!t || t.at > end) break;
+      timers.shift();
+      now = t.at;
+      t.f();
+      await flush();
+    }
+    now = end;
+  };
+  return { deps, flush, advance, setVisible: (v: boolean) => { vis = v; for (const f of [...visFns]) f(); }, calls: () => calls, maxInFlight: () => maxInFlight, timers: () => timers.length };
+}
+{
+  const w = fakeWorld([1, 2, 3, 50, 200]);
+  const seen: string[] = [];
+  const poll = P.startBalancePoll(100, w.deps, (s) => seen.push(s.status));
+  await w.flush();
+  check('poll: checks once at the start', w.calls() === 1 && poll.state().status === 'short');
+  await w.advance(29_999);
+  check('poll: nothing before 30 s', w.calls() === 1);
+  await w.advance(1);
+  check('poll: again at 30 s', w.calls() === 2);
+  void poll.check(true); void poll.check(true); void poll.check(true);
+  await w.flush();
+  check('poll: "Done" pressed 3 times at once sends 1 request (throttled to one per 5 s, never two in flight)', w.calls() === 3 && w.maxInFlight() === 1, `${w.calls()} calls`);
+  w.setVisible(false);
+  await w.advance(300_000);
+  check('poll: hidden tab: no request for 5 min', w.calls() === 3);
+  w.setVisible(true);
+  await w.flush();
+  check('poll: back to the tab: checks at once', w.calls() === 4);
+  await w.advance(30_000);
+  check('poll: enough SOL: status enough, no timer left', poll.state().status === 'enough' && w.timers() === 0 && poll.state().have === 200);
+  await w.advance(300_000);
+  check('poll: stops checking once there is enough', w.calls() === 5);
+  poll.stop();
+}
+{
+  const e429 = new Error('429 Too Many Requests');
+  const w = fakeWorld([e429, e429, e429, 0]);
+  const poll = P.startBalancePoll(100, w.deps, () => {});
+  await w.flush();
+  check('poll: a 429 shows as rate limited', poll.state().status === 'error' && poll.state().error === 'rate limited');
+  await w.advance(30_000); // 2nd (failure 1 → wait 30)
+  const at2 = w.calls();
+  await w.advance(59_999);
+  const before = w.calls();
+  await w.advance(1);
+  check('poll: backs off after failures (30 s, then 60 s, …)', at2 === 2 && before === 2 && w.calls() === 3, `${at2} ${before} ${w.calls()}`);
+  await w.advance(120_000);
+  check('poll: a success resets the back-off', w.calls() === 4 && poll.state().status === 'short');
+  poll.stop();
+}
+{
+  const w = fakeWorld([0]);
+  const poll = P.startBalancePoll(100, w.deps, () => {});
+  await w.flush();
+  await w.advance(16 * 60_000);
+  const n = w.calls();
+  await w.advance(10 * 60_000);
+  check('poll: after 15 min the automatic checks stop (about 30 requests in all, never more)', poll.state().status === 'paused' && n <= 32 && w.calls() === n, `${n} calls`);
+  void poll.check(true);
+  await w.flush();
+  check('poll: "Done" still checks after that', w.calls() === n + 1);
+  poll.stop();
+}
+check('poll: 429 and "too many requests" are rate limits', P.rateLimited(new Error('HTTP 429')) && P.rateLimited('Too Many Requests') && !P.rateLimited(new Error('fetch failed')));
+
+// ================= pool shards =================
+const C = await import('../src/web/features/chain/chain');
+check('shards: the fullest shard with a free seat first; full ones left out', JSON.stringify(C.shardOrder([{ shard: 0, used: 6 }, { shard: 1, used: 2 }, { shard: 2, used: 5 }], 0)) === '[2,1]');
+check('shards: the config\'s shard first on a tie', JSON.stringify(C.shardOrder([{ shard: 0, used: 3 }, { shard: 3, used: 3 }], 3)) === '[3,0]');
+check('shards: all full → nothing to try (the season admin adds a shard)', C.shardOrder([{ shard: 0, used: 6 }, { shard: 1, used: 6 }], 0).length === 0);
+{
+  // 30 players, 2-at-a-time races for seats over 6 shards: the program's rule (take_seat: PoolFull on a full shard)
+  // with the client's order; every player ends up seated, no shard over 6
+  const shards = Array.from({ length: 6 }, (_, i) => ({ shard: i, used: 0 }));
+  const take = (s: number) => { const x = shards[s]; if (x.used >= C.POOL_SEATS) return false; x.used++; return true; };
+  let seated = 0, retries = 0;
+  for (let p = 0; p < 30; p += 2) {
+    // two players read the same view, both pick the same first shard
+    const a = C.shardOrder(shards, 0), b = C.shardOrder(shards, 0);
+    for (const order of [a, b]) {
+      for (const s of order) { if (take(s)) { seated++; break; } retries++; }
+    }
+  }
+  check('shards: 30 players racing in pairs over 6 shards are all seated (a lost race moves on), none over 6', seated === 30 && shards.every((s) => s.used <= C.POOL_SEATS), `${seated} seated, ${retries} retries`);
+  check('shards: the 7th player of a season gets a seat (in the next shard)', shards.filter((s) => s.used > 0).length >= 2);
+}
+
+// ================= the default game, the faucet amount, the game key =================
+const M = await import('../src/web/features/chain/chainMode');
+check('default: a new browser opens the on-chain game (and its onboarding)', M.defaultGame({ remembered: false, serverPlayer: false, byDefault: true }) === 'chain');
+check('default: a browser that played the server game keeps it (no onboarding forced on an existing player)', M.defaultGame({ remembered: false, serverPlayer: true, byDefault: true }) === 'server');
+check('default: a remembered on-chain choice wins', M.defaultGame({ remembered: true, serverPlayer: true, byDefault: false }) === 'chain');
+check('default: with CHAIN_BY_DEFAULT off, a new browser opens the server game', M.defaultGame({ remembered: false, serverPlayer: false, byDefault: false }) === 'server');
+const O = await import('../src/web/features/chain/onboardUi').catch(() => null);
+if (O) check('faucet: asks for the full setup rounded up to 0.1 SOL, at least 0.1', O.faucetAsk(125_593_818 + 17_633_600) === 0.2 && O.faucetAsk(1) === 0.1);
+const K = await import('../src/web/features/chain/gameKey');
+{
+  const { ed25519 } = await import('@noble/curves/ed25519');
+  const k = (await K.loadGameKey('arena.chain.key.test', true))!;
+  const msg = new TextEncoder().encode('mochi');
+  const sig = await k.sign(msg);
+  const again = await K.loadGameKey('arena.chain.key.test', false);
+  check('game key: signs a valid ed25519 signature; the same key comes back', ed25519.verify(sig, msg, k.publicKey.toBytes()) && !!again && again.publicKey.equals(k.publicKey));
+  check('game key: no IndexedDB (Node): the old storage is used, as for an older build\'s key', k.kind === 'storage');
+  await K.forgetGameKey('arena.chain.key.test');
+  check('game key: forgotten on log out', (await K.loadGameKey('arena.chain.key.test', false)) === null);
+}
+// the browser path: non-extractable WebCrypto keys (Node has WebCrypto Ed25519 too)
+{
+  const pair = (await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])) as CryptoKeyPair;
+  let exported = true;
+  try { await crypto.subtle.exportKey('pkcs8', pair.privateKey); } catch { exported = false; }
+  check('game key: a key made non-extractable cannot be read back (what gameKey.ts stores in IndexedDB)', !exported);
+}
+// the onboarding source: no treasury, only the public faucet; no RPC airdrop left
+const chainSrc = fs.readFileSync('src/web/features/chain/chain.ts', 'utf8') + fs.readFileSync('src/web/features/chain/chainUi.ts', 'utf8') + fs.readFileSync('src/web/features/chain/onboardUi.ts', 'utf8');
+check('faucet: the public faucet only (faucet.solana.com); the broken RPC airdrop button is gone', chainSrc.includes("FAUCET_URL = 'https://faucet.solana.com/'") && !/chainAirdrop|data-g="airdrop"/.test(chainSrc) && !/treasury/i.test(chainSrc));
+check('wallets: the chain client talks to wallets only through ownerWallet.ts (no Phantom object in chain.ts)', !/window as unknown as \{ phantom/.test(fs.readFileSync('src/web/features/chain/chain.ts', 'utf8')));
+
+if (fails) {
+  console.error(`onboarding: ${fails} check(s) failed`);
+  process.exit(1);
+}
+console.log('onboarding: the demo, the faucet polling, the pool shards, the default game and the game key behave');

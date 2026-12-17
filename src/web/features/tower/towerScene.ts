@@ -21,7 +21,7 @@ import { HEROES_BY_ID } from '../../../sim/heroes';
 import { hashSeed } from '../../../sim/rng';
 import { TPS } from '../../../sim/combat';
 import { music } from '../../art/audio';
-import { towerMusic } from '../../art/assets';
+import { towerMusic, type MusicTrack } from '../../art/assets';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import { MONSTERS_BY_ID, type MonsterKind } from '../../../sim/monsters';
 import { MOD_NAME, REST_EVERY, SEAL_DEFS, SEAL_LINK_P, TOWER_FLOORS, fightSecs, replayFloor, type FloorLog, type ModId, type Token } from '../../../sim/tower';
@@ -175,6 +175,10 @@ interface Bar {
 class Cancelled extends Error {}
 
 export class TowerScene extends Phaser.Scene {
+  /** the Knight demo: heroes in their class's default look (look 0), never a saved Dressing Room look */
+  plainLook = false;
+  /** the Knight demo's music in place of the floors' zone pieces */
+  demoMusic?: MusicTrack;
   /** playback speed: 1, 2 or 4 */
   speed = 2;
   mode: TowerMode = 'tower';
@@ -238,6 +242,8 @@ export class TowerScene extends Phaser.Scene {
   /** the monster's own animated rig (the bosses, bossRig.ts), if it has one */
   private rig: BossRig | null = null;
   private skip = false;
+  /** the demo's own fight for the next room (playDemoFloor), in place of replaying its floor */
+  private given?: TowerFightOut;
   /** hit-stop: the fight clock waits until this scene time */
   private holdUntil = 0;
   private down: { x: number; y: number; moved: boolean } | null = null;
@@ -419,6 +425,98 @@ export class TowerScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * The Knight demo (features/demo), its opening: the Tower from the ground, and the hero (alone) walking up the path
+   * to its door. Resolves true at the door, false if stopped.
+   */
+  async demoApproach(show: ClimbShow, build: Build): Promise<boolean> {
+    this.stop();
+    this.show = show;
+    this.hooks = {};
+    this.resetRooms();
+    music(this.demoMusic ?? towerMusic(1));
+    const z = 0.75;
+    this.camZ = this.tZ = z;
+    this.camY = this.tY = this.clampY(BASE - 70, z);
+    this.applyCam();
+    const gen = this.gen;
+    // the floors' big wall labels are for the far view: from the path they would only be cut off
+    for (const sh of this.shells) sh.label.setVisible(false), sh.info.setVisible(false), sh.fell.setVisible(false);
+    const y = BASE + 30;
+    const img = this.add.image(CX - 330, y, '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(HERO_H)).setDepth(21).setVisible(false);
+    this.roomObjs.push(img);
+    try {
+      const p = await ensureChibi(this, build.hero, this.lookFor(build, heroName(build.hero)));
+      if (gen !== this.gen) return false;
+      img.setTexture(p + '_idle').setVisible(true);
+      const dur = this.beat(2600);
+      const stepMs = this.beat(150);
+      this.tweens.add({ targets: img, x: CX, duration: dur, ease: 'Sine.easeInOut' });
+      this.tweens.add({
+        targets: img, y: y - 7, duration: stepMs, yoyo: true, repeat: Math.max(1, Math.round(dur / (stepMs * 2)) - 1), ease: 'Sine.easeOut',
+        onYoyo: () => fightSfx('pop', { vol: 0.25 }),
+        onComplete: () => img.setY(y),
+      });
+      await this.wait(dur + 200, gen);
+      // up the steps and in through the door
+      this.tweens.add({ targets: img, y: y - 34, scale: img.scale * 0.82, alpha: 0, duration: this.beat(700), ease: 'Quad.easeIn' });
+      fightSfx('whoosh', { pitch: -4 });
+      await this.wait(this.beat(750), gen);
+      return true;
+    } catch (e) {
+      if (e instanceof Cancelled) return false;
+      throw e;
+    }
+  }
+
+  /**
+   * The Knight demo: play floor `n` of `show` with the fight `res` (the demo's own: its boss fight has a scripted
+   * finish) and stay in the room on its result. No tower intro and no zone story; `fresh` starts the camera from where
+   * it is (the tower door), else the hero still standing in the last room walks out first and the camera climbs on.
+   * Resolves true once the result is on screen, false if stopped.
+   */
+  async playDemoFloor(show: ClimbShow, n: number, res: TowerFightOut, fresh: boolean, hooks: ClimbHooks = {}): Promise<boolean> {
+    if (!fresh && this.heroes.some((h) => !h.down && h.img.visible)) {
+      try {
+        await this.walkOut(this.gen);
+      } catch (e) {
+        if (e instanceof Cancelled) return false;
+        throw e;
+      }
+    }
+    const cam = { camY: this.camY, camZ: this.camZ, tY: this.tY, tZ: this.tZ };
+    this.stop();
+    this.show = show;
+    this.hooks = hooks;
+    this.resetRooms();
+    Object.assign(this, cam);
+    if (!fresh) {
+      this.shellLayer.setAlpha(0);
+      this.roof.setAlpha(0);
+    }
+    this.applyCam();
+    music(this.demoMusic ?? towerMusic(n));
+    this.given = res;
+    const gen = this.gen;
+    let done = false;
+    await this.guard(async () => {
+      await this.playRoom(n, gen, false);
+      done = true;
+    });
+    this.given = undefined;
+    return done && gen === this.gen;
+  }
+
+  /** a hero's look: the player's own (Dressing Room) or its build's; the class's default in the demo */
+  private lookFor(b: Build, name: string) {
+    return this.plainLook ? 0 : myLook(b.hero, lookOf(b, name));
+  }
+
+  /** the fight on screen: its replay clock (ticks) and how many of its events have played (null: no fight playing) */
+  get fightAt(): { clock: number; played: number } | null {
+    return this.cur ? { clock: this.cur.clock, played: this.cur.ei } : null;
+  }
+
   /** Zoom into an entered floor and play its fight, then back to the tower view. */
   watchFloor(n: number) {
     if (!this.show || n < 1 || n > this.show.climb.climb.floors.length) return;
@@ -533,7 +631,7 @@ export class TowerScene extends Phaser.Scene {
     this.tweens.killTweensOf([this.shellLayer, this.roof]);
     this.tweens.add({ targets: [this.shellLayer, this.roof], alpha: 0, duration: 600, delay: 200 });
     fightSfx('whoosh', { pitch: -6 });
-    const res = replayFloor(fl);
+    const res = this.given ?? replayFloor(fl);
     await this.makeActors(fl, res, gen);
     await this.wait(700, gen);
     await this.walkIn(fl, gen);
@@ -736,7 +834,9 @@ export class TowerScene extends Phaser.Scene {
       r.dark.clear();
       if (n > tried) r.dark.fillStyle(0x0b0820, 0.62).fillRect(TX, roomTop(n), RW, RH);
       r.lock.setText(n <= tried ? '' : n === tried + 1 ? L('ยังไปไม่ถึง', 'Not reached yet') : '🔒');
-      this.shells[n - 1].info.setText(bits);
+      this.shells[n - 1].info.setText(bits).setVisible(true);
+      this.shells[n - 1].label.setVisible(true);
+      this.shells[n - 1].fell.setVisible(true);
       // (the lines are fitted below, after the fallen are written)
       // who fell on this floor: a red outline and their names on the wall, a gravestone in the room
       const lost = done ? this.fellOn(done) : [];
@@ -902,7 +1002,7 @@ export class TowerScene extends Phaser.Scene {
       this.rig?.hide();
     }
     this.foe = {
-      id: fl.monster, img, prefix: null, hp: init.hp[MON], max: res.foeMax, sh: init.sh[MON], ult: -1, down: false, slot: 0,
+      id: fl.monster, img, prefix: null, hp: init.hp[this.heroes.length], max: res.foeMax, sh: init.sh[this.heroes.length], ult: -1, down: false, slot: 0,
       homeX: TX + FOE_X, homeY: y + 8, flashUntil: 0, poseUntil: 0, baseScale: img.scale, h: fh, ui: 1,
     };
     this.bar = { v: init.bar[0], max: init.bar[1] || 1, stag: 0, stagLen: 1, wind: null };
@@ -918,7 +1018,7 @@ export class TowerScene extends Phaser.Scene {
         // the player's own Tower team: each hero in its Dressing Room look
         // a rules 3 climb: the worn weapon's tier ornament and special glow (looks only)
         const arm = armOf(this.show?.climb.team.heroes.find((h) => h.build.hero === b.hero)?.gear?.weapon);
-        const p = await ensureChibi(this, b.hero, myLook(b.hero, lookOf(b, heroName(a.id))), arm);
+        const p = await ensureChibi(this, b.hero, this.lookFor(b, heroName(a.id)), arm);
         if (gen !== this.gen) return;
         a.prefix = p;
         a.img.setTexture(p + '_idle');
@@ -1445,8 +1545,9 @@ export class TowerScene extends Phaser.Scene {
       }
     });
     if (this.foe) {
-      this.foe.hp = s.hp[MON];
-      this.foe.sh = s.sh[MON];
+      // the snapshot lists the heroes, then the monster (index 1-3 with 1-3 heroes; events name it MON)
+      this.foe.hp = s.hp[this.heroes.length];
+      this.foe.sh = s.sh[this.heroes.length];
     }
     if (s.ult) this.mult = s.ult.slice(this.heroes.length);
     this.bar.v = s.bar[0];

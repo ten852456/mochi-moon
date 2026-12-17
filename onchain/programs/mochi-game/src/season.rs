@@ -579,6 +579,11 @@ pub fn check_setup(config: &Config, season: &GameSeason, signer: &Pubkey, secret
     setup_allowed(role_of(config, signer), season.state, secret)?;
     Ok(())
 }
+/// a pool shard: like the season secret, also while the season runs (a full season gets another shard)
+pub fn check_pool_setup(config: &Config, season: &GameSeason, signer: &Pubkey) -> Result<()> {
+    setup_allowed(role_of(config, signer), season.state, true)?;
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {
@@ -708,6 +713,10 @@ mod tests {
         assert_eq!(setup_allowed(Role::Operator, S_ACTIVE, false), Err(GameError::BadSeasonState));
         assert_eq!(setup_allowed(Role::Operator, S_ACTIVE, true), Ok(()));
         assert_eq!(setup_allowed(Role::Operator, S_ENDED, true), Err(GameError::BadSeasonState));
+        // a pool shard may be added while the season runs (check_pool_setup), by the admin or the operator only
+        assert_eq!(setup_allowed(Role::Admin, S_ACTIVE, true), Ok(()));
+        assert_eq!(setup_allowed(Role::Admin, S_PAUSED, true), Ok(()));
+        assert_eq!(setup_allowed(Role::Anyone, S_ACTIVE, true), Err(GameError::NotAdmin));
         schedule(&mut c, &mut a, 50).unwrap();
         // it cannot start a season early, nor end one before its time, nor resume
         assert_eq!(activate(&mut c, &mut a, None, Role::Operator, 90), Err(GameError::TooEarly));

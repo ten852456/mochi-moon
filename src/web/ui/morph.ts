@@ -6,8 +6,8 @@
  *
  * Matching: children in order, an element matches an old one with the same tag, id and first class (a few old nodes
  * may be skipped to find it: a toast added at the top does not shift everything below). Attributes are set only when
- * they differ. Things the page adds to a screen after it is drawn are left where they are ("decorations": key caps,
- * the "more below" tab, a chain's sparks); `data-kb` (key caps added) is kept.
+ * they differ. Things the page adds to a screen after it is drawn are left where they are ("decorations": key caps
+ * added by hotkeys.ts, the "more below" tab, a chain's sparks); `data-kb` (key caps added) is kept.
  *
  * The caller keeps behaviour the same as a fresh render: listeners are delegated on #panel, and code that binds
  * to an element after a render must not bind twice (see `once`).
@@ -18,7 +18,17 @@ const DECORATION = ['kb-hint', 'more-below', 'cg-fade', 'cg-spark', 'hud-float']
 const KEEP_ATTRS = new Set(['data-kb']);
 const LOOKAHEAD = 6;
 
-const isDecoration = (n: Node) => n.nodeType === 1 && DECORATION.some((c) => (n as Element).classList.contains(c));
+/**
+ * A key cap is a decoration only when the page added it (hotkeys.ts decorate marks it `data-deco`): a cap written in
+ * a screen's own HTML (the Reroll and Fight buttons' kbd) is an ordinary node. Treated as a decoration, the old one
+ * was never matched nor removed, so every render added one more cap to the button.
+ */
+const isDecoration = (n: Node) => {
+  if (n.nodeType !== 1) return false;
+  const e = n as Element;
+  if (e.classList.contains('kb-hint')) return e.hasAttribute('data-deco');
+  return DECORATION.some((c) => e.classList.contains(c));
+};
 
 function keyOf(n: Node): string {
   if (!(n instanceof Element)) return `#${n.nodeType}`;

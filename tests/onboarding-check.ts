@@ -243,6 +243,14 @@ const K = await import('../src/web/features/chain/gameKey');
   try { await crypto.subtle.exportKey('pkcs8', pair.privateKey); } catch { exported = false; }
   check('game key: a key made non-extractable cannot be read back (what gameKey.ts stores in IndexedDB)', !exported);
 }
+// a new season: everyone in again as a new player (chain.ts NEW_PLAYER_MARK): the demo and the per-wallet story and
+// guide marks go; the server game's own marks (no wallet suffix) and other keys stay
+{
+  const gone = ['mm.onboard.demoDone', 'mm.story.prologue.v1:4VnRvhCPKcybwq9WPPyvRhueeffFjJDbJscTyxHdB3GW', 'mm.story.zones.v1:M5uq', 'mm.guide.v1:M5uq'];
+  const kept = ['mm.story.prologue.v1', 'mm.story.zones.v1', 'mm.guide.v1', 'mm.tutorial.v1', 'mm.onboard.demoDone.x', 'arena.chain.key.M5uq', 'mm.lang'];
+  check('new season: the new-player marks are cleared', gone.every((k) => C.NEW_PLAYER_MARK.test(k)), gone.filter((k) => !C.NEW_PLAYER_MARK.test(k)).join(' '));
+  check('new season: the server game\'s marks and the game keys are kept', kept.every((k) => !C.NEW_PLAYER_MARK.test(k)), kept.filter((k) => C.NEW_PLAYER_MARK.test(k)).join(' '));
+}
 // the onboarding source: no treasury, only the public faucet; no RPC airdrop left
 const chainSrc = fs.readFileSync('src/web/features/chain/chain.ts', 'utf8') + fs.readFileSync('src/web/features/chain/chainUi.ts', 'utf8') + fs.readFileSync('src/web/features/chain/onboardUi.ts', 'utf8');
 check('faucet: the public faucet only (faucet.solana.com); the broken RPC airdrop button is gone', chainSrc.includes("FAUCET_URL = 'https://faucet.solana.com/'") && !/chainAirdrop|data-g="airdrop"/.test(chainSrc) && !/treasury/i.test(chainSrc));

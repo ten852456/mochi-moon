@@ -8,7 +8,8 @@
 // (seasonSetup.ts: the committed secret, the accounts, the TEE hand-over, the start).
 // Buffer for web3.js and the instruction data, before @solana/web3.js (the game page gets it from chain.ts)
 import '../features/chain/chainPolyfill';
-import { Connection, PublicKey, Transaction, TransactionInstruction, type AccountMeta } from '@solana/web3.js';
+import { baseConnection, confirmPolling } from '../features/chain/rpcFallback';
+import { PublicKey, Transaction, TransactionInstruction, type AccountMeta } from '@solana/web3.js';
 import { esc } from '../ui/html';
 import { addPoolShards, MAX_SHARDS, POOL_SEATS, readPoolShards, readSetupForm, runSetup, setupCardHTML, type SetupCtx, type SetupPhantom } from './seasonSetup';
 import { isConfig, isGameSeason, isLegacySeason, readConfig, readGameSeason, readLegacySeason, S, SEASON_STATES as STATES, type ConfigView, type SeasonRow } from '../features/chain/seasonConfig';
@@ -82,7 +83,7 @@ async function loadNet(): Promise<Net> {
 
 async function snapshot() {
   net ??= await loadNet();
-  const program = new PublicKey(net.program), c = new Connection(net.rpc, 'confirmed');
+  const program = new PublicKey(net.program), c = baseConnection(net);
   const pda = (...s: Uint8Array[]) => PublicKey.findProgramAddressSync(s, program)[0];
   const config = pda(enc('config'));
   const programData = PublicKey.findProgramAddressSync([program.toBytes()], LOADER)[0];
@@ -292,7 +293,8 @@ function bind(s: Snap, rerender: (html: string) => void) {
           tx.recentBlockhash = (await s.c.getLatestBlockhash('confirmed')).blockhash;
           const signed = await phantom!.signTransaction(tx);
           const sig = await s.c.sendRawTransaction(signed.serialize());
-          await s.c.confirmTransaction(sig, 'confirmed');
+          const r = await confirmPolling(s.c, sig);
+          if (r.value.err) throw new Error(`refused · ${JSON.stringify(r.value.err)} · ${sig}`);
           status = `${name} confirmed · ${sig}`;
         } catch (e) {
           const logs = (e as { logs?: string[] }).logs ?? [];

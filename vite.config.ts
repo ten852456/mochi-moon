@@ -1,9 +1,10 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { siteFacts } from './src/web/landing/siteFacts';
 import { wikiFacts } from './src/web/wiki/wikiFacts';
 import { expandMedia } from './src/web/app/breakpoints';
+import { withKeyedRpc } from './src/shared/chainRpc';
 
 /** the game version (package.json) for the client: release notes and the "new version" banner */
 const VERSION = JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8')).version as string;
@@ -30,6 +31,20 @@ export default defineConfig({
         server.middlewares.use((req, _res, next) => {
           if (req.url) req.url = req.url.replace(/^\/(play|admin|wiki|playtest)(?=$|\?|#)/, '/$1/');
           next();
+        });
+      },
+    },
+    {
+      // dev only: /chain.json with the keyed Solana RPC (SOLANA_RPC in .env.local, git-ignored), as the server does
+      name: 'chain-rpc',
+      configureServer(server) {
+        const env = { ...loadEnv('development', import.meta.dirname, 'SOLANA_'), ...process.env };
+        if (!env.SOLANA_RPC) return;
+        server.middlewares.use((req, res, next) => {
+          if (req.method !== 'GET' || req.url?.split('?')[0] !== '/chain.json') return next();
+          res.setHeader('content-type', 'application/json');
+          res.setHeader('cache-control', 'no-store');
+          res.end(withKeyedRpc(readFileSync(page('public/chain.json'), 'utf8'), env));
         });
       },
     },

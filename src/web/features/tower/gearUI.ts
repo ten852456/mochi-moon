@@ -375,6 +375,20 @@ function bestFor(g: GearItem, team: string[]): string {
   }
   return best;
 }
+/** the climb's equipment rewards as short chips (boss drops, gift, light shards) for the end-of-climb card */
+export function gearRewardChips(c: TowerClimbView): string[] {
+  const out: string[] = [];
+  for (const d of c.rewards.gear ?? []) {
+    if ('item' in d) {
+      const g = items().find((x) => x.id === d.item.id) ?? d.item;
+      out.push(`<span class="tw-rw tw-gear">${cell(g, g.slot, 'mini', true)}<b style="color:${TIER_COL[g.tier]}">${esc(gearName(g))} · T${g.tier}</b></span>`);
+    } else if ('parts' in d) out.push(`<span class="tw-rw">${SLOT_ICON[d.slot]}<b>${L(`วัตถุดิบ${SLOT_WORD[d.slot]()} +${d.parts}`, `${SLOT_WORD[d.slot]()} parts +${d.parts}`)}</b></span>`);
+    else out.push(`<span class="tw-rw">${SLOT_ICON.weapon}<b>${L(`อุปกรณ์ T${d.tier} (เลือกประเภทเอง)`, `T${d.tier} equipment (you pick the type)`)}</b></span>`);
+  }
+  const lit = c.rewards.light;
+  if (lit?.shards) out.push(`<span class="tw-rw">${LANTERN}<b>${L(`เศษแสง +${lit.shards}`, `Light shards +${lit.shards}`)}</b></span>`);
+  return out;
+}
 export function climbGearHTML(c: TowerClimbView): string {
   if (!gearOpen() || !c.counted) return '';
   const gear = vault!.gear!;

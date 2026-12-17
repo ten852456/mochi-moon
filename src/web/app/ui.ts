@@ -1,5 +1,4 @@
 import { randomAiBuild } from '../../sim/bot';
-import * as EG from '../features/town/eggs';
 import { SIM_VERSION, cdTicks, simCarries, simulate } from '../../sim/combat';
 import { HEROES, HEROES_BY_ID, inLine, lineAffinity, ultGain, ultLevel, ultLv2Need, ultRuleText } from '../../sim/heroes';
 import { RULES, rulesOf, type RulesId } from '../../sim/rules';
@@ -3739,10 +3738,8 @@ let leaveDemoTo: View = 'town';
 function renderTowerClimb() {
   const c = TU.lastClimb();
   const t = stage.tower!;
-  const rw = c?.rewards;
-  const got = rw && t.mode === 'tower' ? [rw.ore ? `${IC.resImg('ore')} +${rw.ore}` : '', rw.moonstone ? `${IC.resImg('moonstone')} +${rw.moonstone}` : ''].filter(Boolean).join(' · ') : '';
-  // the eggs this climb dropped: shown once the whole tower is in view (after the floors played)
-  const eggs = rw && t.mode === 'tower' ? EG.eggsGotHTML(rw.eggs ?? [], rw.eggsMissed ?? 0, 'tc-eggs') : '';
+  // the climb is over (the whole tower in view): what it earned, on the scene itself, so a phone (drawer closed) sees it
+  const done = c && t.mode === 'tower' ? TU.climbDoneHTML(c) : '';
   const room = t.mode === 'room';
   // the detail panel is a drawer like the shop's skills (owner 2026-12-10: "hide it and show when hover only"): the
   // fight takes the width, a tab peeks in at the right edge, pointing at it (or tapping it) slides the panel out
@@ -3754,12 +3751,12 @@ function renderTowerClimb() {
     ${feedbackBtnHTML('small ghost')}
   </div>`;
   return `<div class="fightv tclimbv tc-peek${climbDrawer ? ' tc-open' : ''}">
-  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${ctl}</div>
+  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${ctl}${done}</div>
   <aside class="fv-side glass tc-drawer" id="tc-drawer" aria-label="${esc(L('รายละเอียดการปีน', 'Climb details'))}">
   <button class="tc-pk" data-a="tcDrawer" aria-expanded="${climbDrawer}" aria-controls="tc-drawer" title="${esc(L('รายละเอียดการปีน', 'Climb details'))}">${TU.climbPeekHTML(t.mode, t.roomN)}<span class="tc-pk-arrow" aria-hidden="true">◂</span></button>
   <div class="tc-body">
   <div class="tw tc-info">${TU.climbInfoHTML(t.mode, t.roomN)}</div>
-  <p id="tc-now" class="small">${esc(climbNow)}</p>${got ? `<p class="small">${got}</p>` : ''}${eggs}
+  <p id="tc-now" class="small">${esc(climbNow)}</p>
   ${room || t.mode === 'intro' ? `<div class="actions"><button class="small" data-a="tcTower">🗼 ${L('ดูทั้งหอ', 'Tower view')}</button></div>` : ''}
   ${t.mode === 'tower' ? `<p class="small muted">${L('ลากขึ้นลงเพื่อดูแต่ละชั้น · แตะชั้นที่มีไฟเพื่อดูไฟต์', 'Drag up and down to see each floor · tap a lit floor to watch its fight')}</p>` : ''}
   <div class="actions"><button class="primary" data-a="tcBack" data-key="Enter Escape">${t.mode === 'tower' ? L('ดูผลและรางวัล', 'Result and rewards') : L('ข้ามไปดูผล', 'Skip to the result')}</button></div>

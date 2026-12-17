@@ -24,7 +24,7 @@ import { MONSTERS_BY_ID } from '../../../sim/monsters';
 import { SKILLS, nodeOf } from '../../../sim/skills';
 import { TOWER_DAY, TOWER_FLOORS } from '../../../sim/tower';
 import type { TowerFightOut } from '../../../sim/towerFight';
-import { BOSS_FLOOR, FLOORS, SKILL_BY_ID, STARTER, afterFloor, demoBuild, fightFloor, fightOut, floorLog, newDemo, pickSkill, picksFor, validDemo, type DemoState } from './demoSim';
+import { BOSS_FLOOR, FLOORS, SKILL_BY_ID, STARTER, afterFloor, demoBuild, demoRewards, fightFloor, fightOut, floorLog, newDemo, pickSkill, picksFor, validDemo, type DemoState } from './demoSim';
 import './demo.css';
 
 const RUN_KEY = 'mm.demo.run';
@@ -264,10 +264,24 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
   const pop = (html: string) => {
     box.querySelector('.dm-pop')?.remove();
     if (html) box.insertAdjacentHTML('beforeend', `<div class="dm-pop" role="dialog" aria-modal="true">${html}</div>`);
-    box.querySelector<HTMLElement>('.dm-pop button')?.focus();
+    // the pick card itself takes the focus, not its first skill: no skill looks chosen before a tap (owner 2026-12-17:
+    // no keyboard highlight or selection of skills in the demo); other cards focus their button
+    const card = box.querySelector<HTMLElement>('.dm-pop .dm-pick');
+    if (card) {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+    } else box.querySelector<HTMLElement>('.dm-pop button')?.focus();
   };
 
-  // the fall: black over the scene (under the story's layer), kept until the story ends
+  // the demo's last screen: what this run earned (demoRewards), and that it stays in the demo
+const rewardsHTML = (r: { cleared: number[]; coins: number; skills: string[] }) => `<div class="dm-got" aria-label="${L('รางวัลจากเดโม', 'Demo rewards')}">
+  <h3>${L('รางวัลจากการผจญภัยนี้', 'Rewards from this run')}</h3>
+  <div class="dm-got-row"><span class="dm-got-coin"><i aria-hidden="true">🪙</i><b>${r.coins}</b> ${L('เหรียญ', 'coins')}</span><span>${r.cleared.length ? L(`ผ่าน ${r.cleared.length} ชั้น (F${r.cleared[0]}–F${r.cleared[r.cleared.length - 1]})`, `${r.cleared.length} floor${r.cleared.length > 1 ? 's' : ''} cleared (F${r.cleared[0]}–F${r.cleared[r.cleared.length - 1]})`) : L('ยังไม่ผ่านชั้นไหน', 'No floor cleared')}</span></div>
+  <div class="dm-got-skills">${r.skills.map((k) => `<span><img src="${skillIcon(k)}" alt="">${esc(skillName(k))}</span>`).join('')}</div>
+  <em>${L('ของในเดโมอยู่ในเดโมเท่านั้น เกมจริงเริ่มใหม่ของคุณเอง', 'Demo rewards stay in the demo: your own game starts fresh.')}</em>
+</div>`;
+
+// the fall: black over the scene (under the story's layer), kept until the story ends
   const dark = document.createElement('div');
   dark.className = 'dm-dark';
   const finish = (how: 'done' | 'skipped') => {
@@ -299,14 +313,13 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
     });
   };
 
-  // on the document: the keys work wherever the focus is (1-3 pick a skill)
+  // skills are picked by tap or click only (owner 2026-12-17): the number keys select nothing and highlight nothing.
+  // While the pick card is up they are still kept from the game underneath (its own shortcuts).
   function onKey(ev: KeyboardEvent) {
     if (stopped || !pick || !state.offer || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    const i = Number(ev.key) - 1;
-    if (i >= 0 && i < state.offer.length) {
+    if (/^[0-9]$/.test(ev.key)) {
       ev.preventDefault();
       ev.stopPropagation();
-      pick(state.offer[i]);
     }
   }
   document.addEventListener('keydown', onKey, true);
@@ -342,10 +355,11 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
         fall.setAttribute('role', 'status');
         fall.innerHTML = `<b>${L('อัศวินล้มลงแล้ว…', 'The Knight has fallen…')}</b>
           <span>${L('แม่สไลม์ยักษ์แข็งแกร่งเกินกว่าที่ใครคนเดียวจะรับไหว', 'Big Mama Slime was too strong for one hero alone.')}</span>
+          ${rewardsHTML(demoRewards(state))}
           <small>${L('แต่เรื่องราวของหอคอยแห่งจันทร์ เพิ่งเริ่มต้นเท่านั้น', 'But the story of the Moon Tower is only beginning.')}</small>`;
         document.body.appendChild(fall);
         box.classList.add('dm-quiet');
-        await wait(3000);
+        await wait(4500); // long enough to read what the run earned
         if (stopped) { fall.remove(); return; }
         document.body.appendChild(dark);
         await wait(3600);
@@ -364,7 +378,7 @@ export async function runKnightDemo(host: DemoHost): Promise<'done' | 'skipped'>
           pop(`<div class="dm-card dm-pick">
             <h2>${first ? L('ก่อนเข้าหอคอย เลือกสกิลเพิ่ม 1 อย่าง', 'Before the Tower: pick one more skill') : L(`ผ่านชั้น ${state.floor}! เลือกสกิลเพิ่ม 1 อย่าง`, `Floor ${state.floor} cleared! Pick one more skill`)}</h2>
             <p>${first ? L(`อัศวินมี "${skillName(STARTER.id)}" อยู่แล้ว`, `The Knight already has ${skillName(STARTER.id)}.`) : L('อัศวินพักที่โคมไฟ เลือดเต็ม ชั้นต่อไปยากขึ้น', 'The Knight rests at the lantern and heals up. The next floor is harder.')}</p>
-            <div class="dm-skills">${offer.map((k, i) => { const s = SKILL_BY_ID[k]; return `<button type="button" class="dm-skill ${s.kind}" data-k="${k}" data-tip="k:${k}"><img src="${skillIcon(k)}" alt=""><b>${esc(L(s.th, s.en))}</b><small>${esc(L(s.thDesc, s.enDesc))}</small><kbd>${i + 1}</kbd></button>`; }).join('')}</div>
+            <div class="dm-skills">${offer.map((k) => { const s = SKILL_BY_ID[k]; return `<button type="button" class="dm-skill ${s.kind}" data-k="${k}" data-tip="k:${k}" tabindex="-1"><img src="${skillIcon(k)}" alt=""><b>${esc(L(s.th, s.en))}</b><small>${esc(L(s.thDesc, s.enDesc))}</small></button>`; }).join('')}</div>
           </div>`);
         });
         pick = null;

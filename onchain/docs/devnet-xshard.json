@@ -1,0 +1,525 @@
+{
+ "made": "2026-12-18T07:48:02.481Z",
+ "program": "CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS",
+ "rpc": "keyed devnet RPC (not stored)",
+ "note": "DEVNET + MagicBlock TEE, real VRF oracle. cb.cu = the VRF callback transaction's computeUnitsConsumed; cb.limit = the CU limit the program ran with in it (from its log).",
+ "log": [
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9234
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9300
+  },
+  {
+   "wallet": 2,
+   "owner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 2,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9309
+  },
+  {
+   "wallet": 3,
+   "owner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 3,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9209
+  },
+  {
+   "wallet": 4,
+   "owner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 4,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 11582
+  },
+  {
+   "wallet": 5,
+   "owner": "G17VwNZgD5VgZMqkHxrWXdV9tvBNvujFBubw9W36dXCM",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 5,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9310
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "connect",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9358
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "guided",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "guidedOffer": true,
+   "ok": false,
+   "error": "Error: ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async chainRoll (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1486:15)\n    at async Module.chainFight (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1505:13)\n    at async fight (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:104:13)\n    at async wor",
+   "ms": 124236
+  },
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "guided",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "guidedOffer": true,
+   "ok": false,
+   "error": "Error: ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async chainRoll (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1486:15)\n    at async Module.chainFight (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1505:13)\n    at async fight (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:104:13)\n    at async wor",
+   "ms": 125549
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "guided",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "guidedOffer": true,
+   "ok": false,
+   "error": "Error: ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async chainRoll (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1486:15)\n    at async Module.chainFight (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1505:13)\n    at async fight (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:104:13)\n    at async wor",
+   "ms": 126171
+  },
+  {
+   "wallet": 2,
+   "owner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+   "phase": "guided",
+   "season": 8,
+   "shard": 0,
+   "seat": 2,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "guidedOffer": true,
+   "ok": false,
+   "error": "Error: ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async chainRoll (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1486:15)\n    at async Module.chainFight (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1505:13)\n    at async fight (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:104:13)\n    at async wor",
+   "ms": 126173
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "run",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่\n    at Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1374:102)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:154:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 5479
+  },
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่\n    at Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1374:102)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:154:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 2635
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่\n    at Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1374:102)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:154:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 2685
+  },
+  {
+   "wallet": 2,
+   "owner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 2,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่\n    at Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1374:102)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:154:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 2698
+  },
+  {
+   "wallet": 3,
+   "owner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 3,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 306,
+     "reqSig": "2hDTqBdoo83saXGMjvpwdkaFPGq2YUMZBvWZhr3VbVPFqbGaRa46MMLTSJDq8ruDPdKphQvWBdFEd5NuaRFqEPS4",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 283,
+     "reqSig": "NVygN76PhVWvynGwr9PMANqmgfNotnkJTdhRatc9L3RETMCBeiMojM5kRXzW5FtfNtTPbSASPA3Tb11FPJMSjkQ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 275,
+     "reqSig": "3PPp7JMDGmrmrF6om5i23g4wqyj832YziSQKCMSCJKYvuuvC73afJGNknMKbvinUEayEDhc4mLeBEsgD9HBtQscJ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 312,
+     "reqSig": "66mJXu3WJobWkaKFGLxMGo4ruXoRhuxHeNFwPdg8mm7jgCtkd94nrVJfohy12zXJAvCbNKF9fM4vRCrEgzz9tkK9",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 330,
+     "reqSig": "5BAPccvgBiQfEiY5Mj6G4PjeuwyiHkJtM1Yi1jZPdfJ3kKXqsMx3DNxZJZEa78yzMmdMBkuKND9xEYN5oCV4wH4z",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 370,
+     "reqSig": "3Te1B7S8NEjCqXao7Jzq6CJNxnz4T1wjwoKU7b6ysAz3vgYTtYueqXKD6xiJuwh3Gk9dRPx86p41NQCjCUGoXvwp",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 309,
+     "reqSig": "2KQdLnT6GqrmeCivQ9xEjrjpHANvCENNthEJvAvsucAQzGHiKFSq2a3YQa4TUmzmyfPXRnVwvSQvtPtB83we4FGc",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 304,
+     "reqSig": "3vnxLwPveMxYxZGiroFbttwbmt7ZzyUVyQWa2y3mWUjHKno8eZJN8EmU3NiiTzB9XSpRggA1Yfw2wQntsLJMvsTu",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 316,
+     "reqSig": "LusZC9GSgdBUzn3fg3TvC84rntmFkWtEsiPiV2HaS3iqJ9sNf9kaDD3PqH8YWKwv6PziU6Hsm9gcWCr27ZVKuhY",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 278,
+     "reqSig": "4d1GtN8BAus7Ux2GDT5jermqSVV6h2N2t3zp34vS47JdK4g63Q7AuNoHQErQ2qjr8xbZc1CdjTwT7VURSpym9sSV",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 340,
+     "reqSig": "62EzmNkkAvTU1rt1AJ17UF9sUh1WKeeayN1jEuePnwTpBaZtK7m9ewcmgwt2nTBb5E3BL1hZfCMthyrpr5RBvTm3",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 39289,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 3,
+   "losses": 8,
+   "ms": 131349
+  }
+ ]
+}

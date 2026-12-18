@@ -1,4 +1,5 @@
 // The guided run's training fight against the program's heap, on a LOCAL validator (program built with feature
+// CALLBACK_CU=300000: run the fight callback under the MagicBlock VRF oracle's CU limit (vrf-oracle processor.rs).
 // "local": the season admin answers randomness with local_vrf / local_apply, the same code as the VRF callbacks).
 // Each wallet starts a guided run (begin_guided), buys nothing (a day-1 build with no skill loses every training
 // try, so the callback runs all 8 tries and then the fight: 9 fight simulations in one instruction) and fights.
@@ -30,7 +31,7 @@ const sys = R(SystemProgram.programId);
 const checks: [string, boolean][] = [];
 const check = (name: string, ok: boolean, detail = '') => { checks.push([name, ok]); console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${detail ? ' · ' + detail : ''}`); };
 async function send(signers: Keypair[], name: string, data: Buffer[], keys: Meta[]) {
-  const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), new TransactionInstruction({ programId: PROGRAM, keys, data: Buffer.concat([disc(name), ...data]) }));
+  const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: name === 'local_apply' && process.env.CALLBACK_CU ? Number(process.env.CALLBACK_CU) : 1_400_000 }), new TransactionInstruction({ programId: PROGRAM, keys, data: Buffer.concat([disc(name), ...data]) }));
   tx.feePayer = signers[0].publicKey;
   tx.recentBlockhash = (await c.getLatestBlockhash()).blockhash;
   tx.sign(...signers);

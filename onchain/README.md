@@ -211,7 +211,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-17, slot 534001584) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,387,880 B (code sha256 `0264d28a…`, the same on Solana and the TEE), branch feat/tower-floor-rewards (main + pool shards + Tower floor stardust; sim v23, layout 7, Tower 2), season 7, market shards made | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-18, slot 534346643) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,346,824 B (sha256 `531c5930…`, the same on Solana and the TEE), branch fix/guided-run-heap-and-devnet-validation (cross-shard matchmaking, layout 8, + the heap fix; sim v23, Tower 2), season 8 (3 shards); docs/DEVNET-LAYOUT8.md | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL. (2026-12-09: the copy was retargeted with the Windows node
@@ -386,6 +386,7 @@ npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (94 
                                               # practice / counted climb with a worn Seal, Overtime, the market sold
                                               # between two wallets (fee burned), repeated and stale calls refused
 npx tsx onchain/engine/bench/guided-heap-e2e.mts [rpc] [n] # guided runs that buy nothing: 9 training fights in one
+                                              # callback (CALLBACK_CU=300000: the VRF oracle's limit)
                                               # callback on the program heap (src/heap.rs); responder NOT running
 npx tsx onchain/engine/bench/xshard-e2e.mts   # cross-shard matchmaking: 13 wallets over 3 shards, fights rolled over
                                               # shards, never the own ghost, WrongShard / DefensePending / replay

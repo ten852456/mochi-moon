@@ -180,5 +180,7 @@ allocator). The program binary shrank by 63,304 B (1,425,280 → 1,361,976 B, sa
 Tests: `cargo test -p mochi-game --test heap` (9 fights in a row; 250 training fights with all 8 tries lost and 246
 with 4 to 7 lost then a win, each compared with the system allocator's result and replayed on the never-free
 allocator; 64 fights in a row) and `onchain/engine/bench/guided-heap-e2e.mts` (local validator, SBF: guided runs that
-buy nothing, so every try is lost). Not verified: whether the MagicBlock VRF oracle's callback transaction allows
-the ~410,000 CU of a 9-fight training callback (a normal fight callback is up to ~190,000 CU).
+buy nothing, so every try is lost). Checked on devnet 2026-12-18 (DEVNET-LAYOUT8.md): it does
+NOT fit there. MagicBlock's VRF oracle gives a callback transaction 300,000 CU (400,000 for a high-priority request),
+and the 9-fight training callback needs about 400,000 in the program alone; the heap is no longer the limit, the CU
+budget is. Fix options are in DEVNET-LAYOUT8.md §4.

@@ -6,6 +6,9 @@
 // --id N: continue season N (a Draft or Scheduled one made by an earlier run); default: a new one (Config.count + 1).
 // The season secret is SAVED to DEVNET_KEYS (season_<id>) before the season is created, so a rerun can still set it.
 // The running season, if any, is ended first only with --take-over.
+// --shards N (default 1): pool shards 0 … N-1, made in order (init_pool: shard == GameSeason.pools), delegated and public
+// on the TEE. Run again with a larger N on an Active season to add shards to it (layout 8). PROGRAM_ID=<id> for
+// another program than the default devnet one.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import bs58 from 'bs58';
@@ -21,7 +24,7 @@ const DLP = new PublicKey('DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh');
 const PERMISSION_PROGRAM = new PublicKey('ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1');
 const MAGIC_VAULT = new PublicKey('MagicVau1t999999999999999999999999999999999');
 const MAGIC_PROGRAM = new PublicKey('Magic11111111111111111111111111111111111111');
-const DAYS = Number(arg('--days') ?? 30), TAKE_OVER = process.argv.includes('--take-over');
+const DAYS = Number(arg('--days') ?? 30), TAKE_OVER = process.argv.includes('--take-over'), SHARDS = Math.max(1, Number(arg('--shards') ?? 1));
 if (!process.env.ADMIN_KEY || !process.env.DEVNET_KEYS) throw new Error('set ADMIN_KEY=<game admin keypair> and DEVNET_KEYS=<file>');
 const admin = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(process.env.ADMIN_KEY, 'utf8'))));
 const KEYS = process.env.DEVNET_KEYS;
@@ -112,19 +115,31 @@ if (!have.pool) inits.push(LC.ix.initPool(admin.publicKey, ID, SHARD));
 if (!have.monument) inits.push(LC.ix.initMonument(admin.publicKey, ID));
 if (!have.board) inits.push(LC.ix.initBoard(admin.publicKey, ID));
 if (inits.length) await send(base, inits, 'ranking, pool, monument, Tower board');
-const kindArgs = (k: number) => [u8(k), sid, u16(SHARD)];
-const delegateIx = (kind: number, a: PublicKey, withSeason: boolean) => mk('delegate', kindArgs(kind), [
+// the other pool shards (1 … SHARDS-1), in order: GameSeason.pools says how many exist
+const poolAt = (n: number) => pdaOf([Buffer.from('pool'), sid, u16(n)]);
+const POOLS_AT = 8 + 32 + 4 + 8 + 8 + 32 + 1 + 1 + 2 + 2 + 2 + 8 + 8 + 8 + 8 + 8 + 32;
+const madePools = async () => (await retry('season', () => base.getAccountInfo(acc.season, 'confirmed')))!.data.readUInt16LE(POOLS_AT);
+for (let n = await madePools(); n < SHARDS; n = await madePools()) {
+  const batch = Array.from({ length: Math.min(4, SHARDS - n) }, (_, i) => LC.ix.initPool(admin.publicKey, ID, n + i));
+  await send(base, batch, `pool shards ${n}…${n + batch.length - 1}`);
+}
+const extra = Array.from({ length: SHARDS - 1 }, (_, i) => i + 1);
+const kindArgs = (k: number, shard = SHARD) => [u8(k), sid, u16(shard)];
+const delegateIx = (kind: number, a: PublicKey, withSeason: boolean, shard = SHARD) => mk('delegate', kindArgs(kind, shard), [
   R(admin.publicKey, true), R(withSeason ? acc.season : PROGRAM),
   W(pdaOf([Buffer.from('buffer'), a.toBuffer()])), W(pdaOf([Buffer.from('delegation'), a.toBuffer()], DLP)), W(pdaOf([Buffer.from('delegation-metadata'), a.toBuffer()], DLP)),
   W(a), R(VALIDATOR), R(withSeason ? LC.config : PROGRAM), R(PROGRAM), R(DLP), R(SystemProgram.programId),
 ]);
-const permissionIx = (kind: number, a: PublicKey, withSeason: boolean) => mk('set_permission', kindArgs(kind), [
+const permissionIx = (kind: number, a: PublicKey, withSeason: boolean, shard = SHARD) => mk('set_permission', kindArgs(kind, shard), [
   W(admin.publicKey, true), R(withSeason ? acc.season : PROGRAM), W(a), W(pdaOf([Buffer.from('permission:'), a.toBuffer()], PERMISSION_PROGRAM)), R(PERMISSION_PROGRAM), W(MAGIC_VAULT), R(MAGIC_PROGRAM),
   R(withSeason ? LC.config : PROGRAM),
 ]);
 const KIND = { ss: 2, pool: 3, ranking: 4, monument: 6, board: 9 } as const;
 have = await infos();
 const dels = order.filter((k) => !have[k]?.owner.equals(DLP)).map((k) => delegateIx(KIND[k], acc[k], k === 'ss'));
+const extraInfos = extra.length ? await retry('pools', () => base.getMultipleAccountsInfo(extra.map(poolAt), 'confirmed')) : [];
+const freshPools = extra.filter((_, i) => !extraInfos[i]?.owner.equals(DLP));
+dels.push(...freshPools.map((n) => delegateIx(KIND.pool, poolAt(n), false, n)));
 for (let i = 0; i < dels.length; i += 3) await send(base, dels.slice(i, i + 3), 'delegate to the TEE');
 if (!dels.length) console.log('OK already delegated');
 
@@ -135,13 +150,14 @@ const login = await retry('TEE login', async () => (await fetch(`${TEE}/auth/log
 if (!login.token) throw new Error('TEE login ' + JSON.stringify(login));
 const tee = new Connection(`${TEE}?token=${login.token}`, { commitment: 'confirmed', disableRetryOnRateLimit: true });
 for (let i = 0; ; i++) {
-  const seen = await retry('TEE accounts', () => tee.getMultipleAccountsInfo([acc.pool, acc.ranking, acc.monument, acc.board]));
+  const seen = await retry('TEE accounts', () => tee.getMultipleAccountsInfo([acc.pool, acc.ranking, acc.monument, acc.board, ...freshPools.map(poolAt)]));
   if (seen.every((a) => !!a)) break;
   if (i > 60) throw new Error('the season accounts did not reach the TEE in 3 minutes: run again');
   await sleep(3000);
 }
-// the TEE can need a moment after the delegation: a few tries
-for (let i = 0; ; i++) {
+// the TEE can need a moment after the delegation: a few tries (the season's own accounts: only on the first run)
+const seasonPermsDone = s.state === STATE.ACTIVE;
+for (let i = 0; !seasonPermsDone; i++) {
   try {
     await send(tee, [permissionIx(KIND.ss, acc.ss, true), permissionIx(KIND.pool, acc.pool, false), permissionIx(KIND.ranking, acc.ranking, false)], 'TEE permissions (season secret private; pool, ranking public)');
     await send(tee, [permissionIx(KIND.monument, acc.monument, false), permissionIx(KIND.board, acc.board, false)], 'TEE permissions (monument, Tower board public)');
@@ -152,7 +168,21 @@ for (let i = 0; ; i++) {
     await sleep(10_000);
   }
 }
-try {
+// the new pool shards: public on the TEE, like shard 0
+for (let i = 0; i < freshPools.length; i += 3) {
+  const part = freshPools.slice(i, i + 3);
+  for (let k = 0; ; k++) {
+    try {
+      await send(tee, part.map((n) => permissionIx(KIND.pool, poolAt(n), false, n)), `TEE permissions (pool shards ${part.join(', ')} public)`);
+      break;
+    } catch (e) {
+      if (k >= 10) throw e;
+      console.log(`   permissions not yet (${String((e as Error).message).slice(0, 120)}): again in 10 s`);
+      await sleep(10_000);
+    }
+  }
+}
+if (!seasonPermsDone) try {
   await send(tee, [LC.ix.setSecret(admin.publicKey, ID, secret)], 'set_season_secret');
 } catch (e) {
   if (!/"Custom":6000\b|BadStatus/.test(String((e as Error).message))) throw e;
@@ -176,4 +206,4 @@ if (s.state === STATE.SCHEDULED) {
 }
 const done = (await retry('Config', () => LC.readConfig()))!;
 s = (await seasonNow())!;
-console.log(`season ${ID}: state ${s.state} (2 = Active) · Config current ${done.current} · ends ${new Date(s.end * 1000).toISOString()}`);
+console.log(`season ${ID}: state ${s.state} (2 = Active) · Config current ${done.current} · pool shards ${await madePools()} · ends ${new Date(s.end * 1000).toISOString()}`);

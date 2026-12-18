@@ -9,7 +9,9 @@ crate-type = ["cdylib", "lib"]
 name = "mochi_game"
 
 [features]
-default = []
+# custom-heap: the program's own allocator (src/heap.rs: a bump allocator that takes back the most recent block;
+# the default one never frees, which ran a guided run's training fight out of heap)
+default = ["custom-heap"]
 # bench-only instructions (forced seed / given opponent) for replaying recorded runs exactly; never in production
 bench = []
 # bench + the engine's compute profile of a Tower fight (bench_tower prof = 1); the probes cost compute themselves
@@ -24,6 +26,11 @@ idl-build = ["anchor-lang/idl-build"]
 custom-heap = []
 custom-panic = []
 anchor-debug = []
+
+# the training fight on the program's heap allocator (tests/heap.rs): one thread owns the heap, so no test harness
+[[test]]
+name = "heap"
+harness = false
 
 [dependencies]
 anchor-lang = { version = "1.0.2", features = ["init-if-needed"] }

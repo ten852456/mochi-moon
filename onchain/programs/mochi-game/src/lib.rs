@@ -49,6 +49,8 @@ pub use duel::*;
 pub mod board;
 /// seasons: Config, the Game Admin and TEE Operator, the season lifecycle (docs/design/SEASON-ADMIN.md)
 pub mod season;
+/// the heap allocator (a bump allocator that takes back the most recent block: fights in a row reuse one state)
+pub mod heap;
 pub use season::*;
 pub use market::*;
 
@@ -1282,6 +1284,9 @@ fn do_apply<'info>(
         pl.known_shards = core::cmp::max(pl.known_shards, rk.seated);
         let hs = hashv(&[&sx.secret[..], &r16[..], &reqb[..], &b"shard"[..]]).to_bytes();
         pl.opp_shard = roll_shard(&hs, pl.known_shards, pl.shard);
+        // local builds: the heap's deepest point in this callback (src/heap.rs; the e2e scripts read it)
+        #[cfg(feature = "local")]
+        msg!("heap peak {} B", heap::peak());
     } else {
         // legal at request time and the state is locked since, so this is accepted; if not, the request is spent anyway
         let ok = apply(run_mut(&mut pl), code, a, b, act_seed);
@@ -1512,7 +1517,7 @@ fn after_actions(pl: &mut Player) {
 /// The guided run's training fight (server/game/match.ts tutorialOpponent): a day-1 bot cut down to its first skill;
 /// a few bots and fight seeds are tried and the first fight the player wins is kept (the last one tried otherwise), so
 /// a new player's first game is a win without changing any combat rule. `seed` is the fight's own seed (first try).
-pub(crate) fn training_opponent(me: &Build, seed: u32, r: &mut u64) -> (Build, u32) {
+pub fn training_opponent(me: &Build, seed: u32, r: &mut u64) -> (Build, u32) {
     let mut rnd = || {
         *r ^= *r << 13;
         *r ^= *r >> 7;

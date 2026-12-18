@@ -150,8 +150,35 @@ which `main` already allows; updated to "in order"), `client-e2e` 10/10, `social
 first try was 102/103: see below). `cost-e2e` 28/29 and `season-client-e2e` 17/18: both stop where the client calls
 `location.reload()` for a new season (main 0e93f04), which the Node stub lacks; not this change.
 
-Found while testing, on `main` too (code unchanged here): the guided run's training fight simulates up to 8 tries
-plus the fight, each allocating a 7,448 B fight state from the program's 32 KiB bump heap, so a training fight whose
-first 4 tries lose panics (`combat.rs` `assert!(!p.is_null())`) on every retry, and that run is stuck. Seen once in
-`game-e2e` (request 30, `ProgramFailedToComplete`). Fix options for the owner: fewer tries (3), reuse one fight
-state across tries, or a larger heap frame (`requestHeapFrame`).
+Found while testing, on `main` too: the guided run's training fight simulates up to 8 tries plus the fight, each
+allocating a 7,448 B fight state from the program's 32 KiB bump heap, so a training fight whose first 4 tries lose
+panicked (`combat.rs` `assert!(!p.is_null())`) on every retry, and that run was stuck. Seen once in `game-e2e`
+(request 30, `ProgramFailedToComplete`). **Fixed** on branch `fix/guided-run-heap-and-devnet-validation`: §8.
+
+## 8. The program's heap (branch fix/guided-run-heap-and-devnet-validation)
+
+Cause: the default allocator Anchor installs (`solana_program_entrypoint::BumpAllocator`) never frees ("I'm a bump
+allocator, I don't free"). A fight keeps its whole state in one zeroed heap block (`combat::simulate_event`,
+7,448 B) that is dropped when the fight ends, but its space never came back: 4 fights in one instruction were the
+most the 32 KiB heap held, and the training fight runs up to 9.
+
+Fix (`programs/mochi-game/src/heap.rs`, feature `custom-heap`, on by default): the same bump allocator (same region,
+same downward bump and alignment), except that freeing the most recent block moves the pointer back over it. A
+fight's state is always the most recent block when it is dropped (the engine allocates nothing during a fight), so
+fights in a row reuse one state. Any other free is ignored, as before, so nothing alive is ever handed out twice.
+No fight code, try count, RNG or rule changes: results are the same bit for bit (checked against the system
+allocator). The program binary shrank by 63,304 B (1,425,280 → 1,361,976 B, same features).
+
+| | before | after |
+|---|---|---|
+| heap per fight in one instruction | +7,448 B each, never freed | 7,448 B once (reused) |
+| fights that fit in one instruction | 4 | any number |
+| training fight, all 8 tries lost (9 fights), SBF on a local validator | panics at the 5th (`!p.is_null()`), run stuck (2/2 wallets) | lands, heap peak 8,288 B (one state + 840 B for Anchor), 4/4 wallets |
+| same, host model (`tests/heap.rs`, real allocation trace) | the never-free replay fails at the 5th fight (it needed 67,032 B) | peak 7,448 B, nothing left after |
+| CU of that callback | — (failed) | 399,115 – 412,122 (9 fight simulations) |
+
+Tests: `cargo test -p mochi-game --test heap` (9 fights in a row; 250 training fights with all 8 tries lost and 246
+with 4 to 7 lost then a win, each compared with the system allocator's result and replayed on the never-free
+allocator; 64 fights in a row) and `onchain/engine/bench/guided-heap-e2e.mts` (local validator, SBF: guided runs that
+buy nothing, so every try is lost). Not verified: whether the MagicBlock VRF oracle's callback transaction allows
+the ~410,000 CU of a 9-fight training callback (a normal fight callback is up to ~190,000 CU).

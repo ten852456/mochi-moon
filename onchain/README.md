@@ -385,6 +385,8 @@ npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (94 
                                               # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
                                               # practice / counted climb with a worn Seal, Overtime, the market sold
                                               # between two wallets (fee burned), repeated and stale calls refused
+npx tsx onchain/engine/bench/guided-heap-e2e.mts [rpc] [n] # guided runs that buy nothing: 9 training fights in one
+                                              # callback on the program heap (src/heap.rs); responder NOT running
 npx tsx onchain/engine/bench/xshard-e2e.mts   # cross-shard matchmaking: 13 wallets over 3 shards, fights rolled over
                                               # shards, never the own ghost, WrongShard / DefensePending / replay
                                               # refusals, post_defense (responder NOT running: it answers itself)

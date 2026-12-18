@@ -26,7 +26,7 @@ check('name accounts: PlayerName 86 B + NameClaim 40 B', SC.SIZES.pname === 86 &
 
 // ---------- devnet, measured: each setup transaction to the lamport ----------
 const tx1 = SC.setupCost({ rate: DEV, make: ['player', 'secret', 'profile'], delegate: ['player', 'secret', 'profile'], topUp: SC.SESSION_TOP_UP, txs: 1 });
-check('devnet setup tx 1 (season account, secret, town, 3 delegations, the old 0.01 key top-up): 42,216,712', tx1.total === 42_216_712, `${tx1.total}`);
+check('devnet setup tx 1 (season account, secret, town, 3 delegations, the old 0.01 key top-up): 42,360,912 (layout 8: Player 6,776 B)', tx1.total === 42_360_912, `${tx1.total}`);
 const tx2 = SC.setupCost({ rate: DEV, make: ['tower'], delegate: ['tower'], topUp: 0, txs: 1 });
 check('devnet setup tx 2 (Tower + delegation): 12,928,208', tx2.total === 12_928_208, `${tx2.total}`);
 const nm = SC.setupCost({ rate: DEV, make: ['name'], delegate: [], topUp: 0, txs: 1 });
@@ -40,27 +40,27 @@ check('devnet: 4 delegation deposits = 12,667,200 (measured)', deposits === 12_6
 // ---------- the new one-time setup (TEE, devnet, no game-key top-up) ----------
 const base: SC.Acct[] = ['player', 'secret', 'profile', 'tower'];
 const onboard = SC.setupCost({ rate: DEV, make: [...base, 'name'], delegate: base, topUp: 0, txs: 3 });
-check('devnet one-time setup (accounts + Tower + name, 3 transactions, 1 approval): 46,133,570 (0.0461 SOL)', onboard.total === 46_133_570, `${onboard.total}`);
-check('it must hold the season account\'s delegation buffer on top (17,633,600), back in the same transaction', onboard.need === onboard.total + 17_633_600, `${onboard.need}`);
+check('devnet one-time setup (accounts + Tower + name, 3 transactions, 1 approval): 46,277,770 (0.0463 SOL)', onboard.total === 46_277_770, `${onboard.total}`);
+check('it must hold the season account\'s delegation buffer on top (17,777,800), back in the same transaction', onboard.need === onboard.total + 17_777_800, `${onboard.need}`);
 check('the game key gets nothing in TEE mode', !onboard.lines.some((l) => l.back === 'logout'));
 const full = SC.setupCost({ rate: DEV, make: [...base, 'name', 'slice', 'slice', 'slice'], delegate: [...base, 'slice', 'slice', 'slice'], topUp: 0, txs: 5 });
-check('devnet full setup (+ Tower fight storage, 5 transactions, still 1 approval): 125,593,818 (0.1256 SOL)', full.total === 125_593_818, `${full.total}`);
+check('devnet full setup (+ Tower fight storage, 5 transactions, still 1 approval): 125,738,018 (0.1257 SOL)', full.total === 125_738_018, `${full.total}`);
 check('the funding guidance holds: 0.1 SOL covers the setup, 0.2 SOL the full setup', onboard.need < 0.1e9 && full.need < 0.2e9 && full.need > 0.1e9, `${SC.sol(onboard.need)} / ${SC.sol(full.need)}`);
-check('the season account and secret rent come back at season end; the deposits are spent', sum(onboard, (l) => l.back === 'season end') === SC.rentOf(DEV, 6720) + SC.rentOf(DEV, 128) && sum(onboard, (l) => l.what.includes('deposit')) === 12_667_200);
+check('the season account and secret rent come back at season end; the deposits are spent', sum(onboard, (l) => l.back === 'season end') === SC.rentOf(DEV, 6776) + SC.rentOf(DEV, 128) && sum(onboard, (l) => l.what.includes('deposit')) === 12_667_200);
 
 // ---------- mainnet (rent 5,080; deposit rate the same) ----------
 const mfresh = SC.setupCost({ rate: MAIN, make: base, delegate: base, topUp: 0, txs: 2 });
-check('mainnet new wallet (no name, no key top-up): 76,707,920 lamports (0.0767 SOL)', mfresh.total === 76_707_920, `${mfresh.total}`);
+check('mainnet new wallet (no name, no key top-up): 76,992,400 lamports (0.0770 SOL)', mfresh.total === 76_992_400, `${mfresh.total}`);
 
 // ---------- a returning wallet: a new season, last season's accounts closed in the same approval ----------
-const back = 34_787_840 + 1_300_480 + 6208;
+const back = 35_072_320 + 1_300_480 + 6208;
 const ret = SC.setupCost({ rate: MAIN, make: ['player', 'secret'], delegate: ['player', 'secret'], topUp: 0, txs: 1, refund: back });
 check('returning wallet: the new season costs what the old one gives back, less its deposits and fees', ret.total === 459 * 6960 * 2 + 6208 + 4096 + 5000 - 6208, `${ret.total}`);
 check('a refund larger than the cost never asks for less than nothing', SC.setupCost({ rate: MAIN, make: [], delegate: [], topUp: 0, txs: 1, refund: 10 ** 9 }).need === 0);
 
 // ---------- the message ----------
 const t = SC.costText(onboard, 20_000_000);
-check('the "not enough SOL" message shows what is needed, what the wallet has and the parts', t.startsWith(`needs ${SC.sol(onboard.need)} SOL, has 0.0200`) && t.includes('season account: 0.0176 (back at season end)') && t.includes('name: 0.0010'), t.slice(0, 160));
+check('the "not enough SOL" message shows what is needed, what the wallet has and the parts', t.startsWith(`needs ${SC.sol(onboard.need)} SOL, has 0.0200`) && t.includes('season account: 0.0178 (back at season end)') && t.includes('name: 0.0010'), t.slice(0, 160));
 
 if (fails) {
   console.error(`chain cost: ${fails} check(s) failed`);

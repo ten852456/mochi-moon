@@ -49,9 +49,12 @@ export interface SetupOpts {
   /** pool shards to make (6 seats each; shard 0 is the one activate_season checks) */
   shards: number;
 }
-/** a pool shard holds 6 players (pool.rs SEATS); the client looks at shards 0 … chain.json `shards`-1 (default 16) */
+/** a pool shard holds 6 players (pool.rs SEATS). The program makes shards in order (init_pool: shard == GameSeason.pools)
+ * and caps them at MAX_POOL_SHARDS (10,922); MAX_SHARDS is only this page's batch size per season, not a rule. */
 export const POOL_SEATS = 6;
-export const MAX_SHARDS = 16;
+export const MAX_SHARDS = 64;
+/** GameSeason (borsh, season.rs): the u16 `pools` (shards made) after the fixed fields */
+const SEASON_POOLS = 8 + 32 + 4 + 8 + 8 + 32 + 1 + 1 + 2 + 2 + 2 + 8 + 8 + 8 + 8 + 8 + 32;
 export const DEFAULT_SHARDS = 4;
 
 const DLP = new PublicKey('DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh');
@@ -180,12 +183,12 @@ async function waitOnTee(tee: Connection, want: PublicKey[]) {
   }
 }
 
-/** the season's pool shards that exist on Solana (0 … MAX_SHARDS-1) */
+/** the season's pool shards that exist on Solana: 0 … GameSeason.pools-1 (the program makes them in order) */
 export async function readPoolShards(x: SetupCtx, id: number): Promise<number[]> {
-  const { poolOf } = calls(x, id);
-  const ids = Array.from({ length: MAX_SHARDS }, (_, i) => i);
-  const infos = await retry(() => x.c.getMultipleAccountsInfo(ids.map(poolOf), 'confirmed'), x.log);
-  return ids.filter((i) => !!infos[i]);
+  const { acc } = calls(x, id);
+  const sa = await retry(() => x.c.getAccountInfo(acc.season, 'confirmed'), x.log);
+  const n = sa && sa.data.length >= SEASON_POOLS + 2 ? new DataView(sa.data.buffer, sa.data.byteOffset, sa.data.byteLength).getUint16(SEASON_POOLS, true) : 0;
+  return Array.from({ length: n }, (_, i) => i);
 }
 
 /**
@@ -196,8 +199,9 @@ export async function addPoolShards(x: SetupCtx, id: number, add: number): Promi
   if (!x.net.tee || !x.net.validator) throw new Error('this network has no TEE in chain.json (tee, validator)');
   const { acc, ix, sys, delegateIx, permissionIx, poolOf } = calls(x, id);
   const have = await readPoolShards(x, id);
-  const from = have.length ? Math.max(...have) + 1 : 0;
-  const to = Math.min(MAX_SHARDS, from + add);
+  // the next shard is the count (init_pool refuses any other), made in this order in the transactions below
+  const from = have.length;
+  const to = from + Math.min(MAX_SHARDS, add);
   // a shard made earlier but not handed over / permitted yet (a stopped run) is finished too
   const pending = have.filter((n) => n > 0);
   const ids = [...pending, ...Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i)];
@@ -206,7 +210,7 @@ export async function addPoolShards(x: SetupCtx, id: number, add: number): Promi
   const sol: TransactionInstruction[][] = [];
   const inits: TransactionInstruction[] = [], dels: TransactionInstruction[] = [];
   for (const [i, n] of ids.entries()) {
-    if (!infos[i]) inits.push(await ix('init_pool', [le(id, 4), le(n, 2)], [W(x.wallet, true), W(pools[i]), sys, R(x.config), R(acc.season)]));
+    if (!infos[i]) inits.push(await ix('init_pool', [le(id, 4), le(n, 2)], [W(x.wallet, true), W(pools[i]), sys, R(x.config), W(acc.season)]));
     if (!infos[i]?.owner.equals(DLP)) dels.push(await delegateIx(K.POOL, pools[i], false, n));
   }
   const fresh = ids.filter((_, i) => !infos[i]?.owner.equals(DLP));
@@ -262,7 +266,7 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   if (first.length) solA.push(first);
   const inits: TransactionInstruction[] = [];
   if (!made.ranking) inits.push(await ix('init_ranking', [sid], [W(me, true), W(acc.ranking), sys, R(config), R(acc.season)]));
-  if (!made.pool) inits.push(await ix('init_pool', [sid, le(SHARD, 2)], [W(me, true), W(acc.pool), sys, R(config), R(acc.season)]));
+  if (!made.pool) inits.push(await ix('init_pool', [sid, le(SHARD, 2)], [W(me, true), W(acc.pool), sys, R(config), W(acc.season)]));
   if (!made.monument) inits.push(await ix('init_monument', [sid], [W(me, true), W(acc.monument), sys, R(config), R(acc.season)]));
   if (!made.board) inits.push(await ix('init_tower_board', [sid], [W(me, true), W(acc.board), sys, R(config), R(acc.season)]));
   if (inits.length) solA.push(inits);
@@ -278,7 +282,7 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   const extraInfos = extra.length ? await retry(() => c.getMultipleAccountsInfo(extraPools, 'confirmed'), x.log) : [];
   const extraInits: TransactionInstruction[] = [];
   for (const [i, n] of extra.entries()) {
-    if (!extraInfos[i]) extraInits.push(await ix('init_pool', [sid, le(n, 2)], [W(me, true), W(extraPools[i]), sys, R(config), R(acc.season)]));
+    if (!extraInfos[i]) extraInits.push(await ix('init_pool', [sid, le(n, 2)], [W(me, true), W(extraPools[i]), sys, R(config), W(acc.season)]));
     if (!extraInfos[i]?.owner.equals(DLP)) dels.push(await delegateIx(K.POOL, extraPools[i], false, n));
   }
   for (let i = 0; i < extraInits.length; i += 4) solA.push(extraInits.slice(i, i + 4));

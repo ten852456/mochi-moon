@@ -128,7 +128,7 @@ const setupIxs = (by: Keypair, id: number, secret: Buffer) => {
     ix('init_season_secret', [u32(id)], [p, sa, W(s.ss), sys, cf]),
     ix('set_season_secret', [secret], [R(by.publicKey, true), sa, W(s.ss), cf]),
     ix('init_ranking', [u32(id)], [p, W(s.ranking), sys, cf, sa]),
-    ix('init_pool', [u32(id), u16(0)], [p, W(s.pool), sys, cf, sa]),
+    ix('init_pool', [u32(id), u16(0)], [p, W(s.pool), sys, cf, W(seasonPda(id))]),
     ix('init_monument', [u32(id)], [p, W(s.monument), sys, cf, sa]),
     ix('init_tower_board', [u32(id)], [p, W(s.board), sys, cf, sa]),
   ];
@@ -277,7 +277,10 @@ await must('admin2 accepts', [admin2], ix('accept_admin', [], [R(admin2.publicKe
 await refused('the old admin creates a season', 'NotAdmin', [admin], createSeason(admin, 4, now() + 99999, now() + 199999, sha(secret3)));
 await must('admin2 cancels draft season 3', [admin2], seasonAdmin('cancel_season', admin2, 3));
 await refused('schedule a cancelled season', 'BadSeasonState', [admin2], seasonAdmin('schedule_season', admin2, 3));
-await refused('the operator sets up a running season (only its secret may still go in)', 'BadSeasonState', [operator], ix('init_pool', [u32(2), u16(1)], [W(operator.publicKey, true), W(pda('pool', u32(2), u16(1))), sys, R(config), R(seasonPda(2))]));
+// a pool shard may be added while the season runs (a full season gets another; check_pool_setup), only in order
+// (layout 8: init_pool needs shard == GameSeason.pools): a gap is refused, the next one goes in
+await refused('the operator adds a pool shard with a gap to a running season', 'WrongShard', [operator], ix('init_pool', [u32(2), u16(2)], [W(operator.publicKey, true), W(pda('pool', u32(2), u16(2))), sys, R(config), W(seasonPda(2))]));
+await must('the operator adds the next pool shard to a running season', [operator], ix('init_pool', [u32(2), u16(1)], [W(operator.publicKey, true), W(pda('pool', u32(2), u16(1))), sys, R(config), W(seasonPda(2))]));
 
 console.log('\n12. The crank: it ends a season whose end came, and starts the next');
 await must("admin2 moves season 2's end earlier, with the notice", [admin2], seasonAdmin('set_season_end', admin2, 2, [i64(now() + 65)]));

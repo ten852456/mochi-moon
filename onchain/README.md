@@ -211,7 +211,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-17, slot 534001584) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,387,880 B (code sha256 `0264d28a…`, the same on Solana and the TEE), branch feat/tower-floor-rewards (main + pool shards + Tower floor stardust; sim v23, layout 7, Tower 2), season 7, market shards made | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-18, slot 534361157) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,345,616 B (sha256 `20edc3ce…`, the same on Solana and the TEE's program account), branch fix/guided-run-heap-and-devnet-validation (cross-shard matchmaking, layout 8, the heap fix, the fixed-bot training fight; sim v23, Tower 2), season 8 (4 shards); docs/DEVNET-LAYOUT8.md | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL. (2026-12-09: the copy was retargeted with the Windows node
@@ -350,7 +350,11 @@ privacy (permissions) is not tested there.
 
 A new season gives everyone a fresh account; browsers clear their old chain keys automatically when the season in
 `chain.json` changes. A pool shard seats 6 wallets (`SEATS`); `chain-setup.mjs` makes shard 0 only, so after 6
-wallets (each e2e run below makes 1-2) set up a new season.
+wallets (each e2e run below makes 1-2) set up a new season. Layout 8 (cross-shard matchmaking,
+`docs/MATCHMAKING.md`): seats fill in order (`join_pool` takes the shard `Ranking.fill` names, with the Ranking
+writable), shards are made in order (`init_pool` needs `shard == GameSeason.pools`, the season account writable), each
+fight reads the pool of `Player.opp_shard` (rolled by the program), and `post_defense` writes defense results for
+other shards' ghosts that `finish_run` did not get.
 
 Moon Sprint (`begin_sprint`): a Casual run with the Sprint rules (`src/sim/rules.ts`; the run state keeps them in
 byte 39), meeting Sprint bots and ghosts only. Casual and Sprint runs play under the day's Daily Event (byte 40, fixed
@@ -381,6 +385,12 @@ npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (94 
                                               # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
                                               # practice / counted climb with a worn Seal, Overtime, the market sold
                                               # between two wallets (fee burned), repeated and stale calls refused
+npx tsx onchain/engine/bench/guided-heap-e2e.mts [rpc] [n] # guided runs that buy nothing: the training fight (one
+                                              # fixed bot) and the run in callbacks under CALLBACK_CU
+                                              # (300000 = the VRF oracle's limit); responder NOT running
+npx tsx onchain/engine/bench/xshard-e2e.mts   # cross-shard matchmaking: 13 wallets over 3 shards, fights rolled over
+                                              # shards, never the own ghost, WrongShard / DefensePending / replay
+                                              # refusals, post_defense (responder NOT running: it answers itself)
 npx tsx onchain/engine/bench/cost-e2e.mts <rpc> # player cost (its own seasons and responder; ~32 checks): setup priced
                                               # exactly, not enough SOL refused before any tx, interrupted setup, Tower
                                               # storage on first climb, season end, claim, close_player, next season

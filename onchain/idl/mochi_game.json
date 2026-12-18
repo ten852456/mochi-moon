@@ -1,16 +1,56 @@
 {
-  "address": "Fu3JUGUS5QYmpyXVGLrD7oKChrAhjZCxEcFK1jTcrSh",
+  "address": "CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS",
   "metadata": {
     "name": "mochi_game",
     "version": "0.1.0",
     "spec": "0.1.0",
-    "description": "Mochi Moon on-chain game (stage 5): real engine, zero-copy state, phase guards, batching, compressed ghosts"
+    "description": "Mochi Moon on-chain game (sim v23): real engine, secret seed (VRF), zero-copy state, phase guards, batching, compressed ghosts"
   },
   "instructions": [
     {
+      "name": "accept_admin",
+      "discriminator": [
+        112,
+        42,
+        45,
+        90,
+        116,
+        181,
+        13,
+        170
+      ],
+      "accounts": [
+        {
+          "name": "new_admin",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "act",
       "docs": [
-        "One player action (shop, last chance, mark, concede), phase-guarded."
+        "One DETERMINISTIC action (buy, sell, move, lock, slot, pick relic, concede), phase-guarded, one transaction.",
+        "Actions with a random outcome go through `request_action` + the VRF callback `apply_random`."
       ],
       "discriminator": [
         114,
@@ -29,6 +69,10 @@
         },
         {
           "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret",
           "writable": true
         },
         {
@@ -76,6 +120,10 @@
           "writable": true
         },
         {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
           "name": "season"
         }
       ],
@@ -87,9 +135,490 @@
       ]
     },
     {
+      "name": "activate_season",
+      "docs": [
+        "The next season starts: anyone once its start came (the crank), the admin earlier. The season it replaces",
+        "must be over (this ends it when its end came)."
+      ],
+      "discriminator": [
+        65,
+        12,
+        62,
+        60,
+        29,
+        166,
+        239,
+        206
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "current",
+          "writable": true,
+          "optional": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "config.current_season",
+                "account": "Config"
+              }
+            ]
+          }
+        },
+        {
+          "name": "season_secret",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "ranking",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  97,
+                  110,
+                  107,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "monument",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  110,
+                  117,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "board",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  98,
+                  111,
+                  97,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "apply_random",
+      "docs": [
+        "APPLY (step 2 of 2), the VRF callback: the roll uses randomness that did not exist when the request was sent.",
+        "Processed once: the pending request is cleared before the action runs; a duplicate or late callback (another",
+        "`req`) is refused."
+      ],
+      "discriminator": [
+        140,
+        230,
+        8,
+        96,
+        86,
+        118,
+        190,
+        99
+      ],
+      "accounts": [
+        {
+          "name": "vrf_program_identity",
+          "docs": [
+            "the VRF program's scoped identity for this program: proves the VRF program sent this callback"
+          ],
+          "signer": true,
+          "address": "13awXFo5dhZSiNRLuLPC98td4UnU2GMfTacX5Vs4Yfxq"
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
+          "name": "pool",
+          "writable": true
+        },
+        {
+          "name": "ranking",
+          "writable": true
+        },
+        {
+          "name": "profile",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "randomness",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "req",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "begin_casual",
+      "docs": [
+        "Start a Casual run: free and unlimited; the heroes come from the owned ones and today's rotation; less",
+        "stardust; never on the leaderboard (farm.ts startCasual, run.ts offerFor). Same accounts as begin_run."
+      ],
+      "discriminator": [
+        40,
+        169,
+        5,
+        0,
+        244,
+        10,
+        133,
+        152
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
+          "name": "season_secret",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the wallet's Profile: begin_run spends a free run or a ticket from it"
+          ],
+          "writable": true
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "begin_guided",
+      "docs": [
+        "The guided first run (features/tutorial/guide.ts): a Casual Classic run with no Daily Event whose hero offer and",
+        "day-1 shop come from `seed`, the seed the guide picked so every offered hero's first shop has a chaining pair",
+        "that wins (off chain the client picks every Casual seed; here only this run's day 1 comes from it: every later",
+        "roll still has its own VRF output, and the run secret is drawn as for any run). Its first fight is the training",
+        "fight (routes/fight.ts tutorialOpponent). Once per wallet (the Profile's farm flag F_GUIDED, set here): a second",
+        "one is refused with GuidedUsed, and the client starts a plain Casual run."
+      ],
+      "discriminator": [
+        85,
+        213,
+        1,
+        179,
+        255,
+        163,
+        63,
+        142
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
+          "name": "season_secret",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the wallet's Profile: begin_run spends a free run or a ticket from it"
+          ],
+          "writable": true
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "seed",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "begin_run",
       "docs": [
-        "Roll the run seed (fallback randomness: hash of the secret salt + slot) and offer the hero choices."
+        "Start a Ranked run (costs the day's free run, else a ticket): ONE VRF request; nothing random is computed here",
+        "(RANDOMNESS.md §2 step 1)."
       ],
       "discriminator": [
         81,
@@ -104,6 +633,7 @@
       "accounts": [
         {
           "name": "owner",
+          "writable": true,
           "signer": true
         },
         {
@@ -111,10 +641,328 @@
           "writable": true
         },
         {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
+          "name": "season_secret",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
           "name": "season"
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the wallet's Profile: begin_run spends a free run or a ticket from it"
+          ],
+          "writable": true
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": []
+    },
+    {
+      "name": "begin_sprint",
+      "docs": [
+        "Start a Moon Sprint (rules.ts: the 5-win run): a Casual run in every other way (free, owned / rotation heroes,",
+        "Casual stardust from the Sprint table, never on the leaderboard), with the Sprint rules and Sprint opponents."
+      ],
+      "discriminator": [
+        81,
+        226,
+        233,
+        180,
+        168,
+        215,
+        172,
+        68
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
+          "name": "season_secret",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the wallet's Profile: begin_run spends a free run or a ticket from it"
+          ],
+          "writable": true
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "cancel_season",
+      "docs": [
+        "Admin: a Draft / Scheduled season is dropped for good."
+      ],
+      "discriminator": [
+        82,
+        25,
+        165,
+        135,
+        6,
+        101,
+        78,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_name",
+      "docs": [
+        "A wallet's name, once (on Solana, public): \"name#TAG\" with a #tag 0001-FFFF that no other player has with the",
+        "same name. The NameClaim [\"name\", name_key(name), tag] is the proof: a taken name#tag cannot be made again",
+        "(the client then picks another tag). Paid by the owner (two small accounts' rent)."
+      ],
+      "discriminator": [
+        198,
+        183,
+        177,
+        101,
+        183,
+        218,
+        69,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "pname",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  110,
+                  97,
+                  109,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "claim",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  110,
+                  97,
+                  109,
+                  101
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "key"
+              },
+              {
+                "kind": "arg",
+                "path": "tag"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "name",
+          "type": "bytes"
+        },
+        {
+          "name": "tag",
+          "type": "u16"
+        },
+        {
+          "name": "key",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "claim_reward",
@@ -337,6 +1185,101 @@
       ]
     },
     {
+      "name": "close_player",
+      "docs": [
+        "Solana, after `finalize_player`: close the player's season accounts (Player + RunSecret) and give everything",
+        "they hold (their rent, and what is left of the TEE permission prefund) back to the owner who paid it. Anyone may",
+        "send it (the lamports can only go to the owner in the accounts' seeds), so the operator can sweep for players",
+        "who don't come back; the player can too, when they join a later season. Nothing needs the accounts any more:",
+        "a FINAL Player is scrubbed (finalize_player), the reward claim reads only the published Ranking root, and the",
+        "public board / Scout / replays never read it. A second close finds no account and fails; `init_player`",
+        "refuses an ended season, so a closed season account cannot be made again."
+      ],
+      "discriminator": [
+        225,
+        227,
+        204,
+        63,
+        32,
+        122,
+        58,
+        227
+      ],
+      "accounts": [
+        {
+          "name": "closer",
+          "docs": [
+            "anyone (pays only the transaction fee)"
+          ],
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "writable": true
+        },
+        {
+          "name": "player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "run_secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "season",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "close_season",
       "docs": [
         "Freeze the ranking and build the Merkle root of (rank, player, reward)."
@@ -411,16 +1354,250 @@
       ]
     },
     {
-      "name": "delegate_player",
+      "name": "crack_apply",
       "discriminator": [
-        235,
-        159,
-        245,
-        102,
-        161,
-        199,
-        254,
-        89
+        156,
+        192,
+        44,
+        104,
+        65,
+        69,
+        206,
+        225
+      ],
+      "accounts": [
+        {
+          "name": "vrf_program_identity",
+          "docs": [
+            "the VRF program's scoped identity for this program: proves the VRF program sent this callback"
+          ],
+          "signer": true,
+          "address": "13awXFo5dhZSiNRLuLPC98td4UnU2GMfTacX5Vs4Yfxq"
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "board",
+          "writable": true,
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "randomness",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "req",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "crack_request",
+      "discriminator": [
+        38,
+        176,
+        49,
+        201,
+        104,
+        252,
+        136,
+        0
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "profile",
+          "writable": true
+        },
+        {
+          "name": "board",
+          "optional": true
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Config: names THE season, whose board the serial comes from"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "create_season",
+      "docs": [
+        "Admin: a new season, Draft. `id` above every id used before. `secret_commit` = sha256(season secret)",
+        "(RANDOMNESS.md §2), `metadata_hash` = sha256 of its off-chain name / text / art."
+      ],
+      "discriminator": [
+        38,
+        108,
+        29,
+        127,
+        60,
+        126,
+        101,
+        3
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u32"
+        },
+        {
+          "name": "start_ts",
+          "type": "i64"
+        },
+        {
+          "name": "end_ts",
+          "type": "i64"
+        },
+        {
+          "name": "secret_commit",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "metadata_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "daily_claim",
+      "docs": [
+        "TEE, owner or session key: claim today's Moon Gift (the daily track) into the Profile"
+      ],
+      "discriminator": [
+        107,
+        157,
+        131,
+        142,
+        121,
+        193,
+        20,
+        36
       ],
       "accounts": [
         {
@@ -428,206 +1605,41 @@
           "signer": true
         },
         {
-          "name": "buffer_player",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  98,
-                  117,
-                  102,
-                  102,
-                  101,
-                  114
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "player"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                3,
-                208,
-                249,
-                7,
-                222,
-                74,
-                167,
-                129,
-                222,
-                253,
-                160,
-                169,
-                12,
-                132,
-                173,
-                118,
-                83,
-                198,
-                190,
-                10,
-                237,
-                33,
-                214,
-                161,
-                19,
-                230,
-                222,
-                104,
-                89,
-                192,
-                178,
-                14
-              ]
-            }
-          }
-        },
-        {
-          "name": "delegation_record_player",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  100,
-                  101,
-                  108,
-                  101,
-                  103,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "player"
-              }
-            ],
-            "program": {
-              "kind": "account",
-              "path": "delegation_program"
-            }
-          }
-        },
-        {
-          "name": "delegation_metadata_player",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  100,
-                  101,
-                  108,
-                  101,
-                  103,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110,
-                  45,
-                  109,
-                  101,
-                  116,
-                  97,
-                  100,
-                  97,
-                  116,
-                  97
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "player"
-              }
-            ],
-            "program": {
-              "kind": "account",
-              "path": "delegation_program"
-            }
-          }
-        },
-        {
-          "name": "player",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  108,
-                  97,
-                  121,
-                  101,
-                  114
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "season"
-              },
-              {
-                "kind": "account",
-                "path": "owner"
-              }
-            ]
-          }
-        },
-        {
-          "name": "validator",
-          "optional": true
-        },
-        {
-          "name": "owner_program",
-          "address": "Fu3JUGUS5QYmpyXVGLrD7oKChrAhjZCxEcFK1jTcrSh"
-        },
-        {
-          "name": "delegation_program",
-          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
+          "name": "profile",
+          "writable": true
         }
       ],
-      "args": [
-        {
-          "name": "season",
-          "type": "u32"
-        }
-      ]
+      "args": []
     },
     {
-      "name": "delegate_pool",
+      "name": "delegate",
+      "docs": [
+        "Delegate one of the program's PDAs to the TEE validator. `kind` (K_*) selects the account, its seeds and who",
+        "may sign: Player / RunSecret = their owner (the seeds hold the signer's key); SeasonSecret = the season admin;",
+        "Pool shard / Ranking = any payer (as before the merge). Wrong seeds for the given account fail the",
+        "delegation CPI (the PDA cannot sign), so the account cannot be swapped."
+      ],
       "discriminator": [
-        209,
-        44,
-        8,
-        221,
-        183,
-        173,
-        33,
-        244
+        90,
+        147,
+        75,
+        178,
+        85,
+        88,
+        4,
+        137
       ],
       "accounts": [
         {
-          "name": "admin",
+          "name": "payer",
           "signer": true
         },
         {
-          "name": "buffer_pool",
+          "name": "season_acc",
+          "optional": true
+        },
+        {
+          "name": "buffer_pda",
           "writable": true,
           "pda": {
             "seeds": [
@@ -644,50 +1656,50 @@
               },
               {
                 "kind": "account",
-                "path": "pool"
+                "path": "pda"
               }
             ],
             "program": {
               "kind": "const",
               "value": [
-                3,
-                208,
-                249,
-                7,
-                222,
+                170,
+                170,
+                244,
                 74,
-                167,
                 129,
-                222,
-                253,
-                160,
-                169,
-                12,
                 132,
-                173,
-                118,
-                83,
-                198,
-                190,
-                10,
-                237,
-                33,
-                214,
-                161,
+                71,
+                90,
+                2,
+                104,
                 19,
                 230,
-                222,
-                104,
+                31,
+                183,
+                7,
                 89,
-                192,
-                178,
-                14
+                45,
+                186,
+                50,
+                25,
+                137,
+                148,
+                184,
+                67,
+                47,
+                78,
+                68,
+                25,
+                129,
+                17,
+                34,
+                197
               ]
             }
           }
         },
         {
-          "name": "delegation_record_pool",
+          "name": "delegation_record_pda",
           "writable": true,
           "pda": {
             "seeds": [
@@ -708,7 +1720,7 @@
               },
               {
                 "kind": "account",
-                "path": "pool"
+                "path": "pda"
               }
             ],
             "program": {
@@ -718,7 +1730,7 @@
           }
         },
         {
-          "name": "delegation_metadata_pool",
+          "name": "delegation_metadata_pda",
           "writable": true,
           "pda": {
             "seeds": [
@@ -748,7 +1760,7 @@
               },
               {
                 "kind": "account",
-                "path": "pool"
+                "path": "pda"
               }
             ],
             "program": {
@@ -758,37 +1770,23 @@
           }
         },
         {
-          "name": "pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "season"
-              },
-              {
-                "kind": "arg",
-                "path": "shard"
-              }
-            ]
-          }
+          "name": "pda",
+          "writable": true
         },
         {
           "name": "validator",
           "optional": true
         },
         {
+          "name": "config",
+          "docs": [
+            "the Config (SeasonSecret only: its signer is the Game Admin or the TEE Operator)"
+          ],
+          "optional": true
+        },
+        {
           "name": "owner_program",
-          "address": "Fu3JUGUS5QYmpyXVGLrD7oKChrAhjZCxEcFK1jTcrSh"
+          "address": "CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS"
         },
         {
           "name": "delegation_program",
@@ -800,6 +1798,10 @@
         }
       ],
       "args": [
+        {
+          "name": "kind",
+          "type": "u8"
+        },
         {
           "name": "season",
           "type": "u32"
@@ -811,216 +1813,56 @@
       ]
     },
     {
-      "name": "delegate_ranking",
+      "name": "drop_pick",
+      "docs": [
+        "Leave a Casual hero offer without picking (to switch to Ranked): free, so it gives nothing back. A Ranked offer",
+        "cannot be dropped (it was paid for; dropping it would let a ticket buy a second look at the heroes)."
+      ],
       "discriminator": [
-        223,
-        42,
-        92,
-        43,
+        108,
+        9,
+        139,
         198,
-        127,
-        144,
-        218
+        90,
+        88,
+        126,
+        12
       ],
       "accounts": [
         {
-          "name": "admin",
+          "name": "owner",
           "signer": true
         },
         {
-          "name": "buffer_ranking",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  98,
-                  117,
-                  102,
-                  102,
-                  101,
-                  114
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "ranking"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                3,
-                208,
-                249,
-                7,
-                222,
-                74,
-                167,
-                129,
-                222,
-                253,
-                160,
-                169,
-                12,
-                132,
-                173,
-                118,
-                83,
-                198,
-                190,
-                10,
-                237,
-                33,
-                214,
-                161,
-                19,
-                230,
-                222,
-                104,
-                89,
-                192,
-                178,
-                14
-              ]
-            }
-          }
+          "name": "player",
+          "writable": true
         },
         {
-          "name": "delegation_record_ranking",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  100,
-                  101,
-                  108,
-                  101,
-                  103,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "ranking"
-              }
-            ],
-            "program": {
-              "kind": "account",
-              "path": "delegation_program"
-            }
-          }
+          "name": "run_secret",
+          "writable": true
         },
         {
-          "name": "delegation_metadata_ranking",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  100,
-                  101,
-                  108,
-                  101,
-                  103,
-                  97,
-                  116,
-                  105,
-                  111,
-                  110,
-                  45,
-                  109,
-                  101,
-                  116,
-                  97,
-                  100,
-                  97,
-                  116,
-                  97
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "ranking"
-              }
-            ],
-            "program": {
-              "kind": "account",
-              "path": "delegation_program"
-            }
-          }
-        },
-        {
-          "name": "ranking",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  114,
-                  97,
-                  110,
-                  107,
-                  105,
-                  110,
-                  103
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "season"
-              }
-            ]
-          }
-        },
-        {
-          "name": "validator",
-          "optional": true
-        },
-        {
-          "name": "owner_program",
-          "address": "Fu3JUGUS5QYmpyXVGLrD7oKChrAhjZCxEcFK1jTcrSh"
-        },
-        {
-          "name": "delegation_program",
-          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
+          "name": "season"
         }
       ],
-      "args": [
-        {
-          "name": "season",
-          "type": "u32"
-        }
-      ]
+      "args": []
     },
     {
-      "name": "fight",
+      "name": "duel",
       "docs": [
-        "Fight today's opponent (pool ghost, else bot template). Records the fight for the client's replay and",
-        "archives the ghost + updates the ranking when the fight ends the run."
+        "A town visit without a roll (send, craft, unlock, pour, repair, wear, incubate, build), all-or-nothing.",
+        "TEE, owner or session key: one Moon Duel (a saved build of mine against another player's) or a rematch of a",
+        "lost defense result (duel.rs)"
       ],
       "discriminator": [
-        107,
-        20,
-        95,
-        198,
-        4,
-        28,
-        35,
-        98
+        222,
+        63,
+        192,
+        209,
+        73,
+        69,
+        73,
+        109
       ],
       "accounts": [
         {
@@ -1036,14 +1878,467 @@
           "writable": true
         },
         {
-          "name": "ranking",
+          "name": "profile",
           "writable": true
         },
         {
           "name": "season"
+        },
+        {
+          "name": "season_secret",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "arg",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "edit_season",
+      "docs": [
+        "Admin, Draft only: its times and secret commitment."
+      ],
+      "discriminator": [
+        212,
+        69,
+        211,
+        214,
+        198,
+        113,
+        201,
+        191
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "start_ts",
+          "type": "i64"
+        },
+        {
+          "name": "end_ts",
+          "type": "i64"
+        },
+        {
+          "name": "secret_commit",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "end_season",
+      "docs": [
+        "The admin any time; anyone once its end came. Final."
+      ],
+      "discriminator": [
+        167,
+        166,
+        166,
+        109,
+        166,
+        71,
+        15,
+        68
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
         }
       ],
       "args": []
+    },
+    {
+      "name": "farm_act",
+      "discriminator": [
+        90,
+        39,
+        123,
+        209,
+        80,
+        40,
+        38,
+        139
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "profile",
+          "writable": true
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "monument",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  110,
+                  117,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Config: the season must be THE current one"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "ops",
+          "type": "bytes"
+        }
+      ]
+    },
+    {
+      "name": "farm_apply",
+      "docs": [
+        "VRF callback of `farm_request`."
+      ],
+      "discriminator": [
+        16,
+        224,
+        151,
+        210,
+        210,
+        108,
+        216,
+        44
+      ],
+      "accounts": [
+        {
+          "name": "vrf_program_identity",
+          "docs": [
+            "the VRF program's scoped identity for this program: proves the VRF program sent this callback"
+          ],
+          "signer": true,
+          "address": "13awXFo5dhZSiNRLuLPC98td4UnU2GMfTacX5Vs4Yfxq"
+        },
+        {
+          "name": "profile",
+          "writable": true
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "monument",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  110,
+                  117,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "prev_monument"
+        }
+      ],
+      "args": [
+        {
+          "name": "randomness",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "req",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "farm_request",
+      "docs": [
+        "A town visit with a roll (collect, recall, upgrade, hatch; the season turn): fixed now, applied by `farm_apply`."
+      ],
+      "discriminator": [
+        13,
+        22,
+        135,
+        244,
+        123,
+        19,
+        116,
+        33
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "profile",
+          "writable": true
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "monument",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  110,
+                  117,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "prev_monument"
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Config: the season must be THE current one"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "ops",
+          "type": "bytes"
+        }
+      ]
     },
     {
       "name": "finalize_player",
@@ -1094,6 +2389,10 @@
           "writable": true
         },
         {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
           "name": "magic_program",
           "address": "Magic11111111111111111111111111111111111111"
         },
@@ -1113,7 +2412,8 @@
     {
       "name": "finish_run",
       "docs": [
-        "After a concede: archive the run's ghost (final build included) and update the ranking."
+        "After a concede: archive the run's ghost (final build included) and update the ranking. Optional first",
+        "remaining account: the owner's Tower, whose Hero Book gets the run's build (climb::book_run)."
       ],
       "discriminator": [
         125,
@@ -1135,11 +2435,19 @@
           "writable": true
         },
         {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
           "name": "pool",
           "writable": true
         },
         {
           "name": "ranking",
+          "writable": true
+        },
+        {
+          "name": "profile",
           "writable": true
         },
         {
@@ -1149,10 +2457,237 @@
       "args": []
     },
     {
+      "name": "init_config",
+      "docs": [
+        "Once, by the program's upgrade authority: name the Game Admin and the TEE Operator (default() = none)."
+      ],
+      "discriminator": [
+        23,
+        235,
+        115,
+        232,
+        168,
+        96,
+        1,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "the program's upgrade authority (pays)"
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program_data",
+          "docs": [
+            "this program's ProgramData: names the upgrade authority"
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "admin",
+          "type": "pubkey"
+        },
+        {
+          "name": "operator",
+          "type": "pubkey"
+        },
+        {
+          "name": "min_end_notice",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "init_market",
+      "docs": [
+        "Solana, any payer: a market shard ([\"market\", shard], public; made once, for every season)"
+      ],
+      "discriminator": [
+        33,
+        253,
+        15,
+        116,
+        89,
+        25,
+        127,
+        236
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "shard"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "shard",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "init_monument",
+      "docs": [
+        "A season's monument (on Solana; delegated with a PUBLIC permission: everyone sees the community total)."
+      ],
+      "discriminator": [
+        11,
+        4,
+        14,
+        36,
+        71,
+        63,
+        32,
+        91
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "monument",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  110,
+                  117,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Game Admin or the TEE Operator (`payer` above), for a season being set up"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season_acc",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "season",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "init_player",
       "docs": [
         "Create the player's season account on Solana (before delegation: no secrets yet). The pool seat is taken",
-        "later on the TEE (`join_pool`), because the pool shard is delegated there."
+        "later on the TEE (`join_pool`), because the pool shard is delegated there. Refused once the season is over",
+        "(nothing could be played; and `close_player` must not be undone by making the account again)."
       ],
       "discriminator": [
         114,
@@ -1198,8 +2733,60 @@
           }
         },
         {
+          "name": "run_secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "season_acc",
+          "docs": [
+            "the season (its end): no season account for a season that is over"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              }
+            ]
+          }
         }
       ],
       "args": [
@@ -1215,6 +2802,11 @@
     },
     {
       "name": "init_pool",
+      "docs": [
+        "A pool shard (SEATS seats). The Game Admin or the TEE Operator, while the season is set up AND while it runs",
+        "(Active / Paused): a season that fills its shards gets another without stopping (an empty shard changes no",
+        "one's run). Never once the season ended."
+      ],
       "discriminator": [
         116,
         233,
@@ -1259,6 +2851,53 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Game Admin or the TEE Operator (`admin` above), for a season being set up"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season_acc",
+          "docs": [
+            "writable: its `pools` counts the shards made (they are made in order)"
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              }
+            ]
+          }
         }
       ],
       "args": [
@@ -1271,6 +2910,55 @@
           "type": "u16"
         }
       ]
+    },
+    {
+      "name": "init_profile",
+      "discriminator": [
+        210,
+        162,
+        212,
+        95,
+        95,
+        186,
+        89,
+        119
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "profile",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  102,
+                  105,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
     },
     {
       "name": "init_ranking",
@@ -1317,36 +3005,30 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "season",
-          "type": "u32"
-        }
-      ]
-    },
-    {
-      "name": "init_season",
-      "discriminator": [
-        179,
-        47,
-        101,
-        197,
-        114,
-        97,
-        174,
-        98
-      ],
-      "accounts": [
-        {
-          "name": "admin",
-          "writable": true,
-          "signer": true
         },
         {
-          "name": "season",
-          "writable": true,
+          "name": "config",
+          "docs": [
+            "the Game Admin or the TEE Operator (`admin` above), for a season being set up"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season_acc",
           "pda": {
             "seeds": [
               {
@@ -1362,7 +3044,164 @@
               },
               {
                 "kind": "arg",
-                "path": "id"
+                "path": "season"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "season",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "init_season_secret",
+      "docs": [
+        "The season secret's account (on Solana, empty); filled on the TEE by `set_season_secret`."
+      ],
+      "discriminator": [
+        195,
+        7,
+        73,
+        28,
+        241,
+        45,
+        249,
+        208
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "season_acc",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              }
+            ]
+          }
+        },
+        {
+          "name": "season_secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Game Admin or the TEE Operator (`admin` above)"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "season",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "init_tower",
+      "docs": [
+        "Solana, owner: the wallet's Tower (Hero Book, climbs) + its 3 fight slices (once, for good)"
+      ],
+      "discriminator": [
+        87,
+        184,
+        3,
+        111,
+        164,
+        103,
+        210,
+        32
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  111,
+                  119,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
               }
             ]
           }
@@ -1372,20 +3211,146 @@
           "address": "11111111111111111111111111111111"
         }
       ],
+      "args": []
+    },
+    {
+      "name": "init_tower_board",
+      "docs": [
+        "Solana, any payer: a season's public Tower board"
+      ],
+      "discriminator": [
+        70,
+        86,
+        168,
+        189,
+        28,
+        81,
+        159,
+        235
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "board",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  98,
+                  111,
+                  97,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Game Admin or the TEE Operator (`payer` above), for a season being set up"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season_acc",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "season"
+              }
+            ]
+          }
+        }
+      ],
       "args": [
         {
-          "name": "id",
+          "name": "season",
           "type": "u32"
-        },
-        {
-          "name": "start_ts",
-          "type": "i64"
-        },
-        {
-          "name": "end_ts",
-          "type": "i64"
         }
       ]
+    },
+    {
+      "name": "init_tower_slices",
+      "docs": [
+        "Solana, owner: the Tower's 3 fight slices, before the first counted climb (idempotent: makes the missing ones)"
+      ],
+      "discriminator": [
+        135,
+        105,
+        52,
+        94,
+        20,
+        37,
+        21,
+        245
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "s0",
+          "writable": true
+        },
+        {
+          "name": "s1",
+          "writable": true
+        },
+        {
+          "name": "s2",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
     },
     {
       "name": "issue_proof",
@@ -1446,7 +3411,13 @@
     {
       "name": "join_pool",
       "docs": [
-        "Take a seat in the player's pool shard (on the TEE, where the shard lives). Owner or session key."
+        "Take a seat in the season's pool (on the TEE, where the shards and the Ranking live). Owner or session key.",
+        "Seats fill IN ORDER: only the shard the season's Ranking names (`Ranking.fill`) takes new players, and when its",
+        "last seat goes the cursor moves to the next shard. So no client chooses a shard (an empty shard of one's own",
+        "is not possible), and the shard picked at `init_player` is only a first guess. The seat is taken under the",
+        "pool's and the Ranking's lock: two players racing for the last seat end up in this shard and the next. Once",
+        "seated the shard never changes: it holds the player's ghosts and defense record. Which shard a FIGHT reads is",
+        "a different thing: each fight's shard is rolled by VRF (`Player.opp_shard`), over every seated shard."
       ],
       "discriminator": [
         14,
@@ -1470,6 +3441,256 @@
         {
           "name": "pool",
           "writable": true
+        },
+        {
+          "name": "ranking",
+          "docs": [
+            "the season's Ranking: its fill cursor names the shard taking seats (checked: magic + the player's season)"
+          ],
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "market_buy",
+      "docs": [
+        "TEE: buy a listing (at most `max` stardust); the seller's town gets the price less the 10% fee (burned)"
+      ],
+      "discriminator": [
+        90,
+        236,
+        106,
+        220,
+        221,
+        81,
+        108,
+        140
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the buyer's Profile (pays)"
+          ],
+          "writable": true
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "seller_profile",
+          "docs": [
+            "the seller's Profile (gets the price less the fee)"
+          ],
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "slot",
+          "type": "u16"
+        },
+        {
+          "name": "nonce",
+          "type": "u32"
+        },
+        {
+          "name": "max",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "market_cancel",
+      "docs": [
+        "TEE: take a listing back"
+      ],
+      "discriminator": [
+        172,
+        246,
+        213,
+        104,
+        174,
+        116,
+        224,
+        148
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "market",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "slot",
+          "type": "u16"
+        },
+        {
+          "name": "nonce",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "market_list",
+      "docs": [
+        "TEE, owner or session key: list a tradable item (1 Moonstone, 2 Seal, 3 Kit) for `price` stardust"
+      ],
+      "discriminator": [
+        153,
+        21,
+        165,
+        25,
+        43,
+        65,
+        123,
+        52
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "market",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "id",
+          "type": "u16"
+        },
+        {
+          "name": "price",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "overtime",
+      "docs": [
+        "TEE: one Crack step of a C Seal (paid now, rolled by the VRF callback `crack_apply`)",
+        "TEE, owner or session key: the day's Overtime (working heroes who wear a Seal add their morning hours)"
+      ],
+      "discriminator": [
+        5,
+        99,
+        77,
+        187,
+        219,
+        129,
+        15,
+        177
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "stardust and the town's resources (checked: the Tower owner's)"
+          ],
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "pause_season",
+      "docs": [
+        "Admin or operator: THE season pauses (new actions refused; callbacks and climbs in flight still land)."
+      ],
+      "discriminator": [
+        11,
+        148,
+        18,
+        103,
+        212,
+        238,
+        43,
+        93
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
         }
       ],
       "args": []
@@ -1477,7 +3698,7 @@
     {
       "name": "pick_hero",
       "docs": [
-        "Pick one of the offered heroes; the run starts (run.ts newRun)."
+        "Pick one of the offered heroes; the run starts (run.ts newRun with the secret)."
       ],
       "discriminator": [
         221,
@@ -1499,6 +3720,10 @@
           "writable": true
         },
         {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
           "name": "season"
         }
       ],
@@ -1510,271 +3735,33 @@
       ]
     },
     {
-      "name": "player_permission",
+      "name": "post_defense",
       "docs": [
-        "Player is private to its owner and the current session key (create, or update after a new session)."
+        "The defense results of the last run's fights against ghosts of OTHER shards that finish_run could not write",
+        "(their pools did not fit its transaction): the remaining accounts are those pools (writable). Owner or session",
+        "key. The next run can't begin until every one is written (`DefensePending`)."
       ],
       "discriminator": [
-        66,
-        31,
-        11,
-        121,
-        158,
-        60,
+        58,
+        249,
+        50,
+        154,
+        8,
+        140,
         248,
-        109
+        129
       ],
       "accounts": [
         {
           "name": "owner",
-          "writable": true,
           "signer": true
         },
         {
           "name": "player",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  108,
-                  97,
-                  121,
-                  101,
-                  114
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "season"
-              },
-              {
-                "kind": "account",
-                "path": "owner"
-              }
-            ]
-          }
-        },
-        {
-          "name": "permission",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  101,
-                  114,
-                  109,
-                  105,
-                  115,
-                  115,
-                  105,
-                  111,
-                  110,
-                  58
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "player"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                136,
-                161,
-                10,
-                196,
-                33,
-                152,
-                1,
-                214,
-                246,
-                106,
-                29,
-                60,
-                6,
-                152,
-                192,
-                102,
-                169,
-                175,
-                212,
-                217,
-                180,
-                252,
-                231,
-                71,
-                151,
-                141,
-                209,
-                5,
-                168,
-                212,
-                103,
-                82
-              ]
-            }
-          }
-        },
-        {
-          "name": "permission_program",
-          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
-        },
-        {
-          "name": "ephemeral_vault",
-          "writable": true,
-          "address": "MagicVau1t999999999999999999999999999999999"
-        },
-        {
-          "name": "magic_program",
-          "address": "Magic11111111111111111111111111111111111111"
+          "writable": true
         }
       ],
-      "args": [
-        {
-          "name": "season",
-          "type": "u32"
-        }
-      ]
-    },
-    {
-      "name": "pool_permission",
-      "discriminator": [
-        155,
-        90,
-        206,
-        70,
-        95,
-        186,
-        195,
-        110
-      ],
-      "accounts": [
-        {
-          "name": "admin",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "pool",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  111,
-                  111,
-                  108
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "season"
-              },
-              {
-                "kind": "arg",
-                "path": "shard"
-              }
-            ]
-          }
-        },
-        {
-          "name": "permission",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  101,
-                  114,
-                  109,
-                  105,
-                  115,
-                  115,
-                  105,
-                  111,
-                  110,
-                  58
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "pool"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                136,
-                161,
-                10,
-                196,
-                33,
-                152,
-                1,
-                214,
-                246,
-                106,
-                29,
-                60,
-                6,
-                152,
-                192,
-                102,
-                169,
-                175,
-                212,
-                217,
-                180,
-                252,
-                231,
-                71,
-                151,
-                141,
-                209,
-                5,
-                168,
-                212,
-                103,
-                82
-              ]
-            }
-          }
-        },
-        {
-          "name": "permission_program",
-          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
-        },
-        {
-          "name": "ephemeral_vault",
-          "writable": true,
-          "address": "MagicVau1t999999999999999999999999999999999"
-        },
-        {
-          "name": "magic_program",
-          "address": "Magic11111111111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "season",
-          "type": "u32"
-        },
-        {
-          "name": "shard",
-          "type": "u16"
-        }
-      ]
+      "args": []
     },
     {
       "name": "process_undelegation",
@@ -1882,6 +3869,56 @@
       ]
     },
     {
+      "name": "propose_admin",
+      "docs": [
+        "Admin: propose the next admin (default() withdraws); it takes effect when they `accept_admin`."
+      ],
+      "discriminator": [
+        121,
+        214,
+        199,
+        212,
+        87,
+        39,
+        117,
+        234
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "new_admin",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
       "name": "publish_root",
       "docs": [
         "After every ranked player got their proof: scrub the ranking, publish only the root."
@@ -1944,46 +3981,840 @@
       ]
     },
     {
-      "name": "ranking_permission",
+      "name": "request_action",
+      "docs": [
+        "REQUEST (step 1 of 2) of an action with a random outcome: fight (code 10), shop reroll (3), wish (6), last",
+        "chance (7), place the last chance's mark (8), relic reroll (12). The action is checked against the current",
+        "state and COMMITTED (pending): no other action, no second request, no cancel until it is applied. Nothing random",
+        "is computed here, so simulating this transaction reveals nothing (RANDOMNESS.md §3)."
+      ],
       "discriminator": [
-        28,
-        217,
-        30,
-        96,
-        125,
-        224,
-        104,
-        184
+        72,
+        16,
+        117,
+        250,
+        12,
+        150,
+        121,
+        226
       ],
       "accounts": [
         {
-          "name": "admin",
+          "name": "owner",
           "writable": true,
           "signer": true
         },
         {
-          "name": "ranking",
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret"
+        },
+        {
+          "name": "pool"
+        },
+        {
+          "name": "ranking"
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the wallet's Profile: a fight may end the run, and the callback pays the run's rewards into it"
+          ]
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "code",
+          "type": "u8"
+        },
+        {
+          "name": "a",
+          "type": "i8"
+        },
+        {
+          "name": "b",
+          "type": "i8"
+        }
+      ]
+    },
+    {
+      "name": "resume_season",
+      "docs": [
+        "Admin only."
+      ],
+      "discriminator": [
+        205,
+        109,
+        0,
+        167,
+        58,
+        246,
+        199,
+        76
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  114,
-                  97,
+                  99,
+                  111,
                   110,
-                  107,
+                  102,
                   105,
-                  110,
                   103
                 ]
-              },
-              {
-                "kind": "arg",
-                "path": "season"
               }
             ]
           }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "retry_crack",
+      "discriminator": [
+        166,
+        114,
+        103,
+        226,
+        102,
+        37,
+        47,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "profile",
+          "writable": true
+        },
+        {
+          "name": "board",
+          "optional": true
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Config: names THE season, whose board the serial comes from"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "retry_farm_request",
+      "discriminator": [
+        73,
+        220,
+        97,
+        59,
+        119,
+        217,
+        154,
+        154
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "profile",
+          "writable": true
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "monument",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  110,
+                  117,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "prev_monument"
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Config: the season must be THE current one"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "retry_request",
+      "docs": [
+        "The pending request's VRF answer never came (after VRF_TIMEOUT_SLOTS): ask again for the SAME action. The",
+        "action can't be changed or cancelled, and the first answer was never seen, so this can't pick an outcome."
+      ],
+      "discriminator": [
+        108,
+        189,
+        154,
+        161,
+        10,
+        138,
+        167,
+        50
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret"
+        },
+        {
+          "name": "pool"
+        },
+        {
+          "name": "ranking"
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the wallet's Profile: a fight may end the run, and the callback pays the run's rewards into it"
+          ]
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "retry_tower_seed",
+      "discriminator": [
+        233,
+        185,
+        203,
+        205,
+        92,
+        59,
+        29,
+        239
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "profile"
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Config: the season must be THE current one"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "retry_vrf",
+      "docs": [
+        "A VRF request that never came back (after VRF_TIMEOUT_SLOTS): ask again for the SAME run. Safe: the player",
+        "never saw an output, so a re-request cannot be used to choose one."
+      ],
+      "discriminator": [
+        247,
+        198,
+        70,
+        200,
+        136,
+        177,
+        124,
+        197
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
+          "name": "season_secret",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the wallet's Profile: begin_run spends a free run or a ticket from it"
+          ],
+          "writable": true
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "revoke_profile_session",
+      "discriminator": [
+        73,
+        58,
+        112,
+        228,
+        33,
+        56,
+        26,
+        244
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "profile",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "revoke_session",
+      "docs": [
+        "Owner revokes the session key immediately."
+      ],
+      "discriminator": [
+        86,
+        92,
+        198,
+        120,
+        144,
+        2,
+        7,
+        194
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "revoke_tower_session",
+      "docs": [
+        "owner: forget the Tower's session key at once (log out sends it with revoke_session / revoke_profile_session)"
+      ],
+      "discriminator": [
+        186,
+        91,
+        119,
+        142,
+        197,
+        136,
+        153,
+        48
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  111,
+                  119,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "schedule_season",
+      "docs": [
+        "Admin: Draft → Scheduled, the next season (one at a time)."
+      ],
+      "discriminator": [
+        28,
+        238,
+        181,
+        36,
+        116,
+        62,
+        213,
+        30
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "set_name",
+      "docs": [
+        "Create the wallet's Profile on Solana (once, for good; the player pays its rent + the TEE permission's).",
+        "The name for the public leaderboard (owner or session key, on the TEE; UTF-8, at most 48 bytes). Kept in the",
+        "private Player; `finish_run` copies it to the Ranking row when the run makes the board.",
+        "The board name for this season: the wallet's claimed \"name#TAG\" (claim_name), copied from its PlayerName.",
+        "The player cannot put any other name on the board."
+      ],
+      "discriminator": [
+        78,
+        194,
+        111,
+        229,
+        198,
+        169,
+        162,
+        106
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "pname",
+          "docs": [
+            "the wallet's claimed name (its owner must be the Player's owner)"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "set_operator",
+      "docs": [
+        "Admin: name the TEE Operator (default() = none)."
+      ],
+      "discriminator": [
+        238,
+        153,
+        101,
+        169,
+        243,
+        131,
+        36,
+        1
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "operator",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "set_permission",
+      "docs": [
+        "The TEE permission of one of the program's PDAs (`kind` and signer rules as in `delegate`):",
+        "- Player: private to its owner + the current session key (create, or update after a new session)",
+        "- RunSecret / SeasonSecret: NO members, so no RPC caller (player, session key, admin) can read it; marks the",
+        "account private (begin_run / set_season_secret require it)",
+        "- Pool shard / Ranking: no members, created once"
+      ],
+      "discriminator": [
+        70,
+        126,
+        41,
+        194,
+        245,
+        189,
+        128,
+        8
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "season_acc",
+          "optional": true
+        },
+        {
+          "name": "target",
+          "writable": true
         },
         {
           "name": "permission",
@@ -2008,7 +4839,7 @@
               },
               {
                 "kind": "account",
-                "path": "ranking"
+                "path": "target"
               }
             ],
             "program": {
@@ -2062,29 +4893,44 @@
         {
           "name": "magic_program",
           "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Config (SeasonSecret only: its signer is the Game Admin or the TEE Operator)"
+          ],
+          "optional": true
         }
       ],
       "args": [
         {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
           "name": "season",
           "type": "u32"
+        },
+        {
+          "name": "shard",
+          "type": "u16"
         }
       ]
     },
     {
-      "name": "revoke_session",
+      "name": "set_profile_session",
       "docs": [
-        "Owner revokes the session key immediately."
+        "Owner approves a session key for the town (as `set_session` for a season's Player)."
       ],
       "discriminator": [
-        86,
-        92,
-        198,
-        120,
-        144,
-        2,
-        7,
-        194
+        166,
+        156,
+        59,
+        173,
+        167,
+        24,
+        73,
+        182
       ],
       "accounts": [
         {
@@ -2092,51 +4938,25 @@
           "signer": true
         },
         {
-          "name": "player",
+          "name": "profile",
           "writable": true
-        }
-      ],
-      "args": []
-    },
-    {
-      "name": "set_salt",
-      "docs": [
-        "Secret salt, written only after delegation (the account is private by then)."
-      ],
-      "discriminator": [
-        136,
-        75,
-        243,
-        128,
-        117,
-        137,
-        147,
-        209
-      ],
-      "accounts": [
-        {
-          "name": "owner",
-          "signer": true
-        },
-        {
-          "name": "player",
-          "writable": true
-        },
-        {
-          "name": "season"
         }
       ],
       "args": [
         {
-          "name": "salt",
-          "type": "u64"
+          "name": "key",
+          "type": "pubkey"
+        },
+        {
+          "name": "expiry",
+          "type": "i64"
         }
       ]
     },
     {
       "name": "set_season_end",
       "docs": [
-        "Admin: move the season end (only while the season is running, never into the past)."
+        "Admin: move the end (a running season: later any time, earlier only with `Config.min_end_notice`)."
       ],
       "discriminator": [
         250,
@@ -2153,18 +4973,241 @@
           "name": "admin",
           "signer": true,
           "relations": [
-            "season"
+            "config"
           ]
         },
         {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "season",
-          "writable": true
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
         }
       ],
       "args": [
         {
           "name": "end_ts",
           "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "set_season_metadata",
+      "discriminator": [
+        171,
+        208,
+        44,
+        222,
+        28,
+        19,
+        237,
+        214
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "metadata_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "set_season_secret",
+      "docs": [
+        "The season secret (admin, on the TEE, once): must match the commitment published at `init_season`."
+      ],
+      "discriminator": [
+        113,
+        178,
+        1,
+        206,
+        163,
+        152,
+        143,
+        85
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "the Game Admin or the TEE Operator"
+          ],
+          "signer": true
+        },
+        {
+          "name": "season",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "season_secret",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110,
+                  95,
+                  115,
+                  101,
+                  99,
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "secret",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
         }
       ]
     },
@@ -2203,6 +5246,431 @@
           "type": "i64"
         }
       ]
+    },
+    {
+      "name": "set_tower_session",
+      "docs": [
+        "owner: approve a session key for the Tower (as set_profile_session)"
+      ],
+      "discriminator": [
+        152,
+        235,
+        63,
+        210,
+        33,
+        121,
+        104,
+        171
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  111,
+                  119,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "key",
+          "type": "pubkey"
+        },
+        {
+          "name": "expiry",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "store_act",
+      "docs": [
+        "TEE, owner or session key: store ops (claim / discard / take a mail, keep / drop a Hero Book run, equip /",
+        "unequip, glow, merge, dissolve, craft), all-or-nothing"
+      ],
+      "discriminator": [
+        93,
+        137,
+        97,
+        26,
+        43,
+        7,
+        6,
+        243
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "stardust and the town's resources (checked: the Tower owner's)"
+          ],
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "ops",
+          "type": "bytes"
+        }
+      ]
+    },
+    {
+      "name": "tower_lock",
+      "docs": [
+        "TEE, owner or session key: lock a team (with its worn Seals and Kit, the supply rule and the supplies taken)",
+        "for a counted climb (spends a banked climb) and ask the VRF for its seed"
+      ],
+      "discriminator": [
+        242,
+        87,
+        154,
+        148,
+        24,
+        184,
+        142,
+        255
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "profile"
+        },
+        {
+          "name": "season"
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "address": "Dq7nFEpvgkf1gBY1ghhkwFpsfQz7qc8KesSvhahDfVwN"
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "config",
+          "docs": [
+            "the Config: the season must be THE current one"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "heroes",
+          "type": {
+            "array": [
+              "u8",
+              3
+            ]
+          }
+        },
+        {
+          "name": "rule",
+          "type": "u8"
+        },
+        {
+          "name": "ration",
+          "type": "u8"
+        },
+        {
+          "name": "spare",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "tower_play",
+      "docs": [
+        "TEE, owner or session key: play the climb on (floors, or a long fight in chunks); the last one pays it.",
+        "`budget`: at most this many fight ticks in this transaction (the client halves it after a failed one)"
+      ],
+      "discriminator": [
+        63,
+        79,
+        36,
+        233,
+        21,
+        82,
+        134,
+        106
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "tower",
+          "writable": true
+        },
+        {
+          "name": "profile",
+          "docs": [
+            "the town the climb pays into (checked: the Tower owner's)"
+          ],
+          "writable": true
+        },
+        {
+          "name": "s0",
+          "writable": true
+        },
+        {
+          "name": "s1",
+          "writable": true
+        },
+        {
+          "name": "s2",
+          "writable": true
+        },
+        {
+          "name": "board",
+          "writable": true,
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "climb_no",
+          "type": "u32"
+        },
+        {
+          "name": "cursor",
+          "type": "u32"
+        },
+        {
+          "name": "budget",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "tower_seed",
+      "docs": [
+        "VRF callback of `tower_lock`"
+      ],
+      "discriminator": [
+        58,
+        100,
+        21,
+        183,
+        68,
+        36,
+        136,
+        97
+      ],
+      "accounts": [
+        {
+          "name": "vrf_program_identity",
+          "docs": [
+            "the VRF program's scoped identity for this program: proves the VRF program sent this callback"
+          ],
+          "signer": true,
+          "address": "13awXFo5dhZSiNRLuLPC98td4UnU2GMfTacX5Vs4Yfxq"
+        },
+        {
+          "name": "tower",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "randomness",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "climb_no",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "unschedule_season",
+      "docs": [
+        "Admin: Scheduled → Draft, before its start."
+      ],
+      "discriminator": [
+        81,
+        219,
+        30,
+        79,
+        109,
+        7,
+        148,
+        147
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "season",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  101,
+                  97,
+                  115,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "season.id",
+                "account": "GameSeason"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "vrf_callback",
+      "docs": [
+        "VRF callback (signed by the VRF program's scoped identity for this program): derive the run secret, commit to",
+        "it, offer the heroes (RANDOMNESS.md §2 step 2).",
+        "`run_no` comes back as the request's callback argument: a late callback of an older run is refused."
+      ],
+      "discriminator": [
+        248,
+        224,
+        55,
+        227,
+        56,
+        10,
+        108,
+        36
+      ],
+      "accounts": [
+        {
+          "name": "vrf_program_identity",
+          "docs": [
+            "the VRF program's scoped identity for this program: proves the VRF program sent this callback"
+          ],
+          "signer": true,
+          "address": "13awXFo5dhZSiNRLuLPC98td4UnU2GMfTacX5Vs4Yfxq"
+        },
+        {
+          "name": "player",
+          "writable": true
+        },
+        {
+          "name": "run_secret",
+          "writable": true
+        },
+        {
+          "name": "season_secret"
+        }
+      ],
+      "args": [
+        {
+          "name": "randomness",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "run_no",
+          "type": "u32"
+        }
+      ]
     }
   ],
   "accounts": [
@@ -2220,6 +5688,71 @@
       ]
     },
     {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
+    {
+      "name": "GameSeason",
+      "discriminator": [
+        94,
+        152,
+        49,
+        231,
+        135,
+        172,
+        116,
+        148
+      ]
+    },
+    {
+      "name": "MarketShard",
+      "discriminator": [
+        5,
+        159,
+        111,
+        99,
+        156,
+        5,
+        78,
+        117
+      ]
+    },
+    {
+      "name": "Monument",
+      "discriminator": [
+        3,
+        137,
+        45,
+        118,
+        48,
+        86,
+        1,
+        186
+      ]
+    },
+    {
+      "name": "NameClaim",
+      "discriminator": [
+        154,
+        78,
+        217,
+        104,
+        154,
+        139,
+        178,
+        248
+      ]
+    },
+    {
       "name": "Player",
       "discriminator": [
         205,
@@ -2233,6 +5766,19 @@
       ]
     },
     {
+      "name": "PlayerName",
+      "discriminator": [
+        102,
+        9,
+        241,
+        98,
+        96,
+        196,
+        212,
+        161
+      ]
+    },
+    {
       "name": "Pool",
       "discriminator": [
         241,
@@ -2242,6 +5788,19 @@
         17,
         177,
         109,
+        188
+      ]
+    },
+    {
+      "name": "Profile",
+      "discriminator": [
+        184,
+        101,
+        165,
+        188,
+        95,
+        63,
+        127,
         188
       ]
     },
@@ -2259,16 +5818,55 @@
       ]
     },
     {
-      "name": "Season",
+      "name": "RunSecret",
       "discriminator": [
-        76,
-        67,
-        93,
-        156,
-        180,
-        157,
-        248,
-        47
+        75,
+        134,
+        45,
+        126,
+        51,
+        162,
+        113,
+        81
+      ]
+    },
+    {
+      "name": "SeasonSecret",
+      "discriminator": [
+        28,
+        125,
+        6,
+        120,
+        176,
+        16,
+        48,
+        132
+      ]
+    },
+    {
+      "name": "Tower",
+      "discriminator": [
+        206,
+        62,
+        84,
+        192,
+        94,
+        210,
+        9,
+        205
+      ]
+    },
+    {
+      "name": "TowerBoard",
+      "discriminator": [
+        168,
+        237,
+        122,
+        115,
+        60,
+        25,
+        237,
+        159
       ]
     },
     {
@@ -2355,9 +5953,230 @@
       "code": 6013,
       "name": "BadProof",
       "msg": "bad merkle proof"
+    },
+    {
+      "code": 6014,
+      "name": "NotPrivate",
+      "msg": "the secret account is not private yet (zero-member permission missing)"
+    },
+    {
+      "code": 6015,
+      "name": "BadCommit",
+      "msg": "value does not match its commitment"
+    },
+    {
+      "code": 6016,
+      "name": "Pending",
+      "msg": "a random action is pending: wait for it to be applied"
+    },
+    {
+      "code": 6017,
+      "name": "NeedsRequest",
+      "msg": "this action has a random outcome: use request_action"
+    },
+    {
+      "code": 6018,
+      "name": "BadAction",
+      "msg": "not a request action"
+    },
+    {
+      "code": 6019,
+      "name": "StaleCallback",
+      "msg": "callback for another request / run (duplicate or late): ignored"
+    },
+    {
+      "code": 6020,
+      "name": "LogFull",
+      "msg": "randomness log full for this run"
+    },
+    {
+      "code": 6021,
+      "name": "NoRuns",
+      "msg": "no runs left: the day's free run is used and there is no ticket (craft one in the town)"
+    },
+    {
+      "code": 6022,
+      "name": "FightInProgress",
+      "msg": "a Tower climb is still running"
+    },
+    {
+      "code": 6023,
+      "name": "StaleChunk",
+      "msg": "not the current chunk of this fight (retried or out of order)"
+    },
+    {
+      "code": 6024,
+      "name": "BadArgs",
+      "msg": "bad arguments"
+    },
+    {
+      "code": 6025,
+      "name": "NoSave",
+      "msg": "that hero has no Save in the Hero Book"
+    },
+    {
+      "code": 6026,
+      "name": "NoClimbLeft",
+      "msg": "no counted climb left today"
+    },
+    {
+      "code": 6027,
+      "name": "StoreFull",
+      "msg": "no room in the store"
+    },
+    {
+      "code": 6028,
+      "name": "NoItem",
+      "msg": "no such item"
+    },
+    {
+      "code": 6029,
+      "name": "ClaimedToday",
+      "msg": "a Seal was claimed today"
+    },
+    {
+      "code": 6030,
+      "name": "NotEnough",
+      "msg": "not enough"
+    },
+    {
+      "code": 6031,
+      "name": "SlotTaken",
+      "msg": "that slot is taken"
+    },
+    {
+      "code": 6032,
+      "name": "NotTradable",
+      "msg": "this item cannot be traded"
+    },
+    {
+      "code": 6033,
+      "name": "ListingGone",
+      "msg": "the listing is gone or costs more"
+    },
+    {
+      "code": 6034,
+      "name": "NotAdmin",
+      "msg": "only the game admin may do that"
+    },
+    {
+      "code": 6035,
+      "name": "BadSeasonState",
+      "msg": "the season is not in a state that allows that"
+    },
+    {
+      "code": 6036,
+      "name": "SeasonPaused",
+      "msg": "the season is paused"
+    },
+    {
+      "code": 6037,
+      "name": "NotCurrentSeason",
+      "msg": "that is not the current season"
+    },
+    {
+      "code": 6038,
+      "name": "NotNextSeason",
+      "msg": "that is not the next season"
+    },
+    {
+      "code": 6039,
+      "name": "TooEarly",
+      "msg": "the season's start has not come"
+    },
+    {
+      "code": 6040,
+      "name": "CurrentSeasonRunning",
+      "msg": "the current season has not ended"
+    },
+    {
+      "code": 6041,
+      "name": "NoticeTooShort",
+      "msg": "an earlier end needs more notice"
+    },
+    {
+      "code": 6042,
+      "name": "NextSeasonTaken",
+      "msg": "another season is already scheduled next"
+    },
+    {
+      "code": 6043,
+      "name": "BadSeasonId",
+      "msg": "season ids only grow"
+    },
+    {
+      "code": 6044,
+      "name": "SeasonNotSetUp",
+      "msg": "the season's accounts are not set up"
+    },
+    {
+      "code": 6045,
+      "name": "NotUpgradeAuthority",
+      "msg": "only the program's upgrade authority may do that"
+    },
+    {
+      "code": 6046,
+      "name": "GuidedUsed",
+      "msg": "this wallet has had its guided first run"
+    },
+    {
+      "code": 6047,
+      "name": "WrongShard",
+      "msg": "wrong pool shard: seats fill in order, a fight uses the shard its VRF roll chose, pools are made in order"
+    },
+    {
+      "code": 6048,
+      "name": "DefensePending",
+      "msg": "the last run's defense results for other shards are not written yet: send post_defense first"
     }
   ],
   "types": [
+    {
+      "name": "BoardEntry",
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "score",
+            "type": "i64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "team",
+            "type": {
+              "array": [
+                "u8",
+                3
+              ]
+            }
+          },
+          {
+            "name": "reached",
+            "type": "u8"
+          },
+          {
+            "name": "_p",
+            "type": {
+              "array": [
+                "u8",
+                4
+              ]
+            }
+          }
+        ]
+      }
+    },
     {
       "name": "ClaimReceipt",
       "type": {
@@ -2383,7 +6202,182 @@
       }
     },
     {
+      "name": "Config",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "flags",
+            "type": "u8"
+          },
+          {
+            "name": "admin",
+            "docs": [
+              "the Game Admin (a dedicated wallet; later a multisig vault)"
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "pending_admin",
+            "docs": [
+              "the next admin, until they accept (`Pubkey::default()` = none)"
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "operator",
+            "docs": [
+              "the TEE Operator (`Pubkey::default()` = none): pause + season setup only"
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "current_season",
+            "docs": [
+              "the season that is (or last was) Active; 0 = none yet"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "next_season",
+            "docs": [
+              "the Scheduled season that comes next; 0 = none"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "season_count",
+            "docs": [
+              "the highest season id ever created: new ids are above it, so an id is never used twice"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "min_end_notice",
+            "type": "i64"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "DefEntry",
+      "docs": [
+        "One defense result for a ghost's owner (16 B). `flags`: DEF_WON (the owner's ghost won), DEF_REMATCHED (the",
+        "owner fought the rematch), DEF_SPRINT (the fight was by Moon Sprint rules)."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "t",
+            "docs": [
+              "unix seconds the attacker's run was finished"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "opp_run",
+            "docs": [
+              "the attacker's run (its ghost, saved by the same finish_run: what a rematch fights)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "n",
+            "docs": [
+              "the owner's count of results when this one came (what a rematch names)"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "day",
+            "type": "u8"
+          },
+          {
+            "name": "flags",
+            "type": "u8"
+          },
+          {
+            "name": "hero",
+            "type": "u8"
+          },
+          {
+            "name": "opp_hero",
+            "type": "u8"
+          },
+          {
+            "name": "opp_ref",
+            "docs": [
+              "layout 8: the attacker's shard × SEATS + seat (its owner and name: that shard's Pool.owners); was the seat in",
+              "this pool + a padding byte, so a shard-0 attacker reads the same"
+            ],
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DefSet",
+      "docs": [
+        "A seat's defense record: totals and the newest DEF_LOG results (a ring by `n`)."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wins",
+            "type": "u16"
+          },
+          {
+            "name": "losses",
+            "type": "u16"
+          },
+          {
+            "name": "log",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "DefEntry"
+                  }
+                },
+                4
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "Entry",
+      "docs": [
+        "A public board row (board.rs): the player's best finished Ranked run. 160 B."
+      ],
       "serialization": "bytemuck",
       "repr": {
         "kind": "c"
@@ -2404,6 +6398,46 @@
             "type": "u8"
           },
           {
+            "name": "wins",
+            "type": "u8"
+          },
+          {
+            "name": "losses",
+            "type": "u8"
+          },
+          {
+            "name": "name_len",
+            "type": "u8"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "name",
+            "docs": [
+              "UTF-8, `name_len` bytes"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                48
+              ]
+            }
+          },
+          {
+            "name": "build",
+            "docs": [
+              "the run's final build, packed (board::pack_build)"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                61
+              ]
+            }
+          },
+          {
             "name": "_p",
             "type": {
               "array": [
@@ -2411,18 +6445,14 @@
                 3
               ]
             }
-          },
-          {
-            "name": "slot",
-            "type": "u64"
           }
         ]
       }
     },
     {
-      "name": "Player",
+      "name": "FeedRow",
       "docs": [
-        "One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds."
+        "one row of the town feed (48 B): who (the client shows their name), when (ms), what"
       ],
       "serialization": "bytemuck",
       "repr": {
@@ -2432,7 +6462,472 @@
         "kind": "struct",
         "fields": [
           {
-            "name": "salt",
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "t",
+            "type": "i64"
+          },
+          {
+            "name": "kind",
+            "docs": [
+              "FEED_FIND (id = the find, FINDS order) or FEED_SHINY (id = the hero)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "id",
+            "type": "u8"
+          },
+          {
+            "name": "first",
+            "type": "u8"
+          },
+          {
+            "name": "_p",
+            "type": {
+              "array": [
+                "u8",
+                5
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "GameSeason",
+      "docs": [
+        "A season with a lifecycle. Same address as the old `Season` ([\"season\", id]); a different type (discriminator).",
+        "The first five fields are the old `Season`'s, so the handlers that read `id`, `start_ts`, `end_ts`, `admin`",
+        "read the same names."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "docs": [
+              "the Game Admin when the season was created (an audit record; authority is always `Config.admin`)"
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u32"
+          },
+          {
+            "name": "start_ts",
+            "type": "i64"
+          },
+          {
+            "name": "end_ts",
+            "docs": [
+              "once Ended, the moment it ended (an early end moves it to then): \"over\" is always `now >= end_ts`"
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "secret_commit",
+            "docs": [
+              "sha256(season secret) (RANDOMNESS.md §2): fixed while Draft, frozen from Scheduled on"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "state",
+            "type": "u8"
+          },
+          {
+            "name": "sim_version",
+            "docs": [
+              "the program's rules when it went Active (a season keeps them; a later upgrade must not change them silently)"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "layout",
+            "type": "u16"
+          },
+          {
+            "name": "tower_version",
+            "type": "u16"
+          },
+          {
+            "name": "created_ts",
+            "type": "i64"
+          },
+          {
+            "name": "activated_ts",
+            "type": "i64"
+          },
+          {
+            "name": "paused_ts",
+            "type": "i64"
+          },
+          {
+            "name": "ended_ts",
+            "type": "i64"
+          },
+          {
+            "name": "paused_secs",
+            "docs": [
+              "total seconds spent Paused (shown; a pause does not move the end by itself)"
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "metadata_hash",
+            "docs": [
+              "sha256 of the season's off-chain metadata (name, text, art); editable any time"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "pools",
+            "docs": [
+              "layout 8: the pool shards made so far (init_pool makes shard `pools`, then counts it): shards 0..pools exist.",
+              "Taken from `reserved` (same size; a season from before reads 0)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                126
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "KitRec",
+      "docs": [
+        "a Kit: tier 1-3, line LINE_NONE unless T3"
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": "u16"
+          },
+          {
+            "name": "tier",
+            "type": "u8"
+          },
+          {
+            "name": "line",
+            "type": "u8"
+          },
+          {
+            "name": "uses",
+            "type": "u8"
+          },
+          {
+            "name": "on",
+            "type": "u8"
+          },
+          {
+            "name": "_p",
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Listing",
+      "docs": [
+        "a listing: kind 0 = empty slot; item = the SealRec / KitRec bytes (store.rs)"
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "t",
+            "docs": [
+              "unix seconds"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "nonce",
+            "docs": [
+              "the slot's listing number (a buy / cancel names it: a reused slot is another listing)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "price",
+            "docs": [
+              "stardust"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "kind",
+            "type": "u8"
+          },
+          {
+            "name": "_p",
+            "type": {
+              "array": [
+                "u8",
+                3
+              ]
+            }
+          },
+          {
+            "name": "seller",
+            "type": "pubkey"
+          },
+          {
+            "name": "item",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketShard",
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "magic",
+            "type": "u32"
+          },
+          {
+            "name": "shard",
+            "type": "u16"
+          },
+          {
+            "name": "_r",
+            "type": "u16"
+          },
+          {
+            "name": "next",
+            "type": "u32"
+          },
+          {
+            "name": "_r2",
+            "type": "u32"
+          },
+          {
+            "name": "slots",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Listing"
+                  }
+                },
+                150
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Monument",
+      "docs": [
+        "The season monument (PDA [\"monument\", season]): public. `points` = what players poured (the ruler's gift is added",
+        "when it is read, engine::farm::monument_points); `players` = players who reached MONUMENT_MIN_PERSONAL."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "points",
+            "type": "f64"
+          },
+          {
+            "name": "magic",
+            "type": "u32"
+          },
+          {
+            "name": "season",
+            "type": "u32"
+          },
+          {
+            "name": "players",
+            "type": "u32"
+          },
+          {
+            "name": "_r",
+            "type": "u32"
+          },
+          {
+            "name": "found",
+            "docs": [
+              "the town feed (routes/farm.ts feedPush): lucky finds and moonlit heroes, a ring of FEED_ROWS by `feed_n`",
+              "(rows written in all); `found` = the finds (FINDS order, bit i) someone found this season: the next one of",
+              "those is no \"world first\""
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "feed_n",
+            "type": "u32"
+          },
+          {
+            "name": "feed",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "FeedRow"
+                  }
+                },
+                16
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "NameClaim",
+      "docs": [
+        "Proof that a name#tag is taken ([\"name\", name_key(name), tag]); holds who took it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OfferRec",
+      "docs": [
+        "a Seal offer in the tray or the mailbox (exp: unix seconds)"
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "exp",
+            "type": "u32"
+          },
+          {
+            "name": "id",
+            "type": "u16"
+          },
+          {
+            "name": "line",
+            "type": "u8"
+          },
+          {
+            "name": "grade",
+            "type": "u8"
+          },
+          {
+            "name": "roll",
+            "type": "u8"
+          },
+          {
+            "name": "late",
+            "type": "u8"
+          },
+          {
+            "name": "hero",
+            "type": "u8"
+          },
+          {
+            "name": "wins",
+            "type": "u8"
+          },
+          {
+            "name": "_p",
+            "type": {
+              "array": [
+                "u8",
+                4
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Player",
+      "docs": [
+        "One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds.",
+        "Readable by its owner + session key (TEE permission). Holds NO secret of a run in progress: only the commitment",
+        "(`secret_commit`) and, after a run ended, that run's revealed secret."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vrf_slot",
+            "docs": [
+              "slot of the pending VRF request (retry_vrf after VRF_TIMEOUT_SLOTS)"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "pend_slot",
+            "docs": [
+              "slot of the pending action request (retry_request after VRF_TIMEOUT_SLOTS)"
+            ],
             "type": "u64"
           },
           {
@@ -2444,8 +6939,52 @@
             "type": "u64"
           },
           {
+            "name": "session_expiry",
+            "docs": [
+              "session key the owner approved (wallet signs once); valid while now < session_expiry (unix ts)"
+            ],
+            "type": "i64"
+          },
+          {
             "name": "owner",
             "type": "pubkey"
+          },
+          {
+            "name": "session_key",
+            "type": "pubkey"
+          },
+          {
+            "name": "secret_commit",
+            "docs": [
+              "sha256(\"mochi-commit\" ‖ secret ‖ run_no) of the run in progress"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "revealed_secret",
+            "docs": [
+              "the last ENDED run (revealed_run): its secret and the VRF output it came from"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "revealed_vrf",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           },
           {
             "name": "magic",
@@ -2468,7 +7007,33 @@
             "type": "u32"
           },
           {
-            "name": "pending_seed",
+            "name": "look_seed",
+            "docs": [
+              "the run's cosmetic seed (RunState.seed): H(secret, \"look\"); no roll uses it"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "last_seed",
+            "type": "u32"
+          },
+          {
+            "name": "claim_reward",
+            "type": "u32"
+          },
+          {
+            "name": "revealed_run",
+            "type": "u32"
+          },
+          {
+            "name": "pend_req",
+            "docs": [
+              "the pending / last action request id (monotonic per player) and how many random actions this run applied"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "rand_n",
             "type": "u32"
           },
           {
@@ -2500,59 +7065,10 @@
             "type": "u8"
           },
           {
-            "name": "_r",
-            "type": "u8"
-          },
-          {
-            "name": "choices",
-            "type": {
-              "array": [
-                "u8",
-                4
-              ]
-            }
-          },
-          {
-            "name": "run",
-            "type": {
-              "array": [
-                "u8",
-                164
-              ]
-            }
-          },
-          {
-            "name": "prev",
-            "type": {
-              "array": [
-                "u8",
-                82
-              ]
-            }
-          },
-          {
-            "name": "journal",
-            "type": {
-              "array": [
-                "u8",
-                1071
-              ]
-            }
-          },
-          {
-            "name": "last_opp",
-            "docs": [
-              "the last fight (client replay): opponent build, day, result (1 draw, 2 won, 3 lost), opponent kind"
-            ],
-            "type": {
-              "array": [
-                "u8",
-                82
-              ]
-            }
-          },
-          {
             "name": "last_day",
+            "docs": [
+              "the last fight (client replay): day, result (1 draw, 2 won, 3 lost), opponent kind"
+            ],
             "type": "u8"
           },
           {
@@ -2572,12 +7088,68 @@
             "type": "u8"
           },
           {
-            "name": "last_seed",
-            "type": "u32"
+            "name": "pend_code",
+            "docs": [
+              "the pending request: code, args (i8 as u8), PEND_NONE / PEND_WAIT"
+            ],
+            "type": "u8"
           },
           {
-            "name": "claim_reward",
-            "type": "u32"
+            "name": "pend_a",
+            "type": "u8"
+          },
+          {
+            "name": "pend_b",
+            "type": "u8"
+          },
+          {
+            "name": "pend_state",
+            "type": "u8"
+          },
+          {
+            "name": "choices",
+            "type": {
+              "array": [
+                "u8",
+                4
+              ]
+            }
+          },
+          {
+            "name": "run",
+            "type": {
+              "array": [
+                "u8",
+                184
+              ]
+            }
+          },
+          {
+            "name": "prev",
+            "type": {
+              "array": [
+                "u8",
+                93
+              ]
+            }
+          },
+          {
+            "name": "last_opp",
+            "type": {
+              "array": [
+                "u8",
+                93
+              ]
+            }
+          },
+          {
+            "name": "journal",
+            "type": {
+              "array": [
+                "u8",
+                1323
+              ]
+            }
           },
           {
             "name": "claim_proof",
@@ -2589,24 +7161,266 @@
             }
           },
           {
-            "name": "_p2",
+            "name": "preview",
+            "docs": [
+              "day-1 shop of each offered hero (choices order), RunState shop bytes: public gameplay information. It comes",
+              "from the run's roll seed `rs`, which nothing after day 1 rolls from (every later roll has its own VRF output)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                165
+              ]
+            }
+          },
+          {
+            "name": "rand_log",
+            "docs": [
+              "first 16 bytes of the VRF output of each random action of this run, in order (public once applied; with the",
+              "revealed secret anyone recomputes every roll: act seed = H(secret ‖ r16 ‖ req))"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                4096
+              ]
+            }
+          },
+          {
+            "name": "mode",
+            "docs": [
+              "the run's arena mode: 0 Ranked (costs a run, counts on the leaderboard), 1 Casual (free, owned / rotation",
+              "heroes, less stardust, never on the leaderboard)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "casual_nth",
+            "docs": [
+              "a Casual run: which casual run of the day it is (its stardust tapers after CASUAL_FULL_RUNS)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "usable",
+            "docs": [
+              "a Casual run: the heroes it may offer (owned + rotation, at begin_casual)"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "name",
+            "docs": [
+              "the leaderboard name (set_name; UTF-8): copied to the Ranking row when a finished run makes the board"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                48
+              ]
+            }
+          },
+          {
+            "name": "name_len",
+            "type": "u8"
+          },
+          {
+            "name": "last_opp_seat",
+            "docs": [
+              "the last fight's opponent: its pool seat + 1 (0 = a bot): the client reads that seat's owner and name.",
+              "Taken from the padding: the account's size and every other offset are unchanged."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "run_rules",
+            "docs": [
+              "the next / current run's rules (RULES_CLASSIC, RULES_SPRINT) and Daily Event (events.rs encoding, 0 = none),",
+              "fixed by begin_*: taken from the padding, so the account's size and every other offset are unchanged"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "run_event",
+            "type": "u8"
+          },
+          {
+            "name": "vs_n",
+            "docs": [
+              "this run's fights against another player's ghost, in order (VS_MAX at most): 4 bytes each = the ghost's pool",
+              "seat, its hero, the run day, the result (1 draw, 2 won, 3 lost). finish_run turns them into the ghost owners'",
+              "defense results (Pool.def): only once the run is public, never while it lasts."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "duel_res",
+            "docs": [
+              "the last duel (its owner's replay): result 1 draw, 2 won, 3 lost (0 = none yet)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "duel_seed",
+            "type": "u32"
+          },
+          {
+            "name": "duel_no",
+            "docs": [
+              "duels fought (the seed's counter)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "duel_pday",
+            "docs": [
+              "practice duels (and rematches) today: the game day + 1 they count for, and how many"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "duel_prac",
+            "type": "u8"
+          },
+          {
+            "name": "duel_day",
+            "docs": [
+              "the last duel's run day, flags (DUEL_COUNTED, DUEL_REMATCH, DUEL_SPRINT), the wood it paid, the opponent's",
+              "pool seat + 1 (0 = a bot)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "duel_flags",
+            "type": "u8"
+          },
+          {
+            "name": "duel_paid",
+            "type": "u8"
+          },
+          {
+            "name": "duel_opp_seat",
+            "type": "u8"
+          },
+          {
+            "name": "vs",
+            "type": {
+              "array": [
+                "u8",
+                96
+              ]
+            }
+          },
+          {
+            "name": "duel_me",
+            "docs": [
+              "the last duel's two builds as they fought (the ghosts they came from may be gone by the time it is watched)"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                93
+              ]
+            }
+          },
+          {
+            "name": "duel_opp",
+            "type": {
+              "array": [
+                "u8",
+                93
+              ]
+            }
+          },
+          {
+            "name": "guided",
+            "docs": [
+              "the guided first run (begin_guided): GUIDED_RUN until its training fight, then GUIDED_DONE; 0 for any other run.",
+              "Taken from the padding: the account's size and every other offset are unchanged."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "opp_shard",
+            "docs": [
+              "the shard the run's next fight reads (rolled by VRF: the run's callback for day 1, then each fight's callback",
+              "for the next); request_action must name exactly this pool"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "known_shards",
+            "docs": [
+              "how many shards had a seated player when last seen (Ranking.seated): the range of the shard roll"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "vs_shard",
+            "docs": [
+              "the shard of each `vs` entry's ghost"
+            ],
+            "type": {
+              "array": [
+                "u16",
+                24
+              ]
+            }
+          },
+          {
+            "name": "last_opp_shard",
+            "docs": [
+              "the last fight's shard (with `last_opp_seat`: the client reads that shard's pool for the ghost's owner)"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "vs_post",
+            "docs": [
+              "`vs` entries whose defense result is still to be written into another shard's pool (bit f = entry f)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "_pad",
             "type": {
               "array": [
                 "u8",
                 4
               ]
             }
-          },
+          }
+        ]
+      }
+    },
+    {
+      "name": "PlayerName",
+      "docs": [
+        "A wallet's name ([\"pname\", owner], on Solana, public): the chosen part and its #tag; shown \"name#TAG\"."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
           {
-            "name": "session_expiry",
-            "docs": [
-              "session key the owner approved (wallet signs once); valid while now < session_expiry (unix ts)"
-            ],
-            "type": "i64"
-          },
-          {
-            "name": "session_key",
+            "name": "owner",
             "type": "pubkey"
+          },
+          {
+            "name": "tag",
+            "type": "u16"
+          },
+          {
+            "name": "len",
+            "type": "u8"
+          },
+          {
+            "name": "name",
+            "type": {
+              "array": [
+                "u8",
+                43
+              ]
+            }
           }
         ]
       }
@@ -2669,6 +7483,190 @@
                 9600
               ]
             }
+          },
+          {
+            "name": "def",
+            "docs": [
+              "layout 7: each seat's \"While you were away\" (routes/defense.ts): what its ghosts did against other players'",
+              "finished runs. Public, like the ghosts and the finished runs it comes from."
+            ],
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "DefSet"
+                  }
+                },
+                6
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Profile",
+      "docs": [
+        "One per wallet, for good (fresh start on chain). Private to its owner + session key (TEE permission)."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "session_expiry",
+            "type": "i64"
+          },
+          {
+            "name": "stardust",
+            "type": "i64"
+          },
+          {
+            "name": "pend_slot",
+            "docs": [
+              "slot of the pending request (retry after VRF_TIMEOUT_SLOTS)"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "session_key",
+            "type": "pubkey"
+          },
+          {
+            "name": "magic",
+            "type": "u32"
+          },
+          {
+            "name": "pend_req",
+            "docs": [
+              "the pending / last request id (monotonic)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "last_req",
+            "docs": [
+              "the last APPLIED request: id, whether its batch went through, and the failing action's index"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "layout",
+            "type": "u16"
+          },
+          {
+            "name": "farm_v",
+            "type": "u16"
+          },
+          {
+            "name": "last_hatch",
+            "docs": [
+              "the last hatch: variant + 1 (0 = none in the last request), dupe stardust"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "last_dupe",
+            "type": "u16"
+          },
+          {
+            "name": "pend_state",
+            "type": "u8"
+          },
+          {
+            "name": "pend_len",
+            "type": "u8"
+          },
+          {
+            "name": "last_ok",
+            "type": "u8"
+          },
+          {
+            "name": "last_at",
+            "type": "u8"
+          },
+          {
+            "name": "last_rarity",
+            "type": "u8"
+          },
+          {
+            "name": "pend",
+            "type": {
+              "array": [
+                "u8",
+                256
+              ]
+            }
+          },
+          {
+            "name": "farm",
+            "docs": [
+              "mochi_engine::farm::Farm bytes (read and written as a copy: no alignment needed)"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                1176
+              ]
+            }
+          },
+          {
+            "name": "gift_day",
+            "docs": [
+              "Moon Gift (shared/daily.ts): the game day of the last claim + 1 (0 = never) and the claims in all, u16 LE.",
+              "Taken from the padding (bytes, no alignment): the account's size and every other offset are unchanged."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          },
+          {
+            "name": "gift_n",
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          },
+          {
+            "name": "duel_day",
+            "docs": [
+              "Moon Duel (duel.rs): the game day + 1 of the last counted duel (u16 LE) and the streak of days in a row"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          },
+          {
+            "name": "duel_streak",
+            "type": "u8"
+          },
+          {
+            "name": "_pad",
+            "type": {
+              "array": [
+                "u8",
+                0
+              ]
+            }
           }
         ]
       }
@@ -2676,7 +7674,8 @@
     {
       "name": "Ranking",
       "docs": [
-        "Season ranking (Arena content): private on the TEE; after the season only `root` is published."
+        "Season ranking: PUBLIC on the TEE (owner 2026-12-04: a live public leaderboard of finished runs, board.rs); the",
+        "top 16 by best Ranked score, then the Merkle root of the rewards."
       ],
       "serialization": "bytemuck",
       "repr": {
@@ -2710,13 +7709,16 @@
             "type": "u8"
           },
           {
-            "name": "_r",
-            "type": {
-              "array": [
-                "u8",
-                4
-              ]
-            }
+            "name": "fill",
+            "docs": [
+              "layout 8: the shard taking new players (join_pool; seats fill in order) and how many shards have a seated",
+              "player (the range of every fight's shard roll). Only join_pool writes them."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "seated",
+            "type": "u16"
           },
           {
             "name": "root",
@@ -2744,25 +7746,780 @@
       }
     },
     {
-      "name": "Season",
+      "name": "RunSecret",
+      "docs": [
+        "The run secret (PDA [\"secret\", season, owner]). Its TEE permission has NO members: no RPC caller can read it;",
+        "only this program, while executing, does. Scrubbed before it ever leaves the TEE."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "admin",
-            "type": "pubkey"
-          },
-          {
-            "name": "id",
+            "name": "magic",
             "type": "u32"
           },
           {
-            "name": "start_ts",
+            "name": "season",
+            "type": "u32"
+          },
+          {
+            "name": "run_no",
+            "type": "u32"
+          },
+          {
+            "name": "status",
+            "docs": [
+              "SEC_NONE / SEC_WAITING (VRF requested) / SEC_SET"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "rs",
+            "docs": [
+              "the engine's roll seed: u32(H(secret, \"run\"))"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "private",
+            "docs": [
+              "1 once the zero-member permission exists (begin_run requires it)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "secret",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "vrf",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "SealRec",
+      "docs": [
+        "a Seal: grade 0 = D, 1 = C; late = timing late; on = hero + 1 (0 = not worn)"
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": "u16"
+          },
+          {
+            "name": "bright",
+            "type": "u16"
+          },
+          {
+            "name": "paid",
+            "type": "u16"
+          },
+          {
+            "name": "line",
+            "type": "u8"
+          },
+          {
+            "name": "grade",
+            "type": "u8"
+          },
+          {
+            "name": "roll",
+            "type": "u8"
+          },
+          {
+            "name": "late",
+            "type": "u8"
+          },
+          {
+            "name": "uses",
+            "type": "u8"
+          },
+          {
+            "name": "flags",
+            "type": "u8"
+          },
+          {
+            "name": "crack",
+            "type": "u8"
+          },
+          {
+            "name": "crack_fail",
+            "type": "u8"
+          },
+          {
+            "name": "on",
+            "type": "u8"
+          },
+          {
+            "name": "_p",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SeasonSecret",
+      "docs": [
+        "The season secret (PDA [\"season_secret\", season]): mixed into every run secret so the VRF oracle alone can't",
+        "compute one. Zero-member permission; its hash is Season.secret_commit."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "magic",
+            "type": "u32"
+          },
+          {
+            "name": "season",
+            "type": "u32"
+          },
+          {
+            "name": "set",
+            "type": "u32"
+          },
+          {
+            "name": "private",
+            "type": "u32"
+          },
+          {
+            "name": "secret",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Store",
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "crack_slot",
+            "docs": [
+              "slot of the pending Crack request (retry after VRF_TIMEOUT_SLOTS)"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "moon_week",
+            "type": "u32"
+          },
+          {
+            "name": "rank_day",
+            "type": "u32"
+          },
+          {
+            "name": "claim_day",
+            "docs": [
+              "game day of the last claim (u32::MAX = never)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "craft_day",
+            "type": "u32"
+          },
+          {
+            "name": "crack_req",
+            "type": "u32"
+          },
+          {
+            "name": "crack_bright",
+            "docs": [
+              "the last Crack's Bright serial (0 = none)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "moon_bound",
+            "type": "u16"
+          },
+          {
+            "name": "moon_tradable",
+            "type": "u16"
+          },
+          {
+            "name": "line_rank",
+            "type": {
+              "array": [
+                "u16",
+                10
+              ]
+            }
+          },
+          {
+            "name": "next_id",
+            "type": "u16"
+          },
+          {
+            "name": "crack_seal",
+            "type": "u16"
+          },
+          {
+            "name": "week_earned",
+            "type": "u8"
+          },
+          {
+            "name": "rank_runs",
+            "type": "u8"
+          },
+          {
+            "name": "free_d",
+            "type": "u8"
+          },
+          {
+            "name": "crafts",
+            "type": "u8"
+          },
+          {
+            "name": "_l",
+            "type": "u8"
+          },
+          {
+            "name": "crack_state",
+            "type": "u8"
+          },
+          {
+            "name": "crack_ok",
+            "docs": [
+              "the last Crack: ok, roll from, roll to, odds in %"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "crack_from",
+            "type": "u8"
+          },
+          {
+            "name": "crack_to",
+            "type": "u8"
+          },
+          {
+            "name": "crack_odds",
+            "type": "u8"
+          },
+          {
+            "name": "ration",
+            "type": "u8"
+          },
+          {
+            "name": "spare",
+            "type": "u8"
+          },
+          {
+            "name": "n_seals",
+            "type": "u8"
+          },
+          {
+            "name": "n_kit",
+            "type": "u8"
+          },
+          {
+            "name": "n_tray",
+            "type": "u8"
+          },
+          {
+            "name": "n_mail",
+            "type": "u8"
+          },
+          {
+            "name": "seals",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "SealRec"
+                  }
+                },
+                30
+              ]
+            }
+          },
+          {
+            "name": "kit",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "KitRec"
+                  }
+                },
+                30
+              ]
+            }
+          },
+          {
+            "name": "tray",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "OfferRec"
+                  }
+                },
+                3
+              ]
+            }
+          },
+          {
+            "name": "mail",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "OfferRec"
+                  }
+                },
+                10
+              ]
+            }
+          },
+          {
+            "name": "climb_gear",
+            "docs": [
+              "the counted climb's gear as locked: per hero [seal?, line, grade D, roll, late, mutated, Kit tier, Kit line]"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                24
+              ]
+            }
+          },
+          {
+            "name": "climb_take",
+            "docs": [
+              "[supply rule, Rations taken, Spare Hearts taken] (taken out of the store at the lock)"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                3
+              ]
+            }
+          },
+          {
+            "name": "_q",
+            "type": "u8"
+          },
+          {
+            "name": "worn",
+            "docs": [
+              "the worn Seal / Kit ids of each hero (0 = none): worn down at the climb's end"
+            ],
+            "type": {
+              "array": [
+                "u16",
+                6
+              ]
+            }
+          },
+          {
+            "name": "overtime_day",
+            "docs": [
+              "the game day Overtime was last paid (u32::MAX = never)"
+            ],
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Tower",
+      "docs": [
+        "One per wallet, for good. Private to its owner + session key (TEE permission)."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "session_expiry",
             "type": "i64"
           },
           {
-            "name": "end_ts",
+            "name": "lock_slot",
+            "docs": [
+              "slot of the lock / the last seed request (retry after VRF_TIMEOUT_SLOTS)"
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "score",
+            "docs": [
+              "the last climb's board score (routes/tower.ts score), the season's best"
+            ],
             "type": "i64"
+          },
+          {
+            "name": "best",
+            "type": "i64"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "session_key",
+            "type": "pubkey"
+          },
+          {
+            "name": "magic",
+            "type": "u32"
+          },
+          {
+            "name": "climb_no",
+            "docs": [
+              "counted climbs ever locked (the current / last one's number)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "cursor",
+            "docs": [
+              "transactions played of the current climb (the next tower_play must name it)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "seed",
+            "type": "u32"
+          },
+          {
+            "name": "season",
+            "docs": [
+              "the record's season and game day (bank, first clears)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "day",
+            "type": "u32"
+          },
+          {
+            "name": "climb_season",
+            "docs": [
+              "the climb's season and day (its floors)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "climb_day",
+            "type": "u32"
+          },
+          {
+            "name": "climbs",
+            "docs": [
+              "counted climbs finished this season"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "engine_tag",
+            "type": "u32"
+          },
+          {
+            "name": "runs",
+            "docs": [
+              "Arena runs recorded in the Hero Book"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "layout",
+            "type": "u16"
+          },
+          {
+            "name": "state",
+            "type": "u8"
+          },
+          {
+            "name": "bank",
+            "type": "u8"
+          },
+          {
+            "name": "first_clears",
+            "docs": [
+              "bit k = FIRST_CLEARS[k] cleared this season"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "fight_on",
+            "docs": [
+              "a floor fight is saved in the slices"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "reached",
+            "docs": [
+              "the last climb's result: floor reached, ore paid, eggs got / missed (full bag), first clears it made (bits)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "ore",
+            "type": "u8"
+          },
+          {
+            "name": "eggs_got",
+            "type": "u8"
+          },
+          {
+            "name": "eggs_missed",
+            "type": "u8"
+          },
+          {
+            "name": "first_new",
+            "type": "u8"
+          },
+          {
+            "name": "moon_new",
+            "docs": [
+              "Moonstone the last climb gave"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "team",
+            "docs": [
+              "the climb's team: front, middle, back (builds as the Saves were at the lock)"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                279
+              ]
+            }
+          },
+          {
+            "name": "climb",
+            "docs": [
+              "mochi_engine::tower::ClimbState (as before the current floor's start)"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                224
+              ]
+            }
+          },
+          {
+            "name": "saves",
+            "docs": [
+              "Hero Book: per hero (HERO_IDS index) its Save and its pending run"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                960
+              ]
+            }
+          },
+          {
+            "name": "pending",
+            "type": {
+              "array": [
+                "u8",
+                960
+              ]
+            }
+          },
+          {
+            "name": "_p2",
+            "type": "u8"
+          },
+          {
+            "name": "store",
+            "docs": [
+              "the account store (offset 2,576)"
+            ],
+            "type": {
+              "defined": {
+                "name": "Store"
+              }
+            }
+          },
+          {
+            "name": "band_score",
+            "docs": [
+              "the counted climb's pure / fair scores (routes/tower.ts board columns: played before the full climb when a",
+              "hero wears a Seal or Kit, else equal to the full climb's)"
+            ],
+            "type": {
+              "array": [
+                "i64",
+                2
+              ]
+            }
+          },
+          {
+            "name": "band_best",
+            "docs": [
+              "the season's best pure / fair scores"
+            ],
+            "type": {
+              "array": [
+                "i64",
+                2
+              ]
+            }
+          },
+          {
+            "name": "band",
+            "docs": [
+              "the band being played: BAND_PURE, BAND_FAIR, then BAND_FULL (which pays)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "band_reached",
+            "type": {
+              "array": [
+                "u8",
+                2
+              ]
+            }
+          },
+          {
+            "name": "season_guard",
+            "docs": [
+              "defence in depth (owner 2026-12-09): the highest new-style season id (Config ids, which only grow) this",
+              "Tower's record has rolled into, little-endian; 0 = none yet (these bytes were spare padding, zero in every",
+              "Tower made before). roll_record refuses to roll into a lower or equal id. The Config current-season check",
+              "is the real guard; this one holds even if that check were ever missed."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                4
+              ]
+            }
+          },
+          {
+            "name": "dust_new",
+            "docs": [
+              "stardust the last climb paid (climb_dust; was padding, 0 in every Tower made before)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "_pad",
+            "type": {
+              "array": [
+                "u8",
+                0
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "TowerBoard",
+      "docs": [
+        "A season's Tower board (PDA [\"tboard\", season]): public; per column (pure, fair, full) each player's best counted",
+        "climb, the top BOARD_N."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "magic",
+            "type": "u32"
+          },
+          {
+            "name": "season",
+            "type": "u32"
+          },
+          {
+            "name": "brights",
+            "docs": [
+              "Bright Seals made this season (the next serial)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "_r",
+            "type": "u32"
+          },
+          {
+            "name": "used",
+            "docs": [
+              "entries used per column (pure, fair, full; the 4th unused)"
+            ],
+            "type": {
+              "array": [
+                "u32",
+                4
+              ]
+            }
+          },
+          {
+            "name": "cols",
+            "type": {
+              "array": [
+                {
+                  "array": [
+                    {
+                      "defined": {
+                        "name": "BoardEntry"
+                      }
+                    },
+                    20
+                  ]
+                },
+                3
+              ]
+            }
           }
         ]
       }

@@ -1,0 +1,4589 @@
+{
+ "made": "2026-12-18T09:19:15.701Z",
+ "program": "CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS",
+ "rpc": "keyed devnet RPC (not stored)",
+ "note": "DEVNET + MagicBlock TEE, real VRF oracle. cb.cu = the VRF callback transaction's computeUnitsConsumed; cb.limit = the CU limit the program ran with in it (from its log).",
+ "log": [
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9234
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9300
+  },
+  {
+   "wallet": 2,
+   "owner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 2,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9309
+  },
+  {
+   "wallet": 3,
+   "owner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 3,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9209
+  },
+  {
+   "wallet": 4,
+   "owner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 4,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 0,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 11582
+  },
+  {
+   "wallet": 5,
+   "owner": "G17VwNZgD5VgZMqkHxrWXdV9tvBNvujFBubw9W36dXCM",
+   "phase": "connect",
+   "season": 8,
+   "shard": 0,
+   "seat": 5,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 1
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9310
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "connect",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "status": 0,
+   "ms": 9358
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "guided",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "guidedOffer": true,
+   "ok": false,
+   "error": "Error: ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async chainRoll (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1486:15)\n    at async Module.chainFight (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1505:13)\n    at async fight (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:104:13)\n    at async wor",
+   "ms": 124236
+  },
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "guided",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "guidedOffer": true,
+   "ok": false,
+   "error": "Error: ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async chainRoll (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1486:15)\n    at async Module.chainFight (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1505:13)\n    at async fight (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:104:13)\n    at async wor",
+   "ms": 125549
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "guided",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "guidedOffer": true,
+   "ok": false,
+   "error": "Error: ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async chainRoll (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1486:15)\n    at async Module.chainFight (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1505:13)\n    at async fight (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:104:13)\n    at async wor",
+   "ms": 126171
+  },
+  {
+   "wallet": 2,
+   "owner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+   "phase": "guided",
+   "season": 8,
+   "shard": 0,
+   "seat": 2,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "guidedOffer": true,
+   "ok": false,
+   "error": "Error: ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async chainRoll (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1486:15)\n    at async Module.chainFight (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1505:13)\n    at async fight (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:104:13)\n    at async wor",
+   "ms": 126173
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "run",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่\n    at Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1374:102)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:154:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 5479
+  },
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่\n    at Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1374:102)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:154:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 2635
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่\n    at Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1374:102)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:154:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 2685
+  },
+  {
+   "wallet": 2,
+   "owner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 2,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: รอบที่แล้วยังไม่จบบนเชน ลองใหม่อีกสักครู่\n    at Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1374:102)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:154:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 2698
+  },
+  {
+   "wallet": 3,
+   "owner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 3,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 306,
+     "reqSig": "2hDTqBdoo83saXGMjvpwdkaFPGq2YUMZBvWZhr3VbVPFqbGaRa46MMLTSJDq8ruDPdKphQvWBdFEd5NuaRFqEPS4",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 283,
+     "reqSig": "NVygN76PhVWvynGwr9PMANqmgfNotnkJTdhRatc9L3RETMCBeiMojM5kRXzW5FtfNtTPbSASPA3Tb11FPJMSjkQ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 275,
+     "reqSig": "3PPp7JMDGmrmrF6om5i23g4wqyj832YziSQKCMSCJKYvuuvC73afJGNknMKbvinUEayEDhc4mLeBEsgD9HBtQscJ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 312,
+     "reqSig": "66mJXu3WJobWkaKFGLxMGo4ruXoRhuxHeNFwPdg8mm7jgCtkd94nrVJfohy12zXJAvCbNKF9fM4vRCrEgzz9tkK9",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 330,
+     "reqSig": "5BAPccvgBiQfEiY5Mj6G4PjeuwyiHkJtM1Yi1jZPdfJ3kKXqsMx3DNxZJZEa78yzMmdMBkuKND9xEYN5oCV4wH4z",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 370,
+     "reqSig": "3Te1B7S8NEjCqXao7Jzq6CJNxnz4T1wjwoKU7b6ysAz3vgYTtYueqXKD6xiJuwh3Gk9dRPx86p41NQCjCUGoXvwp",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 309,
+     "reqSig": "2KQdLnT6GqrmeCivQ9xEjrjpHANvCENNthEJvAvsucAQzGHiKFSq2a3YQa4TUmzmyfPXRnVwvSQvtPtB83we4FGc",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 304,
+     "reqSig": "3vnxLwPveMxYxZGiroFbttwbmt7ZzyUVyQWa2y3mWUjHKno8eZJN8EmU3NiiTzB9XSpRggA1Yfw2wQntsLJMvsTu",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 316,
+     "reqSig": "LusZC9GSgdBUzn3fg3TvC84rntmFkWtEsiPiV2HaS3iqJ9sNf9kaDD3PqH8YWKwv6PziU6Hsm9gcWCr27ZVKuhY",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 278,
+     "reqSig": "4d1GtN8BAus7Ux2GDT5jermqSVV6h2N2t3zp34vS47JdK4g63Q7AuNoHQErQ2qjr8xbZc1CdjTwT7VURSpym9sSV",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 340,
+     "reqSig": "62EzmNkkAvTU1rt1AJ17UF9sUh1WKeeayN1jEuePnwTpBaZtK7m9ewcmgwt2nTBb5E3BL1hZfCMthyrpr5RBvTm3",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 39289,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 3,
+   "losses": 8,
+   "ms": 131349
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "resume",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "before": {
+    "status": 0,
+    "pendState": 0,
+    "guided": 2
+   },
+   "ok": true,
+   "fights": [],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 0,
+    "guided": 2,
+    "knownShards": 2
+   },
+   "ms": 3002
+  },
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "resume",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "before": {
+    "status": 2,
+    "pendState": 1,
+    "guided": 1
+   },
+   "recovered": {
+    "ms": 20648,
+    "pendState": 0,
+    "guided": 2,
+    "kind": "bot",
+    "won": false
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 248,
+     "reqSig": "5PtaukL5TrcnvgYRuRiVLnwh6ojhHytka2zQKxkEcSEzddwGWDipVLygQoj8hpevunLnhekweAZeahY1aqnnAHku",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 259,
+     "reqSig": "5dC2z3iVSZh9kEP82TUDoStrm4gbCyM6hbTsinmCzHhyhkWU1c518Dm9Gwj2G9RDVLKAzS5EkHpTLptjhvoqbXiq",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 273,
+     "reqSig": "cidVD4bA7f92SYi9VgrDnUmcqi8Y94YtzgRbRJcX396gcZXnwuo3kq2k7r1kjqs9oBZ5P83TnMALfRG1qzMbGCz",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 266,
+     "reqSig": "3Uca9tWkzUNhtuKJ6Z3d9zh63ihkoMbrGvi18AXpnA5T2TaHrmMTsrHdgXNwAx9bQ85ST3FtAq8MetR6g166UiPY",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 288,
+     "reqSig": "4FjqjGpahVBxE1Agh4vAkdcMFbFL9oNV7aVZapgAYAtmSajKw9fFHosSM51VMmoKSTQ5KJ7o9LipRhmDbwhDjgyA",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 271,
+     "reqSig": "4anx1rRCEjmqWikCXVzsi81861vaZniN55H53N7kR2Kp2VuZB3ezkecnhRTLSz1ySczGFndiLyqQKPw847kvYo7d",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 266,
+     "reqSig": "3f8kzw2NpZ6RztYRHeQwuvXWTjXtnNX2qz5Gb2R6MaMeawLnfC5L3Dekxqmb5PW77mVyFADJcAEDT1z4KbbHw2xz",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 263,
+     "reqSig": "2Li4g9wdN1PAhs44ESKAhhDi95BpqbSKUWGRq2uJimbHi6DQ4J4T9bD9XHozZuCAtT3z5Nppjo85kS2Nm5zMuCVi",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 256,
+     "reqSig": "4emP8qr2Zvpf6dqxZApwLz39Evmty7XGK4pZmjRMS449CuoNEu5cbBN4m4aBcaV7FWmU25TAZC8ftF6VgRw1MU4u",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 249,
+     "reqSig": "cz77sXqScg2xwJU3qeubR2Ya3qsHTAoFWnu8DJ1Es2kFuuDv6CAfe7H6QsGtdsUZo5LxJueBpq3YCKG1vXF5Lpt",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 0,
+    "guided": 2,
+    "knownShards": 2
+   },
+   "ms": 137581
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "resume",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "before": {
+    "status": 2,
+    "pendState": 1,
+    "guided": 1
+   },
+   "recovered": {
+    "ms": 20727,
+    "pendState": 0,
+    "guided": 2,
+    "kind": "bot",
+    "won": false
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 257,
+     "reqSig": "3tx4geZBTxMwte1Q25s3Aw4UwszMHbfE78mLyTAd3v9LoEefYqJyQyA2VpW3pjmDHLGLVWV8KimXcQLFgSA5Uuq7",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 266,
+     "reqSig": "61YM7J75MRD3a2KK5H37aX8MYUmtKFKM2FM9hAY2BcdESdQ9Y6QeGZP9w85Gu3p5hevNCD8rkzTgNyyw4XCZbkSV",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 313,
+     "reqSig": "3vu5Yeyv7WqkZKPnyttTXYbV2WJoBUvFkJWAqjBzNgXX9M5tJJryDqr14M13atdFnMQHQfz7C7JijAU2fjJka488",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 277,
+     "reqSig": "61wi7iGmnQYdcLTjz6wbMXxT8v4HArAZLRrm5S6Zg3rM4xVmh74XzP4rgG9xh8dD7PcRGgSRSV2GLET6t6c6QLHx",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 288,
+     "reqSig": "iUN1idXGyjdbeUkz57tSdMj374ZY5CH4pZuUDamXM93GNUFRZMric7NCVikb2Na5VyVPResuc4Vx9t7ird99fHJ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 284,
+     "reqSig": "3rf9JpT7QM6NekRVWrhquM539NZonTPDHWR6fDttC5QDDAkFZxSpVJb4yZnaB84wSy52JdvczSptHA9ihdV6i7qT",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 276,
+     "reqSig": "XsS3Nw9uTe7hMm7HXaqRLjuTYAxw3FpacExhgXMfjv8ZUtWBiz1ezb8faEqFi9c4S3z5zQ2kcSSoJextaYzGMmx",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 272,
+     "reqSig": "4MYLww8CS4Q2F3hAWXpKQSX7beQQ5bkPWgeqG49pQTmmnbt9eiv6F41X8G3H7ZqYRG2fqEy4LhezqZ6aVyXQafZV",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 279,
+     "reqSig": "QFhZwCcUKaU7eJBMTJBZbW4SPftWS4jSixmHUFSjcw3nZ8kRTabty9gVe9vfWJYG4WtJmvvP2ghgeZcUTkh2vY3",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 272,
+     "reqSig": "s323M6WERJoGoKYkBYKCpHDkFdYMdVUNsCyvTz74z9TAZtPcSaij125eyrXCmY1Gst8gHXFBvVPaTKkmprxEXm7",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 0,
+    "guided": 2,
+    "knownShards": 2
+   },
+   "ms": 140149
+  },
+  {
+   "wallet": 2,
+   "owner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+   "phase": "resume",
+   "season": 8,
+   "shard": 0,
+   "seat": 2,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "before": {
+    "status": 2,
+    "pendState": 1,
+    "guided": 1
+   },
+   "recovered": {
+    "ms": 20730,
+    "pendState": 0,
+    "guided": 2,
+    "kind": "bot",
+    "won": false
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 254,
+     "reqSig": "LY4QCBNEd5c99SDNFqUvYMp1FShLzMrSbeP9wVPYWTivEPSUWPFk8uvmYQtxJr2L8oUgC4gzpQ5ny5aqAomfBkk",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 235,
+     "reqSig": "4b8apXUKorgGfWkdmvFFJbLFAduTHd5hsQPfJeeXZZuybNj6pg2khdWFXPB9uwrMx4LmxtFXCEnZsaCsykue72G1",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 258,
+     "reqSig": "2NUF6cmJmSED3eXQzLR1dm4WHkokWJiPJZebsVen1rAcnDZP3bmBvuqLB83hDxrbwPMpatswpSVEPGz4ZnCHxL8H",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 270,
+     "reqSig": "4Hvyf3DWLwwP2GFA2ceT3Bi9YfZjJnAi18A6M1eFacuk3JTn1kjtjzRRZDQyf9QM2ZtoE6wBEwQFXeb9siqaVJXk",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 240,
+     "reqSig": "4Nmn7967JE2BTYsRHsxNivUJrLm3eN9VTNg5CdotVqSRVYL9GyLarcDP7anCiRrfovwhs389fcTW7tgAG5FDzQq3",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 259,
+     "reqSig": "3yxVeLAZc4fQYWViKAvFAgTBopCwbeGYRVicz5HowxaBCHrUcTr3yZbnQtAt9f9GKHZR45MiLKYL48nN77MP7yps",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 242,
+     "reqSig": "4rpCy2M12RgNnyPjmeHiDv8WXFVPRZYhUsxEzUHevLVcK8Y4bcxW8n1BVaTC41DK7jZExCzRgKXjcDTywpUjuCPS",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 264,
+     "reqSig": "2L6x8yiRqknwrnwJD31bDignq5odpYRonah5S1BQq3QAsTq1HF5FzKbA8dFgkD5ULJbpP9T4GLZWfeX3FJWEdhod",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 342,
+     "reqSig": "5sAwvJhvUob311PXdV2WbPHnaCJ5ChbuAgaAkNDe1RnTw1V47pCf9woAi8hC5vJ87QhY8j6T38Ckd7Dx3vMhCiBB",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 279,
+     "reqSig": "2X5kZC4j1ThqPiWfhtfwMfT6REtaVbpvRvdJMFocvsWVBdjcntpa8fBBUhpEigovQhzkR76Ypry3aWTwp8wKGZcW",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 253,
+     "reqSig": "62aQRmV9fkqCMmNWrbhHZfzb3ACNQz9P5y4yEs2MYWEjtjn9NknZYmtXuhRXDkhhg3qq7xVLfoNEpN5oxbcRfR2U",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 13,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 284,
+     "reqSig": "oeBNUVYAZM2cmJxZiYaZtmW3YTMVaUJVCNFmdrHBG1si846XM8EBinSYdT7MWwL3EA3aUrk1yKwvqwh3jfPWUzp",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 0,
+    "guided": 2,
+    "knownShards": 2
+   },
+   "ms": 161918
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "run",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 244,
+     "reqSig": "5zMCKBk5mR51LhP44KssmrzsmC1JNtirorV5csPoecMqxhsrGbjzaKWshCDa1roXqRZUWCto5jFZ4cdZVFbSBXJQ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 267,
+     "reqSig": "47MWMgEw4e3vBPRNC4dZWTX81X81xUfdnt7NXLwt8VTWEVMvJmqjxCKeSEw2Fe9we1idUDxiGe7BS4oLAQp3JZU4",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 261,
+     "reqSig": "4HneNkwCqhRFvszwX2XRZqhssZarRfa56hbyi6X1f5YXXDhkZud6jXPgVf6RCDAzwmW8S7Z7JV8QSGMXrJCmHhLy",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 255,
+     "reqSig": "4m4d9Ne9nCYD5ywnTqw9kXewXr8CgeDmcXqUfBaH6wqZeQwSpFME4N7o9AyEWDYujfXRpLvcpjqqThLcaNkuvtHS",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 267,
+     "reqSig": "3N1hRpwYngoaUaqvnCLT9nssR8iPh9mUZivYT8yECso7v52LtgUozzEaU64MQSZmEehuzd67gxmJNonm3DRJGmwm",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 257,
+     "reqSig": "5gT3NgiaxkZMjox1rL5jSb3oT13A7NGit9V8Nbr33D7R7QjKJxketQb62FtRFff9CgUovoqxQJT5bHq15GkavTe9",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 279,
+     "reqSig": "4GSvM5KMReLPEg2RThsEo7kM3vv85Z297j8i4qDCnjXb9PwXpMHjFSgtD1HTRaB2phvFrapYUfbbukdzH29285EP",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 282,
+     "reqSig": "3PwBLmTXMVoQDzV57z2Se8mncgagZtMtZqZYTZbQhGtYxBug9btXZrhCE75qgPh4AbMJD6SxxZU5GVG6Kr7hSGC4",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 359,
+     "reqSig": "5HJg9XsV5kdWoT4om3e3CTFqetkitC6QWimiWkMnTUNM3dhAKistMfgA2MMfMEiypS8GdbiwAovX7qPhUCUCi7TG",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 364,
+     "reqSig": "Zi643EEmXLEJut9CW2aTHYJsAAYXVdnsADm4az5NhfkqMnjpcNhjPvzPyds3aNjQzgdWC5fzRSXrfVuvnfh6XPA",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 334,
+     "reqSig": "4EKHEaxRzEAR2h6unJgz5o4YYG1up3GrcyBM6a5VTd4qoy2PSAHfJA14a5Su5CK9faGP48jYdxo3DahR5M4rAhJp",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 353,
+     "reqSig": "3BUqwj9sRkbKYMmojPFZYN8j1kRuZwMV74p9djgHKPUPmKbSENeb9186tS8A651RxLFyRPuJmf9KYWUo68nVUGeu",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 13,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 340,
+     "reqSig": "52oaYy1epyY5KLncCaPeAf9chZGeKZZMFffWZRtrAnwvNwKaHLz1PhJrQtZEmCAKi7kvt2aF1GvH1udY8CiDByP4",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 14,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 303,
+     "reqSig": "4pESXdqhGEax3UZc6hLAee7hpT587BqBWWEuFc1DPu9NbUYkrBp4cbEoigKgk7ywJuSjvRDM3orFpe58TjhHbi7U",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 109686,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 10,
+   "losses": 4,
+   "ms": 165278
+  },
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 297,
+     "reqSig": "4zh9Y7eozySEUWJXQomvGVn2UxwHNL9yoQv9Vd5EcY4jTeTFga6c6rtLJEek4GZ57MHGdCmi1WPnm5uc872SyWgr",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 343,
+     "reqSig": "58jkJbPqCLHCpeWruf3CrG9w4STB7aH9Dsi8FpmCYF4PXoUvZ8GTnny6bmSJsJk7QCMN7q4inqD3jPaud2ML9Uqf",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 368,
+     "reqSig": "5XEHvmnbLoUZLQCNZBtJvJnLZg2GyBbTMTrMuxsr6psovzB6RnUDVsr2jmbaW8mxRwd6unWYvtE4SMGXJC9N3pVy",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 332,
+     "reqSig": "2tkuJmGmRURdEK2T7s5kFXs1ZSH65mZ5CHUSBahf4xDPFTVX4imBrUH5h6yWYbwEPNwDNddGrGu9aPpGW63QSqqK",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 367,
+     "reqSig": "gDQHaE8SuP1sUHaSg83UBjmNJ5RK15XfWL3JoVTMWVUmcsqfs8PXgbcUkUApjk4RUhZN15HxmEDYhcn2qLYvqWR",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 375,
+     "reqSig": "3zoMLyK4TRwj9igWm2EAhjSdxGBiD427Cdb8WmSnc3qnjiZwW6xop5ABKLZKYfMmagkpCvY7gHKwKTobxo7iiLov",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 371,
+     "reqSig": "5cq9K1xUdHHtcebRGPebGERtNEYoncf27kqJi6JgydYh86ir8VNkBFczWxPBGNqf8852VKFBxbgG2u3U315kRu8n",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 372,
+     "reqSig": "5fz7PixUu3GQMePkv8Mdq4byhsqbE1sSTGwbeSiW2k2sKLR7hFsXzzL4gBhkiDENVZd59zrttDyYUPuC4kx8FZo",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 368,
+     "reqSig": "4M1dKuRa4KP1RepvVU8ZpmvktQ94AK9Dyi1A9aeqN6HX8tGV3XeNZMLbqRf7rKDFKnqYy1RG467at5E1qPZBgiEM",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 256,
+     "reqSig": "2h99yhysoG1bPuyD5GLR5B68JxFF9qY6vUoXsMtKjTJVHBTCvosQj2RTaQBqnEbrtqAiwrxCZQRkPSKmnDEwA4dH",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 363,
+     "reqSig": "3342XvePb1qvmnDiHMvCq5vs6okpGaCcV4chfuYkW1rZy7kxmBen79k6xLF6CaUVkcvXajQab6DFyqMtKe48ev2A",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 49389,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 4,
+   "losses": 7,
+   "ms": 134040
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 3,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 355,
+     "reqSig": "1XvYc86gKT2deaXpiu2HQ4XsziMyueqzJZS9vT5e7UNuVKYTfjrJffaMChp1MPoHyicim1hBLiYYNDPdMsbPyZK",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 330,
+     "reqSig": "28ibJ9h7FEnNMoU7yKSAHsKgw4gLoQsYms8iHEZGRs8wob5vmJrhFT2RUtdedsPLRA4P32rigWwV7HjSBx3h7P7b",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 252,
+     "reqSig": "3pAJdSR9KKoyfn4j8hbdKyQujvsHGnN6zgh8yaw4XT8edVWPTYeda2B9GudhnYx7ymZ68TscT5iDnx5GdrA2Y5Mh",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 235,
+     "reqSig": "hbyyBC3R1oCamvemEWJ3zPe7DC97x5AcEMcpPpx34ydcx4NeFS8wwY7yLtmAUPUdFkh5wB7YsB174ZkLvUXFGw2",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 274,
+     "reqSig": "3UwbAzwc1ZvDF3aDuPz9Sb8iMsYVqxws8wF5ZwyuKJojDHoYf18AQj446PHptiG7CwuhBKMDbBzyx1EvxVW9HKXM",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 259,
+     "reqSig": "4Nkw27KxP41PLxvRbfEvAGVF2UuwoiHzYPzjDVmZR9jUkYjm5SxQjMiSvViLN3C9R3kMXYmUuGhUA9rYSv7aeeVX",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 276,
+     "reqSig": "23nQ2T3vsvGgTCmsqNmEb7NFAHkSfYAwn4xJrTeV4nMtWDQ24R7JQichcT76dsHA6Dq9Jp9BKUVU7PhTS4Ttt5fy",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 260,
+     "reqSig": "3VNTJ9LTNjdBefcAiv3EcdkvC6ccMv5hQ4jWTCb65L78C4FYMKA33KywXY3dpaX69mttCDRjtZuJ2w8xJJRbM6Qc",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 258,
+     "reqSig": "zdLr94yoQ1661Hy9R4BAbyTvi4UETTCHomm8Ya3v5urkX5HTSEsbpnNaHuaQDMBzYTLY9GqWhg5nbCeAhHLW6Tz",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 261,
+     "reqSig": "3aU5xRb1P4BZtpS5Pgj6GiMGjetYJLfMS9oAB5UTp54pYGJtqMzW1Bx4szYLneKve1ksB7dCkq1bovHdmaBVc2rS",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 264,
+     "reqSig": "4JMYrhk1VX8S3WuRWg4MSDhMLEu36Cdw9A8uK1ixgyko8Z9Tgdn4wKQpUBnhFAWmbCKLoGTuKyen1x5ouW8yac8w",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 241,
+     "reqSig": "4tE4FPm25oo9gTwqsLMPsNyay4owGxcrPbB116NTb8rNpeCJmrm8emoSPAKDsT7j5at9cMBPrajHrH9T1djKXU1k",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 59388,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 5,
+   "losses": 7,
+   "ms": 142983
+  },
+  {
+   "wallet": 2,
+   "owner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 2,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 269,
+     "reqSig": "3yDMfVsffqXZw8xAX2uiaQukSZctkLjFtAc8ybHxTAMQkrpFwV8Tv1R1vBFa1em73NS9An7YsS1x7N85cDDvXW9g",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 256,
+     "reqSig": "5xCU4pEtwvhCbdjeXrCADAHuYLRMv2nNV13EFbfzXB9q88EyKGZogd95UD591fW6hwxmm5Nsw5KvapNPoVbAQ64w",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 270,
+     "reqSig": "4xcHEjRZtH4FG2tupGX1TZfWCaNkHwiMeNTiBHkEa3XGLY4Jr56uXCbFNNEbT9oXpn9Yf2jECmmy2FP1PopxJgxQ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 353,
+     "reqSig": "3t9LvpYsgcUW3MtehHB8URiuNZJbCab99zvJuTVSu54AHefTXuncw9AjHrxntDWggcAzAQm9wLTdUPoRGNakNk3q",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 255,
+     "reqSig": "4b1ueDSySzXRkkUuPu6CCZ8grfN1orBY9F88D49qwn3nAFmvR9WabLYCfWreRCjh8A3RwHcGxztxWBjgMcyyj3JM",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 483,
+     "reqSig": "3gbv3FpLNDc7Ga5oPEzAyqoUkTR9wRjLDGLWRhEHfzhXFuQGB4ydn24dTaDPP7Z3ggr4va9xt8Gh1UQ5s5qpndJj",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 360,
+     "reqSig": "38xdeW5B49GSJxFFpKAdAQFb3CuXdXi6eCpc2VfvSchySVQfp4Zqtq5Tcb9TQpFczmqUpDYNVaoHtX2vUXsjAzWi",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 248,
+     "reqSig": "5crVn8Pj1NNuD9sf2ax6bnmcbVZFQAqbRiDFTvZy98EptRsddQay6kaMyd614ksJUk1gRsoT6WXpLrShXNT9qtQX",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 250,
+     "reqSig": "51MJWyf9HG5vS8x9sG8DzR9qgyvaz9W4S5EQAiKu1XyxKV1Uwc5wsEPWM8HSA45tmDNXQqpTiKxG3oQzKbzbRe8z",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 354,
+     "reqSig": "m3BXszs3LrX9yYEw46ebHFoyCMowokYLG4cXaVKufzX8pkht3KQbdsbtXdbYmgwyT4JF84mDgdSgMmqaggLRXrk",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 339,
+     "reqSig": "2XqF5BRtVZD3oZz6q5q9bpm2dtv2VfPijnZBvpD9qVe3s96ejHH2XWsbjJaJd6Aw4Jfx3BZ5W3cmyGzKE38ncXKL",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 457,
+     "reqSig": "4d48dXb8VZmALtJAFNgRHYvFdwUWLZX2mCA7VNnKssFXt39biunvJRWfdKhGTgFb2YcXz8kXpq3fs4ppKEGLCFCF",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 59388,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 5,
+   "losses": 7,
+   "ms": 144033
+  },
+  {
+   "wallet": 3,
+   "owner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 3,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "error": "Error: วันนี้ใช้รอบฟรีไปแล้ว และไม่มีตั๋ว (คราฟตั๋วได้ในเมือง)\n    at friendlier (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:533:15)\n    at chainTrack (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:569:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Module.chainBeginRun (D:\\work\\mochi-moon-xshard\\src\\web\\features\\chain\\chain.ts:1399:17)\n    at async worker (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:173:7)\n    at async <anonymous> (D:\\work\\mochi-moon-xshard\\onchain\\scripts\\devnet-xshard.mts:32:27)",
+   "ms": 5930
+  },
+  {
+   "wallet": 4,
+   "owner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 4,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 272,
+     "reqSig": "52BzFnQ6cvyjTEC6U5FW9Wfqxg8qJMmZKzEcwERmCApM2MCQY1AmxtfW8ayYoyqJmo9rMdwKAixVxpKPWAeD9G9y",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 298,
+     "reqSig": "2fD5ZD1DNrNd191CnFhdJ2T31kGEyMC3USwPz9qeKJsA6C9YJ5WrcUhsrS7tLD4qabn11b4aRCGizMhBCmEyNZPb",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 315,
+     "reqSig": "3DGhKRLpPtd1MtZFY73QYkdVKR8yb19KAgzXsD5yaw8zLFmiunvvV7WaSJ9sAjWDRMuB6sGk1wUamtjrC4Eu9917",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 276,
+     "reqSig": "5Phftu21KygM5th23zbpJu5k5wBksgkzbPhxDjYVwJmygFiL5ExdTAsdkPAZfsaSNL41MrhTJfanBbxEyifzjWyX",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 397,
+     "reqSig": "3GPGsY9g8RTQtPzG3ZjVMipGYAJcQDDQtHGnPkuKfnpvKpz6XmEZcNE2DGjNygnkeSFHubrWVDZCzLxRasUMhMuL",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 268,
+     "reqSig": "43QW34rhVvK9eTs8dWrP6bJRXxfchK4kC4TLXjHDAaB39Nq1ZVEHEYtmj2p8TacjXZjYspY9HxQzg3GxzogT8aKr",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 251,
+     "reqSig": "rgn8KtJws8k29WLPCrrDzWnd2tLzzrrCAVwPkK69WcoHpW8e6VrK574Cd8Ce69jiAR1EhV7r4rArHxPY9xJdU44",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 284,
+     "reqSig": "64axFVnAZ7bVPt18V9BySJnkVUguig6W9qsDAUW6RbRKT8Sd5PQz6tNSAKY5coCW6KGNqForMYCd5DzoeJU3TV2F",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 291,
+     "reqSig": "daEMDo4ycurFResdz6SrKMNkxZudM2F37ewJycSncfgePCCg4RPGfKJrqr1Hi4UbH5DZQfDL8QXSXH9xMYe1b5j",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 296,
+     "reqSig": "4StfstToVBdZqyFeADxuogc78tXkkzaj4eA7Uxob5jh8dGgwnxLhuhsQYSJfg7Lc2EUV1YdKaJrosrtYqM3VB4YC",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 308,
+     "reqSig": "3kJF2daEk8kAtF3ZrHdEzamomxc9dbGGFfrBrA9rpCXB9yNNS1Nyttr7v8q9S6pCWh8QwRLZBFkubUtJSPmRBUxr",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 299,
+     "reqSig": "2mR8Y6eBXiZNwxCXbys1fwoyqfGAWhnaSC45k158VQnYRCAR7q4SEtxFRJ6E1zarypza8qLLCYBx8uXRi1RiF2ap",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 13,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 280,
+     "reqSig": "4Y8HyA2GMfXsXocGndo6Vn4imAVMA27AnLTiMnfJpa3a9gi2c3qNExyFupm8bbJd5MNHj4t5fz9AEGQXyT8pFiFS",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 14,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 335,
+     "reqSig": "3GauPdCQCTcsLE5Ma889ZLPx33cPXBiU6795ne7aomfu8QzBUsnBhN2j9wxiFdfKB5Fby3Ht2vZ8b5LGAcKvVvVA",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 15,
+     "oppShard": 0,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 338,
+     "reqSig": "5R5ZYt7cHfY7CHz9YM5HUFLpRwTdrzVjuhMzYtsayxkii76dD2Tfqp1ebX2ndEUA8t9rnNh2hAuYkFQz6cZkHMDL",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 89385,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 8,
+   "losses": 7,
+   "ms": 177212
+  },
+  {
+   "wallet": 5,
+   "owner": "G17VwNZgD5VgZMqkHxrWXdV9tvBNvujFBubw9W36dXCM",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 5,
+   "knownShards": 1,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 244,
+     "reqSig": "Xh8dfNyvngHhcpu8ecJ1U4EtrPNfjPBm2S9fhDNfUgBSTQyacwotV6ri8KCHBT3nybYukqRqPo2GdFZCVYbjWLV",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 272,
+     "reqSig": "3WSTkuTBMCZUjEhynYu2awWmVwHRLedEVv8vmwMvm54Vn471DydUr6QmSGoPvcdkFBa1cTBJzN1DLchzkpYMVnsV",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 257,
+     "reqSig": "3dDGtX4XTySGEs2SvZr3FvnVhdbeJoaH8xDDNJVR87qjs2ZN7u73VcXVERvdxVVoxVAorwLEzBctt5ix448bjKKZ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 239,
+     "reqSig": "2Ge6mUEwH7FkLtHqC7hhVFo8ue1KnpHFPiuvzcvJrQM4oXA3VNtDoKro67wrtJLPFzD2x7hvY1SCSx1z4v2YNgJM",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 266,
+     "reqSig": "4ed23Qo69K8TqWsdBH2Y6YRXzqLk1QJQApeMbiWqiwDzrJgPGv5fc5GdNWwUzs31KUc4gvDFoz4MFKsTJZSm17dk",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 290,
+     "reqSig": "67PtteWHxL5N4omgzarwNjrAy6NwNKxNPWWhACPB5XJtjMkPFBqPPfwR7QH5CaQZTRgkCpd1eLrkudWLHtsPjRyA",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 306,
+     "reqSig": "2GYo3oLYcYJiDXxh8MLeMFdfBAHcL7GzsBowGeskfcDvGYM4sHGTHmtz2YXRxtFu547C4cJU8W5jaJuNhhnomHgE",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 253,
+     "reqSig": "49VwnJbb5CZUUJ1WaPTXqUarHbkWi1n3MEqzpLTtSsgfmmfAgkKgTNzQnojyS93sjtHh2u3geCiqawsy52mAHqZz",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 5,
+     "ghostOwner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 296,
+     "reqSig": "2rVJkybt4xqqPWsRkUN9F8S7MEKiTHmz7F2d3YopqSJowVS6CTKhS5cgQu4sb2EhQVt7VmK5NEA91HtkZTZ7JEWW",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 243,
+     "reqSig": "5C4QQV4wdtLxa3Pr3gw2LtZxwjmCvULmPrN9gW99FoMU3f2PasBqNiEKQ53Hg7HKLrPV2Ghuwo5HqSHw7KBSwtzr",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 254,
+     "reqSig": "GTXyv3EhL3Daqh6LDJ9VnPse1bB57MbxhiPczXDF5z9hVctBPnFkfpdehckhygVnKWt3PdWgNGAH5MeqMU6mAMk",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 49389,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 4,
+   "losses": 7,
+   "ms": 130097
+  },
+  {
+   "wallet": 6,
+   "owner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+   "phase": "run",
+   "season": 8,
+   "shard": 1,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 287,
+     "reqSig": "4WZGmR1GB6mXx1RqXyZkuXQH5dKZj1oTv29aQyTjN5tGh4xvHHY1XrnRnRT5HduX8n64cdUEdvEZyAftLcy73SCK",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 5,
+     "ghostOwner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 291,
+     "reqSig": "22v2emtc45CKJtoJvFDHcwRhyotKPBWrmRdUDisdADtYt2sR8mtn1CW8oto7SurqkRK5aTKCQedPAXBkTG6p9qAg",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 262,
+     "reqSig": "2f2jWvCqtX7ByB9XqyvHTb5cwjoWQkFtrFwUKoR3BzGfDHiX2bqQBgWeTi53xsj4o5cwdekePUAgFe2j5ge1rZEK",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 319,
+     "reqSig": "63ENXqhmfp1wEGcDkm6KP8BESkDx9YNqM95pdMi9JcCrLuNc9uVutsnU36WSm7AJ61GZEsZGgqB1BG5RWsT5zZYV",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 6,
+     "ghostOwner": "G17VwNZgD5VgZMqkHxrWXdV9tvBNvujFBubw9W36dXCM",
+     "self": false,
+     "won": true,
+     "replay": false,
+     "ms": 272,
+     "reqSig": "5pnECMdCEvaqruNq1XyyJcLXQCeFFChXGNwmvXY2ZH14QMprCNZ6vUHVvqP11mBsteYa789qNPzwSFZW9tToczte",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": false,
+     "ms": 252,
+     "reqSig": "2PpgPoQgkfwf1YyuC1vzhuf759cVqpKGbSZNEDadUQcpSqBCtMXSHA2xqVtnTwnGcBuC3ehf2YXZKX8aRaVXfrCK",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 255,
+     "reqSig": "4nKC5DznKGQnGEo1MoCHgiTUPbccoyGdUmhHJP3g7wsqJAsC1RwfXUuQUqzJuv2qWbpnadF92qujLabFn8ki1MRT",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 249,
+     "reqSig": "3rWmMEgj8QSNZyAhJvJ42hkU1gELHZqjHhSJbsmi3nNen7kzGcGer7QRYNEX2JN2P82Ky7bQ3rdt4U4c8vMqQbsF",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 288,
+     "reqSig": "51ZAVjoy9sDntowxa8xdSUbwE5qe1tVZ4TVeiPZJmVdzvkjtAG5t7zt2cPwtqYeByYfff9z2TDqbMm2QDaadKqiE",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 355,
+     "reqSig": "41dUFQRpJuZ947oLj61rXTZgKD1rR6BdRpUoS3Y3tNRePK78TbtKyz7jyJ7vDKsLyAhV1UrumX4uimgvWrp6RKZE",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 330,
+     "reqSig": "51UaERBnugG4bU223siiygWJzmiSCr9QoQQi9FECeoXpXJs21UwsmMZtTEwrvUTcwVaPnLAvavadGWtpXGMA3Mqu",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 109686,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 2,
+   "losses": 9,
+   "ms": 131250
+  },
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": false,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 328,
+     "reqSig": "4qMh2Aa4woPw6CVgQDighAncsLNAaVhERcwjPocx8oHimmaWJRhK5nZ48vgxLEdsLaqdPDuqZN2HRn1JtwckURuP",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": false,
+     "ms": 336,
+     "reqSig": "P3HggZzxQrNUoudSzpcKsWBnVLqhXDCNv8VGRjKzUP5FYtM71eRovwYSqM7sZ4opWwQPfnLL6D8qanCi4ZmsisW",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 5,
+     "ghostOwner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+     "self": false,
+     "won": false,
+     "replay": false,
+     "ms": 340,
+     "reqSig": "4CEvzMQHF569tJLE429axErvyrGZW7szDzV4uyWAsmzP1GwQAqSMVbpibT8kwuptut8BMsNeNH8KFHHyKJBYU8Zc",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 6,
+     "ghostOwner": "G17VwNZgD5VgZMqkHxrWXdV9tvBNvujFBubw9W36dXCM",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 252,
+     "reqSig": "5YSZAvFF7GtN3K9wuqbMLLxD6QSBuKaATsSV2AMFuXhSWk7s4U5zHHiu6h49hdpQy7ym625KDuWdyX2ThcokQ6og",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 279,
+     "reqSig": "5wupg6QZMKEouUMNC7RVbjsmbVwKJWBTjYZJvg3ZBj9td8ajdWk23tRZhoBVYVG5qoZhzqWDqV3jV1cn9LiaoDS7",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 279,
+     "reqSig": "2kQZn59xVtHhhUnNFgNT1wCsHAUWYq94w5yfMrGNvEw1XtTLsGSq1V4wCH3qosfneVGfvt1BzsvvjQuEfyAw8Ucr",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 269,
+     "reqSig": "tgpG4YLfRBWB8GbLpKqWbX39RfqiNqmxrx9DGChAF6voUS8cyUHSYLe95xuoy3inM1s77YsrARgdmbwYdvr5SnA",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 251,
+     "reqSig": "3EtDQXy5uYQMMuXVNutWsnGLGx9dX7AHgsPUZW8VH6oFv6DhC5uDa4YP8rd6J4WjCk8iPfoYYkJTzpP36MEbxju8",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 282,
+     "reqSig": "3eCtcXdaPmkS4z8AFaojCVtZ9GkeYQXGfvTZaTfCA7UzGU6tc23QsR7Gnwtu9hMZSsrH8LPGb8fqYut1DfJ6cW9y",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 265,
+     "reqSig": "bjmz5qC9fhKG7W3vUHVT4WyeDgmV9tk6qq4R8zq3AhoxqWzmPJFUD1gHyc71Gha8fbaLUHQms73RR7JCBQNFDLg",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": false,
+     "ms": 274,
+     "reqSig": "Qipv1aErf8Qc7oEfU3k1uUqFz1goMazrD4sirMpKoDbt7wZiDKgLYJQPhxJLuAcUnHordxE7LJvfiq1UHyyAS5t",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 258,
+     "reqSig": "4P7v5z1Tr1kmPKz47ogYtxDqMJTR8VAeANGaopprEiz9mKWh9P4GmwuuZ7AKVdwea3Aa6fmDsB81d7SdW1uzJrgU",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 49389,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 10,
+   "losses": 2,
+   "ms": 142629
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "run",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 251,
+     "reqSig": "2Ne52mniAwn6RBk2bXUsbTmKoPtXGWQGnmMfy6bqCxXAWprYCLd8BFMSsiv4VDEc1Vdvc4Q317Sxeq9HSm71jdPh",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 6,
+     "ghostOwner": "G17VwNZgD5VgZMqkHxrWXdV9tvBNvujFBubw9W36dXCM",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 269,
+     "reqSig": "28n2Mr1G9g6LQKMzrKu3KPTJu7HWcBC5Pz3EjMeAtHDFQHcyxD745r7BA98tDCeCTsAiFSos2yTodAm6tRzaAp9C",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 273,
+     "reqSig": "4Jp7rmcsw3bhMqETHdBPCaK6gsqpQKs48dr4YbNBJeoDRV3C4tDHFJn7H3LJmvV4Z5hiVvXkZHGh4pUCBdmzijRr",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 348,
+     "reqSig": "3B5gc1U75hkXnVPzuAn1CWFWRzkh1C9VzncLFcGvLazoThkdvQwfSsKm7wjbnrPY6UAy1Tbwm1agGpgBgkBYTpDv",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 282,
+     "reqSig": "3ZEMPfECWLbYr32jueLMPXyrGnPDZB72zGp3eN1EhfPBzU3WtKncXj9GisKJCojbThFL3Vv1x1TtmWPjk9rgdyP3",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 276,
+     "reqSig": "26JDsxrCgS71dvqt8SeLxpPtvdhnhwjDGmPQixWLyYqrGLxusZVtzC57D8s7zcaBV14k7bkU5cRz1KknSyAe11CW",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 5,
+     "ghostOwner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 275,
+     "reqSig": "2MzSexTHy3Zd7RDwB95dPwHqfGFqq3r2PSYNkAwymrUu5dBJhgGe4ywRBz5K1omuxQnscaiX3MAQXQ9MwYSuoaoh",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 274,
+     "reqSig": "5rZASi9qn6YwHwKnNuGh93QMqmLvG8Z1tm7njztsk1wk5Tfqnz9xjNkwbw8rFYuPD5JJjsfDxQ65tMYTPtD5QhL3",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 324,
+     "reqSig": "2zs5xvQdBmM9SV1Ho7wzGedecY82CmFXW53AThrt4nygVLJgYCzFp7V2zKdPy3hSBxkKxihihmJZTScc4A6AbJuX",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 6,
+     "ghostOwner": "G17VwNZgD5VgZMqkHxrWXdV9tvBNvujFBubw9W36dXCM",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 287,
+     "reqSig": "3y8C9EqmjjyZjdcyJRvQabAuXDo9Bc4GkYr4rETScy2M4JMiGNdXZraY7C1xT61ZXNbGNvoEgz9ScY5uu5Dyd7ob",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 259,
+     "reqSig": "5Z13xr9aJXJmwSyDkzGqBEFLg3oUwT4NfXYBZ8sVQhuea93MYJHAxbLgiGG98Hy3wPLfj66GortAQnfoxsJQia9Q",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 280,
+     "reqSig": "38G7CnuwcaEFpL9agtNx6dihzgwT8ed5QeiALiGukTRUGqcaKaoK7Eyi9SKKJiYXZPQyrLVcL8is4UZboirKWCJZ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "end": {
+    "vsPost": 0,
+    "status": 0,
+    "bestScore": 59388,
+    "guided": 0,
+    "knownShards": 2
+   },
+   "wins": 5,
+   "losses": 7,
+   "ms": 142856
+  },
+  {
+   "wallet": 0,
+   "owner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+   "phase": "defense",
+   "season": 8,
+   "shard": 0,
+   "seat": 0,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": false,
+     "ms": 277,
+     "reqSig": "2zokcmatAo72pydKDngXkgZM3DqgHju6aXayzRAsc8m8MtV37GtWW3hg3zmhqzhBamQCjhAC8dwFXccjrxgHHYLw",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 260,
+     "reqSig": "2dRoabRHUAgYcP2iz2RmYuBjeYzyfAfxhFwcA47VtyKdKErtZLrsM8NHw8C1KbDJgs1mUVzrKTP6y545cpN81dcy",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 256,
+     "reqSig": "2u5xPGEdV6tEpxGsoPcrbjQWojGW2tJZfGSDD1mQrTyQvZiwUkW2sW8t41PUYrEonxrvNPvaTp5QHwQGrrM4TTDj",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 5,
+     "ghostOwner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 268,
+     "reqSig": "56Fsf6n2MGCyTNU1mktHjsfJcUb6fxyCyPC8rBzZTNonof7YsPNFU47DNBhFVQCfUv3pyk5txomWCQSmV2K2LYr3",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 282,
+     "reqSig": "hUCTnDJ69siwYG38mG2JPfkim8A1T1iipBkujDtZLJffQ378B1DZVRVDc85sSimtXc7sxLasSNwxyhhaiYxFqsx",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 266,
+     "reqSig": "5147Ye5rHH7f21sUSCZkdEcUZ8vUW1uJYVS5LamUMWZ5Bcys1Lhas5CHf53iZaBL2G9uNk6SJBnpWFsyNynH1FsZ",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 264,
+     "reqSig": "3DJ4mKpDz3NrpY1AqbGVf3ufL4XXKnKJYr5onh9FEGSHwLU7Js2DYni5NW6cksMHKDPiVfVfrCAnjEsyGR9p9Bc3",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 265,
+     "reqSig": "xXVaFsaJUKY7UzbrQNCMv6mkPSpRmHvoF9zPEt9hLvBTtuAYV422dyfE9yxfkBmj31oPduhaPVRQzMq9PqJpKjU",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 276,
+     "reqSig": "4UgMTLfBwuykWPwKwry9WpodXytgmSmQS8cp6sQGx8efXVJudZbMXCJCfDjSEE1ti1og2hgdymCbKpyZMT1tJxTM",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 275,
+     "reqSig": "3GiTtVthZJAYguZFVepKTzLvNFQkYAwwMGoij2ZohMKRcgdN2BVjdj2tVDUy24y4PUQZ8nudPuZFDcaz9D992qac",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 6,
+     "ghostOwner": "G17VwNZgD5VgZMqkHxrWXdV9tvBNvujFBubw9W36dXCM",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 258,
+     "reqSig": "rWPmJE9uYtgxbweDhNAKVqQeHRSTbgcwmfL7oCJUdaRaQYJCsTFGSLLg8vNnLuiPEWdF9prCsptyru3LFrJvYWi",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 2,
+     "ghostOwner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 269,
+     "reqSig": "4z9iNQtzDECdsTJJQcBC89AMYMdXMqJZQ9fGm5qrJ6L83jgy4JnJ3Cq5UPJBy9MNP3JULywkKVFZTsUTBEr2XM3Y",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 13,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 259,
+     "reqSig": "4TEXRuo1voY3zLVaC6u3R9cHVV1J9hRntek5GWPooZfDYPXBwVLXkVEyNXyovv59hZpW6mEDcyz46hhWCMvfa2Ms",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 14,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 269,
+     "reqSig": "EKbjcxXUUZwazT5U8SWpf59kYG2VfgJ2bNpsCUHsJje9Xzy9SAguWysXwL1gTHh8tfzKXLG2r3QVjRmtMwemTNq",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "otherShards": [
+    1
+   ],
+   "vsPostAfterFinish": 12775,
+   "beginWhilePending": "Custom\":6048",
+   "vsPostAfterPostDefense": 0,
+   "beginAfter": "ok",
+   "ms": 164261
+  },
+  {
+   "wallet": 1,
+   "owner": "Af3b1v8fondZtDY51Au64tbea5rnbWLqdccosaF4NXjQ",
+   "phase": "attack",
+   "season": 8,
+   "shard": 0,
+   "seat": 1,
+   "knownShards": 2,
+   "shardState": {
+    "pools": 4,
+    "fill": 1,
+    "seated": 2
+   },
+   "ok": true,
+   "attacks": {
+    "fightWithAnotherShardsPool": "InstructionError",
+    "fightWithOldSeasonPool": "InstructionError",
+    "fightWithShardPastPools": "InstructionError",
+    "forgedCallback": "InstructionError",
+    "initPoolByPlayer": "InstructionError",
+    "endSeasonByPlayer": "InstructionError",
+    "createSeasonByPlayer": "InstructionError"
+   },
+   "fights": [
+    {
+     "day": 1,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 5,
+     "ghostOwner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 262,
+     "reqSig": "eVmgqLWn7ydyMsyojRi9DMSKhkyNAjMoSzBhsJbssRwk7MvxiL7teH68QBwpnZpH4vYLrkBHbyUB5RtfmvPuwph",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 2,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 257,
+     "reqSig": "5TvJ95AeLRyTSZNVCfni3wcF2Df6tNh1apznYU9AttqmCkHyc7foGtwPW9yc4qEbiJaRfADvnfSDLTban1uTF9r1",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 3,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": false,
+     "replay": false,
+     "ms": 270,
+     "reqSig": "4WX5F1HVhZ779ETQ6nb7P5SjjnM37otaAxmXGRmBv48o3grXzSRSbxrdP8E87iGdTCkWBgJjK6sti4VWKUigSH5p",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 4,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 3,
+     "ghostOwner": "UMyao6bMswUWiACRS5PAjnogWVmNyCzQ2qLvMweaq9e",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 247,
+     "reqSig": "ZRHdSnVgEHmALUXNLyifGZEfTFNmrzTcpdcDzNZv9VqxpP41T6a5CJsX6a7dcP29dN3iMMBEKjXg2e7r4REzQX6",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 5,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 256,
+     "reqSig": "4DLqP8GegFF4NEpxnZazRH4hpENvsdCuKXUqtNzXTM4aKrNfH9FdBVGtytcQ4qkVjekhQGED3DSNSzn5tZ49G2Ck",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 6,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 263,
+     "reqSig": "cHeSvQKndqDzzAPeHaCCn14zHUGHCJG6Wn3ygGcD5uPbV24FRbZq5AbU2MvcQ4jF7eCRYSs8QBMyzQB9CLMxWVh",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 7,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 268,
+     "reqSig": "aieo6kNETwLfZJtxiy3fWt77UNsAJ1qm9UPe2qnJ4RDgskm3fbyA8zNKMQPbPGqqnJ5TqQTQuiCqdm9wT7rSwPy",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 8,
+     "oppShard": 1,
+     "kind": "ghost",
+     "ghostShard": 1,
+     "ghostSeat": 1,
+     "ghostOwner": "3bmvhK2Wv37wf9ykpQBynYG39XpTLy668ZZqTLzCcwsf",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 251,
+     "reqSig": "2MyQUvLeh7rjYbyMgjnxcxdKvHYfXYEHcmGthY7V8mhPsWBqNJdaxbfatepJt32PK6VGr2uhXFZGMtWysqdo6ono",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 9,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": false,
+     "replay": false,
+     "ms": 252,
+     "reqSig": "t1zCgfKtGtLXysCXr36dF7wgKcBJaMmZBMquZKEGfxjt5dJeKbp63zE9KRuuz3Xs5hj3q3q7P9HBMJwfgQyZnvC",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 10,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 4,
+     "ghostOwner": "HcaUTDNrxWop4d8xcHgUci8Hx9sr9zaWG8BQxm3F9j8Z",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 277,
+     "reqSig": "5MZVNC9JchDXubkAsVxEY7rukVGxyqMzoiSz2vSR54UJjCPy9AhctU9SvDML73P2trPzt3hNNYMd7HW4Q4nuS8CB",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 11,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 227,
+     "reqSig": "5fZqNKoKELpCA6Co8CpHodgoLyJijohzmSzKHpAAPYExG2bzFquqwMvssH8uyMDdFsgVVWZrN5UiFM1gZPt7c4e4",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 12,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 247,
+     "reqSig": "4apAyYRiize5mDErDRZ3RnaT8Mhg7sxuSqfkWJ1Va7gWrHYZHfmz8ktMpvn5r6NX5P7wvMHTx9BmF9GMGMsYRX2e",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 13,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 5,
+     "ghostOwner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 264,
+     "reqSig": "2A432rUAhAmDZofJX7eUiCjQne6h2oXQTh8GkE42GtVmVcE1xhceEVo8USYrdH9eM2AaBDH2AYTupRENxG6aMTHx",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 14,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 1,
+     "ghostOwner": "D2tRTyMLqCYDeDQS8tU7yGMhdFbWN664vHLxBuav4vxY",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 250,
+     "reqSig": "245KKbbvdWB76YcwcyFhdVndUVYJo82bHdJZxK5TasooA7WcMkiqp2gqhQM9csMHaTPSHusFoTXXCqGymbfBrRvR",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 15,
+     "oppShard": 0,
+     "kind": "ghost",
+     "ghostShard": 0,
+     "ghostSeat": 5,
+     "ghostOwner": "BbuCndUSZMa34tYqWvtdNwYnmu3UCxjFVWbtwhnYeoKB",
+     "self": false,
+     "won": true,
+     "replay": true,
+     "ms": 260,
+     "reqSig": "55xnYYErx4P9oiCaXHBigog7WELUsqFYdP9uYBy6QeECDjCHSp4tmFutWHBP5UvXSZ59DC8uRRM7VDMt1EvWLN54",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    },
+    {
+     "day": 16,
+     "oppShard": 1,
+     "kind": "bot",
+     "ghostShard": null,
+     "ghostSeat": 0,
+     "ghostOwner": null,
+     "self": false,
+     "won": false,
+     "replay": true,
+     "ms": 258,
+     "reqSig": "26WFhZhiMZDAtdnsSV9D6mwVGeiFyJRYuGRP7uazELt67TLdi1dpFBti9rVSPUCEpRPKLLBMXs79Tf6719pAaeDB",
+     "cb": {
+      "sig": null,
+      "cu": null,
+      "programCu": null,
+      "limit": null,
+      "err": "callback not found"
+     },
+     "knownShards": 2
+    }
+   ],
+   "ms": 188477
+  }
+ ]
+}

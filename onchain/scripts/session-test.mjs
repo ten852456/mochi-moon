@@ -58,7 +58,7 @@ const PROFILE = pda([Buffer.from('profile'), owner.publicKey.toBuffer()]);
 const vrfTail = [W(QUEUE), R(pda([Buffer.from('identity')])), R(VRF), R(SYSVAR_SLOT_HASHES_PUBKEY), sys];
 await must('init_player + join_pool + init_profile', [
   ix('init_player', [u32(season), u16(0)], [W(owner.publicKey, true), W(PL), W(SEC), sys, R(S)]),
-  ix('join_pool', [], [W(owner.publicKey, true), W(PL), W(PO)]),
+  ix('join_pool', [], [W(owner.publicKey, true), W(PL), W(PO), W(RK)]),
   ix('init_profile', [], [W(owner.publicKey, true), W(PROFILE), sys]),
 ], [owner]);
 

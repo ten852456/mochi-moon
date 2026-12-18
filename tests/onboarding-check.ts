@@ -1,7 +1,7 @@
 // The new player's journey (branch feat/frictionless-onboarding-privy), in Node with no browser:
 // - the Knight demo (src/web/features/demo/demoSim.ts): every skill path, the scripted defeat, the offers, isolation
 // - the faucet panel's balance polling (src/web/features/chain/balancePoll.ts) with a fake clock
-// - pool shards: the join order (chain.ts shardOrder) and more than 6 players racing for seats
+// - pool shards: more than 6 players racing for seats in order, the other shards a run's defense results go to
 // - the Solana RPC with fallbacks (rpcFallback.ts)
 // - which game a browser opens by default (chainMode.ts), the faucet amount, the game key (gameKey.ts)
 // Part of npm test.
@@ -195,25 +195,39 @@ function fakeWorld(balances: (number | Error)[]) {
 check('poll: 429 and "too many requests" are rate limits', P.rateLimited(new Error('HTTP 429')) && P.rateLimited('Too Many Requests') && !P.rateLimited(new Error('fetch failed')));
 
 // ================= pool shards =================
+// Seats fill in order on chain (join_pool: only the shard Ranking.fill names; lib.rs seat_in_order, tested in Rust):
+// the client just reads that cursor. Here: the client's side of cross-shard matchmaking.
 const C = await import('../src/web/features/chain/chain');
-check('shards: the fullest shard with a free seat first; full ones left out', JSON.stringify(C.shardOrder([{ shard: 0, used: 6 }, { shard: 1, used: 2 }, { shard: 2, used: 5 }], 0)) === '[2,1]');
-check('shards: the config\'s shard first on a tie', JSON.stringify(C.shardOrder([{ shard: 0, used: 3 }, { shard: 3, used: 3 }], 3)) === '[3,0]');
-check('shards: all full → nothing to try (the season admin adds a shard)', C.shardOrder([{ shard: 0, used: 6 }, { shard: 1, used: 6 }], 0).length === 0);
 {
-  // 30 players, 2-at-a-time races for seats over 6 shards: the program's rule (take_seat: PoolFull on a full shard)
-  // with the client's order; every player ends up seated, no shard over 6
-  const shards = Array.from({ length: 6 }, (_, i) => ({ shard: i, used: 0 }));
-  const take = (s: number) => { const x = shards[s]; if (x.used >= C.POOL_SEATS) return false; x.used++; return true; };
-  let seated = 0, retries = 0;
+  const O = C.PLAYER_OFF;
+  const pl = new Uint8Array(O.vsPost + 4);
+  const dv = new DataView(pl.buffer);
+  dv.setUint16(O.shard, 2, true);
+  // 5 fights: shard 2 (own), shard 0, shard 4 (a draw: no result), shard 0 again, shard 7
+  const fights: [number, number][] = [[2, 2], [0, 2], [4, 1], [0, 3], [7, 2]];
+  pl[O.vsN] = fights.length;
+  fights.forEach(([sh, res], f) => { dv.setUint16(O.vsShard + 2 * f, sh, true); pl[O.vs + 4 * f + 3] = res; });
+  check('shards: finish_run takes the other shards fought in, each once, draws and the own shard left out', JSON.stringify(C.otherShards(pl, false)) === '[0,7]', JSON.stringify(C.otherShards(pl, false)));
+  dv.setUint32(O.vsPost, 1 << 4, true);
+  check('shards: after finish_run, post_defense takes only the shards still marked', JSON.stringify(C.otherShards(pl, true)) === '[7]');
+  dv.setUint32(O.vsPost, 0, true);
+  check('shards: nothing marked → nothing to post', C.otherShards(pl, true).length === 0);
+}
+{
+  // 30 players racing in pairs for seats under the program's rule (only the cursor's shard; its last seat moves the
+  // cursor; a lost race reads the cursor again, as chain.ts joinPool does): all seated, in order, none over 6
+  const used = Array(6).fill(0);
+  let fill = 0, seated = 0, retries = 0;
+  const join = (shard: number) => { if (shard !== fill || used[shard] >= C.POOL_SEATS) return false; used[shard]++; if (used[shard] === C.POOL_SEATS) fill++; return true; };
   for (let p = 0; p < 30; p += 2) {
-    // two players read the same view, both pick the same first shard
-    const a = C.shardOrder(shards, 0), b = C.shardOrder(shards, 0);
-    for (const order of [a, b]) {
-      for (const s of order) { if (take(s)) { seated++; break; } retries++; }
+    const seen = fill; // both read the same cursor
+    for (let who = 0; who < 2; who++) {
+      let s = seen;
+      while (!join(s)) { retries++; s = fill; }
+      seated++;
     }
   }
-  check('shards: 30 players racing in pairs over 6 shards are all seated (a lost race moves on), none over 6', seated === 30 && shards.every((s) => s.used <= C.POOL_SEATS), `${seated} seated, ${retries} retries`);
-  check('shards: the 7th player of a season gets a seat (in the next shard)', shards.filter((s) => s.used > 0).length >= 2);
+  check('shards: 30 players racing in pairs are all seated in order (5 full shards), none over 6', seated === 30 && used.slice(0, 5).every((u) => u === 6) && used[5] === 0, `${used.join(',')}; ${retries} retries`);
 }
 
 // ================= the default game, the faucet amount, the game key =================

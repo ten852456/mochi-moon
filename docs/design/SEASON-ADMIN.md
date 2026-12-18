@@ -192,7 +192,7 @@ Extra accounts: lasting-account instructions gain one read-only account (`Config
 | Entry: free Ranked runs a day, ticket rules, pass gate | on chain `SeasonRules` | immutable once Active | **Yes** (constants today; pass gate isn't built) |
 | Monument goal and pour points | engine farm constants (TS parity) | program upgrade | — |
 | Season secret commitment | on chain | Draft only | No |
-| Pool shard count | on chain (accounts) | before schedule | No |
+| Pool shard count | on chain (`GameSeason.pools`; accounts made in order) | any time, also while Active (`init_pool`, layout 8) | No |
 
 `SeasonRules` is a bounded struct: every field has an on-chain min / max (e.g. bank max 1-5), so even the admin can't set something absurd, and a zeroed struct means today's constants. It's checked at `schedule`.
 

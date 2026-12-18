@@ -183,4 +183,6 @@ allocator; 64 fights in a row) and `onchain/engine/bench/guided-heap-e2e.mts` (l
 buy nothing, so every try is lost). Checked on devnet 2026-12-18 (DEVNET-LAYOUT8.md): it does
 NOT fit there. MagicBlock's VRF oracle gives a callback transaction 300,000 CU (400,000 for a high-priority request),
 and the 9-fight training callback needs about 400,000 in the program alone; the heap is no longer the limit, the CU
-budget is. Fix options are in DEVNET-LAYOUT8.md §4.
+budget is. Fixed the same day (owner's choice): the training fight is now one fixed bot (`TRAINING_BOT`, the day-1
+knight cut to one skill), one simulation, about 57,000 CU; it lands on devnet (DEVNET-LAYOUT8.md §4.2–4.3). The
+search above is kept in `tests/heap.rs` as a many-fights workload for the allocator.

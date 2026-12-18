@@ -47,6 +47,7 @@ async function worker(i: number, phase: string, arg?: string) {
   const Rn = await import('../../src/web/features/chain/runChain');
   Rn.setChainQueue(C.chainQueue);
   const { simulate } = await import('../../src/sim/combat');
+  const { eventFightOpts } = await import('../../src/sim/events');
   type RS = import('../../src/sim/run').RunState;
   const out: Record<string, unknown> = { wallet: i, owner: me.publicKey.toBase58(), phase };
   const done = (ok: boolean, extra: Record<string, unknown> = {}) => { console.log('RESULT ' + JSON.stringify({ ...out, ok, ...extra })); process.exit(0); };
@@ -97,7 +98,7 @@ async function worker(i: number, phase: string, arg?: string) {
     const fight = async () => {
       const pre = await player();
       const oppShard = u16(pre, OFF.oppShard);
-      const build = Rn.toBuild(run!), day = run!.day;
+      const day = run!.day;
       const t0 = Date.now();
       let f: Awaited<ReturnType<typeof C.chainFight>>;
       try {
@@ -113,8 +114,9 @@ async function worker(i: number, phase: string, arg?: string) {
       const owners = kind === 1 ? await ownersOf(gShard) : [];
       const ghostOwner = kind === 1 && seat > 0 ? owners[seat - 1]?.toBase58() : null;
       const cb = await callbackOf(f.sig);
-      const replay = (simulate(build, f.opp, f.seed, day).winner === 0) === f.won;
-      const rec = { day, oppShard, kind: kind === 1 ? 'ghost' : 'bot', ghostShard: kind === 1 ? gShard : null, ghostSeat: seat, ghostOwner, self: ghostOwner === me.publicKey.toBase58(), won: f.won, replay, ms, reqSig: f.sig, cb, knownShards: u16(post, OFF.knownShards) };
+      // replayed the way the game does (ui.ts): the chain's copy of the build, and the day's event (Casual runs have them)
+      const replay = (simulate(f.build, f.opp, f.seed, day, eventFightOpts(f.event, f.build, f.opp)).winner === 0) === f.won;
+      const rec = { day, oppShard, kind: kind === 1 ? 'ghost' : 'bot', ghostShard: kind === 1 ? gShard : null, ghostSeat: seat, ghostOwner, self: ghostOwner === me.publicKey.toBase58(), won: f.won, replay, event: f.event ? String((f.event as { id?: unknown }).id ?? 'yes') : null, ms, reqSig: f.sig, cb, knownShards: u16(post, OFF.knownShards) };
       fights.push(rec);
       adopt(f.run);
       return rec;
@@ -148,6 +150,25 @@ async function worker(i: number, phase: string, arg?: string) {
       await playOut(true);
       await finish();
       done(!!b.guided && tr.cb?.err === null && (await player())[OFF.guided] === 2, { fights, end: await after() });
+    }
+    if (phase === 'resume') {
+      // a run left waiting on a callback (the guided training fight before the fixed bot): the client's own recovery,
+      // retry_request → a new VRF request → its callback; then the run is played out
+      const pre = await player();
+      out.before = { status: pre[OFF.status], pendState: pre[OFF.pendState], guided: pre[OFF.guided] };
+      if (pre[OFF.pendState] === 1) {
+        const t0 = Date.now();
+        adopt(await C.chainWaitPending());
+        const p = await player();
+        out.recovered = { ms: Date.now() - t0, pendState: p[OFF.pendState], guided: p[OFF.guided], kind: p[OFF.lastKind] === 1 ? 'ghost' : 'bot', won: p[OFF.lastResult] === 2 };
+      } else {
+        const st = await C.chainState();
+        if (st?.run) adopt(st.run);
+      }
+      if (run) await playOut(true);
+      await finish();
+      const end = await after();
+      done(end.guided === 2 && end.status === 0 && end.vsPost === 0, { fights, end });
     }
     if (phase === 'run') {
       const mode = (arg ?? 'casual') as 'ranked' | 'casual';
@@ -279,6 +300,7 @@ async function orchestrate() {
   if (order.includes('connect')) for (let i = 0; i < N; i++) plan.push([i, 'connect']);
   // the last wallet (alone in the next shard) plays first, so the first shard's players have a ghost to meet there
   if (order.includes('guided')) for (const i of [N - 1, 0, 1, 2]) plan.push([i, 'guided']);
+  if (order.includes('resume')) for (const i of [N - 1, 0, 1, 2]) plan.push([i, 'resume']);
   if (order.includes('ranked')) for (const i of [N - 1, ...Array.from({ length: N - 1 }, (_, k) => k)]) plan.push([i, 'run', 'ranked']);
   if (order.includes('casual')) for (const i of [N - 1, 0, 1]) plan.push([i, 'run', 'casual']);
   if (order.includes('defense')) plan.push([0, 'defense']);

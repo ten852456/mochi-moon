@@ -82,7 +82,10 @@ pub struct GameSeason {
     pub paused_secs: i64,
     /// sha256 of the season's off-chain metadata (name, text, art); editable any time
     pub metadata_hash: [u8; 32],
-    pub reserved: [u8; 128],
+    /// layout 8: the pool shards made so far (init_pool makes shard `pools`, then counts it): shards 0..pools exist.
+    /// Taken from `reserved` (same size; a season from before reads 0).
+    pub pools: u16,
+    pub reserved: [u8; 126],
 }
 
 pub fn config_pda() -> Pubkey {
@@ -602,7 +605,7 @@ mod tests {
         GameSeason {
             admin: k(1), id, start_ts: start, end_ts: end, secret_commit: [7; 32], version: 2, state,
             sim_version: 0, layout: 0, tower_version: 0, created_ts: 0, activated_ts: 0, paused_ts: 0, ended_ts: 0,
-            paused_secs: 0, metadata_hash: [0; 32], reserved: [0; 128],
+            paused_secs: 0, metadata_hash: [0; 32], pools: 0, reserved: [0; 126],
         }
     }
 

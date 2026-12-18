@@ -212,7 +212,7 @@ function bind(s: Snap, rerender: (html: string) => void) {
       slot.innerHTML = `<section class="card"><h2>Pool shards · season ${id}</h2><p class="note">Reading…</p><pre class="setup-log" hidden></pre></section>`;
       const out = slot.querySelector<HTMLElement>('pre')!;
       const have = await readPoolShards(ctx(out), id).catch(() => [] as number[]);
-      slot.querySelector('.note')!.innerHTML = `Shards now: <b>${have.length ? have.join(', ') : 'none'}</b> (${have.length * POOL_SEATS} seats; the in-game join fills them). Up to ${MAX_SHARDS}.
+      slot.querySelector('.note')!.innerHTML = `Shards now: <b>${have.length ? have.join(', ') : 'none'}</b> (${have.length * POOL_SEATS} seats; the in-game join fills them). Up to ${MAX_SHARDS} at a time (the program allows 10,922).
         Your wallet approves 3 times (Solana, TEE login, TEE permission); each shard costs its storage rent and delegation.
         <br>Add <input type="number" min="1" max="${Math.max(1, MAX_SHARDS - have.length)}" value="2" data-shards-n> shards <button data-shards-go>Add</button> <button data-shards-cancel>Cancel</button>`;
       slot.scrollIntoView({ behavior: 'smooth', block: 'center' });

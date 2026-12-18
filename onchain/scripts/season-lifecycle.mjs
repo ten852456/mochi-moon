@@ -85,7 +85,7 @@ export function lifecycle(c, program, opts = {}) {
     initSecretAccount: (by, id) => ix('init_season_secret', [u32(id)], [W(by, true), R(seasonPda(id)), W(accounts(id).ss), sys, R(config)]),
     setSecret: (by, id, secret) => ix('set_season_secret', [secret], [W(by, true), R(seasonPda(id)), W(accounts(id).ss), R(config)]),
     initRanking: (by, id) => ix('init_ranking', [u32(id)], [W(by, true), W(accounts(id).ranking), sys, R(config), R(seasonPda(id))]),
-    initPool: (by, id, shard = 0) => ix('init_pool', [u32(id), u16(shard)], [W(by, true), W(accounts(id, shard).pool), sys, R(config), R(seasonPda(id))]),
+    initPool: (by, id, shard = 0) => ix('init_pool', [u32(id), u16(shard)], [W(by, true), W(accounts(id, shard).pool), sys, R(config), W(seasonPda(id))]),
     initMonument: (by, id) => ix('init_monument', [u32(id)], [W(by, true), W(accounts(id).monument), sys, R(config), R(seasonPda(id))]),
     initBoard: (by, id) => ix('init_tower_board', [u32(id)], [W(by, true), W(accounts(id).board), sys, R(config), R(seasonPda(id))]),
     schedule: (admin, id) => ix('schedule_season', [], [R(admin, true), W(config), W(seasonPda(id))]),

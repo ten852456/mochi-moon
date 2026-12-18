@@ -350,7 +350,11 @@ privacy (permissions) is not tested there.
 
 A new season gives everyone a fresh account; browsers clear their old chain keys automatically when the season in
 `chain.json` changes. A pool shard seats 6 wallets (`SEATS`); `chain-setup.mjs` makes shard 0 only, so after 6
-wallets (each e2e run below makes 1-2) set up a new season.
+wallets (each e2e run below makes 1-2) set up a new season. Layout 8 (cross-shard matchmaking,
+`docs/MATCHMAKING.md`): seats fill in order (`join_pool` takes the shard `Ranking.fill` names, with the Ranking
+writable), shards are made in order (`init_pool` needs `shard == GameSeason.pools`, the season account writable), each
+fight reads the pool of `Player.opp_shard` (rolled by the program), and `post_defense` writes defense results for
+other shards' ghosts that `finish_run` did not get.
 
 Moon Sprint (`begin_sprint`): a Casual run with the Sprint rules (`src/sim/rules.ts`; the run state keeps them in
 byte 39), meeting Sprint bots and ghosts only. Casual and Sprint runs play under the day's Daily Event (byte 40, fixed
@@ -381,6 +385,9 @@ npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (94 
                                               # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
                                               # practice / counted climb with a worn Seal, Overtime, the market sold
                                               # between two wallets (fee burned), repeated and stale calls refused
+npx tsx onchain/engine/bench/xshard-e2e.mts   # cross-shard matchmaking: 13 wallets over 3 shards, fights rolled over
+                                              # shards, never the own ghost, WrongShard / DefensePending / replay
+                                              # refusals, post_defense (responder NOT running: it answers itself)
 npx tsx onchain/engine/bench/cost-e2e.mts <rpc> # player cost (its own seasons and responder; ~32 checks): setup priced
                                               # exactly, not enough SOL refused before any tx, interrupted setup, Tower
                                               # storage on first climb, season end, claim, close_player, next season

@@ -71,8 +71,11 @@ pub fn do_duel(ctx: Context<Duel>, kind: u8, arg: u16) -> Result<()> {
         require!(arg != 0, GameError::BadArgs);
         let e = d.log.iter().find(|e| e.n == arg).copied().ok_or(GameError::BadStatus)?;
         require!(e.flags & (DEF_WON | DEF_REMATCHED) == 0, GameError::BadStatus);
-        let os = e.opp_seat as usize;
-        require!(os < pool.used as usize && os != me_seat, GameError::BadStatus);
+        // the attacker's ghost must be in this pool: a rematch against another shard's attacker is not offered (its
+        // pool is not among this instruction's accounts; the client hides the button)
+        let (o_shard, os) = ((e.opp_ref as usize / SEATS) as u16, e.opp_ref as usize % SEATS);
+        require!(o_shard == pool.shard, GameError::WrongShard);
+        require!(os < pool.used as usize && os != me_seat && pool.owners[os] != pl.owner, GameError::BadStatus);
         let og = ghost_set(&pool, os);
         let k = (0..MAX_GHOSTS).find(|&k| og.refs[k].live == 1 && og.refs[k].run_no == e.opp_run).ok_or(GameError::BadStatus)?;
         rules = if e.flags & DEF_SPRINT != 0 { RULES_SPRINT } else { RULES_CLASSIC };

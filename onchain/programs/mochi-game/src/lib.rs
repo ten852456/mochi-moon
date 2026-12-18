@@ -1272,8 +1272,7 @@ fn do_apply<'info>(
             // the guided run's first fight: the training opponent, once
             pl.guided = GUIDED_DONE;
             pl.last_opp_seat = 0;
-            let me = run_mut(&mut pl).to_build();
-            let (opp, seed) = training_opponent(&me, seed, &mut r);
+            let (opp, seed) = training_opponent(seed);
             do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, OPP_BOT, seed, act_seed, slot)?;
         } else {
             let (opp, kind) = pick_opponent(&mut pl, &pool, day, &mut r);
@@ -1408,8 +1407,8 @@ pub const MODE_CASUAL: u8 = 1;
 /// Player.guided: a guided run whose first fight is still the training fight, and one whose training fight was fought
 pub const GUIDED_RUN: u8 = 1;
 pub const GUIDED_DONE: u8 = 2;
-/// the training fight's tries (match.ts tutorialOpponent tries 24 on the server; 8 day-1 fights stay cheap here)
-pub const TRAINING_TRIES: usize = 8;
+/// the guided run's training opponent: day-1 bot template k (BOT_BUILDS[0][k]; guidePlan.ts CHAIN_TRAINING_BOT)
+pub const TRAINING_BOT: usize = 1;
 /// Profile farm flag (engine farm.rs keeps bits 1..64; this bit is the program's own): the wallet began its guided run
 pub const F_GUIDED: u8 = 128;
 /// begin_run / begin_casual: a Ranked run costs the day's free run, else a ticket (farm.ts spendRun); a Casual run is
@@ -1514,30 +1513,19 @@ fn after_actions(pl: &mut Player) {
     }
 }
 
-/// The guided run's training fight (server/game/match.ts tutorialOpponent): a day-1 bot cut down to its first skill;
-/// a few bots and fight seeds are tried and the first fight the player wins is kept (the last one tried otherwise), so
-/// a new player's first game is a win without changing any combat rule. `seed` is the fight's own seed (first try).
-pub fn training_opponent(me: &Build, seed: u32, r: &mut u64) -> (Build, u32) {
-    let mut rnd = || {
-        *r ^= *r << 13;
-        *r ^= *r >> 7;
-        *r ^= *r << 17;
-        *r
-    };
-    let mut last = (Build::default(), seed);
-    for k in 0..TRAINING_TRIES {
-        let mut b = BOT_BUILDS[0][(rnd() % BOT_K as u64) as usize];
-        b.n = b.n.min(1);
-        for i in b.n as usize..b.skills.len() {
-            b.skills[i] = Default::default();
-        }
-        let s = if k == 0 { seed } else { rnd() as u32 };
-        last = (b, s);
-        if mochi_engine::combat::simulate(me, &b, s, 1, &mut mochi_engine::combat::NoProbe).winner == 0 {
-            break;
-        }
+/// The guided run's training fight: ONE fixed opponent, the day-1 bot template `TRAINING_BOT` cut to its first skill,
+/// at the fight's VRF seed (src/web/features/tutorial/guidePlan.ts chainTrainingBot is the same build; the guide plans
+/// the player's two cards against it). It used to search up to 8 bots and seeds for one the player beats, simulating
+/// each: 9 fights in one VRF callback, about 400,000 CU, over the 300,000 the MagicBlock VRF oracle gives a callback
+/// (onchain/docs/DEVNET-LAYOUT8.md). Owner 2026-12-18: a fixed bot. The guide's pair beats it 98.0% of the time
+/// (the search: 98.8%); a build with no card loses either way.
+pub fn training_opponent(seed: u32) -> (Build, u32) {
+    let mut b = BOT_BUILDS[0][TRAINING_BOT];
+    b.n = b.n.min(1);
+    for i in b.n as usize..b.skills.len() {
+        b.skills[i] = Default::default();
     }
-    last
+    (b, seed)
 }
 
 /// A ghost of the run's own rules (Moon Sprint and Classic builds never meet: match.ts), else a bot of those rules.
@@ -2858,7 +2846,6 @@ pub enum GameError {
 mod tests {
     use super::*;
 
-    /// the guided run's training fight (training_opponent)
     #[test]
     fn run_score_orders_like_the_server_board() {
         // more wins first; then fewer losses (HP no longer counts); then the earlier end day
@@ -2874,20 +2861,21 @@ mod tests {
     }
 
     #[test]
-    fn training_fight_is_a_win_for_a_day1_build() {
-        // a player's day-1 build (a full day-1 bot: two or three cards) against the training opponent: nearly always a
-        // win, the opponent has one skill, and the search is deterministic for the same randomness
+    fn training_fight_is_a_fixed_bot_a_day1_build_beats() {
+        // the guided run's training fight: always the same one-skill bot (no search: one fight in the VRF callback),
+        // at the fight's own seed; a player's day-1 build (a full day-1 bot: two or three cards) nearly always wins it
         use mochi_engine::farm::{F_CASUAL_EGG, F_CASUAL_TICKET, F_FIRST_SHIFT, F_FIRST_SHIFT_AT, F_HEAD, F_PASS, F_ROLLOVER};
         assert_eq!(F_GUIDED & (F_CASUAL_TICKET | F_CASUAL_EGG | F_PASS | F_FIRST_SHIFT | F_FIRST_SHIFT_AT | F_HEAD | F_ROLLOVER), 0);
+        let (first, _) = training_opponent(1);
         let (mut wins, mut n) = (0, 0);
         for k in 0..BOT_K {
-            for s in 0..20u32 {
+            for s in 0..50u32 {
                 let me = BOT_BUILDS[0][k];
                 let seed = s.wrapping_mul(0x9E37_79B9) ^ 0x1234_5678;
-                let mut r = (seed as u64) << 1 | 1;
-                let (opp, fs) = training_opponent(&me, seed, &mut r);
-                let mut r2 = (seed as u64) << 1 | 1;
-                assert_eq!(training_opponent(&me, seed, &mut r2).1, fs);
+                let (opp, fs) = training_opponent(seed);
+                assert_eq!(fs, seed, "the fight's VRF seed is kept");
+                assert!(opp == first, "always the same opponent");
+                assert_eq!(opp.hero, BOT_BUILDS[0][TRAINING_BOT].hero);
                 assert!(opp.n <= 1 && opp.skills[1..].iter().all(|x| *x == Default::default()));
                 n += 1;
                 if mochi_engine::combat::simulate(&me, &opp, fs, 1, &mut mochi_engine::combat::NoProbe).winner == 0 {
@@ -2895,7 +2883,7 @@ mod tests {
                 }
             }
         }
-        assert!(wins * 100 >= n * 95, "training fight won {wins} of {n}");
+        assert!(wins * 100 >= n * 90, "training fight won {wins} of {n}");
     }
 
     /// the bytes a player's accounts take on Solana (8-byte discriminator included): the client prices the rent a

@@ -1,10 +1,11 @@
 // The guided run's training fight against the program's heap, on a LOCAL validator (program built with feature
 // CALLBACK_CU=300000: run the fight callback under the MagicBlock VRF oracle's CU limit (vrf-oracle processor.rs).
 // "local": the season admin answers randomness with local_vrf / local_apply, the same code as the VRF callbacks).
-// Each wallet starts a guided run (begin_guided), buys nothing (a day-1 build with no skill loses every training
-// try, so the callback runs all 8 tries and then the fight: 9 fight simulations in one instruction) and fights.
-// Before the fix (src/heap.rs) the 5th simulation found no heap: the callback panicked on every retry and the run
-// was stuck. Checks: the callback lands, the run goes on (day 2, the training fight recorded as fought), the Player
+// Each wallet starts a guided run (begin_guided), buys nothing (the worst case: before 2026-12-18 the training search
+// then ran all 8 tries and the fight, 9 fight simulations in one callback; now the training opponent is one fixed bot
+// and the callback runs one fight) and fights. History: with Solana's never-freeing heap the 5th simulation found no
+// heap (fixed by src/heap.rs); then on devnet the 9 simulations needed ~400,000 CU, over the VRF oracle's 300,000
+// (fixed by the fixed bot). Run it with CALLBACK_CU=300000 to hold the callback to the oracle's limit. Checks: the callback lands, the run goes on (day 2, the training fight recorded as fought), the Player
 // stays valid, and the heap's deepest point (logged by local builds) is far under 32 KiB.
 //
 //   npx tsx onchain/engine/bench/guided-heap-e2e.mts [rpc] [wallets]     (local-vrf.mjs NOT running)
@@ -93,7 +94,7 @@ for (let i = 0; i < WALLETS; i++) {
   const d2 = await acct(pl);
   const peak = Number(res?.logs.map((l) => /heap peak (\d+) B/.exec(l)?.[1]).find(Boolean) ?? NaN);
   if (res) { peaks.push(peak); cus.push(res.cu); }
-  check(`wallet ${i + 1}: the training fight (9 simulations, no skill bought: ${skills} skills) lands`, !!res, res ? `CU ${res.cu}, heap peak ${peak} B, sig ${res.sig.slice(0, 16)}…` : err.slice(0, 160));
+  check(`wallet ${i + 1}: the training fight (fixed bot, no skill bought: ${skills} skills) lands${process.env.CALLBACK_CU ? ` within ${process.env.CALLBACK_CU} CU` : ''}`, !!res, res ? `CU ${res.cu}, heap peak ${peak} B, sig ${res.sig.slice(0, 16)}…` : err.slice(0, 160));
   check(`wallet ${i + 1}: the run goes on (request answered, training fight done, a bot, Player valid)`, d2[P.pendState] === 0 && d2[P.guided] === 2 && d2[P.lastKind] === 2 && d2.readUInt32LE(P.magic) === 0x4d504c31, `pend ${d2[P.pendState]} guided ${d2[P.guided]} kind ${d2[P.lastKind]}`);
 }
 if (peaks.length) check('heap peak far under 32 KiB in every training fight', peaks.every((p) => p < 20_000), `peaks ${peaks.join(', ')} B; CU ${cus.join(', ')}`);

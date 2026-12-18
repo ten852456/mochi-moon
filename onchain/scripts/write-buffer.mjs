@@ -2,10 +2,11 @@
 // (the CLI's `program write-buffer` sends batches). Reads the buffer back first and writes only the chunks that differ,
 // paced; then reads it all back and compares it with the file byte for byte. The buffer must already exist with the
 // right size and the given authority (a first `solana program write-buffer` run creates it).
-//   RPC=<url> node onchain/scripts/write-buffer.mjs <program.so> <buffer address> <authority keypair.json>
+//   RPC=<url> node onchain/scripts/write-buffer.mjs <program.so> <buffer address | buffer keypair.json> <authority keypair.json>
+// Given a buffer KEYPAIR file and no such account yet, it creates the buffer first (rent paid by the authority).
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 
 const [SO, BUF, AUTH] = process.argv.slice(2);
 if (!SO || !BUF || !AUTH || !process.env.RPC) throw new Error('RPC=<url> node write-buffer.mjs <program.so> <buffer> <authority.json>');
@@ -13,7 +14,8 @@ const LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 const c = new Connection(process.env.RPC, { commitment: 'confirmed', disableRetryOnRateLimit: false });
 const so = fs.readFileSync(SO);
 const auth = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(AUTH, 'utf8'))));
-const buf = new PublicKey(BUF);
+const bufKey = BUF.endsWith('.json') ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(BUF, 'utf8')))) : null;
+const buf = bufKey ? bufKey.publicKey : new PublicKey(BUF);
 const HEAD = 37, CHUNK = 900, PAR = 16;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -35,11 +37,20 @@ async function readBuffer() {
   }
   return out;
 }
+if (bufKey && !(await c.getAccountInfo(buf))) {
+  const space = HEAD + so.length;
+  const lamports = await c.getMinimumBalanceForRentExemption(space);
+  const init = new TransactionInstruction({ programId: LOADER, keys: [{ pubkey: buf, isSigner: false, isWritable: true }, { pubkey: auth.publicKey, isSigner: false, isWritable: false }], data: Buffer.from([0, 0, 0, 0]) });
+  const tx = new Transaction().add(SystemProgram.createAccount({ fromPubkey: auth.publicKey, newAccountPubkey: buf, lamports, space, programId: LOADER }), init);
+  const sig = await c.sendTransaction(tx, [auth, bufKey]);
+  await c.confirmTransaction(sig, 'confirmed');
+  console.log(`created buffer ${buf.toBase58()} (${space} B, ${lamports / 1e9} SOL) · ${sig}`);
+}
 const info = await c.getAccountInfo(buf, { dataSlice: { offset: 0, length: HEAD } });
 if (!info) throw new Error('no buffer');
 const d = Buffer.from(info.data);
 if (d.readUInt32LE(0) !== 1 || d[4] !== 1 || !new PublicKey(d.subarray(5, 37)).equals(auth.publicKey)) throw new Error('buffer: wrong state or authority');
-console.log(`buffer ${BUF} · authority ${auth.publicKey.toBase58()} · file ${so.length} B sha256 ${sha(so).slice(0, 16)}…`);
+console.log(`buffer ${buf.toBase58()} · authority ${auth.publicKey.toBase58()} · file ${so.length} B sha256 ${sha(so).slice(0, 16)}…`);
 
 for (let pass = 0; pass < 6; pass++) {
   const have = await readBuffer();

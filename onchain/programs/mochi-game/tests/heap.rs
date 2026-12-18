@@ -1,7 +1,8 @@
-//! The guided run's training fight against the program's heap (src/heap.rs), on the host: the real training loop
-//! (`training_opponent`: up to 8 tries) and the fight after it run on a 32 KiB region managed by the program's
-//! allocator, and the same allocation trace is replayed on the old allocator (Solana's bump allocator, which never
-//! frees) to show the failure it had. No test harness (`harness = false` in Cargo.toml): one thread owns the heap.
+//! The program's heap (src/heap.rs) on the host: fights run on a 32 KiB region managed by the program's allocator, and
+//! the same allocation trace is replayed on the old allocator (Solana's bump allocator, which never frees) to show the
+//! failure it had. The guided run's training fight is now ONE fight against a fixed bot (lib.rs training_opponent,
+//! 2026-12-18); the 8-try search it replaced (up to 9 fights in one instruction, the case that broke the old heap) is
+//! kept below as the many-fights workload. No test harness (`harness = false` in Cargo.toml): one thread owns the heap.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -98,9 +99,34 @@ fn allocs() -> usize {
     (0..TN.load(SeqCst)).filter(|&t| TRACE[t][0].load(SeqCst) == 1).count()
 }
 
-/// the guided run's training fight as the program plays it (lib.rs do_apply): the tries, then the fight
+/// the REMOVED training search (lib.rs before 2026-12-18): up to 8 bots and seeds, each a fight, the first the player
+/// wins is kept; here only as a workload of many fights in one instruction
+const OLD_TRIES: usize = 8;
+fn old_training_opponent(me: &Build, seed: u32, r: &mut u64) -> (Build, u32) {
+    let mut rnd = || {
+        *r ^= *r << 13;
+        *r ^= *r >> 7;
+        *r ^= *r << 17;
+        *r
+    };
+    let mut last = (Build::default(), seed);
+    for k in 0..OLD_TRIES {
+        let mut b = mochi_engine::data::BOT_BUILDS[0][(rnd() % mochi_engine::data::BOT_K as u64) as usize];
+        b.n = b.n.min(1);
+        for i in b.n as usize..b.skills.len() {
+            b.skills[i] = Default::default();
+        }
+        let s = if k == 0 { seed } else { rnd() as u32 };
+        last = (b, s);
+        if simulate(me, &b, s, 1, &mut NoProbe).winner == 0 {
+            break;
+        }
+    }
+    last
+}
+/// the old training fight: the search, then the fight (up to 9 fights in one instruction)
 fn training_fight(me: &Build, seed: u32, mut r: u64) -> [i64; 6] {
-    let (opp, s) = mochi_game::training_opponent(me, seed, &mut r);
+    let (opp, s) = old_training_opponent(me, seed, &mut r);
     let o = simulate(me, &opp, s, 1, &mut NoProbe);
     [o.winner as i64, o.ticks, o.hp[0], o.hp[1], s as i64, opp.hero as i64]
 }
@@ -117,7 +143,7 @@ fn tries_lost(me: &Build, seed: u32, mut r: u64) -> usize {
         r
     };
     let mut lost = 0;
-    for k in 0..mochi_game::TRAINING_TRIES {
+    for k in 0..OLD_TRIES {
         let mut b = mochi_engine::data::BOT_BUILDS[0][(rnd() % mochi_engine::data::BOT_K as u64) as usize];
         b.n = b.n.min(1);
         for i in b.n as usize..b.skills.len() {
@@ -140,11 +166,19 @@ fn check(name: &str, ok: bool, detail: String) {
 }
 
 fn main() {
+    // 0. the training fight as the program plays it now: a fixed bot (no fight to choose it), then the one fight
+    let me = weak(0);
+    let ((opp, s), peak0, used0) = on_program_heap(|| mochi_game::training_opponent(0x1234_5678));
+    check("training_opponent: no simulation, no allocation", allocs() == 0 && peak0 == 0 && used0 == 0, format!("{} allocations", allocs()));
+    check("training_opponent: the fixed bot (day-1 template TRAINING_BOT, first skill only), the VRF seed kept", s == 0x1234_5678 && opp.hero == mochi_engine::data::BOT_BUILDS[0][mochi_game::TRAINING_BOT].hero && opp.n <= 1, format!("hero {}", opp.hero));
+    let (_, peak1, used1) = on_program_heap(|| simulate(&me, &opp, s, 1, &mut NoProbe).ticks);
+    check("the training callback runs one fight: one state on the heap", allocs() == 1 && peak1 <= 7_600 && used1 == 0, format!("peak {peak1} B"));
+
     // 1. nine fights in a row (8 lost tries + the fight), the worst case of the training fight
     let me = weak(0);
     let (seed, r) = (0x1234_5678u32, 0x9E37_79B9_7F4A_7C15u64 | 1);
     let lost = tries_lost(&me, seed, r);
-    check("a skill-less day-1 build loses all 8 training tries (so 9 fights run)", lost == 8, format!("{lost} lost"));
+    check("old search: a skill-less day-1 build loses all 8 tries (so 9 fights run)", lost == 8, format!("{lost} lost"));
     let reference = training_fight(&me, seed, r); // system allocator: the old program's results
     let (got, peak, used) = on_program_heap(|| training_fight(&me, seed, r));
     let n = allocs();

@@ -148,9 +148,22 @@ fn prev_goal(prev: &AccountInfo, from: u32) -> Result<Option<bool>> {
     if *prev.owner != crate::ID {
         return Ok(None); // never created: no record, no calamity
     }
-    let m = view_mut::<Monument>(prev)?;
-    require!(m.magic == MONUMENT_MAGIC && m.season == from, GameError::BadAccount);
-    Ok(Some(monument_goal_met(m.points, m.players)))
+    let (points, players) = monument_head(&prev.try_borrow_data()?, from)?;
+    Ok(Some(monument_goal_met(points, players)))
+}
+/// bytes of the Monument's head (points, magic, season, players, _r): the whole account before the town feed
+const MONUMENT_HEAD: usize = 24;
+/// A past season's Monument, read by its head only: points and players. The head is the same in every layout, but the
+/// Monuments of seasons 1 and 2 were made before the town feed (8 + 24 bytes, not 8 + 800): reading them as the full
+/// struct failed, so the season turn of a town last lived in in those seasons failed in every VRF callback and its
+/// request stayed pending for good (staging, 2026-12-21: every Collect / Repair "waited too long").
+fn monument_head(data: &[u8], from: u32) -> Result<(f64, u32)> {
+    require!(data.len() >= 8 + MONUMENT_HEAD && data[..8] == *Monument::DISCRIMINATOR, GameError::BadAccount);
+    let u32_at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().unwrap());
+    let points = f64::from_le_bytes(data[8..16].try_into().unwrap());
+    let (magic, season, players) = (u32_at(16), u32_at(20), u32_at(24));
+    require!(magic == MONUMENT_MAGIC && season == from, GameError::BadAccount);
+    Ok((points, players))
 }
 /// what this town's pour this season adds to the monument (routes/farm.ts handleFarmOps)
 fn monument_add(m: &mut Monument, before: f64, after: f64) {
@@ -551,4 +564,48 @@ pub fn run_rewards(p: &mut Profile, wins: i64, losses: i64, now: i64, casual_nth
     } else {
         mochi_engine::farm::run_stardust_casual(wins, losses, casual_nth as i64)
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// a Monument account's bytes: discriminator, the head, then `tail` more bytes (0 = the old layout, before the feed)
+    fn mon(points: f64, season: u32, players: u32, tail: usize) -> Vec<u8> {
+        let mut d = Monument::DISCRIMINATOR.to_vec();
+        d.extend_from_slice(&points.to_le_bytes());
+        d.extend_from_slice(&MONUMENT_MAGIC.to_le_bytes());
+        d.extend_from_slice(&season.to_le_bytes());
+        d.extend_from_slice(&players.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.resize(d.len() + tail, 0);
+        d
+    }
+
+    #[test]
+    fn old_layout_monument_is_read() {
+        // seasons 1 and 2 on devnet: 32 bytes (the full struct needs 808): the season turn must read it
+        let old = mon(1234.5, 1, 3, 0);
+        assert_eq!(old.len(), 32);
+        assert_eq!(monument_head(&old, 1).unwrap(), (1234.5, 3));
+    }
+
+    #[test]
+    fn new_layout_monument_is_read() {
+        let new = mon(99.0, 8, 7, core::mem::size_of::<Monument>() - MONUMENT_HEAD);
+        assert_eq!(new.len(), 8 + core::mem::size_of::<Monument>());
+        assert_eq!(monument_head(&new, 8).unwrap(), (99.0, 7));
+    }
+
+    #[test]
+    fn wrong_monument_is_refused() {
+        assert!(monument_head(&mon(1.0, 2, 1, 0), 1).is_err(), "another season's monument");
+        let mut bad = mon(1.0, 1, 1, 0);
+        bad[0] ^= 1;
+        assert!(monument_head(&bad, 1).is_err(), "not a Monument");
+        let mut magic = mon(1.0, 1, 1, 0);
+        magic[16] ^= 1;
+        assert!(monument_head(&magic, 1).is_err(), "wrong magic");
+        assert!(monument_head(&mon(1.0, 1, 1, 0)[..31], 1).is_err(), "too short for the head");
+    }
 }

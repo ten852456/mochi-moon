@@ -10,7 +10,8 @@ import * as C from '../../../sim/cosmetics';
 import type { DailyClaim, DailyView, FarmOpReq, FarmView } from '../../app/api';
 import { DAILY_GIFTS, DAILY_STEPS, giftStep, giftWeek, type Gift } from '../../../shared/daily';
 import * as V from '../../../shared/vault';
-import { chainFound, chainParts, chainQuietRoll, chainSyncFail, chainTownConfirmed, chainTrack, setTownTail, townSettled } from './chain';
+import { chainFound, chainParts, chainQuietRoll, chainSyncFail, chainTownConfirmed, chainTrack, setTownTail, townSettled, vrfRetry } from './chain';
+import { noRandomness } from './chainErrors';
 import { chainOvertime, chainOvertimeSeals } from './towerChain';
 import { encodeTownOps, farmOfBytes, FARM_SIZE, ROLLING_OPS, variantOf } from './farmBytes';
 
@@ -135,6 +136,7 @@ async function sendTown(ops: (FarmOpReq | { op: 'hatch'; slot: number })[], quie
   if (!pending) sig = await c.sendSession([c.ix('farm_request', [...u32le(data.length), ...data], keys())], undefined, { quiet });
   // the VRF callback applies it; ask again for the SAME request if it takes long (refused by the program until its timeout)
   let nextRetry = t0 + 20_000;
+  let lastRetry: string | null = null;
   for (;;) {
     const p = await readProfile();
     if (p[P.pendState] === 0 && dv(p).getUint32(P.lastReq, true) >= (pending ? req - 1 : req)) {
@@ -143,10 +145,10 @@ async function sendTown(ops: (FarmOpReq | { op: 'hatch'; slot: number })[], quie
       if (quiet && sig) chainQuietRoll(sig, Date.now() - t0);
       return p;
     }
-    if (Date.now() > t0 + 120_000) throw new Error('town: no randomness answer after 120 s');
+    if (Date.now() > t0 + 120_000) throw new Error(noRandomness('town', 120, lastRetry));
     if (Date.now() > nextRetry) {
       nextRetry = Date.now() + 20_000;
-      await c.sendSession([c.ix('retry_farm_request', [], keys()) as TransactionInstruction], undefined, { quiet }).catch(() => { /* not timed out yet */ });
+      lastRetry = (await vrfRetry(() => c.sendSession([c.ix('retry_farm_request', [], keys()) as TransactionInstruction], undefined, { quiet }), 'town')) ?? lastRetry;
     }
     await sleep(300);
   }

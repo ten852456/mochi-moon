@@ -50,6 +50,22 @@ const BY_NAME: Partial<Record<GameErrorName, () => string>> = {
   NotCurrentSeason: () => L('ซีซันเปลี่ยนแล้ว: โหลดหน้าใหม่', 'The season changed: reload the page'),
 };
 
+/**
+ * A VRF wait's retry (retry_vrf / retry_request / retry_farm_request / retry_crack / retry_tower_seed) that failed:
+ * null when the program only said "not timed out yet" (BadTime, expected until VRF_TIMEOUT_SLOTS), else what went
+ * wrong, short. The waits keep the last one and show it if they give up: a callback that fails every time (the town's
+ * season turn on an old Monument, 2026-12-21) then reads as its cause, not only as "waited too long".
+ */
+export function vrfRetryFailure(e: unknown): string | null {
+  const raw = (e as { raw?: string })?.raw ?? (e instanceof Error ? e.message : String(e));
+  const g = gameErrorOf(raw);
+  if (g === 'BadTime') return null;
+  return g ?? raw.replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+/** the give-up message of a VRF wait, with the last failed retry when there was one */
+export const noRandomness = (what: string, secs: number, lastRetry: string | null, tail = '') =>
+  `${what}: no randomness answer after ${secs} s${lastRetry ? ` (last retry: ${lastRetry})` : ''}${tail}`;
+
 /** the GameError a raw message names: "Error Code: NoRuns" (program log) or {"Custom":6021} (status) */
 export function gameErrorOf(raw: string): GameErrorName | null {
   const named = /Error Code: (\w+)/.exec(raw)?.[1];
@@ -67,7 +83,10 @@ export function friendlyChainError(raw: string): string {
   if (/insufficient (funds|lamports)|no record of a prior credit/i.test(raw)) return L('SOL ไม่พอจ่ายค่าธรรมเนียม', 'Not enough SOL to pay the fee');
   if (/blockhash not found|block height exceeded/i.test(raw)) return L('ธุรกรรมหมดเวลา ลองใหม่อีกครั้ง', 'The transaction expired: try again');
   if (/^transaction timeout$/.test(raw.trim())) return L('เครือข่ายยืนยันไม่ทัน การกระทำอาจยังเข้าเชน: ตรวจอีกครั้งในอีกครู่', 'The network did not confirm in time. Your action may still land: check again in a moment');
-  if (/no randomness answer/i.test(raw)) return L('ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ', 'The randomness oracle (VRF) has not answered yet: press again to keep waiting');
+  if (/no randomness answer/i.test(raw)) {
+    const why = /\(last retry: ([^)]+)\)/.exec(raw)?.[1];
+    return L('ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ', 'The randomness oracle (VRF) has not answered yet: press again to keep waiting') + (why ? ` (${why})` : '');
+  }
   if (/failed to fetch|networkerror|fetch failed|ECONNREFUSED/i.test(raw)) return L('ติดต่อเครือข่ายไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่', 'Cannot reach the network: check your connection and try again');
   if (/User rejected|rejected the request/i.test(raw)) return L('ยกเลิกใน wallet แล้ว', 'Cancelled in your wallet');
   if (/\b429\b|too many requests|rate limit/i.test(raw)) return L('เครือข่ายมีคนใช้มาก รอสักครู่แล้วลองใหม่', 'The network is busy: wait a moment and try again');

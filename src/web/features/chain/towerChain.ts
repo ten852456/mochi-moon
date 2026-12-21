@@ -22,7 +22,8 @@ import { addClears, CHAIN_DUST_BOSS, CHAIN_DUST_FLOOR, floorLootBase, type Floor
 import * as TW from '../../../sim/tower';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView, TowerView, VaultOpReq, VaultView } from '../../app/api';
-import { buildOf, chainBusyNote, chainEnsureSlices, chainParts, chainSeason, chainTrack, seasonTowerOld, townSettled } from './chain';
+import { buildOf, chainBusyNote, chainEnsureSlices, chainParts, chainSeason, chainTrack, seasonTowerOld, townSettled, vrfRetry } from './chain';
+import { noRandomness } from './chainErrors';
 import { chainFarm } from './townChain';
 
 /** Tower offsets (8-byte discriminator + climb.rs Tower, 3,664 B; the store at 2,576, the band scores at 3,624) */
@@ -354,16 +355,17 @@ async function crackWait(id: number): Promise<CrackOut> {
   // the VRF callback rolls it; ask again for the SAME request if it takes long (refused until its timeout)
   const t0 = Date.now();
   let nextRetry = t0 + 20_000;
+  let lastRetry: string | null = null;
   for (;;) {
     s = storeOf(await readTower());
     if (s.crack.state === 0 && s.crack.req >= req) {
       const k = s.crack;
       return { ok: k.ok, from: k.from, to: k.to, odds: k.odds, ...(k.ok && k.to === 10 && k.bright ? { bright: k.bright } : {}) };
     }
-    if (Date.now() > t0 + 120_000) throw new Error('crack: no randomness answer after 120 s (press again to keep waiting)');
+    if (Date.now() > t0 + 120_000) throw new Error(noRandomness('crack', 120, lastRetry, ' (press again to keep waiting)'));
     if (Date.now() > nextRetry) {
       nextRetry = Date.now() + 20_000;
-      await c.sendSession([c.ix('retry_crack', [], await keys())]).catch(() => { /* not timed out yet */ });
+      lastRetry = (await vrfRetry(async () => c.sendSession([c.ix('retry_crack', [], await keys())]), 'crack')) ?? lastRetry;
     }
     await sleep(400);
   }
@@ -483,11 +485,12 @@ async function countedClimbRun(body: ClimbReq, onStatus: (s: string) => void): P
     onStatus(L('รอสุ่มบนเชน…', 'waiting for the on-chain roll…'));
     const t0 = Date.now();
     let nextRetry = t0 + 20_000;
+    let lastRetry: string | null = null;
     while ((t = await readTower())[T.state] === TS.SEEDING) {
-      if (Date.now() > t0 + 120_000) throw new Error('tower: no randomness answer after 120 s (press again to keep waiting)');
+      if (Date.now() > t0 + 120_000) throw new Error(noRandomness('tower', 120, lastRetry, ' (press again to keep waiting)'));
       if (Date.now() > nextRetry) {
         nextRetry = Date.now() + 20_000;
-        await c.sendSession([c.ix('retry_tower_seed', [], lockKeys())]).catch(() => { /* not timed out yet */ });
+        lastRetry = (await vrfRetry(() => c.sendSession([c.ix('retry_tower_seed', [], lockKeys())]), 'tower')) ?? lastRetry;
       }
       await sleep(400);
     }

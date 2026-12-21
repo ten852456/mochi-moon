@@ -44,7 +44,7 @@ import { EVENT_KINDS, eventFor, type DailyEvent } from '../../../sim/events';
 import { RULES, type RulesId } from '../../../sim/rules';
 import { dayOf } from '../../../shared/vault';
 import { costText, SESSION_LOW, setupCost, SIZES, sol, type Acct, type SetupCost } from './setupCost';
-import { friendlyChainError, gameErrorOf } from './chainErrors';
+import { friendlyChainError, gameErrorOf, noRandomness, vrfRetryFailure } from './chainErrors';
 import { canConnect, canJoin, isConfig, isGameSeason, readConfig, readGameSeason, seasonPhase, type SeasonPhase } from './seasonConfig';
 import { L } from '../../../shared/i18n';
 import { baseConnection } from './rpcFallback';
@@ -633,6 +633,20 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`${what}: no answer after ${Math.round(ms / 1000)} s`)), ms))]);
 }
 /**
+ * Send a VRF wait's retry. "Not timed out yet" is expected (null); any other failure is logged and returned, so a
+ * callback that fails every time shows its cause when the wait gives up (chainErrors.ts vrfRetryFailure).
+ */
+export async function vrfRetry(send: () => Promise<unknown>, what: string): Promise<string | null> {
+  try {
+    await send();
+    return null;
+  } catch (e) {
+    const why = vrfRetryFailure(e);
+    if (why) console.warn(`[chain] ${what}: the VRF retry failed:`, why);
+    return why;
+  }
+}
+/**
  * Wait for the program's VRF callback: poll the player until `done`. After a while without an answer, ask the
  * program to re-send the SAME request (`retry`, refused by the program until its timeout); give up after `ms`.
  */
@@ -642,13 +656,14 @@ function waitRandom(done: (p: Uint8Array) => boolean, retry: () => TransactionIn
 async function pollRandom(done: (p: Uint8Array) => boolean, retry: () => TransactionInstruction, what: string, ms: number): Promise<Uint8Array> {
   const t0 = Date.now();
   let nextRetry = t0 + 20_000;
+  let lastRetry: string | null = null;
   for (;;) {
     const p = await player();
     if (p && done(p)) return p;
-    if (Date.now() > t0 + ms) throw new Error(`${what}: no randomness answer after ${Math.round(ms / 1000)} s`);
+    if (Date.now() > t0 + ms) throw new Error(noRandomness(what, Math.round(ms / 1000), lastRetry));
     if (Date.now() > nextRetry) {
       nextRetry = Date.now() + 20_000;
-      await sendSession([retry()]).catch(() => { /* not timed out yet */ });
+      lastRetry = await vrfRetry(() => sendSession([retry()]), what) ?? lastRetry;
     }
     await sleep(250);
   }

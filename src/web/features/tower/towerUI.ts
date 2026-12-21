@@ -84,7 +84,8 @@ export function loadTower(onDone?: () => void, fresh = false): Promise<void> {
       tower = t;
       stale = false;
     })
-    .catch(() => {
+    .catch((e) => {
+      console.warn('[tower] the Tower page could not be read:', e);
       stale = true; // the panel offers a retry and keeps climbing off
     })
     .finally(() => {

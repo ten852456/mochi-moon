@@ -879,7 +879,19 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     const k = JSON.parse(localStorage.getItem(TOWER_SESSION_KEY) ?? 'null');
     twKnown = k?.mark === twMark && k.until > Date.now() / 1000 + 600;
   } catch { /* private mode */ }
-  const towerSession = noTower || (!twKnown && !burnerOwner);
+  // The mark is only this browser's memory: another browser or site of the same wallet (staging and localhost, a
+  // phone) may have moved the Tower to its own key since. The TEE does not show a private Tower to a key it does not
+  // name: then this key is approved on the Tower again, in the same approval (2026-12-21: the Tower page said "Cannot
+  // reach the server" while the town read fine). A failed read is not taken as an answer.
+  if (twKnown && tee() && !noTower && !burnerOwner) {
+    const seen = await game.getAccountInfo(tw, 'confirmed').then((a) => !!a, () => true);
+    if (!seen) {
+      console.info('[chain] the TEE does not show the Tower to this browser\'s key: approving it again');
+      twKnown = false;
+    }
+  }
+  // a new approval of this browser's key (not live) covers the Tower too: it is one approval either way
+  const towerSession = noTower || ((!twKnown || !live) && !burnerOwner);
   const until = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 - 120;
   const approve = approveIxs({ live, burnerOwner, towerSession, until });
 
@@ -1337,31 +1349,46 @@ export async function chainEnsureSlices(onStatus: (s: string) => void = () => {}
   const toDelegate = tee() ? [0, 1, 2].filter((i) => !made[i] || infos[i]!.owner.equals(prog())) : [];
   if (made.every(Boolean) && !toDelegate.length && (!tee() || known)) return;
   const tell = (state: ChainStatus, m: string) => { setChainStatus(state, m); onStatus(m); };
-  if (!made.every(Boolean) || toDelegate.length) {
-    const init = made.every(Boolean) ? [] : [ix('init_tower_slices', [], [W(owner, true), W(keys[0]), W(keys[1]), W(keys[2]), Rd(SystemProgram.programId)])];
-    const del = toDelegate.map((i) => delegateIx(K_TSLICE, keys[i], i));
-    const list = [[...init, ...del.slice(0, 1)], del.slice(1)];
-    const cost = setupCost({ rate: await rentRate(), make: made.flatMap((m) => (m ? [] : ['slice' as const])), delegate: toDelegate.map(() => 'slice' as const), topUp: 0, txs: list.filter((l) => l.length).length });
-    await checkFunds(cost);
-    tell('approve', `approve in your wallet: storage for your Tower fights (once, before your first counted climb: ${sol(cost.total)} SOL)`);
-    await sendOwnerAll(base, list);
-  }
-  if (tee()) {
-    tell('connecting', 'waiting for your Tower storage on the TEE…');
-    for (let i = 0; i < 60; i++) {
-      const a = await game.getMultipleAccountsInfo(keys, 'confirmed').catch(() => []);
-      if (a.length === 3 && a.every(Boolean)) break;
-      await sleep(1500);
+  // a refused or timed-out approval must not leave the status on "approve" (the badge then says Stuck): the climb
+  // shows the error itself
+  try {
+    if (!made.every(Boolean) || toDelegate.length) {
+      const init = made.every(Boolean) ? [] : [ix('init_tower_slices', [], [W(owner, true), W(keys[0]), W(keys[1]), W(keys[2]), Rd(SystemProgram.programId)])];
+      const del = toDelegate.map((i) => delegateIx(K_TSLICE, keys[i], i));
+      const list = [[...init, ...del.slice(0, 1)], del.slice(1)];
+      const cost = setupCost({ rate: await rentRate(), make: made.flatMap((m) => (m ? [] : ['slice' as const])), delegate: toDelegate.map(() => 'slice' as const), topUp: 0, txs: list.filter((l) => l.length).length });
+      await checkFunds(cost);
+      tell('approve', `approve in your wallet: storage for your Tower fights (once, before your first counted climb: ${sol(cost.total)} SOL)`);
+      await sendOwnerAll(base, list);
     }
-    // the privacy (idempotent in the program); skipped when the TEE shows all three permissions already
-    const perms = await game.getMultipleAccountsInfo(keys.map((k) => pda([enc('permission:'), k.toBytes()], PERMISSION_PROGRAM)), 'confirmed').catch(() => []);
-    if (!(perms.length === 3 && perms.every(Boolean))) {
-      tell('approve', 'approve in your wallet: keep your Tower fights private');
-      await sendOwner(game, keys.map((k, i) => permissionIx(K_TSLICE, k, i)));
+    if (tee()) {
+      const permKeys = keys.map((k) => pda([enc('permission:'), k.toBytes()], PERMISSION_PROGRAM));
+      const permsAll = async () => {
+        const a = await game.getMultipleAccountsInfo(permKeys, 'confirmed').catch(() => []);
+        return a.length === 3 && a.every(Boolean);
+      };
+      // Only right after this call delegated them: a moment for the TEE to take the slices over. Storage delegated
+      // earlier is not waited for: without its privacy the TEE does not show the slices, so that wait ran its whole
+      // 90 s on every press, the climb button grey and no wait card (the status said "connecting"), and only then
+      // asked the wallet (2026-12-21). The step shows on the climb's wait card (onStatus), not as the connection's.
+      if (toDelegate.length) {
+        onStatus('waiting for your Tower storage on the TEE…');
+        for (let i = 0; i < 10; i++) {
+          const a = await game.getMultipleAccountsInfo(keys, 'confirmed').catch(() => []);
+          if ((a.length === 3 && a.every(Boolean)) || (await permsAll())) break;
+          await sleep(1500);
+        }
+      }
+      // the privacy (idempotent in the program); skipped when the TEE shows all three permissions already
+      if (!(await permsAll())) {
+        tell('approve', 'approve in your wallet: keep your Tower fights private');
+        await sendOwner(game, keys.map((k, i) => permissionIx(K_TSLICE, k, i)));
+      }
     }
+    try { localStorage.setItem(SLICES_KEY, mark); } catch { /* private mode */ }
+  } finally {
+    setChainStatus('ready', '');
   }
-  try { localStorage.setItem(SLICES_KEY, mark); } catch { /* private mode */ }
-  setChainStatus('ready', '');
 }
 const TOWER_SESSION_KEY = 'arena.chain.towerSession';
 const SLICES_KEY = 'arena.chain.slices';

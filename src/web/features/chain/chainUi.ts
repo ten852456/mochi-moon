@@ -422,7 +422,7 @@ function renderBusy() {
     ? `<span class="cb-slow">${L('เครือข่ายช้าอยู่ การกระทำของคุณปลอดภัยบน chain รอสักครู่', 'The network is slow. Your action is safe on chain: hang on.')}</span>` : '';
   busyEl.innerHTML = `<div class="cb-card" role="status" aria-live="polite" title="${esc(b.what)}"><span class="cb-orbit" aria-hidden="true"></span>
     <span class="cb-txt"><span class="cb-title">${title}</span><span class="cb-steps">${steps}</span>
-    ${b.note ? `<span class="cb-note">${esc(b.note)}</span>` : ''}<span class="cb-meta"><span>${sec}s</span>${b.sig ? `<span>tx <code>${short(b.sig)}</code></span>` : ''}</span>${slow}</span></div>`;
+    ${b.note ? `<span class="cb-note">${esc(stepText(b.note))}</span>` : ''}<span class="cb-meta"><span>${sec}s</span>${b.sig ? `<span>tx <code>${short(b.sig)}</code></span>` : ''}</span>${slow}</span></div>`;
 }
 function mountBusy() {
   busyEl = document.createElement('div');
@@ -544,6 +544,7 @@ function stepText(m: string): string {
     [/^waiting for your account/, 'รอบัญชีของคุณบน TEE…'],
     [/^approve in your wallet: let this browser play for 7 days/, 'อนุมัติใน wallet: ให้เบราว์เซอร์นี้เล่นได้ 7 วัน'],
     [/^approve in your wallet: keep your Tower fights private/, 'อนุมัติใน wallet: เก็บไฟต์หอคอยเป็นความลับ'],
+    [/^approve in your wallet: storage for your Tower fights.*\(([\d.]+) SOL/, 'อนุมัติใน wallet: พื้นที่เก็บไฟต์หอคอย (ครั้งเดียว ก่อนปีนนับผลครั้งแรก: $1 SOL)'],
     [/^approve in your wallet: .*\(([\d.]+) SOL/, 'อนุมัติใน wallet: สร้างบัญชีเกม (รวม $1 SOL)'],
   ];
   if (L('th', 'en') === 'en') return m;

@@ -211,7 +211,7 @@ The program's `vrf_constants` test fails if `VRF_IDENTITY` / `VRF_SCOPED_IDENTIT
 | Deployment | Program id | Format | Upgrade authority |
 |---|---|---|---|
 | devnet (JJ) | `7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r` | SBPFv0, 773,544 B, run rules of 2026-11-25 | JJ's admin key |
-| devnet test (2026-12-03, upgraded 2026-12-18, slot 534361157) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,345,616 B (sha256 `20edc3ce…`, the same on Solana and the TEE's program account), branch fix/guided-run-heap-and-devnet-validation (cross-shard matchmaking, layout 8, the heap fix, the fixed-bot training fight; sim v23, Tower 2), season 8 (4 shards); docs/DEVNET-LAYOUT8.md | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
+| devnet test (2026-12-03, upgraded 2026-12-18, again 2026-12-21, slot 535360592) | `CVDW5q2uzRwXDd5gGjjoSwYU9MAqawot6rdVZVgkBbBS` | SBPFv3, 1,346,416 B (sha256 `04178aab…`, the same on Solana and the TEE's program account), branch fix/guided-run-heap-and-devnet-validation (cross-shard matchmaking, layout 8, the heap fix, the fixed-bot training fight; sim v23, Tower 2) + fix/town-old-monument (a town's season turn reads an old season's Monument by its head; ProgramData extended by 10,240 B to 1,355,856), season 8 (4 shards); docs/DEVNET-LAYOUT8.md | `DcU6JyYw…` (owner's WSL `~/.config/solana/mochi-dev-admin.json`) |
 
 `build-devnet.sh` needs node inside WSL for `retarget.mjs`; without it, retarget the copy with `sed` (id + both VRF
 identities) as the script does, or install node in WSL. (2026-12-09: the copy was retargeted with the Windows node

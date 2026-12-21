@@ -385,6 +385,8 @@ npx tsx onchain/engine/bench/game-e2e.mts     # the whole loop + edge cases (94 
                                               # rewards, Hero Book, store ops, crafting, Crack, Tower taster /
                                               # practice / counted climb with a worn Seal, Overtime, the market sold
                                               # between two wallets (fee burned), repeated and stale calls refused
+npx tsx onchain/engine/bench/hatch-e2e.mts    # the Hatchery: 1 machine at first, an egg refused for a machine not
+                                              # built, machine 2 built (local_grant), an egg in it stays (10 checks)
 npx tsx onchain/engine/bench/guided-heap-e2e.mts [rpc] [n] # guided runs that buy nothing: the training fight (one
                                               # fixed bot) and the run in callbacks under CALLBACK_CU
                                               # (300000 = the VRF oracle's limit); responder NOT running

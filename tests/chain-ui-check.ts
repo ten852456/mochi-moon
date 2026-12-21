@@ -35,6 +35,8 @@ setLangValue('en');
 check('NoRuns reads as a sentence', friendlyChainError('Error Code: NoRuns') === 'No runs left today and no ticket (craft one in the town)');
 check('no SOL for the fee', friendlyChainError('Attempt to debit an account but found no record of a prior credit.') === 'Not enough SOL to pay the fee');
 check('an expired blockhash', /expired/.test(friendlyChainError('Blockhash not found')));
+check('offline: says the progress is safe, not a raw error', /offline.*safe on chain/i.test(friendlyChainError('offline: the browser has no network')));
+check('a hung RPC reads as a slow network', /slow/.test(friendlyChainError('RPC: no answer after 8 s')));
 check('anything else stays as it is', friendlyChainError('some other failure') === 'some other failure');
 const nice = friendlyChainError('Error Code: StoreFull');
 check('a friendly text stays friendly', friendlyChainError(nice) === nice);

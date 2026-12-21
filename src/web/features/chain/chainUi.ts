@@ -6,6 +6,7 @@
 import * as C from './chain';
 import { phantomInstalled, type WalletKind } from './ownerWallet';
 import { openChainSettings } from './chainSettings';
+import { netHealth, netOffline, netTick, onNetHealth, type NetHealth } from './netHealth';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { L } from '../../../shared/i18n';
 import { mq } from '../../app/breakpoints';
@@ -75,6 +76,14 @@ const CSS = `
 #chain-badge .cw-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #chain-badge .dot{position:absolute;right:-4px;bottom:-3px;width:9px;height:9px;border-radius:50%;background:#8d86a3;box-shadow:0 0 0 2px #1e1646}
 #chain-badge .dot.ready{background:#4ade80}#chain-badge .dot.error{background:#f87171}
+/* the network under a connected game (netHealth.ts): slow or on a fallback RPC, or not answering */
+#chain-badge .dot.ready.net-slow{background:#facc15}#chain-badge .dot.ready.net-down{background:#f87171}
+/* offline: a strip at the top while the browser has no network */
+#chain-offline{position:fixed;top:0;left:50%;z-index:9002;transform:translate(-50%,-110%);transition:transform .2s ease;max-width:calc(100vw - 24px);
+  padding:7px 14px;border-radius:0 0 14px 14px;font:500 13px/1.3 Kanit,${FONT};color:#fef3c7;text-align:center;
+  background:rgba(92,52,8,.95);border:1px solid rgba(250,204,21,.55);border-top:0;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:none}
+#chain-offline.on{transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){#chain-offline{transition:none}}
 #chain-badge .dot.sending,#chain-badge .dot.connecting,#chain-badge .dot.approve{background:#facc15;animation:cw-pulse 1s ease-in-out infinite}
 @keyframes cw-pulse{50%{opacity:.35}}
 #chain-badge .cw-full{display:inline-flex;align-items:center;gap:8px}
@@ -196,7 +205,7 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 @media (prefers-reduced-motion:reduce){#chain-receipt,#chain-receipt.rolled{animation:none;transition:none}#chain-sweep{display:none}}
 /* the busy layer: while an action is on its way to the chain the screen stays visible (a light veil), takes no
    clicks or keys, and a small card says which step it is on */
-#chain-busy{position:fixed;inset:0;z-index:9000;display:flex;align-items:flex-end;justify-content:center;padding:0 16px 9vh;
+#chain-busy{position:fixed;inset:0;z-index:9000;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;padding:0 16px 9vh;
   background:radial-gradient(ellipse at 50% 85%,rgba(20,12,44,.42),rgba(10,6,22,.22) 70%);cursor:progress;
   opacity:0;visibility:hidden;transition:opacity .18s ease,visibility 0s linear .18s}
 #chain-busy.on{opacity:1;visibility:visible;transition:opacity .18s ease}
@@ -219,6 +228,13 @@ body.cw-docked[data-cw="cta"] #panel .hdr-gear::after{background:#ab9ff2}
 #chain-busy .cb-meta code{font-size:max(var(--fs-min,0px),11px);color:#d4c8f7}
 #chain-busy .cb-note{font-size:12px;color:#e9e1ff}
 #chain-busy .cb-slow{font-size:max(var(--fs-min,0px),11px);color:#facc15}
+/* a wait past BUSY_STUCK_MS: read the chain again, or reload */
+#chain-busy .cb-acts{display:flex;gap:8px;justify-content:center;cursor:auto}
+#chain-busy .cb-acts[hidden]{display:none}
+#chain-busy .cb-acts button{font:600 13px/1 Kanit,${FONT};padding:9px 16px;border-radius:12px;cursor:pointer;border:none;color:#3a2400;
+  background:linear-gradient(180deg,#fff0c2,#ffcf6b);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+#chain-busy .cb-acts button.ghost{background:rgba(31,24,48,.92);color:#f4ecff;border:1px solid rgba(185,168,255,.45)}
+#chain-busy .cb-acts button:focus-visible{outline:2px solid var(--moon,#ffe2a0);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){#chain-busy .cb-orbit::after{animation:none}#chain-busy,#chain-busy .cb-card{transition:none}}
 `;
 
@@ -262,7 +278,44 @@ function renderBadge() {
     ? `<span class="cw-note${st.state === 'error' ? ' err' : ''}" role="status">${esc(msg.length > 160 ? `${msg.slice(0, 160)}…` : msg)}</span>` : '';
   const lf = C.chainLastFight();
   const fight = lf ? ` · ${L('วัน', 'day')} ${lf.day} ${lf.won ? L('ชนะ', 'won') : lf.draw ? L('เสมอ', 'draw') : L('แพ้', 'lost')}` : '';
-  set(`${ico(st.state)}${full}${note}`, msg || `${net} · ${wallet}${sol ? ` · ${sol}` : ''}${fight} · ${L('ดูโปรไฟล์บน chain', 'your on-chain profile')}`);
+  const h = netHealth();
+  const health = h.state === 'ok' || st.state !== 'ready' ? '' : `${netWhy(h.why)} · `;
+  set(`${ico(`${st.state}${h.state === 'ok' ? '' : ` net-${h.state}`}`)}${full}${note}`, msg || `${health}${net} · ${wallet}${sol ? ` · ${sol}` : ''}${fight} · ${L('ดูโปรไฟล์บน chain', 'your on-chain profile')}`);
+}
+/** the badge's tooltip line for the network's state */
+function netWhy(why: NetHealth['why']): string {
+  return {
+    '': '',
+    fallback: L('เครือข่าย: ใช้ RPC สำรองอยู่', 'Network: on a backup RPC'),
+    timeout: L('เครือข่าย: ตอบช้า', 'Network: slow to answer'),
+    'rpc-down': L('เครือข่าย: Solana RPC ไม่ตอบ', 'Network: the Solana RPC is not answering'),
+    'tee-down': L('เครือข่าย: MagicBlock TEE ไม่ตอบ', 'Network: the MagicBlock TEE is not answering'),
+    offline: L('ออฟไลน์', 'Offline'),
+  }[why];
+}
+/** the offline strip, and a fresh read of the chain once the network is back */
+function mountOffline() {
+  const el = document.createElement('div');
+  el.id = 'chain-offline';
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  document.body.appendChild(el);
+  const show = () => {
+    const off = !navigator.onLine;
+    el.textContent = L('ออฟไลน์อยู่: ความคืบหน้าของคุณปลอดภัยบนเชน', 'You are offline: your progress is safe on chain');
+    el.classList.toggle('on', off);
+    netOffline(off);
+  };
+  addEventListener('offline', show);
+  addEventListener('online', () => {
+    show();
+    // what landed while the page could not hear it (only when connected: a connect reads everything anyway)
+    if (C.chainStatus().state === 'ready' && !C.chainBusy().n) busyCheck();
+  });
+  show();
+  onNetHealth(renderBadge);
+  // a 'slow' note ends by time alone
+  setInterval(netTick, 5000);
 }
 
 /** keep the button in the bar the screen shows (screens redraw their bars, and the bars hide by screen size) */
@@ -391,6 +444,12 @@ function closeModal() {
 const BUSY_DELAY_MS = 300;
 /** past this the card says the network is slow, and that nothing is lost */
 const BUSY_SLOW_MS = 12_000;
+/** past this the card offers a way out: read the chain again (the layer goes), or reload the page. Before, a call that
+ * never ended held the whole game under the card until a reload the player had to think of (2026-12-21) */
+const BUSY_STUCK_MS = 30_000;
+/** set by the UI: what "Check again" does once the layer is gone (read the run and the town from the chain again) */
+let busyCheck: () => void = () => {};
+export const setBusyCheck = (f: () => void) => { busyCheck = f; };
 let busyEl: HTMLElement | null = null;
 /** set by the UI: true while a screen must not be veiled (a fight replaying while finish_run goes out behind it);
  * the layer shows once that screen is left, if the action is still running */
@@ -420,9 +479,20 @@ function renderBusy() {
   const steps = order.map((k, i) => `<i class="${i < at ? 'done' : i === at ? 'now' : ''}">${i < at ? '✓ ' : ''}${name[k]}</i>`).join('<span aria-hidden="true">›</span>');
   const slow = Date.now() - b.since > BUSY_SLOW_MS
     ? `<span class="cb-slow">${L('เครือข่ายช้าอยู่ การกระทำของคุณปลอดภัยบน chain รอสักครู่', 'The network is slow. Your action is safe on chain: hang on.')}</span>` : '';
-  busyEl.innerHTML = `<div class="cb-card" role="status" aria-live="polite" title="${esc(b.what)}"><span class="cb-orbit" aria-hidden="true"></span>
-    <span class="cb-txt"><span class="cb-title">${title}</span><span class="cb-steps">${steps}</span>
-    ${b.note ? `<span class="cb-note">${esc(stepText(b.note))}</span>` : ''}<span class="cb-meta"><span>${sec}s</span>${b.sig ? `<span>tx <code>${short(b.sig)}</code></span>` : ''}</span>${slow}</span></div>`;
+  // the card's text is drawn again every 500 ms (the seconds); its way out is not (a button swapped between its
+  // pointerdown and its click loses the click)
+  if (!busyEl.querySelector('.cb-card')) {
+    busyEl.innerHTML = `<div class="cb-card" role="status" aria-live="polite"><span class="cb-orbit" aria-hidden="true"></span><span class="cb-txt"></span></div>
+      <div class="cb-acts" hidden><button type="button" data-cb="check"></button><button type="button" class="ghost" data-cb="reload"></button></div>`;
+  }
+  const card = busyEl.querySelector<HTMLElement>('.cb-card')!;
+  card.title = b.what;
+  card.querySelector('.cb-txt')!.innerHTML = `<span class="cb-title">${title}</span><span class="cb-steps">${steps}</span>
+    ${b.note ? `<span class="cb-note">${esc(stepText(b.note))}</span>` : ''}<span class="cb-meta"><span>${sec}s</span>${b.sig ? `<span>tx <code>${short(b.sig)}</code></span>` : ''}</span>${slow}`;
+  const acts = busyEl.querySelector<HTMLElement>('.cb-acts')!;
+  acts.hidden = Date.now() - b.since <= BUSY_STUCK_MS;
+  acts.querySelector('[data-cb="check"]')!.textContent = L('ตรวจอีกครั้ง', 'Check again');
+  acts.querySelector('[data-cb="reload"]')!.textContent = L('โหลดหน้าใหม่', 'Reload');
 }
 function mountBusy() {
   busyEl = document.createElement('div');
@@ -434,6 +504,20 @@ function mountBusy() {
   const hold = (e: Event) => {
     if (!busyEl?.classList.contains('on')) return;
     if (e.target instanceof Element && e.target.closest('#onboard')) return;
+    // the card's own way out (Check again / Reload)
+    const way = e.target instanceof Element ? e.target.closest<HTMLElement>('#chain-busy [data-cb]') : null;
+    if (way) {
+      if (e.type !== 'click') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (way.dataset.cb === 'reload') location.reload();
+      else {
+        console.info('[chain] the player left a long wait: reading the chain again');
+        C.chainBusyLeave();
+        busyCheck();
+      }
+      return;
+    }
     e.preventDefault();
     e.stopImmediatePropagation();
   };
@@ -735,6 +819,7 @@ export function mountChainUi() {
   placeBadge();
   mountSeason();
   mountBusy();
+  mountOffline();
   mountReceipt();
   mountGate();
   // a bar redrawn (the town's, or a screen change) or hidden (body classes, window size): put the button back

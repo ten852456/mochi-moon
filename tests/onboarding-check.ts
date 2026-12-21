@@ -310,6 +310,50 @@ check('wallets: the chain client talks to wallets only through ownerWallet.ts (n
   t = 300_000;
   check('rpc: a 4xx other than 429 is an answer (a bad request is bad everywhere)', (await f(urls[0], body)).status === 400 && asked.length === 1);
   check('rpc: the list is rpc then rpcFallback, no repeats', rpcList({ rpc: 'x', rpcFallback: ['y', 'x', 'z'] }).join() === 'x,y,z');
+  // an RPC that takes the request and never answers (2026-12-21: the fallback waited on it for good)
+  {
+    const { RpcTimeout, rpcTimeoutFor, RPC_TIMEOUT_MS, RPC_SEND_TIMEOUT_MS } = await import('../src/web/features/chain/rpcFallback');
+    const NH = await import('../src/web/features/chain/netHealth');
+    NH.netReset(() => 0);
+    const hung = new Set(['https://a']);
+    const aborted: string[] = [];
+    const order: string[] = [];
+    let busy429 = '';
+    const slow = (async (u: RequestInfo | URL, init?: RequestInit) => {
+      order.push(String(u));
+      if (String(u) === busy429) return new Response('{}', { status: 429 });
+      if (!hung.has(String(u))) return new Response('{}', { status: 200 });
+      init?.signal?.addEventListener('abort', () => aborted.push(String(u)));
+      return new Promise<Response>(() => {});
+    }) as typeof fetch;
+    const g = fallbackFetch(urls, slow, () => 0, () => 40);
+    const t0 = Date.now();
+    const rh = await g(urls[0], body);
+    check('rpc: a hung RPC is given up after its deadline and the next one answers', rh.status === 200 && Date.now() - t0 < 1000, `${Date.now() - t0} ms`);
+    check('rpc: the hung request is aborted (no socket left open)', aborted.includes('https://a'));
+    order.length = 0;
+    await g(urls[0], body);
+    check('rpc: a hung RPC goes to the back of the line (the next request does not wait for it)', order[0] === 'https://b', order.join());
+    // the 2026-12-21 browser test: the first RPC hung and the public fallback answered 429 every other call
+    const g2 = fallbackFetch(urls, slow, () => 0, () => 40);
+    hung.add('https://c');
+    busy429 = 'https://b';
+    const r429 = await g2(urls[0], body).catch((e) => e);
+    check('rpc: a hung RPC and a 429 elsewhere give the 429 back (web3.js retries it), not the timeout', r429 instanceof Response && r429.status === 429, String(r429));
+    busy429 = '';
+    hung.delete('https://c');
+    check('rpc: a timeout or a fallback shows as a slow network on the badge', NH.netHealth().state === 'slow', JSON.stringify(NH.netHealth()));
+    hung.add('https://b').add('https://c');
+    const all = await g(urls[0], body).then(() => null, (e) => e);
+    check('rpc: every RPC hung fails with "no answer after N s" (worded "the network is slow")', all instanceof RpcTimeout && /: no answer after \d+ s$/.test(all.message), String(all));
+    check('rpc: every RPC failing shows as down on the badge', NH.netHealth().state === 'down', JSON.stringify(NH.netHealth()));
+    check('rpc: a send gets a longer deadline than a read', rpcTimeoutFor({ body: '{"method":"sendTransaction"}' }) === RPC_SEND_TIMEOUT_MS && rpcTimeoutFor(body) === RPC_TIMEOUT_MS && RPC_SEND_TIMEOUT_MS > RPC_TIMEOUT_MS);
+    hung.clear();
+    await g(urls[0], body);
+    NH.netReset(() => 61_000);
+    check('rpc: the badge goes back to ok once an RPC answers and a minute passed', NH.netHealth().state === 'ok', JSON.stringify(NH.netHealth()));
+    NH.netReset(Date.now);
+  }
   // getMultipleAccounts split to the plan's limit
   const { batchFetch } = await import('../src/web/features/chain/rpcFallback');
   const sizes: number[] = [];

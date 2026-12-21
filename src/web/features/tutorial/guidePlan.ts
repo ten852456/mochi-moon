@@ -6,8 +6,9 @@
 import { randomAiBuild } from '../../../sim/bot';
 import { simulate } from '../../../sim/combat';
 import { matches } from '../../../sim/links';
+import { hashSeed } from '../../../sim/rng';
 import * as R from '../../../sim/run';
-import type { SkillInstance } from '../../../sim/types';
+import type { Build, SkillInstance } from '../../../sim/types';
 
 type Offer = NonNullable<R.RunState['shop'][number]>;
 type Skillish = Pick<SkillInstance, 'id'> & { bonus?: SkillInstance['bonus'] };
@@ -39,6 +40,20 @@ export function partnerOffer(r: Readonly<R.RunState>): number {
   return r.shop.findIndex((o) => isNew(o) && R.priceOf(o) <= r.gold && r.skills.some((k) => chains(k, o)));
 }
 
+/**
+ * The on-chain guided run's training opponent (onchain mochi-game `training_opponent`): ONE fixed bot, the day-1 bot
+ * template k = 1 (engine BOT_BUILDS[0][1] = randomAiBuild(1, hashSeed('bot', 1, 1)), the knight) cut to its first
+ * skill, at the fight seed the VRF gives. The program used to search up to 8 bots for one the player beats, but the
+ * MagicBlock VRF oracle gives a callback 300,000 CU and 9 fight simulations need about 400,000 (DEVNET-LAYOUT8.md).
+ * Measured over 1,396 guided day-1 builds: the guide's pair beats this bot 98.0% (the search: 98.8%); a player who
+ * buys nothing loses either way. Chain mode plans against it; the server game keeps its search (match.ts).
+ */
+export const CHAIN_TRAINING_BOT = 1;
+export function chainTrainingBot(): Build {
+  const b = randomAiBuild(1, hashSeed('bot', 1, CHAIN_TRAINING_BOT));
+  return { ...b, skills: b.skills.slice(0, 1) };
+}
+
 /** how many training fights `trainingWins` plays, and how many of them a pair must win to be the guide's pair */
 const TRAINING_FIGHTS = 8;
 const TRAINING_PASS = 5;
@@ -50,15 +65,16 @@ const TRAINING_PASS = 5;
  * guard and a helper) beats none of them, and the "first game is a win" is lost. Client-side planning only: the
  * real fight is the server's.
  */
-export function trainingWins(r: Readonly<R.RunState>, pair: readonly [number, number], n = TRAINING_FIGHTS): number {
+export function trainingWins(r: Readonly<R.RunState>, pair: readonly [number, number], n = TRAINING_FIGHTS, vs?: Build): number {
   const run = structuredClone(r) as R.RunState;
   if (R.buy(run, pair[0]) !== null || R.buy(run, pair[1]) !== null) return 0;
   const build = R.toBuild(run);
   let wins = 0;
   for (let k = 0; k < n; k++) {
     const seed = (r.seed + Math.imul(k + 1, 0x9e3779b1)) >>> 0;
-    const bot = randomAiBuild(run.day, seed, 'easy');
-    if (simulate(build, { ...bot, skills: bot.skills.slice(0, 1) }, seed ^ 0x5bd1e995, run.day).winner === 0) wins++;
+    // `vs`: a fixed opponent (chain mode: chainTrainingBot), at n fight seeds; else the server's kind of opponent
+    const bot = vs ?? randomAiBuild(run.day, seed, 'easy');
+    if (simulate(build, vs ?? { ...bot, skills: bot.skills.slice(0, 1) }, seed ^ 0x5bd1e995, run.day).winner === 0) wins++;
   }
   return wins;
 }
@@ -69,11 +85,11 @@ export function trainingWins(r: Readonly<R.RunState>, pair: readonly [number, nu
  * passes, the one that won the most (the guide still teaches the chain; the fight may be lost, and the guide's last
  * step has words for that). null = the shop has no chaining pair.
  */
-export function tutorialPair(r: Readonly<R.RunState>): { pair: [number, number]; ok: boolean } | null {
+export function tutorialPair(r: Readonly<R.RunState>, vs?: Build): { pair: [number, number]; ok: boolean } | null {
   let best: [number, number] | null = null;
   let bestWins = -1;
   for (const pair of chainPairs(r)) {
-    const w = trainingWins(r, pair);
+    const w = trainingWins(r, pair, TRAINING_FIGHTS, vs);
     if (w >= TRAINING_PASS) return { pair, ok: true };
     if (w > bestWins) [best, bestWins] = [pair, w];
   }
@@ -87,7 +103,7 @@ export function tutorialPair(r: Readonly<R.RunState>): { pair: [number, number];
  * in `tries` does it for every hero, the one that does it for the most heroes is returned: the guide then only
  * claims a chain where one forms.
  */
-export function tutorialSeed(offer: (seed: number) => string[] = (seed) => R.heroChoices(seed), tries = 120): number {
+export function tutorialSeed(offer: (seed: number) => string[] = (seed) => R.heroChoices(seed), tries = 120, vs?: Build): number {
   let best = 0;
   let bestN = -1;
   for (let k = 0; k < tries; k++) {
@@ -97,7 +113,7 @@ export function tutorialSeed(offer: (seed: number) => string[] = (seed) => R.her
     // every hero is scored (2 = a pair that wins the training fight, 1 = a pair, 0 = none), so the fallback is the
     // seed that serves the most heroes whatever their order
     for (const h of heroes) {
-      const p = tutorialPair(R.newRun(h, seed, 'guide'));
+      const p = tutorialPair(R.newRun(h, seed, 'guide'), vs);
       n += p ? (p.ok ? 2 : 1) : 0;
     }
     if (heroes.length && n === heroes.length * 2) return seed;

@@ -135,7 +135,9 @@ check('in Thai the ghost reads Thai', withLang('th', () => displayName(`Ghost ·
   const se = fs.readFileSync('onchain/programs/mochi-game/src/season.rs', 'utf8');
   const fields = (name: string) => { const i = se.indexOf(`pub struct ${name} {`); return [...se.slice(i, se.indexOf('\n}', i)).matchAll(/^\s+pub (\w+):/gm)].map((m) => m[1]).join(','); };
   check('season: the Config layout the parser reads', fields('Config') === 'version,bump,flags,admin,pending_admin,operator,current_season,next_season,season_count,min_end_notice,reserved', fields('Config'));
-  check('season: the GameSeason layout the parser reads', fields('GameSeason') === 'admin,id,start_ts,end_ts,secret_commit,version,state,sim_version,layout,tower_version,created_ts,activated_ts,paused_ts,ended_ts,paused_secs,metadata_hash,reserved', fields('GameSeason'));
+  check('season: the GameSeason layout the parser reads', fields('GameSeason') === 'admin,id,start_ts,end_ts,secret_commit,version,state,sim_version,layout,tower_version,created_ts,activated_ts,paused_ts,ended_ts,paused_secs,metadata_hash,pools,reserved', fields('GameSeason'));
+  // layout 8: `pools` (the shards made, u16) took the first 2 reserved bytes; the account keeps its size
+  check('season: GameSeason.pools sits after metadata_hash (byte 172) and reserved shrank to 126', 8 + 32 + 4 + 8 + 8 + 32 + 1 + 1 + 6 + 40 + 32 === 172 && /pub reserved: \[u8; 126\]/.test(se.slice(se.indexOf('pub struct GameSeason {'))));
   const c = new Uint8Array(8 + 4 + 96 + 12 + 8 + 64);
   c.set(SC.accountDisc('Config'));
   c.set(k(7).toBytes(), 12);

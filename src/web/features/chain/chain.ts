@@ -172,6 +172,9 @@ let wallet: OwnerWallet | null = null;
 let session: GameKey;
 /** the pool shard of this season's Player (its seat's shard once seated; the config's first guess before) */
 let myShard = 0;
+/** the shard the run's next fight reads (Player.opp_shard, rolled by the program's VRF callbacks): the pool every
+ * request_action / retry_request must name. Updated at every read of the Player. */
+let fightShard = 0;
 const queue: [number, number, number][] = [];
 const DLP = new PublicKey('DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh');
 const PERMISSION_PROGRAM = new PublicKey('ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1');
@@ -297,12 +300,14 @@ const vrfTail = () => [W(VRF_QUEUE), Rd(pda([enc('identity')])), Rd(VRF_PROGRAM)
 const keysP = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), Rd(seasonPda())];
 // begin_run spends a run from the Profile; a fight / finish_run pays the run's rewards into it
 const keysBegin = () => [W(session.publicKey, true), W(playerPda()), W(secretPda()), Rd(seasonSecretPda()), Rd(seasonPda()), W(profilePda()), ...vrfTail()];
-const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda()), Rd(poolPda()), Rd(rankPda()), Rd(profilePda()), Rd(seasonPda()), ...vrfTail()];
+// the pool: the shard the program rolled for the next fight (cross-shard matchmaking), not the player's own
+const keysReq = () => [W(session.publicKey, true), W(playerPda()), Rd(secretPda()), Rd(poolOf(cfg!.season, fightShard)), Rd(rankPda()), Rd(profilePda()), Rd(seasonPda()), ...vrfTail()];
 // + the Tower: its Hero Book records the run's build (skipped by the program while the Tower is not made)
-const keysFinish = () => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), W(towerPda())];
+// remaining accounts: the other shards' pools this run fought ghosts in (their owners' defense results), then the Tower
+const keysFinish = (pools: number[] = []) => [Rd(session.publicKey, true), W(playerPda()), W(secretPda()), W(poolPda()), W(rankPda()), W(profilePda()), Rd(seasonPda()), ...pools.map((s) => W(poolOf(cfg!.season, s))), W(towerPda())];
 const tee = () => cfg!.mode === 'tee';
 /** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
-export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, boardPda, playerPda, poolPda, monumentPda, seasonSecretPda } : null);
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, boardPda, playerPda, poolPda, poolOf, rankPda, monumentPda, seasonSecretPda } : null);
 /** the season's public Monument (town.rs: the community total and the town feed) */
 const monumentPda = () => pda([enc('monument'), u32(cfg!.season)]);
 
@@ -607,6 +612,9 @@ const OFF = {
   duelFlags: 8 + 6420, duelPaid: 8 + 6421, duelOppSeat: 8 + 6422, vs: 8 + 6423, duelMe: 8 + 6519, duelOpp: 8 + 6612,
   /** the guided first run (begin_guided): 1 until its training fight, 2 after it, 0 for any other run (old padding) */
   guided: 8 + 6705,
+  /** layout 8 (cross-shard matchmaking): the next fight's shard, the shards known to have players, each `vs`
+   * entry's shard, the entries whose defense result still waits for another shard's pool (bit f = entry f) */
+  oppShard: 8 + 6706, knownShards: 8 + 6708, vsShard: 8 + 6710, lastOppShard: 8 + 6758, vsPost: 8 + 6760,
 };
 /** the Player's bytes as the chain has them now (null: none this season) */
 export const chainPlayerBytes = () => player();
@@ -614,7 +622,9 @@ export const PLAYER_OFF = OFF;
 const ST = { IDLE: 0, PICK: 1, RUN: 2, ENDED: 3, FINAL: 4, WAIT_VRF: 5 } as const;
 async function player(c = game): Promise<Uint8Array | null> {
   const a = await c.getAccountInfo(playerPda(), 'confirmed');
-  return a ? new Uint8Array(a.data) : null;
+  const p = a ? new Uint8Array(a.data) : null;
+  if (p && p.length >= OFF.oppShard + 2) fightShard = dvOf(p).getUint16(OFF.oppShard, true);
+  return p;
 }
 const dvOf = (p: Uint8Array) => new DataView(p.buffer, p.byteOffset, p.byteLength);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -987,53 +997,45 @@ async function sendPresigned(list: SignedTx[]): Promise<boolean> {
 // ---------------- pool shards (["pool", season, shard], SEATS seats each) ----------------
 /** seats per shard (program SEATS) */
 export const POOL_SEATS = 6;
-/** Pool: 8 disc + nonce 8, magic 4, season 4, layout 2, sim 2, shard 2, used 1 */
-const POOL_USED = 8 + 8 + 4 + 4 + 2 + 2 + 2;
-/** the season's shards that exist and how full they are (read on the game RPC, where they live) */
-async function readShards(): Promise<{ shard: number; used: number }[]> {
-  const n = Math.max(1, Math.min(64, cfg!.shards ?? 16));
-  const ids = Array.from({ length: n }, (_, i) => i);
-  const accs = await game.getMultipleAccountsInfo(ids.map((i) => poolOf(cfg!.season, i)), 'confirmed').catch(() => ids.map(() => null));
-  return ids.flatMap((i) => (accs[i] && accs[i]!.data.length > POOL_USED ? [{ shard: i, used: accs[i]!.data[POOL_USED] }] : []));
-}
+/** GameSeason (borsh, season.rs): `pools` (the shards made, in order: 0 .. pools-1) after the fixed fields */
+export const SEASON_POOLS = 8 + 32 + 4 + 8 + 8 + 32 + 1 + 1 + 2 + 2 + 2 + 8 + 8 + 8 + 8 + 8 + 32;
+/** Ranking (8 disc + magic, season, used, closed, published, issued): `fill` (the shard taking seats), `seated` */
+export const RANK_FILL = 8 + 12, RANK_SEATED = 8 + 14;
 /**
- * The shards to try, best first: among those with a free seat, the fullest (players meet more ghosts in a full
- * shard), the config's own shard first on a tie. Pure: tests/onboarding-check.ts.
+ * The season's shards as the chain counts them: how many were made (GameSeason.pools, on Solana), which one takes
+ * new players (Ranking.fill: seats fill in order, the program refuses any other) and how many have players
+ * (Ranking.seated: every fight's shard is rolled over those). Nothing is probed and no client-side count is trusted.
  */
-export function shardOrder(shards: { shard: number; used: number }[], first: number, seats = POOL_SEATS): number[] {
-  return shards.filter((s) => s.used < seats).sort((a, b) => b.used - a.used || (a.shard === first ? -1 : b.shard === first ? 1 : a.shard - b.shard)).map((s) => s.shard);
+export async function readShardState(): Promise<{ pools: number; fill: number; seated: number }> {
+  const [sa, rk] = await Promise.all([base.getAccountInfo(seasonPda(), 'confirmed'), game.getAccountInfo(rankPda(), 'confirmed')]);
+  const pools = sa && sa.data.length >= SEASON_POOLS + 2 ? dvOf(new Uint8Array(sa.data)).getUint16(SEASON_POOLS, true) : 0;
+  const r = rk ? dvOf(new Uint8Array(rk.data)) : null;
+  return { pools, fill: r ? r.getUint16(RANK_FILL, true) : 0, seated: r ? r.getUint16(RANK_SEATED, true) : 0 };
 }
-/** the first guess for init_player (a player is seated by join_pool, in any shard with a free seat) */
+/** the first guess for init_player: the shard taking seats now (join_pool seats the player in it) */
 async function pickShard(): Promise<number> {
-  const order = shardOrder(await readShards(), cfg!.shard);
-  return order[0] ?? cfg!.shard;
+  return (await readShardState().catch(() => null))?.fill ?? cfg!.shard;
 }
 /** the season's pool is full: every shard's seats are taken (the season admin adds a shard: init_pool) */
 export class SeasonFull extends Error {}
 /**
- * Take a seat: the player's own shard first, then the others with a free seat. The program takes the seat under the
- * shard's lock and refuses a full one (PoolFull), so two players racing for the last seat both end up seated: the
- * loser moves on to the next shard.
+ * Take a seat in the shard the season's Ranking names (`fill`). Two players racing for its last seat: the loser gets
+ * WrongShard / PoolFull, reads the cursor again (it has moved on) and joins the next shard. No shard made past the
+ * cursor yet: the season is full until the admin adds one.
  */
 async function joinPool(): Promise<Uint8Array> {
-  const tried = new Set<number>();
-  for (let round = 0; round < 3; round++) {
-    const order = [myShard, ...shardOrder(await readShards(), myShard)].filter((s, i, a) => a.indexOf(s) === i && !tried.has(s));
-    for (const shard of order) {
-      tried.add(shard);
-      try {
-        await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolOf(cfg!.season, shard))])]);
-        const q = (await player())!;
-        if (q[OFF.seat] !== 255) { myShard = shardOf(q); return q; }
-      } catch (e) {
-        const g = gameErrorOf((e as Error & { raw?: string }).raw ?? (e as Error).message);
-        if (g === 'PoolFull') { console.info(`[chain] pool shard ${shard} is full: trying the next`); continue; }
-        // an older program seats a player only in the shard of its init_player
-        if (g === 'BadAccount' && shard !== myShard) continue;
-        throw e;
-      }
+  for (let round = 0; round < 4; round++) {
+    const st = await readShardState();
+    if (st.fill >= st.pools) break;
+    try {
+      await sendSession([ix('join_pool', [], [Rd(session.publicKey, true), W(playerPda()), W(poolOf(cfg!.season, st.fill)), W(rankPda())])]);
+      const q = (await player())!;
+      if (q[OFF.seat] !== 255) { myShard = shardOf(q); return q; }
+    } catch (e) {
+      const g = gameErrorOf((e as Error & { raw?: string }).raw ?? (e as Error).message);
+      if (g === 'PoolFull' || g === 'WrongShard') { console.info(`[chain] pool shard ${st.fill} filled meanwhile: reading the cursor again`); continue; }
+      throw e;
     }
-    if (!order.length) break;
   }
   throw new SeasonFull(L('ทุกที่นั่งของซีซันนี้เต็มแล้ว ผู้ดูแลต้องเพิ่มพูลก่อน (บัญชีของคุณสร้างไว้แล้ว ลองใหม่ภายหลัง)', 'Every seat of this season is taken: the season admin has to add a pool first (your account is made: try again later)'));
 }
@@ -1377,6 +1379,9 @@ export async function chainBeginRun(mode: ChainMode = 'ranked', rules: RulesId =
     p = (await player())!;
   }
   if (p[OFF.status] === ST.IDLE) {
+    // the last run's defense results for other shards (if a finish was cut short): the program refuses a new run
+    // until they are written (DefensePending)
+    await flushDefense();
     setChainStatus('sending', L('กำลังสุ่มรอบของคุณบนเชน…', 'rolling your run on chain…'));
     let begun = false;
     if (guided && !guidedTried) {
@@ -1515,7 +1520,40 @@ export async function chainFight(): Promise<ChainFight> {
  * claimed name#TAG (kept for the scripts that pass one). */
 export async function chainFinish(_name?: string): Promise<void> {
   const named = (await chainMyName()) !== null;
-  await sendSession([...queueIxs(), ...(named ? [setNameIx()] : []), ix('finish_run', [], keysFinish())]);
+  const p = await player();
+  const pools = p ? otherShards(p, false).slice(0, FINISH_POOLS) : [];
+  await sendSession([...queueIxs(), ...(named ? [setNameIx()] : []), ix('finish_run', [], keysFinish(pools))]);
+  await flushDefense();
+}
+/** other shards' pools finish_run takes in its own transaction (each 32 bytes; the rest go by post_defense) */
+const FINISH_POOLS = 4;
+/** post_defense: pools per transaction */
+const POST_POOLS = 12;
+/**
+ * The other shards whose pools still need this run's defense results: from the `vs` entries (before finish_run:
+ * every non-draw entry in another shard; after it: the entries `vs_post` still marks), in order, each once.
+ */
+export function otherShards(p: Uint8Array, after: boolean): number[] {
+  const dv = dvOf(p);
+  const own = dv.getUint16(OFF.shard, true);
+  const post = dv.getUint32(OFF.vsPost, true);
+  const out: number[] = [];
+  for (let f = 0; f < 24; f++) {
+    const marked = after ? (post >>> f) & 1 : f < p[OFF.vsN] && p[OFF.vs + 4 * f + 3] !== 1 ? 1 : 0;
+    const sh = dv.getUint16(OFF.vsShard + 2 * f, true);
+    if (marked && sh !== own && !out.includes(sh)) out.push(sh);
+  }
+  return out;
+}
+/** write the last run's pending defense results into the other shards' pools (post_defense), if any are left */
+export async function flushDefense(): Promise<void> {
+  for (let i = 0; i < 8; i++) {
+    const p = await player();
+    if (!p || p.length < OFF.vsPost + 4 || dvOf(p).getUint32(OFF.vsPost, true) === 0) return;
+    const pools = otherShards(p, true).slice(0, POST_POOLS);
+    if (!pools.length) return;
+    await sendSession([ix('post_defense', [], [Rd(session.publicKey, true), W(playerPda()), ...pools.map((s) => W(poolOf(cfg!.season, s)))])]);
+  }
 }
 /** set_name: the program copies the wallet's claimed name#TAG into this season's Player */
 const setNameIx = () => ix('set_name', [], [Rd(session.publicKey, true), W(playerPda()), Rd(pnamePda(owner))]);
@@ -1582,7 +1620,9 @@ export async function chainGhostName(p?: Uint8Array): Promise<string | null> {
   const pl = p ?? (await player());
   const seat = pl ? pl[OFF.lastOppSeat] : 0;
   if (!pl || !seat || pl[OFF.lastKind] !== 1) return null;
-  const pool = await game.getAccountInfo(poolPda(), 'confirmed').catch(() => null);
+  // the ghost's own shard (cross-shard matchmaking: the fight's shard, not necessarily the player's)
+  const shard = dvOf(pl).getUint16(OFF.lastOppShard, true);
+  const pool = await game.getAccountInfo(poolOf(cfg!.season, shard), 'confirmed').catch(() => null);
   if (!pool) return null;
   const o = 8 + 24 + (seat - 1) * 32;
   return chainNameOf(new PublicKey(new Uint8Array(pool.data).subarray(o, o + 32)));

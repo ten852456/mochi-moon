@@ -66,7 +66,8 @@ function ghostsOf(b: Uint8Array): Ghost[] {
   return out;
 }
 const ownerAt = (b: Uint8Array, seat: number) => new PublicKey(b.subarray(PO.owners + 32 * seat, PO.owners + 32 * seat + 32));
-interface DefEntry { t: number; oppRun: number; n: number; day: number; won: boolean; rematched: boolean; sprint: boolean; hero: string; oppHero: string; oppSeat: number }
+/** `oppShard` / `oppSeat`: the attacker's shard and seat (DefEntry.opp_ref = shard × 6 + seat, layout 8) */
+interface DefEntry { t: number; oppRun: number; n: number; day: number; won: boolean; rematched: boolean; sprint: boolean; hero: string; oppHero: string; oppShard: number; oppSeat: number }
 function defOf(b: Uint8Array, seat: number): { wins: number; losses: number; log: DefEntry[] } {
   const d = dv(b);
   const o = PO.def + PO.defSet * seat;
@@ -76,7 +77,7 @@ function defOf(b: Uint8Array, seat: number): { wins: number; losses: number; log
     const n = d.getUint16(e + 8, true);
     if (!n) continue;
     const f = b[e + 11];
-    log.push({ t: d.getUint32(e, true) * 1000, oppRun: d.getUint32(e + 4, true), n, day: b[e + 10], won: !!(f & DEF_WON), rematched: !!(f & DEF_REMATCHED), sprint: !!(f & DEF_SPRINT), hero: heroId(b[e + 12]), oppHero: heroId(b[e + 13]), oppSeat: b[e + 14] });
+    log.push({ t: d.getUint32(e, true) * 1000, oppRun: d.getUint32(e + 4, true), n, day: b[e + 10], won: !!(f & DEF_WON), rematched: !!(f & DEF_REMATCHED), sprint: !!(f & DEF_SPRINT), hero: heroId(b[e + 12]), oppHero: heroId(b[e + 13]), oppShard: Math.floor(d.getUint16(e + 14, true) / 6), oppSeat: d.getUint16(e + 14, true) % 6 });
   }
   return { wins: d.getUint16(o, true), losses: d.getUint16(o + 2, true), log: log.sort((x, y) => y.n - x.n) };
 }
@@ -124,9 +125,23 @@ export async function chainDefense(): Promise<DefenseView> {
   const seen = seenOf();
   const ghosts = ghostsOf(b);
   const seenN = Math.min(seen.wins, def.wins) + Math.min(seen.losses, def.losses);
+  // attackers from other shards (cross-shard matchmaking): their names are in their own shard's pool
+  const myShard = dv(b).getUint16(8 + 20, true);
+  const others = [...new Set(def.log.map((e) => e.oppShard).filter((s) => s !== myShard))];
+  const c = parts();
+  const otherPools = new Map<number, Uint8Array | null>();
+  if (others.length) {
+    const accs = await c.game.getMultipleAccountsInfo(others.map((s) => c.poolOf(c.cfg.season, s)), 'confirmed').catch(() => others.map(() => null));
+    others.forEach((s, i) => otherPools.set(s, accs[i] ? new Uint8Array(accs[i]!.data) : null));
+  }
+  const ownerOf = (e: DefEntry) => {
+    const pb = e.oppShard === myShard ? b : otherPools.get(e.oppShard);
+    return pb ? nameOf(ownerAt(pb, e.oppSeat)) : Promise.resolve('?');
+  };
   const latest = await Promise.all(def.log.map(async (e) => ({
-    n: e.n, t: e.t, won: e.won, day: e.day, hero: e.hero, opp: await nameOf(ownerAt(b, e.oppSeat)), oppHero: e.oppHero, fresh: e.n > seenN,
-    rematch: !e.won && !e.rematched && ghosts.some((g) => g.seat === e.oppSeat && g.runNo === e.oppRun),
+    n: e.n, t: e.t, won: e.won, day: e.day, hero: e.hero, opp: await ownerOf(e), oppHero: e.oppHero, fresh: e.n > seenN,
+    // a rematch fights the attacker's ghost in MY pool (duel.rs): an attacker from another shard has none here
+    rematch: !e.won && !e.rematched && e.oppShard === myShard && ghosts.some((g) => g.seat === e.oppSeat && g.runNo === e.oppRun),
   })));
   return { wins: Math.max(0, def.wins - seen.wins), losses: Math.max(0, def.losses - seen.losses), total: { wins: def.wins, losses: def.losses }, latest };
 }
@@ -185,7 +200,7 @@ export async function chainDuelGo(pick: { build: string } | { rematch: number })
   if ('rematch' in pick) {
     // the same test as the defense card's Rematch button: my lost, not yet rematched result whose attacker's ghost is live
     const e = acc.b && seat >= 0 && seat < acc.b[PO.used] ? defOf(acc.b, seat).log.find((x) => x.n === pick.rematch) : undefined;
-    if (!e || e.won || e.rematched || !ghostsOf(acc.b!).some((g) => g.seat === e.oppSeat && g.runNo === e.oppRun)) throw refused(409, 'no_rematch');
+    if (!e || e.won || e.rematched || e.oppShard !== dv(acc.b!).getUint16(8 + 20, true) || !ghostsOf(acc.b!).some((g) => g.seat === e.oppSeat && g.runNo === e.oppRun)) throw refused(409, 'no_rematch');
     [kind, arg] = [1, pick.rematch];
   } else {
     const [k, run] = pick.build.split(':').map(Number);

@@ -153,7 +153,7 @@ async function setup(o: Keypair) {
   await fund(o);
   const w = who(o);
   await send([o], 'init_player', [u32(SEASON), u16(SHARD)], [W(o.publicKey, true), W(w.pl), W(w.sec), sys, R(seasonPda)]);
-  await send([o], 'join_pool', [], [W(o.publicKey, true), W(w.pl), W(poolPda)]);
+  await send([o], 'join_pool', [], [W(o.publicKey, true), W(w.pl), W(poolPda), W(rankPda)]);
   // the wallet's town (pick_hero reads it: the moonlit roll's daily cap) and Tower (finish_run records the Hero Book)
   const tower = pda(Buffer.from('tower'), o.publicKey.toBuffer());
   await send([o], 'init_profile', [], [W(o.publicKey, true), W(w.profile), sys]);

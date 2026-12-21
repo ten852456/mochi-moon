@@ -14,7 +14,10 @@ import { holdToBuy } from '../shop/buyMode';
 import { onLang } from '../../i18n/lang';
 import { guideHooks as H } from '../../app/ui';
 import { track } from '../../app/track';
-import { chains, hasChain, partnerOffer, tutorialPair, tutorialSeed } from './guidePlan';
+import { chainTrainingBot, chains, hasChain, partnerOffer, tutorialPair, tutorialSeed } from './guidePlan';
+
+/** the training fight's opponent the guide plans against: on chain one fixed bot (guidePlan.ts), else the server's */
+const trainingVs = () => (H.chainOn() ? chainTrainingBot() : undefined);
 import { showTutorial } from './tutorial';
 import { TUTORIAL_KEY } from './tutorialSlides';
 import { playPrologue, prologueSeen, replayZone, seenZones, setStoryScope } from '../story/story';
@@ -106,7 +109,7 @@ const STEPS: Step[] = [
     text: () => L('มาเล่นเกมแรกด้วยกัน ใช้เวลาแค่ 1 นาที', 'Let’s play your first game together. It takes about a minute.'),
     next: () => L('เริ่มเลย ▶', 'Let’s go ▶'),
     // the seed is picked against the hero offer this player really gets (ui.ts picks again when that offer changes)
-    onNext: () => H.goTown(H.runActive() ? undefined : tutorialSeed),
+    onNext: () => H.goTown(H.runActive() ? undefined : (offer) => tutorialSeed(offer, undefined, trainingVs())),
   },
   {
     id: 'town',
@@ -135,7 +138,7 @@ const STEPS: Step[] = [
     paged: true,
     target: () => {
       const r = H.run();
-      if (r && !r.skills.length) pair ??= tutorialPair(r)?.pair ?? null;
+      if (r && !r.skills.length) pair ??= tutorialPair(r, trainingVs())?.pair ?? null;
       return onPage(offerCard(pair?.[0] ?? -1) ?? anyBuyable());
     },
     // one tap buys by default; "Hold to buy" is a setting (buyMode.ts)

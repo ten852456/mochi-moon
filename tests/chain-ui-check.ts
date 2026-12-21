@@ -12,7 +12,7 @@ g.location ??= new URL('http://localhost/play/');
 const store = new Map<string, string>();
 g.localStorage ??= { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
 
-const { GAME_ERRORS, friendlyChainError, gameErrorOf } = await import('../src/web/features/chain/chainErrors');
+const { GAME_ERRORS, friendlyChainError, gameErrorOf, noRandomness, vrfRetryFailure } = await import('../src/web/features/chain/chainErrors');
 const { predictTown } = await import('../src/web/features/chain/townChain');
 const { displayName, withLang } = await import('../src/web/i18n/lang');
 
@@ -38,6 +38,16 @@ check('an expired blockhash', /expired/.test(friendlyChainError('Blockhash not f
 check('anything else stays as it is', friendlyChainError('some other failure') === 'some other failure');
 const nice = friendlyChainError('Error Code: StoreFull');
 check('a friendly text stays friendly', friendlyChainError(nice) === nice);
+// a VRF wait's retries: "not timed out yet" is expected; anything else is kept and shown when the wait gives up
+const badTime = 6000 + GAME_ERRORS.indexOf('BadTime');
+check('VRF retry: not timed out yet is no failure', vrfRetryFailure(new Error(`{"InstructionError":[1,{"Custom":${badTime}}]}`)) === null);
+const wrapped = Object.assign(new Error('a friendly text'), { raw: 'Error Code: BadAccount' });
+check('VRF retry: the raw error of a friendly one is read', vrfRetryFailure(wrapped) === 'BadAccount');
+check('VRF retry: a network failure is kept, short', vrfRetryFailure(new Error('failed to fetch')) === 'failed to fetch');
+check('VRF timeout: the message says the last retry', noRandomness('town', 120, 'BadAccount') === 'town: no randomness answer after 120 s (last retry: BadAccount)');
+check('VRF timeout: no retry failed, no note', noRandomness('tower', 120, null, ' (press again)') === 'tower: no randomness answer after 120 s (press again)');
+check('VRF timeout: the player reads the cause too', /has not answered yet.*\(BadAccount\)$/.test(friendlyChainError(noRandomness('town', 120, 'BadAccount'))));
+check('VRF timeout: no cause, the plain sentence', friendlyChainError(noRandomness('town', 120, null)).endsWith('press again to keep waiting'));
 const raw = GAME_ERRORS.filter((n) => friendlyChainError(`Error Code: ${n}`).includes(n));
 check('no game error shows its code name', raw.length === 0, raw.join(' '));
 setLangValue('th');

@@ -87,6 +87,7 @@ export function friendlyChainError(raw: string): string {
     const why = /\(last retry: ([^)]+)\)/.exec(raw)?.[1];
     return L('ระบบสุ่ม (VRF) ยังไม่ตอบ กดอีกครั้งเพื่อรอต่อ', 'The randomness oracle (VRF) has not answered yet: press again to keep waiting') + (why ? ` (${why})` : '');
   }
+  if (/^offline:/.test(raw.trim())) return L('ออฟไลน์อยู่: ความคืบหน้าของคุณปลอดภัยบนเชน ลองอีกครั้งเมื่อกลับมาออนไลน์', 'You are offline: your progress is safe on chain. Try again when you are back online');
   if (/failed to fetch|networkerror|fetch failed|ECONNREFUSED/i.test(raw)) return L('ติดต่อเครือข่ายไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่', 'Cannot reach the network: check your connection and try again');
   if (/User rejected|rejected the request/i.test(raw)) return L('ยกเลิกใน wallet แล้ว', 'Cancelled in your wallet');
   if (/\b429\b|too many requests|rate limit/i.test(raw)) return L('เครือข่ายมีคนใช้มาก รอสักครู่แล้วลองใหม่', 'The network is busy: wait a moment and try again');

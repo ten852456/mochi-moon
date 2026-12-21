@@ -5279,9 +5279,13 @@ async function chainRollUi(code: number, a: number, what: string) {
     if (what === 'wish') toast = L('🌙 พรจันทร์บน chain แล้ว', '🌙 Moon Wish rolled on chain');
     view = phaseView(run!);
   } catch (e) {
+    // the player left this wait ("Check again"): that already read the chain
+    if (C.chainLeft(e)) return;
     run = before;
     toast = L('ทำบน chain ไม่ได้: ', 'Could not do it on chain: ') + (e as Error).message;
-    await chainResync();
+    // never sent (offline, no answer): the shop as it was, queued buys kept; else the chain says what holds
+    if (C.chainNotSent(e)) toast += L(' (ยังไม่ได้ส่ง ไม่มีอะไรหาย)', ' (nothing was sent, nothing is lost)');
+    else await chainResync();
   }
   busy = false;
   render();
@@ -5293,8 +5297,15 @@ async function chainFightUi(r: R.RunState, build: Build) {
     f = await C.chainFight();
   } catch (err) {
     busy = false;
+    // the player left this wait ("Check again"): that already read the chain (and shows a fight that landed)
+    if (C.chainLeft(err)) return;
     toast = L('ส่งไฟต์ขึ้น chain ไม่ได้: ', 'Could not send the fight: ') + (err as Error).message;
-    await chainResync();
+    // never sent (offline, no answer): the shop stays as the player left it, queued buys included: FIGHT again sends
+    // them. Sent but unknown: the chain says what holds (chainResync drops the queue)
+    if (C.chainNotSent(err)) {
+      toast += L(' (ยังไม่ได้ส่ง ไม่มีอะไรหาย)', ' (nothing was sent, nothing is lost)');
+      render();
+    } else await chainResync();
     return;
   }
   // a ghost: its player's name#TAG (public: the pool's seat owner and that wallet's name), read while the fight loads
@@ -5363,6 +5374,12 @@ async function chainBoot(interactive = false, take = false, kind?: WalletKind) {
       ui.mountChainUi();
       ui.setChainHandlers({ login: (k) => void chainBoot(true, false, k), logout: () => chainLogout(), take: () => void chainBoot(true, true) });
       ui.setBusyQuiet(() => view === 'fighting');
+      // the wait card's "Check again" (a call that never ended): the run and the town as the chain has them now
+      ui.setBusyCheck(() => {
+        busy = false;
+        void chainResync();
+        void FU.reloadFarm(() => { if (view === 'town') render(); });
+      });
       // a collect's lucky-find roll landed after the town already showed the collect: the finds, then the town again
       C.onChainFound((ids) => {
         toast = ids.map((id) => {

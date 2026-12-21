@@ -30,7 +30,7 @@
 import './chainPolyfill';
 import { chainOn, setChainNoLink } from './chainMode';
 export { chainOn } from './chainMode';
-import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction, type SignatureStatus } from '@solana/web3.js';
+import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, SYSVAR_SLOT_HASHES_PUBKEY, Transaction, TransactionInstruction, type SendOptions, type SignatureStatus } from '@solana/web3.js';
 import { sha256 } from '@noble/hashes/sha256';
 import bs58 from 'bs58';
 import { HEROES } from '../../../sim/heroes';
@@ -47,7 +47,8 @@ import { costText, SESSION_LOW, setupCost, SIZES, sol, type Acct, type SetupCost
 import { friendlyChainError, gameErrorOf, noRandomness, vrfRetryFailure } from './chainErrors';
 import { canConnect, canJoin, isConfig, isGameSeason, readConfig, readGameSeason, seasonPhase, type SeasonPhase } from './seasonConfig';
 import { L } from '../../../shared/i18n';
-import { baseConnection } from './rpcFallback';
+import { baseConnection, fetchWithin, rpcTimeoutFor } from './rpcFallback';
+import { isOffline, netNote } from './netHealth';
 import { forgetGameKey, loadGameKey, type GameKey } from './gameKey';
 import { connectPhantom, phantomInstalled, rememberedKind, rememberKind, type OwnerWallet, type WalletKind } from './ownerWallet';
 
@@ -157,6 +158,18 @@ export class OtherTab extends Error {}
 export class StaleState extends Error {}
 /** forget queued local actions (after a resync the local state they were built on is gone) */
 export const chainDropQueue = () => { queue.length = 0; };
+/**
+ * The action never left the browser: offline, or no blockhash (the TEE or every RPC did not answer). Nothing of it can
+ * land, so the actions queued with it were put back (chainRoll) and the local state they were built on still holds:
+ * the UI keeps it and the player tries again. A transaction that was sent but not confirmed is not this: it may still
+ * land, and the UI reads the chain (sending its queue again could apply a buy twice).
+ */
+export const chainNotSent = (e: unknown) => !!(e && typeof e === 'object' && (e as { notSent?: boolean }).notSent);
+const notSentError = (e: unknown): Error => {
+  const out = e instanceof Error ? e : new Error(String(e));
+  (out as Error & { notSent?: boolean }).notSent = true;
+  return out;
+};
 
 /** chain mode is opt-in on /play (`?chain=1`, chainMode.ts); the server game is the default */
 
@@ -351,20 +364,35 @@ const rateLimited = (e: unknown) => /\b429\b|too many requests/i.test(e instance
  * setup's transactions were confirming, and the setup stopped after it was sent, 2026-12-17), and a 429 there only
  * slows the polling down, it is not a failure.
  */
-async function confirm(c: Connection, sig: string, tries = 200): Promise<string> {
+/**
+ * A failure that says nothing about the transaction itself: a rate limit, the network, a request with no answer in
+ * time, a 5xx. The transaction may have landed all the same: its confirmation is asked again, not given up.
+ */
+export const transientNet = (e: unknown) => rateLimited(e) || /failed to fetch|fetch failed|networkerror|load failed|no answer after|ECONN|aborted|\b50[0-4]\b|bad gateway|service unavailable/i.test(e instanceof Error ? e.message : String(e));
+/** while confirming, the same signed transaction is sent again this often (a transaction an RPC or the TEE dropped
+ *  lands on a resend; one that landed is not run twice: the same signature) */
+const RESEND_MS = 3000;
+async function confirm(c: Connection, sig: string, tries = 200, resend?: () => Promise<unknown>): Promise<string> {
   const until = Date.now() + tries * 150;
   const every = c === base ? 1000 : 150;
   let wait = every;
+  let nextResend = Date.now() + RESEND_MS;
   while (Date.now() < until) {
     let st: SignatureStatus | null;
     try {
       st = (await c.getSignatureStatuses([sig])).value[0];
       wait = every;
     } catch (e) {
-      if (!rateLimited(e)) throw e;
+      // a 429 slows the polling down; the network (offline a moment, an RPC that did not answer) is asked again
+      // until the deadline instead of failing an action that may have landed (2026-12-21)
+      if (!transientNet(e)) throw e;
       wait = Math.min(wait * 2, 8000);
       await new Promise((r) => setTimeout(r, wait));
       continue;
+    }
+    if (!st && resend && Date.now() >= nextResend) {
+      nextResend = Date.now() + RESEND_MS;
+      void resend().catch(() => {});
     }
     if (st?.err) {
       const t = await c.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' }).catch(() => null);
@@ -381,11 +409,14 @@ function sendSession(ixs: TransactionInstruction[], units = 1_400_000, opts: { q
   const run = async () => {
     const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units }), ...ixs);
     tx.feePayer = session.publicKey;
-    tx.recentBlockhash = (await game.getLatestBlockhash('confirmed')).blockhash;
+    if (isOffline()) throw notSentError(new Error('offline: the browser has no network'));
+    try {
+      tx.recentBlockhash = (await game.getLatestBlockhash('confirmed')).blockhash;
+    } catch (e) {
+      throw transientNet(e) ? notSentError(e) : e;
+    }
     await signWith(tx, session);
-    const sig = await game.sendRawTransaction(tx.serialize(), { skipPreflight: true });
-    if (!opts.quiet) busySig(sig);
-    return confirm(game, sig);
+    return sendAndConfirm(game, tx, { skipPreflight: true }, undefined, opts.quiet ? undefined : busySig);
   };
   if (!opts.quiet) return chainTrack('send', run);
   const t0 = Date.now();
@@ -492,9 +523,25 @@ async function signOwnerPlan(groups: { c: Connection; ixs: TransactionInstructio
   return signed.map((tx, i) => ({ c: groups[i].c, tx, bh: hashes.get(groups[i].c)! }));
 }
 async function sendSigned(s: SignedTx, tries?: number): Promise<string> {
-  const sig = await s.c.sendRawTransaction(s.tx.serialize(), sendOpts(s.c));
-  busySig(sig);
-  return confirm(s.c, sig, tries);
+  return sendAndConfirm(s.c, s.tx, sendOpts(s.c), tries, busySig);
+}
+/**
+ * Send a signed transaction and wait for it. Its signature is known before it is sent, so a send that got no clear
+ * answer (the network, a timeout) is confirmed all the same, and sent again while it is waited for; a send the RPC
+ * refused (preflight: it would fail) still fails at once. Offline: refused before anything is sent.
+ */
+async function sendAndConfirm(c: Connection, tx: Transaction, opts: SendOptions, tries?: number, onSig?: (sig: string) => void): Promise<string> {
+  if (isOffline()) throw notSentError(new Error('offline: the browser has no network'));
+  const raw = tx.serialize();
+  const sig = bs58.encode(tx.signature!);
+  try {
+    await c.sendRawTransaction(raw, opts);
+  } catch (e) {
+    if (!transientNet(e)) throw e;
+    console.warn('[chain] the send got no clear answer: waiting for it all the same (and sending it again)', e instanceof Error ? e.message : e);
+  }
+  onSig?.(sig);
+  return confirm(c, sig, tries, () => c.sendRawTransaction(raw, { skipPreflight: true }));
 }
 /** the game's own approval screen for a wallet without a popup (set by the UI; no UI: approved) */
 let ownerConfirm: (what: string, n: number) => Promise<void> = async () => {};
@@ -505,9 +552,27 @@ export const setOwnerConfirm = (f: (what: string, n: number) => Promise<void>) =
 export type BusyStep = 'sign' | 'send' | 'random';
 export interface ChainBusy { n: number; since: number; step: BusyStep; what: string; sig: string; /** a player-facing line (localized) */ note: string }
 const busy: ChainBusy = { n: 0, since: 0, step: 'send', what: '', sig: '', note: '' };
+/** bumped when the player leaves a wait (chainBusyLeave): calls of an earlier round no longer count in `busy` */
+let busyRound = 0;
 const busyFns: (() => void)[] = [];
 export const onChainBusy = (f: () => void) => busyFns.push(f);
 export const chainBusy = (): Readonly<ChainBusy> => busy;
+/**
+ * The player left a long wait (the card's "Check again"): the layer goes, the game is usable again. The calls still
+ * running carry on (an action may still land: the game reads the chain again right after) but no longer hold the
+ * layer; when they end they throw LeftWait (chainLeft) instead of handing on a result.
+ */
+export class LeftWait extends Error {
+  constructor() {
+    super(L('ออกจากการรอแล้ว: เกมอ่านข้อมูลจากเชนใหม่', 'You left the wait: the game read the chain again'));
+  }
+}
+export const chainLeft = (e: unknown) => e instanceof LeftWait;
+export function chainBusyLeave() {
+  busyRound++;
+  Object.assign(busy, { n: 0, what: '', note: '', sig: '' });
+  busyEmit();
+}
 const busyEmit = () => { for (const f of busyFns) f(); };
 /** what the last action left on chain (the UI's receipt chip): its last transaction, how long it took, whether it
  * waited for a VRF roll */
@@ -524,7 +589,8 @@ function noteReceipt(r: Omit<ChainReceipt, 'at'>) {
 /** the player's text for a failure (the raw text stays in the console) */
 function friendlier(e: unknown): Error {
   const raw = e instanceof Error ? e.message : String(e);
-  const nice = friendlyChainError(raw);
+  // the browser is offline: that is the reason, whatever the request said
+  const nice = friendlyChainError(isOffline() && transientNet(e) ? 'offline: the browser has no network' : raw);
   // the season moved on (paused, over, a new one): read the Config again so the game says so
   const g = gameErrorOf(raw);
   if (g === 'SeasonOver' || g === 'SeasonPaused' || g === 'NotCurrentSeason' || g === 'BadSeasonState') void chainCheckSeason();
@@ -532,7 +598,7 @@ function friendlier(e: unknown): Error {
   console.warn('[chain]', raw);
   const out = new Error(nice);
   (out as Error & { raw?: string }).raw = raw;
-  return out;
+  return chainNotSent(e) ? notSentError(out) : out;
 }
 /** a background action that waited for a VRF roll has landed: its receipt (🎲) */
 export function chainQuietRoll(sig: string, ms: number) { noteReceipt({ sig, ms, rolled: true, quiet: true }); }
@@ -557,34 +623,44 @@ export function chainBusyNote(note: string) { if (busy.n) { busy.note = note; bu
  * Other chain modules wrap a whole action in it (a send, then a wait for its VRF answer) so it reads as one wait. */
 export async function chainTrack<T>(step: BusyStep, p: () => Promise<T>, what = ''): Promise<T> {
   const prev = { step: busy.step, what: busy.what };
+  const round = busyRound;
   if (!busy.n++) { busy.since = Date.now(); busy.sig = ''; busy.note = ''; rolledInAction = false; failedInAction = false; }
   busy.step = step;
   if (step === 'random') rolledInAction = true;
   if (what) busy.what = what;
   busyEmit();
   try {
-    return await p();
+    const out = await p();
+    // the player left this wait and the game read the chain again: the result is not handed on (the UI would play
+    // the same fight twice); the caller stops here
+    if (round !== busyRound) throw new LeftWait();
+    return out;
   } catch (e) {
+    if (round !== busyRound || e instanceof LeftWait) throw e instanceof LeftWait ? e : new LeftWait();
     failedInAction = true;
     throw friendlier(e);
   } finally {
-    busy.n--;
-    if (busy.n) Object.assign(busy, prev);
-    else {
-      if (!failedInAction) noteReceipt({ sig: busy.sig, ms: Date.now() - busy.since, rolled: rolledInAction, quiet: false });
-      busy.what = '';
-      busy.note = '';
+    // a wait the player left (chainBusyLeave): this call no longer counts (no return here: it would swallow the
+    // call's own result or error)
+    if (round === busyRound) {
+      busy.n--;
+      if (busy.n) Object.assign(busy, prev);
+      else {
+        if (!failedInAction) noteReceipt({ sig: busy.sig, ms: Date.now() - busy.since, rolled: rolledInAction, quiet: false });
+        busy.what = '';
+        busy.note = '';
+      }
+      busyEmit();
     }
-    busyEmit();
   }
 }
 
 /** TEE RPC token for the session key (signs the login challenge itself: no wallet popup) */
-async function teeToken(url: string): Promise<string> {
+async function teeToken(url: string, fresh = false): Promise<string> {
   const k = 'arena.chain.teeToken';
   try {
     const t = JSON.parse(localStorage.getItem(k) ?? 'null');
-    if (t && t.pk === session.publicKey.toBase58() && t.exp > Date.now() + 3600e3) return t.token;
+    if (!fresh && t && t.pk === session.publicKey.toBase58() && t.exp > Date.now() + 3600e3) return t.token;
   } catch { /* none */ }
   const { challenge } = await (await fetch(`${url}/auth/challenge?pubkey=${session.publicKey.toBase58()}`)).json();
   const sig = await session.sign(new TextEncoder().encode(challenge));
@@ -592,6 +668,35 @@ async function teeToken(url: string): Promise<string> {
   if (!r.token) throw new Error('TEE login failed');
   try { localStorage.setItem(k, JSON.stringify({ pk: session.publicKey.toBase58(), token: r.token, exp: r.expiresAt ?? Date.now() + 29 * 86400e3 })); } catch { /* private mode */ }
   return r.token;
+}
+/**
+ * The TEE connection's fetch (every game action and read goes through it; there is one TEE, no fallback):
+ * - each request has a deadline (rpcFallback.ts fetchWithin): a TEE that takes a request and never answers fails it
+ *   as "the network is slow" instead of holding the game on its wait card for good
+ * - what it saw goes to the badge's network dot (netHealth.ts)
+ * - a login token the TEE refuses (401: expired or revoked before the 29 days the cache keeps it) is replaced once by
+ *   a new login with the session key (no wallet popup) and the request sent again
+ */
+function teeFetch(url: string, first: string): typeof fetch {
+  let token = first;
+  const once = (init?: RequestInit) => fetchWithin((...a) => fetch(...a), `${url}?token=${token}`, init, rpcTimeoutFor(init));
+  const noted = async (init?: RequestInit) => {
+    try {
+      const r = await once(init);
+      netNote(r.status >= 500 ? 'tee-down' : 'tee-ok');
+      return r;
+    } catch (e) {
+      netNote('tee-down');
+      throw e;
+    }
+  };
+  return (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const r = await noted(init);
+    if (r.status !== 401) return r;
+    console.warn('[chain] the TEE refused its login token: logging in again');
+    token = await within(teeToken(url, true), 30_000, 'TEE login');
+    return noted(init);
+  }) as typeof fetch;
 }
 
 /** Player account offsets (8-byte discriminator + mochi-game Player, layout 7: + duel and defense fields at the end) */
@@ -658,9 +763,18 @@ async function pollRandom(done: (p: Uint8Array) => boolean, retry: () => Transac
   let nextRetry = t0 + 20_000;
   let lastRetry: string | null = null;
   for (;;) {
-    const p = await player();
+    // a read the network dropped is asked again until the deadline (the request is on chain: its answer will come)
+    let p: Uint8Array | null = null;
+    let dropped = false;
+    try {
+      p = await player();
+    } catch (e) {
+      if (!transientNet(e)) throw e;
+      dropped = true;
+    }
     if (p && done(p)) return p;
     if (Date.now() > t0 + ms) throw new Error(noRandomness(what, Math.round(ms / 1000), lastRetry));
+    if (dropped) { await sleep(1000); continue; }
     if (Date.now() > nextRetry) {
       nextRetry = Date.now() + 20_000;
       lastRetry = await vrfRetry(() => sendSession([retry()]), what) ?? lastRetry;
@@ -812,7 +926,8 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   if (tee()) {
     const url = cfg!.tee!.startsWith('/') ? `${location.origin}${cfg!.tee}` : cfg!.tee!;
     say('connecting', L('กำลังเข้าสู่ระบบ MagicBlock TEE…', 'logging in to the MagicBlock TEE…'));
-    game = new Connection(`${url}?token=${await within(teeToken(url), 30_000, 'TEE login')}`, 'confirmed');
+    const token = await within(teeToken(url), 30_000, 'TEE login');
+    game = new Connection(`${url}?token=${token}`, { commitment: 'confirmed', fetch: teeFetch(url, token) });
   } else {
     game = base;
     for (const pk of [owner, session.publicKey]) {
@@ -1514,7 +1629,8 @@ export async function chainRoll(code: number, a = 0, b = 0, what = 'rolling on c
   if (!RANDOM_CODES.has(code)) throw new Error(`code ${code} is not a random action`);
   setChainStatus('sending', what);
   let sig: string;
-  const before = (await player())!;
+  // a read that got no answer: nothing was sent yet (the queue is untouched)
+  const before = (await player().catch((e) => { throw transientNet(e) ? notSentError(friendlier(e)) : e; }))!;
   const req0 = dvOf(before).getUint32(OFF.pendReq, true);
   try {
     if (before[OFF.pendState] === 1) {
@@ -1524,12 +1640,19 @@ export async function chainRoll(code: number, a = 0, b = 0, what = 'rolling on c
       await waitRandom((q) => q[OFF.pendState] === 0, () => ix('retry_request', [], keysReq()), 'earlier action');
       throw new StaleState('an earlier action was still waiting on chain and has now been applied: check the new state, then try again');
     }
-    sig = await sendSession([...queueIxs(), ix('request_action', [code, a & 0xff, b & 0xff], keysReq())]);
+    const taken = queue.slice();
+    try {
+      sig = await sendSession([...queueIxs(), ix('request_action', [code, a & 0xff, b & 0xff], keysReq())]);
+    } catch (e) {
+      // never sent: the queued actions go back (in front of any queued since), the UI keeps its state (chainNotSent)
+      if (chainNotSent(e)) queue.unshift(...taken);
+      throw e;
+    }
     const p = await waitRandom((q) => q[OFF.pendState] === 0 && dvOf(q).getUint32(OFF.pendReq, true) >= req0 + 1, () => ix('retry_request', [], keysReq()), what);
     setChainStatus('ready');
     return { run: p.slice(OFF.run, OFF.run + 184), player: p, sig };
   } catch (e) {
-    setChainStatus('error', (e as Error).message);
+    if (!(e instanceof LeftWait)) setChainStatus('error', (e as Error).message);
     throw e;
   }
 }
@@ -1826,7 +1949,7 @@ async function logoutNow(forget: boolean): Promise<void> {
         tx.feePayer = session.publicKey;
         tx.recentBlockhash = (await base.getLatestBlockhash('confirmed')).blockhash;
         await signWith(tx, session);
-        await confirm(base, await base.sendRawTransaction(tx.serialize(), { skipPreflight: true }));
+        await sendAndConfirm(base, tx, { skipPreflight: true });
       }
     } catch (e) {
       console.warn('[chain] could not return the session SOL', e);

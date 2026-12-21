@@ -4,30 +4,93 @@
 // A resent transaction is the same signed bytes (same signature), so a send that reaches two RPCs lands once.
 // The RPC that answered is tried first next time; after RETURN_MS the first one gets another chance.
 import { Connection, type Commitment, type TransactionError } from '@solana/web3.js';
+import { netNote } from './netHealth';
 
 const RETURN_MS = 60_000;
 
-/** a fetch over `urls` in order; `fetchFn` is the real fetch (tests pass a stand-in) */
-export function fallbackFetch(urls: string[], fetchFn: typeof fetch = (...a) => fetch(...a), now: () => number = Date.now): typeof fetch {
+/**
+ * How long one RPC gets to answer one request before it counts as failed (the next RPC is asked, or the call fails
+ * with "no answer after N s"). An RPC that takes the request and never answers used to hold the call for good: the
+ * fallback only moved on for a 429, a 5xx or a refused connection (measured 2026-12-21: still waiting after 45 s).
+ * A send gets longer (a resend is safe: the same signed bytes, the same signature, land once).
+ */
+export const RPC_TIMEOUT_MS = 8_000, RPC_SEND_TIMEOUT_MS = 15_000;
+/** the JSON-RPC method of a request body ('' when it is not one) */
+export function rpcMethod(init?: RequestInit): string {
+  try {
+    const b = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+    return b && !Array.isArray(b) && typeof b.method === 'string' ? b.method : '';
+  } catch {
+    return '';
+  }
+}
+export const rpcTimeoutFor = (init?: RequestInit) => (/^send/.test(rpcMethod(init)) ? RPC_SEND_TIMEOUT_MS : RPC_TIMEOUT_MS);
+
+/** the error of a request that got no answer in time (chainErrors.ts words it "the network is slow") */
+export class RpcTimeout extends Error {
+  constructor(readonly ms: number) {
+    super(`RPC: no answer after ${Math.round(ms / 1000)} s`);
+  }
+}
+/**
+ * One request with a deadline: aborted (and failed with RpcTimeout) when no answer comes in `ms`. A caller's own
+ * abort signal still works.
+ */
+export async function fetchWithin(fetchFn: typeof fetch, url: string, init: RequestInit | undefined, ms: number): Promise<Response> {
+  const ctl = new AbortController();
+  const outer = init?.signal;
+  if (outer) {
+    if (outer.aborted) ctl.abort();
+    else outer.addEventListener('abort', () => ctl.abort(), { once: true });
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // the timeout first, then the abort: the fetch's own AbortError would otherwise win the race (and the message
+  // would read "signal is aborted" instead of "no answer after N s")
+  const late = new Promise<never>((_, rej) => { timer = setTimeout(() => { rej(new RpcTimeout(ms)); ctl.abort(); }, ms); });
+  try {
+    // the race too, not only the abort: a fetch stand-in (tests) may not listen to the signal
+    return await Promise.race([fetchFn(url, { ...init, signal: ctl.signal }), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A fetch over `urls` in order; `fetchFn` is the real fetch (tests pass a stand-in), `timeoutFor` the deadline of a
+ * request at one RPC (0: none).
+ */
+export function fallbackFetch(urls: string[], fetchFn: typeof fetch = (...a) => fetch(...a), now: () => number = Date.now, timeoutFor: (init?: RequestInit) => number = rpcTimeoutFor): typeof fetch {
   let cur = 0;
   let movedAt = 0;
   return (async (_input: RequestInfo | URL, init?: RequestInit) => {
     if (cur !== 0 && now() - movedAt > RETURN_MS) cur = 0;
-    let last: Response | unknown = new Error('no Solana RPC');
+    const start = cur;
+    let last: unknown = new Error('no Solana RPC');
+    let answer: Response | null = null;
     for (let k = 0; k < urls.length; k++) {
-      const i = (cur + k) % urls.length;
+      const i = (start + k) % urls.length;
       try {
-        const r = await fetchFn(urls[i], init);
+        const ms = timeoutFor(init);
+        const r = ms > 0 ? await fetchWithin(fetchFn, urls[i], init, ms) : await fetchFn(urls[i], init);
         if (r.status !== 429 && r.status < 500) {
           if (i !== cur) { cur = i; movedAt = now(); }
+          netNote(i === 0 ? 'rpc-ok' : 'rpc-fallback');
           return r;
         }
-        last = r;
+        // a 429 is kept over a 5xx: web3.js retries a 429 (with its own backoff), not a 5xx
+        if (!answer || r.status === 429) answer = r;
       } catch (e) {
+        if (e instanceof RpcTimeout) {
+          netNote('rpc-timeout');
+          // a hung RPC goes to the back of the line for a while: the next requests do not each wait for it
+          if (i === cur && urls.length > 1) { cur = (i + 1) % urls.length; movedAt = now(); }
+        }
         last = e;
       }
     }
-    if (last instanceof Response) return last;
+    // every RPC refused or failed: an answer (a 429: web3.js tries again) rather than a thrown error
+    if (answer) return answer;
+    netNote('rpc-down');
     throw last;
   }) as typeof fetch;
 }
@@ -80,7 +143,7 @@ export async function confirmPolling(c: Connection, sig: string, timeoutMs = 90_
 /** web3.js Connection over the RPC list (HTTPS only: nothing here subscribes, see confirmPolling), with getMultipleAccounts split to `rpcBatch` accounts when it is set */
 export const baseConnection = (net: Net, commitment: Commitment = 'confirmed') => {
   const urls = rpcList(net);
-  if (urls.length < 2 && !net.rpcBatch) return new Connection(urls[0], commitment);
+  // through the fallback fetch even for one RPC: it is what gives each request its deadline
   const f = fallbackFetch(urls);
   return new Connection(urls[0], { commitment, fetch: net.rpcBatch ? batchFetch(f, net.rpcBatch) : f });
 };

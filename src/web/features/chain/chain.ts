@@ -879,7 +879,19 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     const k = JSON.parse(localStorage.getItem(TOWER_SESSION_KEY) ?? 'null');
     twKnown = k?.mark === twMark && k.until > Date.now() / 1000 + 600;
   } catch { /* private mode */ }
-  const towerSession = noTower || (!twKnown && !burnerOwner);
+  // The mark is only this browser's memory: another browser or site of the same wallet (staging and localhost, a
+  // phone) may have moved the Tower to its own key since. The TEE does not show a private Tower to a key it does not
+  // name: then this key is approved on the Tower again, in the same approval (2026-12-21: the Tower page said "Cannot
+  // reach the server" while the town read fine). A failed read is not taken as an answer.
+  if (twKnown && tee() && !noTower && !burnerOwner) {
+    const seen = await game.getAccountInfo(tw, 'confirmed').then((a) => !!a, () => true);
+    if (!seen) {
+      console.info('[chain] the TEE does not show the Tower to this browser\'s key: approving it again');
+      twKnown = false;
+    }
+  }
+  // a new approval of this browser's key (not live) covers the Tower too: it is one approval either way
+  const towerSession = noTower || ((!twKnown || !live) && !burnerOwner);
   const until = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 - 120;
   const approve = approveIxs({ live, burnerOwner, towerSession, until });
 

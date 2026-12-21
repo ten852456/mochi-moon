@@ -81,6 +81,25 @@ check('a collect is shown at once, without its roll', !('error' in got) && got.f
 const again = predictTown(worked, 500, [{ op: 'collect', b: 'lumber' }], now, 1);
 check('the same collect predicts the same amount', !('error' in got) && !('error' in again) && got.farm.res.wood === again.farm.res.wood);
 
+// the hatching machines read from chain: one slot per machine BUILT (program machines_of: 0 = 1), not the 3 the bytes
+// have room for (2026-12-21: machines 2 and 3 showed as empty ones and an egg put there came back to the bag)
+{
+  const FB = await import('../src/web/features/chain/farmBytes');
+  const machinesAt = FB.FARM_FIELDS - 2 - F.MACHINES_MAX - 1;
+  const bytes = (machines: number) => {
+    const b = new Uint8Array(FB.FARM_SIZE);
+    b.fill(255, machinesAt + 1, machinesAt + 1 + F.MACHINES_MAX); // no egg in any machine
+    b[machinesAt] = machines;
+    return b;
+  };
+  check('a new town (machines byte 0) has 1 machine', F.machineSlots(FB.farmOfBytes(bytes(0))).length === 1 && F.machinesOf(FB.farmOfBytes(bytes(0))) === 1);
+  check('a town with 2 machines built has 2 slots', F.machineSlots(FB.farmOfBytes(bytes(2))).length === 2);
+  const one = FB.farmOfBytes(bytes(0));
+  one.eggs = [{ kind: 3 }] as F.FarmState['eggs'];
+  const second = predictTown(one, 0, [{ op: 'incubate', egg: 0, slot: 1 }], now, 1);
+  check('an egg for a machine not built is refused before sending (as the program does)', 'error' in second, JSON.stringify('error' in second ? second.error : 'accepted'));
+}
+
 // ---------- player names (program board.rs: check_base_name, name_key, tagged) ----------
 const { nameKey, nameProblem, tagged } = await import('../src/web/features/chain/chain');
 check('name#TAG has 4 upper-case hex digits', tagged('Mochi', 0x1a2b) === 'Mochi#1A2B' && tagged('มอนจิ', 1) === 'มอนจิ#0001' && tagged('a', 0xffff) === 'a#FFFF');

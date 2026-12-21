@@ -103,7 +103,10 @@ export function farmOfBytes(b: Uint8Array): F.FarmState {
     fastHeroes: heroesOf(x.fastHeroes),
     eggs: Array.from({ length: x.nEggs }, (_, k) => egg(x.eggKind[k], x.eggFrom[k])),
     ...(x.machines ? { machines: x.machines } : {}),
-    inc: Array.from({ length: NM }, (_, m) => (x.incKind[m] !== NO ? { egg: egg(x.incKind[m], x.incFrom[m]), start: x.incStart[m], ms: x.incMs[m] } : null)),
+    // one slot per machine BUILT (0 = 1, as the program's machines_of): the fixed NM-long array made every town look
+    // like 3 machines, the Hatchery showed machines 2 and 3 as empty ones (no Build), and an egg put there came back
+    // to the bag when the program refused it (2026-12-21)
+    inc: Array.from({ length: Math.max(1, Math.min(NM, x.machines || 1)) }, (_, m) => (x.incKind[m] !== NO ? { egg: egg(x.incKind[m], x.incFrom[m]), start: x.incStart[m], ms: x.incMs[m] } : null)),
     cosmetics: cos,
     pity: x.pity,
     pityLeg: x.pityLeg,

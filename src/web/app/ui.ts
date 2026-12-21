@@ -1119,8 +1119,9 @@ function renderTown() {
       if (view === 'town') render();
     });
   if (!vaultAsked) askVault(['town']); // the first-steps card reads the store (the first Seal)
-  // the Today card counts the Tower's climbs left
-  if (!towerAsked) {
+  // the Today card counts the Tower's climbs left (chain mode: once the wallet is connected, like the Moon Gift; asked
+  // before, the read failed and the Tower window said "Cannot reach the server" until Retry, 2026-12-21)
+  if (!towerAsked && (!chainOn() || chainConn === 'ready')) {
     towerAsked = true;
     void TU.loadTower(() => {
       if (view === 'town') render();

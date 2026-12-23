@@ -81,6 +81,7 @@ const CSS = `
 @keyframes cw-pulse{50%{opacity:.35}}
 #chain-badge .cw-full{display:inline-flex;align-items:center;gap:8px}
 #chain-badge .cw-net{font-size:max(var(--fs-min,0px),11px);font-weight:700;padding:3px 7px;border-radius:999px;background:rgba(212,200,247,.16);color:#d4c8f7}
+#chain-badge .cw-who{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #chain-badge .cw-sol{color:#ffe3a3}#chain-badge .cw-state{color:#d4c8f7;font-weight:500}
 #chain-badge.cta{background:linear-gradient(180deg,#e0d6ff,#ab9ff2);color:#1c1530;border-color:transparent;font-weight:700}
 #chain-badge.cta:hover{filter:brightness(1.06)}
@@ -263,9 +264,10 @@ function renderBadge() {
     return set(`${ico(st.state)}<span>${L('ค้าง? รีเซ็ต', 'Stuck? Reset')}</span>`, L('ค้างอยู่ กดเพื่อล้างข้อมูล chain ของเบราว์เซอร์นี้แล้วเริ่มใหม่ (บัญชีบน chain ยังอยู่)', 'Stuck. Click to forget this browser\'s chain data and start over (your account on chain is kept).'), true);
   }
   const state = { connecting: L('กำลังเชื่อมต่อ…', 'Connecting…'), approve: L('รออนุมัติ…', 'Approve…'), error: L('ผิดพลาด', 'Error') }[st.state as 'connecting'] ?? '';
-  const wallet = info ? `${info.wallet ?? 'burner'} ${short(info.owner)}` : '';
+  const name = C.chainMyNameNow();
+  const wallet = info ? `${name ? `${name} · ` : ''}${info.wallet ?? 'burner'} ${short(info.owner)}` : '';
   const sol = solCache !== null ? `${solCache.toFixed(3)} SOL` : '';
-  const full = `<span class="cw-full"><span class="cw-net">${net}</span>${state ? `<span class="cw-state">${state}</span>` : `${info ? `<span>${esc(short(info.owner))}</span>` : ''}${sol ? `<span class="cw-sol">${sol}</span>` : ''}`}</span>`;
+  const full = `<span class="cw-full"><span class="cw-net">${net}</span>${state ? `<span class="cw-state">${state}</span>` : `${info ? `<span class="cw-who">${esc(name ?? short(info.owner))}</span>` : ''}${sol ? `<span class="cw-sol">${sol}</span>` : ''}`}</span>`;
   const msg = st.msg ?? '';
   const note = msg && (busy || (st.state === 'error' && Date.now() - errorAt < ERROR_NOTE_MS))
     ? `<span class="cw-note${st.state === 'error' ? ' err' : ''}" role="status">${esc(msg.length > 160 ? `${msg.slice(0, 160)}…` : msg)}</span>` : '';
@@ -592,7 +594,7 @@ function mountReceipt() {
     const ready = C.chainStatus().state === 'ready';
     if (ready && !wasReady) {
       setTimeout(showConnectTip, 800);
-      void C.chainMyName().then((n) => (n ? onNamed(n) : askName()), () => {});
+      void C.chainMyName().then((n) => (n ? named(n) : askName()), () => {});
     }
     wasReady = ready;
   });
@@ -770,7 +772,7 @@ export async function askName() {
       closeModal();
       naming = false;
       showChip(`<b>✓ ${L('ชื่อของคุณ', 'Your name')}</b><span>${esc(got)}</span>`, '', 5000);
-      onNamed(got);
+      named(got);
     } catch (e) {
       err.textContent = (e as Error).message;
       save.textContent = L('บันทึกชื่อบนเชน', 'Save my name on chain');
@@ -782,6 +784,8 @@ export async function askName() {
 }
 /** set by the UI: the wallet's name is known (just chosen, or read at connect) */
 let onNamed: (name: string) => void = () => {};
+/** the wallet's name is known: the badge shows it in place of the address */
+const named = (name: string) => { renderBadge(); onNamed(name); };
 export const setOnNamed = (f: (name: string) => void) => { onNamed = f; };
 
 /** the on-chain profile window (wallet, season account, session key, revoke, log out); chain mode only */

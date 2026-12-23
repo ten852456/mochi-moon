@@ -131,6 +131,11 @@ let lbData: M.Leaderboard | null = null;
 let lbLoading = false;
 /** "you" in the current language (fight names, explanations) */
 const youName = () => L('คุณ', 'You');
+/** the player's own name for the battle start and the HP bar (none yet: undefined, and "You" stays) */
+function myFightLabel(name: string): string | undefined {
+  const mine = name === youName() ? myShownName() : null;
+  return mine && mine !== 'ผู้เล่น' ? displayName(mine) : undefined;
+}
 /** Opponent label: real name, or AI + tier. Never "คุณ" (that is you). Server names are mapped to the current language. */
 function oppLabel(o: { name: string; ai: boolean; tier?: unknown }) {
   const nm = o.name && o.name !== 'คุณ' ? displayName(o.name) : L('คู่ต่อสู้', 'Opponent');
@@ -3661,7 +3666,7 @@ function playLast() {
   scene.play(
     {
       result: shown,
-      left: { name: names[0], seedName: seedNames[0], build, card: RU.readCard(res.cards?.me), mine: true },
+      left: { name: names[0], label: myFightLabel(names[0]), seedName: seedNames[0], build, card: RU.readCard(res.cards?.me), mine: true },
       right: { name: names[1], seedName: seedNames[1], build: res.opponent.build, card: RU.readCard(res.cards?.opp) },
     },
     addLog,
@@ -3854,7 +3859,7 @@ function playReplay() {
   view = 'replay';
   render();
   beginLog(result, [f.a.build, f.b.build]);
-  const left = { name: names[0], seedName: seedNames[0], build: f.a.build };
+  const left = { name: names[0], label: myFightLabel(names[0]), seedName: seedNames[0], build: f.a.build };
   const right = { name: names[1], seedName: seedNames[1], build: f.b.build };
   const endLabel = t?.end === 'swap' ? L('สลับตัว', 'Tag out') : t?.end === 'time' ? L('หมดเวลา', 'Time') : undefined;
   scene.play({ result, left, right, ...(endLabel ? { endLabel } : {}) }, addLog, () => {
@@ -5258,7 +5263,7 @@ async function watchChainLast() {
     return;
   }
   const ghostName = f.ghost ? await C.chainGhostName().catch(() => null) : null;
-  const opp = ghostName ? `⛓ ${ghostName}` : `${f.ghost ? 'Ghost' : 'AI'} · ${HEROES_BY_ID[f.opp.hero]?.name ?? f.opp.hero}`;
+  const opp = ghostName ?? `${f.ghost ? 'Ghost' : 'AI'} · ${HEROES_BY_ID[f.opp.hero]?.name ?? f.opp.hero}`;
   replay = { id: CHAIN_LAST, day: f.day, seed: f.seed, a: { name: youName(), build: { ...f.build, look: R.lookOf(run) } }, b: { name: opp, build: f.opp, ai: !f.ghost }, winner: f.won ? 0 : f.draw ? -1 : 1, v: SIM_VERSION, ...(f.event ? { event: f.event } : {}) };
   stage.show('combat');
   playReplay();
@@ -5338,7 +5343,7 @@ async function chainFightUi(r: R.RunState, build: Build) {
   const res: FightResponse = {
     seed: f.seed, day: f.day, result, won: f.won, rating: r.rating, ...(f.event ? { event: f.event } : {}),
     // a ghost shows its player's name#TAG (that player's name also gives its look: the same ghost looks the same)
-    opponent: { name: ghostName ? `⛓ ${ghostName}` : `${f.ghost ? 'Ghost' : 'AI'} · ${withLang('th', () => HEROES_BY_ID[f.opp.hero].name)}`, ai: !f.ghost, build: f.opp, rating: r.rating },
+    opponent: { name: ghostName ?? `${f.ghost ? 'Ghost' : 'AI'} · ${withLang('th', () => HEROES_BY_ID[f.opp.hero].name)}`, ai: !f.ghost, build: f.opp, rating: r.rating },
   };
   last = res;
   r.log.push({ day: r.day, won: f.won, opp: res.opponent.name, ai: !f.ghost, ...(f.draw && !f.won ? { draw: true } : {}) });

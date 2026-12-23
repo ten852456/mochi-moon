@@ -72,8 +72,9 @@ const lookSeed = (side: { name: string; seedName?: string; build: Build }) => si
 export interface PlayData {
   result: CombatResult;
   /** `mine`: the player's own fight (their hero shows its Dressing Room look) */
-  left: { name: string; seedName?: string; build: Build; card?: NameCard | null; mine?: boolean };
-  right: { name: string; seedName?: string; build: Build; card?: NameCard | null };
+  /** label: the player's own name, shown at the battle start and over the HP bar (`name` stays "You" in the log) */
+  left: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null; mine?: boolean };
+  right: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null };
   /** the end banner instead of Victory / Defeat / Draw (a Tower part that ended in a Finisher swap or on time) */
   endLabel?: string;
 }
@@ -534,7 +535,7 @@ export class CombatScene extends Phaser.Scene {
     this.strip.setBuilds(null);
     // the player's own hero wears its saved look (looks only: the fight itself never sees it)
     const seeds = [data.left.mine ? myLook(data.left.build.hero, lookSeed(data.left)) : lookSeed(data.left), lookSeed(data.right)];
-    hud.begin([data.left, data.right].map((side, i) => ({ name: side.name, hero: side.build.hero, look: seeds[i], build: side.build })));
+    hud.begin([data.left, data.right].map((side, i) => ({ name: side.name, label: side.label, hero: side.build.hero, look: seeds[i], build: side.build })));
     this.said = new Set();
     this.epicShown = new Set();
     [data.left, data.right].forEach((side, i) => {
@@ -647,7 +648,7 @@ export class CombatScene extends Phaser.Scene {
       if (card && (!card.off || card.badges.some((b) => b.id !== 'tier'))) extra.push(...this.cardStrip(card, i === 0 ? -200 : W + 200, bot - 16, add));
       const nm = add(
         this.add
-          .text(i === 0 ? -200 : W + 200, top + 18 + (fName - 22) * 0.5 + (card?.title ? (12 * fTitle) / 13 : 0), side[i].name, { fontFamily: FONT, fontSize: `${fName}px`, color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
+          .text(i === 0 ? -200 : W + 200, top + 18 + (fName - 22) * 0.5 + (card?.title ? (12 * fTitle) / 13 : 0), side[i].label ?? side[i].name, { fontFamily: FONT, fontSize: `${fName}px`, color: '#ffffff', stroke: '#1d1238', strokeThickness: 6 })
           .setOrigin(0.5)
           .setDepth(43),
       );

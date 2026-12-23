@@ -93,6 +93,9 @@ program and season 8 were not touched.
 - **6 wallets in a season made on the /admin page, 18/18:** the same, plus a guided run's training fight.
 - **A real browser with a stand-in Phantom, 45/45** (`/play`: setup, town, a whole Sprint, a Ranked run, Tower, Moon Duel,
   profile, log out). That duel met the AI: nobody else had a Sprint build yet.
+- **`devnet-e2e.mts`, 44/44**: privacy (who reads what, during and after a run), names, town, season end; a forged reward
+  claim refused, the real one paid, a second one refused.
+- **`devnet-close-season.mts`: 51 of 51 players refunded**, 1.3364 of 1.3371 SOL, 16 proofs, nothing failed.
 - **/admin: a season created and started in 15 s**, 4 approvals, 0.0908 SOL.
 - The callback's compute can't be read: the TEE hides it. That every request was answered is the evidence that it
   fits the oracle's 300,000 CU; the numbers above are from the local validator.

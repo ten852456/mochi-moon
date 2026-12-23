@@ -4,7 +4,7 @@
 // bring the pace back a step.
 /** @param {number} perSecond */
 export function pacedFetch(perSecond) {
-  const gap0 = 1000 / perSecond;
+  const gap0 = 1000 / perSecond, real = globalThis.fetch;
   let gap = gap0, next = 0, good = 0;
   const stats = { calls: 0, limited: 0 };
   /** @type {any} */
@@ -14,7 +14,7 @@ export function pacedFetch(perSecond) {
       next = at + gap;
       if (at > now) await new Promise((r) => setTimeout(r, at - now));
       stats.calls++;
-      const res = await fetch(url, init);
+      const res = await real(url, init);
       if (res.status !== 429) {
         if (++good >= 100 && gap > gap0) { gap = Math.max(gap0, gap / 2); good = 0; }
         return res;

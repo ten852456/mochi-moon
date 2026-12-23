@@ -61,12 +61,12 @@ async function retry<T>(f: () => Promise<T>): Promise<T> {
 const mk = (name: string, data: Buffer[], keys: Meta[]) => new TransactionInstruction({ programId: PROGRAM, keys, data: Buffer.concat([disc(name), ...data]) });
 let nth = 0;
 const ms: Record<string, number[]> = {};
-async function sendIx(c: Connection, signer: Keypair, ixs: TransactionInstruction[], label: string): Promise<string> {
+async function sendIx(c: Connection, signer: Keypair, ixs: TransactionInstruction[], label: string, more: Keypair[] = []): Promise<string> {
   // (the price only makes every transaction's bytes differ)
   const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_000_000 }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: ++nth }), ...ixs);
   tx.feePayer = signer.publicKey;
   tx.recentBlockhash = await blockhash(c);
-  tx.sign(signer);
+  tx.sign(signer, ...more);
   const raw = tx.serialize(), t0 = Date.now();
   const sig = await retry(() => c.sendRawTransaction(raw, { skipPreflight: true }));
   for (let i = 0; Date.now() - t0 < 85_000; i++) {
@@ -90,9 +90,14 @@ fs.writeFileSync(KEYS, JSON.stringify(saved));
 const kps = saved.slice(0, WALLETS).map((s) => Keypair.fromSecretKey(Uint8Array.from(s)));
 const balances = async () => (await retry(() => base.getMultipleAccountsInfo(kps.map((k) => k.publicKey)))).map((a) => a?.lamports ?? 0);
 if (REFUND) {
-  const b = await balances();
+  // the funder pays the fee, so every wallet empties to exactly 0 (less than the rent minimum, but not 0, is refused)
+  const b = await balances(), full = kps.map((k, i) => ({ k, l: b[i] })).filter((x) => x.l > 0);
   let sent = 0;
-  await pool(kps.map((k, i) => ({ k, l: b[i] })).filter((x) => x.l > 10_000), 3, async ({ k, l }) => { await sendIx(base, k, [SystemProgram.transfer({ fromPubkey: k.publicKey, toPubkey: funder.publicKey, lamports: l - 6000 })], 'refund'); sent += l - 6000; });
+  for (let i = 0; i < full.length; i += 6) {
+    const part = full.slice(i, i + 6);
+    await sendIx(base, funder, part.map((x) => SystemProgram.transfer({ fromPubkey: x.k.publicKey, toPubkey: funder.publicKey, lamports: x.l })), 'refund', part.map((x) => x.k));
+    sent += part.reduce((n, x) => n + x.l, 0);
+  }
   console.log(`sent ${sent / 1e9} SOL back to the funder`);
   process.exit(0);
 }

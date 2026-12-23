@@ -25,10 +25,13 @@ import crypto from 'node:crypto';
 import bs58 from 'bs58';
 import { ed25519 } from '@noble/curves/ed25519';
 import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { pacedFetch } from './paced-fetch.mjs';
 import { lifecycle, STATE } from './season-lifecycle.mjs';
 
 const UI = process.argv.includes('--ui');
 const BASE = 'https://api.devnet.solana.com', TEE = 'https://devnet-tee.magicblock.app';
+/** every call of this script to the public devnet RPC, the game client's too: 3 a second (it refuses a busy IP) */
+const basePaced = pacedFetch(3);
 const VALIDATOR = new PublicKey('MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo');
 // PROGRAM_ID=<id>: another deployment of mochi-game (e.g. a test program); default the devnet program in Anchor.toml
 const PROGRAM = new PublicKey(process.env.PROGRAM_ID ?? '7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r');
@@ -47,7 +50,7 @@ const burner = kp(UI ? undefined : saved.burner), stranger = kp(saved.stranger);
 const seasonSecret = crypto.randomBytes(32);
 // the season lifecycle: the next id from the Config; a running season stays unless --take-over
 const TAKE_OVER = process.argv.includes('--take-over');
-const LC = lifecycle(new Connection(BASE, 'confirmed'), PROGRAM);
+const LC = lifecycle(new Connection(BASE, { commitment: 'confirmed', fetch: basePaced }), PROGRAM);
 const cfg0 = await LC.readConfig();
 if (!cfg0) throw new Error('no Config on this program: the upgrade authority makes it once (init_config), then run this again');
 if (!cfg0.admin.equals(admin.publicKey)) throw new Error(`ADMIN_KEY is not the Config's Game Admin (${cfg0.admin.toBase58()})`);
@@ -107,7 +110,7 @@ async function token(k: Keypair): Promise<string> {
   if (r.status !== 200 || !j.token) throw new Error('TEE auth ' + JSON.stringify(j));
   return j.token;
 }
-const conn = (u: string) => new Connection(u, 'confirmed');
+const conn = (u: string) => new Connection(u, { commitment: 'confirmed', ...(u === BASE ? { fetch: basePaced } : {}) });
 const lat: Record<string, number[]> = {};
 async function send(c: Connection, signers: Keypair[], ixs: TransactionInstruction[], label: string): Promise<string> {
   const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs);
@@ -222,7 +225,7 @@ Object.defineProperty(g.localStorage, 'keys', { value: () => [...store.keys()] }
 g.window = globalThis;
 const realFetch = globalThis.fetch;
 const uiCfg = { mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58() };
-g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain.json') ? Promise.resolve(new Response(JSON.stringify(uiCfg))) : realFetch(u, o));
+g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain.json') ? Promise.resolve(new Response(JSON.stringify(uiCfg))) : String(u).startsWith(BASE) ? basePaced(u, o) : realFetch(u, o));
 const C = await import('../../src/web/features/chain/chain');
 const Rn = await import('../../src/web/features/chain/runChain');
 // the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)

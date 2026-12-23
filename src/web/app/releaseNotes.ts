@@ -18,6 +18,26 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.17',
+    date: '2026-12-23',
+    th: [
+      'ผู้เล่นใหม่: ลองสู้กับอัศวินได้เลยก่อนล็อกอิน แล้วเล่นต่อด้วยอีเมล Google หรือ Phantom',
+      'เกมบนเชน: เจอคู่ต่อสู้ได้จากทั้งซีซัน และเล่นต่อได้แม้เน็ตช้าหรือหลุด',
+      'กระดานผู้นำและโปรไฟล์บนเชนแสดงชื่อผู้เล่น พร้อมผลชนะ แพ้ และวันที่จบ',
+      'หอคอยบนเชนให้ผงดาวทุกชั้น และดูรางวัลของแต่ละชั้นได้',
+      'กราฟิกระดับต่ำเบาลง และเกมพักเองเมื่อไม่มีใครเล่น',
+      'แก้ปัญหา: กดเก็บของหรือซ่อมในเมืองแล้วค้าง ไข่กลับมาในเครื่องฟัก และรอบแรกค้าง',
+    ],
+    en: [
+      'New players: try fights with the Knight before you log in, then play on with email, Google or Phantom',
+      'On-chain game: meet opponents from the whole season, and keep playing through a slow or dropped connection',
+      'On-chain leaderboards and profile show player names, with wins, losses and the day a run ended',
+      'The on-chain Tower pays stardust on every floor, and you can see what each floor gives',
+      'The low graphics setting is lighter, and the game rests when nobody plays',
+      'Fixed: Collect and Repair getting stuck in the town, an egg coming back to its machine, and a stuck first run',
+    ],
+  },
+  {
     v: '0.0.16',
     date: '2026-12-15',
     th: [

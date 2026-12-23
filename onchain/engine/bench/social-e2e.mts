@@ -75,16 +75,18 @@ async function finish(name?: string) {
 
 
 // ---------------- social e2e: Moon Duel, "While you were away", the town feed ----------------
-// Two wallets in one pool shard, on a FRESH local season (chain-setup.mjs first: the pool must hold only these two):
+// Two wallets on a FRESH local season (chain-setup.mjs first: only these two may have finished runs):
 //   A (this process) finishes a Casual run (its ghost), then starts B (a child process: SIDE=B), which plays a run
 //   against A's ghost and finishes it, and duels. Then A reads its defense record, fights a rematch, and duels.
 const SD = await import('../../../src/web/features/chain/socialChain');
 
+let scouted: { total?: number } | null = null;
 async function playCasual(concedeAt = 99, buy = true) {
   const st = await C.chainState();
   if (st?.status !== 0) throw new Error(`not idle: status ${st?.status}`);
   await C.chainBeginRun('casual', 'classic');
   adopt((await C.chainPickHero(0)).run);
+  scouted = await (await import('../../../src/web/features/chain/boardChain')).chainScout(1);
   const r = await playOut(80, concedeAt, buy);
   await finish();
   return r;
@@ -96,6 +98,7 @@ if (process.env.SIDE === 'B') {
     // conceded on day 2: its build is of day 1, a day A's ghost reached (a duel meets a player's build of that day)
     const r = await playCasual(2);
     check('B: a Classic Casual run against A\'s ghost, finished', (await C.chainState())?.status === 0 && r.ok === r.fights, `${r.fights} fights`);
+    check('B: Scout on day 1 reads A\'s finished run (the one wallet rolled)', scouted?.total === 1, JSON.stringify(scouted));
     const v = await SD.chainDuelView();
     check('B: its finished run is a saved build to duel with', v.builds.length === 1 && !v.done && v.practiceLeft === 30, JSON.stringify(v.builds));
     const wood0 = (await TC.chainFarm()).res.wood;

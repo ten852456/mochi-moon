@@ -45,7 +45,7 @@ async function send(signers: Keypair[], name: string, data: Buffer[], keys: Meta
 }
 const fund = async (k: Keypair) => c.confirmTransaction(await c.requestAirdrop(k.publicKey, 2e9), 'confirmed');
 const acct = async (k: PublicKey) => Buffer.from((await c.getAccountInfo(k, 'confirmed'))!.data);
-const P = { runNo: 8 + 208, pendReq: 8 + 236, status: 8 + 253, lastKind: 8 + 257, pendState: 8 + 263, run: 8 + 268, magic: 8 + 200, oppShard: 8 + 6706, guided: 8 + 6705 };
+const P = { runNo: 8 + 208, pendReq: 8 + 236, status: 8 + 253, lastKind: 8 + 257, pendState: 8 + 263, run: 8 + 268, magic: 8 + 200, guided: 8 + 6705 };
 
 const { upgrade, admin, operator } = localKeys();
 await fund(admin);
@@ -59,12 +59,12 @@ const S0 = await LC.startSeason(admin, {
   setup: async (id: number) => {
     await LC.send([LC.ix.initSecretAccount(admin.publicKey, id)], [admin]);
     await LC.send([LC.ix.setSecret(admin.publicKey, id, secret)], [admin]);
-    await LC.send([LC.ix.initRanking(admin.publicKey, id), LC.ix.initPool(admin.publicKey, id, 0), LC.ix.initMonument(admin.publicKey, id), LC.ix.initBoard(admin.publicKey, id)], [admin]);
+    await LC.send([LC.ix.initRanking(admin.publicKey, id), LC.ix.initRuns(admin.publicKey, id, 0), LC.ix.initRuns(admin.publicKey, id, 1), LC.ix.initMonument(admin.publicKey, id), LC.ix.initBoard(admin.publicKey, id)], [admin]);
   },
 });
 const SEASON = S0.id;
 const seasonPda = pda(Buffer.from('season'), u32(SEASON)), ssPda = pda(Buffer.from('season_secret'), u32(SEASON));
-const rankPda = pda(Buffer.from('ranking'), u32(SEASON)), poolOf = (s: number) => pda(Buffer.from('pool'), u32(SEASON), u16(s));
+const runsPda = pda(Buffer.from('runs'), u32(SEASON), u16(0));
 const identity = PublicKey.findProgramAddressSync([Buffer.from('identity')], PROGRAM)[0];
 const vrfTail = [W(QUEUE), R(identity), R(VRF), R(SYSVAR_SLOT_HASHES_PUBKEY), sys];
 
@@ -74,23 +74,22 @@ for (let i = 0; i < WALLETS; i++) {
   const o = Keypair.generate();
   await fund(o);
   const pl = pda(Buffer.from('player'), u32(SEASON), o.publicKey.toBuffer()), sec = pda(Buffer.from('secret'), u32(SEASON), o.publicKey.toBuffer());
+  const builds = pda(Buffer.from('builds'), u32(SEASON), o.publicKey.toBuffer());
   const profile = pda(Buffer.from('profile'), o.publicKey.toBuffer());
-  await send([o], 'init_player', [u32(SEASON), u16(0)], [W(o.publicKey, true), W(pl), W(sec), sys, R(seasonPda)]);
+  await send([o], 'init_player', [u32(SEASON)], [W(o.publicKey, true), W(pl), W(sec), W(builds), sys, R(seasonPda)]);
   await send([o], 'init_profile', [], [W(o.publicKey, true), W(profile), sys]);
-  await send([o], 'join_pool', [], [W(o.publicKey, true), W(pl), W(poolOf(0)), W(rankPda)]);
-  await send([o], 'begin_guided', [u32(crypto.randomInt(2 ** 31))], [W(o.publicKey, true), W(pl), W(sec), R(ssPda), R(seasonPda), W(profile), ...vrfTail]);
+  await send([o], 'begin_guided', [u32(crypto.randomInt(2 ** 31))], [W(o.publicKey, true), W(pl), W(sec), R(ssPda), R(seasonPda), R(runsPda), W(profile), ...vrfTail]);
   const d0 = await acct(pl);
-  await send([admin], 'local_vrf', [crypto.randomBytes(32), u32(d0.readUInt32LE(P.runNo))], [W(admin.publicKey, true), R(seasonPda), W(pl), W(sec), R(ssPda)]);
+  await send([admin], 'local_vrf', [crypto.randomBytes(32), u32(d0.readUInt32LE(P.runNo))], [W(admin.publicKey, true), R(seasonPda), W(pl), W(sec), R(ssPda), R(runsPda)]);
   await send([o], 'pick_hero', [u8(0)], [W(o.publicKey, true), W(pl), W(sec), R(seasonPda), W(profile)]);
   // no purchase: the day-1 build has no skill, every training try is lost
   const d1 = await acct(pl);
-  const os = d1.readUInt16LE(P.oppShard);
   const skills = d1[P.run + 25];
-  await send([o], 'request_action', [u8(10), u8(0), u8(0)], [W(o.publicKey, true), W(pl), R(sec), R(poolOf(os)), R(rankPda), R(profile), R(seasonPda), ...vrfTail]);
+  await send([o], 'request_action', [u8(10), u8(0), u8(0)], [W(o.publicKey, true), W(pl), R(sec), R(runsPda), R(seasonPda), ...vrfTail]);
   const req = (await acct(pl)).readUInt32LE(P.pendReq);
   let res: Awaited<ReturnType<typeof send>> | null = null;
   let err = '';
-  try { res = await send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], [R(admin.publicKey, true), R(seasonPda), W(pl), W(sec), W(poolOf(os)), W(rankPda), W(profile)]); } catch (e) { err = (e as Error).message; }
+  try { res = await send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], [R(admin.publicKey, true), R(seasonPda), W(pl), W(sec), R(runsPda)]); } catch (e) { err = (e as Error).message; }
   const d2 = await acct(pl);
   const peak = Number(res?.logs.map((l) => /heap peak (\d+) B/.exec(l)?.[1]).find(Boolean) ?? NaN);
   if (res) { peaks.push(peak); cus.push(res.cu); }

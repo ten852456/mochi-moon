@@ -21,6 +21,9 @@ let cfgNow: Record<string, unknown> = {};
 // ---- browser stubs: localStorage keeps its items as own properties (Object.keys lists them, as in a browser) ----
 const g = globalThis as Record<string, unknown>;
 g.location = new URL('http://localhost/play/?chain=1&net=local&wallet=burner');
+// a new season reloads the page (chain.ts: everyone comes in as a new player); here the reload is the next connect
+let reloaded: (() => void) | null = null;
+g.location.reload = () => reloaded?.();
 g.history = { replaceState() {} };
 const ls: Record<string, string> = {};
 for (const [k, f] of Object.entries({
@@ -88,15 +91,16 @@ await fund(admin.publicKey, 20e9);
 await fund(upgrade.publicKey, 2e9);
 const LC = lifecycle(c, PROGRAM, { send: (ixs: Ix[], signers: Kp[]) => send(signers, ixs) });
 await LC.ensureConfig(upgrade, admin, operator);
-type Season = { id: number; season: Pk; ss: Pk; rank: Pk; pool: Pk };
+type Season = { id: number; season: Pk; ss: Pk; rank: Pk; runs: Pk };
 async function makeSeason(): Promise<Season> {
   const s = await LC.startSeason(admin, { start: Math.floor(Date.now() / 1000) - 600, days: 7 });
-  return { id: s.id, season: s.season, ss: s.ss, rank: s.ranking, pool: s.pool };
+  return { id: s.id, season: s.season, ss: s.ss, rank: s.ranking, runs: s.runs };
 }
 const playerOf = (s: Season, o: Pk) => pda(Buffer.from('player'), u32(s.id), o.toBuffer());
 const secretOf = (s: Season, o: Pk) => pda(Buffer.from('secret'), u32(s.id), o.toBuffer());
-const initPlayerIx = (s: Season, o: Pk) => mk('init_player', [u32(s.id), u16(0)], [W(o, true), W(playerOf(s, o)), W(secretOf(s, o)), sys, Rd(s.season)]);
-const closeIx = (s: Season, closer: Pk, o: Pk) => mk('close_player', [u32(s.id)], [Rd(closer, true), W(o), W(playerOf(s, o)), W(secretOf(s, o))]);
+const buildsOf = (s: Season, o: Pk) => pda(Buffer.from('builds'), u32(s.id), o.toBuffer());
+const initPlayerIx = (s: Season, o: Pk) => mk('init_player', [u32(s.id)], [W(o, true), W(playerOf(s, o)), W(secretOf(s, o)), W(buildsOf(s, o)), sys, Rd(s.season)]);
+const closeIx = (s: Season, closer: Pk, o: Pk) => mk('close_player', [u32(s.id)], [Rd(closer, true), W(o), W(playerOf(s, o)), W(secretOf(s, o)), W(buildsOf(s, o))]);
 const commitTail = () => [Rd(MAGIC_PROGRAM), W(MAGIC_CONTEXT)];
 // Player offsets (lib.rs Player; chain.ts OFF)
 const PL = { runNo: 8 + 208, pendReq: 8 + 236, status: 8 + 253, pendState: 8 + 263, claimReward: 8 + 228, claimReady: 8 + 258, claimRank: 8 + 259, claimProof: 8 + 268 + 184 + 93 + 93 + 1323 };
@@ -111,9 +115,8 @@ const responder = (async () => {
       if (me) {
         const a = await c.getAccountInfo(playerOf(cur, me), 'confirmed');
         const d = a?.data;
-        const prof = pda(Buffer.from('profile'), me.toBuffer());
-        if (d && d[PL.status] === 5) await send([admin], [mk('local_vrf', [crypto.randomBytes(32), u32(d.readUInt32LE(PL.runNo))], [W(admin.publicKey, true), Rd(cur.season), W(playerOf(cur, me)), W(secretOf(cur, me)), Rd(cur.ss)])]).catch(() => {});
-        else if (d && d[PL.pendState] === 1) await send([admin], [mk('local_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(PL.pendReq))], [Rd(admin.publicKey, true), Rd(cur.season), W(playerOf(cur, me)), W(secretOf(cur, me)), W(cur.pool), W(cur.rank), W(prof)])]).catch(() => {});
+        if (d && d[PL.status] === 5) await send([admin], [mk('local_vrf', [crypto.randomBytes(32), u32(d.readUInt32LE(PL.runNo))], [W(admin.publicKey, true), Rd(cur.season), W(playerOf(cur, me)), W(secretOf(cur, me)), Rd(cur.ss), Rd(cur.runs)])]).catch(() => {});
+        else if (d && d[PL.pendState] === 1) await send([admin], [mk('local_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(PL.pendReq))], [Rd(admin.publicKey, true), Rd(cur.season), W(playerOf(cur, me)), W(secretOf(cur, me)), Rd(cur.runs), ...(d[8 + 260] === 10 ? Array.from({ length: d[8 + 6706] }, (_, i) => Rd(buildsOf(cur, new PublicKey(d.subarray(8 + 6716 + 32 * i, 8 + 6748 + 32 * i))))) : [])])]).catch(() => {});
       }
     } catch { /* next round */ }
     await sleep(300);
@@ -146,7 +149,7 @@ async function connectAs(k: Kp) {
 
 try {
   cur = await makeSeason();
-  cfgNow = { mode: 'local', rpc, program: PROGRAM_ID, shard: 0 };
+  cfgNow = { mode: 'local', rpc, program: PROGRAM_ID };
   const rate = (await c.getMinimumBalanceForRentExemption(0)) / 128;
   console.log(`season ${cur.id} · rent ${rate} lamports/byte on this validator`);
 
@@ -173,8 +176,8 @@ try {
     const P = C.chainParts()!;
     const slices = await c.getMultipleAccountsInfo([0, 1, 2].map((i) => P.slicePda(i)));
     check('setup: season account, secret, town and Tower made; no Tower fight storage yet', st.status === 0 && (await exists(playerOf(cur, A.publicKey))) && (await exists(P.towerPda())) && slices.every((x) => !x));
-    // + 2 more transactions after the setup: the Tower approval (burner: signs as itself) and join_pool
-    check('setup: the wallet paid exactly the priced setup (+ the 2 fees after it)', b0 - b1 === cost.total + 2 * SC.SIG_FEE, `paid ${b0 - b1}, priced ${cost.total} (${sol(cost.total)} SOL) + ${2 * SC.SIG_FEE}`);
+    // + 1 more transaction after the setup: the Tower approval (burner: signs as itself)
+    check('setup: the wallet paid exactly the priced setup (+ the fee after it)', b0 - b1 === cost.total + SC.SIG_FEE, `paid ${b0 - b1}, priced ${cost.total} (${sol(cost.total)} SOL) + ${SC.SIG_FEE}`);
     check('setup: priced rent = the cluster rent for the program account size', cost.lines.find((l) => l.what === 'season account')!.lamports === (await c.getMinimumBalanceForRentExemption(SC.SIZES.player)) && (await c.getAccountInfo(playerOf(cur, A.publicKey)))!.data.length === SC.SIZES.player);
   }
   {
@@ -217,7 +220,7 @@ try {
     await connectAs(D);
     const cost = C.chainLastSetupCost()!;
     check('interrupted setup: the next connect makes only what is missing (the Tower), priced alone', cost.lines.filter((l) => l.back === 'kept' || l.back === 'season end').map((l) => l.what).join() === 'Tower' && (await exists(pda(Buffer.from('tower'), D.publicKey.toBuffer()))), cost.lines.map((l) => l.what).join(', '));
-    check('interrupted setup: paid exactly that (+ the fees after it)', b0 - (await bal(D.publicKey)) === cost.total + 2 * SC.SIG_FEE, `${b0 - (await bal(D.publicKey))} vs ${cost.total}`);
+    check('interrupted setup: paid exactly that (+ the fee after it)', b0 - (await bal(D.publicKey)) === cost.total + SC.SIG_FEE, `${b0 - (await bal(D.publicKey))} vs ${cost.total}`);
   }
 
   // ---------------- Ranked runs: wallet A, then fresh wallets until one scores (every finished run scores since run_score) ----------------
@@ -268,8 +271,13 @@ try {
     check('issue_proof: the player has their rank, reward and proof', d[PL.claimReady] === 1, `rank ${proof.rank}, reward ${proof.reward}`);
   }
   check('close_player before finalize_player is refused (not FINAL)', !!(await fails(() => send([stranger], [closeIx(cur, stranger.publicKey, A.publicKey)]))));
-  for (const o of [A.publicKey, B.publicKey, ...extra.map((k) => k.publicKey)]) await send([admin], [mk('finalize_player', [u32(cur.id)], [W(admin.publicKey, true), Rd(cur.season), W(playerOf(cur, o)), W(secretOf(cur, o)), ...commitTail()])]);
+  for (const o of [A.publicKey, B.publicKey, ...extra.map((k) => k.publicKey)]) await send([admin], [mk('finalize_player', [u32(cur.id)], [W(admin.publicKey, true), Rd(cur.season), W(playerOf(cur, o)), W(secretOf(cur, o)), W(buildsOf(cur, o)), ...commitTail()])]);
   await send([admin], [mk('publish_root', [u32(cur.id)], [W(admin.publicKey, true), W(cur.rank), ...commitTail()])]);
+  for (const rules of [0, 1]) {
+    const k = pda(Buffer.from('runs'), u32(cur.id), u16(rules));
+    await send([admin], [mk('clear_runs', [u32(cur.id), u16(rules)], [W(admin.publicKey, true), Rd(cur.season), W(k), ...commitTail()])]);
+    check(`clear_runs: the ${rules ? 'Sprint' : 'Classic'} index is empty after the season`, !(await c.getAccountInfo(k))!.data.subarray(8 + 20).some(Boolean));
+  }
   check('finalize_player: the season accounts are FINAL', (await c.getAccountInfo(playerOf(cur, A.publicKey)))!.data[PL.status] === 4 && (await c.getAccountInfo(playerOf(cur, B.publicKey)))!.data[PL.status] === 4);
   const receipt = pda(Buffer.from('claim'), u32(cur.id), (RK ?? A).publicKey.toBuffer()), wallet = pda(Buffer.from('wallet'), (RK ?? A).publicKey.toBuffer());
   const claim = (reward: number) => send([RK!], [mk('claim_reward', [u32(cur.id), u8(proof!.rank), u32(reward), proof!.proof], [W(RK!.publicKey, true), Rd(cur.rank), W(receipt), W(wallet), sys])]);
@@ -281,18 +289,18 @@ try {
 
   // ---------------- close_player: a stranger sweeps wallet B; everything goes to B ----------------
   {
-    const pb = (await c.getAccountInfo(playerOf(cur, B.publicKey)))!.lamports, sb = (await c.getAccountInfo(secretOf(cur, B.publicKey)))!.lamports;
+    const pb = (await c.getAccountInfo(playerOf(cur, B.publicKey)))!.lamports, sb = (await c.getAccountInfo(secretOf(cur, B.publicKey)))!.lamports, bb = (await c.getAccountInfo(buildsOf(cur, B.publicKey)))!.lamports;
     const [b0, s0] = [await bal(B.publicKey), await bal(stranger.publicKey)];
     await send([stranger], [closeIx(cur, stranger.publicKey, B.publicKey)]);
     const [b1, s1] = [await bal(B.publicKey), await bal(stranger.publicKey)];
-    check('close_player (by anyone): everything the two accounts held goes back to their owner', b1 - b0 === pb + sb, `+${b1 - b0} (${sol(pb + sb)} SOL)`);
+    check('close_player (by anyone): everything the three accounts held goes back to their owner', b1 - b0 === pb + sb + bb, `+${b1 - b0} (${sol(pb + sb + bb)} SOL)`);
     check('close_player: the sender pays only the fee, gets nothing', s0 - s1 === SC.SIG_FEE);
-    check('close_player: both accounts are gone', !(await exists(playerOf(cur, B.publicKey))) && !(await exists(secretOf(cur, B.publicKey))));
+    check('close_player: all three accounts are gone', !(await exists(buildsOf(cur, B.publicKey))) && !(await exists(playerOf(cur, B.publicKey))) && !(await exists(secretOf(cur, B.publicKey))));
     check('close_player again is refused (nothing left to close)', !!(await fails(() => send([stranger], [closeIx(cur, stranger.publicKey, B.publicKey)]))));
     check('the closed season account cannot be made again (season over)', !!(await fails(() => send([B], [initPlayerIx(cur, B.publicKey)]))));
     const evil = Keypair.generate();
     await fund(evil.publicKey, 1e8);
-    const wrong = mk('close_player', [u32(cur.id)], [Rd(stranger.publicKey, true), W(evil.publicKey), W(playerOf(cur, A.publicKey)), W(secretOf(cur, A.publicKey))]);
+    const wrong = mk('close_player', [u32(cur.id)], [Rd(stranger.publicKey, true), W(evil.publicKey), W(playerOf(cur, A.publicKey)), W(secretOf(cur, A.publicKey)), W(buildsOf(cur, A.publicKey))]);
     check('close_player cannot send a wallet\'s rent anywhere else (the seeds name the owner)', !!(await fails(() => send([stranger], [wrong]))) && (await exists(playerOf(cur, A.publicKey))));
   }
   if (proof) check('claim: the receipt and the wallet stay (the claim never needed the season account)', (await exists(receipt)) && (await exists(wallet)));
@@ -302,18 +310,21 @@ try {
   await connectAs(A);
   const keep = { burner: ls['arena.chain.burner'], slices: ls['arena.chain.slices'] };
   cur = await makeSeason();
-  cfgNow = { mode: 'local', rpc, program: PROGRAM_ID, shard: 0 };
+  cfgNow = { mode: 'local', rpc, program: PROGRAM_ID };
   {
-    const pa = (await c.getAccountInfo(playerOf(old, A.publicKey)))!.lamports, sa = (await c.getAccountInfo(secretOf(old, A.publicKey)))!.lamports;
+    const pa = (await c.getAccountInfo(playerOf(old, A.publicKey)))!.lamports, sa = (await c.getAccountInfo(secretOf(old, A.publicKey)))!.lamports, ba = (await c.getAccountInfo(buildsOf(old, A.publicKey)))!.lamports;
     const b0 = await bal(A.publicKey);
+    // the page finds the new season and reloads; then it connects as after a reload
+    const again = new Promise<'reload'>((ok) => { reloaded = () => ok('reload'); });
+    check('new season: the browser starts over (one reload)', (await Promise.race([C.chainConnect(), again])) === 'reload');
     await C.chainConnect();
     const b1 = await bal(A.publicKey);
     const cost = C.chainLastSetupCost()!;
     const refund = -(cost.lines.find((l) => l.back === 'refund')?.lamports ?? 0);
     check('new season: the browser reset kept the burner wallet (its SOL) and dropped the old marks (Tower storage mark)', ls['arena.chain.burner'] === keep.burner && !!keep.slices && ls['arena.chain.slices'] === undefined);
     check('new season: the ended season\'s accounts were closed in the setup transaction', !(await exists(playerOf(old, A.publicKey))) && !(await exists(secretOf(old, A.publicKey))) && (await exists(playerOf(cur, A.publicKey))));
-    check('new season: the price counted their lamports back', refund === pa + sa, `${refund} vs ${pa + sa}`);
-    check('new season: the wallet paid exactly the priced setup less the refund (+ join_pool)', b0 - b1 === cost.total + SC.SIG_FEE, `paid ${b0 - b1} (${sol(b0 - b1)} SOL), priced ${cost.total}`);
+    check('new season: the price counted their lamports back', refund === pa + sa + ba, `${refund} vs ${pa + sa + ba}`);
+    check('new season: the wallet paid exactly the priced setup less the refund', b0 - b1 === cost.total, `paid ${b0 - b1} (${sol(b0 - b1)} SOL), priced ${cost.total}`);
   }
 } catch (e) {
   check('cost e2e', false, String((e as Error).stack ?? e).slice(0, 700));

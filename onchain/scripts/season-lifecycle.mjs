@@ -42,7 +42,7 @@ export function parseConfig(d) {
 }
 /** GameSeason: admin, id, start, end, commit[32], version u8, state u8, … */
 export function parseSeason(d) {
-  return { admin: new PublicKey(d.subarray(8, 40)), id: d.readUInt32LE(40), start: Number(d.readBigInt64LE(44)), end: Number(d.readBigInt64LE(52)), state: d[8 + 32 + 4 + 8 + 8 + 32 + 1] };
+  return { admin: new PublicKey(d.subarray(8, 40)), id: d.readUInt32LE(40), start: Number(d.readBigInt64LE(44)), end: Number(d.readBigInt64LE(52)), state: d[8 + 32 + 4 + 8 + 8 + 32 + 1], layout: d.readUInt16LE(96), pools: d.readUInt16LE(172) };
 }
 
 /**
@@ -56,8 +56,8 @@ export function lifecycle(c, program, opts = {}) {
   const ix = (name, data, keys) => new TransactionInstruction({ programId: program, keys, data: Buffer.concat([disc(name), ...data]) });
   const config = pda('config');
   const seasonPda = (id) => pda('season', u32(id));
-  const accounts = (id, shard = 0) => ({
-    season: seasonPda(id), ss: pda('season_secret', u32(id)), ranking: pda('ranking', u32(id)), pool: pda('pool', u32(id), u16(shard)),
+  const accounts = (id) => ({
+    season: seasonPda(id), ss: pda('season_secret', u32(id)), ranking: pda('ranking', u32(id)), runs: pda('runs', u32(id), u16(0)), runsSprint: pda('runs', u32(id), u16(1)),
     monument: pda('monument', u32(id)), board: pda('tboard', u32(id)),
   });
   async function defaultSend(ixs, signers) {
@@ -66,7 +66,8 @@ export function lifecycle(c, program, opts = {}) {
     tx.recentBlockhash = (await c.getLatestBlockhash('confirmed')).blockhash;
     tx.sign(...signers);
     const sig = await c.sendRawTransaction(tx.serialize(), { skipPreflight: true });
-    const st = await c.confirmTransaction(sig, 'confirmed');
+    // (web3.js throws the bare error object when the transaction has already failed)
+    const st = await c.confirmTransaction(sig, 'confirmed').catch((err) => { if (err instanceof Error) throw err; return { value: { err } }; });
     if (st.value.err) {
       const t = await c.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: 'confirmed' });
       throw new Error(`${JSON.stringify(st.value.err)} ${(t?.meta?.logMessages ?? []).filter((l) => /Error|error|failed/.test(l)).slice(-2).join(' | ')}`);
@@ -85,7 +86,8 @@ export function lifecycle(c, program, opts = {}) {
     initSecretAccount: (by, id) => ix('init_season_secret', [u32(id)], [W(by, true), R(seasonPda(id)), W(accounts(id).ss), sys, R(config)]),
     setSecret: (by, id, secret) => ix('set_season_secret', [secret], [W(by, true), R(seasonPda(id)), W(accounts(id).ss), R(config)]),
     initRanking: (by, id) => ix('init_ranking', [u32(id)], [W(by, true), W(accounts(id).ranking), sys, R(config), R(seasonPda(id))]),
-    initPool: (by, id, shard = 0) => ix('init_pool', [u32(id), u16(shard)], [W(by, true), W(accounts(id, shard).pool), sys, R(config), W(seasonPda(id))]),
+    /** the index of finished runs: `rules` 0 Classic, 1 Sprint */
+    initRuns: (by, id, rules) => ix('init_runs', [u32(id), u16(rules)], [W(by, true), W(rules ? accounts(id).runsSprint : accounts(id).runs), sys, R(config), R(seasonPda(id))]),
     initMonument: (by, id) => ix('init_monument', [u32(id)], [W(by, true), W(accounts(id).monument), sys, R(config), R(seasonPda(id))]),
     initBoard: (by, id) => ix('init_tower_board', [u32(id)], [W(by, true), W(accounts(id).board), sys, R(config), R(seasonPda(id))]),
     schedule: (admin, id) => ix('schedule_season', [], [R(admin, true), W(config), W(seasonPda(id))]),
@@ -95,7 +97,7 @@ export function lifecycle(c, program, opts = {}) {
     setEnd: (admin, id, end) => ix('set_season_end', [i64(end)], [R(admin, true), W(config), W(seasonPda(id))]),
     activate: (by, id, current) => {
       const a = accounts(id);
-      return ix('activate_season', [], [R(by, true), W(config), W(seasonPda(id)), current ? W(seasonPda(current)) : R(program), R(a.ss), R(a.ranking), R(a.pool), R(a.monument), R(a.board)]);
+      return ix('activate_season', [], [R(by, true), W(config), W(seasonPda(id)), current ? W(seasonPda(current)) : R(program), R(a.ss), R(a.ranking), R(a.runs), R(a.runsSprint), R(a.monument), R(a.board)]);
     },
   };
 
@@ -126,13 +128,13 @@ export function lifecycle(c, program, opts = {}) {
   /**
    * a new season, made the way the lifecycle wants it: create (the next id) → set up → schedule → end the running
    * season (if `takeOver`) → activate. `setup(id, a)` replaces the default setup (secret account + secret, ranking,
-   * pool shards, monument, board) for callers that test a step in between or set up on the TEE.
+   * run indexes, monument, board) for callers that test a step in between or set up on the TEE.
    * @param {Keypair} admin
-   * @param {{ secret?: Buffer, start?: number, days?: number, end?: number, shards?: number[], takeOver?: boolean,
+   * @param {{ secret?: Buffer, start?: number, days?: number, end?: number, takeOver?: boolean,
    *   activate?: boolean, setup?: (id: number, a: ReturnType<typeof accounts>) => Promise<void> }} [o]
    */
   async function startSeason(admin, o = {}) {
-    const { secret = crypto.randomBytes(32), start = Math.floor(Date.now() / 1000) - 60, days = 7, end, shards = [0], takeOver = true, setup, activate = true } = o;
+    const { secret = crypto.randomBytes(32), start = Math.floor(Date.now() / 1000) - 60, days = 7, end, takeOver = true, setup, activate = true } = o;
     const cfg = await readConfig();
     if (!cfg) throw new Error('no Config: ensureConfig first');
     const id = cfg.count + 1, a = accounts(id);
@@ -141,7 +143,7 @@ export function lifecycle(c, program, opts = {}) {
     if (setup) await setup(id, a);
     else {
       await send([I.initSecretAccount(admin.publicKey, id), I.setSecret(admin.publicKey, id, secret)], [admin]);
-      await send([I.initRanking(admin.publicKey, id), ...shards.map((s) => I.initPool(admin.publicKey, id, s)), I.initMonument(admin.publicKey, id), I.initBoard(admin.publicKey, id)], [admin]);
+      await send([I.initRanking(admin.publicKey, id), I.initRuns(admin.publicKey, id, 0), I.initRuns(admin.publicKey, id, 1), I.initMonument(admin.publicKey, id), I.initBoard(admin.publicKey, id)], [admin]);
     }
     await send([I.schedule(admin.publicKey, id)], [admin]);
     if (!activate) return { id, secret, end: endTs, ...a };

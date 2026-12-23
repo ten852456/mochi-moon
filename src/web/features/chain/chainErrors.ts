@@ -15,8 +15,8 @@ export const GAME_ERRORS = [
   'NoticeTooShort', 'NextSeasonTaken', 'BadSeasonId', 'SeasonNotSetUp', 'NotUpgradeAuthority',
   // the guided first run (begin_guided)
   'GuidedUsed',
-  // cross-shard matchmaking (layout 8)
-  'WrongShard', 'DefensePending',
+  // matchmaking
+  'WrongOpponent', 'DefensePending',
 ] as const;
 export type GameErrorName = (typeof GAME_ERRORS)[number];
 
@@ -26,8 +26,7 @@ const BY_NAME: Partial<Record<GameErrorName, () => string>> = {
   Rejected: () => L('กติกาของเกมไม่อนุญาตการกระทำนี้', 'The game rules do not allow that'),
   SeasonOver: () => L('ซีซันนี้จบแล้ว', 'This season has ended'),
   SeasonRunning: () => L('ซีซันยังไม่จบ', 'The season is still running'),
-  PoolFull: () => L('สนามของซีซันเต็มแล้ว', 'This season’s arena is full'),
-  WrongShard: () => L('สนามของซีซันเปลี่ยนไปแล้ว ลองใหม่อีกครั้ง', 'The season’s arena moved on meanwhile: try again'),
+  WrongOpponent: () => L('คู่ต่อสู้เปลี่ยนไปแล้ว ลองใหม่อีกครั้ง', 'Your next opponent changed meanwhile: try again'),
   DefensePending: () => L('กำลังบันทึกผลรอบก่อนให้ผู้เล่นคนอื่น ลองใหม่อีกครั้ง', 'Your last run’s results are still being recorded for other players: try again'),
   SimVersion: () => L('เกมบนเชนเป็นเวอร์ชันใหม่กว่า: โหลดหน้าใหม่', 'The game on chain is newer: reload the page'),
   BadLayout: () => L('เกมบนเชนเป็นเวอร์ชันใหม่กว่า: โหลดหน้าใหม่', 'The game on chain is newer: reload the page'),

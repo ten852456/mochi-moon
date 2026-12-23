@@ -21,7 +21,7 @@ const s = SC.readGameSeason(new Uint8Array(sAcc!.data));
 const now = Math.floor(Date.now() / 1000);
 console.log('Season', id, pda(Buffer.from('season'), u32(id)).toBase58(), { state: SC.SEASON_STATES[s.state], start: new Date(s.start * 1000).toISOString(), end: new Date(s.end * 1000).toISOString(), sim: s.sim, layout: s.layout, tower: s.tower, activated: new Date(s.activated * 1000).toISOString() });
 console.log('the browser client would see: phase', SC.seasonPhase(cfg, s, now), '· TS SIM_VERSION', SIM_VERSION, s.sim === SIM_VERSION ? '= pinned' : '≠ pinned');
-const setup = { season_secret: pda(Buffer.from('season_secret'), u32(id)), ranking: pda(Buffer.from('ranking'), u32(id)), pool: pda(Buffer.from('pool'), u32(id), u16(0)), monument: pda(Buffer.from('monument'), u32(id)), tboard: pda(Buffer.from('tboard'), u32(id)) };
+const setup = { season_secret: pda(Buffer.from('season_secret'), u32(id)), ranking: pda(Buffer.from('ranking'), u32(id)), runs: pda(Buffer.from('runs'), u32(id), u16(0)), runs_sprint: pda(Buffer.from('runs'), u32(id), u16(1)), monument: pda(Buffer.from('monument'), u32(id)), tboard: pda(Buffer.from('tboard'), u32(id)) };
 const base = await c.getMultipleAccountsInfo(Object.values(setup));
 const onTee = await tee.getMultipleAccountsInfo(Object.values(setup)).catch((e) => { console.log('TEE read', String(e).slice(0, 80)); return []; });
 Object.keys(setup).forEach((k, i) => console.log(k.padEnd(14), Object.values(setup)[i].toBase58(), 'Solana owner', base[i]?.owner.toBase58() === DLP ? 'delegation program (delegated)' : base[i]?.owner.toBase58(), '· TEE', onTee[i] ? `readable ${onTee[i]!.data.length} B` : 'not readable without a token (private)'));

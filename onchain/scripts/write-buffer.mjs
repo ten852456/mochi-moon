@@ -16,7 +16,10 @@ const so = fs.readFileSync(SO);
 const auth = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(AUTH, 'utf8'))));
 const bufKey = BUF.endsWith('.json') ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(BUF, 'utf8')))) : null;
 const buf = bufKey ? bufKey.publicKey : new PublicKey(BUF);
-const HEAD = 37, CHUNK = 900, PAR = 16;
+const HEAD = 37, CHUNK = 900;
+// public devnet refuses an IP above ~40 sends in 10 s, and then for minutes: 3 a second by default (a full program: ~9 min).
+// A keyed RPC takes more: PAR=16 WAIT_MS=250
+const PAR = Number(process.env.PAR ?? 3), WAIT_MS = Number(process.env.WAIT_MS ?? 1000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
@@ -78,8 +81,8 @@ for (let pass = 0; pass < 6; pass++) {
       tx.sign(auth);
       try { return await c.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 3 }); } catch { return null; }
     }));
-    if ((i / PAR) % 10 === 0) console.log(`  sent ${Math.min(i + PAR, todo.length)}/${todo.length}`);
-    await sleep(250);
+    if ((i / PAR) % 20 === 0) console.log(`  sent ${Math.min(i + PAR, todo.length)}/${todo.length}`);
+    await sleep(WAIT_MS);
     void sigs;
   }
   await sleep(15_000); // let the last ones land; the next pass reads the buffer and resends what is missing

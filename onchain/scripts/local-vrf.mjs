@@ -26,7 +26,7 @@ const u16 = (n) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
 const pda = (s) => PublicKey.findProgramAddressSync(s, PROGRAM)[0];
 /** a season's accounts */
 const S = (id) => ({
-  season: pda([Buffer.from('season'), u32(id)]), ss: pda([Buffer.from('season_secret'), u32(id)]), pool: pda([Buffer.from('pool'), u32(id), u16(cfg.shard ?? 0)]),
+  season: pda([Buffer.from('season'), u32(id)]), ss: pda([Buffer.from('season_secret'), u32(id)]), runs: [0, 1].map((r) => pda([Buffer.from('runs'), u32(id), u16(r)])),
   rank: pda([Buffer.from('ranking'), u32(id)]), tboard: pda([Buffer.from('tboard'), u32(id)]), monument: pda([Buffer.from('monument'), u32(id)]),
 });
 const CONFIG = pda([Buffer.from('config')]);
@@ -35,8 +35,8 @@ const readCurrent = async () => { const a = await c.getAccountInfo(CONFIG, 'conf
 let current = 0, prevSeason = cfg.prevSeason ?? 0;
 const W = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: true });
 const R = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: false });
-// Player layout 4 (+8 discriminator): see programs/mochi-game Player
-const OFF = { owner: 8 + 40, season: 8 + 204, runNo: 8 + 208, pendReq: 8 + 236, status: 8 + 253, pendState: 8 + 263 };
+// Player layout 9 (+8 discriminator): see programs/mochi-game Player
+const OFF = { owner: 8 + 40, season: 8 + 204, runNo: 8 + 208, pendReq: 8 + 236, status: 8 + 253, pendCode: 8 + 260, pendState: 8 + 263, rules: 8 + 6404, candN: 8 + 6706, cand: 8 + 6716 };
 const PLAYER_DISC = crypto.createHash('sha256').update('account:Player').digest().subarray(0, 8);
 const PROFILE_DISC = crypto.createHash('sha256').update('account:Profile').digest().subarray(0, 8);
 const TOWER_DISC = crypto.createHash('sha256').update('account:Tower').digest().subarray(0, 8);
@@ -68,19 +68,21 @@ for (;;) {
   for (const { pubkey, account } of accs) {
     const d = account.data;
     const id = d.readUInt32LE(OFF.season);
-    const { season, ss, pool, rank } = S(id);
+    const { season, ss } = S(id), runs = S(id).runs[d[OFF.rules] === 1 ? 1 : 0];
     const owner = new PublicKey(d.subarray(OFF.owner, OFF.owner + 32));
     const sec = pda([Buffer.from('secret'), u32(id), owner.toBuffer()]);
     if (d[OFF.status] === 5) {
       const key = `run:${pubkey}:${d.readUInt32LE(OFF.runNo)}`;
       if (answered.has(key)) continue;
       answered.add(key);
-      await send('local_vrf', [crypto.randomBytes(32), u32(d.readUInt32LE(OFF.runNo))], [W(admin.publicKey, true), R(season), W(pubkey), W(sec), R(ss)]).then(() => console.log('answered run start', key)).catch((e) => console.error(key, e.message));
+      await send('local_vrf', [crypto.randomBytes(32), u32(d.readUInt32LE(OFF.runNo))], [W(admin.publicKey, true), R(season), W(pubkey), W(sec), R(ss), R(runs)]).then(() => console.log('answered run start', key)).catch((e) => console.error(key, e.message));
     } else if (d[OFF.pendState] === 1) {
       const key = `req:${pubkey}:${d.readUInt32LE(OFF.pendReq)}`;
       if (answered.has(key)) continue;
       answered.add(key);
-      await send('local_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(OFF.pendReq))], [R(admin.publicKey, true), R(season), W(pubkey), W(sec), W(pool), W(rank), W(pda([Buffer.from('profile'), owner.toBuffer()]))]).then(() => console.log('answered request', key)).catch((e) => { answered.delete(key); console.error(key, e.message); });
+      // a fight reads the Builds of the wallets rolled for it, in order
+      const met = d[OFF.pendCode] === 10 ? Array.from({ length: d[OFF.candN] }, (_, i) => R(pda([Buffer.from('builds'), u32(id), d.subarray(OFF.cand + 32 * i, OFF.cand + 32 * i + 32)]))) : [];
+      await send('local_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(OFF.pendReq))], [R(admin.publicKey, true), R(season), W(pubkey), W(sec), R(runs), ...met]).then(() => console.log('answered request', key)).catch((e) => { answered.delete(key); console.error(key, e.message); });
     }
   }
   if (!current) { if (once) break; await new Promise((r) => setTimeout(r, 300)); continue; }

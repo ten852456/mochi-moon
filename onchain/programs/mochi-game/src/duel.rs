@@ -1,11 +1,13 @@
 //! Moon Duel on chain (server: src/server/routes/duel.ts): one short fight between saved builds, outside the Arena.
 //!
-//! - My saved builds are my ghosts in my pool shard (`finish_run` saves each finished run's build of every day; the
+//! - My saved builds are my ghosts in my Builds (`finish_run` saves each finished run's build of every day; the
 //!   pick list is each run's last day, as on the server).
-//! - The other side: another player's ghost of the same rules that reached that run day (the Arena's pool; no
-//!   rating on chain, so any of them, another hero first when there is one), else a bot of that day.
-//! - A rematch (`kind` DUEL_KIND_REMATCH): a lost defense result of mine (Pool.def), once, against the attacker's
-//!   ghost of that run (saved by the same `finish_run` that wrote the result), while it is still in the pool. My side
+//! - The other side: another player's ghost of the same rules that reached that run day (no rating on chain, so any of
+//!   them, another hero first half of the time), else a bot of that day. Two steps, as a transaction must name its
+//!   accounts: `duel_roll` rolls CANDS wallets from the index for one of my builds, `duel` picks among their ghosts.
+//!   The roll is fixed by the duel's number and my build, so asking again gives nothing new.
+//! - A rematch (`kind` DUEL_KIND_REMATCH): a lost defense result of mine (Builds.def), once, against the attacker's
+//!   ghost of that run (saved by the same `finish_run` that wrote the result), while the attacker's Builds keep it. My side
 //!   is my ghost of the same rules nearest that day (the same hero first).
 //! - The first duel of a game day is counted: DUEL_WIN_WOOD or DUEL_LOSS_WOOD into the town (no cap, like the
 //!   server) and a day on the streak (Profile). Later duels and rematches are practice: nothing paid, at most
@@ -33,24 +35,58 @@ const fn sprint_of(rules: u8) -> bool {
     rules == RULES_SPRINT
 }
 
-/// `kind` DUEL_KIND_BUILD: `arg` = my ghost slot (0..MAX_GHOSTS) in my seat; DUEL_KIND_REMATCH: `arg` = the defense
-/// result's number (DefEntry.n, low 16 bits)
+/// every draw of a duel: H(season secret, owner, duel_no, salt); `salt` tells the draws of one duel apart
+fn draw(ss: &SeasonSecret, owner: &Pubkey, dno: u32, salt: u8) -> [u8; 32] {
+    hashv(&[&b"mochi-duel"[..], &ss.secret[..], owner.as_ref(), &dno.to_le_bytes()[..], &[salt][..]]).to_bytes()
+}
+fn check_season_secret(ss: &SeasonSecret, season: u32) -> Result<()> {
+    require!(ss.magic == SSECRET_MAGIC && ss.season == season && ss.set == 1, GameError::BadAccount);
+    Ok(())
+}
+/// my saved build in `slot` of my Builds: its run number, rules and day (the run's last)
+fn my_build(b: &Builds, slot: usize) -> Result<(u32, u8, u8)> {
+    require!(slot < MAX_GHOSTS && b.set().refs[slot].live == 1, GameError::BadStatus);
+    let g = b.set().refs[slot];
+    Ok((g.run_no, if g.rules == RULES_SPRINT { RULES_SPRINT } else { RULES_CLASSIC }, g.end_day))
+}
+
+/// Step 1 of a duel with my build in `slot`: the wallets it may meet (Player.duel_cand). Rolled once per duel and
+/// build; asked again for the same build it keeps them.
+pub fn do_duel_roll(ctx: Context<DuelRoll>, slot: u8) -> Result<()> {
+    season_active(&ctx.accounts.season)?;
+    let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
+    let (b, ix, ss) = (ctx.accounts.builds.load()?, ctx.accounts.runs.load()?, ctx.accounts.season_secret.load()?);
+    require!(ctx.accounts.season.id == pl.season, GameError::BadAccount);
+    arena::check_builds(&b, pl.season, &pl.owner)?;
+    check_season_secret(&ss, pl.season)?;
+    let (run, rules, day) = my_build(&b, slot as usize)?;
+    arena::check_runs(&ix, pl.season, rules)?;
+    if pl.duel_cand_run != run {
+        let owner = pl.owner;
+        let h = draw(&ss, &owner, pl.duel_no ^ run.rotate_left(16), 4);
+        pl.duel_cand = [Pubkey::default(); CANDS];
+        pl.duel_cand_n = ix.roll(day, &owner, u64::from_le_bytes(h[..8].try_into().unwrap()), &mut pl.duel_cand) as u8;
+        pl.duel_cand_run = run;
+    }
+    Ok(())
+}
+
+/// `kind` DUEL_KIND_BUILD: `arg` = my ghost slot (0..MAX_GHOSTS) in my Builds, the remaining accounts = the Builds of
+/// the wallets `duel_roll` rolled for it, in order; DUEL_KIND_REMATCH: `arg` = the defense result's number
+/// (DefEntry.n), the remaining account = the attacker's Builds
 pub fn do_duel(ctx: Context<Duel>, kind: u8, arg: u16) -> Result<()> {
     season_active(&ctx.accounts.season)?;
     let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
-    let mut pool = ctx.accounts.pool.load_mut()?;
+    let mut b = ctx.accounts.builds.load_mut()?;
     require!(ctx.accounts.season.id == pl.season, GameError::BadAccount);
-    check_pool(&pool, pl.season)?;
-    require!(pool.shard == pl.shard, GameError::BadAccount);
+    arena::check_builds(&b, pl.season, &pl.owner)?;
     let ss = ctx.accounts.season_secret.load()?;
-    require!(ss.magic == SSECRET_MAGIC && ss.season == pl.season && ss.set == 1, GameError::BadAccount);
+    check_season_secret(&ss, pl.season)?;
     let mut p = town::profile_mut(&ctx.accounts.profile, &ctx.accounts.owner)?;
     town::check_profile_of(&p, &pl.owner)?;
 
     let now = town::now_ms()?;
     let today = climb::game_day(now) as u16;
-    let me_seat = pl.seat as usize;
-    require!(me_seat < pool.used as usize, GameError::BadAccount);
     let rematch = kind == DUEL_KIND_REMATCH;
     require!(kind == DUEL_KIND_BUILD || rematch, GameError::BadArgs);
     let counted = !rematch && u16::from_le_bytes(p.duel_day) != today + 1;
@@ -59,30 +95,23 @@ pub fn do_duel(ctx: Context<Duel>, kind: u8, arg: u16) -> Result<()> {
         pl.duel_prac = 0;
     }
     require!(counted || pl.duel_prac < DUEL_PRACTICE_PER_DAY, GameError::NoRuns);
-
-    // every draw of this duel: H(season secret, owner, duel_no, salt); `salt` tells the draws of one duel apart
-    let (secret, owner, dno) = (ss.secret, pl.owner, pl.duel_no);
-    let rnd = |salt: u8| u32_of(&hashv(&[&b"mochi-duel"[..], &secret[..], owner.as_ref(), &dno.to_le_bytes()[..], &[salt][..]]).to_bytes());
+    let (owner, dno) = (pl.owner, pl.duel_no);
+    let rnd = |salt: u8| u32_of(&draw(&ss, &owner, dno, salt));
 
     // ---- the two sides ----
-    let (mine, opp, day, rules, opp_seat): (Build, Build, u8, u8, u8);
+    let (mine, opp, day, rules, who): (Build, Build, u8, u8, Option<Pubkey>);
     if rematch {
-        let d = &pool.def[me_seat];
         require!(arg != 0, GameError::BadArgs);
-        let e = d.log.iter().find(|e| e.n == arg).copied().ok_or(GameError::BadStatus)?;
+        let e = b.def.iter().find(|e| e.n == arg).copied().ok_or(GameError::BadStatus)?;
         require!(e.flags & (DEF_WON | DEF_REMATCHED) == 0, GameError::BadStatus);
-        // the attacker's ghost must be in this pool: a rematch against another shard's attacker is not offered (its
-        // pool is not among this instruction's accounts; the client hides the button)
-        let (o_shard, os) = ((e.opp_ref as usize / SEATS) as u16, e.opp_ref as usize % SEATS);
-        require!(o_shard == pool.shard, GameError::WrongShard);
-        require!(os < pool.used as usize && os != me_seat && pool.owners[os] != pl.owner, GameError::BadStatus);
-        let og = ghost_set(&pool, os);
-        let k = (0..MAX_GHOSTS).find(|&k| og.refs[k].live == 1 && og.refs[k].run_no == e.opp_run).ok_or(GameError::BadStatus)?;
+        arena::check_cands(&[e.opp], ctx.remaining_accounts, pl.season)?;
+        let their = arena::view(&ctx.remaining_accounts[0])?;
+        let k = (0..MAX_GHOSTS).find(|&k| their.set().refs[k].live == 1 && their.set().refs[k].run_no == e.opp_run).ok_or(GameError::BadStatus)?;
         rules = if e.flags & DEF_SPRINT != 0 { RULES_SPRINT } else { RULES_CLASSIC };
         day = e.day;
-        opp = og.build(k, day);
+        opp = their.set().build(k, day);
         // my side: my ghost of those rules nearest the day, the same hero first (routes/duel.ts rematchBuild)
-        let mg = ghost_set(&pool, me_seat);
+        let mg = b.set();
         let rank = |j: usize| {
             let r = &mg.refs[j];
             (r.end_day as i32 - day as i32).unsigned_abs() * 2 + if r.hero == e.hero { 0 } else { 1 }
@@ -92,46 +121,30 @@ pub fn do_duel(ctx: Context<Duel>, kind: u8, arg: u16) -> Result<()> {
             .min_by_key(|&j| (rank(j), u32::MAX - mg.refs[j].run_no))
             .ok_or(GameError::BadStatus)?;
         mine = mg.build(j, core::cmp::min(day, mg.refs[j].end_day));
-        opp_seat = os as u8 + 1;
-        pool.def[me_seat].log[(e.n as usize) % DEF_LOG].flags |= DEF_REMATCHED;
+        who = Some(e.opp);
+        b.def[(e.n as usize) % DEF_LOG].flags |= DEF_REMATCHED;
     } else {
-        let mg = ghost_set(&pool, me_seat);
-        let k = arg as usize;
-        require!(k < MAX_GHOSTS && mg.refs[k].live == 1, GameError::BadStatus);
-        let r = mg.refs[k];
-        rules = if r.rules == RULES_SPRINT { RULES_SPRINT } else { RULES_CLASSIC };
-        day = r.end_day;
-        mine = mg.build(k, day);
+        let (run, ru, d) = my_build(&b, arg as usize)?;
+        (rules, day) = (ru, d);
+        mine = b.set().build(arg as usize, day);
+        require!(pl.duel_cand_run == run, GameError::WrongOpponent);
+        arena::check_cands(&pl.duel_cand[..pl.duel_cand_n as usize], ctx.remaining_accounts, pl.season)?;
         // another player's ghost of these rules that reached this day; another hero than mine first (avoidMirror)
-        let mut all: u64 = 0;
-        let mut other: u64 = 0;
-        for seat in 0..pool.used as usize {
-            if seat == me_seat {
-                continue;
-            }
-            let gs = ghost_set(&pool, seat);
-            for j in 0..MAX_GHOSTS {
-                let g = &gs.refs[j];
-                if g.live == 1 && g.end_day >= day && (g.rules == RULES_SPRINT) == sprint_of(rules) {
-                    all |= 1 << (seat * MAX_GHOSTS + j);
-                    if g.hero != mine.hero {
-                        other |= 1 << (seat * MAX_GHOSTS + j);
-                    }
-                }
-            }
-        }
-        let pick_from = if other != 0 && rnd(1) % 2 == 0 { other } else { all };
-        if pick_from != 0 {
-            let n = rnd(2) % pick_from.count_ones();
-            let bit = (0..64).filter(|i| pick_from & (1u64 << i) != 0).nth(n as usize).unwrap_or(0);
-            opp = ghost_set(&pool, bit / MAX_GHOSTS).build(bit % MAX_GHOSTS, day);
-            opp_seat = (bit / MAX_GHOSTS + 1) as u8;
+        let got = {
+            let loaded = ctx.remaining_accounts.iter().map(arena::view).collect::<Result<Vec<_>>>()?;
+            let refs: Vec<&Builds> = loaded.iter().map(|x| &**x).collect();
+            let avoid = if rnd(1) % 2 == 0 { Some(mine.hero) } else { None };
+            arena::pick(&refs, &owner, rules, day, avoid, &mut 0, &mut ((rnd(2) as u64) << 8 | 1)).map(|x| (x.build, refs[x.cand].owner))
+        };
+        if let Some((o, w)) = got {
+            (opp, who) = (o, Some(w));
         } else {
             let d = (day as usize).clamp(1, BOT_DAYS) - 1;
             let bots = if sprint_of(rules) { &SPRINT_BOT_BUILDS } else { &BOT_BUILDS };
-            opp = bots[d][(rnd(3) % BOT_K as u32) as usize];
-            opp_seat = 0;
+            (opp, who) = (bots[d][(rnd(3) % BOT_K as u32) as usize], None);
         }
+        pl.duel_cand_run = 0;
+        pl.duel_cand_n = 0;
     }
 
     let seed = rnd(0);
@@ -160,20 +173,34 @@ pub fn do_duel(ctx: Context<Duel>, kind: u8, arg: u16) -> Result<()> {
     let day_won = if counted { if won { DUEL_DAY_WON } else { 0 } } else { pl.duel_flags & DUEL_DAY_WON };
     pl.duel_flags = if counted { DUEL_COUNTED } else { 0 } | if rematch { DUEL_REMATCH } else { 0 } | if sp { DUEL_SPRINT } else { 0 } | day_won;
     pl.duel_paid = wood as u8;
-    pl.duel_opp_seat = opp_seat;
+    pl.duel_opp_seat = who.is_some() as u8;
+    pl.duel_opp_owner = who.unwrap_or_default();
     pl.duel_me = build_bytes(&mine);
     pl.duel_opp = build_bytes(&opp);
     Ok(())
 }
 
-/// owner or session key, their Player (season), its pool shard, the season secret (the seed), the wallet's Profile
+/// duel_roll: owner or session key, their Player and Builds, the index of the build's rules, the season secret
+#[derive(Accounts)]
+pub struct DuelRoll<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut)]
+    pub player: AccountLoader<'info, Player>,
+    pub builds: AccountLoader<'info, Builds>,
+    pub runs: AccountLoader<'info, RunIndex>,
+    pub season: Account<'info, GameSeason>,
+    #[account(seeds = [b"season_secret".as_ref(), &season.id.to_le_bytes()], bump)]
+    pub season_secret: AccountLoader<'info, SeasonSecret>,
+}
+
+/// owner or session key, their Player (season) and Builds, the season secret (the seed), the wallet's Profile
 #[derive(Accounts)]
 pub struct Duel<'info> {
     pub owner: Signer<'info>,
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
     #[account(mut)]
-    pub pool: AccountLoader<'info, Pool>,
+    pub builds: AccountLoader<'info, Builds>,
     #[account(mut)]
     pub profile: AccountLoader<'info, Profile>,
     pub season: Account<'info, GameSeason>,

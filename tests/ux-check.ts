@@ -8,6 +8,7 @@
 // Part of npm test.
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
+import { setLangValue } from '../src/shared/i18n';
 import type { TitleId } from '../src/shared/rank';
 
 // the web modules import their CSS (Vite bundles it): in Node a .css import is an empty module,
@@ -48,6 +49,29 @@ const check = (name: string, ok: boolean, info = '') => {
 };
 const has = (html: string, s: string) => html.includes(s);
 const escTxt = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+// ---------- a Ranked score on chain reads the same on the profile, the leaderboard and the wallet panel ----------
+{
+  const { bestRunText, runOfScore } = await import('../src/web/features/chain/runScore');
+  const { leaderboardPage } = await import('../src/web/features/records/pages');
+  setLangValue('en');
+  // the row of season 7's board (onchain/docs/DEVNET-LAYOUT8.md): score 59287, 5 wins, 8 losses
+  check('score: 59287 = 5 wins, 8 losses, day 13', JSON.stringify(runOfScore(59287)) === '{"wins":5,"losses":8,"day":13}');
+  check('score: a perfect run', bestRunText(10 * 10_000 + 100 * 100 + 90) === '10W · 0L · day 10', bestRunText(110_090));
+  // every result a run can end with reads back exactly (program lib.rs run_score)
+  let wrong = '';
+  for (let w = 0; w <= 10; w++) for (let l = 0; l <= 16; l++) for (let d = 1; d <= 30; d++) {
+    const r = runOfScore(w * 10_000 + (100 - l) * 100 + (100 - d));
+    if (r.wins !== w || r.losses !== l || r.day !== d) wrong ||= `${w}/${l}/${d} read as ${r.wins}/${r.losses}/${r.day}`;
+  }
+  check('score: every wins / losses / day reads back exactly', !wrong, wrong);
+  check('score: no finished Ranked run', bestRunText(0) === 'none yet');
+  const lb = { entries: [{ rank: 1, name: 'Mochi#1A2B', score: 59287, wins: 5, losses: 8, day: 13, me: true }], chain: { note: 'from the chain' } };
+  const html = leaderboardPage('moon', lb, false, []);
+  check('leaderboard on chain: wins, losses and day, never the raw score or Moon Points', !/59,?287|Moon Points/.test(html) && html.includes('<b>5</b><span>W</span><em>8</em><span>L</span><span>day 13</span>'));
+  const server = leaderboardPage('moon', { entries: [{ rank: 1, name: 'A', score: 340, pts: 340 }], moon: { on: true, start: 1 } }, false, []);
+  check('leaderboard on the server: Moon Points as before', server.includes('<b>340</b>'));
+}
 
 // ---------- 1. title conditions ----------
 const RK = await import('../src/shared/rank');
@@ -195,6 +219,21 @@ const D = await import('../src/web/features/demo/demoSim');
   check('chain: the setup approval says how long the player has', /approve within 30 s/.test(ch));
   const hk = fs.readFileSync('src/web/ui/hotkeys.ts', 'utf8');
   check('key caps the page adds are marked, so the DOM patch never stacks caps', /kb\.dataset\.deco = '1'/.test(hk));
+}
+
+// ---------- names: a player is never shown as a wallet address ----------
+{
+  const { namelessTag } = await import('../src/web/features/chain/chain');
+  const { profilePage } = await import('../src/web/features/records/pages');
+  setLangValue('en');
+  const key = '5tLDg7c2cY7m1Q9sPq3uXh8w4nRkZbVtJeAoFNXi';
+  check('names: no name yet reads as a player, not an address', namelessTag(key) === 'Player FNXi', namelessTag(key));
+  const p = { runs: 1, wins: 5, losses: 8, stardust: 0, bestWins: 5, last: [], local: true };
+  const page = (naming?: 'rename' | 'choose' | 'fixed') => profilePage(p, 'Mochi#1A2B', false, undefined, '', naming);
+  check('profile: the claimed name is the title', page('fixed').includes('Mochi#1A2B</h2>'));
+  check('profile: a claimed name is for good, no rename box', !/data-a="(rename|chainName)"/.test(page('fixed')));
+  check('profile: a wallet with no name can choose one', page('choose').includes('data-a="chainName"') && !page('choose').includes('data-a="rename"'));
+  check('profile: the server game still renames', page().includes('data-a="rename"') && !page().includes('data-a="chainName"'));
 }
 
 if (fails) {

@@ -12,7 +12,7 @@ export async function chainTowerLeaderboard(): Promise<Leaderboard> {
   if (!c) return { entries: [], chain: { note: L('ยังไม่ได้เชื่อมต่อเชน', 'Not connected to the chain yet') } };
   const fair = (await readBoard(c.cfg.season)).fair;
   return {
-    entries: fair.map((r, i) => ({ rank: i + 1, name: r.me ? L('คุณ', 'You') : r.name, score: r.score, floor: r.floor, hero: r.team[0], me: r.me })),
+    entries: fair.map((r, i) => ({ rank: i + 1, name: r.name, score: r.score, floor: r.floor, hero: r.team[0], me: r.me })),
     chain: { note: L('กระดาน Fair ของหอคอย อ่านจากเชน', 'The Tower’s Fair board, read from the chain') },
   };
 }

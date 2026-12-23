@@ -22,7 +22,8 @@ export const NOTES: Note[] = [
     date: '2026-12-23',
     th: [
       'ผู้เล่นใหม่: ลองสู้กับอัศวินได้เลยก่อนล็อกอิน แล้วเล่นต่อด้วยอีเมล Google หรือ Phantom',
-      'เกมบนเชน: เจอคู่ต่อสู้ได้จากทั้งซีซัน และเล่นต่อได้แม้เน็ตช้าหรือหลุด',
+      'ซีซัน 9 บนเชน: ไม่จำกัดจำนวนผู้เล่น คู่ต่อสู้มาจากรอบที่ผู้เล่นจริงไปถึงวันนั้น เจอบอทเฉพาะเมื่อยังไม่มีใครไปถึง',
+      'เกมบนเชน: เล่นต่อได้แม้เน็ตช้าหรือหลุด',
       'กระดานผู้นำและโปรไฟล์บนเชนแสดงชื่อผู้เล่น พร้อมผลชนะ แพ้ และวันที่จบ',
       'หอคอยบนเชนให้ผงดาวทุกชั้น และดูรางวัลของแต่ละชั้นได้',
       'กราฟิกระดับต่ำเบาลง และเกมพักเองเมื่อไม่มีใครเล่น',
@@ -30,7 +31,8 @@ export const NOTES: Note[] = [
     ],
     en: [
       'New players: try fights with the Knight before you log in, then play on with email, Google or Phantom',
-      'On-chain game: meet opponents from the whole season, and keep playing through a slow or dropped connection',
+      'Season 9 on chain: no player limit. You meet runs of real players who reached that day, and a bot only when nobody has yet',
+      'On-chain game: keep playing through a slow or dropped connection',
       'On-chain leaderboards and profile show player names, with wins, losses and the day a run ended',
       'The on-chain Tower pays stardust on every floor, and you can see what each floor gives',
       'The low graphics setting is lighter, and the game rests when nobody plays',

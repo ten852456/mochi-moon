@@ -102,7 +102,8 @@ program and season 8 were not touched.
 
 ### Season 9 on the game's program (2026-12-23)
 
-- Season 8 closed first: 26 of 26 players refunded, 0.479369392 of 0.479629904 SOL (the rest is MagicBlock's fee).
+- Season 8 closed first: 26 of 26 players refunded, 0.479369392 of 0.479629904 SOL (about 0.00001 a player was gone
+  from the accounts before they closed; not traced further).
 - 50 wallets, second run (two browser wallets in the season too): 653 of 655 fights against players, 748 of 748
   requests answered, 16 of 17 checks. The failed one: a bot on day 17 although 4 wallets were rolled. After the
   last-chance loss the next wallets are rolled for the day just played, so none may reach the next one. At most once a

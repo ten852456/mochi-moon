@@ -46,6 +46,7 @@ pub mod market;
 pub mod duel;
 pub use duel::*;
 /// the public board: name, score, wins, losses and final build of each best finished Ranked run (no lasting replays)
+pub mod arena;
 pub mod board;
 /// seasons: Config, the Game Admin and TEE Operator, the season lifecycle (docs/design/SEASON-ADMIN.md)
 pub mod season;
@@ -1063,6 +1064,33 @@ pub mod mochi_game {
     }
 
     // ---------------- bench only (feature "bench"): replay recorded runs exactly ----------------
+    /// compute of matchmaking without seats (arena.rs): remaining accounts = `n` candidates' Builds. `roll` = 1: also roll
+    /// the next fight's candidates from the index
+    #[cfg(feature = "bench")]
+    pub fn bench_match(ctx: Context<BenchMatch>, day: u8, seed: u64, roll: u8) -> Result<()> {
+        let views = ctx.remaining_accounts.iter().map(AccountLoader::<arena::Builds>::try_from).collect::<Result<Vec<_>>>()?;
+        let loaded = views.iter().map(|v| v.load()).collect::<Result<Vec<_>>>()?;
+        let refs: Vec<&arena::Builds> = loaded.iter().map(|v| &**v).collect();
+        let (me, mut seen, mut r) = (ctx.accounts.signer.key(), 0u64, seed | 1);
+        let p = arena::pick(&refs, &me, RULES_CLASSIC, day, &mut seen, &mut r);
+        require!(p.is_some() || refs.is_empty(), GameError::BadStatus);
+        core::hint::black_box(&p);
+        if roll == 1 {
+            let mut out = [Pubkey::default(); arena::CANDS_MAX];
+            let n = refs.len();
+            let got = ctx.accounts.index.load()?.roll(day + 1, &me, r, &mut out[..n]);
+            require!(got > 0, GameError::BadStatus);
+            core::hint::black_box(&out);
+        }
+        Ok(())
+    }
+    /// compute and write contention of filing a finished run (arena::keep_run)
+    #[cfg(feature = "bench")]
+    pub fn bench_keep(ctx: Context<BenchKeep>, run_no: u32, end_day: u8, journal: Vec<u8>) -> Result<()> {
+        let (mut b, mut own, mut other) = (ctx.accounts.builds.load_mut()?, ctx.accounts.index.load_mut()?, ctx.accounts.other.load_mut()?);
+        arena::keep_run(&mut b, &mut own, &mut other, run_no, 0, end_day, &journal, RULES_CLASSIC);
+        Ok(())
+    }
     #[cfg(feature = "bench")]
     pub fn bench_begin(ctx: Context<PlayerSeason>, seed: u32, secret: u32, hero: u8) -> Result<()> {
         let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
@@ -1150,6 +1178,24 @@ pub mod mochi_game {
         }
         Ok(())
     }
+}
+
+#[cfg(feature = "bench")]
+#[derive(Accounts)]
+pub struct BenchMatch<'info> {
+    pub signer: Signer<'info>,
+    pub index: AccountLoader<'info, arena::RunIndex>,
+}
+#[cfg(feature = "bench")]
+#[derive(Accounts)]
+pub struct BenchKeep<'info> {
+    pub signer: Signer<'info>,
+    #[account(mut)]
+    pub builds: AccountLoader<'info, arena::Builds>,
+    #[account(mut)]
+    pub index: AccountLoader<'info, arena::RunIndex>,
+    #[account(mut)]
+    pub other: AccountLoader<'info, arena::RunIndex>,
 }
 
 #[cfg(feature = "cuprof")]

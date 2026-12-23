@@ -1,7 +1,7 @@
 # Matchmaking without seats (layout 9, season 9)
 
 Branch `feat/unlimited-players`, from `main` de1360d. Replaces the pool shards of [MATCHMAKING.md](MATCHMAKING.md).
-**Status 2026-12-23: on devnet and the TEE (`CVDW5q…`, slot 536151836), season 9, played by staging v0.0.17.** Not on
+**Status 2026-12-23: on devnet and the TEE (`CVDW5q…`, slot 536174423), season 9, played by staging v0.0.17.** Not on
 the live site. Merged as #174 (approved by JJ).
 
 ## Why
@@ -107,10 +107,22 @@ program and season 8 were not touched.
 - 50 wallets, second run (two browser wallets in the season too): 653 of 655 fights against players, 748 of 748
   requests answered, 16 of 17 checks. The failed one: a bot on day 17 although 4 wallets were rolled. After the
   last-chance loss the next wallets are rolled for the day just played, so none may reach the next one. At most once a
-  run; fixed on branch `fix/next-fight-day`, not deployed.
+  run; fixed in #177, see below.
 - The first run's 4 failed checks were the script's: it took itself to be alone in the season. It now counts the other
   players.
 - Staging in a browser: 45/45 with a new wallet; 30/30 with a wallet that had a town and a name before.
+
+### The upgrade for #177, with season 9 running (2026-12-23)
+
+- Rehearsed on a separate devnet program first: upgraded while 20 wallets played, no request lost, no error. The old code
+  gave 5 of 17 fights after a last chance a wallet that had not reached the day; the new one 0 of 40.
+- Then on `CVDW5q…` with nobody in a run and nothing in the oracle's queue. The season's accounts were the same byte for
+  byte before and after. The TEE ran the new code about 15 s later.
+- After it, in season 9: 50 wallets 18/18, 634 of 634 fights against players, 37 after a last chance, 732 of 732 requests
+  answered. 40 Sprint runs: 260 of 260 fights against players, and 6 of 6 against bots on days nobody had reached.
+- **Going back:** deploy the build before it (1,377,656 B, sha256 `24072110…`); same layout, no season change. Tried on a
+  local validator. A program that grows needs `solana program extend` (at least 10,240 B) some seconds before the upgrade.
+- Public devnet now takes 20 `sendTransaction` in 10 s: `PAR=1 WAIT_MS=420` for `write-buffer.mjs`, one upload at a time.
 
 ## Cost
 

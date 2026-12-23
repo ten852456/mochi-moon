@@ -53,8 +53,8 @@ const MAGIC_VAULT = new PublicKey('MagicVau1t999999999999999999999999999999999')
 const MAGIC_PROGRAM = new PublicKey('Magic11111111111111111111111111111111111111');
 /** delegate / set_permission kinds (lib.rs) */
 const K = { SEASON_SECRET: 2, RANKING: 4, MONUMENT: 6, BOARD: 9, RUNS: 12 } as const;
-/** what a season's setup costs the Game Admin on devnet (2026-12-09: accounts 0.044 + delegation records 0.015 + fees) */
-export const SETUP_SOL = 0.06;
+/** what a season's setup costs the Game Admin on devnet (measured 2026-12-23, layout 9: 0.0908 with the delegations and fees) */
+export const SETUP_SOL = 0.09;
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const le = (n: number | bigint, bytes: number) => {

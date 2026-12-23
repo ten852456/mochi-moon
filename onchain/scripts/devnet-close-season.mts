@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import bs58 from 'bs58';
 import { ed25519 } from '@noble/curves/ed25519';
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { pacedFetch } from './paced-fetch.mjs';
 import { lifecycle, parseSeason, STATE } from './season-lifecycle.mjs';
 
 const ID = Number(process.argv[2]), OUT = process.argv[3], GO = process.argv.includes('--go'), END = process.argv.includes('--end');
@@ -46,7 +47,7 @@ const mk = (name: string, data: Buffer[], keys: ReturnType<typeof W>[]) => new T
 const tail = () => [R(MAGIC_PROGRAM), W(MAGIC_CONTEXT)];
 const me = admin.publicKey;
 
-const base = new Connection(RPC, { commitment: 'confirmed', disableRetryOnRateLimit: true });
+const base = new Connection(RPC, { commitment: 'confirmed', disableRetryOnRateLimit: true, ...(LOCAL ? {} : { fetch: pacedFetch(2) }) });
 async function teeConn(): Promise<Connection> {
   if (LOCAL) return base;
   const ch = await (await fetch(`${TEE}/auth/challenge?pubkey=${me.toBase58()}`)).json();

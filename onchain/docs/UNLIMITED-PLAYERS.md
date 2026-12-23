@@ -78,7 +78,24 @@ randomness. Two runs; numbers of the first, callback maximum of both:
 - any other account than the rolled ones, in a request or an answer, is refused (`WrongOpponent`)
 - fight callback: mean 84,913, maximum 218,755 CU
 
-**Not measured:** the MagicBlock TEE. Its scheduler and limits differ; check them on devnet before season 9.
+### Devnet, the MagicBlock TEE and the real VRF oracle (2026-12-23, `onchain/scripts/devnet-crowd.mts`)
+
+On a separate test program made from this build (`D2PJRSuYzMNxmoQKSxNMa6vA6PEngDX9hgxA8SdPzBJA`, 1,377,656 B); the game's
+program and season 8 were not touched.
+
+- **50 wallets, 17/17 checks:** 10 played at the same time, then 40. 662 of 663 fights met another player, one a bot.
+  4 wallets had finished a run before; season 1 of a new program starts with bots only.
+- All 700 results reached their owners; every run in the index was one its owner still keeps; nobody met their own run.
+- The oracle answered all 759 requests. 40 wallets finished at the same time: all saved in 14 s (this script held itself
+  to 20 calls a second to the TEE, so the times are the script's, not the TEE's).
+- Refused as they must be: other accounts than the rolled ones (request, duel), a second request at the same moment, a
+  second rematch of one result, a new run while results wait. An interrupted `finish_run` is completed by `post_defense`.
+- **6 wallets in a season made on the /admin page, 18/18:** the same, plus a guided run's training fight.
+- **A real browser with a stand-in Phantom, 45/45** (`/play`: setup, town, a whole Sprint, a Ranked run, Tower, Moon Duel,
+  profile, log out). That duel met the AI: nobody else had a Sprint build yet.
+- **/admin: a season created and started in 15 s**, 4 approvals, 0.0908 SOL.
+- The callback's compute can't be read: the TEE hides it. That every request was answered is the evidence that it
+  fits the oracle's 300,000 CU; the numbers above are from the local validator.
 
 ## Cost
 
@@ -92,7 +109,8 @@ A new wallet's setup on devnet, from the rates in `setupCost.ts` (`tests/chain-c
 
 That is 0.0110 more: `Builds` 0.0083 (rent 0.0051, back at season end; delegation 0.0032, spent) and the larger `Player`
 0.0027 (back at season end). Mainnet estimate: 0.0770 → 0.0955. On the local validator the wallet paid the priced setup
-to the lamport (`cost-e2e.mts`); the TEE part is not measured. The admin pays 2 indexes a season, whatever the number of players.
+to the lamport (`cost-e2e.mts`). Measured on devnet with the TEE: a fresh wallet in the browser spent 0.1367 with name, Tower
+and its fight storage, as priced; season and town accounts alone cost 0.0433. The admin pays 2 indexes a season, whatever the number of players.
 
 ## Limits
 
@@ -103,10 +121,28 @@ to the lamport (`cost-e2e.mts`); the TEE part is not measured. The admin pays 2 
 
 ## Release
 
-1. **Before the upgrade, with the old program:** end season 8, then `close_season`, `issue_proof`, `finalize_player` for
-   every player, `publish_root` and `clear_pool`. The new program refuses layout 8 accounts, so anything left open
-   keeps its owner's rent locked.
-2. Extend the program account: this build is 1,377,656 B, the deployed one has 1,346,431 B of room.
-3. Upgrade, then make season 9 (/admin → Seasons, or `devnet-new-season.mts`) and deploy the browser with it.
-4. On devnet + TEE before players come: `devnet-e2e.mts` (ported, not run), above all the fight callback with its 7
-   accounts through the real VRF oracle.
+Devnet program `CVDW5q…`. Rehearsed on a local validator with the program that is deployed today (season with 4 players
+closed, everyone refunded, upgrade, rewards claimed, towns and names unchanged, new season joined).
+
+**Before anything:** JJ's approval of this change. Agave **4.x** CLI (3.1 refuses this SBPFv3 build), about 3.63 SOL in
+the upgrade authority's wallet (3.55 for the upload buffer, returned by the upgrade, and about 0.08 for the longer account).
+
+1. **With the old program still deployed**, close season 8. Anyone's refund needs the old program: the new one cannot read
+   layout 8 accounts. Nobody can play from here until step 4.
+   ```bash
+   ADMIN_KEY=<game admin> npx tsx onchain/scripts/devnet-close-season.mts 8 season8.json              # the plan, sends nothing
+   ADMIN_KEY=<game admin> npx tsx onchain/scripts/devnet-close-season.mts 8 season8.json --end --go
+   ```
+   Every player gets their proof saved, their row finalized and their rent back; then the ranking root and the shards. It
+   can be started again after a stop and does not finish while a player is left. Do not upgrade before it says all are paid.
+2. `solana program extend <program> 31240`, then `solana program deploy` with `--use-rpc`. Public devnet refuses an
+   upload above about 40 transactions in 10 s: write the buffer first, slowly, and deploy from it.
+3. Check that the code on Solana and on the TEE is the build's (sha256).
+4. Season 9 on /admin → Seasons (or `devnet-new-season.mts`), and the matching website at the same time: the old site
+   cannot play on the new program, nor the new site on the old one.
+5. `devnet-e2e.mts` or a browser run on it before players are told.
+
+**Going back:** `deployed-layout8.so` is the build that runs today (1,346,416 B, sha256 `04178aab42b807d5…`; read from
+devnet, equal to the local layout 8 build). Deploy it over the new one (the longer account stays), start a new season with
+it and put the old website back. Close season 9 first, with the new program, or its players' rent is stuck. Season 8 itself
+does not come back: once closed it is over. Before step 1 nothing needs undoing.

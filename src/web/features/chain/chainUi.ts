@@ -3,6 +3,7 @@
  * state; Connect when logged out) and a profile window with what the chain holds for this player.
  * Self-contained DOM + CSS: the game's screens are not touched (the button moves itself into their bars).
  */
+import { bestRunText, runOfScore } from './runScore';
 import * as C from './chain';
 import { phantomInstalled, type WalletKind } from './ownerWallet';
 import { openChainSettings } from './chainSettings';
@@ -21,14 +22,6 @@ setInterval(() => { const s = C.chainStatus().state; if (badge && (s === 'connec
 /** set by the UI: log in (connect the wallet) and log out (forget this browser's session) */
 /** `login(kind)`: connect with that wallet (none: the one this browser used last) */
 let handlers: { login: (kind?: WalletKind) => void; logout: () => Promise<void>; take: () => void } = { login: () => {}, logout: async () => {}, take: () => {} };
-/** A board score (lib.rs run_score: wins × 10,000 + (100 − losses) × 100 + (100 − end day)) back as "8W · 7L · day 15". */
-export function bestRunText(score: number): string {
-  if (!score) return L('ยังไม่มี', 'none yet');
-  const wins = Math.floor(score / 10_000);
-  const losses = 100 - Math.floor((score % 10_000) / 100);
-  const day = 100 - (score % 100);
-  return L(`ชนะ ${wins} · แพ้ ${losses} · วัน ${day}`, `${wins}W · ${losses}L · day ${day}`);
-}
 
 export const setChainHandlers = (h: typeof handlers) => { handlers = h; };
 let modal: HTMLElement | null = null;
@@ -382,7 +375,7 @@ async function openModal() {
     <h3>⛓ ${L('โปรไฟล์บนเชน', 'On-chain profile')}</h3>
     <div class="sub">${myName ? `<b>${esc(myName)}</b> · ` : ''}${esc(p.network)} · ${L('ซีซัน', 'season')} ${p.season}</div>
     <div class="cm-tiles">
-      <div class="cm-tile"><b>${p.bestScore}</b><small>${L('คะแนนดีที่สุด', 'Personal best')}</small></div>
+      <div class="cm-tile"><b>${p.bestScore ? runOfScore(p.bestScore).wins : '–'}</b><small>${L('ชนะมากสุดในซีซัน', 'Season best wins')}</small></div>
       <div class="cm-tile"><b>${p.runsStarted}</b><small>${L('รอบที่เริ่ม', 'Runs started')}</small></div>
       <div class="cm-tile"><b>${p.ownerSol.toFixed(3)}</b><small>SOL</small></div>
     </div>

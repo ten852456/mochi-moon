@@ -424,10 +424,10 @@ const TABS: [Period, () => string][] = [
   ['tower', () => L('หอคอย', 'Tower')],
 ];
 /** what a row scores on each tab */
-function scoreOf(period: Period, e: LbEntry) {
+function scoreOf(period: Period, e: LbEntry, onChain = false) {
   if (period === 'moon') return `<b>${RU.pts(e.pts ?? e.score)}</b>`;
   if (period === 'tower') return `<b>F${e.floor ?? e.score}</b>`;
-  return `<b>${e.wins ?? e.score}</b><span>${L('ชนะ', 'W')}</span>${e.losses !== undefined ? `<em>${e.losses}</em><span>${L('แพ้', 'L')}</span>` : ''}`;
+  return `<b>${e.wins ?? e.score}</b><span>${L('ชนะ', 'W')}</span>${e.losses !== undefined ? `<em>${e.losses}</em><span>${L('แพ้', 'L')}</span>` : ''}${onChain && e.day ? `<span>${L(`วัน ${e.day}`, `day ${e.day}`)}</span>` : ''}`;
 }
 const titleLine = (e: LbEntry) => (e.card?.title ? `<small style="color:${RK.TITLE_BY_ID[e.card.title].color}">${esc(RU.titleText(e.card.title))}</small>` : '');
 
@@ -447,7 +447,9 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
   const gate = lb?.moon ?? RU.cachedRank()?.moon ?? null;
   const onChain = !!lb?.chain;
   const off = !onChain && period === 'moon' && gate?.on === false;
-  const sp: Period = off ? 'day' : period;
+  // the chain's Ranked board is wins / losses / end day too: its score is no Moon Points
+  const winLoss = off || (onChain && period !== 'tower');
+  const sp: Period = winLoss ? 'day' : period;
   const dot = (e: LbEntry, size: number) => (e.card && !e.card.off ? RU.moonDot(e.card.tier, size) : '');
   let body: string;
   let mine = '';
@@ -460,7 +462,7 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
               <span class="rk-av${e.card?.frame ? ' fr-' + e.card.frame : ''}">${e.hero && HEROES_BY_ID[e.hero] ? art(e.hero, 'tiny') : ''}${dot(e, 22)}</span>
               <span class="lb-pname${e.card?.tier === 'king' ? ' gold' : ''}">${esc(displayName(e.name))}${e.me ? you : ''}</span>
               ${titleLine(e)}
-              <span class="lb-pwins">${scoreOf(sp, e)}</span>${lbWatch(e)}<i class="lb-step">${e.rank}</i></div>`
+              <span class="lb-pwins">${scoreOf(sp, e, onChain)}</span>${lbWatch(e)}<i class="lb-step">${e.rank}</i></div>`
           : '<div class="lb-pod empty"></div>',
       )
       .join('')}</div>`;
@@ -470,7 +472,7 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
           .map(
             (e) => `<div class="lb-row${e.me ? ' me' : ''}" role="listitem"><span class="lb-rank">${e.rank}</span>${dot(e, 22) || '<span></span>'}
               <span class="lb-name"><b>${esc(displayName(e.name))}${e.me ? you : ''}</b>${titleLine(e) || (e.hero ? `<small>${esc(heroName(e.hero))}</small>` : '')}</span>
-              <span class="lb-wl">${scoreOf(sp, e)}${lbWatch(e)}</span></div>`,
+              <span class="lb-wl">${scoreOf(sp, e, onChain)}${lbWatch(e)}</span></div>`,
           )
           .join('')}</div>`
       : '';
@@ -480,12 +482,12 @@ export function leaderboardPage(period: Period, lb: Leaderboard | null, loading:
       const goal = me.goal ? `<div class="rk-goal">${L(`อีก ${RU.pts(me.goal.need)} แต้มติด ${me.goal.place} อันดับแรก → ฉายา "${RU.titleText(me.goal.title)}"`, `${RU.pts(me.goal.need)} more points to reach the top ${me.goal.place} → title "${RU.titleText(me.goal.title)}"`)}</div>` : '';
       const tier = me.card && !me.card.off ? ` · ${esc(RU.tierText(me.card.tier, me.card.step))}` : '';
       mine = `<div class="lb-mine rk-mine"><div class="rk-mine-row"><b class="lb-mine-r">${me.rank ? `#${me.rank}` : '–'}</b>${dot(me, 24)}
-        <span class="rk-mine-who"><b>${L('คุณ', 'You')}${tier}</b>${titleLine(me)}</span><span class="lb-wl">${scoreOf(sp, me)}</span></div>${goal}</div>`;
+        <span class="rk-mine-who"><b>${L('คุณ', 'You')}${tier}</b>${titleLine(me)}</span><span class="lb-wl">${scoreOf(sp, me, onChain)}</span></div>${goal}</div>`;
     } else
       mine = `<div class="lb-mine rk-mine none"><span class="lb-mine-s">${
-        period === 'day' ? L('ยังไม่มีรอบที่จบวันนี้: จบสักรอบเพื่อติดอันดับ', 'No finished run today yet: finish one to get ranked')
+        period === 'day' && !onChain ? L('ยังไม่มีรอบที่จบวันนี้: จบสักรอบเพื่อติดอันดับ', 'No finished run today yet: finish one to get ranked')
         : period === 'tower' ? L('ปีนหอคอยแบบนับคะแนนเพื่อติดอันดับ', 'Make a counted Tower climb to get ranked')
-        : off ? L('จบรอบแรงค์สักรอบเพื่อติดอันดับ', 'Finish a Ranked run to get ranked')
+        : winLoss ? L('จบรอบแรงค์สักรอบเพื่อติดอันดับ', 'Finish a Ranked run to get ranked')
         : L('จบรอบแรงค์สักรอบเพื่อรับแต้มจันทร์', 'Finish a Ranked run to earn Moon Points')
       }</span></div>`;
   } else if (loading) body = `<p class="muted">${L('กำลังโหลด…', 'Loading…')}</p>`;

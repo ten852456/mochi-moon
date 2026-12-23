@@ -123,6 +123,18 @@ if (runMax(12, Array(11).fill(2) as RunRecord).lastChance) bad.push('draws were 
   // a way dropped earlier never comes back
   if (spendCheck({ build: B, ledger: { 'supply:1': { spent: G + 7, paidSlots: 0, wishMarks: 1, freeMarks: 0 } } }, B, 10, rec).some((w) => w.opt === 'mark')) bad.push('ledger: a dropped way came back');
 }
+// stars in one day: what the gold and the shop rolls allow, not a flat 4 (which refused honest late days, 2026-12-23)
+{
+  const rec = Array(15).fill(1) as RunRecord;
+  const G = runMax(16, rec).gold;
+  const build = (n: number, star: number): Build => ({ hero: 'knight', skills: ['shield', 'bulwark', 'stoneskin', 'feast', 'cleanse'].slice(0, n).map((id) => ({ id, v: 'a1', ...(star ? { star } : {}) })) });
+  const fits = (n: number, star: number, left: number) => spendCheck({ build: build(n, 0), spent: G - left, paidSlots: 0 }, build(n, star), 16, rec).length > 0;
+  if (!fits(5, 1, 15)) bad.push('5 stars in a day (15 gold, no reroll needed) should pass');
+  if (fits(5, 1, 14)) bad.push('5 stars in a day passed with 14 gold (they cost 15)');
+  // 12 stars: 48 gold, and at least 2 paid rerolls to find them
+  if (!fits(4, 3, 50)) bad.push('12 stars in a day with the gold for them and 2 rerolls should pass');
+  if (fits(4, 3, 49)) bad.push('12 stars in a day passed without the gold for the rerolls');
+}
 let markChi = 0;
 // security review (round 9): the two wish-mark kinds of a run are independent (FNV low bits used to pair them)
 {

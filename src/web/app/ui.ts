@@ -56,6 +56,7 @@ import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
 import { skillIcon, towerMusic } from '../art/assets';
 import { L, getLang } from '../../shared/i18n';
 import { MARKS_EN } from '../i18n/i18n_en';
+import { bestRunText } from '../features/chain/runScore';
 import { chipText, displayName, onLang, runErr, withLang } from '../i18n/lang';
 import { onStagePlaced, panToWorld, setPanHooks, setView, stageView } from './layout';
 import { bonusRows, detailTipHTML, showingDetail, simpleDeltaHTML, simpleSkillHTML, simpleTipHTML } from '../ui/infoMode';
@@ -300,6 +301,13 @@ function loadRun(): R.RunState | null {
   }
 }
 /** the name sent to the server: "ผู้เล่น" (empty) makes the server pick a unique Mochi-1234 name */
+/** chain mode: the connected wallet's claimed name#TAG (features/chain/chainUi.ts setOnNamed) */
+let chainNamed: { owner: string; name: string } | null = null;
+/** the name on the player's own pages and cards: on chain the wallet's (none yet: null), else the server's */
+function myShownName(): string | null {
+  if (!chainOn()) return M.serverName() ?? playerName();
+  return chainNamed && chainNamed.owner === C?.chainInfo()?.owner ? chainNamed.name : null;
+}
 const playerName = () => (fetchStore(NAME_KEY) || 'ผู้เล่น').slice(0, 24);
 
 // ---------- helpers ----------
@@ -3119,7 +3127,7 @@ function renderOver() {
 /** The Build Card on the run-end screen (every finished run), with its "save image" button and the full list below. */
 function buildCardBlock(r: R.RunState) {
   const card = D.buildCardHTML({
-    hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won',
+    hero: r.hero, heroArt: heroArt(r.hero, '', myLook(r.hero, R.lookOf(r))), player: displayName(myShownName() ?? 'ผู้เล่น'), won: r.phase === 'won',
     wins: r.wins, losses: r.losses, winTarget: R.winTargetOf(r), skills: r.skills, relics: r.relics ?? [], log: r.log, rating: r.rating,
   });
   return `<div class="bc-wrap">${card}<div class="actions"><button data-a="saveBuild">${L('บันทึกการ์ด build เป็นรูป', 'Save the build card as an image')}</button></div>
@@ -3133,7 +3141,7 @@ function buildCardImage(r: R.RunState): BuildCardImage {
   return {
     runId: r.id, heroSvg: renderChibi(rollLook(r.hero, myLook(r.hero, R.lookOf(r)))), heroName: h.name,
     heroLine: `${LINE_NAME[h.line]} · ★ ${h.ult.name} ${lv ? `Lv${lv}` : L('ล็อก', 'locked')}`,
-    player: displayName(M.serverName() ?? playerName()), won: r.phase === 'won', wins: r.wins, losses: r.losses,
+    player: displayName(myShownName() ?? 'ผู้เล่น'), won: r.phase === 'won', wins: r.wins, losses: r.losses,
     skills: r.skills.map((k) => {
       const rar = rarityOf(k.id, k.v);
       const style = k.v ? SKILLS[k.id].tree[k.v[0] as 'a'].style ?? '' : '';
@@ -3156,7 +3164,7 @@ function cardData(r: R.RunState): CardData {
   const flawless = r.losses === 0;
   return {
     runId: r.id, heroSvg: renderChibi(rollLook(r.hero, myLook(r.hero, R.lookOf(r)))), heroName: HEROES_BY_ID[r.hero].name,
-    player: displayName(M.serverName() ?? playerName()), wins: r.wins, losses: r.losses, winTarget: R.winTargetOf(r),
+    player: displayName(myShownName() ?? 'ผู้เล่น'), wins: r.wins, losses: r.losses, winTarget: R.winTargetOf(r),
     streak: RC.bestStreakOf(r.log), skills: r.skills.map((k) => k.id), stars: r.skills.map((k) => k.star ?? 0), ...(rulesOf(r).id === 'sprint' ? { sprint: true } : {}),
     relics: (r.relics ?? []).map((id) => `${RELICS_BY_ID[id]?.icon ?? ''} ${L(RELICS_BY_ID[id]?.name[0] ?? id, RELICS_BY_ID[id]?.name[1] ?? id)}`),
     title: r.rules === 'sprint' ? (flawless ? L('สปรินต์ไร้พ่าย!', 'Flawless Sprint!') : L('จบสปรินต์ดวงจันทร์!', 'Moon Sprint cleared!')) : flawless ? L('มงกุฎไร้พ่าย!', 'Flawless crown!') : L('มงกุฎดวงจันทร์!', 'Moon crown!'),
@@ -3294,7 +3302,7 @@ function renderProfile() {
       if (view === 'profile') render();
     });
   }
-  return P.profilePage(profileData, M.serverName() ?? playerName(), profileLoading, myHeroArt, chainProfileCard());
+  return P.profilePage(profileData, myShownName() ?? 'ผู้เล่น', profileLoading, myHeroArt, chainProfileCard(), chainOn() ? (myShownName() ? 'fixed' : 'choose') : 'rename');
 }
 /** chain mode: the profile page's card of what the chain holds (best score, runs, wallet); read once per visit */
 let chainProf: Chain.ChainProfile | null = null;
@@ -3306,12 +3314,11 @@ function chainProfileCard(): string {
     void C.chainProfile().then((p) => { chainProf = p; if (view === 'profile') render(); }, () => {});
   }
   const p = chainProf;
-  const best = p ? `${Math.floor(p.bestScore / 100)} ${L('ชนะ', 'W')} · ${p.bestScore % 100} ${L('เลือด', 'HP')}` : '…';
+  const best = p ? bestRunText(p.bestScore) : '…';
   return `<section class="mm-card chain-prof"><h2>⛓ ${L('บนเชน', 'On chain')}</h2>
-    <p class="muted small">${L('ข้อมูลด้านล่างหน้านี้เป็นสถิติที่เซิร์ฟเวอร์จดไว้ ส่วนนี้อ่านจากเชนโดยตรง', 'The stats below are the server’s records; this card is read from the chain itself')}</p>
+    <p class="muted small">${L('ส่วนนี้อ่านจากเชนโดยตรง สถิติด้านล่างคือรอบที่เล่นในเบราว์เซอร์นี้', 'This card is read from the chain itself; the stats below are the runs played in this browser')}</p>
     <div class="cp-row"><span>${L('ดีที่สุดในซีซัน', 'Season best')}</span><b>${best}</b></div>
     <div class="cp-row"><span>${L('รอบที่เริ่ม', 'Runs started')}</span><b>${p ? p.runsStarted : '…'}</b></div>
-    <div class="cp-row"><span>${L('กระเป๋า', 'Wallet')}</span><b>${p ? `${p.owner.slice(0, 4)}…${p.owner.slice(-4)}` : '…'}</b></div>
     <button class="small" data-a="chainProfile">${L('เปิดโปรไฟล์บนเชน', 'Open the on-chain profile')}</button></section>`;
 }
 
@@ -3320,7 +3327,7 @@ function renderLeaderboard() {
     lbLoading = true;
     const period = lbPeriod;
     // chain mode: the live public board from chain data (Arena tabs); the Tower tab is unchanged
-    const read = chainOn() && period !== 'tower' ? CB.chainLeaderboard().catch(() => null) : M.getLeaderboard(period);
+    const read = chainOn() && period !== 'tower' ? CB.chainLeaderboard().catch(() => ({ entries: [], chain: { note: L('อ่านกระดานจากเชนไม่ได้ตอนนี้ ลองเปิดใหม่อีกครั้ง', 'Could not read the board from the chain right now: open it again') } })) : M.getLeaderboard(period);
     void read.then((lb) => {
       if (period !== lbPeriod) return;
       lbLoading = false;
@@ -4459,6 +4466,9 @@ function onClick(ev: Event) {
       profileData = null; // refresh on every visit
       view = 'profile';
       break;
+    case 'chainName':
+      void CU.askName();
+      return;
     case 'chainProfile':
       void CU.openChainProfile();
       return;
@@ -5390,7 +5400,7 @@ async function chainBoot(interactive = false, take = false, kind?: WalletKind) {
         render();
       });
       // the wallet's name#TAG (chosen once at its first connect) is the player's name in this mode
-      ui.setOnNamed((n) => { store(NAME_KEY, n); if (view === 'title' || view === 'profile') render(); });
+      ui.setOnNamed((n) => { store(NAME_KEY, n); chainNamed = { owner: C.chainInfo()?.owner ?? '', name: n }; lbData = null; if (view === 'title' || view === 'profile') render(); });
       // the town actions shown at once have all landed: show the chain's town in place of the prediction
       C.onChainTownConfirmed(() => { void FU.reloadFarm(() => { if (view === 'town') render(); }); });
       // a town action shown at once was refused when it reached the chain: say so, show the chain's town again

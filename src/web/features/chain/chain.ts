@@ -1726,6 +1726,23 @@ export async function chainNameOf(o: PublicKey): Promise<string | null> {
   names.set(k, n);
   return n;
 }
+/** what a wallet with no name is shown as: "Player 3xTb", never its address */
+export const namelessTag = (key: string) => `${L('ผู้เล่น', 'Player')} ${key.slice(-4)}`;
+/**
+ * The names a board shows, by wallet: the claimed name#TAG, else `namelessTag`. One batched read for the wallets this
+ * page has not read yet. A board never fails or waits long for its names: with no answer in `ms` the rows show the tag.
+ */
+export async function chainBoardNames(keys: string[], ms = 4000): Promise<Map<string, string>> {
+  const ask = [...new Set(keys)].filter((k) => !names.get(k));
+  if (ask.length) {
+    const read = async () => {
+      const accs = await base.getMultipleAccountsInfo(ask.map((k) => pnamePda(new PublicKey(k))), 'confirmed');
+      accs.forEach((a, i) => names.set(ask[i], a ? readName(new Uint8Array(a.data)) : null));
+    };
+    await within(read(), ms, 'Solana RPC (names)').catch((e) => console.warn('[chain] names', e));
+  }
+  return new Map(keys.map((k) => [k, names.get(k) ?? namelessTag(k)]));
+}
 /** this wallet's name#TAG, null until it chose one */
 export const chainMyName = () => (owner ? chainNameOf(owner) : Promise.resolve(null));
 /**

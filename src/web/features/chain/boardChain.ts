@@ -6,12 +6,13 @@
 // No lasting replays: the last fight of a run in progress is replayed from the player's own private Player
 // (chain.ts chainReadLastFight). Byte layouts follow program src/lib.rs (Ranking, Entry), src/arena.rs (Builds), engine src/ghost.rs.
 import { PublicKey } from '@solana/web3.js';
+import { runOfScore } from './runScore';
 import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS } from '../../../sim/skills';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import { L } from '../../../shared/i18n';
 import type { LbEntry, Leaderboard, Scout } from '../records/meta';
-import { buildOf, chainParts, chainPlayerBytes, keysAt, PLAYER_OFF } from './chain';
+import { buildOf, chainBoardNames, chainParts, chainPlayerBytes, keysAt, PLAYER_OFF } from './chain';
 
 // ---------------- the ghost journal (engine ghost.rs) → a 93-byte engine Build → buildOf ----------------
 const MAX_SKILLS = 8;
@@ -143,19 +144,23 @@ const parts = () => {
 export async function chainLeaderboard(): Promise<Leaderboard> {
   const c = parts();
   const a = await c.game.getAccountInfo(c.pda([c.enc('ranking'), c.u32(c.cfg.season)]), 'confirmed');
-  if (!a) return { entries: [] };
+  const chain = { note: L('รอบแรงค์ที่ดีที่สุดของแต่ละคนในซีซันนี้ อ่านจากเชน: ชนะมากก่อน แพ้น้อยกว่า แล้วจบเร็วกว่า', "Each player's best Ranked run this season, read from the chain: most wins, then fewest losses, then the earlier day") };
+  if (!a) return { entries: [], chain };
   const rows = decodeRanking(new Uint8Array(a.data));
   const me = c.owner.toBase58();
+  // a row keeps the name its run ended with: a player who chose one later is looked up
+  const late = await chainBoardNames(rows.filter((r) => !r.name).map((r) => r.player.toBase58()));
   const entries: LbEntry[] = rows.map((r, i) => {
     const key = r.player.toBase58();
     return {
-      rank: i + 1, name: r.name || `${key.slice(0, 4)}…${key.slice(-4)}`, score: r.score, wins: r.wins, losses: r.losses,
+      rank: i + 1, name: r.name || late.get(key)!, score: r.score, wins: r.wins, losses: r.losses,
       ...(r.build ? { hero: r.build.hero, build: r.build } : {}),
       ...(key === me ? { me: true } : {}),
       card: null,
+      day: runOfScore(r.score).day,
     };
   });
-  return { entries, players: rows.length, scoreLabel: L('ชนะมากสุด แล้วแพ้น้อยสุด', 'most wins, then fewest losses'), me: entries.find((e) => e.me) };
+  return { entries, players: rows.length, chain, scoreLabel: L('ชนะมากสุด แล้วแพ้น้อยสุด', 'most wins, then fewest losses'), me: entries.find((e) => e.me) };
 }
 
 /** Scout on chain: the lines of the runs the next fight picks from (the rolled wallets' saved runs of these rules that

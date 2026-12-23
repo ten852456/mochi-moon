@@ -30,6 +30,10 @@ const S = __SITE__;
 
 /** [Thai, English] list rows; <b> marks the thing to tap or look for */
 const TRY: [string, string][] = [
+  [
+    '<b>ล็อกอินและขอ SOL ทดสอบ</b>: หลังไฟต์ทดลอง เลือกอีเมล Google หรือ Phantom ถ้าเกมบอกว่า SOL ไม่พอ คัดลอกที่อยู่ wallet เปิด <a href="https://faucet.solana.com/" target="_blank" rel="noopener">faucet.solana.com</a> เลือก Devnet แล้วขอตามจำนวนที่เกมบอก กลับมาที่แท็บเกม เกมตรวจยอดให้เอง ทำครั้งเดียว',
+    '<b>Log in and get test SOL</b>: after the demo, pick email, Google or Phantom. If the game says you need SOL, copy your wallet address, open <a href="https://faucet.solana.com/" target="_blank" rel="noopener">faucet.solana.com</a>, choose Devnet and ask for the amount the game shows. Come back to the game tab: it checks by itself. You do this once.',
+  ],
   ['<b>ดูเรื่องเปิด</b> (หรือกดข้าม) แล้วเล่น<b>บทสอนสั้นๆ</b>ให้จบ ใช้เวลาราว 2 นาที', '<b>Watch the opening story</b> (or skip it), then finish the <b>short guide</b>. About 2 minutes.'],
   [
     `<b>เล่น Arena 1 รอบ</b>: เลือกฮีโร่ 1 ใน ${S.choices} ตัว ซื้อสกิลทุกวัน แล้วกดสู้ ชนะ ${S.wins} ครั้งคือผ่าน พลังชีวิตของรอบมี ${S.hp}`,
@@ -48,8 +52,8 @@ const TELL: [string, string][] = [
 ];
 const KNOWN: [string, string][] = [
   [
-    '<b>ยังไม่มีบัญชี</b>: ความคืบหน้าผูกกับเบราว์เซอร์เครื่องนี้ ถ้าล้างข้อมูลเว็บ ใช้โหมดไม่ระบุตัวตน หรือเปลี่ยนเครื่อง จะเริ่มใหม่',
-    '<b>No accounts yet</b>: your progress lives in this browser. Clearing site data, a private window or another device starts over.',
+    '<b>ความคืบหน้าอยู่กับ wallet</b>: เปลี่ยนเครื่องหรือล้างข้อมูลเว็บแล้ว ล็อกอินด้วย wallet เดิมเพื่อเล่นต่อ ส่วนประวัติรอบในหน้าโปรไฟล์อยู่ในเบราว์เซอร์นี้เท่านั้น',
+    '<b>Your progress is on your wallet</b>: on another device, or after clearing site data, log in with the same wallet. The run history on the profile page stays in this browser only.',
   ],
   ['<b>เป็นเกมต้นแบบ</b>: ตัวเลขสมดุลยังเปลี่ยนได้ และความคืบหน้าอาจถูกล้างระหว่างรอบทดสอบ', '<b>It is a prototype</b>: balance numbers still change, and progress may be reset between test rounds.'],
   ['<b>ไม่มีเงินจริง</b>ในรอบทดสอบ: ไม่ต้องจ่าย และไม่มีอะไรแลกเป็นเงินได้ ตลาดพระจันทร์ (ถ้าเปิด) ใช้เงินทดลอง', '<b>No real money</b> in the playtest: nothing to pay and nothing to cash out. The Moon Market, where it is open, uses play money.'],
@@ -78,8 +82,8 @@ function render() {
   <main>
     <h1>${t('ขอบคุณที่มาช่วยทดสอบ', 'Thank you for testing')}</h1>
     <p class="lead">${t(
-      'Mochi Moon เป็นเกมออโต้แบทเลอร์แนวอบอุ่น มีเมืองที่ทำงานให้ตอนคุณไม่อยู่ เล่นฟรี ไม่ต้องสมัคร ไม่ต้องมีกระเป๋าเงิน เล่นได้ทั้งมือถือและคอมพิวเตอร์ สิ่งที่คุณบอกเราในรอบนี้กำหนดว่าเราจะแก้อะไรก่อน',
-      'Mochi Moon is a cozy auto-battler with a town that works while you are away. Free, no sign-up, no wallet, on a phone or a computer. What you tell us in this round decides what we fix first.',
+      'Mochi Moon เป็นเกมออโต้แบทเลอร์แนวอบอุ่น มีเมืองที่ทำงานให้ตอนคุณไม่อยู่ เล่นฟรีทั้งมือถือและคอมพิวเตอร์ ล็อกอินด้วยอีเมล Google หรือ Phantom สิ่งที่คุณบอกเราในรอบนี้กำหนดว่าเราจะแก้อะไรก่อน',
+      'Mochi Moon is a cozy auto-battler with a town that works while you are away. Free, on a phone or a computer; log in with email, Google or Phantom. What you tell us in this round decides what we fix first.',
     )}</p>
 
     <h2>${t('ลองอะไรดีใน 15 นาทีแรก', 'What to try in your first 15 minutes')}</h2>

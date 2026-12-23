@@ -738,7 +738,7 @@ function mountGate() {
 // ---------- the name, chosen once per wallet (claim_name) ----------
 let naming = false;
 /** Ask a wallet with no name yet for one (after its first connect): "name#TAG", unique, on Solana, kept for good. */
-async function askName() {
+export async function askName() {
   if (naming || modal || (await C.chainMyName().catch(() => 'unknown')) !== null) return;
   naming = true;
   modal = document.createElement('div');

@@ -115,11 +115,11 @@ const createSeason = (by: Keypair, id: number, start: number, end: number, commi
 const seasonAdmin = (name: string, by: Keypair, id: number, data: Buffer[] = []) => ix(name, data, [R(by.publicKey, true), W(config), W(seasonPda(id))]);
 const seasonCall = (name: string, by: Keypair, id: number) => ix(name, [], [R(by.publicKey, true), W(config), W(seasonPda(id))]);
 const setup = (id: number) => ({
-  ss: pda('season_secret', u32(id)), ranking: pda('ranking', u32(id)), pool: pda('pool', u32(id), u16(0)), monument: pda('monument', u32(id)), board: pda('tboard', u32(id)),
+  ss: pda('season_secret', u32(id)), ranking: pda('ranking', u32(id)), runs: pda('runs', u32(id), u16(0)), runsSprint: pda('runs', u32(id), u16(1)), monument: pda('monument', u32(id)), board: pda('tboard', u32(id)),
 });
 const activate = (by: Keypair, id: number, current: number) => {
   const s = setup(id);
-  return ix('activate_season', [], [R(by.publicKey, true), W(config), W(seasonPda(id)), current ? W(seasonPda(current)) : NONE, R(s.ss), R(s.ranking), R(s.pool), R(s.monument), R(s.board)]);
+  return ix('activate_season', [], [R(by.publicKey, true), W(config), W(seasonPda(id)), current ? W(seasonPda(current)) : NONE, R(s.ss), R(s.ranking), R(s.runs), R(s.runsSprint), R(s.monument), R(s.board)]);
 };
 const sys = R(SystemProgram.programId);
 const setupIxs = (by: Keypair, id: number, secret: Buffer) => {
@@ -128,7 +128,8 @@ const setupIxs = (by: Keypair, id: number, secret: Buffer) => {
     ix('init_season_secret', [u32(id)], [p, sa, W(s.ss), sys, cf]),
     ix('set_season_secret', [secret], [R(by.publicKey, true), sa, W(s.ss), cf]),
     ix('init_ranking', [u32(id)], [p, W(s.ranking), sys, cf, sa]),
-    ix('init_pool', [u32(id), u16(0)], [p, W(s.pool), sys, cf, W(seasonPda(id))]),
+    ix('init_runs', [u32(id), u16(0)], [p, W(s.runs), sys, cf, sa]),
+    ix('init_runs', [u32(id), u16(1)], [p, W(s.runsSprint), sys, cf, sa]),
     ix('init_monument', [u32(id)], [p, W(s.monument), sys, cf, sa]),
     ix('init_tower_board', [u32(id)], [p, W(s.board), sys, cf, sa]),
   ];
@@ -192,7 +193,7 @@ await refused('the operator edits a draft', 'NotAdmin', [operator], seasonAdmin(
 console.log('\n3. Setup: the admin or the operator, never a stranger');
 await refused('a stranger makes the season secret account', 'NotAdmin', [stranger], setupIxs(stranger, 1, secret1)[0]);
 await refused('a stranger makes the ranking', 'NotAdmin', [stranger], setupIxs(stranger, 1, secret1)[2]);
-for (const [i, x] of setupIxs(operator, 1, secret1).entries()) await must(`the operator sets up season 1 (${['secret account', 'secret', 'ranking', 'pool', 'monument', 'board'][i]})`, [operator], x);
+for (const [i, x] of setupIxs(operator, 1, secret1).entries()) await must(`the operator sets up season 1 (${['secret account', 'secret', 'ranking', 'runs (Classic)', 'runs (Sprint)', 'monument', 'board'][i]})`, [operator], x);
 
 console.log('\n4. Schedule and activate');
 await refused('activate a Draft', 'BadSeasonState', [admin], activate(admin, 1, 0));
@@ -277,10 +278,8 @@ await must('admin2 accepts', [admin2], ix('accept_admin', [], [R(admin2.publicKe
 await refused('the old admin creates a season', 'NotAdmin', [admin], createSeason(admin, 4, now() + 99999, now() + 199999, sha(secret3)));
 await must('admin2 cancels draft season 3', [admin2], seasonAdmin('cancel_season', admin2, 3));
 await refused('schedule a cancelled season', 'BadSeasonState', [admin2], seasonAdmin('schedule_season', admin2, 3));
-// a pool shard may be added while the season runs (a full season gets another; check_pool_setup), only in order
-// (layout 8: init_pool needs shard == GameSeason.pools): a gap is refused, the next one goes in
-await refused('the operator adds a pool shard with a gap to a running season', 'WrongShard', [operator], ix('init_pool', [u32(2), u16(2)], [W(operator.publicKey, true), W(pda('pool', u32(2), u16(2))), sys, R(config), W(seasonPda(2))]));
-await must('the operator adds the next pool shard to a running season', [operator], ix('init_pool', [u32(2), u16(1)], [W(operator.publicKey, true), W(pda('pool', u32(2), u16(1))), sys, R(config), W(seasonPda(2))]));
+// a season has exactly two run indexes (Classic, Sprint): nothing is added while it runs
+await refused('a third run index', '', [operator], ix('init_runs', [u32(2), u16(2)], [W(operator.publicKey, true), W(pda('runs', u32(2), u16(2))), sys, R(config), R(seasonPda(2))]));
 
 console.log('\n12. The crank: it ends a season whose end came, and starts the next');
 await must("admin2 moves season 2's end earlier, with the notice", [admin2], seasonAdmin('set_season_end', admin2, 2, [i64(now() + 65)]));

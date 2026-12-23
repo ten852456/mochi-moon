@@ -120,7 +120,6 @@ await fund(admin);
 await fund(upgrade);
 const LC = lifecycle(c, PROGRAM);
 await LC.ensureConfig(upgrade, admin, operator);
-const SHARD = 0;
 const seasonSecret = crypto.randomBytes(32);
 const now = Math.floor(Date.now() / 1000);
 const S0 = await LC.startSeason(admin, {
@@ -129,12 +128,16 @@ const S0 = await LC.startSeason(admin, {
     await LC.send([LC.ix.initSecretAccount(admin.publicKey, id)], [admin]);
     check('season secret that does not match the published commitment is refused', !!(await fails(() => LC.send([LC.ix.setSecret(admin.publicKey, id, crypto.randomBytes(32))], [admin]))));
     await LC.send([LC.ix.setSecret(admin.publicKey, id, seasonSecret)], [admin]);
-    await LC.send([LC.ix.initRanking(admin.publicKey, id), LC.ix.initPool(admin.publicKey, id, SHARD), LC.ix.initMonument(admin.publicKey, id), LC.ix.initBoard(admin.publicKey, id)], [admin]);
+    await LC.send([LC.ix.initRanking(admin.publicKey, id), LC.ix.initRuns(admin.publicKey, id, 0), LC.ix.initRuns(admin.publicKey, id, 1), LC.ix.initMonument(admin.publicKey, id), LC.ix.initBoard(admin.publicKey, id)], [admin]);
   },
 });
 const SEASON = S0.id;
 const seasonPda = pda(Buffer.from('season'), u32(SEASON)), ssPda = pda(Buffer.from('season_secret'), u32(SEASON));
-const rankPda = pda(Buffer.from('ranking'), u32(SEASON)), poolPda = pda(Buffer.from('pool'), u32(SEASON), u16(SHARD));
+const rankPda = pda(Buffer.from('ranking'), u32(SEASON)), runsPda = pda(Buffer.from('runs'), u32(SEASON), u16(0)), runsSprintPda = pda(Buffer.from('runs'), u32(SEASON), u16(1));
+const buildsOf = (o: PublicKey) => pda(Buffer.from('builds'), u32(SEASON), o.toBuffer());
+// layout 9: the wallets rolled for the next fight (Player.cand), whose Builds a fight and its answer name, in order
+const CAND_N = 8 + 6706, CAND = 8 + 6716;
+const metOf = async (w: Who) => { const d = await getP(w.pl); return Array.from({ length: d[CAND_N] }, (_, i) => R(buildsOf(new PublicKey(d.subarray(CAND + 32 * i, CAND + 32 * i + 32))))); };
 const identity = PublicKey.findProgramAddressSync([Buffer.from('identity')], PROGRAM)[0];
 const vrfTail = [W(QUEUE), R(identity), R(VRF), R(SYSVAR_SLOT_HASHES_PUBKEY), sys];
 
@@ -143,17 +146,25 @@ const who = (o: Keypair): Who => ({ owner: o, pl: pda(Buffer.from('player'), u32
 const keysPS = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), W(w.sec), R(seasonPda)];
 // account lists as the browser sends them (src/web/features/chain/chain.ts keysReq / keysFinish): the wallet's Profile
 // (town) and Tower take part in a run since stage 1 / 3
-const keysReq = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), R(w.sec), R(poolPda), R(rankPda), R(w.profile), R(seasonPda), ...vrfTail];
-const keysApply = (w: Who) => [R(admin.publicKey, true), R(seasonPda), W(w.pl), W(w.sec), W(poolPda), W(rankPda), W(w.profile)];
-const keysFinish = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), W(w.sec), W(poolPda), W(rankPda), W(w.profile), R(seasonPda), W(pda(Buffer.from('tower'), w.owner.publicKey.toBuffer()))];
+const keysReq = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), R(w.sec), R(runsPda), R(seasonPda), ...vrfTail];
+const keysApply = (w: Who) => [R(admin.publicKey, true), R(seasonPda), W(w.pl), W(w.sec), R(runsPda)];
+const keysFinish = (w: Who, signer = w.owner.publicKey) => [W(signer, true), W(w.pl), W(w.sec), W(buildsOf(w.owner.publicKey)), W(runsPda), W(runsSprintPda), W(rankPda), W(w.profile), R(seasonPda), W(pda(Buffer.from('tower'), w.owner.publicKey.toBuffer()))];
+// after finish_run: the run's results into its opponents' Builds (vs_post marks them; vs_owner names the wallets)
+async function postDefense(w: Who) {
+  for (;;) {
+    const d = await getP(w.pl), left = d.readUInt32LE(8 + 6712);
+    if (!left) return;
+    const met = [...new Set(Array.from({ length: 24 }, (_, f) => f).filter((f) => (left >>> f) & 1).map((f) => new PublicKey(d.subarray(8 + 7036 + 32 * f, 8 + 7068 + 32 * f)).toBase58()))].slice(0, 12);
+    await send([w.owner], 'post_defense', [], [R(w.owner.publicKey, true), W(w.pl), ...met.map((o) => W(buildsOf(new PublicKey(o))))]);
+  }
+}
 const cus: Record<string, number[]> = {};
 const cu = (k: string, v: number) => (cus[k] ??= []).push(v);
 
 async function setup(o: Keypair) {
   await fund(o);
   const w = who(o);
-  await send([o], 'init_player', [u32(SEASON), u16(SHARD)], [W(o.publicKey, true), W(w.pl), W(w.sec), sys, R(seasonPda)]);
-  await send([o], 'join_pool', [], [W(o.publicKey, true), W(w.pl), W(poolPda), W(rankPda)]);
+  await send([o], 'init_player', [u32(SEASON)], [W(o.publicKey, true), W(w.pl), W(w.sec), W(buildsOf(o.publicKey)), sys, R(seasonPda)]);
   // the wallet's town (pick_hero reads it: the moonlit roll's daily cap) and Tower (finish_run records the Hero Book)
   const tower = pda(Buffer.from('tower'), o.publicKey.toBuffer());
   await send([o], 'init_profile', [], [W(o.publicKey, true), W(w.profile), sys]);
@@ -168,20 +179,20 @@ async function setup(o: Keypair) {
 }
 /** begin_run + the (local) VRF answer + pick_hero; returns the run's VRF output */
 async function startRun(w: Who, pick: number) {
-  cu('begin_run (request)', await send([w.owner], 'begin_run', [], [W(w.owner.publicKey, true), W(w.pl), W(w.sec), R(ssPda), R(seasonPda), W(w.profile), ...vrfTail]));
+  cu('begin_run (request)', await send([w.owner], 'begin_run', [], [W(w.owner.publicKey, true), W(w.pl), W(w.sec), R(ssPda), R(seasonPda), R(runsPda), W(w.profile), ...vrfTail]));
   const d = await getP(w.pl);
   const vrf = crypto.randomBytes(32);
-  cu('vrf callback (run)', await send([admin], 'local_vrf', [vrf, u32(d.readUInt32LE(L.run_no))], [W(admin.publicKey, true), R(seasonPda), W(w.pl), W(w.sec), R(ssPda)]));
+  cu('vrf callback (run)', await send([admin], 'local_vrf', [vrf, u32(d.readUInt32LE(L.run_no))], [W(admin.publicKey, true), R(seasonPda), W(w.pl), W(w.sec), R(ssPda), R(runsPda)]));
   cu('pick_hero', await send([w.owner], 'pick_hero', [u8(pick)], [...keysPS(w), W(w.profile)]));
   return vrf;
 }
 type Logged = { kind: 'det'; code: number; a: number; b: number } | { kind: 'rand'; code: number; a: number; b: number; req: number; fight?: { opp: Build; seed: number; day: number } };
 /** request + (local) apply of a random action; returns the request id */
 async function randomAct(w: Who, log: Logged[], code: number, a = 0, b = 0, signer = w.owner) {
-  cu(code === 10 ? 'request fight' : `request ${code}`, await send([signer], 'request_action', [u8(code), i8(a), i8(b)], keysReq(w, signer.publicKey)));
+  cu(code === 10 ? 'request fight' : `request ${code}`, await send([signer], 'request_action', [u8(code), i8(a), i8(b)], [...keysReq(w, signer.publicKey), ...(await metOf(w))]));
   const req = (await getP(w.pl)).readUInt32LE(L.pend_req);
   const day = runBytes(await getP(w.pl))[11];
-  cu(code === 10 ? 'apply fight' : `apply ${code}`, await send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], keysApply(w)));
+  cu(code === 10 ? 'apply fight' : `apply ${code}`, await send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], [...keysApply(w), ...(await metOf(w))]));
   const d = await getP(w.pl);
   log.push({ kind: 'rand', code, a, b, req, ...(code === 10 ? { fight: { opp: buildOf(d.subarray(L.last_opp, L.last_opp + 93)), seed: d.readUInt32LE(L.last_seed), day } } : {}) });
   return req;
@@ -221,7 +232,7 @@ async function playRun(w: Who, rng: () => number, label: string) {
     await randomAct(w, log, 10);
   }
   d = await getP(w.pl);
-  if (d[L.status] === ST.ENDED) cu('finish_run', await send([w.owner], 'finish_run', [], keysFinish(w)));
+  if (d[L.status] === ST.ENDED) { cu('finish_run', await send([w.owner], 'finish_run', [], keysFinish(w))); await postDefense(w); }
   d = await getP(w.pl);
   const revSecret = Buffer.from(d.subarray(L.revealed_secret, L.revealed_secret + 32));
   check(`${label}: revealed secret = H(vrf, season secret, owner, run) and matches the commitment`, revSecret.equals(secret) && sha('mochi-commit', revSecret, u32(runNo)).equals(commit));
@@ -276,7 +287,7 @@ for (let round = 0; round < 2; round++) for (const [i, w] of [A, B].entries()) a
 async function toShop(w: Who) {
   for (let k = 0; k < 12; k++) {
     const d = await getP(w.pl);
-    if (d[L.status] === ST.ENDED) await send([w.owner], 'finish_run', [], keysFinish(w));
+    if (d[L.status] === ST.ENDED) { await send([w.owner], 'finish_run', [], keysFinish(w)); await postDefense(w); }
     if (d[L.status] === ST.IDLE || d[L.status] === ST.ENDED) { await startRun(w, 0); continue; }
     const ph = runBytes(d)[21];
     if (ph === 0) return true;
@@ -325,8 +336,8 @@ const s1codes: [number, string][] = [[10, 'fight'], [3, 'reroll'], [12, 'relic r
 for (const [code, name] of s1codes) {
   const before = await getP(A.pl);
   // only actions that are legal right now (an illegal one is refused at request time, before any randomness)
-  if ((code === 12 && dS1[21] !== 1) || (code !== 12 && dS1[21] !== 0) || (code === 6 && (await fails(() => simRaw([mkIx('request_action', [u8(6), i8(0), i8(0)], keysReq(A))], A.owner, true).then((r) => { if (r.err) throw new Error('x'); })))) ) continue;
-  const r = await simRaw([mkIx('request_action', [u8(code), i8(0), i8(0)], keysReq(A))], A.owner, true);
+  if ((code === 12 && dS1[21] !== 1) || (code !== 12 && dS1[21] !== 0) || (code === 6 && (await fails(async () => simRaw([mkIx('request_action', [u8(6), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))])], A.owner, true).then((r) => { if (r.err) throw new Error('x'); })))) ) continue;
+  const r = await simRaw([mkIx('request_action', [u8(code), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))])], A.owner, true);
   const after = await getP(A.pl);
   const postRun = r.post ? runBytes(r.post) : null;
   const revealsNothing = !!r.post && Buffer.compare(postRun!, runBytes(before)) === 0 && r.post[L.pend_state] === 1;
@@ -335,62 +346,62 @@ for (const [code, name] of s1codes) {
     Buffer.compare(after, before) === 0 && r.err === null && revealsNothing, r.err ? `sim err ${JSON.stringify(r.err).slice(0, 80)}` : `logs ${r.logs.length} (no roll in them), return data ${r.returnData ? 'yes' : 'none'}`);
 }
 // S2: preview a fight by simulating the callback with a forged VRF signer + guessed randomness
-await send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A));
+await send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))]);
 const reqF = (await getP(A.pl)).readUInt32LE(L.pend_req);
-const forged = [R(VRF_ID, true), W(A.pl), W(A.sec), W(poolPda), W(rankPda), W(A.profile)];
+const forged = [R(VRF_ID, true), W(A.pl), W(A.sec), R(runsPda), ...(await metOf(A))];
 const outcomes = new Set<string>();
 let forgedRan = 0;
 for (let k = 0; k < 6; k++) {
   const r = await simRaw([mkIx('apply_random', [crypto.randomBytes(32), u32(reqF)], forged)], A.owner, false);
   if (!r.err && r.post) { forgedRan++; outcomes.add(runBytes(r.post).toString('hex') + r.post.readUInt32LE(L.last_seed)); }
 }
-await send([admin], 'local_apply', [crypto.randomBytes(32), u32(reqF)], keysApply(A));
+await send([admin], 'local_apply', [crypto.randomBytes(32), u32(reqF)], [...keysApply(A), ...(await metOf(A))]);
 const dReal = await getP(A.pl);
 const real = runBytes(dReal).toString('hex') + dReal.readUInt32LE(L.last_seed);
 check('S2 forged-callback simulations run (the preview path exists) but each guessed randomness gives another fight; none is the real one',
   forgedRan === 6 && outcomes.size === forgedRan && !outcomes.has(real), `${forgedRan} simulated, ${outcomes.size} different outcomes, real one not among them`);
-check('S2 a real (non-simulated) callback can not be signed by the player as the VRF identity', !!(await fails(() => send([A.owner], 'apply_random', [crypto.randomBytes(32), u32(reqF)], [R(A.owner.publicKey, true), W(A.pl), W(A.sec), W(poolPda), W(rankPda), W(A.profile)]))));
+check('S2 a real (non-simulated) callback can not be signed by the player as the VRF identity', !!(await fails(() => send([A.owner], 'apply_random', [crypto.randomBytes(32), u32(reqF)], [R(A.owner.publicKey, true), W(A.pl), W(A.sec), R(runsPda)]))));
 
 // S3 / S5 / S4: one request at a time, duplicates, replays
 let d = await getP(A.pl);
 check('(setup) back in the shop for S3–S5', await toShop(A));
 {
-  await send([A.owner], 'request_action', [u8(3), i8(0), i8(0)], keysReq(A)).catch(() => send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A)));
+  await send([A.owner], 'request_action', [u8(3), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))]).catch(async () => send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))]));
   const req = (await getP(A.pl)).readUInt32LE(L.pend_req);
-  check('S3 a second request while one is pending is refused', /Pending|0x17/.test(await fails(() => send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A)))) || !!(await fails(() => send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A)))));
+  check('S3 a second request while one is pending is refused', /Pending|0x17/.test(await fails(async () => send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))]))) || !!(await fails(async () => send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))]))));
   check('S3 a deterministic action while a request is pending is refused', !!(await fails(() => send([A.owner], 'act', [u8(4), i8(0), i8(0)], keysPS(A)))));
   check('S3 act_batch while a request is pending is refused', !!(await fails(() => send([A.owner], 'act_batch', [u32(3), Buffer.from([4, 0, 0])], keysPS(A)))));
   const r1 = crypto.randomBytes(32);
-  await send([admin], 'local_apply', [r1, u32(req)], keysApply(A));
+  await send([admin], 'local_apply', [r1, u32(req)], [...keysApply(A), ...(await metOf(A))]);
   const once = await getP(A.pl);
-  const dup = await fails(() => send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], keysApply(A)));
+  const dup = await fails(async () => send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], [...keysApply(A), ...(await metOf(A))]));
   check('S5 duplicate callback of an applied request is refused and changes nothing', !!dup && Buffer.compare(await getP(A.pl), once) === 0);
-  check('S4 replaying an OLD request id (applied earlier) is refused', !!(await fails(() => send([admin], 'local_apply', [crypto.randomBytes(32), u32(reqF)], keysApply(A)))));
+  check('S4 replaying an OLD request id (applied earlier) is refused', !!(await fails(async () => send([admin], 'local_apply', [crypto.randomBytes(32), u32(reqF)], [...keysApply(A), ...(await metOf(A))]))));
 }
 // S6: timeout + recovery
 check('(setup) back in the shop for S6', await toShop(A));
 {
-  await send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A));
+  await send([A.owner], 'request_action', [u8(10), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))]);
   const p0 = await getP(A.pl);
   const req = p0.readUInt32LE(L.pend_req);
-  check('S6 retry before the timeout is refused', !!(await fails(() => send([A.owner], 'retry_request', [], keysReq(A)))));
+  check('S6 retry before the timeout is refused', !!(await fails(async () => send([A.owner], 'retry_request', [], [...keysReq(A), ...(await metOf(A))]))));
   for (let k = 0; k < 40; k++) { await tick(); if ((await c.getSlot()) >= Number(p0.readBigUInt64LE(L.pend_slot)) + 22) break; await sleep(200); }
-  await send([A.owner], 'retry_request', [], keysReq(A));
+  await send([A.owner], 'retry_request', [], [...keysReq(A), ...(await metOf(A))]);
   const p1 = await getP(A.pl);
   check('S6 after the timeout the SAME action is re-requested (same id, code, args; state otherwise unchanged)',
     p1.readUInt32LE(L.pend_req) === req && p1[L.pend_code] === 10 && p1[L.pend_state] === 1 && Buffer.compare(runBytes(p1), runBytes(p0)) === 0);
-  check('S6 no instruction cancels or changes a pending request (re-request with another action refused)', !!(await fails(() => send([A.owner], 'request_action', [u8(3), i8(0), i8(0)], keysReq(A)))));
-  await send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], keysApply(A));
+  check('S6 no instruction cancels or changes a pending request (re-request with another action refused)', !!(await fails(async () => send([A.owner], 'request_action', [u8(3), i8(0), i8(0)], [...keysReq(A), ...(await metOf(A))]))));
+  await send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], [...keysApply(A), ...(await metOf(A))]);
   const p2 = await getP(A.pl);
   check('S6 the late answer applies once; a second answer (e.g. the first request\'s) is refused',
-    p2[L.pend_state] === 0 && !!(await fails(() => send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], keysApply(A)))));
+    p2[L.pend_state] === 0 && !!(await fails(async () => send([admin], 'local_apply', [crypto.randomBytes(32), u32(req)], [...keysApply(A), ...(await metOf(A))]))));
 }
 // S7: access
 const stranger = Keypair.generate();
 await fund(stranger);
-check('S7 a stranger cannot request on another player\'s account', !!(await fails(() => send([stranger], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A, stranger.publicKey)))));
+check('S7 a stranger cannot request on another player\'s account', !!(await fails(async () => send([stranger], 'request_action', [u8(10), i8(0), i8(0)], [...keysReq(A, stranger.publicKey), ...(await metOf(A))]))));
 check('S7 a stranger cannot play deterministic actions on it', !!(await fails(() => send([stranger], 'act', [u8(4), i8(0), i8(0)], keysPS(A, stranger.publicKey)))));
-check('S7 the player cannot answer randomness (local_apply is admin-only, stands in for the VRF identity)', !!(await fails(() => send([A.owner], 'local_apply', [crypto.randomBytes(32), u32(1)], [R(A.owner.publicKey, true), R(seasonPda), W(A.pl), W(A.sec), W(poolPda), W(rankPda), W(A.profile)]))));
+check('S7 the player cannot answer randomness (local_apply is admin-only, stands in for the VRF identity)', !!(await fails(() => send([A.owner], 'local_apply', [crypto.randomBytes(32), u32(1)], [R(A.owner.publicKey, true), R(seasonPda), W(A.pl), W(A.sec), R(runsPda)]))));
 const sk = Keypair.generate();
 await fund(sk);
 await send([A.owner], 'set_session', [sk.publicKey.toBuffer(), i64(Math.floor(Date.now() / 1000) + 3600)], [R(A.owner.publicKey, true), W(A.pl)]);
@@ -401,7 +412,7 @@ check('(setup) back in the shop for the session-key test', await toShop(A));
   check('S7 the session key can request + play', sessionPlayed);
 }
 await send([A.owner], 'revoke_session', [], [R(A.owner.publicKey, true), W(A.pl)]);
-check('S7 after revoke_session the session key is refused', !!(await fails(() => send([sk], 'request_action', [u8(10), i8(0), i8(0)], keysReq(A, sk.publicKey)))));
+check('S7 after revoke_session the session key is refused', !!(await fails(async () => send([sk], 'request_action', [u8(10), i8(0), i8(0)], [...keysReq(A, sk.publicKey), ...(await metOf(A))]))));
 const stat = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return `n ${String(s.length).padStart(3)}  mean ${String(Math.round(s.reduce((a, b) => a + b, 0) / s.length)).padStart(7)}  max ${String(s[s.length - 1]).padStart(7)}`; };
 console.log('\nCU per transaction (local validator, includes the compute-budget instruction):');
 for (const [k, v] of Object.entries(cus).sort()) console.log(`  ${k.padEnd(22)} ${stat(v)}`);

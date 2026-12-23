@@ -172,7 +172,7 @@ Extra accounts: lasting-account instructions gain one read-only account (`Config
 1. Program upgrade (devnet test program; it needs the v23 upgrade anyway). Code reads both Season versions, and nothing else changes size.
 2. `init_config` (upgrade authority signs once): admin = the new game admin wallet, operator = a hot wallet.
 3. Existing seasons: nothing to send. They're legacy and count as Ended. Players finalize / close their old Player accounts as today.
-4. Admin creates season 1 in the dashboard. Provisioning: Pool shards, Ranking, Monument, Board, SeasonSecret plus delegations and permissions; operator sets the secret on the TEE. Then schedule. At `start_ts` the crank (any player's client, or the dashboard) activates it.
+4. Admin creates season 1 in the dashboard. Provisioning: 2 run indexes, Ranking, Monument, Board, SeasonSecret plus delegations and permissions; operator sets the secret on the TEE. Then schedule. At `start_ts` the crank (any player's client, or the dashboard) activates it.
 5. Client: `chain.json` keeps the program id and RPCs only. The client reads `Config.current_season` (and `next`) instead of a fixed season.
 6. Lasting progress: Profiles and Towers carry over untouched. At the first action in season 1, each Tower record rolls once (bank 1, first clears reset) and each town rolls over once from its legacy season (its prev Monument exists).
 
@@ -231,7 +231,7 @@ Route `/admin/seasons` (lazy-loaded like chain mode; no server auth, the wallet 
 - **Connect:** reads `Config`. Shows "You are: game admin / operator / viewer" from the connected key. If the admin is a Squads vault, it shows the multisig and its members, and actions become *proposals*.
 - **Overview:** current season (state, time left, paused time), next (countdown, "crank due" button), history (all ids, state, dates, board / ranking published, claims open).
 - **Create / edit (Draft):** form for times, rules (with the min / max shown), metadata (name and art; JSON saved off chain, hash on chain), secret (generated in the admin's browser, commitment shown, the secret downloaded once to the operator).
-- **Provision checklist:** Pool shards, Ranking, Monument, Board, SeasonSecret, then delegation and permissions on the TEE, then secret set. Each row shows done / to do, can be resumed, and each is its own transaction.
+- **Provision checklist:** 2 run indexes, Ranking, Monument, Board, SeasonSecret, then delegation and permissions on the TEE, then secret set. Each row shows done / to do, can be resumed, and each is its own transaction.
 - **Every action:** preview (instruction, accounts, a decoded "before → after" of the Season / Config fields, `simulateTransaction` result and fee), then a confirm step that names irreversible effects ("Ended can't be undone"), then status: signing → sent (signature, explorer link) → confirmed → read back from chain. With a multisig, the status says "proposal created, 1 of 2 approvals".
 - **Danger zone:** end now, transfer admin, set operator. These need the typed season id to confirm.
 
@@ -309,7 +309,7 @@ Left (phase 1b / 2):
     offers (`book_run` → `store::on_run_end`, once per archive) still come. Recommendation: keep. The run was played
     in its season, and refusing it would strand earned rewards. The ranking is the only season-bound record, and it is
     now protected. A late archive counts toward today's town caps (eggs per day), which is harmless;
-  - it stops working once the season's pool shard is cleared (`clear_pool` undelegates it) or the Player is finalized:
+  - it stops working once the season's run indexes are cleared (`clear_runs` undelegates them) or the Player is finalized:
     the wind-down should leave players time after the end.
 - **Archive recovery (client):** at every connect the client reads the wallet's Player in the season it played last
   and the 3 before the current one, from the chain (not this browser's memory). An ended, unarchived run is archived

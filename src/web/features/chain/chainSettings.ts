@@ -120,7 +120,7 @@ export async function openChainSettings() {
       ${row('Solana RPC', `<code>${esc(host(cfg.rpc))}</code>`)}
       ${tee ? row('TEE', `<code>${esc(host(cfg.tee))}</code>`) : ''}
       ${row('Program', link(cfg.program))}
-      ${row(L('ซีซัน', 'Season'), C.chainInfo() ? `<code>${C.chainInfo()!.season}</code> · pool ${C.chainInfo()!.shard}` : L('อ่านจาก Config บนเชนตอนเชื่อมต่อ', 'read from the on-chain Config when you connect'))}
+      ${row(L('ซีซัน', 'Season'), C.chainInfo() ? `<code>${C.chainInfo()!.season}</code>` : L('อ่านจาก Config บนเชนตอนเชื่อมต่อ', 'read from the on-chain Config when you connect'))}
       ${row(L('กติกาเกม', 'Game rules'), `sim v${SIM_VERSION} · run v${RUN_VERSION}`)}
       <div class="note">${L('กติกาบน chain เป็น Rust ที่ตรวจทุก tick ว่าได้ผลเหมือนเกมนี้ทุกประการ · ความลับของรันอยู่ใน TEE จนรันจบ แล้วใครก็ตรวจย้อนหลังได้', 'The on-chain rules are a Rust port checked tick by tick to give exactly the same results as this game · a run\'s secret stays in the TEE until the run ends, then anyone can re-check every roll')}</div>`
       : `<div class="note">${L('บิลด์นี้ไม่มีการตั้งค่า chain (/chain.json)', 'This build has no chain config (/chain.json)')}</div>`}

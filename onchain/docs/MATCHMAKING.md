@@ -1,5 +1,8 @@
 # Cross-shard matchmaking (layout 8)
 
+> Replaced by [UNLIMITED-PLAYERS.md](UNLIMITED-PLAYERS.md) (layout 9, season 9). This describes season 8. Its test scripts
+> (`xshard-e2e.mts`, `devnet-xshard.mts`) are in the git history.
+
 Branch `feat/cross-shard-matchmaking`, from `main` 0c7d15d. Program `mochi-game`, client `src/web/features/chain/`.
 Not deployed. Tested on the host (program unit tests) and on a local validator (no TEE, no VRF oracle: the season admin
 answers randomness with `local_vrf` / `local_apply`, which run the same code as the VRF callbacks).

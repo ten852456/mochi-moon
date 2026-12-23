@@ -194,40 +194,26 @@ function fakeWorld(balances: (number | Error)[]) {
 }
 check('poll: 429 and "too many requests" are rate limits', P.rateLimited(new Error('HTTP 429')) && P.rateLimited('Too Many Requests') && !P.rateLimited(new Error('fetch failed')));
 
-// ================= pool shards =================
-// Seats fill in order on chain (join_pool: only the shard Ranking.fill names; lib.rs seat_in_order, tested in Rust):
-// the client just reads that cursor. Here: the client's side of cross-shard matchmaking.
+// ================= a run's opponents =================
+// Any number of players, no seats: a run's defense results go to the wallets it met (finish_run, then post_defense).
 const C = await import('../src/web/features/chain/chain');
+const { PublicKey } = await import('@solana/web3.js');
 {
   const O = C.PLAYER_OFF;
-  const pl = new Uint8Array(O.vsPost + 4);
+  const pl = new Uint8Array(7816);
   const dv = new DataView(pl.buffer);
-  dv.setUint16(O.shard, 2, true);
-  // 5 fights: shard 2 (own), shard 0, shard 4 (a draw: no result), shard 0 again, shard 7
-  const fights: [number, number][] = [[2, 2], [0, 2], [4, 1], [0, 3], [7, 2]];
+  const key = (n: number) => new PublicKey(new Uint8Array(32).fill(n));
+  const list = (ks: InstanceType<typeof PublicKey>[]) => ks.map((k) => k.toBytes()[0]).join();
+  // 5 fights: wallet 2, wallet 5, wallet 4 (a draw: no result), wallet 5 again, wallet 7
+  const fights: [number, number][] = [[2, 2], [5, 2], [4, 1], [5, 3], [7, 2]];
   pl[O.vsN] = fights.length;
-  fights.forEach(([sh, res], f) => { dv.setUint16(O.vsShard + 2 * f, sh, true); pl[O.vs + 4 * f + 3] = res; });
-  check('shards: finish_run takes the other shards fought in, each once, draws and the own shard left out', JSON.stringify(C.otherShards(pl, false)) === '[0,7]', JSON.stringify(C.otherShards(pl, false)));
+  fights.forEach(([who, res], f) => { pl.set(key(who).toBytes(), O.vsOwner + 32 * f); pl[O.vs + 4 * f + 3] = res; });
+  check('opponents: finish_run takes every wallet met, each once, draws left out', list(C.opponents(pl, false)) === '2,5,7', list(C.opponents(pl, false)));
   dv.setUint32(O.vsPost, 1 << 4, true);
-  check('shards: after finish_run, post_defense takes only the shards still marked', JSON.stringify(C.otherShards(pl, true)) === '[7]');
+  check('opponents: after finish_run, post_defense takes only the results still marked', list(C.opponents(pl, true)) === '7');
   dv.setUint32(O.vsPost, 0, true);
-  check('shards: nothing marked → nothing to post', C.otherShards(pl, true).length === 0);
-}
-{
-  // 30 players racing in pairs for seats under the program's rule (only the cursor's shard; its last seat moves the
-  // cursor; a lost race reads the cursor again, as chain.ts joinPool does): all seated, in order, none over 6
-  const used = Array(6).fill(0);
-  let fill = 0, seated = 0, retries = 0;
-  const join = (shard: number) => { if (shard !== fill || used[shard] >= C.POOL_SEATS) return false; used[shard]++; if (used[shard] === C.POOL_SEATS) fill++; return true; };
-  for (let p = 0; p < 30; p += 2) {
-    const seen = fill; // both read the same cursor
-    for (let who = 0; who < 2; who++) {
-      let s = seen;
-      while (!join(s)) { retries++; s = fill; }
-      seated++;
-    }
-  }
-  check('shards: 30 players racing in pairs are all seated in order (5 full shards), none over 6', seated === 30 && used.slice(0, 5).every((u) => u === 6) && used[5] === 0, `${used.join(',')}; ${retries} retries`);
+  check('opponents: nothing marked → nothing to post', C.opponents(pl, true).length === 0);
+  check('opponents: the last entry (24 fights) ends inside the account', O.vsOwner + 24 * 32 <= pl.length, `${O.vsOwner + 24 * 32} of ${pl.length}`);
 }
 
 // ================= the default game, the faucet amount, the game key =================
@@ -404,4 +390,4 @@ if (fails) {
   console.error(`onboarding: ${fails} check(s) failed`);
   process.exit(1);
 }
-console.log('onboarding: the demo, the faucet polling, the pool shards, the default game and the game key behave');
+console.log('onboarding: the demo, the faucet polling, the opponents of a run, the default game and the game key behave');

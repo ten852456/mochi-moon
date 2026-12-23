@@ -167,7 +167,6 @@ async function stageConfig() {
   check('chain.json: TEE is the devnet TEE', NET.mode !== 'tee' || /devnet/.test(host(NET.tee)), NET.tee);
   check('chain.json: program and TEE validator ids are valid keys', isKey(NET.program) && (NET.mode !== 'tee' || isKey(NET.validator)));
   check('chain.json: no season pinned (the game reads the Config)', !('season' in NET), 'season' in NET ? `season ${NET.season} is ignored` : '', true);
-  check('chain.json: shard count set', Number.isInteger(NET.shards) && NET.shards >= 1, String(NET.shards));
   check('chain.json: game-key top-up ≤ 0.02 SOL', !NET.sessionTopUp || NET.sessionTopUp <= 20_000_000, `${(NET.sessionTopUp ?? 0) / 1e9} SOL`);
   check('chain.json: Privy app id set (email / Google wallet)', typeof NET.privyAppId === 'string' && /^c[a-z0-9]{20,30}$/.test(NET.privyAppId), NET.privyAppId ?? 'none', true);
   const local = readJson('src/web/public/chain-local.json');
@@ -268,6 +267,7 @@ async function stageDevnet() {
 
   const setup: Record<string, PublicKey> = {
     'season secret': pda(Buffer.from('season_secret'), u32(s.id)), ranking: pda(Buffer.from('ranking'), u32(s.id)),
+    'run index (Classic)': pda(Buffer.from('runs'), u32(s.id), u16(0)), 'run index (Sprint)': pda(Buffer.from('runs'), u32(s.id), u16(1)),
     monument: pda(Buffer.from('monument'), u32(s.id)), 'Tower board': pda(Buffer.from('tboard'), u32(s.id)),
   };
   const accs = await c.getMultipleAccountsInfo(Object.values(setup));
@@ -275,16 +275,6 @@ async function stageDevnet() {
     const o = accs[i]?.owner.toBase58();
     check(`season ${k} exists and is delegated to the TEE`, o === DLP, o ? (o === DLP ? '' : `owner ${o}`) : 'missing', NET.mode !== 'tee' && !!o);
   });
-  const n = Math.max(1, NET.shards ?? 1);
-  const pools = await c.getMultipleAccountsInfo(Array.from({ length: n }, (_, i) => pda(Buffer.from('pool'), u32(s.id), u16(i))));
-  const made = pools.filter(Boolean).length;
-  check('pool shards exist (6 seats each)', made > 0 && pools[NET.shard ?? 0] != null, `${made} of ${n} in chain.json → ${made * 6} seats`, made > 0);
-  // seats taken (Pool: 8 disc + nonce 8, magic 4, season 4, layout 2, sim 2, shard 2, used 1), read where the pool lives
-  const keys = pools.map((a, i) => (a ? pda(Buffer.from('pool'), u32(s.id), u16(i)) : null)).filter((k): k is PublicKey => !!k);
-  const live = NET.mode === 'tee' ? await new Connection(NET.tee, 'confirmed').getMultipleAccountsInfo(keys).catch(() => []) : pools.filter(Boolean);
-  const used = live.reduce((t, a) => t + (a && a.data.length > 30 ? a.data[30] : 0), 0);
-  const free = made * 6 - used;
-  if (live.length) check('pool: free seats for new players', free >= 6, `${used} of ${made * 6} seats taken · ${free} free${free < 6 ? ' (add shards: /admin → Seasons)' : ''}`, free > 0);
 }
 
 async function stageBrowser() {
@@ -311,12 +301,13 @@ async function stageLocal() {
   const keep = fs.readFileSync(localJson);
   const program = process.env.LOCAL_PROGRAM ?? readJson('src/web/public/chain-local.json').program;
   try {
-    // a fresh season first: the pool shard has 6 seats, and the later suites end the season for their own
+    // a fresh season first; the later suites end the season for their own
     await run('local: new season (chain-setup)', `node onchain/scripts/chain-setup.mjs ${program} ${rpc}`);
     await run('local: whole game (game-e2e)', `npx tsx onchain/engine/bench/game-e2e.mts ${rpc}`, { timeout: 40 * 60_000 });
     await run('local: browser client (client-e2e)', `npx tsx onchain/engine/bench/client-e2e.mts ${rpc}`);
     await run('local: social (social-e2e)', `npx tsx onchain/engine/bench/social-e2e.mts ${rpc}`);
     // these end the running season for their own
+    await run('local: 50+ wallets, matchmaking (crowd-e2e)', `npx tsx onchain/engine/bench/crowd-e2e.mts ${rpc}`);
     await run('local: session key rules', `node onchain/scripts/session-test.mjs ${program} ${rpc}`);
     await run('local: randomness (local-e2e)', `npx tsx onchain/engine/bench/local-e2e.mts ${rpc}`);
     await run('local: player cost, season end, claim (cost-e2e)', `npx tsx onchain/engine/bench/cost-e2e.mts ${rpc}`);

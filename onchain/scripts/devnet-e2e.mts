@@ -1,16 +1,16 @@
 // mochi-game (sim v22) on devnet + the MagicBlock TEE, end to end, with the REAL VRF oracle:
 //   admin (the Game Admin named by the Config): create_season (+ committed season secret), season secret, ranking,
-//          pool, monument, Tower board → `delegate` kinds 2/3/4/6/9 → TEE: `set_permission` kinds 2 (no members),
-//          3/4/6/9 (public) → set_season_secret → schedule_season → activate_season (season lifecycle,
+//          the 2 run indexes, monument, Tower board → `delegate` kinds 2/4/6/9/12 → TEE: `set_permission` kinds 2 (no members),
+//          4/6/9/12 (public) → set_season_secret → schedule_season → activate_season (season lifecycle,
 //          docs/design/SEASON-ADMIN.md; one season runs at a time: a running one is ended only with --take-over)
 //   player: the UI's own client (src/web/features/chain/chain.ts, burner wallet = owner + session key): init + `delegate` kinds
-//          0/1, `set_permission` kinds 0/1, join_pool, runs with every random action through request + VRF callback
-//   privacy: who can read Player / RunSecret / SeasonSecret (private) and Pool / Ranking (public) on the TEE;
+//          0/1/11, `set_permission` kinds 0/1/11, runs with every random action through request + VRF callback
+//   privacy: who can read Player / RunSecret / SeasonSecret (private) and Builds / RunIndex / Ranking (public) on the TEE;
 //          post-round disclosure (owner 2026-12-04): mid-run, nothing of the run is readable by a stranger (accounts,
 //          transactions, logs); after finish_run the board row (name, score, wins, losses, final build) is public;
 //          the last fight replays from the private Player while the run lasts, and is gone after finish_run
 //   season end: end_season (the admin, now) → close_season → issue_proof (read privately) → finalize_player / publish_root /
-//          clear_pool (commit + undelegate) → accounts back on Solana, scrubbed → claim_reward (forged / real / twice)
+//          clear_runs (commit + undelegate) → accounts back on Solana, scrubbed → claim_reward (forged / real / twice)
 // Keys: admin = the Game Admin, WSL ~/.config/solana/mochi-game-admin.json (ADMIN_KEY=<file>); never the upgrade
 // authority. The Config must exist (made once by the upgrade authority, init_config: not by this script). Throwaway
 // keys are SAVED to DEVNET_KEYS before any SOL moves.
@@ -25,10 +25,13 @@ import crypto from 'node:crypto';
 import bs58 from 'bs58';
 import { ed25519 } from '@noble/curves/ed25519';
 import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { pacedFetch } from './paced-fetch.mjs';
 import { lifecycle, STATE } from './season-lifecycle.mjs';
 
 const UI = process.argv.includes('--ui');
 const BASE = 'https://api.devnet.solana.com', TEE = 'https://devnet-tee.magicblock.app';
+/** every call of this script to the public devnet RPC, the game client's too: 3 a second (it refuses a busy IP) */
+const basePaced = pacedFetch(3);
 const VALIDATOR = new PublicKey('MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo');
 // PROGRAM_ID=<id>: another deployment of mochi-game (e.g. a test program); default the devnet program in Anchor.toml
 const PROGRAM = new PublicKey(process.env.PROGRAM_ID ?? '7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r');
@@ -47,14 +50,14 @@ const burner = kp(UI ? undefined : saved.burner), stranger = kp(saved.stranger);
 const seasonSecret = crypto.randomBytes(32);
 // the season lifecycle: the next id from the Config; a running season stays unless --take-over
 const TAKE_OVER = process.argv.includes('--take-over');
-const LC = lifecycle(new Connection(BASE, 'confirmed'), PROGRAM);
+const LC = lifecycle(new Connection(BASE, { commitment: 'confirmed', fetch: basePaced }), PROGRAM);
 const cfg0 = await LC.readConfig();
 if (!cfg0) throw new Error('no Config on this program: the upgrade authority makes it once (init_config), then run this again');
 if (!cfg0.admin.equals(admin.publicKey)) throw new Error(`ADMIN_KEY is not the Config's Game Admin (${cfg0.admin.toBase58()})`);
 const running = cfg0.current ? await LC.readSeason(cfg0.current) : null;
 const CURRENT = running && (running.state === STATE.ACTIVE || running.state === STATE.PAUSED) ? cfg0.current : 0;
 if (CURRENT && !TAKE_OVER) throw new Error(`season ${CURRENT} is running: pass --take-over to END it for this test's season`);
-const SEASON = cfg0.count + 1, SHARD = 0;
+const SEASON = cfg0.count + 1;
 fs.writeFileSync(KEYS, JSON.stringify({ ...saved, ...(UI ? {} : { burner: [...burner.secretKey] }), stranger: [...stranger.secretKey], [`season_${SEASON}`]: seasonSecret.toString('hex') }));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -75,24 +78,25 @@ const now = () => Math.floor(Date.now() / 1000);
 const seasonPda = pdaOf([Buffer.from('season'), u32(SEASON)]);
 const ssPda = pdaOf([Buffer.from('season_secret'), u32(SEASON)]);
 const rankPda = pdaOf([Buffer.from('ranking'), u32(SEASON)]);
-const poolPda = pdaOf([Buffer.from('pool'), u32(SEASON), u16(SHARD)]);
+const runsPda = pdaOf([Buffer.from('runs'), u32(SEASON), u16(0)]), runsSprintPda = pdaOf([Buffer.from('runs'), u32(SEASON), u16(1)]);
+const buildsPda = pdaOf([Buffer.from('builds'), u32(SEASON), burner.publicKey.toBuffer()]);
 const playerPda = pdaOf([Buffer.from('player'), u32(SEASON), burner.publicKey.toBuffer()]);
 const secretPda = pdaOf([Buffer.from('secret'), u32(SEASON), burner.publicKey.toBuffer()]);
 const monPda = pdaOf([Buffer.from('monument'), u32(SEASON)]);
 const boardPda = pdaOf([Buffer.from('tboard'), u32(SEASON)]);
 const configPda = LC.config;
 const profilePda = pdaOf([Buffer.from('profile'), burner.publicKey.toBuffer()]);
-const K = { PLAYER: 0, SECRET: 1, SEASON_SECRET: 2, POOL: 3, RANKING: 4, PROFILE: 5, MONUMENT: 6, BOARD: 9 };
-const kindArgs = (k: number) => [u8(k), u32(SEASON), u16(SHARD)];
+const K = { PLAYER: 0, SECRET: 1, SEASON_SECRET: 2, RANKING: 4, PROFILE: 5, MONUMENT: 6, BOARD: 9, RUNS: 12 };
+const kindArgs = (k: number, rules = 0) => [u8(k), u32(SEASON), u16(rules)];
 // the season secret's delegation and permission name the Season and the Config (only the Game Admin or the TEE
 // Operator, while it is set up); the Config sits after the validator, before the accounts #[delegate] appends
 // (lib.rs test delegate_account_order)
-const delegateIx = (payer: PublicKey, kind: number, acc: PublicKey, seasonAcc?: PublicKey) => mk('delegate', kindArgs(kind), [
+const delegateIx = (payer: PublicKey, kind: number, acc: PublicKey, seasonAcc?: PublicKey, rules = 0) => mk('delegate', kindArgs(kind, rules), [
   R(payer, true), R(seasonAcc ?? PROGRAM),
   W(pdaOf([Buffer.from('buffer'), acc.toBuffer()])), W(pdaOf([Buffer.from('delegation'), acc.toBuffer()], DLP)), W(pdaOf([Buffer.from('delegation-metadata'), acc.toBuffer()], DLP)),
   W(acc), R(VALIDATOR), R(seasonAcc ? configPda : PROGRAM), R(PROGRAM), R(DLP), sys,
 ]);
-const permissionIx = (payer: PublicKey, kind: number, acc: PublicKey, seasonAcc?: PublicKey) => mk('set_permission', kindArgs(kind), [
+const permissionIx = (payer: PublicKey, kind: number, acc: PublicKey, seasonAcc?: PublicKey, rules = 0) => mk('set_permission', kindArgs(kind, rules), [
   W(payer, true), R(seasonAcc ?? PROGRAM), W(acc), W(pdaOf([Buffer.from('permission:'), acc.toBuffer()], PERMISSION_PROGRAM)), R(PERMISSION_PROGRAM), W(MAGIC_VAULT), R(MAGIC_PROGRAM),
   R(seasonAcc ? configPda : PROGRAM),
 ]);
@@ -106,7 +110,7 @@ async function token(k: Keypair): Promise<string> {
   if (r.status !== 200 || !j.token) throw new Error('TEE auth ' + JSON.stringify(j));
   return j.token;
 }
-const conn = (u: string) => new Connection(u, 'confirmed');
+const conn = (u: string) => new Connection(u, { commitment: 'confirmed', ...(u === BASE ? { fetch: basePaced } : {}) });
 const lat: Record<string, number[]> = {};
 async function send(c: Connection, signers: Keypair[], ixs: TransactionInstruction[], label: string): Promise<string> {
   const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs);
@@ -164,11 +168,12 @@ const adminIxs = {
   season: LC.ix.create(A, SEASON, start, end, sha(seasonSecret)),
   ss: LC.ix.initSecretAccount(A, SEASON),
   ranking: LC.ix.initRanking(A, SEASON),
-  pool: LC.ix.initPool(A, SEASON, SHARD),
+  runs: LC.ix.initRuns(A, SEASON, 0),
+  runsSprint: LC.ix.initRuns(A, SEASON, 1),
   monument: LC.ix.initMonument(A, SEASON),
   board: LC.ix.initBoard(A, SEASON),
-  delegates: [delegateIx(A, K.SEASON_SECRET, ssPda, seasonPda), delegateIx(A, K.POOL, poolPda), delegateIx(A, K.RANKING, rankPda), delegateIx(A, K.MONUMENT, monPda), delegateIx(A, K.BOARD, boardPda)],
-  perms: [permissionIx(A, K.SEASON_SECRET, ssPda, seasonPda), permissionIx(A, K.POOL, poolPda), permissionIx(A, K.RANKING, rankPda), permissionIx(A, K.MONUMENT, monPda), permissionIx(A, K.BOARD, boardPda)],
+  delegates: [delegateIx(A, K.SEASON_SECRET, ssPda, seasonPda), delegateIx(A, K.RUNS, runsPda, undefined, 0), delegateIx(A, K.RUNS, runsSprintPda, undefined, 1), delegateIx(A, K.RANKING, rankPda), delegateIx(A, K.MONUMENT, monPda), delegateIx(A, K.BOARD, boardPda)],
+  perms: [permissionIx(A, K.SEASON_SECRET, ssPda, seasonPda), permissionIx(A, K.RUNS, runsPda, undefined, 0), permissionIx(A, K.RUNS, runsSprintPda, undefined, 1), permissionIx(A, K.RANKING, rankPda), permissionIx(A, K.MONUMENT, monPda), permissionIx(A, K.BOARD, boardPda)],
   setSecret: LC.ix.setSecret(A, SEASON, seasonSecret),
   schedule: LC.ix.schedule(A, SEASON),
   endCurrent: CURRENT ? LC.ix.end(A, CURRENT) : null,
@@ -179,17 +184,17 @@ const tee = { admin: conn(`${TEE}?token=${await token(admin)}`), stranger: conn(
 console.log('program', PROGRAM.toBase58(), 'season', SEASON, 'admin', admin.publicKey.toBase58(), 'balance', (await base.getBalance(admin.publicKey)) / LAMPORTS_PER_SOL);
 
 // ---------- admin setup ----------
-await step('admin: create_season (Draft, + season secret commitment), season secret, ranking, pool, monument, Tower board on Solana', async () => {
+await step('admin: create_season (Draft, + season secret commitment), season secret, ranking, run indexes, monument, Tower board on Solana', async () => {
   await send(base, [admin], [adminIxs.season, adminIxs.ss], 'init');
-  await send(base, [admin], [adminIxs.ranking, adminIxs.pool, adminIxs.monument, adminIxs.board], 'init');
+  await send(base, [admin], [adminIxs.ranking, adminIxs.runs, adminIxs.runsSprint, adminIxs.monument, adminIxs.board], 'init');
   return 'ok';
 });
-await step('admin: `delegate` kinds 2 (season secret), 3 (pool), 4 (ranking), 6 (monument), 9 (Tower board) → TEE', async () => {
+await step('admin: `delegate` kinds 2 (season secret), 12 (run indexes), 4 (ranking), 6 (monument), 9 (Tower board) → TEE', async () => {
   await send(base, [admin], adminIxs.delegates.slice(0, 3), 'delegate');
   await send(base, [admin], adminIxs.delegates.slice(3), 'delegate');
   return 'ok';
 });
-await step('admin: `set_permission` kind 2 (no members), 3/4/6/9 (public) on the TEE + set_season_secret', () => waitFor(async () => {
+await step('admin: `set_permission` kind 2 (no members), 4/6/9/12 (public) on the TEE + set_season_secret', () => waitFor(async () => {
   await send(tee.admin, [admin], adminIxs.perms.slice(0, 3), 'permission');
   await send(tee.admin, [admin], adminIxs.perms.slice(3), 'permission');
   await send(tee.admin, [admin], [adminIxs.setSecret], 'season_secret');
@@ -205,7 +210,7 @@ await step(`admin: schedule_season → ${CURRENT ? `end_season ${CURRENT} (--tak
 });
 if (UI) {
   const cfgPath = new URL('../../src/web/public/chain.json', import.meta.url);
-  fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58(), shard: SHARD }, null, 2) + '\n');
+  fs.writeFileSync(cfgPath, JSON.stringify({ mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58() }, null, 2) + '\n');
   console.log('UI network → src/web/public/chain.json; season', SEASON, '(the Config names it) until', new Date(end * 1000).toISOString());
   process.exit(results.every((r) => r.ok) ? 0 : 1);
 }
@@ -219,8 +224,8 @@ g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: st
 Object.defineProperty(g.localStorage, 'keys', { value: () => [...store.keys()] });
 g.window = globalThis;
 const realFetch = globalThis.fetch;
-const uiCfg = { mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58(), shard: SHARD };
-g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain.json') ? Promise.resolve(new Response(JSON.stringify(uiCfg))) : realFetch(u, o));
+const uiCfg = { mode: 'tee', rpc: BASE, tee: TEE, validator: VALIDATOR.toBase58(), program: PROGRAM.toBase58() };
+g.fetch = (u: string, o?: RequestInit) => (String(u).endsWith('/chain.json') ? Promise.resolve(new Response(JSON.stringify(uiCfg))) : String(u).startsWith(BASE) ? basePaced(u, o) : realFetch(u, o));
 const C = await import('../../src/web/features/chain/chain');
 const Rn = await import('../../src/web/features/chain/runChain');
 // the run's deterministic actions go to the chain queue as in the browser (ui.ts wires it in chain mode since 184aa50)
@@ -239,10 +244,10 @@ await step('fund the burner owner (0.15 devnet SOL: season account + Profile ren
 /** the leaderboard name: the wallet's claimed "name#TAG", set with finish_run, copied to the board row if the run makes it */
 const nmBase = `devnet ${Math.random().toString(36).slice(2, 6)} ไทย`;
 let nm = nmBase;
-const connected = await step('player: connect = init_player + init_profile + `delegate` kinds 0/1/5 (Solana), `set_permission` kinds 0/1/5 + join_pool (TEE)', async () => {
+const connected = await step('player: connect = init_player + init_profile + `delegate` kinds 0/1/5/11 (Solana), `set_permission` kinds 0/1/5/11 (TEE)', async () => {
   const st = await C.chainConnect();
   if (st.status !== 0) throw new Error('status ' + st.status);
-  return 'status idle, seat taken';
+  return 'status idle';
 });
 await step('name: claim_name gives the wallet "name#TAG" (unique, on Solana); a taken name#tag is refused', async () => {
   nm = (await C.chainMyName()) ?? (await C.chainClaimName(nmBase));
@@ -309,7 +314,7 @@ async function probeMidRun(): Promise<Record<string, unknown>> {
   // transactions: the run's act / fight txs touch the Player; a stranger must get neither its data nor its logs
   const leaks: string[] = [];
   let seen = 0, listed = 0;
-  for (const addr of [playerPda, poolPda, rankPda]) {
+  for (const addr of [playerPda, runsPda, buildsPda, rankPda]) {
     const sigs = await tee.stranger.getSignaturesForAddress(addr, { limit: 25 }).catch((e) => { leaks.push(`list ${String(e).slice(0, 60)}`); return []; });
     listed += sigs.length;
     for (const sg of sigs) {
@@ -433,10 +438,10 @@ if (connected) {
     if (!row || row.name !== nm || row.wins !== want?.wins || ids(row.build) !== ids(lastRun ? Rn.toBuild(lastRun) : null)) throw new Error(JSON.stringify({ row: row && { ...row, player: row.player.toBase58(), build: row.build?.skills.map((k) => k.id) }, want }));
     return { name: row.name, score: row.score, wins: row.wins, losses: row.losses, finalBuild: row.build?.skills.map((k) => k.id).join(',') };
   });
-  await step('Scout: reads finished runs from the public pool', async () => {
+  await step('Scout: alone in the season, the next opponent is an AI (own runs are never met)', async () => {
     const sc = await CB.chainScout(1);
-    if (!sc || !sc.total) throw new Error(JSON.stringify(sc));
-    return sc;
+    if (sc) throw new Error(JSON.stringify(sc));
+    return 'none';
   });
   await step('Seal: a 3+ win run puts its Seal straight into the stash (free); under 3 wins, none', async () => {
     const v = await TW.chainVault();
@@ -460,13 +465,13 @@ if (connected) {
 }
 
 // ---------- privacy ----------
-await step('privacy: owner reads its Player + Profile; everyone reads the Monument, Pool and Ranking; RunSecret / SeasonSecret unreadable to owner, stranger, admin', async () => {
+await step('privacy: owner reads its Player + Profile; everyone reads the Monument, Builds, run index and Ranking; RunSecret / SeasonSecret unreadable to owner, stranger, admin', async () => {
   const r: Record<string, Record<string, boolean>> = {};
   for (const [who, c] of Object.entries(tee)) {
     r[who] = {};
-    for (const [n, k] of [['player', playerPda], ['runSecret', secretPda], ['seasonSecret', ssPda], ['pool', poolPda], ['ranking', rankPda], ['profile', profilePda], ['monument', monPda]] as const) r[who][n] = !!(await c.getAccountInfo(k).catch(() => null));
+    for (const [n, k] of [['player', playerPda], ['runSecret', secretPda], ['seasonSecret', ssPda], ['builds', buildsPda], ['runs', runsPda], ['ranking', rankPda], ['profile', profilePda], ['monument', monPda]] as const) r[who][n] = !!(await c.getAccountInfo(k).catch(() => null));
   }
-  const pub = ['monument', 'pool', 'ranking'];
+  const pub = ['monument', 'builds', 'runs', 'ranking'];
   const leak = Object.entries(r).flatMap(([who, x]) => Object.entries(x).filter(([n, v]) => v && !pub.includes(n) && !(who === 'owner' && (n === 'player' || n === 'profile'))).map(([n]) => `${who}:${n}`));
   if (!r.owner.player || !r.owner.profile) throw new Error('owner cannot read its player / profile');
   const shut = pub.filter((n) => !r.stranger[n]);
@@ -498,22 +503,22 @@ await step('season end: issue_proof → the player reads it privately (owner tok
   if (await readPlayer(tee.stranger)) throw new Error('stranger can read the proof');
   return { rank: proof.rank, reward: proof.reward };
 });
-await step('season end: finalize_player (scrub, commit + undelegate Player + RunSecret)', () => send(tee.admin, [admin], [mk('finalize_player', [u32(SEASON)], [W(admin.publicKey, true), R(seasonPda), W(playerPda), W(secretPda), ...commitTail()])], 'finalize'));
+await step('season end: finalize_player (scrub, commit + undelegate Player + RunSecret + Builds)', () => send(tee.admin, [admin], [mk('finalize_player', [u32(SEASON)], [W(admin.publicKey, true), R(seasonPda), W(playerPda), W(secretPda), W(buildsPda), ...commitTail()])], 'finalize'));
 await step('season end: publish_root (scrub ranking, commit + undelegate)', () => send(tee.admin, [admin], [mk('publish_root', [u32(SEASON)], [W(admin.publicKey, true), W(rankPda), ...commitTail()])], 'publish'));
-await step('season end: clear_pool (delete ghosts, commit + undelegate)', () => send(tee.admin, [admin], [mk('clear_pool', [u32(SEASON), u16(SHARD)], [W(admin.publicKey, true), R(seasonPda), W(poolPda), ...commitTail()])], 'clear'));
-await step('season end: Player, RunSecret, Ranking, Pool back on Solana (owned by the program again)', async () => {
-  for (const k of [playerPda, secretPda, rankPda, poolPda]) await waitFor(async () => (await base.getAccountInfo(k))?.owner.equals(PROGRAM), 240_000, 3000);
+for (const [rules, k] of [runsPda, runsSprintPda].entries()) await step(`season end: clear_runs ${rules} (empty the index, commit + undelegate)`, () => send(tee.admin, [admin], [mk('clear_runs', [u32(SEASON), u16(rules)], [W(admin.publicKey, true), R(seasonPda), W(k), ...commitTail()])], 'clear'));
+await step('season end: Player, RunSecret, Builds, Ranking, run indexes back on Solana (owned by the program again)', async () => {
+  for (const k of [playerPda, secretPda, buildsPda, rankPda, runsPda, runsSprintPda]) await waitFor(async () => (await base.getAccountInfo(k))?.owner.equals(PROGRAM), 240_000, 3000);
   return 'yes';
 });
 await step('season end: the Solana copies hold no secret (run secret, VRF, run state, proof, ranking entries, ghosts)', async () => {
   const p = (await base.getAccountInfo(playerPda))!.data, s = (await base.getAccountInfo(secretPda))!.data;
-  const r = (await base.getAccountInfo(rankPda))!.data, pool = (await base.getAccountInfo(poolPda))!.data;
+  const r = (await base.getAccountInfo(rankPda))!.data, index = (await base.getAccountInfo(runsPda))!.data, builds = (await base.getAccountInfo(buildsPda))!.data;
   const bad: string[] = [];
   if (s.subarray(8 + 24 + 32).some(Boolean)) bad.push('run secret / vrf');
   if (p.subarray(8 + 268, 8 + 268 + 184).some(Boolean)) bad.push('run state');
   if (p.subarray(PL.claimProof, PL.claimProof + 128).some(Boolean)) bad.push('proof');
   if (r.subarray(8 + 48).some(Boolean)) bad.push('ranking entries');
-  if (pool.subarray(8 + 24 + 32 * 6).some(Boolean)) bad.push('ghosts');
+  if (index.subarray(8 + 20).some(Boolean) || builds.subarray(8 + 48).some(Boolean)) bad.push('ghosts');
   if (bad.length) throw new Error('SECRETS ON SOLANA: ' + bad.join(', '));
   return { playerStatus: p[PL.status], rankingClosed: r[8 + 9], published: r[8 + 10], root: Buffer.from(r.subarray(8 + 16, 8 + 48)).toString('hex').slice(0, 16) + '…' };
 });
@@ -531,20 +536,20 @@ if (proof) {
 await step('season end: no season account for an ended season (init_player refused)', async () => {
   const late = Keypair.generate();
   await send(base, [admin], [SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: late.publicKey, lamports: 0.06 * LAMPORTS_PER_SOL }), SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: stranger.publicKey, lamports: 0.005 * LAMPORTS_PER_SOL })], 'fund');
-  const e = await fails(() => send(base, [late], [mk('init_player', [u32(SEASON), u16(SHARD)], [W(late.publicKey, true), W(pdaOf([Buffer.from('player'), u32(SEASON), late.publicKey.toBuffer()])), W(pdaOf([Buffer.from('secret'), u32(SEASON), late.publicKey.toBuffer()])), sys, R(seasonPda)])], 'init'));
+  const e = await fails(() => send(base, [late], [mk('init_player', [u32(SEASON)], [W(late.publicKey, true), W(pdaOf([Buffer.from('player'), u32(SEASON), late.publicKey.toBuffer()])), W(pdaOf([Buffer.from('secret'), u32(SEASON), late.publicKey.toBuffer()])), W(pdaOf([Buffer.from('builds'), u32(SEASON), late.publicKey.toBuffer()])), sys, R(seasonPda)])], 'init'));
   if (!e) throw new Error('ACCEPTED');
   return 'refused';
 });
 await step('player cost: close_player by a stranger returns everything the season accounts hold to the player', async () => {
-  const [pl, sx] = [(await base.getAccountInfo(playerPda))!.lamports, (await base.getAccountInfo(secretPda))!.lamports];
+  const [pl, sx, bl] = [(await base.getAccountInfo(playerPda))!.lamports, (await base.getAccountInfo(secretPda))!.lamports, (await base.getAccountInfo(buildsPda))!.lamports];
   const b0 = await base.getBalance(burner.publicKey);
-  await send(base, [stranger], [mk('close_player', [u32(SEASON)], [R(stranger.publicKey, true), W(burner.publicKey), W(playerPda), W(secretPda)])], 'close');
+  await send(base, [stranger], [mk('close_player', [u32(SEASON)], [R(stranger.publicKey, true), W(burner.publicKey), W(playerPda), W(secretPda), W(buildsPda)])], 'close');
   const back = (await base.getBalance(burner.publicKey)) - b0;
-  if (back !== pl + sx || (await base.getAccountInfo(playerPda)) || (await base.getAccountInfo(secretPda))) throw new Error(`back ${back}, held ${pl + sx}`);
+  if (back !== pl + sx + bl || (await base.getAccountInfo(playerPda)) || (await base.getAccountInfo(secretPda))) throw new Error(`back ${back}, held ${pl + sx + bl}`);
   return { lamportsBack: back };
 });
 await step('player cost: a second close_player is refused', async () => {
-  if (!(await fails(() => send(base, [stranger], [mk('close_player', [u32(SEASON)], [R(stranger.publicKey, true), W(burner.publicKey), W(playerPda), W(secretPda)])], 'close')))) throw new Error('ACCEPTED');
+  if (!(await fails(() => send(base, [stranger], [mk('close_player', [u32(SEASON)], [R(stranger.publicKey, true), W(burner.publicKey), W(playerPda), W(secretPda), W(buildsPda)])], 'close')))) throw new Error('ACCEPTED');
   return 'refused';
 });
 

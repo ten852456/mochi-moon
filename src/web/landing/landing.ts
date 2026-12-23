@@ -111,7 +111,7 @@ function heroHTML() {
       <img class="hero-logo" src="${IMG}logo.webp" alt="Mochi Moon" width="560" height="153">
       <h1>${t('<span>Draft the build.</span> <span>It fights for you.</span>', '<span>จัดบิลด์ให้เทพ</span> <span>แล้วปล่อยให้มันสู้แทน</span>')}</h1>
       <p class="lead">${t('A cozy auto-battler with an idle town on the moon.', 'auto-battler สุดน่ารัก กับเมือง idle บนดวงจันทร์')}</p>
-      <a class="btn btn-gold btn-xl" href="${PLAY_URL}" data-play="hero"><b>${playLabel()}</b><small>${t('free · no sign-up · no wallet', 'ฟรี · ไม่ต้องสมัคร · ไม่ต้องมี wallet')}</small></a>
+      <a class="btn btn-gold btn-xl" href="${PLAY_URL}" data-play="hero"><b>${playLabel()}</b><small>${t('free · try a fight first · then log in', 'ฟรี · ลองสู้ก่อน · แล้วค่อยล็อกอิน')}</small></a>
       <ul class="facts">
         <li><b>${t(`~${SPRINT_MIN} min`, `~${SPRINT_MIN} นาที`)}</b> <span>${t(`a ${SPRINT_WINS}-win Moon Sprint`, `สปรินต์ ชนะ ${SPRINT_WINS} ครั้ง`)}</span></li>
         <li><b>${t(`~${DAY_MIN} min`, `~${DAY_MIN} นาที`)}</b> <span>${t('a day: one shop, one fight', 'ต่อวัน: ร้านค้า แล้วสู้ 1 ไฟต์')}</span></li>
@@ -282,10 +282,10 @@ function parts(): string[] {
     <h2>FAQ</h2>
     ${[
       [t('Is it free?', 'เล่นฟรีไหม?'), t('Yes. Casual runs are free and unlimited, and every day brings a free Ranked ticket.', 'ฟรี โหมดทั่วไปเล่นได้ไม่จำกัด และได้ตั๋วแรงค์ฟรีทุกวัน')],
-      [t('Does it work on my phone?', 'เล่นบนมือถือได้ไหม?'), t('Yes, in the browser on phone and desktop. Your progress is tied to that browser.', 'ได้ เล่นผ่านเบราว์เซอร์ทั้งมือถือและคอม ความคืบหน้าผูกกับเบราว์เซอร์นั้น')],
+      [t('Does it work on my phone?', 'เล่นบนมือถือได้ไหม?'), t('Yes, in the browser on phone and desktop. Your progress is saved to your wallet: log in with the same one on another device.', 'ได้ เล่นผ่านเบราว์เซอร์ทั้งมือถือและคอม ความคืบหน้าเก็บไว้กับ wallet ของคุณ ล็อกอินด้วยอันเดิมบนเครื่องอื่นได้')],
       [t('Can money buy power?', 'เงินซื้อพลังได้ไหม?'), t('The game never sells power, and nothing from outside a run enters a Ranked fight. In the Tower gear matters, and it comes from play.', 'เกมไม่ขายพลัง และของนอกรอบไม่เข้าไปในไฟต์แรงค์ ในหอเวทอุปกรณ์มีผล และได้จากการเล่น')],
       [t('How can I earn?', 'สร้างรายได้ได้ยังไง?'), t('Not yet. Two ways are planned: Ranked season prizes in USDC from the Moon Fund, and trading Moonstone and Tower gear with other players on the Moon Market.', 'ยังไม่เปิด มีแผนสองทาง: รางวัลแรงค์ประจำซีซั่นเป็น USDC จาก Moon Fund และการซื้อขายหินจันทร์กับอุปกรณ์หอเวทกับผู้เล่นคนอื่นใน Moon Market')],
-      [t('Do I need a crypto wallet? Is there a token?', 'ต้องมี wallet ไหม? มีเหรียญไหม?'), t('No wallet to play, and there is no token.', 'เล่นได้โดยไม่ต้องมี wallet และไม่มีเหรียญ')],
+      [t('Do I need a crypto wallet? Is there a token?', 'ต้องมี wallet ไหม? มีเหรียญไหม?'), t('The first demo fights need no wallet. To keep playing, log in with email or Google (a wallet is made for you) or connect Phantom. The game runs on a Solana test network: setup needs a little free test SOL from a faucet, no real money. There is no token.', 'ไฟต์ทดลองแรกไม่ต้องมี wallet ถ้าจะเล่นต่อ ล็อกอินด้วยอีเมลหรือ Google (ระบบสร้าง wallet ให้) หรือเชื่อม Phantom เกมอยู่บนเครือข่ายทดสอบของ Solana ตอนเริ่มต้องใช้ SOL ทดสอบเล็กน้อย ขอฟรีได้จาก faucet ไม่ใช้เงินจริง และไม่มีเหรียญ')],
     ].map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}
   </section>
   ${CUT}

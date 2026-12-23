@@ -1231,8 +1231,11 @@ function chainTownChanged() {
   vaultAsked = false;
   void FU.loadFarm(() => render());
 }
+/** the wallet's stardust just before finish_run paid this run (the end page may open before or after the town is read again) */
+let chainDustBefore: { run: string; dust: number } | null = null;
 /** the finish_run of a run that just ended on chain, then the town read again */
 function chainFinishUi() {
+  chainDustBefore = run && FU.farm ? { run: run.id, dust: FU.farm.stardust } : null;
   void C.chainFinish(playerName()).then(chainTownChanged, (e) => { toast = (e as Error).message; render(); });
 }
 /** the Ranked offer was used up or refused: forget it and drop any answer still on its way */
@@ -2811,7 +2814,10 @@ function claimReward(r: R.RunState) {
   if (chainOn()) {
     const nth = Math.max(1, FU.farm?.casualRuns ?? 1);
     const stardust = Math.round(runStardust(rulesOf(r).id, r.wins, r.losses).stardust * stardustMult(r.mode ?? 'casual', nth));
-    M.rememberClaim(r.id, { stardust });
+    // the total is the wallet's balance (like the server's), not the runs this browser remembers. A run finished on
+    // the connect has no balance from before: the town read after it has the reward in it already
+    const total = chainDustBefore?.run === r.id ? chainDustBefore.dust + stardust : FU.farm?.stardust;
+    M.rememberClaim(r.id, { stardust, ...(total === undefined ? {} : { total }) });
     M.saveLocalRun({ ...summary, stardust });
     pendingClaim.delete(r.id);
     return;

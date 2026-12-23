@@ -1,8 +1,8 @@
 # Matchmaking without seats (layout 9, season 9)
 
 Branch `feat/unlimited-players`, from `main` de1360d. Replaces the pool shards of [MATCHMAKING.md](MATCHMAKING.md).
-**Status 2026-12-23: built and tested on a local validator** (program, browser, admin page, scripts). Not on devnet, the
-TEE, staging or live. For JJ's review.
+**Status 2026-12-23: on devnet and the TEE (`CVDW5q…`, slot 536151836), season 9, played by staging v0.0.17.** Not on
+the live site. Merged as #174 (approved by JJ).
 
 ## Why
 
@@ -100,6 +100,17 @@ program and season 8 were not touched.
 - The callback's compute can't be read: the TEE hides it. That every request was answered is the evidence that it
   fits the oracle's 300,000 CU; the numbers above are from the local validator.
 
+### Season 9 on the game's program (2026-12-23)
+
+- Season 8 closed first: 26 of 26 players refunded, 0.479369392 of 0.479629904 SOL (the rest is MagicBlock's fee).
+- 50 wallets, second run (two browser wallets in the season too): 653 of 655 fights against players, 748 of 748
+  requests answered, 16 of 17 checks. The failed one: a bot on day 17 although 4 wallets were rolled. After the
+  last-chance loss the next wallets are rolled for the day just played, so none may reach the next one. At most once a
+  run; fixed on branch `fix/next-fight-day`, not deployed.
+- The first run's 4 failed checks were the script's: it took itself to be alone in the season. It now counts the other
+  players.
+- Staging in a browser: 45/45 with a new wallet; 30/30 with a wallet that had a town and a name before.
+
 ## Cost
 
 A new wallet's setup on devnet, from the rates in `setupCost.ts` (`tests/chain-cost-check.ts`):
@@ -140,7 +151,8 @@ the upgrade authority's wallet (3.55 for the upload buffer, returned by the upgr
    can be started again after a stop and does not finish while a player is left. Do not upgrade before it says all are paid.
 2. `solana program extend <program> 31240`, then `solana program deploy` with `--use-rpc`. Public devnet refuses an
    upload above about 40 transactions in 10 s: write the buffer first, slowly, and deploy from it.
-3. Check that the code on Solana and on the TEE is the build's (sha256).
+3. Check that the code on Solana and on the TEE is the build's (sha256). The TEE went on running the old program for
+   about 2 minutes after the upgrade (2026-12-23): make no season before its program account shows the new code.
 4. Season 9 on /admin → Seasons (or `devnet-new-season.mts`), and the matching website at the same time: the old site
    cannot play on the new program, nor the new site on the old one.
 5. `devnet-e2e.mts` or a browser run on it before players are told.

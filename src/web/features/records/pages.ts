@@ -326,8 +326,9 @@ function heroUse(p: Profile) {
   return [...m.entries()].sort((a, b) => b[1].runs - a[1].runs).slice(0, 3);
 }
 
-export function profilePage(p: Profile | null, name: string, loading: boolean, art: (hero: string, cls?: string) => string = () => '', extra = '') {
+export function profilePage(p: Profile | null, name: string, loading: boolean, art: (hero: string, cls?: string) => string = () => '', extra = '', naming: 'rename' | 'choose' | 'fixed' = 'rename') {
   // `extra`: a card under the buttons (chain mode: what the chain holds for this player)
+  // `naming`: the server game renames freely; on chain a wallet chooses its name once ('choose'), then it is 'fixed'
   const head = `<div class="actions page-nav"><button class="ghost" data-a="town">${L('← กลับเมือง', '← Back to town')}</button><button class="ghost" data-a="leaderboard">${icon('trophy')} ${L('กระดานผู้นำ', 'Leaderboard')}</button></div>${extra}`;
   if (!p) return `<div class="page page-profile"><div class="page-side">${head}<section class="mm-card">${sky()}<h2>${L('โปรไฟล์', 'Profile')}</h2><p class="muted">${loading ? L('กำลังโหลด…', 'Loading…') : L('ยังไม่มีข้อมูล', 'No data yet')}</p></section></div></div>`;
   const runRow = (r: RunSummary) => `<li>
@@ -342,7 +343,10 @@ export function profilePage(p: Profile | null, name: string, loading: boolean, a
   const card = rk
     ? RU.nameCardHTML({ ...rk.card, name: shownName }, hero ? art(hero, 'rk-card-hero') : '', { note: L('ป้ายนี้คือที่คนอื่นเห็นใน VS', 'Others see this card in VS') })
     : `<p class="pf-label">${L('ชื่อของคุณ', 'Your name')}</p><h2 class="pf-name">${esc(shownName)}</h2>`;
-  const rename = `<details class="pf-renamebox"><summary>${L('เปลี่ยนชื่อ', 'Change name')}</summary><div class="pf-rename">
+  const rename = naming === 'fixed' ? '' : naming === 'choose'
+    ? `<button class="primary small" data-a="chainName">${L('ตั้งชื่อของคุณ', 'Choose your name')}</button>
+    <p class="muted small pf-hint">${L('ชื่อนี้ขึ้นกระดานผู้นำแทนกระเป๋าของคุณ ตั้งได้ครั้งเดียว', 'Shown on the leaderboard in place of your wallet. You choose it once.')}</p>`
+    : `<details class="pf-renamebox"><summary>${L('เปลี่ยนชื่อ', 'Change name')}</summary><div class="pf-rename">
       <label class="sr-only" for="pname">${L('ตั้งชื่อใหม่', 'New name')}</label>
       <input id="pname" maxlength="24" autocomplete="nickname" value="${esc(shownName)}" placeholder="${L('ชื่อใหม่', 'New name')}">
       <button class="primary small" data-a="rename">${L('บันทึกชื่อ', 'Save name')}</button>

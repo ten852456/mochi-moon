@@ -22,7 +22,7 @@ import { addClears, CHAIN_DUST_BOSS, CHAIN_DUST_FLOOR, floorLootBase, type Floor
 import * as TW from '../../../sim/tower';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView, TowerView, VaultOpReq, VaultView } from '../../app/api';
-import { buildOf, chainBusyNote, chainEnsureSlices, chainParts, chainSeason, chainTrack, seasonTowerOld, townSettled, vrfRetry } from './chain';
+import { buildOf, chainBoardNames, chainBusyNote, chainEnsureSlices, chainParts, chainSeason, chainTrack, seasonTowerOld, townSettled, vrfRetry } from './chain';
 import { noRandomness } from './chainErrors';
 import { chainFarm } from './townChain';
 
@@ -194,7 +194,6 @@ export async function chainOvertime(): Promise<void> {
 }
 
 const floorView = (f: TW.Floor) => ({ n: f.n, mods: f.mods, monster: f.monster, kind: f.kind });
-export const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 
 export async function readBoard(season: number): Promise<Record<Col, TowerBoardLine[]>> {
   const c = parts();
@@ -204,6 +203,7 @@ export async function readBoard(season: number): Promise<Record<Col, TowerBoardL
   const b = new Uint8Array(a.data);
   const d = dv(b);
   const me = c.owner.toBase58();
+  const raw: Record<Col, { score: number; slot: number; player: string; team: string[]; reached: number }[]> = { pure: [], fair: [], full: [] };
   COLS.forEach((col, k) => {
     const n = Math.min(B.n, d.getUint32(B.used + 4 * k, true));
     const rows = Array.from({ length: n }, (_, i) => {
@@ -212,8 +212,10 @@ export async function readBoard(season: number): Promise<Record<Col, TowerBoardL
       return { score: Number(d.getBigInt64(o, true)), slot: Number(d.getBigUint64(o + 8, true)), player, team: [...b.subarray(o + 48, o + 51)].map((h) => HEROES[h]?.id ?? '?'), reached: b[o + 51] };
     });
     rows.sort((x, y) => y.score - x.score || x.slot - y.slot);
-    out[col] = rows.map((r) => ({ name: r.player === me ? L('คุณ', 'you') : short(r.player), team: r.team, floor: r.reached, score: r.score, me: r.player === me }));
+    raw[col] = rows;
   });
+  const names = await chainBoardNames(COLS.flatMap((col) => raw[col].map((r) => r.player)));
+  for (const col of COLS) out[col] = raw[col].map((r) => ({ name: names.get(r.player)!, team: r.team, floor: r.reached, score: r.score, me: r.player === me }));
   return out;
 }
 

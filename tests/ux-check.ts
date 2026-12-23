@@ -8,6 +8,7 @@
 // Part of npm test.
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
+import { setLangValue } from '../src/shared/i18n';
 import type { TitleId } from '../src/shared/rank';
 
 // the web modules import their CSS (Vite bundles it): in Node a .css import is an empty module,
@@ -195,6 +196,21 @@ const D = await import('../src/web/features/demo/demoSim');
   check('chain: the setup approval says how long the player has', /approve within 30 s/.test(ch));
   const hk = fs.readFileSync('src/web/ui/hotkeys.ts', 'utf8');
   check('key caps the page adds are marked, so the DOM patch never stacks caps', /kb\.dataset\.deco = '1'/.test(hk));
+}
+
+// ---------- names: a player is never shown as a wallet address ----------
+{
+  const { namelessTag } = await import('../src/web/features/chain/chain');
+  const { profilePage } = await import('../src/web/features/records/pages');
+  setLangValue('en');
+  const key = '5tLDg7c2cY7m1Q9sPq3uXh8w4nRkZbVtJeAoFNXi';
+  check('names: no name yet reads as a player, not an address', namelessTag(key) === 'Player FNXi', namelessTag(key));
+  const p = { runs: 1, wins: 5, losses: 8, stardust: 0, bestWins: 5, last: [], local: true };
+  const page = (naming?: 'rename' | 'choose' | 'fixed') => profilePage(p, 'Mochi#1A2B', false, undefined, '', naming);
+  check('profile: the claimed name is the title', page('fixed').includes('Mochi#1A2B</h2>'));
+  check('profile: a claimed name is for good, no rename box', !/data-a="(rename|chainName)"/.test(page('fixed')));
+  check('profile: a wallet with no name can choose one', page('choose').includes('data-a="chainName"') && !page('choose').includes('data-a="rename"'));
+  check('profile: the server game still renames', page().includes('data-a="rename"') && !page().includes('data-a="chainName"'));
 }
 
 if (fails) {

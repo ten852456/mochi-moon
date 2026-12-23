@@ -2,7 +2,7 @@
 // burner wallet, `?chain=1&net=local`. Browser APIs are stubbed (location, localStorage, fetch of /chain-local.json).
 // Needs: validator with mochi-game (--features local), `node onchain/scripts/chain-setup.mjs`, and the responder
 // `node onchain/scripts/local-vrf.mjs` (started here as a child process).
-// Checks, like the UI does it: connect (account + secret account + seat) → run start waits for the VRF → hero pick →
+// Checks, like the UI does it: connect (account + secret + Builds) → run start waits for the VRF → hero pick →
 // deterministic actions applied locally + queued (then the chain's state = the local one) → random actions (reroll,
 // relic reroll, wish, last chance, mark) and fights through request + callback → the UI takes the chain's state →
 // every fight replays to the chain's result with the TS sim → finish.
@@ -41,7 +41,7 @@ const adopt = (b: Uint8Array) => { run = Object.assign(C.runOf(b, 'ui'), { log: 
 
 try {
   const st = await C.chainConnect();
-  check('connect: account + secret account + pool seat (burner, local)', st.status === 0 || st.status === 1, `status ${st.status}`);
+  check('connect: account + secret + Builds (burner, local)', st.status === 0 || st.status === 1, `status ${st.status}`);
   const t0 = Date.now();
   const begun = await C.chainBeginRun();
   const choices = begun.choices;

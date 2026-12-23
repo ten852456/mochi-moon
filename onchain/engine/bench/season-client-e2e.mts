@@ -64,6 +64,9 @@ const phantomOf = (kp: Keypair) => ({
   signTransaction: async (tx: Transaction) => { tx.partialSign(kp); return tx; },
   signAllTransactions: async (txs: Transaction[]) => { for (const t of txs) t.partialSign(kp); return txs; },
 });
+/** a connect; the page finds a new season and reloads (chain.ts: everyone comes in as a new player): 'reload' */
+const connectOrReload = (wallet?: 'phantom') => Promise.race([C.chainConnect(undefined, false, true, { wallet }), new Promise<'reload'>((ok) => { (g.location as unknown as { reload: () => void }).reload = () => ok('reload'); })]);
+const connect = async (wallet?: 'phantom') => { if ((await connectOrReload(wallet)) === 'reload') await connectOrReload(wallet); };
 const PL_STATUS = 8 + 253;
 const playerStatus = async (season: number, owner: string) => (await conn.getAccountInfo(pda(Buffer.from('player'), u32(season), new PublicKey(owner).toBuffer()), 'confirmed'))?.data[PL_STATUS];
 
@@ -82,7 +85,7 @@ async function refused(n: string, f: () => Promise<unknown>, want: RegExp | ((co
 }
 /** the connect stops with SeasonUnavailable of this phase (the page's words are in the player's language) */
 async function unavailable(n: string, f: () => Promise<unknown>, phase: string) {
-  try { await f(); check(n, false, 'it went through'); } catch (e) { check(n, e instanceof C.SeasonUnavailable && e.season.phase === phase, `${(e as { season?: { phase: string } }).season?.phase ?? rawOf(e).slice(0, 120)}`); }
+  try { await f(); check(n, false, 'it went through'); } catch (e) { check(n, (e as { season?: { phase: string } }).season?.phase === phase, `${(e as { season?: { phase: string } }).season?.phase ?? rawOf(e).slice(0, 120)}`); }
 }
 const SEASON_CODES = new Set(['SeasonPaused', 'NotCurrentSeason', 'SeasonOver']);
 /** a refusal that names the season starts a Config read by itself (chain.ts friendlier): wait for its view */
@@ -113,7 +116,7 @@ try {
   check('connect binds the season the Config names, not the file\'s (planted season ignored)', C.chainInfo()!.season === A && A !== PLANTED, `bound ${C.chainInfo()!.season}, file says ${PLANTED}`);
   check('the season view after connect: Active, bound = current', C.chainSeason()?.phase === 'active' && C.chainSeason()?.bound === A && C.chainSeason()?.current === A);
   check('this browser remembers the bound season (its local data is per season)', store.get('arena.chain.season') === String(A));
-  check('connect: account, seat (status idle or pick)', st0.status === 0 || st0.status === 1, `status ${st0.status}`);
+  check('connect: account (status idle or pick)', st0.status === 0 || st0.status === 1, `status ${st0.status}`);
   check('(setup) a Casual run ended on day 1, not archived', (await endedRun()) === 3);
 
   // ---------- pause (the TEE Operator), resume (the Game Admin only) ----------
@@ -141,10 +144,11 @@ try {
   await refused('the old season refuses a new action (NotCurrentSeason)', farmProbe, /NotCurrentSeason|SeasonOver/);
   check('the old season\'s ended run is still there to archive', (await playerStatus(A, me)) === 3);
   // ---------- reconnect: the new season; the old season's ended run archived on the way ----------
+  check('a new season starts the browser over (one reload)', (await connectOrReload()) === 'reload');
   const st1 = await C.chainConnect();
   check('reconnect binds the new season', C.chainInfo()!.season === B && C.chainSeason()?.bound === B && C.chainSeason()?.phase === 'active', `bound ${C.chainInfo()!.season}`);
   check('reconnect archived the old season\'s ended run (finish_run in season A)', (await playerStatus(A, me)) === 0);
-  check('the new season\'s account is made and seated', st1.status === 0 && (await playerStatus(B, me)) === 0);
+  check('the new season\'s account is made', st1.status === 0 && (await playerStatus(B, me)) === 0);
   check('this browser\'s season moved on', store.get('arena.chain.season') === String(B));
   await refused('the new season takes town actions (the probe gets past the season check to the town rules)', farmProbe, (c) => !!c && !SEASON_CODES.has(c));
 
@@ -154,9 +158,9 @@ try {
   const ownerKp = Keypair.generate();
   g.phantom = { solana: phantomOf(ownerKp) };
   g.location = new URL('http://localhost/play/?chain=1&net=local');
-  await C.chainConnect(undefined, false, true);
+  await connect('phantom');
   const ph = C.chainInfo()!;
-  check('(setup) a Phantom-like wallet in B: its own owner, a separate browser key', ph.phantom && ph.owner === ownerKp.publicKey.toBase58() && ph.session !== ph.owner && ph.season === B);
+  check('(setup) a Phantom-like wallet in B: its own owner, a separate browser key', ph.walletKind === 'phantom' && ph.owner === ownerKp.publicKey.toBase58() && ph.session !== ph.owner && ph.season === B);
   check('(setup) its Casual run in B ended, not archived', (await endedRun()) === 3);
   const chainNow = async () => (await conn.getBlockTime(await conn.getSlot('confirmed'))) ?? Math.floor(Date.now() / 1000);
   const expiry = (await chainNow()) + 3;
@@ -168,21 +172,23 @@ try {
   await LC.send([progIx('close_season', [u32(B)], [{ pubkey: admin.publicKey, isSigner: true, isWritable: false }, { pubkey: LC.accounts(B).season, isSigner: false, isWritable: false }, { pubkey: rankB, isSigner: false, isWritable: true }])], [admin]);
   const rankBefore = Buffer.from((await conn.getAccountInfo(rankB, 'confirmed'))!.data);
   check('(setup) B is closed: its ranking frozen, the Merkle root set', rankBefore[8 + 9] === 1);
-  await C.chainConnect(undefined, false, true);
+  await connect('phantom');
   check('expired key: reconnecting archives the old run with the wallet\'s own signature', C.chainInfo()!.season === Cn && (await playerStatus(B, ownerKp.publicKey.toBase58())) === 0 && C.chainOldRunsLeft().length === 0, `status ${await playerStatus(B, ownerKp.publicKey.toBase58())}, left ${C.chainOldRunsLeft().join(',')}`);
   // back to the burner wallet
   delete g.phantom;
   g.location = new URL('http://localhost/play/?chain=1&net=local&wallet=burner');
-  await C.chainConnect(undefined, false, true);
+  await connect();
   check('the Ranked run of the closed season is archived at reconnect (status idle)', C.chainInfo()!.owner === me && (await playerStatus(B, me)) === 0 && C.chainOldRunsLeft().length === 0, `status ${await playerStatus(B, me)}`);
   const rankAfter = Buffer.from((await conn.getAccountInfo(rankB, 'confirmed'))!.data);
   check('a run archived after close_season leaves the frozen ranking untouched (nothing after the root)', rankBefore.equals(rankAfter), `used ${rankBefore[8 + 8]} → ${rankAfter[8 + 8]}`);
 
   // ---------- the Config can't be read: no fallback ----------
+  // the page reads the network file once: each of these is a fresh page (a fresh copy of the client)
+  const freshPage = async (tag: string): Promise<typeof C> => import(`../../../src/web/features/chain/chain.ts?${tag}`);
   served = { ...net0, season: B, program: Keypair.generate().publicKey.toBase58() };
-  await unavailable('a program with no Config: the connect stops (not set up), whatever the file says', () => C.chainConnect(), 'noconfig');
+  await unavailable('a program with no Config: the connect stops (not set up), whatever the file says', async () => (await freshPage('noconfig')).chainConnect(undefined, false, true), 'noconfig');
   served = { ...net0, season: B, rpc: 'http://127.0.0.1:18897' };
-  await refused('the RPC is down: the connect stops, no season is guessed', () => C.chainConnect(), /fetch failed|ECONNREFUSED|season|Failed/i);
+  await refused('the RPC is down: the connect stops, no season is guessed', async () => (await freshPage('down')).chainConnect(undefined, false, true), /fetch failed|ECONNREFUSED|season|Failed/i);
   served = { ...net0, season: PLANTED };
 
   // ---------- a season that is over ----------

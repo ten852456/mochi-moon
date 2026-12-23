@@ -3,15 +3,15 @@
 //! - the secret seed lifecycle (onchain/docs/RANDOMNESS.md): one VRF request per run, the secret in a `RunSecret`
 //!   account nobody can read (zero-member permission), a public commitment at run start, the secret revealed at run
 //!   end; every roll (shop, rerolls, bonuses, stars, wishes, relics, marks, fight seed, opponent) comes from it
-//! - zero-copy state (Player, Pool shard, Ranking, RunSecret): account bytes used in place
+//! - zero-copy state (Player, Builds, RunIndex, Ranking, RunSecret): account bytes used in place
 //! - versioning (magic, layout version, sim version) checked on every access
 //! - phase guards: shop actions and fights only in the shop phase, last chance / mark only in their phases
 //! - batching: `act_batch` applies up to MAX_BATCH actions atomically
-//! - compressed ghosts (engine::ghost): per-day delta journal, per-player ring arena in the pool shard
+//! - compressed ghosts (engine::ghost): per-day delta journal, a ring arena in each wallet's Builds (arena.rs)
 //! - the last fight (seed, day, opponent build) so the client replays it with the TS sim
 //! - session keys: the owner (wallet) approves a browser key once (<= 7 days, revocable); it can only play
 //!   (gameplay instructions of this program), never move SOL
-//! - MagicBlock TEE: delegation + permissions (Player: owner + session key; Pool and Ranking: nobody)
+//! - MagicBlock TEE: delegation + permissions (Player: owner + session key; Builds, RunIndex and Ranking: public, finished runs only)
 //! - season end: ranking (personal best, tie → first achieved), Merkle root of rewards published on Solana,
 //!   private proofs, scrub-before-commit, claim on Solana (proven in the PoC programs/mochi-v3)
 use anchor_lang::prelude::*;
@@ -47,6 +47,7 @@ pub mod duel;
 pub use duel::*;
 /// the public board: name, score, wins, losses and final build of each best finished Ranked run (no lasting replays)
 pub mod arena;
+pub use arena::{Builds, DefEntry, RunIndex, CANDS, DEF_LOG};
 pub mod board;
 /// seasons: Config, the Game Admin and TEE Operator, the season lifecycle (docs/design/SEASON-ADMIN.md)
 pub mod season;
@@ -58,15 +59,14 @@ pub use market::*;
 declare_id!("7yVgjzySuXwBeRJ18ZhunetqBz8ZTBNGiQVkw1or7w2r");
 
 pub const PLAYER_MAGIC: u32 = 0x4D50_4C31; // "MPL1"
-pub const POOL_MAGIC: u32 = 0x4D50_4F31; // "MPO1"
 pub const RANK_MAGIC: u32 = 0x4D52_4B31; // "MRK1"
 pub const SECRET_MAGIC: u32 = 0x4D53_4331; // "MSC1"
 pub const SSECRET_MAGIC: u32 = 0x4D53_5331; // "MSS1"
-/// Player / Pool account layout (RunState 184 B, 93-byte builds, 7-byte ghost skills, RunSecret); the fight rules are
+/// Player / Builds / RunIndex account layout (RunState 184 B, 93-byte builds, 7-byte ghost skills, RunSecret); the fight rules are
 /// checked apart, by SIM_VERSION (sim v23: a Classic fight is computed exactly as in v22)
-/// 8 (2026-12-18, cross-shard matchmaking): Player.opp_shard / known_shards / vs_shard / vs_post, Ranking.fill /
-/// seated, DefEntry.opp_ref (attacker shard × SEATS + seat), GameSeason.pools
-pub const LAYOUT: u16 = 8;
+/// 9 (matchmaking without seats, arena.rs): Builds per wallet and RunIndex instead of pool shards; Player.cand /
+/// vs_owner / duel_cand
+pub const LAYOUT: u16 = 9;
 pub const BUILD_BYTES: usize = core::mem::size_of::<Build>();
 /// a VRF request that got no callback for this many slots may be re-sent (same run, output never seen)
 pub const VRF_TIMEOUT_SLOTS: u64 = if cfg!(feature = "local") { 20 } else { 3_000 }; // local: short, for the timeout tests
@@ -86,18 +86,10 @@ pub const RAND_FIGHT_RESERVE: usize = 24;
 
 /// a session key is valid for at most this long (the owner re-approves after)
 pub const MAX_SESSION: i64 = 7 * 86_400;
-pub const SEATS: usize = 6;
-/// pool shards a season may have: DefEntry.opp_ref (shard × SEATS + seat) must fit a u16 (10,922 × 6 = 65,532 seats)
-pub const MAX_POOL_SHARDS: u16 = (u16::MAX as usize / SEATS) as u16;
 /// fights against ghosts a run remembers for its ghosts' owners (Player.vs)
 pub const VS_MAX: usize = 24;
-/// defense results a seat keeps (Pool.def; the totals count all of them). 4: the Pool is made by `init_pool` in the
-/// program, and an account made there is at most 10,240 bytes (with 4 it is 10,232).
-pub const DEF_LOG: usize = 4;
 pub const GHOST_SET: usize = core::mem::size_of::<GhostSet>();
 pub const MAX_BATCH: usize = 32;
-/// Player.seat before join_pool
-pub const NO_SEAT: u8 = 255;
 pub const LB_SIZE: usize = 16;
 pub const LB_DEPTH: usize = 4;
 pub const REWARDS: [u32; LB_SIZE] = [1000, 600, 400, 300, 250, 200, 150, 120, 100, 100, 80, 80, 60, 60, 50, 50];
@@ -191,25 +183,18 @@ pub mod mochi_game {
         season::do_end(ctx)
     }
 
-    /// A pool shard (SEATS seats). The Game Admin or the TEE Operator, while the season is set up AND while it runs
-    /// (Active / Paused): a season that fills its shards gets another without stopping (an empty shard changes no
-    /// one's run). Never once the season ended.
-    pub fn init_pool(ctx: Context<InitPool>, season: u32, shard: u16) -> Result<()> {
-        season::check_pool_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.admin.key())?;
-        // shards are made in order (0, 1, 2, …) and counted on chain: GameSeason.pools is the shard list the clients
-        // read (no probing, no client-side limit), and a gap can never exist
-        {
-            let sa = &mut ctx.accounts.season_acc;
-            require!(shard == sa.pools && shard < MAX_POOL_SHARDS, GameError::WrongShard);
-            sa.pools += 1;
-        }
-        prefund(&ctx.accounts.admin, &ctx.accounts.pool.to_account_info(), &ctx.accounts.system_program, 0)?;
-        let mut p = ctx.accounts.pool.load_init()?;
-        p.magic = POOL_MAGIC;
-        p.layout = LAYOUT;
-        p.sim = SIM_VERSION as u16;
-        p.season = season;
-        p.shard = shard;
+    /// The season's index of finished runs, one per rules set (`rules` 0 Classic, 1 Sprint: arena.rs). The Game Admin or
+    /// the TEE Operator, while the season is set up. Two accounts serve any number of players.
+    pub fn init_runs(ctx: Context<InitRuns>, season: u32, rules: u16) -> Result<()> {
+        check_setup(&ctx.accounts.config, &ctx.accounts.season_acc, &ctx.accounts.admin.key(), false)?;
+        require!(rules == RULES_CLASSIC as u16 || rules == RULES_SPRINT as u16, GameError::BadArgs);
+        prefund(&ctx.accounts.admin, &ctx.accounts.runs.to_account_info(), &ctx.accounts.system_program, 0)?;
+        let mut x = ctx.accounts.runs.load_init()?;
+        x.magic = arena::RUNS_MAGIC;
+        x.layout = LAYOUT;
+        x.sim = SIM_VERSION as u16;
+        x.season = season;
+        x.rules = rules as u8;
         Ok(())
     }
 
@@ -222,10 +207,10 @@ pub mod mochi_game {
         Ok(())
     }
 
-    /// Create the player's season account on Solana (before delegation: no secrets yet). The pool seat is taken
-    /// later on the TEE (`join_pool`), because the pool shard is delegated there. Refused once the season is over
+    /// Create the player's season accounts on Solana (before delegation: no secrets yet): the Player, its run secret and
+    /// its Builds. That is all it takes to play: there is no seat to take. Refused once the season is over
     /// (nothing could be played; and `close_player` must not be undone by making the account again).
-    pub fn init_player(ctx: Context<InitPlayer>, season: u32, shard: u16) -> Result<()> {
+    pub fn init_player(ctx: Context<InitPlayer>, season: u32) -> Result<()> {
         // a season that is coming or running (players may make their account before the start); never once over
         let sa = &ctx.accounts.season_acc;
         require!(matches!(sa.state, season::S_SCHEDULED | season::S_ACTIVE | season::S_PAUSED), GameError::SeasonOver);
@@ -238,8 +223,13 @@ pub mod mochi_game {
         pl.sim = SIM_VERSION as u16;
         pl.owner = ctx.accounts.owner.key();
         pl.season = season;
-        pl.shard = shard;
-        pl.seat = NO_SEAT;
+        prefund(&ctx.accounts.owner, &ctx.accounts.builds.to_account_info(), &ctx.accounts.system_program, 0)?;
+        let mut b = ctx.accounts.builds.load_init()?;
+        b.magic = arena::BUILDS_MAGIC;
+        b.layout = LAYOUT;
+        b.sim = SIM_VERSION as u16;
+        b.season = season;
+        b.owner = ctx.accounts.owner.key();
         let mut sx = ctx.accounts.run_secret.load_init()?;
         sx.magic = SECRET_MAGIC;
         sx.season = season;
@@ -257,35 +247,9 @@ pub mod mochi_game {
         Ok(())
     }
 
-    /// Take a seat in the season's pool (on the TEE, where the shards and the Ranking live). Owner or session key.
-    /// Seats fill IN ORDER: only the shard the season's Ranking names (`Ranking.fill`) takes new players, and when its
-    /// last seat goes the cursor moves to the next shard. So no client chooses a shard (an empty shard of one's own
-    /// is not possible), and the shard picked at `init_player` is only a first guess. The seat is taken under the
-    /// pool's and the Ranking's lock: two players racing for the last seat end up in this shard and the next. Once
-    /// seated the shard never changes: it holds the player's ghosts and defense record. Which shard a FIGHT reads is
-    /// a different thing: each fight's shard is rolled by VRF (`Player.opp_shard`), over every seated shard.
-    pub fn join_pool(ctx: Context<JoinPool>) -> Result<()> {
-        let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
-        let mut pool = ctx.accounts.pool.load_mut()?;
-        let mut rk = ctx.accounts.ranking.load_mut()?;
-        check_pool(&pool, pl.season)?;
-        require!(rk.magic == RANK_MAGIC && rk.season == pl.season, GameError::BadAccount);
-        require!(pl.seat == NO_SEAT, GameError::BadAccount);
-        let owner = pl.owner;
-        let p = &mut *pool;
-        let shard = p.shard;
-        let seat = seat_in_order(&mut rk, shard, &mut p.owners, &mut p.used, owner)?;
-        pl.seat = seat as u8;
-        pl.shard = shard;
-        // the first fight's shard (until the run's VRF callback rolls one) and the shards known to have players
-        pl.opp_shard = shard;
-        pl.known_shards = rk.seated;
-        Ok(())
-    }
-
     /// Delegate one of the program's PDAs to the TEE validator. `kind` (K_*) selects the account, its seeds and who
-    /// may sign: Player / RunSecret = their owner (the seeds hold the signer's key); SeasonSecret = the season admin;
-    /// Pool shard / Ranking = any payer (as before the merge). Wrong seeds for the given account fail the
+    /// may sign: Player / RunSecret / Builds = their owner (the seeds hold the signer's key); SeasonSecret = the season admin;
+    /// RunIndex / Ranking = any payer (as before the merge). Wrong seeds for the given account fail the
     /// delegation CPI (the PDA cannot sign), so the account cannot be swapped.
     pub fn delegate(ctx: Context<Delegate>, kind: u8, season: u32, shard: u16) -> Result<()> {
         let a = &ctx.accounts;
@@ -344,7 +308,7 @@ pub mod mochi_game {
     /// - Player: private to its owner + the current session key (create, or update after a new session)
     /// - RunSecret / SeasonSecret: NO members, so no RPC caller (player, session key, admin) can read it; marks the
     ///   account private (begin_run / set_season_secret require it)
-    /// - Pool shard / Ranking: no members, created once
+    /// - Builds / RunIndex / Ranking: public, created once
     pub fn set_permission(ctx: Context<SetPermission>, kind: u8, season: u32, shard: u16) -> Result<()> {
         let a = &ctx.accounts;
         let (s, sh, signer) = (season.to_le_bytes(), shard.to_le_bytes(), a.payer.key());
@@ -406,13 +370,14 @@ pub mod mochi_game {
                 }
                 .invoke_signed(&[signer_seeds])?;
             }
-            // public (everyone reads them): the Tower board, the market shards, and (owner 2026-12-04) the pool, which only
-            // ever holds finished runs, and the live ranking (board.rs)
-            K_TBOARD | K_MARKET | K_POOL | K_RANKING => {
+            // public (everyone reads them): the Tower board, the market shards, and (owner 2026-12-04) the wallets' Builds and
+            // their index, which only ever hold finished runs, and the live ranking (board.rs)
+            K_TBOARD | K_MARKET | K_BUILDS | K_RUNS | K_RANKING => {
                 match kind {
                     K_TBOARD => drop(view_mut::<TowerBoard>(&acc)?),
                     K_MARKET => drop(view_mut::<MarketShard>(&acc)?),
-                    K_POOL => drop(view_mut::<Pool>(&acc)?),
+                    K_BUILDS => drop(view_mut::<Builds>(&acc)?),
+                    K_RUNS => drop(view_mut::<RunIndex>(&acc)?),
                     _ => drop(view_mut::<Ranking>(&acc)?),
                 }
                 if !exists {
@@ -522,7 +487,7 @@ pub mod mochi_game {
         let mut sx = ctx.accounts.run_secret.load_mut()?;
         let ss = ctx.accounts.season_secret.load()?;
         require!(run_no == pl.run_no, GameError::StaleCallback);
-        fulfill(&mut pl, &mut sx, &ss, &randomness)
+        fulfill(&mut pl, &mut sx, &ss, &*ctx.accounts.runs.load()?, &randomness)
     }
 
     /// LOCAL VALIDATOR ONLY (feature "local", never deployed): test resources for a wallet, so the local e2e can reach
@@ -575,7 +540,7 @@ pub mod mochi_game {
         let mut sx = ctx.accounts.run_secret.load_mut()?;
         let ss = ctx.accounts.season_secret.load()?;
         require!(run_no == pl.run_no, GameError::StaleCallback);
-        fulfill(&mut pl, &mut sx, &ss, &randomness)
+        fulfill(&mut pl, &mut sx, &ss, &*ctx.accounts.runs.load()?, &randomness)
     }
 
     /// Pick one of the offered heroes; the run starts (run.ts newRun with the secret).
@@ -679,11 +644,10 @@ pub mod mochi_game {
             let sx = ctx.accounts.run_secret.load()?;
             require!(ctx.accounts.season.id == pl.season, GameError::BadAccount);
             check_secret(&sx, &pl)?;
-            {
-                // the request names the pool its callback gets: it must be the shard rolled for this run's next fight
-                let pool = ctx.accounts.pool.load()?;
-                let rk = ctx.accounts.ranking.load()?;
-                bind_shard(&ctx.accounts.season, &pl, &pool, &rk, pl.opp_shard)?;
+            arena::check_runs(&*ctx.accounts.runs.load()?, pl.season, run_mut(&mut pl).rules())?;
+            if code == CODE_FIGHT {
+                // the request names the accounts its callback gets: exactly the wallets rolled for this fight
+                arena::check_cands(&pl.cand[..pl.cand_n as usize], ctx.remaining_accounts, pl.season)?;
             }
             require!(pl.status == ST_RUN && sx.status == SEC_SET, GameError::BadStatus);
             require!(pl.pend_state == PEND_NONE, GameError::Pending);
@@ -703,7 +667,7 @@ pub mod mochi_game {
             pl.pend_slot = slot;
             (pl.owner, pl.pend_req)
         };
-        request_act_vrf(&ctx, owner, req)
+        request_act_vrf(&ctx, ctx.remaining_accounts, owner, req)
     }
 
     /// The pending request's VRF answer never came (after VRF_TIMEOUT_SLOTS): ask again for the SAME action. The
@@ -716,10 +680,14 @@ pub mod mochi_game {
             check_secret(&sx, &pl)?;
             require!(pl.pend_state == PEND_WAIT, GameError::BadStatus);
             require!(slot >= pl.pend_slot + VRF_TIMEOUT_SLOTS, GameError::BadTime);
+            arena::check_runs(&*ctx.accounts.runs.load()?, pl.season, run_mut(&mut pl).rules())?;
+            if pl.pend_code == CODE_FIGHT {
+                arena::check_cands(&pl.cand[..pl.cand_n as usize], ctx.remaining_accounts, pl.season)?;
+            }
             pl.pend_slot = slot;
             (pl.owner, pl.pend_req)
         };
-        request_act_vrf(&ctx, owner, req)
+        request_act_vrf(&ctx, ctx.remaining_accounts, owner, req)
     }
 
     /// APPLY (step 2 of 2), the VRF callback: the roll uses randomness that did not exist when the request was sent.
@@ -727,7 +695,7 @@ pub mod mochi_game {
     /// `req`) is refused.
     pub fn apply_random(ctx: Context<ApplyRandom>, randomness: [u8; 32], req: u32) -> Result<()> {
         let a = &ctx.accounts;
-        do_apply(&a.player, &a.run_secret, &a.pool, &a.ranking, &a.profile, &randomness, req)
+        do_apply(&a.player, &a.run_secret, &a.runs, ctx.remaining_accounts, &randomness, req)
     }
 
     /// LOCAL VALIDATOR ONLY (feature "local"): the admin stands in for the VRF oracle.
@@ -735,7 +703,7 @@ pub mod mochi_game {
     pub fn local_apply(ctx: Context<LocalApply>, randomness: [u8; 32], req: u32) -> Result<()> {
         require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
         let a = &ctx.accounts;
-        do_apply(&a.player, &a.run_secret, &a.pool, &a.ranking, &a.profile, &randomness, req)
+        do_apply(&a.player, &a.run_secret, &a.runs, ctx.remaining_accounts, &randomness, req)
     }
 
     /// After a concede: archive the run's ghost (final build included) and update the ranking. Optional first
@@ -744,10 +712,15 @@ pub mod mochi_game {
         let slot = Clock::get()?.slot;
         let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
         let mut sx = ctx.accounts.run_secret.load_mut()?;
-        let mut pool = ctx.accounts.pool.load_mut()?;
+        let mut mine = ctx.accounts.builds.load_mut()?;
+        let (mut classic, mut sprint_ix) = (ctx.accounts.runs.load_mut()?, ctx.accounts.runs_sprint.load_mut()?);
         let mut rk = ctx.accounts.ranking.load_mut()?;
         let mut prof = ctx.accounts.profile.load_mut()?;
-        bind(&ctx.accounts.season, &pl, &pool, &rk)?;
+        require!(ctx.accounts.season.id == pl.season, GameError::BadAccount);
+        arena::check_builds(&mine, pl.season, &pl.owner)?;
+        arena::check_runs(&classic, pl.season, RULES_CLASSIC)?;
+        arena::check_runs(&sprint_ix, pl.season, RULES_SPRINT)?;
+        require!(rk.magic == RANK_MAGIC && rk.season == pl.season, GameError::BadAccount);
         town::check_profile_of(&prof, &pl.owner)?;
         check_secret(&sx, &pl)?;
         require!(pl.status == ST_ENDED && pl.pend_state == PEND_NONE, GameError::BadStatus);
@@ -755,8 +728,9 @@ pub mod mochi_game {
             let run = run_mut(&mut pl);
             (build_bytes(&run.to_build()), run.wins as i64, run.losses as i64, run.sprint())
         };
-        archive(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, slot)?;
-        // remaining accounts: the pools of other shards this run fought ghosts in (their owners' defense results),
+        let (own, other) = if sprint { (&mut *sprint_ix, &mut *classic) } else { (&mut *classic, &mut *sprint_ix) };
+        archive(&mut pl, &mut sx, &mut mine, own, other, &mut rk, &mut prof, slot)?;
+        // remaining accounts: the Builds of wallets this run fought ghosts of (their defense results),
         // then optionally the owner's Tower
         let tower = post_defense_accounts(&mut pl, ctx.remaining_accounts)?;
         if let Some(tower) = tower {
@@ -768,16 +742,16 @@ pub mod mochi_game {
         Ok(())
     }
 
-    /// The defense results of the last run's fights against ghosts of OTHER shards that finish_run could not write
-    /// (their pools did not fit its transaction): the remaining accounts are those pools (writable). Owner or session
-    /// key. The next run can't begin until every one is written (`DefensePending`).
+    /// The defense results of the last run's fights that finish_run could not write (those wallets' Builds did not fit its
+    /// transaction): the remaining accounts are those Builds (writable). Owner or session key. The next run can't begin
+    /// until every one is written (`DefensePending`).
     pub fn post_defense(ctx: Context<PostDefense>) -> Result<()> {
         let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
         require!(pl.magic == PLAYER_MAGIC && pl.layout == LAYOUT, GameError::BadLayout);
         require!(pl.status == ST_IDLE && pl.vs_post != 0, GameError::BadStatus);
         let before = pl.vs_post;
         post_defense_accounts(&mut pl, ctx.remaining_accounts)?;
-        require!(pl.vs_post != before, GameError::WrongShard);
+        require!(pl.vs_post != before, GameError::WrongOpponent);
         Ok(())
     }
 
@@ -842,12 +816,17 @@ pub mod mochi_game {
             pl.last_seed = 0;
             pl.claim_proof = [0; 32 * LB_DEPTH];
             pl.claim_ready = 0;
-            // the season is over: defense results not yet written for other shards are dropped with it
+            // the season is over: defense results not yet written are dropped with it
             pl.vs_post = 0;
             pl.status = ST_FINAL;
+            // the wallet's ghosts go with the season
+            let mut b = ctx.accounts.builds.load_mut()?;
+            arena::check_builds(&b, pl.season, &pl.owner)?;
+            b.ghosts = [0; GHOST_SET];
+            b.def = [DefEntry::default(); DEF_LOG];
         }
         let a = &ctx.accounts;
-        commit_undelegate(a.payer.to_account_info(), a.magic_context.to_account_info(), &a.magic_program.to_account_info(), &[a.player.to_account_info(), a.run_secret.to_account_info()])
+        commit_undelegate(a.payer.to_account_info(), a.magic_context.to_account_info(), &a.magic_program.to_account_info(), &[a.player.to_account_info(), a.run_secret.to_account_info(), a.builds.to_account_info()])
     }
 
     /// After every ranked player got their proof: scrub the ranking, publish only the root.
@@ -862,22 +841,20 @@ pub mod mochi_game {
         commit_undelegate(a.payer.to_account_info(), a.magic_context.to_account_info(), &a.magic_program.to_account_info(), &[a.ranking.to_account_info()])
     }
 
-    /// Delete every ghost of the season, then commit + undelegate the empty shard.
-    pub fn clear_pool(ctx: Context<ClearPool>, _season: u32, _shard: u16) -> Result<()> {
+    /// Empty an index of the ended season, then commit + undelegate it.
+    pub fn clear_runs(ctx: Context<ClearRuns>, _season: u32, _rules: u16) -> Result<()> {
         let sv = season_over(&ctx.accounts.season)?;
         {
-            let mut p = ctx.accounts.pool.load_mut()?;
-            require!(p.magic == POOL_MAGIC && p.season == sv.id, GameError::BadAccount);
-            p.ghosts = [0; SEATS * GHOST_SET];
-            p.owners = [Pubkey::default(); SEATS];
-            p.used = 0;
-            p.nonce = 0;
+            let mut x = ctx.accounts.runs.load_mut()?;
+            require!(x.magic == arena::RUNS_MAGIC && x.season == sv.id, GameError::BadAccount);
+            x.count = [0; arena::RUN_DAYS];
+            x.refs = bytemuck::Zeroable::zeroed();
         }
         let a = &ctx.accounts;
-        commit_undelegate(a.payer.to_account_info(), a.magic_context.to_account_info(), &a.magic_program.to_account_info(), &[a.pool.to_account_info()])
+        commit_undelegate(a.payer.to_account_info(), a.magic_context.to_account_info(), &a.magic_program.to_account_info(), &[a.runs.to_account_info()])
     }
 
-    /// Solana, after `finalize_player`: close the player's season accounts (Player + RunSecret) and give everything
+    /// Solana, after `finalize_player`: close the player's season accounts (Player, RunSecret, Builds) and give everything
     /// they hold (their rent, and what is left of the TEE permission prefund) back to the owner who paid it. Anyone may
     /// send it (the lamports can only go to the owner in the accounts' seeds), so the operator can sweep for players
     /// who don't come back; the player can too, when they join a later season. Nothing needs the accounts any more:
@@ -889,6 +866,7 @@ pub mod mochi_game {
         require!(pl.magic == PLAYER_MAGIC && pl.season == season && pl.owner == ctx.accounts.owner.key(), GameError::BadAccount);
         require!(pl.status == ST_FINAL, GameError::BadStatus);
         check_secret(&*ctx.accounts.run_secret.load()?, &pl)?;
+        arena::check_builds(&*ctx.accounts.builds.load()?, season, &pl.owner)?;
         Ok(())
     }
 
@@ -941,6 +919,10 @@ pub mod mochi_game {
     /// A town visit without a roll (send, craft, unlock, pour, repair, wear, incubate, build), all-or-nothing.
     /// TEE, owner or session key: one Moon Duel (a saved build of mine against another player's) or a rematch of a
     /// lost defense result (duel.rs)
+    pub fn duel_roll(ctx: Context<DuelRoll>, slot: u8) -> Result<()> {
+        duel::do_duel_roll(ctx, slot)
+    }
+    /// fight it (duel.rs)
     pub fn duel(ctx: Context<Duel>, kind: u8, arg: u16) -> Result<()> {
         duel::do_duel(ctx, kind, arg)
     }
@@ -1094,7 +1076,7 @@ pub mod mochi_game {
     #[cfg(feature = "bench")]
     pub fn bench_begin(ctx: Context<PlayerSeason>, seed: u32, secret: u32, hero: u8) -> Result<()> {
         let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
-        require!(pl.status == ST_IDLE && pl.seat != NO_SEAT, GameError::BadStatus);
+        require!(pl.status == ST_IDLE, GameError::BadStatus);
         let mut sx = ctx.accounts.run_secret.load_mut()?;
         pl.run_no += 1;
         sx.run_no = pl.run_no;
@@ -1105,28 +1087,12 @@ pub mod mochi_game {
         Ok(())
     }
     #[cfg(feature = "bench")]
-    pub fn bench_pick(ctx: Context<Fight>, day: u8) -> Result<()> {
-        let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
-        let pool = ctx.accounts.pool.load()?;
-        let mut r = 0x9E37_79B9_7F4A_7C15u64 ^ pl.seen;
-        let b = pick_opponent(&mut pl, &pool, day, &mut r);
-        core::hint::black_box(b);
-        Ok(())
-    }
-    #[cfg(feature = "bench")]
     pub fn bench_fight_vs(ctx: Context<Fight>, opp: [u8; BUILD_BYTES], seed: u32) -> Result<()> {
         season_active(&ctx.accounts.season)?;
-        let slot = Clock::get()?.slot;
         let mut pl = player_mut(&ctx.accounts.player, &ctx.accounts.owner)?;
-        let mut sx = ctx.accounts.run_secret.load_mut()?;
-        let mut pool = ctx.accounts.pool.load_mut()?;
-        let mut rk = ctx.accounts.ranking.load_mut()?;
-        bind(&ctx.accounts.season, &pl, &pool, &rk)?;
+        let sx = ctx.accounts.run_secret.load()?;
         require!(pl.status == ST_RUN && run_mut(&mut pl).phase == PHASE_SHOP, GameError::BadPhase);
-        let opp: Build = read_build(&opp);
-        let rs = sx.rs;
-        let mut prof = ctx.accounts.profile.load_mut()?;
-        do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, OPP_BOT, seed, rs, slot)?;
+        do_fight(&mut pl, &read_build(&opp), None, seed, sx.rs)?;
         Ok(())
     }
     /// compute of one Tower floor: the team (3 Build byte blocks) at full HP on floor `floor` (0-based) of the
@@ -1283,21 +1249,15 @@ fn is_deterministic(code: u8) -> bool {
 
 /// apply_random / local_apply: the one place a request's outcome is rolled (RANDOMNESS.md §2a)
 fn do_apply<'info>(
-    player: &AccountLoader<'info, Player>, run_secret: &AccountLoader<'info, RunSecret>, pool: &AccountLoader<'info, Pool>,
-    ranking: &AccountLoader<'info, Ranking>, profile: &AccountLoader<'info, Profile>, randomness: &[u8; 32], req: u32,
+    player: &AccountLoader<'info, Player>, run_secret: &AccountLoader<'info, RunSecret>, runs: &AccountLoader<'info, RunIndex>,
+    cands: &[AccountInfo], randomness: &[u8; 32], req: u32,
 ) -> Result<()> {
-    let slot = Clock::get()?.slot;
     let mut pl = player.load_mut()?;
-    let mut prof = profile.load_mut()?;
-    town::check_profile_of(&prof, &pl.owner)?;
-    let mut sx = run_secret.load_mut()?;
-    let mut pool = pool.load_mut()?;
-    let mut rk = ranking.load_mut()?;
+    let sx = run_secret.load()?;
+    let ix = runs.load()?;
     require!(pl.magic == PLAYER_MAGIC && pl.layout == LAYOUT, GameError::BadLayout);
     check_secret(&sx, &pl)?;
-    check_pool(&pool, pl.season)?;
-    require!(rk.magic == RANK_MAGIC && rk.season == pl.season, GameError::BadAccount);
-    require!(pool.shard == pl.opp_shard, GameError::WrongShard);
+    arena::check_runs(&ix, pl.season, run_mut(&mut pl).rules())?;
     require!(pl.pend_state == PEND_WAIT && req == pl.pend_req, GameError::StaleCallback);
     require!(pl.status == ST_RUN && sx.status == SEC_SET, GameError::BadStatus);
     // once: the request is consumed before anything else happens
@@ -1317,18 +1277,16 @@ fn do_apply<'info>(
         if pl.guided == GUIDED_RUN && day == 1 {
             // the guided run's first fight: the training opponent, once
             pl.guided = GUIDED_DONE;
-            pl.last_opp_seat = 0;
             let (opp, seed) = training_opponent(seed);
-            do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, OPP_BOT, seed, act_seed, slot)?;
+            do_fight(&mut pl, &opp, None, seed, act_seed)?;
         } else {
-            let (opp, kind) = pick_opponent(&mut pl, &pool, day, &mut r);
-            do_fight(&mut pl, &mut sx, &mut pool, &mut rk, &mut prof, &opp, kind, seed, act_seed, slot)?;
+            let (opp, ghost) = pick_opponent(&mut pl, cands, day, &mut r)?;
+            do_fight(&mut pl, &opp, ghost, seed, act_seed)?;
         }
-        // the NEXT fight's shard: rolled now, from this callback's randomness, over every shard with a seated player.
-        // Only a fight rolls it (a shop reroll can't fish for another shard), and the next request must name it.
-        pl.known_shards = core::cmp::max(pl.known_shards, rk.seated);
-        let hs = hashv(&[&sx.secret[..], &r16[..], &reqb[..], &b"shard"[..]]).to_bytes();
-        pl.opp_shard = roll_shard(&hs, pl.known_shards, pl.shard);
+        // the wallets of the NEXT fight: rolled now, from this callback's randomness, among the runs that reached its day.
+        // Only a fight rolls them (a shop reroll can't fish for others), and the next request must name them.
+        let hs = hashv(&[&sx.secret[..], &r16[..], &reqb[..], &b"cands"[..]]).to_bytes();
+        roll_cands(&mut pl, &ix, &hs);
         // local builds: the heap's deepest point in this callback (src/heap.rs; the e2e scripts read it)
         #[cfg(feature = "local")]
         msg!("heap peak {} B", heap::peak());
@@ -1343,12 +1301,19 @@ fn do_apply<'info>(
     Ok(())
 }
 
-/// the VRF request of request_action / retry_request; the callback gets Player, RunSecret, Pool, Ranking + `req`
-fn request_act_vrf(ctx: &Context<RequestAction>, owner: Pubkey, req: u32) -> Result<()> {
+/// the VRF request of request_action / retry_request; the callback gets Player, RunSecret, the
+/// rules' RunIndex, for a fight the rolled wallets' Builds (read only: checked by the caller), and `req`
+fn request_act_vrf(ctx: &Context<RequestAction>, cands: &[AccountInfo], owner: Pubkey, req: u32) -> Result<()> {
     let a = &ctx.accounts;
     let caller_seed = hashv(&[&b"mochi-act"[..], &a.season.id.to_le_bytes()[..], owner.as_ref(), &req.to_le_bytes()[..]]).to_bytes();
-    let metas = [(a.player.key(), true), (a.run_secret.key(), true), (a.pool.key(), true), (a.ranking.key(), true), (a.profile.key(), true)];
-    let ix = vrf_request_ix(a.owner.key(), a.oracle_queue.key(), &caller_seed, instruction::ApplyRandom::DISCRIMINATOR, &metas, &req.to_le_bytes());
+    let mut metas = [(Pubkey::default(), false); 3 + CANDS];
+    metas[..3].copy_from_slice(&[(a.player.key(), true), (a.run_secret.key(), false), (a.runs.key(), false)]);
+    require!(cands.len() <= CANDS, GameError::WrongOpponent);
+    for (m, c) in metas[3..].iter_mut().zip(cands) {
+        *m = (c.key(), false);
+    }
+    let metas = &metas[..3 + cands.len()];
+    let ix = vrf_request_ix(a.owner.key(), a.oracle_queue.key(), &caller_seed, instruction::ApplyRandom::DISCRIMINATOR, metas, &req.to_le_bytes());
     if cfg!(feature = "local") {
         return Ok(()); // local validator: the admin answers with `local_apply`
     }
@@ -1412,7 +1377,7 @@ fn commit_undelegate<'info>(payer: AccountInfo<'info>, magic_context: AccountInf
 }
 
 /// RANDOMNESS.md §2 step 2: run secret = H(vrf ‖ season secret ‖ owner ‖ run), public commitment, hero choices.
-fn fulfill(pl: &mut Player, sx: &mut RunSecret, ss: &SeasonSecret, randomness: &[u8; 32]) -> Result<()> {
+fn fulfill(pl: &mut Player, sx: &mut RunSecret, ss: &SeasonSecret, ix: &RunIndex, randomness: &[u8; 32]) -> Result<()> {
     require!(pl.magic == PLAYER_MAGIC && pl.layout == LAYOUT, GameError::BadLayout);
     check_secret(sx, pl)?;
     require!(ss.magic == SSECRET_MAGIC && ss.season == pl.season && ss.set == 1, GameError::BadAccount);
@@ -1432,9 +1397,10 @@ fn fulfill(pl: &mut Player, sx: &mut RunSecret, ss: &SeasonSecret, randomness: &
     let hs = guided.unwrap_or_else(|| u32_of(&hashv(&[&secret[..], &b"heroes"[..]]).to_bytes()));
     let c = if pl.mode == MODE_CASUAL { mochi_engine::run::hero_choices_from(hs, pl.usable) } else { hero_choices(hs) };
     pl.choices = [c[0], c[1], c[2], 0];
-    // the run's first fight reads the shard rolled here (from the run secret: nobody, the player included, knows it
-    // before this callback); every later fight's shard is rolled by the callback of the fight before it
-    pl.opp_shard = roll_shard(&hashv(&[&secret[..], &b"shard"[..]]).to_bytes(), pl.known_shards, pl.shard);
+    // the run's first fight: its wallets are rolled here (from the run secret: nobody, the player included, knows them
+    // before this callback); every later fight's by the callback of the fight before it
+    arena::check_runs(ix, pl.season, pl.run_rules)?;
+    pl.cand_n = ix.roll(1, &pl.owner.clone(), seed64(&hashv(&[&secret[..], &b"cands"[..]]).to_bytes()), &mut pl.cand) as u8;
     for (i, &h) in c.iter().enumerate() {
         if h as u32 >= mochi_engine::data::N_HEROES {
             continue; // fewer usable heroes than choices: no offer in this place
@@ -1479,7 +1445,7 @@ fn begin_with(ctx: Context<BeginRun>, casual: bool, rules: u8, guided: Option<u3
         require!(ctx.accounts.season.id == pl.season, GameError::BadAccount);
         check_secret(&sx, &pl)?;
         require!(sx.private == 1 || cfg!(feature = "local"), GameError::NotPrivate);
-        require!(pl.status == ST_IDLE && pl.seat != NO_SEAT, GameError::BadStatus);
+        require!(pl.status == ST_IDLE, GameError::BadStatus);
         require!(pl.vs_post == 0, GameError::DefensePending);
         {
             let mut p = ctx.accounts.profile.load_mut()?;
@@ -1522,11 +1488,16 @@ fn begin_with(ctx: Context<BeginRun>, casual: bool, rules: u8, guided: Option<u3
     };
     request_vrf(&ctx, owner, run_no)
 }
-/// the VRF request of begin_run / retry_vrf; the callback gets Player, RunSecret, SeasonSecret
+/// the VRF request of begin_run / retry_vrf; the callback gets Player, RunSecret, SeasonSecret and
+/// the index of the run's rules (it rolls the first fight's wallets)
 fn request_vrf(ctx: &Context<BeginRun>, owner: Pubkey, run_no: u32) -> Result<()> {
     let a = &ctx.accounts;
+    {
+        let pl = a.player.load()?;
+        arena::check_runs(&*a.runs.load()?, pl.season, pl.run_rules)?;
+    }
     let caller_seed = hashv(&[&b"mochi-vrf"[..], &a.season.id.to_le_bytes()[..], owner.as_ref(), &run_no.to_le_bytes()[..]]).to_bytes();
-    let metas = [(a.player.key(), true), (a.run_secret.key(), true), (a.season_secret.key(), false)];
+    let metas = [(a.player.key(), true), (a.run_secret.key(), true), (a.season_secret.key(), false), (a.runs.key(), false)];
     let ix = vrf_request_ix(a.owner.key(), a.oracle_queue.key(), &caller_seed, instruction::VrfCallback::DISCRIMINATOR, &metas, &run_no.to_le_bytes());
     if cfg!(feature = "local") {
         return Ok(()); // no VRF oracle on a local validator: the admin answers with `local_vrf`
@@ -1574,88 +1545,44 @@ pub fn training_opponent(seed: u32) -> (Build, u32) {
     (b, seed)
 }
 
-/// A ghost of the run's own rules (Moon Sprint and Classic builds never meet: match.ts), else a bot of those rules.
-/// `pool` is the shard this fight's VRF roll chose (any shard of the season). Never the player's own ghost
-/// (match.ts: not its own player; duel.rs does the same): a seat is skipped by its OWNER, so this holds in every
-/// shard. `seen` is a 64-bit filter over (shard, seat, ghost run) so a run rarely meets the same ghost twice; when
-/// every candidate is marked, their marks are cleared (`resets`).
-fn pick_opponent(pl: &mut Player, pool: &Pool, day: u8, r: &mut u64) -> (Build, u8) {
+/// `cands`: the Builds of the wallets rolled for this fight (Player.cand, checked again here). One of their runs of
+/// the run's own rules that reached `day` (Moon Sprint and Classic builds never meet: match.ts), never the player's
+/// own; `Player.seen` keeps a run from meeting the same one twice while others are left. None: a bot of those rules.
+fn pick_opponent(pl: &mut Player, cands: &[AccountInfo], day: u8, r: &mut u64) -> Result<(Build, Option<Pubkey>)> {
+    arena::check_cands(&pl.cand[..pl.cand_n as usize], cands, pl.season)?;
+    let loaded = cands.iter().map(arena::view).collect::<Result<Vec<_>>>()?;
+    let refs: Vec<&Builds> = loaded.iter().map(|b| &**b).collect();
+    Ok(pick_among(pl, &refs, day, r))
+}
+fn pick_among(pl: &mut Player, refs: &[&Builds], day: u8, r: &mut u64) -> (Build, Option<Pubkey>) {
     let rules = run_mut(pl).rules();
-    // (seat, ghost slot, its filter bit); at most SEATS × MAX_GHOSTS candidates
-    let mut cand = [(0u8, 0u8, 0u8); SEATS * MAX_GHOSTS];
-    let mut n = 0usize;
-    for seat in 0..core::cmp::min(pool.used as usize, SEATS) {
-        if pool.owners[seat] == pl.owner {
-            continue;
+    let mut seen = pl.seen;
+    let p = arena::pick(refs, &pl.owner, rules, day, None, &mut seen, r);
+    pl.seen = seen;
+    match p {
+        Some(p) => {
+            pl.resets += p.reset as u32;
+            (p.build, Some(refs[p.cand].owner))
         }
-        let gs = ghost_set(pool, seat);
-        for k in 0..MAX_GHOSTS {
-            let g = &gs.refs[k];
-            let g_rules = if g.rules == RULES_SPRINT { RULES_SPRINT } else { RULES_CLASSIC };
-            if g.live == 1 && g.end_day >= day && g_rules == rules {
-                cand[n] = (seat as u8, k as u8, seen_bit(pool.shard, seat as u8, g.run_no));
-                n += 1;
-            }
+        None => {
+            let d = (day as usize).clamp(1, BOT_DAYS) - 1;
+            let bots = if rules == RULES_SPRINT { &SPRINT_BOT_BUILDS } else { &BOT_BUILDS };
+            (bots[d][(arena::next(r) % BOT_K as u64) as usize], None)
         }
     }
-    let mut rnd = || {
-        *r ^= *r << 13;
-        *r ^= *r >> 7;
-        *r ^= *r << 17;
-        *r
-    };
-    if n == 0 {
-        let d = (day as usize).clamp(1, BOT_DAYS) - 1;
-        pl.last_opp_seat = 0;
-        let bots = if rules == RULES_SPRINT { &SPRINT_BOT_BUILDS } else { &BOT_BUILDS };
-        return (bots[d][(rnd() % BOT_K as u64) as usize], OPP_BOT);
-    }
-    let unseen = |seen: u64, c: &(u8, u8, u8)| seen & (1u64 << c.2) == 0;
-    let mut m = cand[..n].iter().filter(|c| unseen(pl.seen, c)).count();
-    if m == 0 {
-        for c in &cand[..n] {
-            pl.seen &= !(1u64 << c.2);
-        }
-        pl.resets += 1;
-        m = n;
-    }
-    let k = (rnd() % m as u64) as usize;
-    let seen = pl.seen;
-    let &(seat, slot, bit) = cand[..n].iter().filter(|c| unseen(seen, c)).nth(k).unwrap_or(&cand[0]);
-    pl.seen |= 1u64 << bit;
-    pl.last_opp_seat = seat + 1;
-    (ghost_set(pool, seat as usize).build(slot as usize, day), OPP_GHOST)
 }
-/// the `seen` filter's bit of a ghost: (shard, seat, its run number) mixed to 0..63
-pub(crate) fn seen_bit(shard: u16, seat: u8, run_no: u32) -> u8 {
-    let x = ((shard as u64) << 40 | (seat as u64) << 32 | run_no as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    (x >> 58) as u8
+fn seed64(h: &[u8; 32]) -> u64 {
+    u64::from_le_bytes(h[..8].try_into().unwrap())
 }
-/// a fight's shard from a VRF-derived hash: uniform over the `n` shards that have a seated player (0..n); with fewer
-/// than 2 known, the player's own shard
-pub(crate) fn roll_shard(h: &[u8; 32], n: u16, own: u16) -> u16 {
-    if n < 2 {
-        return own;
-    }
-    (u64::from_le_bytes(h[..8].try_into().unwrap()) % n as u64) as u16
-}
-/// join_pool's rule, pure (host tests): only the shard the Ranking's cursor names takes a seat; the seat taken, the
-/// shard counts as seated, and its last seat moves the cursor to the next shard
-pub(crate) fn seat_in_order(rk: &mut Ranking, shard: u16, owners: &mut [Pubkey; SEATS], used: &mut u8, owner: Pubkey) -> core::result::Result<usize, GameError> {
-    if shard != rk.fill {
-        return Err(GameError::WrongShard);
-    }
-    let seat = take_seat(owners, used, owner)?;
-    rk.seated = core::cmp::max(rk.seated, shard + 1);
-    if *used as usize >= SEATS {
-        rk.fill = shard + 1;
-    }
-    Ok(seat)
+/// the wallets the run's next fight may meet (none once the run is over)
+fn roll_cands(pl: &mut Player, ix: &RunIndex, h: &[u8; 32]) {
+    let (owner, day) = (pl.owner, run_mut(pl).day);
+    pl.cand = [Pubkey::default(); CANDS];
+    pl.cand_n = if pl.status == ST_RUN { ix.roll(day, &owner, seed64(h), &mut pl.cand) as u8 } else { 0 };
 }
 
 /// `act_seed` = the engine's roll seed for this fight (the next day's shop, relic offer)
-#[allow(clippy::too_many_arguments)]
-fn do_fight(pl: &mut Player, _sx: &mut RunSecret, pool: &mut Pool, _rk: &mut Ranking, _prof: &mut Profile, opp: &Build, kind: u8, seed: u32, act_seed: u32, _slot: u64) -> Result<()> {
+fn do_fight(pl: &mut Player, opp: &Build, ghost: Option<Pubkey>, seed: u32, act_seed: u32) -> Result<()> {
     let (day, cur) = {
         let run = run_mut(pl);
         (run.day, run.to_build())
@@ -1671,16 +1598,15 @@ fn do_fight(pl: &mut Player, _sx: &mut RunSecret, pool: &mut Pool, _rk: &mut Ran
     pl.last_opp = build_bytes(opp);
     pl.last_seed = seed;
     pl.last_day = day;
-    pl.last_kind = kind;
+    pl.last_kind = if ghost.is_some() { OPP_GHOST } else { OPP_BOT };
     pl.last_result = (o.winner + 2) as u8; // 1 draw, 2 won, 3 lost
-    pl.last_opp_shard = pool.shard;
-    // a fight against another player's ghost: kept for its owner's "While you were away" (written at finish_run):
-    // the ghost's seat and shard (pick_opponent never returns the player's own ghost)
-    let own = pool.shard == pl.shard && pl.last_opp_seat.wrapping_sub(1) == pl.seat;
-    if kind == OPP_GHOST && pl.last_opp_seat > 0 && (pl.vs_n as usize) < VS_MAX && !own {
+    pl.last_opp_seat = ghost.is_some() as u8;
+    pl.last_opp_owner = ghost.unwrap_or_default();
+    // a fight against another player's ghost: kept for its owner's "While you were away" (written at finish_run)
+    if let Some(o) = ghost.filter(|_| (pl.vs_n as usize) < VS_MAX) {
         let f = pl.vs_n as usize;
-        pl.vs[4 * f..4 * f + 4].copy_from_slice(&[pl.last_opp_seat - 1, opp.hero, day, pl.last_result]);
-        pl.vs_shard[f] = pool.shard;
+        pl.vs[4 * f..4 * f + 4].copy_from_slice(&[0, opp.hero, day, pl.last_result]);
+        pl.vs_owner[f] = o;
         pl.vs_n += 1;
     }
     // the run's end: ENDED, archived by finish_run, which also has the owner's Tower (Hero Book, line rank, Seal
@@ -1691,7 +1617,8 @@ fn do_fight(pl: &mut Player, _sx: &mut RunSecret, pool: &mut Pool, _rk: &mut Ran
 
 /// Store the run's ghost (final build + every fought day), update the personal best + ranking, and reveal the
 /// run's secret (anyone can now re-check every roll of the run against `secret_commit`).
-fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Ranking, prof: &mut Profile, slot: u64) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+fn archive(pl: &mut Player, sx: &mut RunSecret, mine: &mut Builds, own: &mut RunIndex, other: &mut RunIndex, rk: &mut Ranking, prof: &mut Profile, slot: u64) -> Result<()> {
     pl.revealed_secret = sx.secret;
     pl.revealed_vrf = sx.vrf;
     pl.revealed_run = pl.run_no;
@@ -1716,12 +1643,11 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
         pl.journal_len += w as u16;
     }
     let len = pl.journal_len as usize;
-    let seat = pl.seat as usize;
-    ghost_set_mut(pool, seat).add_rules(pl.run_no, hero, end, &pl.journal[..len], rules);
+    arena::keep_run(mine, own, other, pl.run_no, hero, end, &pl.journal[..len], rules);
     // "While you were away": the run is public from here on, so its fights against other players' ghosts become
     // their owners' defense results (routes/fight.ts recordDefense: a draw is no result)
-    // A result for a ghost of ANOTHER shard needs that shard's pool: finish_run's remaining accounts, else
-    // post_defense; until all are written (`vs_post`) no new run begins, so an attacker can't drop them.
+    // Each needs that wallet's Builds: finish_run's remaining accounts, else post_defense; until all are written
+    // (`vs_post`) no new run begins, so an attacker can't drop them.
     pl.vs_post = 0;
     for f in 0..core::cmp::min(pl.vs_n as usize, VS_MAX) {
         if pl.vs[4 * f + 3] != 1 {
@@ -1729,7 +1655,6 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
         }
     }
     pl.vs_n = 0;
-    post_defense_to(pl, pool, Clock::get()?.unix_timestamp as u32)?;
     let score = run_score(wins as u32, losses as u32, run_day as u32);
     // the leaderboard counts Ranked runs only (meta.ts: a casual run never sets the best). A ranking closed by
     // close_season is frozen: its Merkle root is over its rows, so a run archived later (finish_run has no season
@@ -1748,53 +1673,50 @@ fn archive(pl: &mut Player, sx: &mut RunSecret, pool: &mut Pool, rk: &mut Rankin
     Ok(())
 }
 
-/// Write the pending defense results (`vs_post`) whose ghost is in `pool` (the attacker's run is over and public):
-/// the ghost owner's DefSet gets one entry naming the attacker by shard and seat (`opp_ref`). A draw is no result
-/// (routes/fight.ts recordDefense). Returns how many were written.
-pub(crate) fn post_defense_to(pl: &mut Player, pool: &mut Pool, now_s: u32) -> Result<u32> {
+/// Write the pending defense results (`vs_post`) whose ghost is one of `b`'s (the attacker's run is over and public):
+/// one entry each, naming the attacker by wallet. A draw is no result (routes/fight.ts recordDefense). Returns how many.
+pub(crate) fn post_defense_to(pl: &mut Player, b: &mut Builds, now_s: u32) -> Result<u32> {
     if pl.vs_post == 0 {
         return Ok(0);
     }
-    check_pool(pool, pl.season)?;
-    let (hero, rules) = {
+    let owner = b.owner;
+    arena::check_builds(b, pl.season, &owner)?;
+    let (opp_hero, rules) = {
         let run = run_mut(pl);
         (run.hero, run.rules())
     };
-    let opp_ref = (pl.shard as usize * SEATS + pl.seat as usize) as u16;
     let mut n = 0;
     for f in 0..VS_MAX {
-        if pl.vs_post & (1 << f) == 0 || pl.vs_shard[f] != pool.shard {
+        if pl.vs_post & (1 << f) == 0 || pl.vs_owner[f] != owner {
             continue;
         }
         pl.vs_post &= !(1 << f);
-        let [s, ghost_hero, day, res] = [pl.vs[4 * f], pl.vs[4 * f + 1], pl.vs[4 * f + 2], pl.vs[4 * f + 3]];
-        let mine = pool.shard == pl.shard && s == pl.seat;
-        if res == 1 || s as usize >= pool.used as usize || mine {
+        let [_, hero, day, res] = [pl.vs[4 * f], pl.vs[4 * f + 1], pl.vs[4 * f + 2], pl.vs[4 * f + 3]];
+        if res == 1 || owner == pl.owner {
             continue;
         }
-        let owner_won = res == 3;
-        let sprint = if rules == RULES_SPRINT { DEF_SPRINT } else { 0 };
-        defense_add(&mut pool.def[s as usize], DefEntry { t: now_s, opp_run: pl.revealed_run, n: 0, day, flags: if owner_won { DEF_WON } else { 0 } | sprint, hero: ghost_hero, opp_hero: hero, opp_ref });
+        let flags = if res == 3 { DEF_WON } else { 0 } | if rules == RULES_SPRINT { DEF_SPRINT } else { 0 };
+        b.defense_add(DefEntry { t: now_s, opp_run: pl.revealed_run, opp: pl.owner, n: 0, day, flags, hero, opp_hero, _r: [0; 2] });
         n += 1;
     }
     Ok(n)
 }
-/// finish_run / post_defense: the remaining accounts that are this program's Pool accounts get their pending
-/// defense results (each one checked: owner, discriminator, season, writable); the first account that is not a Pool
+/// finish_run / post_defense: the remaining accounts that are this program's Builds get their pending
+/// defense results (each one checked: owner, discriminator, season, writable); the first account that is not one
 /// is returned (finish_run: the owner's Tower).
 pub(crate) fn post_defense_accounts<'a, 'info>(pl: &mut Player, accs: &'a [AccountInfo<'info>]) -> Result<Option<&'a AccountInfo<'info>>> {
     let mut other = None;
     for acc in accs {
-        let is_pool = *acc.owner == crate::ID && acc.try_borrow_data().map(|d| d.len() >= 8 && d[..8] == *Pool::DISCRIMINATOR).unwrap_or(false);
-        if !is_pool {
+        let is_builds = *acc.owner == crate::ID && acc.try_borrow_data().map(|d| d.len() >= 8 && d[..8] == *Builds::DISCRIMINATOR).unwrap_or(false);
+        if !is_builds {
             if other.is_none() {
                 other = Some(acc);
             }
             continue;
         }
         require!(acc.is_writable, GameError::BadAccount);
-        let mut pool = view_mut::<Pool>(acc)?;
-        post_defense_to(pl, &mut pool, Clock::get()?.unix_timestamp as u32)?;
+        let mut b = view_mut::<Builds>(acc)?;
+        post_defense_to(pl, &mut b, Clock::get()?.unix_timestamp as u32)?;
     }
     Ok(other)
 }
@@ -1809,17 +1731,6 @@ pub const fn run_score(wins: u32, losses: u32, day: u32) -> u32 {
     wins * 10_000 + (100 - l) * 100 + (100 - d)
 }
 
-/// one result into a seat's ring: its number is the seat's count of results after it
-pub(crate) fn defense_add(d: &mut DefSet, mut e: DefEntry) {
-    if e.flags & DEF_WON != 0 {
-        d.wins = d.wins.saturating_add(1);
-    } else {
-        d.losses = d.losses.saturating_add(1);
-    }
-    e.n = d.wins.wrapping_add(d.losses);
-    d.log[e.n as usize % DEF_LOG] = e;
-}
-
 /// The last fight's inputs (its player's replay of it while the run lasts): gone once the run is over or a new one
 /// starts. `prev` is kept: it is the next fight's journal base, and start_run resets it.
 fn clear_last_fight(pl: &mut Player) {
@@ -1828,6 +1739,7 @@ fn clear_last_fight(pl: &mut Player) {
     pl.last_day = 0;
     pl.last_kind = 0;
     pl.last_opp_seat = 0;
+    pl.last_opp_owner = Pubkey::default();
     pl.last_result = 0;
 }
 
@@ -1924,7 +1836,6 @@ fn prefund<'info>(payer: &Signer<'info>, to: &AccountInfo<'info>, sys: &Program<
 pub const K_PLAYER: u8 = 0;
 pub const K_SECRET: u8 = 1;
 pub const K_SEASON_SECRET: u8 = 2;
-pub const K_POOL: u8 = 3;
 pub const K_RANKING: u8 = 4;
 /// the wallet's lasting Profile (["profile", owner]) and a season's Monument (["monument", season])
 pub const K_PROFILE: u8 = 5;
@@ -1936,6 +1847,10 @@ pub const K_TSLICE: u8 = 8;
 pub const K_TBOARD: u8 = 9;
 /// a market shard (["market", shard]): public
 pub const K_MARKET: u8 = 10;
+/// a wallet's season Builds (["builds", season, owner]) and the season's index of finished runs (["runs", season,
+/// rules], rules = the `shard` arg): public (arena.rs). Kind 3 was the pool shard of layouts 1 to 8.
+pub const K_BUILDS: u8 = 11;
+pub const K_RUNS: u8 = 12;
 
 /// the seeds (without bump) of kind `kind`'s PDA; Player / RunSecret use the signer's key
 fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey) -> Result<([&'a [u8]; 3], usize)> {
@@ -1943,7 +1858,8 @@ fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey)
         K_PLAYER => ([b"player", s, signer.as_ref()], 3),
         K_SECRET => ([b"secret", s, signer.as_ref()], 3),
         K_SEASON_SECRET => ([b"season_secret", s, &[]], 2),
-        K_POOL => ([b"pool", s, sh], 3),
+        K_BUILDS => ([b"builds", s, signer.as_ref()], 3),
+        K_RUNS => ([b"runs", s, sh], 3),
         K_RANKING => ([b"ranking", s, &[]], 2),
         K_PROFILE => ([b"profile", signer.as_ref(), &[]], 2),
         K_MONUMENT => ([b"monument", s, &[]], 2),
@@ -1995,17 +1911,11 @@ fn permission_cpi<'info>(
 // ======================= zero-copy views + checks =======================
 
 const _: () = assert!(core::mem::offset_of!(Player, run) % 4 == 0 && core::mem::size_of::<Player>() % 8 == 0);
-const _: () = assert!(core::mem::offset_of!(Pool, ghosts) % 4 == 0 && GHOST_SET == 1600 && BUILD_BYTES == 93 && RUN_STATE_SIZE == 184);
+const _: () = assert!(GHOST_SET == 1600 && BUILD_BYTES == 93 && RUN_STATE_SIZE == 184);
 
 fn run_mut(pl: &mut Player) -> &mut RunState {
     // run is 184 bytes at a 4-aligned offset of an 8-aligned account: a valid, aligned RunState (integers only)
     unsafe { &mut *(pl.run.as_mut_ptr() as *mut RunState) }
-}
-fn ghost_set(pool: &Pool, seat: usize) -> &GhostSet {
-    unsafe { &*(pool.ghosts.as_ptr().add(seat * GHOST_SET) as *const GhostSet) }
-}
-fn ghost_set_mut(pool: &mut Pool, seat: usize) -> &mut GhostSet {
-    unsafe { &mut *(pool.ghosts.as_mut_ptr().add(seat * GHOST_SET) as *mut GhostSet) }
 }
 fn build_bytes(b: &Build) -> [u8; BUILD_BYTES] {
     unsafe { core::mem::transmute_copy(b) }
@@ -2030,38 +1940,6 @@ fn owner_mut<'a>(acc: &'a AccountLoader<'_, Player>, owner: &Signer) -> Result<c
     require!(pl.magic == PLAYER_MAGIC && pl.layout == LAYOUT, GameError::BadLayout);
     require_keys_eq!(pl.owner, owner.key(), GameError::NotOwner);
     Ok(pl)
-}
-/// The seat of `owner` in a shard: its own seat again if it sat here before, else the next free one; a full shard
-/// refuses. Pure (host tests).
-fn take_seat(owners: &mut [Pubkey; SEATS], used: &mut u8, owner: Pubkey) -> core::result::Result<usize, GameError> {
-    let n = (*used as usize).min(SEATS);
-    if let Some(i) = owners[..n].iter().position(|k| *k == owner) {
-        return Ok(i);
-    }
-    if n >= SEATS {
-        return Err(GameError::PoolFull);
-    }
-    owners[n] = owner;
-    *used += 1;
-    Ok(n)
-}
-fn check_pool(p: &Pool, season: u32) -> Result<()> {
-    require!(p.magic == POOL_MAGIC && p.layout == LAYOUT, GameError::BadLayout);
-    require!(p.sim == SIM_VERSION as u16, GameError::SimVersion);
-    require!(p.season == season, GameError::BadAccount);
-    Ok(())
-}
-/// season / pool shard / ranking must all be the player's (the pool: the player's own shard, where its seat is)
-fn bind(season: &GameSeason, pl: &Player, pool: &Pool, rk: &Ranking) -> Result<()> {
-    bind_shard(season, pl, pool, rk, pl.shard)
-}
-/// season / ranking the player's, the pool its season's shard `shard` (a fight: `Player.opp_shard`)
-fn bind_shard(season: &GameSeason, pl: &Player, pool: &Pool, rk: &Ranking, shard: u16) -> Result<()> {
-    require!(season.id == pl.season, GameError::BadAccount);
-    check_pool(pool, pl.season)?;
-    require!(pool.shard == shard, GameError::WrongShard);
-    require!(rk.magic == RANK_MAGIC && rk.season == pl.season, GameError::BadAccount);
-    Ok(())
 }
 /// a gameplay instruction's season: Active (not Paused), inside its time (season.rs check_active)
 fn season_active(s: &GameSeason) -> Result<()> {
@@ -2100,7 +1978,7 @@ const PLAYER_HEAD: usize = 5 * 8 + 5 * 32 + 11 * 4 + 4 * 2 + 12 + 4;
 pub const PREVIEW_BYTES: usize = 3 * 5 * 11;
 const PLAYER_BODY: usize = PLAYER_HEAD + RUN_STATE_SIZE + 2 * BUILD_BYTES + JOURNAL_MAX + 32 * LB_DEPTH + PREVIEW_BYTES + 16 * RAND_LOG + 4 + board::NAME_MAX + 1 + 1 + 2
     + 2 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 4 * VS_MAX + 2 * BUILD_BYTES + 1
-    + 2 + 2 + 2 * VS_MAX + 2 + 4;
+    + 1 + 1 + 4 + 4 + 32 * (CANDS + CANDS + 2 + VS_MAX);
 pub const PLAYER_PAD: usize = (8 - PLAYER_BODY % 8) % 8;
 
 /// One per player per season. Zero-copy; `run` is a mochi_engine RunState, `prev` / `last_opp` are Builds.
@@ -2138,9 +2016,10 @@ pub struct Player {
     pub rand_n: u32,
     pub layout: u16,
     pub sim: u16,
-    pub shard: u16,
+    /// layouts 1 to 8: the pool shard and seat (offsets kept)
+    pub _shard: u16,
     pub journal_len: u16,
-    pub seat: u8,
+    pub _seat: u8,
     pub status: u8,
     pub fought: u8,
     /// the last fight (client replay): day, result (1 draw, 2 won, 3 lost), opponent kind
@@ -2176,7 +2055,7 @@ pub struct Player {
     /// the leaderboard name (set_name; UTF-8): copied to the Ranking row when a finished run makes the board
     pub name: [u8; board::NAME_MAX],
     pub name_len: u8,
-    /// the last fight's opponent: its pool seat + 1 (0 = a bot): the client reads that seat's owner and name.
+    /// the last fight's opponent: 1 another player's ghost (`last_opp_owner`), 0 a bot.
     /// Taken from the padding: the account's size and every other offset are unchanged.
     pub last_opp_seat: u8,
     /// the next / current run's rules (RULES_CLASSIC, RULES_SPRINT) and Daily Event (events.rs encoding, 0 = none),
@@ -2184,9 +2063,9 @@ pub struct Player {
     pub run_rules: u8,
     pub run_event: u8,
     // ---- layout 7 (2026-12-11): "While you were away" and Moon Duel (duel.rs) ----
-    /// this run's fights against another player's ghost, in order (VS_MAX at most): 4 bytes each = the ghost's pool
-    /// seat, its hero, the run day, the result (1 draw, 2 won, 3 lost). finish_run turns them into the ghost owners'
-    /// defense results (Pool.def): only once the run is public, never while it lasts.
+    /// this run's fights against another player's ghost, in order (VS_MAX at most): 4 bytes each = 0, its
+    /// hero, the run day, the result (1 draw, 2 won, 3 lost). finish_run turns them into the ghost owners'
+    /// defense results (Builds.def): only once the run is public, never while it lasts.
     pub vs_n: u8,
     /// the last duel (its owner's replay): result 1 draw, 2 won, 3 lost (0 = none yet)
     pub duel_res: u8,
@@ -2196,8 +2075,8 @@ pub struct Player {
     /// practice duels (and rematches) today: the game day + 1 they count for, and how many
     pub duel_pday: u16,
     pub duel_prac: u8,
-    /// the last duel's run day, flags (DUEL_COUNTED, DUEL_REMATCH, DUEL_SPRINT), the wood it paid, the opponent's
-    /// pool seat + 1 (0 = a bot)
+    /// the last duel's run day, flags (DUEL_COUNTED, DUEL_REMATCH, DUEL_SPRINT), the wood it paid, the opponent
+    /// (1 = a player's ghost, `duel_opp_owner`; 0 = a bot)
     pub duel_day: u8,
     pub duel_flags: u8,
     pub duel_paid: u8,
@@ -2209,22 +2088,27 @@ pub struct Player {
     /// the guided first run (begin_guided): GUIDED_RUN until its training fight, then GUIDED_DONE; 0 for any other run.
     /// Taken from the padding: the account's size and every other offset are unchanged.
     pub guided: u8,
-    // ---- layout 8 (2026-12-18): cross-shard matchmaking ----
-    /// the shard the run's next fight reads (rolled by VRF: the run's callback for day 1, then each fight's callback
-    /// for the next); request_action must name exactly this pool
-    pub opp_shard: u16,
-    /// how many shards had a seated player when last seen (Ranking.seated): the range of the shard roll
-    pub known_shards: u16,
-    /// the shard of each `vs` entry's ghost
-    pub vs_shard: [u16; VS_MAX],
-    /// the last fight's shard (with `last_opp_seat`: the client reads that shard's pool for the ghost's owner)
-    pub last_opp_shard: u16,
-    /// `vs` entries whose defense result is still to be written into another shard's pool (bit f = entry f)
+    // ---- layout 9: matchmaking without seats (arena.rs) ----
+    /// how many of `cand` / `duel_cand` are rolled
+    pub cand_n: u8,
+    pub duel_cand_n: u8,
+    /// my run (its number) `duel_cand` was rolled for; 0 = none
+    pub duel_cand_run: u32,
+    /// `vs` entries whose defense result is still to be written into the ghost owner's Builds (bit f = entry f)
     pub vs_post: u32,
+    /// the wallets the run's next fight may meet (rolled by the run's VRF callback for day 1, then by each fight's for
+    /// the next); request_action must name exactly their Builds
+    pub cand: [Pubkey; CANDS],
+    pub duel_cand: [Pubkey; CANDS],
+    /// the last fight's / duel's ghost owner (default() = a bot)
+    pub last_opp_owner: Pubkey,
+    pub duel_opp_owner: Pubkey,
+    /// the wallet of each `vs` entry's ghost
+    pub vs_owner: [Pubkey; VS_MAX],
     pub _pad: [u8; PLAYER_PAD],
 }
-const _: () = assert!(core::mem::size_of::<Player>() == 6768 && core::mem::offset_of!(Player, run_rules) == 6404);
-const _: () = assert!(core::mem::offset_of!(Player, opp_shard) == 6706 && core::mem::offset_of!(Player, vs_shard) == 6710 && core::mem::offset_of!(Player, vs_post) == 6760);
+const _: () = assert!(core::mem::size_of::<Player>() == 7808 && core::mem::offset_of!(Player, run_rules) == 6404);
+const _: () = assert!(core::mem::offset_of!(Player, cand_n) == 6706 && core::mem::offset_of!(Player, vs_post) == 6712 && core::mem::offset_of!(Player, cand) == 6716 && core::mem::offset_of!(Player, vs_owner) == 7036);
 const _: () = assert!(core::mem::offset_of!(Player, duel_seed) == 6408 && core::mem::offset_of!(Player, vs) == 6423 && core::mem::offset_of!(Player, duel_me) == 6519);
 const _: () = assert!(core::mem::offset_of!(Player, mode) == 6350 && core::mem::offset_of!(Player, usable) == 6352);
 const _: () = assert!(core::mem::offset_of!(Player, run) == PLAYER_HEAD && core::mem::size_of::<Player>() == PLAYER_BODY + PLAYER_PAD);
@@ -2258,55 +2142,10 @@ pub struct SeasonSecret {
     pub secret: [u8; 32],
 }
 
-#[account(zero_copy)]
-pub struct Pool {
-    pub nonce: u64,
-    pub magic: u32,
-    pub season: u32,
-    pub layout: u16,
-    pub sim: u16,
-    pub shard: u16,
-    pub used: u8,
-    pub _r: u8,
-    pub owners: [Pubkey; SEATS],
-    pub ghosts: [u8; SEATS * GHOST_SET],
-    /// layout 7: each seat's "While you were away" (routes/defense.ts): what its ghosts did against other players'
-    /// finished runs. Public, like the ghosts and the finished runs it comes from.
-    pub def: [DefSet; SEATS],
-}
-
-/// One defense result for a ghost's owner (16 B). `flags`: DEF_WON (the owner's ghost won), DEF_REMATCHED (the
-/// owner fought the rematch), DEF_SPRINT (the fight was by Moon Sprint rules).
-#[zero_copy]
-#[derive(Default)]
-pub struct DefEntry {
-    /// unix seconds the attacker's run was finished
-    pub t: u32,
-    /// the attacker's run (its ghost, saved by the same finish_run: what a rematch fights)
-    pub opp_run: u32,
-    /// the owner's count of results when this one came (what a rematch names)
-    pub n: u16,
-    pub day: u8,
-    pub flags: u8,
-    pub hero: u8,
-    pub opp_hero: u8,
-    /// layout 8: the attacker's shard × SEATS + seat (its owner and name: that shard's Pool.owners); was the seat in
-    /// this pool + a padding byte, so a shard-0 attacker reads the same
-    pub opp_ref: u16,
-}
-/// A seat's defense record: totals and the newest DEF_LOG results (a ring by `n`).
-#[zero_copy]
-#[derive(Default)]
-pub struct DefSet {
-    pub wins: u16,
-    pub losses: u16,
-    pub log: [DefEntry; DEF_LOG],
-}
+/// DefEntry.flags: the owner's ghost won; the owner fought the rematch; the fight was by Moon Sprint rules
 pub const DEF_WON: u8 = 1;
 pub const DEF_REMATCHED: u8 = 2;
 pub const DEF_SPRINT: u8 = 4;
-const _: () = assert!(core::mem::size_of::<DefEntry>() == 16 && core::mem::size_of::<DefSet>() == 68 && 8 + core::mem::size_of::<Pool>() <= 10_240);
-
 /// A public board row (board.rs): the player's best finished Ranked run. 160 B.
 #[zero_copy]
 pub struct Entry {
@@ -2335,10 +2174,8 @@ pub struct Ranking {
     pub closed: u8,
     pub published: u8,
     pub issued: u8,
-    /// layout 8: the shard taking new players (join_pool; seats fill in order) and how many shards have a seated
-    /// player (the range of every fight's shard roll). Only join_pool writes them.
-    pub fill: u16,
-    pub seated: u16,
+    /// layout 8: the pool cursor
+    pub _r: [u8; 4],
     pub root: [u8; 32],
     pub entries: [Entry; LB_SIZE],
 }
@@ -2361,18 +2198,17 @@ pub struct Wallet {
 }
 
 #[derive(Accounts)]
-#[instruction(season: u32, shard: u16)]
-pub struct InitPool<'info> {
+#[instruction(season: u32, rules: u16)]
+pub struct InitRuns<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(init, payer = admin, space = 8 + core::mem::size_of::<Pool>(), seeds = [b"pool".as_ref(), &season.to_le_bytes(), &shard.to_le_bytes()], bump)]
-    pub pool: AccountLoader<'info, Pool>,
+    #[account(init, payer = admin, space = 8 + core::mem::size_of::<RunIndex>(), seeds = [b"runs".as_ref(), &season.to_le_bytes(), &rules.to_le_bytes()], bump)]
+    pub runs: AccountLoader<'info, RunIndex>,
     pub system_program: Program<'info, System>,
     /// the Game Admin or the TEE Operator (`admin` above), for a season being set up
     #[account(seeds = [b"config".as_ref()], bump = config.bump)]
     pub config: Account<'info, Config>,
-    /// writable: its `pools` counts the shards made (they are made in order)
-    #[account(mut, seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
+    #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
     pub season_acc: Account<'info, GameSeason>,
 }
 
@@ -2392,7 +2228,7 @@ pub struct InitRanking<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(season: u32, shard: u16)]
+#[instruction(season: u32)]
 pub struct InitPlayer<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
@@ -2400,6 +2236,8 @@ pub struct InitPlayer<'info> {
     pub player: AccountLoader<'info, Player>,
     #[account(init, payer = owner, space = 8 + core::mem::size_of::<RunSecret>(), seeds = [b"secret".as_ref(), &season.to_le_bytes(), owner.key().as_ref()], bump)]
     pub run_secret: AccountLoader<'info, RunSecret>,
+    #[account(init, payer = owner, space = 8 + core::mem::size_of::<Builds>(), seeds = [b"builds".as_ref(), &season.to_le_bytes(), owner.key().as_ref()], bump)]
+    pub builds: AccountLoader<'info, Builds>,
     pub system_program: Program<'info, System>,
     /// the season (its end): no season account for a season that is over
     #[account(seeds = [b"season".as_ref(), &season.to_le_bytes()], bump)]
@@ -2418,6 +2256,8 @@ pub struct ClosePlayer<'info> {
     pub player: AccountLoader<'info, Player>,
     #[account(mut, close = owner, seeds = [b"secret".as_ref(), &season.to_le_bytes(), owner.key().as_ref()], bump)]
     pub run_secret: AccountLoader<'info, RunSecret>,
+    #[account(mut, close = owner, seeds = [b"builds".as_ref(), &season.to_le_bytes(), owner.key().as_ref()], bump)]
+    pub builds: AccountLoader<'info, Builds>,
 }
 
 #[derive(Accounts)]
@@ -2498,6 +2338,8 @@ pub struct BeginRun<'info> {
     #[account(seeds = [b"season_secret".as_ref(), &season.id.to_le_bytes()], bump)]
     pub season_secret: AccountLoader<'info, SeasonSecret>,
     pub season: Account<'info, GameSeason>,
+    /// the index of the run's rules (checked: season + rules)
+    pub runs: AccountLoader<'info, RunIndex>,
     /// the wallet's Profile: begin_run spends a free run or a ticket from it
     #[account(mut)]
     pub profile: AccountLoader<'info, Profile>,
@@ -2525,9 +2367,12 @@ pub struct VrfCallback<'info> {
     #[account(mut)]
     pub run_secret: AccountLoader<'info, RunSecret>,
     pub season_secret: AccountLoader<'info, SeasonSecret>,
+    /// the index of the run's rules (checked: season + rules)
+    pub runs: AccountLoader<'info, RunIndex>,
 }
 
-/// request_action / retry_request: the player's accounts, the pool shard + ranking (the fight's callback needs them),
+/// request_action / retry_request: the player's accounts, the index of finished runs, for a fight the rolled wallets'
+/// Builds as remaining accounts (Player.cand, in order),
 /// and the VRF request accounts
 #[derive(Accounts)]
 pub struct RequestAction<'info> {
@@ -2536,10 +2381,8 @@ pub struct RequestAction<'info> {
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
     pub run_secret: AccountLoader<'info, RunSecret>,
-    pub pool: AccountLoader<'info, Pool>,
-    pub ranking: AccountLoader<'info, Ranking>,
-    /// the wallet's Profile: a fight may end the run, and the callback pays the run's rewards into it
-    pub profile: AccountLoader<'info, Profile>,
+    /// the index of the run's rules (checked: season + rules)
+    pub runs: AccountLoader<'info, RunIndex>,
     pub season: Account<'info, GameSeason>,
     /// CHECK: the ephemeral VRF queue
     #[account(mut, address = DEFAULT_EPHEMERAL_QUEUE.to_bytes().into())]
@@ -2561,14 +2404,9 @@ pub struct ApplyRandom<'info> {
     pub vrf_program_identity: Signer<'info>,
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
-    #[account(mut)]
     pub run_secret: AccountLoader<'info, RunSecret>,
-    #[account(mut)]
-    pub pool: AccountLoader<'info, Pool>,
-    #[account(mut)]
-    pub ranking: AccountLoader<'info, Ranking>,
-    #[account(mut)]
-    pub profile: AccountLoader<'info, Profile>,
+    /// the index of the run's rules (checked: season + rules)
+    pub runs: AccountLoader<'info, RunIndex>,
 }
 
 #[cfg(feature = "local")]
@@ -2578,14 +2416,9 @@ pub struct LocalApply<'info> {
     pub season: Account<'info, GameSeason>,
     #[account(mut)]
     pub player: AccountLoader<'info, Player>,
-    #[account(mut)]
     pub run_secret: AccountLoader<'info, RunSecret>,
-    #[account(mut)]
-    pub pool: AccountLoader<'info, Pool>,
-    #[account(mut)]
-    pub ranking: AccountLoader<'info, Ranking>,
-    #[account(mut)]
-    pub profile: AccountLoader<'info, Profile>,
+    /// the index of the run's rules (checked: season + rules)
+    pub runs: AccountLoader<'info, RunIndex>,
 }
 
 #[cfg(feature = "local")]
@@ -2599,6 +2432,8 @@ pub struct LocalVrf<'info> {
     pub run_secret: AccountLoader<'info, RunSecret>,
     #[account(seeds = [b"season_secret".as_ref(), &season.id.to_le_bytes()], bump)]
     pub season_secret: AccountLoader<'info, SeasonSecret>,
+    /// the index of the run's rules (checked: season + rules)
+    pub runs: AccountLoader<'info, RunIndex>,
 }
 
 #[cfg(feature = "local")]
@@ -2612,19 +2447,7 @@ pub struct LocalGrant<'info> {
     pub profile: AccountLoader<'info, town::Profile>,
 }
 
-#[derive(Accounts)]
-pub struct JoinPool<'info> {
-    pub owner: Signer<'info>,
-    #[account(mut)]
-    pub player: AccountLoader<'info, Player>,
-    #[account(mut)]
-    pub pool: AccountLoader<'info, Pool>,
-    /// the season's Ranking: its fill cursor names the shard taking seats (checked: magic + the player's season)
-    #[account(mut)]
-    pub ranking: AccountLoader<'info, Ranking>,
-}
-
-/// post_defense: owner or session key, the Player; remaining accounts = other shards' pools (writable)
+/// post_defense: owner or session key, the Player; remaining accounts = the opponents' Builds (writable)
 #[derive(Accounts)]
 pub struct PostDefense<'info> {
     pub owner: Signer<'info>,
@@ -2715,7 +2538,11 @@ pub struct Fight<'info> {
     #[account(mut)]
     pub run_secret: AccountLoader<'info, RunSecret>,
     #[account(mut)]
-    pub pool: AccountLoader<'info, Pool>,
+    pub builds: AccountLoader<'info, Builds>,
+    #[account(mut)]
+    pub runs: AccountLoader<'info, RunIndex>,
+    #[account(mut)]
+    pub runs_sprint: AccountLoader<'info, RunIndex>,
     #[account(mut)]
     pub ranking: AccountLoader<'info, Ranking>,
     #[account(mut)]
@@ -2757,6 +2584,8 @@ pub struct FinalizePlayer<'info> {
     pub player: AccountLoader<'info, Player>,
     #[account(mut)]
     pub run_secret: AccountLoader<'info, RunSecret>,
+    #[account(mut)]
+    pub builds: AccountLoader<'info, Builds>,
 }
 
 #[commit]
@@ -2771,15 +2600,15 @@ pub struct PublishRoot<'info> {
 
 #[commit]
 #[derive(Accounts)]
-#[instruction(season_id: u32, shard: u16)]
-pub struct ClearPool<'info> {
+#[instruction(season_id: u32, rules: u16)]
+pub struct ClearRuns<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
     /// CHECK: the season, old (`Season`) or new (`GameSeason`): owner and type checked by season_view
     #[account(seeds = [b"season".as_ref(), &season_id.to_le_bytes()], bump)]
     pub season: UncheckedAccount<'info>,
-    #[account(mut, seeds = [b"pool".as_ref(), &season_id.to_le_bytes(), &shard.to_le_bytes()], bump)]
-    pub pool: AccountLoader<'info, Pool>,
+    #[account(mut, seeds = [b"runs".as_ref(), &season_id.to_le_bytes(), &rules.to_le_bytes()], bump)]
+    pub runs: AccountLoader<'info, RunIndex>,
 }
 
 #[error_code]
@@ -2797,7 +2626,7 @@ pub enum GameError {
     SeasonOver,
     #[msg("season is still running")]
     SeasonRunning,
-    #[msg("pool shard is full")]
+    #[msg("not used since layout 9 (a full pool shard)")]
     PoolFull,
     #[msg("account layout / magic mismatch")]
     BadLayout,
@@ -2880,10 +2709,10 @@ pub enum GameError {
     NotUpgradeAuthority,
     #[msg("this wallet has had its guided first run")]
     GuidedUsed,
-    // cross-shard matchmaking (layout 8; appended: the codes above keep their numbers)
-    #[msg("wrong pool shard: seats fill in order, a fight uses the shard its VRF roll chose, pools are made in order")]
-    WrongShard,
-    #[msg("the last run's defense results for other shards are not written yet: send post_defense first")]
+    // matchmaking (appended: the codes above keep their numbers)
+    #[msg("a fight must name exactly the wallets rolled for it")]
+    WrongOpponent,
+    #[msg("the last run's defense results are not all written yet: send post_defense first")]
     DefensePending,
 }
 
@@ -2934,74 +2763,20 @@ mod tests {
 
     /// the bytes a player's accounts take on Solana (8-byte discriminator included): the client prices the rent a
     /// setup needs from these (src/web/features/chain/setupCost.ts SIZES; keep them in step)
-    #[test]
-    fn pool_seats_fill_then_refuse_and_a_seat_is_kept() {
-        let mut owners = [Pubkey::default(); SEATS];
-        let mut used = 0u8;
-        let k = |i: u8| Pubkey::new_from_array([i + 1; 32]);
-        for i in 0..SEATS as u8 {
-            assert_eq!(take_seat(&mut owners, &mut used, k(i)), Ok(i as usize));
-        }
-        // the 7th wallet: refused here (the client moves it to the next shard)
-        assert_eq!(take_seat(&mut owners, &mut used, k(6)), Err(GameError::PoolFull));
-        assert_eq!(used as usize, SEATS);
-        // a wallet already seated gets its seat back, also in a full shard (a retried join)
-        assert_eq!(take_seat(&mut owners, &mut used, k(3)), Ok(3));
-    }
-
-    #[test]
-    fn more_than_six_players_spread_over_shards() {
-        // 20 wallets over 4 shards, each joining the first shard that takes it (what the client does after PoolFull)
-        let mut shards = [([Pubkey::default(); SEATS], 0u8); 4];
-        let mut placed = 0;
-        for w in 0..20u8 {
-            let me = Pubkey::new_from_array([w + 1; 32]);
-            for (owners, used) in shards.iter_mut() {
-                if take_seat(owners, used, me).is_ok() {
-                    placed += 1;
-                    break;
-                }
-            }
-        }
-        assert_eq!(placed, 20);
-        assert_eq!(shards.iter().map(|s| s.1 as usize).sum::<usize>(), 20);
-        assert!(shards.iter().all(|s| s.1 as usize <= SEATS));
-        // the season holds 4 × 6 = 24: four more fit, the 25th is refused everywhere
-        for w in 20..24u8 {
-            let me = Pubkey::new_from_array([w + 1; 32]);
-            assert!(shards.iter_mut().any(|(o, u)| take_seat(o, u, me).is_ok()));
-        }
-        let late = Pubkey::new_from_array([200; 32]);
-        assert!(shards.iter_mut().all(|(o, u)| take_seat(o, u, late) == Err(GameError::PoolFull)));
-    }
-
-    // ---------------- cross-shard matchmaking (layout 8) ----------------
-
     const T_SEASON: u32 = 9;
     fn key(i: u8) -> Pubkey {
         Pubkey::new_from_array([i; 32])
     }
-    fn t_player(owner: Pubkey, shard: u16, seat: u8, rules: u8) -> Box<Player> {
+    fn t_player(owner: Pubkey, rules: u8) -> Box<Player> {
         let mut pl: Box<Player> = Box::new(bytemuck::Zeroable::zeroed());
         pl.magic = PLAYER_MAGIC;
         pl.layout = LAYOUT;
         pl.sim = SIM_VERSION as u16;
         pl.owner = owner;
         pl.season = T_SEASON;
-        pl.shard = shard;
-        pl.seat = seat;
         pl.run_rules = rules;
         start_run(&mut pl, 0, 12345);
         pl
-    }
-    fn t_pool(shard: u16, season: u32) -> Box<Pool> {
-        let mut p: Box<Pool> = Box::new(bytemuck::Zeroable::zeroed());
-        p.magic = POOL_MAGIC;
-        p.layout = LAYOUT;
-        p.sim = SIM_VERSION as u16;
-        p.season = season;
-        p.shard = shard;
-        p
     }
     fn t_ranking() -> Box<Ranking> {
         let mut r: Box<Ranking> = Box::new(bytemuck::Zeroable::zeroed());
@@ -3009,205 +2784,80 @@ mod tests {
         r.season = T_SEASON;
         r
     }
-    /// seat `owner` in `pool` with one ghost per (run number, rules), each reaching day 10
-    fn t_seat(pool: &mut Pool, owner: Pubkey, ghosts: &[(u32, u8)]) -> usize {
-        let seat = pool.used as usize;
-        pool.owners[seat] = owner;
-        pool.used += 1;
+    /// `owner`'s Builds with one ghost per (run number, rules), each reaching day 10
+    fn t_builds(owner: Pubkey, ghosts: &[(u32, u8)]) -> Box<Builds> {
+        let mut b = arena::tests::builds(owner);
+        (b.season, b.layout, b.sim) = (T_SEASON, LAYOUT, SIM_VERSION as u16);
         for &(run_no, rules) in ghosts {
-            let b = BOT_BUILDS[2][(run_no % 4) as usize];
-            let mut j = [0u8; 512];
-            let n = journal_day(1, &Build { hero: b.hero, ..Default::default() }, &b, &mut j);
-            ghost_set_mut(pool, seat).add_rules(run_no, b.hero, 10, &j[..n], rules);
+            let (hero, j, _) = arena::tests::journal(10, run_no as usize);
+            b.set_mut().add_rules(run_no, hero, 10, &j, rules);
         }
-        seat
+        b
     }
 
     #[test]
-    fn a_player_never_meets_its_own_ghost() {
-        let me = key(1);
-        // only my own ghosts in the shard: a bot, never my ghost
-        let mut pool = t_pool(0, T_SEASON);
-        t_seat(&mut pool, me, &[(1, RULES_CLASSIC), (2, RULES_CLASSIC), (3, RULES_CLASSIC)]);
-        let mut pl = t_player(me, 0, 0, RULES_CLASSIC);
-        let mut r = 0x1234_5678u64;
-        for day in 1..=10u8 {
-            let (_, kind) = pick_opponent(&mut pl, &pool, day, &mut r);
-            assert_eq!(kind, OPP_BOT, "day {day}: my own ghost was picked");
-            assert_eq!(pl.last_opp_seat, 0);
-        }
-        // another player beside me: always that player's ghost, 2,000 draws
-        let other = t_seat(&mut pool, key(2), &[(7, RULES_CLASSIC)]);
+    fn a_fight_records_whose_ghost_it_met_and_never_my_own() {
+        let mut pl = t_player(key(1), RULES_CLASSIC);
+        pl.status = ST_RUN;
+        let (mine, other) = (t_builds(key(1), &[(1, RULES_CLASSIC)]), t_builds(key(2), &[(7, RULES_CLASSIC), (8, RULES_SPRINT)]));
+        let (_, who) = pick_among(&mut pl, &[&mine], 3, &mut 9);
+        assert_eq!(who, None, "only my own runs: a bot");
         for i in 0..2000u64 {
-            let mut r = i * 2 + 1;
-            let (_, kind) = pick_opponent(&mut pl, &pool, 3, &mut r);
-            assert_eq!((kind, pl.last_opp_seat as usize), (OPP_GHOST, other + 1));
+            assert_eq!(pick_among(&mut pl, &[&mine, &other], 3, &mut (i * 2 + 1)).1, Some(key(2)));
         }
-        // also when my seat sits in ANOTHER shard's pool position (the owner decides, not the seat number)
-        let mut far = t_pool(4, T_SEASON);
-        t_seat(&mut far, me, &[(9, RULES_CLASSIC)]);
-        let mut pl2 = t_player(me, 0, 0, RULES_CLASSIC);
-        let (_, kind) = pick_opponent(&mut pl2, &far, 2, &mut 99u64);
-        assert_eq!(kind, OPP_BOT);
+        let (opp, who) = pick_among(&mut pl, &[&other], 1, &mut 5);
+        do_fight(&mut pl, &opp, who, 77, 88).unwrap();
+        assert_eq!((pl.vs_n, pl.vs_owner[0], pl.last_opp_owner, pl.last_opp_seat, pl.last_kind), (1, key(2), key(2), 1, OPP_GHOST));
+        let mut bot = t_player(key(1), RULES_CLASSIC);
+        do_fight(&mut bot, &opp, None, 77, 88).unwrap();
+        assert_eq!((bot.vs_n, bot.last_opp_seat, bot.last_opp_owner, bot.last_kind), (0, 0, Pubkey::default(), OPP_BOT));
     }
 
     #[test]
-    fn a_fight_reads_ghosts_of_another_shard_and_records_that_shard() {
-        // player A sits in shard 1; this fight's roll chose shard 2, where B and C have ghosts
-        let a = key(1);
-        let mut pl = t_player(a, 1, 0, RULES_CLASSIC);
-        let mut s2 = t_pool(2, T_SEASON);
-        let b = t_seat(&mut s2, key(2), &[(5, RULES_CLASSIC)]);
-        let c = t_seat(&mut s2, key(3), &[(6, RULES_CLASSIC)]);
-        let mut met = [false; 2];
-        for i in 0..400u64 {
-            let mut r = i * 7 + 3;
-            pl.seen = 0;
-            let (_, kind) = pick_opponent(&mut pl, &s2, 4, &mut r);
-            assert_eq!(kind, OPP_GHOST);
-            let seat = pl.last_opp_seat as usize - 1;
-            assert!(seat == b || seat == c);
-            met[seat] = true;
+    fn the_next_fights_wallets_reached_its_day_and_an_ended_run_rolls_none() {
+        let mut x = arena::tests::index(RULES_CLASSIC);
+        for i in 2..8u8 {
+            x.add(i, arena::RunRef { owner: key(i), run_no: 1 });
         }
-        assert!(met[0] && met[1], "both shard-2 ghosts are met over many fights");
-        // the fight's record names the ghost's shard (its owner's defense result goes there)
-        let mut sx: Box<RunSecret> = Box::new(bytemuck::Zeroable::zeroed());
-        let mut rk = t_ranking();
-        let mut prof: Box<Profile> = Box::new(bytemuck::Zeroable::zeroed());
-        pl.seen = 0;
-        let (opp, kind) = pick_opponent(&mut pl, &s2, 1, &mut 5u64);
-        do_fight(&mut pl, &mut sx, &mut s2, &mut rk, &mut prof, &opp, kind, 77, 88, 0).unwrap();
-        assert_eq!(pl.vs_n, 1);
-        assert_eq!(pl.vs_shard[0], 2);
-        assert_eq!(pl.vs[0] as usize, pl.last_opp_seat as usize - 1);
+        let mut pl = t_player(key(1), RULES_CLASSIC);
+        pl.status = ST_RUN;
+        run_mut(&mut pl).day = 6;
+        roll_cands(&mut pl, &x, &[3; 32]);
+        assert_eq!(pl.cand_n, 2);
+        assert!(pl.cand[..2].contains(&key(6)) && pl.cand[..2].contains(&key(7)) && pl.cand[2] == Pubkey::default());
+        pl.status = ST_ENDED;
+        roll_cands(&mut pl, &x, &[3; 32]);
+        assert_eq!((pl.cand_n, pl.cand[0]), (0, Pubkey::default()));
     }
 
     #[test]
-    fn successive_fights_spread_over_every_seated_shard() {
-        // the shard roll: uniform over the seated shards, from a VRF-derived hash; one shard known = the own shard
-        let n = 7u16;
-        let mut hits = [0u32; 7];
-        for i in 0..70_000u32 {
-            let h = hashv(&[&i.to_le_bytes()[..], &b"shard"[..]]).to_bytes();
-            let s = roll_shard(&h, n, 3);
-            assert!(s < n);
-            hits[s as usize] += 1;
-        }
-        for (s, &c) in hits.iter().enumerate() {
-            assert!((9_400..=10_600).contains(&c), "shard {s}: {c} of 70,000 (expected about 10,000)");
-        }
-        let h = hashv(&[&b"x"[..]]).to_bytes();
-        assert_eq!(roll_shard(&h, 0, 3), 3);
-        assert_eq!(roll_shard(&h, 1, 3), 3);
-    }
-
-    #[test]
-    fn classic_and_sprint_ghosts_never_meet_across_shards() {
-        let mut s5 = t_pool(5, T_SEASON);
-        t_seat(&mut s5, key(2), &[(1, RULES_SPRINT), (2, RULES_SPRINT)]);
-        let mut classic = t_player(key(1), 0, 0, RULES_CLASSIC);
-        let (_, kind) = pick_opponent(&mut classic, &s5, 2, &mut 11u64);
-        assert_eq!(kind, OPP_BOT, "a Classic run meets no Sprint ghost");
-        let mut sprint = t_player(key(1), 0, 0, RULES_SPRINT);
-        let (_, kind) = pick_opponent(&mut sprint, &s5, 2, &mut 11u64);
-        assert_eq!(kind, OPP_GHOST);
-    }
-
-    #[test]
-    fn another_seasons_pool_is_refused() {
-        let pl = t_player(key(1), 0, 0, RULES_CLASSIC);
-        assert!(check_pool(&t_pool(0, T_SEASON), pl.season).is_ok());
-        assert!(check_pool(&t_pool(0, T_SEASON + 1), pl.season).is_err());
-        let mut old = t_pool(0, T_SEASON);
-        old.layout = 7;
-        assert!(check_pool(&old, pl.season).is_err(), "a layout-7 pool (before this change) is refused");
-    }
-
-    #[test]
-    fn seats_fill_in_order_and_no_client_picks_an_empty_shard() {
-        let mut rk = t_ranking();
-        let mut shards: Vec<([Pubkey; SEATS], u8)> = vec![([Pubkey::default(); SEATS], 0); 4];
-        // a wallet asking for shard 2 while shard 0 fills: refused (a Sybil can't open a shard of its own)
-        let (o, u) = &mut shards[2];
-        assert_eq!(seat_in_order(&mut rk, 2, o, u, key(100)), Err(GameError::WrongShard));
-        assert_eq!((rk.fill, rk.seated), (0, 0));
-        // 15 wallets: shard 0 takes 6, then 1 takes 6, then 2 takes 3
-        for w in 0..15u8 {
-            let s = rk.fill as usize;
-            let (o, u) = &mut shards[s];
-            seat_in_order(&mut rk, s as u16, o, u, key(w + 1)).unwrap();
-        }
-        assert_eq!(shards.iter().map(|s| s.1).collect::<Vec<_>>(), vec![6, 6, 3, 0]);
-        assert_eq!((rk.fill, rk.seated), (2, 3));
-        // a full shard is never the fill shard again: asking it is WrongShard, not a seat
-        let (o, u) = &mut shards[0];
-        assert_eq!(seat_in_order(&mut rk, 0, o, u, key(200)), Err(GameError::WrongShard));
-    }
-
-    #[test]
-    fn defense_results_go_to_the_ghosts_shard_and_name_the_attacker() {
-        // A (shard 1, seat 2) fought ghosts of shard 0 seat 1 (won by A), shard 3 seat 0 (lost), and a draw in shard 3
-        let mut pl = t_player(key(1), 1, 2, RULES_CLASSIC);
+    fn defense_results_go_to_the_ghosts_owner_and_name_the_attacker() {
+        // key(1) beat a ghost of key(5), lost to and drew with ghosts of key(7)
+        let mut pl = t_player(key(1), RULES_CLASSIC);
         pl.revealed_run = 4;
-        pl.vs[0..4].copy_from_slice(&[1, 5, 2, 2]);
-        pl.vs_shard[0] = 0;
-        pl.vs[4..8].copy_from_slice(&[0, 6, 3, 3]);
-        pl.vs_shard[1] = 3;
-        pl.vs[8..12].copy_from_slice(&[0, 6, 4, 1]);
-        pl.vs_shard[2] = 3;
+        pl.vs[..12].copy_from_slice(&[0, 5, 2, 2, 0, 6, 3, 3, 0, 6, 4, 1]);
+        pl.vs_owner[..3].copy_from_slice(&[key(5), key(7), key(7)]);
         pl.vs_post = 0b111;
-        let mut s0 = t_pool(0, T_SEASON);
-        t_seat(&mut s0, key(5), &[]);
-        t_seat(&mut s0, key(6), &[]);
-        let mut s3 = t_pool(3, T_SEASON);
-        t_seat(&mut s3, key(7), &[]);
-        // shard 3 first: one result (the draw is none), both entries done
-        assert_eq!(post_defense_to(&mut pl, &mut s3, 1000).unwrap(), 1);
+        let (mut five, mut seven) = (t_builds(key(5), &[]), t_builds(key(7), &[]));
+        assert_eq!(post_defense_to(&mut pl, &mut seven, 1000).unwrap(), 1);
         assert_eq!(pl.vs_post, 0b001);
-        let e = s3.def[0].log.iter().find(|e| e.t == 1000).copied().unwrap();
-        assert_eq!(e.opp_ref as usize, 1 * SEATS + 2);
-        assert_eq!(e.flags & DEF_WON, DEF_WON);
-        // a pool of another season writes nothing
-        let mut wrong = t_pool(0, T_SEASON + 1);
-        assert!(post_defense_to(&mut pl, &mut wrong, 1001).is_err());
+        let e = seven.def.iter().find(|e| e.t == 1000).copied().unwrap();
+        assert_eq!((e.opp, e.opp_run, e.day, e.flags & DEF_WON), (key(1), 4, 3, DEF_WON));
+        let mut wrong = t_builds(key(5), &[]);
+        wrong.season += 1;
+        assert!(post_defense_to(&mut pl, &mut wrong, 1001).is_err(), "another season's Builds");
+        assert_eq!(post_defense_to(&mut pl, &mut t_builds(key(9), &[]), 1001).unwrap(), 0, "a wallet not fought");
         assert_eq!(pl.vs_post, 0b001);
-        // then shard 0: the last one
-        assert_eq!(post_defense_to(&mut pl, &mut s0, 1002).unwrap(), 1);
-        assert_eq!(pl.vs_post, 0);
-        assert_eq!(s0.def[1].losses + s0.def[1].wins, 1);
-        // nothing pending: nothing more is written
-        assert_eq!(post_defense_to(&mut pl, &mut s0, 1003).unwrap(), 0);
-    }
-
-    #[test]
-    fn a_run_meets_every_candidate_before_any_repeat() {
-        let mut s = t_pool(1, T_SEASON);
-        for w in 0..5u8 {
-            t_seat(&mut s, key(w + 2), &[(w as u32 * 3 + 1, RULES_CLASSIC)]);
-        }
-        let bits: Vec<u8> = (0..5u8).map(|w| seen_bit(1, w, w as u32 * 3 + 1)).collect();
-        let mut distinct = bits.clone();
-        distinct.sort();
-        distinct.dedup();
-        assert_eq!(distinct.len(), 5, "test data: five distinct filter bits");
-        let mut pl = t_player(key(1), 0, 0, RULES_CLASSIC);
-        let mut r = 42u64;
-        let mut met = Vec::new();
-        for _ in 0..5 {
-            pick_opponent(&mut pl, &s, 3, &mut r);
-            met.push(pl.last_opp_seat);
-        }
-        met.sort();
-        assert_eq!(met, vec![1, 2, 3, 4, 5], "five fights, five different ghosts");
-        // the sixth clears the marks and starts over
-        pick_opponent(&mut pl, &s, 3, &mut r);
-        assert_eq!(pl.resets, 1);
+        assert_eq!(post_defense_to(&mut pl, &mut five, 1002).unwrap(), 1);
+        assert_eq!((pl.vs_post, five.wins, five.losses, seven.wins), (0, 0, 1, 1));
     }
 
     #[test]
     fn account_sizes_for_the_client() {
-        assert_eq!(8 + core::mem::size_of::<Player>(), 6776);
-        assert_eq!(8 + core::mem::offset_of!(Player, opp_shard), 8 + 6706);
+        assert_eq!(8 + core::mem::size_of::<Player>(), 7816);
+        assert_eq!(8 + core::mem::size_of::<Builds>(), 1848);
+        assert_eq!(8 + core::mem::size_of::<RunIndex>(), 10_128);
+        assert_eq!(8 + core::mem::offset_of!(Player, cand), 8 + 6716);
         assert_eq!(8 + core::mem::offset_of!(Player, guided), 8 + 6705);
         assert_eq!(8 + core::mem::size_of::<RunSecret>(), 128);
         assert_eq!(8 + core::mem::size_of::<Profile>(), 1568);
@@ -3241,20 +2891,6 @@ mod tests {
         // the newest is at (n - 1) % FEED_ROWS, and only the first find of id 0 was a world first
         assert_eq!(m.feed[(m.feed_n as usize - 1) % town::FEED_ROWS].t, 119);
         assert_eq!(m.feed.iter().filter(|r| r.first == 1).count(), 0);
-    }
-
-    /// "While you were away" (Pool.def): totals count every result, the ring keeps the newest DEF_LOG by number
-    #[test]
-    fn defense_ring_keeps_the_newest() {
-        let mut d: DefSet = bytemuck::Zeroable::zeroed();
-        for i in 0..6u8 {
-            defense_add(&mut d, DefEntry { day: i + 1, flags: if i % 2 == 0 { DEF_WON } else { 0 }, ..Default::default() });
-        }
-        assert_eq!((d.wins, d.losses), (3, 3));
-        let mut ns: Vec<u16> = d.log.iter().map(|e| e.n).collect();
-        ns.sort();
-        assert_eq!(ns, vec![3, 4, 5, 6]);
-        assert!(d.log.iter().all(|e| e.day as u16 == e.n));
     }
 
     /// the constant identities = their derivations (fails if the program id changes: update the constants)

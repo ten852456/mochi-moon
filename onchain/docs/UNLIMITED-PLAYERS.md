@@ -1,8 +1,8 @@
 # Matchmaking without seats (layout 9, season 9)
 
 Branch `feat/unlimited-players`, from `main` de1360d. Replaces the pool shards of [MATCHMAKING.md](MATCHMAKING.md).
-**Status 2026-12-23: design + measured prototype** (`programs/mochi-game/src/arena.rs`, not wired into the game yet).
-For JJ's review.
+**Status 2026-12-23: built and tested on a local validator** (program, browser, admin page, scripts). Not on devnet, the
+TEE, staging or live. For JJ's review.
 
 ## Why
 
@@ -15,6 +15,7 @@ reached the day.
 | account | seeds | made by | size | readable by |
 |---|---|---|---|---|
 | `Builds` | `["builds", season, owner]` | the wallet, at setup | 1,848 B | everyone (finished runs only) |
+| `Player` | (as before) | the wallet, at setup | 7,816 B (was 6,776) | the wallet |
 | `RunIndex` ×2 | `["runs", season, rules]` | the admin, once a season | 10,128 B | everyone |
 
 - `Builds`: the wallet's last 5 finished runs (the same `GhostSet` as a pool seat) and its 4 newest defense results,
@@ -60,17 +61,38 @@ Compute units of a whole instruction, mean (max) of 40, full index:
 | 10 | 11,082 (12,428) | 13,422 (13,930) | 17,418 (18,234) | 24,412 (24,987) |
 
 - Pick + the next fight's roll; "slowest roll" = day 1, a full index held by fewer wallets than wanted.
-- The callback limit is 300,000. The heaviest fight callback measured in layout 8 is 188,382, its own pick included,
-  so 4 candidates stay under about 207,000.
+- The callback limit is 300,000. In the whole game (below) the heaviest fight callback used 218,755.
 - Filing a run: 5,798 (5,803), with a 250 B journal.
 - 1,200 runs ending at once, all writing one index: all landed, none failed, in 1.35 s; up to 804 in one 400 ms slot.
+
+### 60 wallets in one season (`engine/bench/crowd-e2e.mts`)
+
+60 wallets join at once, then play in 3 waves of 20, each wave at the same time; the program's own code answers the
+randomness. Two runs; numbers of the first, callback maximum of both:
+
+- all 60 joined in 1.8 s; 20 runs ending together were all saved within 1.3 s
+- 743 fights in the waves: wave 1 met only bots (nobody had finished a run), waves 2 and 3 met **no bot at all** (519
+  fights, up to day 16)
+- the last wave met 40 different players; nobody met their own run
+- every result reached its owner (519 of 519), and every run in the index was one its owner still keeps
+- any other account than the rolled ones, in a request or an answer, is refused (`WrongOpponent`)
+- fight callback: mean 84,913, maximum 218,755 CU
 
 **Not measured:** the MagicBlock TEE. Its scheduler and limits differ; check them on devnet before season 9.
 
 ## Cost
 
-One more delegated account per wallet: about 0.0083 SOL on devnet (rent 0.0051, back at season end; delegation
-0.0032, spent), from the rates in `setupCost.ts`. The admin pays 2 indexes a season, whatever the number of players.
+A new wallet's setup on devnet, from the rates in `setupCost.ts` (`tests/chain-cost-check.ts`):
+
+| | layout 8 | layout 9 |
+|---|---|---|
+| spent or locked at setup (accounts, Tower, name) | 0.0463 SOL | 0.0572 SOL |
+| the wallet must hold | 0.0641 | 0.0777 |
+| with the Tower's fight storage | 0.1257 | 0.1367 |
+
+That is 0.0110 more: `Builds` 0.0083 (rent 0.0051, back at season end; delegation 0.0032, spent) and the larger `Player`
+0.0027 (back at season end). Mainnet estimate: 0.0770 → 0.0955. On the local validator the wallet paid the priced setup
+to the lamport (`cost-e2e.mts`); the TEE part is not measured. The admin pays 2 indexes a season, whatever the number of players.
 
 ## Limits
 
@@ -81,10 +103,10 @@ One more delegated account per wallet: about 0.0083 SOL on devnet (rent 0.0051, 
 
 ## Release
 
-Layout 9 refuses season 8's accounts: deploy together with season 9. The deployed program has 15 B of spare room, so
-its account must be extended first.
-
-## Left to do
-
-Program wiring, the browser and admin, `setupCost.ts` and its test, `predeploy.ts` (free seats → indexes), the e2e
-suites, and a local run with 50+ wallets.
+1. **Before the upgrade, with the old program:** end season 8, then `close_season`, `issue_proof`, `finalize_player` for
+   every player, `publish_root` and `clear_pool`. The new program refuses layout 8 accounts, so anything left open
+   keeps its owner's rent locked.
+2. Extend the program account: this build is 1,377,656 B, the deployed one has 1,346,431 B of room.
+3. Upgrade, then make season 9 (/admin → Seasons, or `devnet-new-season.mts`) and deploy the browser with it.
+4. On devnet + TEE before players come: `devnet-e2e.mts` (ported, not run), above all the fight callback with its 7
+   accounts through the real VRF oracle.

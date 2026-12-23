@@ -13,7 +13,7 @@ use anchor_lang::prelude::*;
 use mochi_engine::ghost::{GhostRef, GhostSet, MAX_GHOSTS};
 use mochi_engine::types::Build;
 
-use crate::{GHOST_SET, RULES_CLASSIC, RULES_SPRINT};
+use crate::{GameError, DEF_WON, GHOST_SET, LAYOUT, RULES_CLASSIC, RULES_SPRINT, SIM_VERSION};
 
 pub const BUILDS_MAGIC: u32 = 0x4D42_4C31; // "MBL1"
 pub const RUNS_MAGIC: u32 = 0x4D52_4E31; // "MRN1"
@@ -25,7 +25,7 @@ pub const RUNS_PER_DAY: usize = 14;
 pub const CANDS: usize = 4;
 /// the most the pick accepts (bench: 10)
 pub const CANDS_MAX: usize = 10;
-pub const BDEF_LOG: usize = 4;
+pub const DEF_LOG: usize = 4;
 
 #[zero_copy]
 #[derive(Default, PartialEq, Eq, Debug)]
@@ -50,10 +50,12 @@ pub struct RunIndex {
 }
 const _: () = assert!(core::mem::size_of::<RunRef>() == 36 && 8 + core::mem::size_of::<RunIndex>() <= 10_240);
 
+/// (`opp_run`: the attacker's run, saved by the same finish_run: what a rematch fights; `n`: the owner's count of
+/// results when this one came, what a rematch names; `t`: unix seconds)
 /// One result of a wallet's ghost against another player's finished run (names the attacker by wallet)
 #[zero_copy]
 #[derive(Default)]
-pub struct BDef {
+pub struct DefEntry {
     pub t: u32,
     pub opp_run: u32,
     pub opp: Pubkey,
@@ -75,9 +77,9 @@ pub struct Builds {
     pub losses: u16,
     pub owner: Pubkey,
     pub ghosts: [u8; GHOST_SET],
-    pub def: [BDef; BDEF_LOG],
+    pub def: [DefEntry; DEF_LOG],
 }
-const _: () = assert!(core::mem::offset_of!(Builds, ghosts) % 4 == 0 && core::mem::size_of::<BDef>() == 48 && 8 + core::mem::size_of::<Builds>() == 1848);
+const _: () = assert!(core::mem::offset_of!(Builds, ghosts) % 4 == 0 && core::mem::size_of::<DefEntry>() == 48 && 8 + core::mem::size_of::<Builds>() == 1848);
 
 impl Builds {
     pub fn set(&self) -> &GhostSet {
@@ -87,12 +89,55 @@ impl Builds {
     pub fn set_mut(&mut self) -> &mut GhostSet {
         unsafe { &mut *(self.ghosts.as_mut_ptr() as *mut GhostSet) }
     }
+    /// one result into the ring: its number is the count of results after it
+    pub fn defense_add(&mut self, mut e: DefEntry) {
+        if e.flags & DEF_WON != 0 {
+            self.wins = self.wins.saturating_add(1);
+        } else {
+            self.losses = self.losses.saturating_add(1);
+        }
+        e.n = self.wins.wrapping_add(self.losses);
+        self.def[e.n as usize % DEF_LOG] = e;
+    }
+}
+
+/// `owner`'s Builds of the season (only init_player writes these fields, from the account's own seeds)
+pub fn check_builds(b: &Builds, season: u32, owner: &Pubkey) -> Result<()> {
+    require!(b.magic == BUILDS_MAGIC && b.layout == LAYOUT, GameError::BadLayout);
+    require!(b.sim == SIM_VERSION as u16, GameError::SimVersion);
+    require!(b.season == season && b.owner == *owner, GameError::BadAccount);
+    Ok(())
+}
+/// the season's index of these rules (only init_runs writes these fields)
+pub fn check_runs(x: &RunIndex, season: u32, rules: u8) -> Result<()> {
+    require!(x.magic == RUNS_MAGIC && x.layout == LAYOUT, GameError::BadLayout);
+    require!(x.sim == SIM_VERSION as u16, GameError::SimVersion);
+    require!(x.season == season && x.rules == rules_of(rules), GameError::BadAccount);
+    Ok(())
+}
+/// A Builds account read in place, with AccountLoader's checks (owner, discriminator, size)
+pub fn view<'a>(acc: &'a AccountInfo) -> Result<core::cell::Ref<'a, Builds>> {
+    require_keys_eq!(*acc.owner, crate::ID, GameError::BadAccount);
+    let data = acc.try_borrow_data()?;
+    let n = core::mem::size_of::<Builds>();
+    require!(data.len() >= 8 + n && data[..8] == *Builds::DISCRIMINATOR, GameError::BadAccount);
+    Ok(core::cell::Ref::map(data, |d| bytemuck::from_bytes(&d[8..8 + n])))
+}
+/// `accs` are exactly the Builds of the rolled wallets, in order
+pub fn check_cands(cands: &[Pubkey], accs: &[AccountInfo], season: u32) -> Result<()> {
+    require!(accs.len() == cands.len(), GameError::WrongOpponent);
+    for (o, a) in cands.iter().zip(accs) {
+        let b = view(a)?;
+        require!(b.owner == *o, GameError::WrongOpponent);
+        check_builds(&b, season, o)?;
+    }
+    Ok(())
 }
 
 fn rules_of(r: u8) -> u8 {
     if r == RULES_SPRINT { RULES_SPRINT } else { RULES_CLASSIC }
 }
-fn next(r: &mut u64) -> u64 {
+pub fn next(r: &mut u64) -> u64 {
     *r ^= *r << 13;
     *r ^= *r >> 7;
     *r ^= *r << 17;
@@ -209,7 +254,8 @@ pub struct Pick {
 }
 
 /// One run among all the candidates' runs of these rules that reached `day`, unmet ones first. None: a bot.
-pub fn pick(cands: &[&Builds], me: &Pubkey, rules: u8, day: u8, seen: &mut u64, r: &mut u64) -> Option<Pick> {
+/// `avoid`: runs of another hero only, when there are any (a duel's avoidMirror).
+pub fn pick(cands: &[&Builds], me: &Pubkey, rules: u8, day: u8, avoid: Option<u8>, seen: &mut u64, r: &mut u64) -> Option<Pick> {
     let mut found = [(0u8, 0u8, 0u8); CANDS_MAX * MAX_GHOSTS];
     let (mut n, mut fresh) = (0usize, 0usize);
     for (i, b) in cands.iter().take(CANDS_MAX).enumerate() {
@@ -217,7 +263,7 @@ pub fn pick(cands: &[&Builds], me: &Pubkey, rules: u8, day: u8, seen: &mut u64, 
             continue;
         }
         for (k, g) in b.set().refs.iter().enumerate() {
-            if g.live == 1 && g.end_day >= day && rules_of(g.rules) == rules_of(rules) {
+            if g.live == 1 && g.end_day >= day && rules_of(g.rules) == rules_of(rules) && avoid != Some(g.hero) {
                 let bit = seen_bit(&b.owner, g.run_no);
                 found[n] = (i as u8, k as u8, bit);
                 n += 1;
@@ -226,7 +272,7 @@ pub fn pick(cands: &[&Builds], me: &Pubkey, rules: u8, day: u8, seen: &mut u64, 
         }
     }
     if n == 0 {
-        return None;
+        return if avoid.is_some() { pick(cands, me, rules, day, None, seen, r) } else { None };
     }
     let reset = fresh == 0;
     if reset {
@@ -365,14 +411,14 @@ pub(crate) mod tests {
         let mut mine = builds(key(1));
         mine.set_mut().add_rules(5, hero, 12, &j, RULES_CLASSIC);
         for day in 1..=12u8 {
-            let p = pick(&[&mine, &b], &key(1), RULES_CLASSIC, day, &mut 0, &mut 77).unwrap();
+            let p = pick(&[&mine, &b], &key(1), RULES_CLASSIC, day, None, &mut 0, &mut 77).unwrap();
             assert_eq!((p.cand, p.run_no), (1, 4));
             assert!(p.build == days[day as usize - 1], "day {day}: the build of that day");
         }
-        assert!(pick(&[&b], &key(1), RULES_CLASSIC, 13, &mut 0, &mut 77).is_none());
-        assert!(pick(&[&b], &key(1), RULES_SPRINT, 3, &mut 0, &mut 77).is_none());
-        assert!(pick(&[&mine], &key(1), RULES_CLASSIC, 3, &mut 0, &mut 77).is_none());
-        assert!(pick(&[], &key(1), RULES_CLASSIC, 3, &mut 0, &mut 77).is_none());
+        assert!(pick(&[&b], &key(1), RULES_CLASSIC, 13, None, &mut 0, &mut 77).is_none());
+        assert!(pick(&[&b], &key(1), RULES_SPRINT, 3, None, &mut 0, &mut 77).is_none());
+        assert!(pick(&[&mine], &key(1), RULES_CLASSIC, 3, None, &mut 0, &mut 77).is_none());
+        assert!(pick(&[], &key(1), RULES_CLASSIC, 3, None, &mut 0, &mut 77).is_none());
     }
 
     #[test]
@@ -389,10 +435,45 @@ pub(crate) mod tests {
         let c: Vec<&Builds> = all.iter().map(|b| &**b).collect();
         let (mut seen, mut r, mut met) = (0u64, 9u64, std::collections::BTreeSet::new());
         for i in 0..5 {
-            let p = pick(&c, &key(1), RULES_CLASSIC, 4, &mut seen, &mut r).unwrap();
+            let p = pick(&c, &key(1), RULES_CLASSIC, 4, None, &mut seen, &mut r).unwrap();
             assert_eq!(p.reset, i == 4);
             assert_eq!(met.insert(p.cand), i < 4);
         }
+    }
+
+    #[test]
+    fn the_defense_ring_keeps_the_newest() {
+        let mut b = builds(key(1));
+        for i in 1..=10u32 {
+            b.defense_add(DefEntry { t: i, flags: if i % 3 == 0 { DEF_WON } else { 0 }, ..Default::default() });
+        }
+        assert_eq!((b.wins, b.losses), (3, 7));
+        let mut t: Vec<_> = b.def.iter().map(|e| (e.t, e.n)).collect();
+        t.sort();
+        assert_eq!(t, [(7, 7), (8, 8), (9, 9), (10, 10)]);
+    }
+
+    #[test]
+    fn a_duel_avoids_the_same_hero_only_when_it_can() {
+        let mut b = builds(key(2));
+        let (_, j, _) = journal(6, 0);
+        b.set_mut().add_rules(1, 3, 6, &j, RULES_CLASSIC);
+        assert_eq!(pick(&[&b], &key(1), RULES_CLASSIC, 2, Some(3), &mut 0, &mut 5).unwrap().run_no, 1, "no other hero");
+        b.set_mut().add_rules(2, 4, 6, &j, RULES_CLASSIC);
+        assert!((1..500u64).all(|s| pick(&[&b], &key(1), RULES_CLASSIC, 2, Some(3), &mut 0, &mut (s * 2 + 1)).unwrap().run_no == 2));
+    }
+
+    #[test]
+    fn another_seasons_or_layouts_accounts_are_refused() {
+        let (mut b, mut x) = (builds(key(1)), index(RULES_SPRINT));
+        (b.season, b.layout, b.sim) = (9, LAYOUT, SIM_VERSION as u16);
+        (x.season, x.layout, x.sim) = (9, LAYOUT, SIM_VERSION as u16);
+        assert!(check_builds(&b, 9, &key(1)).is_ok() && check_runs(&x, 9, RULES_SPRINT).is_ok());
+        assert!(check_builds(&b, 10, &key(1)).is_err() && check_builds(&b, 9, &key(2)).is_err());
+        assert!(check_runs(&x, 10, RULES_SPRINT).is_err() && check_runs(&x, 9, RULES_CLASSIC).is_err());
+        b.layout = 8;
+        x.layout = 8;
+        assert!(check_builds(&b, 9, &key(1)).is_err() && check_runs(&x, 9, RULES_SPRINT).is_err());
     }
 
     /// The accounts bench_match / bench_keep read, as solana-test-validator --account-dir files:

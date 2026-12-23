@@ -250,6 +250,6 @@ scratch folder with Playwright.
 Rust parity, `cargo test -p mochi-game`; `CARGO=wsl` for WSL), config (chain.json on devnet only, versions agree,
 the landing's Play, no key material in the build or the repo), devnet (read only: genesis, program and upgrade
 authority, room for a new build with `--so <file>`, the TEE's copy of the code, the Config's season and its versions,
-delegated accounts, pool shards and free seats), browser (this folder's `e2e-onboard.mjs`) and, only when asked
+delegated accounts), browser (this folder's `e2e-onboard.mjs`) and, only when asked
 (`--local`), the local-validator suites of `onchain/README.md`. It sends no transaction. A report goes to
 `$OUT/report.md` (default `<tmp>/mochi-predeploy`); exit code 1 when a check fails.

@@ -3,9 +3,9 @@
 // work unchanged.
 //   feed     the season's public Monument (town.rs FeedRow ring): lucky finds and moonlit heroes, names from the
 //            wallets' claimed names
-//   defense  my seat's DefSet in the public Pool (lib.rs): what my ghosts did against other players' finished runs;
+//   defense  the results in my public Builds (arena.rs): what my ghosts did against other players' finished runs;
 //            "shown" is kept in this browser (the server keeps it on its side)
-//   duel     the `duel` instruction (duel.rs); my saved builds are my ghosts in the Pool; the last duel's two builds
+//   duel     the `duel` instruction (duel.rs); my saved builds are my ghosts in my Builds; the last duel's two builds
 //            and seed are in my Player, and the fight is replayed from them
 import { PublicKey } from '@solana/web3.js';
 import { L } from '../../../shared/i18n';
@@ -15,8 +15,8 @@ import { bkDay, FINDS } from '../../../sim/farm';
 import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
 import type { Build } from '../../../sim/types';
 import type { DefenseView, DuelResult, DuelView, FeedRow } from '../../app/api';
-import { buildAt, lineOf } from './boardChain';
-import { buildOf, chainMyName, chainNameOf, chainParts, chainPlayerBytes, PLAYER_OFF as OFF } from './chain';
+import { BUILDS, decodeBuilds, lineOf, type SavedRun } from './boardChain';
+import { buildOf, chainMyName, chainNameOf, chainParts, chainPlayerBytes, keysAt, PLAYER_OFF as OFF } from './chain';
 import { gameErrorOf } from './chainErrors';
 import { FARM_SIZE } from './farmBytes';
 
@@ -26,8 +26,6 @@ const DUEL_BUILDS = 6;
 const DUEL_COUNTED = 1, DUEL_REMATCH = 2, DUEL_SPRINT = 4, DUEL_DAY_WON = 8;
 const DEF_WON = 1, DEF_REMATCHED = 2, DEF_SPRINT = 4;
 
-/** Pool (8 disc + lib.rs Pool): owners at 24, ghost sets at 216 (6 × 1,600 B), the defense sets after them (6 × 68 B) */
-const PO = { used: 8 + 22, owners: 8 + 24, ghosts: 8 + 216, set: 1600, arena: 64, ring: 1536, maxGhosts: 5, def: 8 + 216 + 6 * 1600, defSet: 68, defLog: 4 } as const;
 /** Monument (8 disc + town.rs Monument): the feed after points, magic, season, players, _r, found, feed_n */
 const MO = { feedN: 8 + 28, feed: 8 + 32, row: 48, rows: 16 } as const;
 /** Profile: after the farm, the gift (4 B), then the duel's day + 1 (u16) and streak */
@@ -49,44 +47,32 @@ async function account(k: PublicKey): Promise<Uint8Array | null> {
   return a ? new Uint8Array(a.data) : null;
 }
 
-// ---------------- the pool ----------------
-interface Ghost { seat: number; k: number; runNo: number; endDay: number; hero: string; sprint: boolean; buildOf: (day: number) => Build }
-function ghostsOf(b: Uint8Array): Ghost[] {
+// ---------------- my Builds ----------------
+/** `opp`: the attacker's wallet; `oppRun`: its run (what a rematch fights) */
+interface DefEntry { t: number; oppRun: number; opp: PublicKey; n: number; day: number; won: boolean; rematched: boolean; sprint: boolean; hero: string; oppHero: string }
+function defOf(b: Uint8Array): { wins: number; losses: number; log: DefEntry[] } {
   const d = dv(b);
-  const out: Ghost[] = [];
-  for (let seat = 0; seat < b[PO.used]; seat++) {
-    const s = PO.ghosts + PO.set * seat;
-    for (let k = 0; k < PO.maxGhosts; k++) {
-      const r = s + 12 * k;
-      if (b[r + 10] !== 1) continue;
-      const off = d.getUint16(r + 4, true), len = d.getUint16(r + 6, true), hero = b[r + 9];
-      out.push({ seat, k, runNo: d.getUint32(r, true), endDay: b[r + 8], hero: heroId(hero), sprint: b[r + 11] === 1, buildOf: (day) => buildAt(hero, len, day, (i) => b[s + PO.arena + ((off + i) % PO.ring)]) });
-    }
-  }
-  return out;
-}
-const ownerAt = (b: Uint8Array, seat: number) => new PublicKey(b.subarray(PO.owners + 32 * seat, PO.owners + 32 * seat + 32));
-/** `oppShard` / `oppSeat`: the attacker's shard and seat (DefEntry.opp_ref = shard × 6 + seat, layout 8) */
-interface DefEntry { t: number; oppRun: number; n: number; day: number; won: boolean; rematched: boolean; sprint: boolean; hero: string; oppHero: string; oppShard: number; oppSeat: number }
-function defOf(b: Uint8Array, seat: number): { wins: number; losses: number; log: DefEntry[] } {
-  const d = dv(b);
-  const o = PO.def + PO.defSet * seat;
   const log: DefEntry[] = [];
-  for (let i = 0; i < PO.defLog; i++) {
-    const e = o + 4 + 16 * i;
-    const n = d.getUint16(e + 8, true);
+  for (let i = 0; i < BUILDS.defLog; i++) {
+    const e = BUILDS.def + BUILDS.defSize * i;
+    const n = d.getUint16(e + 40, true);
     if (!n) continue;
-    const f = b[e + 11];
-    log.push({ t: d.getUint32(e, true) * 1000, oppRun: d.getUint32(e + 4, true), n, day: b[e + 10], won: !!(f & DEF_WON), rematched: !!(f & DEF_REMATCHED), sprint: !!(f & DEF_SPRINT), hero: heroId(b[e + 12]), oppHero: heroId(b[e + 13]), oppShard: Math.floor(d.getUint16(e + 14, true) / 6), oppSeat: d.getUint16(e + 14, true) % 6 });
+    const f = b[e + 43];
+    log.push({
+      t: d.getUint32(e, true) * 1000, oppRun: d.getUint32(e + 4, true), opp: new PublicKey(b.subarray(e + 8, e + 40)), n, day: b[e + 42],
+      won: !!(f & DEF_WON), rematched: !!(f & DEF_REMATCHED), sprint: !!(f & DEF_SPRINT), hero: heroId(b[e + 44]), oppHero: heroId(b[e + 45]),
+    });
   }
-  return { wins: d.getUint16(o, true), losses: d.getUint16(o + 2, true), log: log.sort((x, y) => y.n - x.n) };
+  return { wins: d.getUint16(BUILDS.wins, true), losses: d.getUint16(BUILDS.losses, true), log: log.sort((x, y) => y.n - x.n) };
 }
-async function pool(): Promise<Uint8Array | null> {
-  return account(parts().poolPda());
-}
-async function mySeat(): Promise<number | null> {
-  const p = await chainPlayerBytes();
-  return p ? p[OFF.seat] : null;
+const myBuilds = () => account(parts().buildsPda());
+/** my lost results that can still be rematched: the attacker's Builds keep that run, and I have a build of those rules */
+async function rematchable(b: Uint8Array, log: DefEntry[]): Promise<Set<number>> {
+  const c = parts();
+  const open = log.filter((e) => !e.won && !e.rematched && decodeBuilds(b).some((g) => g.sprint === e.sprint));
+  if (!open.length) return new Set();
+  const accs = await c.game.getMultipleAccountsInfo(open.map((e) => c.buildsOf(c.cfg.season, e.opp)), 'confirmed').catch(() => open.map(() => null));
+  return new Set(open.filter((e, i) => accs[i] && decodeBuilds(new Uint8Array(accs[i]!.data)).some((g) => g.runNo === e.oppRun)).map((e) => e.n));
 }
 
 // ---------------- the town feed ----------------
@@ -117,31 +103,16 @@ function seenOf(): { wins: number; losses: number } {
     return { wins: 0, losses: 0 };
   }
 }
-/** routes/defense.ts defenseView, from my seat's record in the Pool */
+/** routes/defense.ts defenseView, from my Builds */
 export async function chainDefense(): Promise<DefenseView> {
-  const [b, seat] = await Promise.all([pool(), mySeat()]);
-  if (!b || seat === null || seat >= b[PO.used]) return { wins: 0, losses: 0, total: { wins: 0, losses: 0 }, latest: [] };
-  const def = defOf(b, seat);
+  const b = await myBuilds();
+  if (!b || b.length < BUILDS.size) return { wins: 0, losses: 0, total: { wins: 0, losses: 0 }, latest: [] };
+  const def = defOf(b);
   const seen = seenOf();
-  const ghosts = ghostsOf(b);
   const seenN = Math.min(seen.wins, def.wins) + Math.min(seen.losses, def.losses);
-  // attackers from other shards (cross-shard matchmaking): their names are in their own shard's pool
-  const myShard = dv(b).getUint16(8 + 20, true);
-  const others = [...new Set(def.log.map((e) => e.oppShard).filter((s) => s !== myShard))];
-  const c = parts();
-  const otherPools = new Map<number, Uint8Array | null>();
-  if (others.length) {
-    const accs = await c.game.getMultipleAccountsInfo(others.map((s) => c.poolOf(c.cfg.season, s)), 'confirmed').catch(() => others.map(() => null));
-    others.forEach((s, i) => otherPools.set(s, accs[i] ? new Uint8Array(accs[i]!.data) : null));
-  }
-  const ownerOf = (e: DefEntry) => {
-    const pb = e.oppShard === myShard ? b : otherPools.get(e.oppShard);
-    return pb ? nameOf(ownerAt(pb, e.oppSeat)) : Promise.resolve('?');
-  };
+  const open = await rematchable(b, def.log);
   const latest = await Promise.all(def.log.map(async (e) => ({
-    n: e.n, t: e.t, won: e.won, day: e.day, hero: e.hero, opp: await ownerOf(e), oppHero: e.oppHero, fresh: e.n > seenN,
-    // a rematch fights the attacker's ghost in MY pool (duel.rs): an attacker from another shard has none here
-    rematch: !e.won && !e.rematched && e.oppShard === myShard && ghosts.some((g) => g.seat === e.oppSeat && g.runNo === e.oppRun),
+    n: e.n, t: e.t, won: e.won, day: e.day, hero: e.hero, opp: await nameOf(e.opp), oppHero: e.oppHero, fresh: e.n > seenN, rematch: open.has(e.n),
   })));
   return { wins: Math.max(0, def.wins - seen.wins), losses: Math.max(0, def.losses - seen.losses), total: { wins: def.wins, losses: def.losses }, latest };
 }
@@ -153,11 +124,11 @@ export async function chainDefenseSeen(total: { wins: number; losses: number }):
 }
 
 // ---------------- Moon Duel ----------------
-const buildId = (g: Ghost) => `${g.k}:${g.runNo}`;
+const buildId = (g: SavedRun) => `${g.k}:${g.runNo}`;
 /** the three accounts a duel reads (one read each) */
 async function duelAccounts(): Promise<{ b: Uint8Array | null; p: Uint8Array | null; prof: Uint8Array | null }> {
   const c = parts();
-  const [b, p, prof] = await Promise.all([pool(), chainPlayerBytes(), account(c.profilePda())]);
+  const [b, p, prof] = await Promise.all([myBuilds(), chainPlayerBytes(), account(c.profilePda())]);
   return { b, p, prof };
 }
 /** routes/duel.ts duelView from those accounts: my saved builds are my live ghosts (each run's last day), newest first */
@@ -168,8 +139,7 @@ function duelViewOf({ b, p, prof }: { b: Uint8Array | null; p: Uint8Array | null
   const streak = prof && (last === today + 1 || last === today) ? prof[PROFILE_DUEL + 2] : 0;
   const pday = p ? dv(p).getUint16(OFF.duelPday, true) : 0;
   const used = p && pday === today + 1 ? p[OFF.duelPrac] : 0;
-  const seat = p ? p[OFF.seat] : -1;
-  const mine = b ? ghostsOf(b).filter((g) => g.seat === seat).sort((x, y) => y.runNo - x.runNo).slice(0, DUEL_BUILDS) : [];
+  const mine = b ? decodeBuilds(b).sort((x, y) => y.runNo - x.runNo).slice(0, DUEL_BUILDS) : [];
   return {
     day: bkDay(now), done, ...(done ? { won: !!p && !!(p[OFF.duelFlags] & DUEL_DAY_WON) } : {}), streak, streakDays: DUEL_STREAK_DAYS,
     reward: { win: { wood: DUEL_WIN_WOOD }, loss: { wood: DUEL_LOSS_WOOD } }, practiceLeft: Math.max(0, DUEL_PRACTICE_PER_DAY - used),
@@ -193,22 +163,30 @@ export async function chainDuelGo(pick: { build: string } | { rematch: number })
   const c = parts();
   const acc = await duelAccounts();
   const before = duelViewOf(acc);
-  const seat = acc.p ? acc.p[OFF.seat] : -1;
   const counted = !('rematch' in pick) && !before.done;
   if (!counted && before.practiceLeft <= 0) throw refused(429, 'practice_limit');
   let kind = 0, arg = 0;
+  let met: PublicKey[] = [];
   if ('rematch' in pick) {
     // the same test as the defense card's Rematch button: my lost, not yet rematched result whose attacker's ghost is live
-    const e = acc.b && seat >= 0 && seat < acc.b[PO.used] ? defOf(acc.b, seat).log.find((x) => x.n === pick.rematch) : undefined;
-    if (!e || e.won || e.rematched || e.oppShard !== dv(acc.b!).getUint16(8 + 20, true) || !ghostsOf(acc.b!).some((g) => g.seat === e.oppSeat && g.runNo === e.oppRun)) throw refused(409, 'no_rematch');
+    const e = acc.b ? defOf(acc.b).log.find((x) => x.n === pick.rematch) : undefined;
+    if (!e || !(await rematchable(acc.b!, [e])).has(e.n)) throw refused(409, 'no_rematch');
+    met = [e.opp];
     [kind, arg] = [1, pick.rematch];
   } else {
     const [k, run] = pick.build.split(':').map(Number);
-    if (!acc.b || !ghostsOf(acc.b).some((g) => g.seat === seat && g.k === k && g.runNo === run)) throw refused(404, 'no_build');
+    const mine = acc.b ? decodeBuilds(acc.b).find((g) => g.k === k && g.runNo === run) : undefined;
+    if (!mine) throw refused(404, 'no_build');
+    // step 1 (duel.rs): the program rolls the wallets this duel may meet; step 2 names their Builds
+    if (dv(acc.p!).getUint32(OFF.duelCandRun, true) !== run) {
+      await c.sendSession([c.ix('duel_roll', [k], [c.Rd(c.session.publicKey, true), c.W(c.playerPda()), c.Rd(c.buildsPda()), c.Rd(c.runsOf(c.cfg.season, mine.sprint ? 1 : 0)), c.Rd(c.seasonPda()), c.Rd(c.seasonSecretPda())])]);
+    }
+    const p = await chainPlayerBytes();
+    met = p ? keysAt(p, OFF.duelCand, p[OFF.duelCandN]) : [];
     arg = k;
   }
   try {
-    await c.sendSession([c.ix('duel', [kind, arg & 0xff, arg >> 8], [c.Rd(c.session.publicKey, true), c.W(c.playerPda()), c.W(c.poolPda()), c.W(c.profilePda()), c.Rd(c.seasonPda()), c.Rd(c.seasonSecretPda())])]);
+    await c.sendSession([c.ix('duel', [kind, arg & 0xff, arg >> 8], [c.Rd(c.session.publicKey, true), c.W(c.playerPda()), c.W(c.buildsPda()), c.W(c.profilePda()), c.Rd(c.seasonPda()), c.Rd(c.seasonSecretPda()), ...met.map((o) => c.Rd(c.buildsOf(c.cfg.season, o)))])]);
   } catch (e) {
     const m = String((e as { raw?: string })?.raw ?? '') + String((e as Error)?.message ?? e);
     const g = gameErrorOf(m);
@@ -222,10 +200,9 @@ export async function chainDuelGo(pick: { build: string } | { rematch: number })
   const mark = flags & DUEL_SPRINT ? { rules: 'sprint' as const } : {};
   const me: Build = { ...buildOf(p.subarray(OFF.duelMe, OFF.duelMe + 93)), ...mark };
   const opp: Build = { ...buildOf(p.subarray(OFF.duelOpp, OFF.duelOpp + 93)), ...mark };
-  const oppSeat = p[OFF.duelOppSeat];
-  const ai = !oppSeat || !after.b;
+  const ai = !p[OFF.duelOppSeat];
   const [oppName, myName] = await Promise.all([
-    ai ? Promise.resolve(`AI · ${HEROES_BY_ID[opp.hero]?.name ?? opp.hero}`) : nameOf(ownerAt(after.b!, oppSeat - 1)),
+    ai ? Promise.resolve(`AI · ${HEROES_BY_ID[opp.hero]?.name ?? opp.hero}`) : nameOf(keysAt(p, OFF.duelOppOwner, 1)[0]),
     chainMyName().catch(() => null),
   ]);
   const res = p[OFF.duelRes];

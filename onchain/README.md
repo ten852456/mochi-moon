@@ -91,7 +91,8 @@ must read the Rust `Farm` bytes back exactly.
 
 ## The program
 
-Accounts per season: `Season` (times), `Ranking` (top 16 + reward Merkle root), `Pool` shards (6 seats + ghosts),
+Accounts per season: `Season` (times), `Ranking` (top 16 + reward Merkle root), 2 `RunIndex` (newest finished runs by last day, one per rules set),
+one `Builds` per wallet (its last 5 finished runs and 4 newest defense results),
 one `Player` per wallet (run state, journal of every day's build, session key), `Monument` (the community pour,
 public). For good, one `Profile` per wallet (["profile", owner]: the town, resources, hero unlocks, tickets, free runs,
 eggs, machines, looks, stardust; private to the owner + session key) and one `Tower` per wallet (["tower", owner]: the
@@ -99,12 +100,12 @@ Hero Book, the season's counted climbs, the climb in progress; private to the ow
 slices (["tslice", owner, i], 8,920 B each, private with no members; made before the wallet's first counted climb, not at
 setup); per season a public Tower board
 (["tboard", season], the top 20 climbs). Player and RunSecret are delegated to the TEE and private (permission
-program); the pool and the ranking are delegated and PUBLIC; only the season's final results come back to Solana.
+program); the run indexes, the Builds and the ranking are delegated and PUBLIC; only the season's final results come back to Solana.
 
 **Public board, post-round disclosure, last-fight replay (owner decisions 2026-12-04; src/board.rs).** The leaderboard
 is live and public: each Ranking row (160 B, top 16) holds the player's name, score, wins, losses and the final build
 of their best finished Ranked run. A run's build becomes public only when its round (one Arena run) is over, never
-before: `finish_run` (`archive`) is the one place that writes a Ranking row or a pool ghost (which opponents and Scout
+before: `finish_run` (`archive`) is the one place that writes a Ranking row or a saved run (which opponents and Scout
 read). Nothing else is published: no fight logs, no opponent builds, no lasting replays, and no per-player public
 account. Replay = the last fight of the run in progress only, for its player: its inputs (`prev`, `last_opp`,
 `last_seed`, `last_day`, about 190 B already in the private Player) are simulated again in the browser, also after a
@@ -280,10 +281,8 @@ npx tsx onchain/scripts/season-e2e.mts prepare                   # season lifecy
 npx tsx onchain/scripts/season-e2e.mts run                       #   validator command, then 97 checks (97/97 on 2026-12-09)
 ```
 
-Pool shards (6 seats each): a player takes a seat in any shard of the season with a free seat (`join_pool`); `init_pool`
-also works while the season is Active or Paused. /admin → Seasons makes N shards at setup ("Pool shards", default 4)
-and "pool shards" on a season row adds more. The scripts below still make shard 0 only. (Branch
-feat/frictionless-onboarding-privy: host tests only; the devnet program does not have this change yet.)
+A season takes any number of players: no seats, no shards (`docs/UNLIMITED-PLAYERS.md`). The setup makes 2 run indexes;
+each wallet pays for its own accounts.
 
 Every script that makes a season goes through `scripts/season-lifecycle.mjs` (the Config, then create → set up →
 schedule → end the running season → activate). One season runs at a time: on a local validator each of
@@ -293,8 +292,10 @@ validator, branch feat/onchain-catchup): `social-e2e.mts` 16/16, `game-e2e.mts` 
 `cost-e2e.mts` 32/32, `session-test.mjs` 16/16, `season-client-e2e.mts` 34/34, `season-e2e.mts` 97/97; compute per
 instruction from the validator's ledger: `npx tsx onchain/engine/bench/cu-report.mts`. Earlier, on 2026-12-09: `session-test.mjs` 16/16, `local-e2e.mts` 51/51, `game-e2e.mts` 80/80 (79 when the run's roll gives no
 store Seal offer to claim; with `chain-setup.mjs` + `local-vrf.mjs`), `client-e2e.mts` 10/10, `cost-e2e.mts` 32/32,
-`season-client-e2e.mts` 34/34, `season-e2e.mts` 97/97. A pool shard has a fixed number of seats: after a few
-`game-e2e` runs on one season, run `chain-setup.mjs` again (PoolFull otherwise).
+`season-client-e2e.mts` 34/34, `season-e2e.mts` 97/97.
+2026-12-23 (layout 9, branch feat/unlimited-players): `crowd-e2e.mts` 21/21 (60 wallets), `game-e2e.mts` 106/106,
+`social-e2e.mts` 16/16, `client-e2e.mts` 10/10, `local-e2e.mts` 51/51, `cost-e2e.mts` 35/35, `session-test.mjs` 16/16,
+`season-client-e2e.mts` 35/35, `season-e2e.mts` 98/98, `guided-heap-e2e.mts` 9/9, `slow-approval-e2e.mts` 3/3.
 
 **The game's season is the Config's.** The browser reads `Config.current_season` at every connect (and every minute,
 on a refusal that names the season, and when the tab comes back); `chain.json` / `chain-local.json` only say where the
@@ -332,7 +333,7 @@ solana-test-validator --rpc-port 18899 --faucet-port 18905 --dynamic-port-range 
   --clone-upgradeable-program Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz --url https://api.devnet.solana.com   --ledger ~/mochi-ledger --limit-ledger-size 20000000
 #    keep the ledger on disk: in WSL /tmp is in memory (3.9 GB) and the ledger filled it in ~20 min, which stopped the
 #    validator ("Failed to fetch" in the game). Without --reset (and with the same --ledger) it resumes the old state.
-# 3. the Config (first run), then the next season (7 days) with its ranking, pool, monument and Tower board, through
+# 3. the Config (first run), then the next season (7 days) with its ranking, run indexes, monument and Tower board, through
 #    the season lifecycle (create → set up → schedule → end the running one → activate); writes
 #    src/web/public/chain-local.json (the network only: the game reads the season from the Config). Keys:
 #    onchain/.local-{upgrade,admin,operator,season}.json (git-ignored).
@@ -349,19 +350,15 @@ Hero Book), then the Tower screen: practice climbs run in the browser, a counted
 privacy (permissions) is not tested there.
 
 A new season gives everyone a fresh account; browsers clear their old chain keys automatically when the season in
-`chain.json` changes. A pool shard seats 6 wallets (`SEATS`); `chain-setup.mjs` makes shard 0 only, so after 6
-wallets (each e2e run below makes 1-2) set up a new season. Layout 8 (cross-shard matchmaking,
-`docs/MATCHMAKING.md`): seats fill in order (`join_pool` takes the shard `Ranking.fill` names, with the Ranking
-writable), shards are made in order (`init_pool` needs `shard == GameSeason.pools`, the season account writable), each
-fight reads the pool of `Player.opp_shard` (rolled by the program), and `post_defense` writes defense results for
-other shards' ghosts that `finish_run` did not get.
+`chain.json` changes. The opponents of a fight are up to 4 wallets the program rolled
+(`Player.cand`); the request names their `Builds`, and `post_defense` writes the results `finish_run` did not take.
 
 Moon Sprint (`begin_sprint`): a Casual run with the Sprint rules (`src/sim/rules.ts`; the run state keeps them in
 byte 39), meeting Sprint bots and ghosts only. Casual and Sprint runs play under the day's Daily Event (byte 40, fixed
 at begin). The Moon Gift (`daily_claim`): one claim per game day on the 7-step track of `src/shared/daily.ts`.
-Moon Duel (`duel`, duel.rs): one of my ghosts against another player's ghost of that day (else a bot), seeded from the
+Moon Duel (`duel_roll`, then `duel`, duel.rs): one of my ghosts against another player's ghost of that day (else a bot), seeded from the
 private season secret; a lost defense result can be fought again once. "While you were away": a run's fights against
-other players' ghosts go into their owners' record in the Pool (`def`) at `finish_run`. The town feed: a ring of 16
+other players' ghosts go into their owners' `Builds` (`def`) at `finish_run` / `post_defense`. The town feed: a ring of 16
 rows in the season's Monument (lucky finds from `farm_apply`, moonlit heroes from `pick_hero`).
 The guided first run (`begin_guided(seed)`): a Casual Classic run with no Daily Event whose hero offer and day-1 shop
 come from the seed the tutorial picked (kept in the RunSecret until the VRF callback; later rolls keep their own VRF
@@ -390,9 +387,9 @@ npx tsx onchain/engine/bench/hatch-e2e.mts    # the Hatchery: 1 machine at first
 npx tsx onchain/engine/bench/guided-heap-e2e.mts [rpc] [n] # guided runs that buy nothing: the training fight (one
                                               # fixed bot) and the run in callbacks under CALLBACK_CU
                                               # (300000 = the VRF oracle's limit); responder NOT running
-npx tsx onchain/engine/bench/xshard-e2e.mts   # cross-shard matchmaking: 13 wallets over 3 shards, fights rolled over
-                                              # shards, never the own ghost, WrongShard / DefensePending / replay
-                                              # refusals, post_defense (responder NOT running: it answers itself)
+npx tsx onchain/engine/bench/crowd-e2e.mts [rpc] [n]  # matchmaking with 60 wallets playing at once (~2 min; responder NOT
+                                              # running: it answers itself): bots only when nobody reached the day,
+                                              # WrongOpponent / DefensePending refusals, results, a duel, callback CU
 npx tsx onchain/engine/bench/cost-e2e.mts <rpc> # player cost (its own seasons and responder; ~32 checks): setup priced
                                               # exactly, not enough SOL refused before any tx, interrupted setup, Tower
                                               # storage on first climb, season end, claim, close_player, next season

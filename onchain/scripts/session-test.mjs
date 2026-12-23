@@ -16,7 +16,6 @@ const c = new Connection(rpc, 'confirmed');
 const { upgrade, admin, operator } = localKeys();
 const disc = (n) => crypto.createHash('sha256').update('global:' + n).digest().subarray(0, 8);
 const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
-const u16 = (n) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
 const i64 = (n) => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b; };
 const pda = (s) => PublicKey.findProgramAddressSync(s, PROGRAM)[0];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,28 +50,27 @@ const LC = lifecycle(c, PROGRAM);
 await LC.ensureConfig(upgrade, admin, operator);
 const S0 = await LC.startSeason(admin, { start: now() - 3600, days: 1 });
 const season = S0.id;
-const S = S0.season, SS = S0.ss, RK = S0.ranking, PO = S0.pool;
+const S = S0.season, SS = S0.ss, RU = S0.runs;
 const PL = pda([Buffer.from('player'), u32(season), owner.publicKey.toBuffer()]);
 const SEC = pda([Buffer.from('secret'), u32(season), owner.publicKey.toBuffer()]);
 const PROFILE = pda([Buffer.from('profile'), owner.publicKey.toBuffer()]);
 const vrfTail = [W(QUEUE), R(pda([Buffer.from('identity')])), R(VRF), R(SYSVAR_SLOT_HASHES_PUBKEY), sys];
-await must('init_player + join_pool + init_profile', [
-  ix('init_player', [u32(season), u16(0)], [W(owner.publicKey, true), W(PL), W(SEC), sys, R(S)]),
-  ix('join_pool', [], [W(owner.publicKey, true), W(PL), W(PO), W(RK)]),
+await must('init_player + init_profile', [
+  ix('init_player', [u32(season)], [W(owner.publicKey, true), W(PL), W(SEC), W(pda([Buffer.from('builds'), u32(season), owner.publicKey.toBuffer()])), sys, R(S)]),
   ix('init_profile', [], [W(owner.publicKey, true), W(PROFILE), sys]),
 ], [owner]);
 
 // Player offsets (lib.rs Player, +8): run_no, pend_req
 const OFF = { runNo: 8 + 208, pendReq: 8 + 236 };
 const keysPS = (k) => [W(k.publicKey, true), W(PL), W(SEC), R(S)];
-const keysBegin = (k) => [W(k.publicKey, true), W(PL), W(SEC), R(SS), R(S), W(PROFILE), ...vrfTail];
-const keysReq = (k) => [W(k.publicKey, true), W(PL), R(SEC), R(PO), R(RK), R(PROFILE), R(S), ...vrfTail];
+const keysBegin = (k) => [W(k.publicKey, true), W(PL), W(SEC), R(SS), R(S), R(RU), W(PROFILE), ...vrfTail];
+const keysReq = (k) => [W(k.publicKey, true), W(PL), R(SEC), R(RU), R(S), ...vrfTail];
 const keysO = (k) => [R(k.publicKey, true), W(PL)];
 const state = async () => (await c.getAccountInfo(PL)).data.toString('hex');
 const player = async () => (await c.getAccountInfo(PL)).data;
 /** the stand-in VRF oracle (local build: the season's admin) answers the run start / the pending request */
-const answerRun = async () => (tests.at(-1)?.pass === false ? console.table(tests) : 0, must('local_vrf', [ix('local_vrf', [crypto.randomBytes(32), u32((await player()).readUInt32LE(OFF.runNo))], [W(admin.publicKey, true), R(S), W(PL), W(SEC), R(SS)])], [admin]));
-const answerReq = async () => must('local_apply', [ix('local_apply', [crypto.randomBytes(32), u32((await player()).readUInt32LE(OFF.pendReq))], [R(admin.publicKey, true), R(S), W(PL), W(SEC), W(PO), W(RK), W(PROFILE)])], [admin]);
+const answerRun = async () => (tests.at(-1)?.pass === false ? console.table(tests) : 0, must('local_vrf', [ix('local_vrf', [crypto.randomBytes(32), u32((await player()).readUInt32LE(OFF.runNo))], [W(admin.publicKey, true), R(S), W(PL), W(SEC), R(SS), R(RU)])], [admin]));
+const answerReq = async () => must('local_apply', [ix('local_apply', [crypto.randomBytes(32), u32((await player()).readUInt32LE(OFF.pendReq))], [R(admin.publicKey, true), R(S), W(PL), W(SEC), R(RU)])], [admin]);
 
 const tests = [];
 async function expect(name, ok, ixs, signers) {

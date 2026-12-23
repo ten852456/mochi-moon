@@ -12,7 +12,7 @@
 //! - upgrade authority: `init_config`
 //! - Game Admin: `propose_admin`, `set_operator`, `create / edit / schedule / unschedule / cancel`, `resume`,
 //!   `set_season_end`, `set_season_metadata`, `activate` (early too), `end` (any time), pause, season setup
-//! - TEE Operator: `pause_season` and the season setup (`init_season_secret`, `init_pool`, `init_ranking`,
+//! - TEE Operator: `pause_season` and the season setup (`init_season_secret`, `init_runs`, `init_ranking`,
 //!   `init_monument`, `init_tower_board`, the SeasonSecret's `delegate` / `set_permission`, `set_season_secret`)
 //! - anyone: `activate` once its start time came, `end` once its end time came (the crank); `accept_admin` by the
 //!   proposed key only
@@ -82,8 +82,7 @@ pub struct GameSeason {
     pub paused_secs: i64,
     /// sha256 of the season's off-chain metadata (name, text, art); editable any time
     pub metadata_hash: [u8; 32],
-    /// layout 8: the pool shards made so far (init_pool makes shard `pools`, then counts it): shards 0..pools exist.
-    /// Taken from `reserved` (same size; a season from before reads 0).
+    /// layout 8 only: the pool shards made (layout 9 has none; the field keeps the account's layout)
     pub pools: u16,
     pub reserved: [u8; 126],
 }
@@ -412,9 +411,12 @@ pub struct ActivateSeason<'info> {
     /// CHECK: existence only
     #[account(seeds = [b"ranking".as_ref(), &season.id.to_le_bytes()], bump)]
     pub ranking: UncheckedAccount<'info>,
-    /// CHECK: existence only (shard 0; more shards are optional)
-    #[account(seeds = [b"pool".as_ref(), &season.id.to_le_bytes(), &0u16.to_le_bytes()], bump)]
-    pub pool: UncheckedAccount<'info>,
+    /// CHECK: existence only (the finished runs' index: Classic)
+    #[account(seeds = [b"runs".as_ref(), &season.id.to_le_bytes(), &0u16.to_le_bytes()], bump)]
+    pub runs: UncheckedAccount<'info>,
+    /// CHECK: existence only (Sprint)
+    #[account(seeds = [b"runs".as_ref(), &season.id.to_le_bytes(), &1u16.to_le_bytes()], bump)]
+    pub runs_sprint: UncheckedAccount<'info>,
     /// CHECK: existence only
     #[account(seeds = [b"monument".as_ref(), &season.id.to_le_bytes()], bump)]
     pub monument: UncheckedAccount<'info>,
@@ -541,7 +543,7 @@ pub fn do_set_end(ctx: Context<SeasonAdmin>, end_ts: i64) -> Result<()> {
 pub fn do_activate(ctx: Context<ActivateSeason>) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     let a = ctx.accounts;
-    for acc in [&a.season_secret, &a.ranking, &a.pool, &a.monument, &a.board] {
+    for acc in [&a.season_secret, &a.ranking, &a.runs, &a.runs_sprint, &a.monument, &a.board] {
         require!(acc.lamports() > 0, GameError::SeasonNotSetUp);
     }
     let role = role_of(&a.config, &a.signer.key());
@@ -582,12 +584,6 @@ pub fn check_setup(config: &Config, season: &GameSeason, signer: &Pubkey, secret
     setup_allowed(role_of(config, signer), season.state, secret)?;
     Ok(())
 }
-/// a pool shard: like the season secret, also while the season runs (a full season gets another shard)
-pub fn check_pool_setup(config: &Config, season: &GameSeason, signer: &Pubkey) -> Result<()> {
-    setup_allowed(role_of(config, signer), season.state, true)?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -716,7 +712,7 @@ mod tests {
         assert_eq!(setup_allowed(Role::Operator, S_ACTIVE, false), Err(GameError::BadSeasonState));
         assert_eq!(setup_allowed(Role::Operator, S_ACTIVE, true), Ok(()));
         assert_eq!(setup_allowed(Role::Operator, S_ENDED, true), Err(GameError::BadSeasonState));
-        // a pool shard may be added while the season runs (check_pool_setup), by the admin or the operator only
+        // what may still be set while the season runs (the season secret): the admin or the operator only
         assert_eq!(setup_allowed(Role::Admin, S_ACTIVE, true), Ok(()));
         assert_eq!(setup_allowed(Role::Admin, S_PAUSED, true), Ok(()));
         assert_eq!(setup_allowed(Role::Anyone, S_ACTIVE, true), Err(GameError::NotAdmin));

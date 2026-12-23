@@ -1,7 +1,7 @@
 // /admin → Seasons → New season: the Game Admin creates and sets up a season from the page (it replaces
 // `onchain/scripts/devnet-e2e.mts --ui`; docs/design/SEASON-ADMIN.md §11). The steps, in the order the program needs:
-//   1. Solana: create_season (+ the hash of a new season secret) and init_season_secret; the ranking, the pool shards
-//      (0 … shards-1; 6 seats each), monument and Tower board; `delegate` of them all to the TEE
+//   1. Solana: create_season (+ the hash of a new season secret) and init_season_secret; the ranking, the two
+//      indexes of finished runs (Classic, Sprint), monument and Tower board; `delegate` of them all to the TEE
 //                                                                         → one wallet approval (signAllTransactions)
 //   2. TEE login (the wallet signs the TEE's challenge)                   → one approval (signMessage)
 //   3. TEE: `set_permission` (season secret private with no members; the others public) and set_season_secret
@@ -10,8 +10,7 @@
 // A Draft season (a setup stopped half-way: a closed tab, a refused step) is continued from the page: what is done is
 // read from the chain and skipped. The season secret lives only in this tab (sessionStorage) until the TEE holds it;
 // if it is gone, a new one is made and the Draft's commitment replaced (edit_season, Draft only).
-// More players than the season's seats: `addPoolShards` adds shards to a running season (init_pool is allowed while
-// it is Active or Paused; players take a seat in any shard of the season: join_pool).
+// A season takes any number of players: nothing is added while it runs (onchain/docs/UNLIMITED-PLAYERS.md).
 // The program checks every signer and state: this page only builds the calls.
 import '../features/chain/chainPolyfill';
 import { confirmPolling } from '../features/chain/rpcFallback';
@@ -46,24 +45,14 @@ export interface SetupOpts {
   activate: boolean;
   /** end the running season first so this one starts now */
   takeOver: boolean;
-  /** pool shards to make (6 seats each; shard 0 is the one activate_season checks) */
-  shards: number;
 }
-/** a pool shard holds 6 players (pool.rs SEATS). The program makes shards in order (init_pool: shard == GameSeason.pools)
- * and caps them at MAX_POOL_SHARDS (10,922); MAX_SHARDS is only this page's batch size per season, not a rule. */
-export const POOL_SEATS = 6;
-export const MAX_SHARDS = 64;
-/** GameSeason (borsh, season.rs): the u16 `pools` (shards made) after the fixed fields */
-const SEASON_POOLS = 8 + 32 + 4 + 8 + 8 + 32 + 1 + 1 + 2 + 2 + 2 + 8 + 8 + 8 + 8 + 8 + 32;
-export const DEFAULT_SHARDS = 4;
 
 const DLP = new PublicKey('DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh');
 const PERMISSION_PROGRAM = new PublicKey('ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1');
 const MAGIC_VAULT = new PublicKey('MagicVau1t999999999999999999999999999999999');
 const MAGIC_PROGRAM = new PublicKey('Magic11111111111111111111111111111111111111');
 /** delegate / set_permission kinds (lib.rs) */
-const K = { SEASON_SECRET: 2, POOL: 3, RANKING: 4, MONUMENT: 6, BOARD: 9 } as const;
-const SHARD = 0;
+const K = { SEASON_SECRET: 2, RANKING: 4, MONUMENT: 6, BOARD: 9, RUNS: 12 } as const;
 /** what a season's setup costs the Game Admin on devnet (2026-12-09: accounts 0.044 + delegation records 0.015 + fees) */
 export const SETUP_SOL = 0.06;
 
@@ -108,13 +97,11 @@ export function setupCardHTML(cfg: ConfigView, rows: SeasonRow[], now: number): 
   return `<section class="card"><h2>${draft ? `Continue setting up season ${draft.id} (Draft)` : `New season · id ${cfg.count + 1}`}</h2>
     <p class="note">${draft
       ? 'This season was created but its setup stopped part-way. What is already done on chain is skipped.'
-      : 'Creates the season with its accounts (ranking, pool, monument, Tower board), hands them to the TEE and starts it.'}
+      : 'Creates the season with its accounts (ranking, the lists of finished runs, monument, Tower board), hands them to the TEE and starts it. Any number of players can join.'}
       Your wallet approves about 4 times (Solana setup, TEE login, TEE setup, start). Cost to this wallet: about ${SETUP_SOL} SOL
       (storage rent of the season's accounts, plus fees).</p>
     <p><label>Start <input type="datetime-local" data-setup-start value="${local(draft?.start ?? start)}"></label>
       <label>End <input type="datetime-local" data-setup-end value="${local(draft?.end ?? end)}"></label></p>
-    <p><label>Pool shards <input type="number" min="1" max="${MAX_SHARDS}" value="${DEFAULT_SHARDS}" data-setup-shards></label>
-      <span class="note">${POOL_SEATS} players each (${DEFAULT_SHARDS} = ${DEFAULT_SHARDS * POOL_SEATS} players). More can be added while the season runs.</span></p>
     <p><label><input type="checkbox" data-setup-activate checked> Start it as soon as it is set up (else it stays Scheduled: start it later from the list)</label></p>
     ${running ? `<p><label><input type="checkbox" data-setup-takeover> End the running season ${running.id} now so this one starts (players can still finish runs that already ended)</label></p>` : ''}
     <p><button data-setup-go>${draft ? 'Continue setup' : 'Create and set up'}</button></p>
@@ -133,34 +120,31 @@ export function readSetupForm(root: ParentNode, cfg: ConfigView, rows: SeasonRow
   const takeOver = !!(root.querySelector('[data-setup-takeover]') as HTMLInputElement | null)?.checked;
   if (activate && cfg.current && !takeOver && rows.some((r) => r.id === cfg.current && (r.state === S.ACTIVE || r.state === S.PAUSED)))
     return `Season ${cfg.current} is running: tick "End the running season" to start this one now, or untick "Start it as soon as it is set up" to queue it.`;
-  const shards = Number((root.querySelector('[data-setup-shards]') as HTMLInputElement | null)?.value ?? 1);
-  if (!Number.isInteger(shards) || shards < 1 || shards > MAX_SHARDS) return `Pool shards: a whole number from 1 to ${MAX_SHARDS}.`;
-  return { draft, start, end, activate, takeOver, shards };
+  return { draft, start, end, activate, takeOver };
 }
 
-/** the season's accounts and the calls that make them (runSetup, addPoolShards) */
+/** the season's accounts and the calls that make them (runSetup) */
 function calls(x: SetupCtx, id: number) {
   const { program, config, wallet: me } = x;
   const pda = (seeds: Uint8Array[], p = program) => PublicKey.findProgramAddressSync(seeds, p)[0];
   const sid = le(id, 4);
   const acc = {
     season: pda([enc('season'), sid]), ss: pda([enc('season_secret'), sid]), ranking: pda([enc('ranking'), sid]),
-    pool: pda([enc('pool'), sid, le(SHARD, 2)]), monument: pda([enc('monument'), sid]), board: pda([enc('tboard'), sid]),
+    runs: pda([enc('runs'), sid, le(0, 2)]), runsSprint: pda([enc('runs'), sid, le(1, 2)]), monument: pda([enc('monument'), sid]), board: pda([enc('tboard'), sid]),
   };
   const ix = async (name: string, data: Uint8Array[], keys: AccountMeta[]) => new TransactionInstruction({ programId: program, keys, data: Buffer.from(cat(await disc(name), ...data)) });
   const sys = R(SystemProgram.programId);
-  const kindArgs = (k: number, shard = SHARD) => [Uint8Array.of(k), sid, le(shard, 2)];
-  const delegateIx = (kind: number, a: PublicKey, withSeason: boolean, shard = SHARD) => ix('delegate', kindArgs(kind, shard), [
+  const kindArgs = (k: number, shard = 0) => [Uint8Array.of(k), sid, le(shard, 2)];
+  const delegateIx = (kind: number, a: PublicKey, withSeason: boolean, shard = 0) => ix('delegate', kindArgs(kind, shard), [
     R(me, true), R(withSeason ? acc.season : program),
     W(pda([enc('buffer'), a.toBytes()])), W(pda([enc('delegation'), a.toBytes()], DLP)), W(pda([enc('delegation-metadata'), a.toBytes()], DLP)),
     W(a), R(new PublicKey(x.net.validator!)), R(withSeason ? config : program), R(program), R(DLP), sys,
   ]);
-  const permissionIx = (kind: number, a: PublicKey, withSeason: boolean, shard = SHARD) => ix('set_permission', kindArgs(kind, shard), [
+  const permissionIx = (kind: number, a: PublicKey, withSeason: boolean, shard = 0) => ix('set_permission', kindArgs(kind, shard), [
     W(me, true), R(withSeason ? acc.season : program), W(a), W(pda([enc('permission:'), a.toBytes()], PERMISSION_PROGRAM)), R(PERMISSION_PROGRAM), W(MAGIC_VAULT), R(MAGIC_PROGRAM),
     R(withSeason ? config : program),
   ]);
-  const poolOf = (n: number) => pda([enc('pool'), sid, le(n, 2)]);
-  return { pda, sid, acc, ix, sys, delegateIx, permissionIx, poolOf };
+  return { pda, sid, acc, ix, sys, delegateIx, permissionIx };
 }
 
 /** log in to the TEE with the admin wallet (one approval: it signs the TEE's challenge) */
@@ -183,56 +167,6 @@ async function waitOnTee(tee: Connection, want: PublicKey[]) {
   }
 }
 
-/** the season's pool shards that exist on Solana: 0 … GameSeason.pools-1 (the program makes them in order) */
-export async function readPoolShards(x: SetupCtx, id: number): Promise<number[]> {
-  const { acc } = calls(x, id);
-  const sa = await retry(() => x.c.getAccountInfo(acc.season, 'confirmed'), x.log);
-  const n = sa && sa.data.length >= SEASON_POOLS + 2 ? new DataView(sa.data.buffer, sa.data.byteOffset, sa.data.byteLength).getUint16(SEASON_POOLS, true) : 0;
-  return Array.from({ length: n }, (_, i) => i);
-}
-
-/**
- * More seats for a set-up season (Active, Paused or Scheduled): `add` new pool shards after the last one, made and
- * handed to the TEE (one approval), the TEE login (one), their public permission (one). Continued when run again.
- */
-export async function addPoolShards(x: SetupCtx, id: number, add: number): Promise<number[]> {
-  if (!x.net.tee || !x.net.validator) throw new Error('this network has no TEE in chain.json (tee, validator)');
-  const { acc, ix, sys, delegateIx, permissionIx, poolOf } = calls(x, id);
-  const have = await readPoolShards(x, id);
-  // the next shard is the count (init_pool refuses any other), made in this order in the transactions below
-  const from = have.length;
-  const to = from + Math.min(MAX_SHARDS, add);
-  // a shard made earlier but not handed over / permitted yet (a stopped run) is finished too
-  const pending = have.filter((n) => n > 0);
-  const ids = [...pending, ...Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i)];
-  const pools = ids.map(poolOf);
-  const infos = await retry(() => x.c.getMultipleAccountsInfo(pools, 'confirmed'), x.log);
-  const sol: TransactionInstruction[][] = [];
-  const inits: TransactionInstruction[] = [], dels: TransactionInstruction[] = [];
-  for (const [i, n] of ids.entries()) {
-    if (!infos[i]) inits.push(await ix('init_pool', [le(id, 4), le(n, 2)], [W(x.wallet, true), W(pools[i]), sys, R(x.config), W(acc.season)]));
-    if (!infos[i]?.owner.equals(DLP)) dels.push(await delegateIx(K.POOL, pools[i], false, n));
-  }
-  const fresh = ids.filter((_, i) => !infos[i]?.owner.equals(DLP));
-  if (!fresh.length) { x.log(`Pool shards ${have.join(', ')} are set up already (the limit is ${MAX_SHARDS}).`); return have; }
-  for (let i = 0; i < inits.length; i += 4) sol.push(inits.slice(i, i + 4));
-  for (let i = 0; i < dels.length; i += 3) sol.push(dels.slice(i, i + 3));
-  x.log(`1/3 Solana: pool shards ${fresh.join(', ')} for season ${id}, handed to the TEE (${sol.length} transactions, one approval)…`);
-  await sendAll(x.c, x.wallet, x.phantom, sol, x.log);
-  x.log('2/3 TEE login: approve the message in your wallet…');
-  const tee = await teeLogin(x);
-  const freshPools = fresh.map(poolOf);
-  await waitOnTee(tee, freshPools);
-  const perms: TransactionInstruction[] = [];
-  for (const [i, n] of fresh.entries()) perms.push(await permissionIx(K.POOL, freshPools[i], false, n));
-  const groups: TransactionInstruction[][] = [];
-  for (let i = 0; i < perms.length; i += 3) groups.push(perms.slice(i, i + 3));
-  x.log('3/3 TEE: the new shards are public like shard 0 (one approval)…');
-  await sendAll(tee, x.wallet, x.phantom, groups, x.log);
-  x.log(`Season ${id} now has ${have.length + fresh.filter((n) => !have.includes(n)).length} pool shards (${POOL_SEATS} seats each).`);
-  return readPoolShards(x, id);
-}
-
 /** create (or continue) and set up a season; throws with the failing step */
 export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   const { c, program, config, wallet: me } = x;
@@ -253,7 +187,7 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   const commit = await sha256(secret);
 
   // ---- 1. Solana: create + the accounts + delegate (one approval) ----
-  const order = ['ss', 'ranking', 'pool', 'monument', 'board'] as const;
+  const order = ['ss', 'ranking', 'runs', 'runsSprint', 'monument', 'board'] as const;
   const infos = await retry(() => c.getMultipleAccountsInfo(order.map((k) => acc[k]), 'confirmed'), x.log);
   const made = Object.fromEntries(order.map((k, i) => [k, !!infos[i]])) as Record<(typeof order)[number], boolean>;
   const delegated = Object.fromEntries(order.map((k, i) => [k, !!infos[i]?.owner.equals(DLP)])) as Record<(typeof order)[number], boolean>;
@@ -266,26 +200,17 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   if (first.length) solA.push(first);
   const inits: TransactionInstruction[] = [];
   if (!made.ranking) inits.push(await ix('init_ranking', [sid], [W(me, true), W(acc.ranking), sys, R(config), R(acc.season)]));
-  if (!made.pool) inits.push(await ix('init_pool', [sid, le(SHARD, 2)], [W(me, true), W(acc.pool), sys, R(config), W(acc.season)]));
+  for (const [rules, k] of [[0, 'runs'], [1, 'runsSprint']] as const) if (!made[k]) inits.push(await ix('init_runs', [sid, le(rules, 2)], [W(me, true), W(acc[k]), sys, R(config), R(acc.season)]));
   if (!made.monument) inits.push(await ix('init_monument', [sid], [W(me, true), W(acc.monument), sys, R(config), R(acc.season)]));
   if (!made.board) inits.push(await ix('init_tower_board', [sid], [W(me, true), W(acc.board), sys, R(config), R(acc.season)]));
   if (inits.length) solA.push(inits);
   const dels: TransactionInstruction[] = [];
   if (!delegated.ss) dels.push(await delegateIx(K.SEASON_SECRET, acc.ss, true));
-  if (!delegated.pool) dels.push(await delegateIx(K.POOL, acc.pool, false));
+  if (!delegated.runs) dels.push(await delegateIx(K.RUNS, acc.runs, false, 0));
+  if (!delegated.runsSprint) dels.push(await delegateIx(K.RUNS, acc.runsSprint, false, 1));
   if (!delegated.ranking) dels.push(await delegateIx(K.RANKING, acc.ranking, false));
   if (!delegated.monument) dels.push(await delegateIx(K.MONUMENT, acc.monument, false));
   if (!delegated.board) dels.push(await delegateIx(K.BOARD, acc.board, false));
-  // the other pool shards (1 …): made and handed over in the same approval
-  const extra = Array.from({ length: Math.max(0, o.shards - 1) }, (_, i) => i + 1);
-  const extraPools = extra.map((n) => pda([enc('pool'), sid, le(n, 2)]));
-  const extraInfos = extra.length ? await retry(() => c.getMultipleAccountsInfo(extraPools, 'confirmed'), x.log) : [];
-  const extraInits: TransactionInstruction[] = [];
-  for (const [i, n] of extra.entries()) {
-    if (!extraInfos[i]) extraInits.push(await ix('init_pool', [sid, le(n, 2)], [W(me, true), W(extraPools[i]), sys, R(config), W(acc.season)]));
-    if (!extraInfos[i]?.owner.equals(DLP)) dels.push(await delegateIx(K.POOL, extraPools[i], false, n));
-  }
-  for (let i = 0; i < extraInits.length; i += 4) solA.push(extraInits.slice(i, i + 4));
   for (let i = 0; i < dels.length; i += 3) solA.push(dels.slice(i, i + 3));
   if (solA.length) {
     x.log(`1/4 Solana: ${o.draft ? 'the missing setup' : `create season ${id}`}, its accounts, hand them to the TEE (${solA.length} transactions, one approval)…`);
@@ -295,19 +220,16 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
   // ---- 2. TEE login (one approval: the wallet signs the TEE's challenge) ----
   x.log('2/4 TEE login: approve the message in your wallet…');
   const tee = await teeLogin(x);
-  await waitOnTee(tee, [acc.pool, acc.ranking, acc.monument, acc.board, ...extraPools]);
+  await waitOnTee(tee, [acc.runs, acc.runsSprint, acc.ranking, acc.monument, acc.board]);
 
   // ---- 3. TEE: permissions + the season secret (one approval) ----
   x.log('3/4 TEE: who may read what (season secret private, the rest public) and the season secret (one approval)…');
   const teeTxs = [
-    [await permissionIx(K.SEASON_SECRET, acc.ss, true), await permissionIx(K.POOL, acc.pool, false), await permissionIx(K.RANKING, acc.ranking, false)],
+    [await permissionIx(K.SEASON_SECRET, acc.ss, true), await permissionIx(K.RANKING, acc.ranking, false)],
+    [await permissionIx(K.RUNS, acc.runs, false, 0), await permissionIx(K.RUNS, acc.runsSprint, false, 1)],
     [await permissionIx(K.MONUMENT, acc.monument, false), await permissionIx(K.BOARD, acc.board, false)],
     [await ix('set_season_secret', [secret], [W(me, true), R(acc.season), W(acc.ss), R(config)])],
   ];
-  // the other shards' permissions (public, like shard 0): before the secret, in groups of 3
-  const extraPerms: TransactionInstruction[] = [];
-  for (const [i, n] of extra.entries()) extraPerms.push(await permissionIx(K.POOL, extraPools[i], false, n));
-  for (let i = 0; i < extraPerms.length; i += 3) teeTxs.splice(teeTxs.length - 1, 0, extraPerms.slice(i, i + 3));
   try {
     await sendAll(tee, me, x.phantom, teeTxs, x.log);
   } catch (e) {
@@ -327,7 +249,7 @@ export async function runSetup(x: SetupCtx, o: SetupOpts): Promise<number> {
     if (cur && o.takeOver && curRow && (curRow.state === S.ACTIVE || curRow.state === S.PAUSED))
       fin.push([await ix('end_season', [], [R(me, true), W(config), W(pda([enc('season'), le(cur, 4)]))])]);
     fin.push([await ix('activate_season', [], [R(me, true), W(config), W(acc.season), cur ? W(pda([enc('season'), le(cur, 4)])) : R(program),
-      R(acc.ss), R(acc.ranking), R(acc.pool), R(acc.monument), R(acc.board)])]);
+      R(acc.ss), R(acc.ranking), R(acc.runs), R(acc.runsSprint), R(acc.monument), R(acc.board)])]);
   }
   if (fin.length) {
     x.log(`4/4 Solana: ${fin.length === 1 && !o.activate ? 'schedule' : o.activate ? 'schedule and start' : 'schedule'} (one approval)…`);

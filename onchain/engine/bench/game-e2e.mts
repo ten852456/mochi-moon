@@ -176,7 +176,7 @@ if (process.env.BUY) {
 try {
   // ---------------- connect + town ----------------
   const st0 = await C.chainConnect();
-  check('connect: burner wallet, Player + secret + seat + Profile + Tower made', st0.status === 0, `status ${st0.status}`);
+  check('connect: burner wallet, Player + secret + Builds + Profile + Tower made', st0.status === 0, `status ${st0.status}`);
   // player cost: the Tower's fight storage is not made at setup (only before the first counted climb)
   const sliceInfo = async () => { const P0 = C.chainParts()!; return new Connection(P0.cfg.rpc, 'confirmed').getMultipleAccountsInfo([0, 1, 2].map((i) => P0.slicePda(i))); };
   const sl0 = await sliceInfo();
@@ -217,7 +217,7 @@ try {
   adopt(picked.run);
   check('hero pick starts the Ranked run', run!.hero === rk.choices[pick1] && run!.day === 1 && run!.phase === 'shop', `${run!.hero}${picked.shiny ? ' (moonlit!)' : ''}`);
   await refused('a second pick on a started run is refused', () => C.chainPickHero(pick1 === 1 ? 0 : 1));
-  await refused('begin_run during a run is refused', () => P.sendSession([P.ix('begin_run', [], [P.W(P.session.publicKey, true), P.W(playerPda), P.W(secretPda), P.Rd(ssPda), P.Rd(P.seasonPda()), P.W(P.profilePda()), ...P.vrfTail()])]));
+  await refused('begin_run during a run is refused', () => P.sendSession([P.ix('begin_run', [], [P.W(P.session.publicKey, true), P.W(playerPda), P.W(secretPda), P.Rd(ssPda), P.Rd(P.seasonPda()), P.Rd(P.runsOf(P.cfg.season, 0)), P.W(P.profilePda()), ...P.vrfTail()])]));
   const before = (await TC.chainFarm()).stardust;
   const t0 = Date.now();
   const r1 = await playOut();
@@ -248,7 +248,7 @@ try {
   const ids = (b?: { hero: string; skills: { id: string; v?: string }[]; relics?: string[] }) => JSON.stringify(b ? [b.hero, b.skills.map((k) => [k.id, k.v ?? '']), b.relics ?? []] : null);
   if (scored1) check('live public board: the run final build is disclosed exactly', ids(myRow?.build) === ids(final1), `${myRow?.build?.skills.map((k) => k.id).join(',')} vs ${final1.skills.map((k) => k.id).join(',')}`);
   const sc = await CB.chainScout(1);
-  check('Scout on chain: reads the finished runs in the public pool', !!sc && (sc.total ?? 0) > 0, JSON.stringify(sc));
+  check('Scout on chain: alone in the season, the next opponent is an AI (my own runs are never met)', sc === null, JSON.stringify(sc));
   await refused('finish_run on an archived run is refused', () => C.chainFinish());
   await refused('a fight with no run is refused', () => C.chainFight());
   farm = await TC.chainFarm();
@@ -580,7 +580,7 @@ try {
     const P2 = C.chainParts()!;
     const S = Uint8Array.from(P2.u32(P2.cfg.season));
     const pl = P2.pda([P2.enc('player'), S, P2.owner.toBytes()]), sec = P2.pda([P2.enc('secret'), S, P2.owner.toBytes()]);
-    await refused('guided run: a second one on the same wallet is refused (GuidedUsed)', () => P2.sendSession([P2.ix('begin_guided', Uint8Array.from(P2.u32(seed)), [P2.W(P2.session.publicKey, true), P2.W(pl), P2.W(sec), P2.Rd(P2.pda([P2.enc('season_secret'), S])), P2.Rd(P2.seasonPda()), P2.W(P2.profilePda()), ...P2.vrfTail()])]), /GuidedUsed/);
+    await refused('guided run: a second one on the same wallet is refused (GuidedUsed)', () => P2.sendSession([P2.ix('begin_guided', Uint8Array.from(P2.u32(seed)), [P2.W(P2.session.publicKey, true), P2.W(pl), P2.W(sec), P2.Rd(P2.pda([P2.enc('season_secret'), S])), P2.Rd(P2.seasonPda()), P2.Rd(P2.runsOf(P2.cfg.season, 0)), P2.W(P2.profilePda()), ...P2.vrfTail()])]), /GuidedUsed/);
     const plain = await C.chainBeginRun('casual', 'classic', seed);
     check('guided run: asked again, the client starts a plain Casual run', !plain.guided && plain.mode === 'casual' && plain.choices.length > 0, plain.choices.join(', '));
   }

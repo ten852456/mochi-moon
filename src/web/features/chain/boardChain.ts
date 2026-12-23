@@ -2,16 +2,16 @@
 // 2026-12-04). Nothing here reads the server, and nothing reads a private account of another player:
 // - Ranking (["ranking", season]): public; the top 16 by best Ranked score (lib.rs run_score: the server's order), each with its name, wins, losses and the
 //   run's final build, written only by finish_run (program src/board.rs): an unfinished run is never there
-// - Pool shard (["pool", season, shard]): public; the opponents' ghosts, which are finished runs only (archive)
+// - Builds (["builds", season, wallet]): public; that wallet's ghosts, which are finished runs only (archive)
 // No lasting replays: the last fight of a run in progress is replayed from the player's own private Player
-// (chain.ts chainReadLastFight). Byte layouts follow program src/lib.rs (Ranking, Entry, Pool), engine src/ghost.rs.
+// (chain.ts chainReadLastFight). Byte layouts follow program src/lib.rs (Ranking, Entry), src/arena.rs (Builds), engine src/ghost.rs.
 import { PublicKey } from '@solana/web3.js';
 import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS } from '../../../sim/skills';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import { L } from '../../../shared/i18n';
 import type { LbEntry, Leaderboard, Scout } from '../records/meta';
-import { buildOf, chainParts } from './chain';
+import { buildOf, chainParts, chainPlayerBytes, keysAt, PLAYER_OFF } from './chain';
 
 // ---------------- the ghost journal (engine ghost.rs) → a 93-byte engine Build → buildOf ----------------
 const MAX_SKILLS = 8;
@@ -114,20 +114,20 @@ export function decodeRanking(b: Uint8Array): RankRow[] {
   return out;
 }
 
-/** Pool: 8 disc + nonce, magic, season, layout, sim, shard, used, _r, owners[6 × 32] → 6 GhostSets of 1,600 B */
-const PL = { used: 8 + 22, ghosts: 8 + 216, set: 1600, arena: 64, ring: 1536, maxGhosts: 5 } as const;
-export interface PoolGhost { runNo: number; endDay: number; hero: string; buildOf: (day: number) => Build }
-export function decodePool(b: Uint8Array): PoolGhost[] {
-  const d = dv(b);
-  const out: PoolGhost[] = [];
-  for (let seat = 0; seat < b[PL.used]; seat++) {
-    const s = PL.ghosts + PL.set * seat;
-    for (let k = 0; k < PL.maxGhosts; k++) {
-      const r = s + 12 * k;
-      if (b[r + 10] !== 1) continue;
-      const off = d.getUint16(r + 4, true), len = d.getUint16(r + 6, true), hero = b[r + 9];
-      out.push({ runNo: d.getUint32(r, true), endDay: b[r + 8], hero: heroId(hero), buildOf: (day) => buildAt(hero, len, day, (i) => b[s + PL.arena + ((off + i) % PL.ring)]) });
-    }
+/** Builds (arena.rs): 8 disc + magic, season, layout, sim, wins, losses, owner, a GhostSet (1,600 B), 4 defense results
+ * of 48 B (t, opp_run, opp, n, day, flags, hero, opp_hero) */
+export const BUILDS = { size: 1848, wins: 8 + 12, losses: 8 + 14, owner: 8 + 16, ghosts: 8 + 48, arena: 64, ring: 1536, maxGhosts: 5, def: 8 + 48 + 1600, defSize: 48, defLog: 4 } as const;
+export interface SavedRun { k: number; runNo: number; endDay: number; hero: string; sprint: boolean; buildOf: (day: number) => Build }
+/** a wallet's saved runs (its ghosts) */
+export function decodeBuilds(b: Uint8Array): SavedRun[] {
+  if (b.length < BUILDS.size) return [];
+  const d = dv(b), s = BUILDS.ghosts;
+  const out: SavedRun[] = [];
+  for (let k = 0; k < BUILDS.maxGhosts; k++) {
+    const r = s + 12 * k;
+    if (b[r + 10] !== 1) continue;
+    const off = d.getUint16(r + 4, true), len = d.getUint16(r + 6, true), hero = b[r + 9];
+    out.push({ k, runNo: d.getUint32(r, true), endDay: b[r + 8], hero: heroId(hero), sprint: b[r + 11] === 1, buildOf: (day) => buildAt(hero, len, day, (i) => b[s + BUILDS.arena + ((off + i) % BUILDS.ring)]) });
   }
   return out;
 }
@@ -158,14 +158,16 @@ export async function chainLeaderboard(): Promise<Leaderboard> {
   return { entries, players: rows.length, scoreLabel: L('ชนะมากสุด แล้วแพ้น้อยสุด', 'most wins, then fewest losses'), me: entries.find((e) => e.me) };
 }
 
-/** Scout on chain: the lines of the finished runs this day can draw (live ghosts that reached it), as the program's
- * pick_opponent sees them; no ghost = the next opponent is an AI. */
+/** Scout on chain: the lines of the runs the next fight picks from (the rolled wallets' saved runs of these rules that
+ * reached the day), as the program's pick sees them; none = the next opponent is an AI. */
 export async function chainScout(day: number): Promise<Scout | null> {
   const c = parts();
-  // the player's own shard (its seat's): the ghosts it meets
-  const a = await c.game.getAccountInfo(c.poolPda(), 'confirmed');
-  if (!a) return null;
-  const ghosts = decodePool(new Uint8Array(a.data)).filter((g) => g.endDay >= day);
+  const p = await chainPlayerBytes();
+  const met = p ? keysAt(p, PLAYER_OFF.cand, p[PLAYER_OFF.candN]) : [];
+  if (!p || !met.length) return null;
+  const sprint = p[PLAYER_OFF.runRules] === 1;
+  const accs = await c.game.getMultipleAccountsInfo(met.map((o) => c.buildsOf(c.cfg.season, o)), 'confirmed');
+  const ghosts = accs.flatMap((a) => (a ? decodeBuilds(new Uint8Array(a.data)) : [])).filter((g) => g.endDay >= day && g.sprint === sprint);
   // no finished run reached this day yet: the next opponent is an AI (the chip shows nothing, as M.scout does)
   if (!ghosts.length) return null;
   const mix: Record<string, number> = {};

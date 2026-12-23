@@ -56,6 +56,7 @@ import { heroVoice, music, setVoiceHero, sfx, voice } from '../art/audio';
 import { skillIcon, towerMusic } from '../art/assets';
 import { L, getLang } from '../../shared/i18n';
 import { MARKS_EN } from '../i18n/i18n_en';
+import { bestRunText } from '../features/chain/runScore';
 import { chipText, displayName, onLang, runErr, withLang } from '../i18n/lang';
 import { onStagePlaced, panToWorld, setPanHooks, setView, stageView } from './layout';
 import { bonusRows, detailTipHTML, showingDetail, simpleDeltaHTML, simpleSkillHTML, simpleTipHTML } from '../ui/infoMode';
@@ -3306,9 +3307,9 @@ function chainProfileCard(): string {
     void C.chainProfile().then((p) => { chainProf = p; if (view === 'profile') render(); }, () => {});
   }
   const p = chainProf;
-  const best = p ? `${Math.floor(p.bestScore / 100)} ${L('ชนะ', 'W')} · ${p.bestScore % 100} ${L('เลือด', 'HP')}` : '…';
+  const best = p ? bestRunText(p.bestScore) : '…';
   return `<section class="mm-card chain-prof"><h2>⛓ ${L('บนเชน', 'On chain')}</h2>
-    <p class="muted small">${L('ข้อมูลด้านล่างหน้านี้เป็นสถิติที่เซิร์ฟเวอร์จดไว้ ส่วนนี้อ่านจากเชนโดยตรง', 'The stats below are the server’s records; this card is read from the chain itself')}</p>
+    <p class="muted small">${L('ส่วนนี้อ่านจากเชนโดยตรง สถิติด้านล่างคือรอบที่เล่นในเบราว์เซอร์นี้', 'This card is read from the chain itself; the stats below are the runs played in this browser')}</p>
     <div class="cp-row"><span>${L('ดีที่สุดในซีซัน', 'Season best')}</span><b>${best}</b></div>
     <div class="cp-row"><span>${L('รอบที่เริ่ม', 'Runs started')}</span><b>${p ? p.runsStarted : '…'}</b></div>
     <div class="cp-row"><span>${L('กระเป๋า', 'Wallet')}</span><b>${p ? `${p.owner.slice(0, 4)}…${p.owner.slice(-4)}` : '…'}</b></div>
@@ -3320,7 +3321,7 @@ function renderLeaderboard() {
     lbLoading = true;
     const period = lbPeriod;
     // chain mode: the live public board from chain data (Arena tabs); the Tower tab is unchanged
-    const read = chainOn() && period !== 'tower' ? CB.chainLeaderboard().catch(() => null) : M.getLeaderboard(period);
+    const read = chainOn() && period !== 'tower' ? CB.chainLeaderboard().catch(() => ({ entries: [], chain: { note: L('อ่านกระดานจากเชนไม่ได้ตอนนี้ ลองเปิดใหม่อีกครั้ง', 'Could not read the board from the chain right now: open it again') } })) : M.getLeaderboard(period);
     void read.then((lb) => {
       if (period !== lbPeriod) return;
       lbLoading = false;

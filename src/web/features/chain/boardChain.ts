@@ -6,6 +6,7 @@
 // No lasting replays: the last fight of a run in progress is replayed from the player's own private Player
 // (chain.ts chainReadLastFight). Byte layouts follow program src/lib.rs (Ranking, Entry, Pool), engine src/ghost.rs.
 import { PublicKey } from '@solana/web3.js';
+import { runOfScore } from './runScore';
 import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS } from '../../../sim/skills';
 import { LINES, type Build, type Line } from '../../../sim/types';
@@ -143,7 +144,8 @@ const parts = () => {
 export async function chainLeaderboard(): Promise<Leaderboard> {
   const c = parts();
   const a = await c.game.getAccountInfo(c.pda([c.enc('ranking'), c.u32(c.cfg.season)]), 'confirmed');
-  if (!a) return { entries: [] };
+  const chain = { note: L('รอบแรงค์ที่ดีที่สุดของแต่ละคนในซีซันนี้ อ่านจากเชน: ชนะมากก่อน แพ้น้อยกว่า แล้วจบเร็วกว่า', "Each player's best Ranked run this season, read from the chain: most wins, then fewest losses, then the earlier day") };
+  if (!a) return { entries: [], chain };
   const rows = decodeRanking(new Uint8Array(a.data));
   const me = c.owner.toBase58();
   const entries: LbEntry[] = rows.map((r, i) => {
@@ -153,9 +155,10 @@ export async function chainLeaderboard(): Promise<Leaderboard> {
       ...(r.build ? { hero: r.build.hero, build: r.build } : {}),
       ...(key === me ? { me: true } : {}),
       card: null,
+      day: runOfScore(r.score).day,
     };
   });
-  return { entries, players: rows.length, scoreLabel: L('ชนะมากสุด แล้วแพ้น้อยสุด', 'most wins, then fewest losses'), me: entries.find((e) => e.me) };
+  return { entries, players: rows.length, chain, scoreLabel: L('ชนะมากสุด แล้วแพ้น้อยสุด', 'most wins, then fewest losses'), me: entries.find((e) => e.me) };
 }
 
 /** Scout on chain: the lines of the finished runs this day can draw (live ghosts that reached it), as the program's

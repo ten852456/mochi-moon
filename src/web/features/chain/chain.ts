@@ -1745,6 +1745,8 @@ export async function chainBoardNames(keys: string[], ms = 4000): Promise<Map<st
 }
 /** this wallet's name#TAG, null until it chose one */
 export const chainMyName = () => (owner ? chainNameOf(owner) : Promise.resolve(null));
+/** the same without a read: null until the name was read once (the navbar badge draws from it) */
+export const chainMyNameNow = (): string | null => (owner ? names.get(owner.toBase58()) ?? null : null);
 /**
  * Choose this wallet's name, once: a random #tag 0001-FFFF that nobody has with this name (a taken one is skipped,
  * and the program refuses a taken one anyway). On Solana, paid by the owner (one approval). Returns "name#TAG".
@@ -1760,11 +1762,12 @@ export async function chainClaimName(name: string): Promise<string> {
   }
   throw new Error(L('บันทึกชื่อแล้ว อีกสักครู่จะขึ้นที่นี่', 'your name is saved: it shows here in a moment'));
 }
-/** the last fight's ghost: its owner's name#TAG (null for a bot, a nameless player, or an old account) */
+/** the last fight's opponent: its name#TAG, `namelessTag` for a player who chose none (null for a bot or an old account) */
 export async function chainGhostName(p?: Uint8Array): Promise<string | null> {
   const pl = p ?? (await player());
   if (!pl || !pl[OFF.lastOppSeat] || pl[OFF.lastKind] !== 1) return null;
-  return chainNameOf(keysAt(pl, OFF.lastOppOwner, 1)[0]);
+  const who = keysAt(pl, OFF.lastOppOwner, 1)[0];
+  return (await chainNameOf(who)) ?? namelessTag(who.toBase58());
 }
 
 /**

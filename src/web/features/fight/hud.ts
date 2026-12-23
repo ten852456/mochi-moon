@@ -32,7 +32,10 @@ const sIcon = (id: string) => (ICONS.has(id) ? skillIcon(id) : '');
 const secs = (ticks: number) => (Math.max(0, ticks) / 10).toFixed(1);
 
 export interface HudFighter {
+  /** in the log's sentences; 'You' for the player (verb() writes "You use…") */
   name: string;
+  /** over the HP bar, when it is not `name`: the player's own name */
+  label?: string;
   hero: string;
   look: number;
   build: Build;
@@ -385,7 +388,7 @@ class FightHud {
       const por = $(`fh-por${s}`);
       if (por) por.innerHTML = portraitSVG(f.hero, f.look);
       const nm = $(`fh-nm${s}`);
-      if (nm) nm.innerHTML = `${esc(f.name)}<small> · ${esc(HEROES_BY_ID[f.hero]?.name ?? '')}</small>`;
+      if (nm) nm.innerHTML = `${esc(f.label ?? f.name)}<small> · ${esc(HEROES_BY_ID[f.hero]?.name ?? '')}</small>`;
       const q = $(`fh-q${s}`);
       if (q)
         q.innerHTML = f.build.skills

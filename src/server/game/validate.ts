@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { BONUS_KINDS, MAX_BONUS, validTarget } from '../../sim/links';
-import { MAX_SLOTS, offerFor, PRICES, STAR_MAX, STAR_PRICES, SUPPLY_GOLD_FULL, WISH_MARKS_MAX, damageFor, incomeFor, markKindFor, markWishCost, slotsFor } from '../../sim/run';
+import { MAX_SLOTS, offerFor, PRICES, REROLL, SHOP_SIZE, STAR_MAX, STAR_PER_ROLL, STAR_PRICES, SUPPLY_GOLD_FULL, WISH_MARKS_MAX, damageFor, incomeFor, markKindFor, markWishCost, slotsFor } from '../../sim/run';
 import { isRelic, relicOffersAll, relicsAllowed } from '../../sim/relics';
 import { RULES, rulesMark, rulesOf, type RunRules } from '../../sim/rules';
 import { SKILLS, isVariant, lvOf } from '../../sim/skills';
@@ -99,8 +99,15 @@ export function allowances(day: number, rec?: RunRecord, choice?: LastChoice, he
   return choice && choice !== 'none' ? all.filter((a) => a.opt === choice) : all;
 }
 
-/** most stars a run can add in one day (a star card shows at most once per shop roll; sim v19 security tightening) */
-export const STARS_PER_DAY = 4;
+/** star cards one shop roll can deal (run.ts rollShop: STAR_PER_ROLL, one more in late shops) */
+const STARS_A_ROLL = STAR_PER_ROLL + 1;
+/**
+ * Gold for rerolls that a day with this many new stars must have cost at least (run.ts): a full shop of star cards
+ * locked the day before, the day's own shop and its first reroll are free; every STARS_A_ROLL more need a paid reroll.
+ * It was a flat 4 stars a day, which refused about 1.3% of honest runs: a late shop deals 2 star cards, and Supply's
+ * gold buys 5.
+ */
+export const starRerolls = (stars: number) => Math.max(0, Math.ceil((stars - SHOP_SIZE) / STARS_A_ROLL) - 2) * REROLL;
 /** gold for stars from..to */
 export const starCost = (from: number, to: number) => STAR_PRICES.slice(from, to).reduce((a, b) => a + b, 0);
 /** price paid for a skill from level `from` (0 = not owned) up to its level now */
@@ -140,7 +147,7 @@ export function spendDelta(prev: Build | undefined, cur: Build, day: number, pai
   for (const p of prev?.skills ?? []) if (!kept.has(p.id)) g -= lvOf(p.v) + (p.star ?? 0);
   const need = Math.max(0, cur.skills.length - slotsFor(day) - freeSlots);
   for (let i = paidSlots; i < need; i++) g += 4 + 2 * i;
-  // stars gained today (a star card is at most one per shop roll; sim v19 caps a day at STARS_PER_DAY)
+  // stars gained today (starRerolls: what finding that many must have cost)
   const gainedStars = cur.skills.reduce((n, k) => {
     const p = prev?.skills.find((x) => x.id === k.id && x.v === k.v);
     return n + Math.max(0, (k.star ?? 0) - (p?.star ?? 0));
@@ -189,7 +196,9 @@ export function spendCheck(
       // sim v19 (security review): the kinds are the server's rolls, and a wish mark needs every older skill at Lv3
       if (d.gainedMarks && prev?.relicSeed !== undefined && !marksMatch(d.gained.map((k) => k.mark!), free, L.wishMarks, prev.relicSeed)) return [];
       if (paid && build.skills.some((k) => prev?.build?.skills.some((p) => p.id === k.id) && lvOf(k.v) < 3)) return [];
-      if (prev?.build && d.gainedStars > STARS_PER_DAY) return [];
+      // checked for the day, not kept in the ledger
+      const rerolls = prev?.build ? starRerolls(d.gainedStars) : 0;
+      if (L.spent + d.gold + markWishCost(paid) + rerolls > a.cap(build.skills.length)) return [];
       return [{
         opt: a.opt, key, cap: a.cap(build.skills.length),
         spent: L.spent + d.gold + markWishCost(paid), paidSlots: d.paidSlots, wishMarks: L.wishMarks + paid, freeMarks: L.freeMarks + free,

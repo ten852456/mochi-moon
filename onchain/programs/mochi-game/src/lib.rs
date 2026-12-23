@@ -1576,7 +1576,10 @@ fn seed64(h: &[u8; 32]) -> u64 {
 }
 /// the wallets the run's next fight may meet (none once the run is over)
 fn roll_cands(pl: &mut Player, ix: &RunIndex, h: &[u8; 32]) {
-    let (owner, day) = (pl.owner, run_mut(pl).day);
+    // after the loss that opens the last chance the run's day moves on only with the player's choice
+    let run = run_mut(pl);
+    let day = run.day + (run.phase == mochi_engine::run::PHASE_LASTCHANCE) as u8;
+    let owner = pl.owner;
     pl.cand = [Pubkey::default(); CANDS];
     pl.cand_n = if pl.status == ST_RUN { ix.roll(day, &owner, seed64(h), &mut pl.cand) as u8 } else { 0 };
 }
@@ -2825,6 +2828,10 @@ mod tests {
         roll_cands(&mut pl, &x, &[3; 32]);
         assert_eq!(pl.cand_n, 2);
         assert!(pl.cand[..2].contains(&key(6)) && pl.cand[..2].contains(&key(7)) && pl.cand[2] == Pubkey::default());
+        // the last-chance choice comes before the day moves on: the next fight is still a day later
+        run_mut(&mut pl).phase = mochi_engine::run::PHASE_LASTCHANCE;
+        roll_cands(&mut pl, &x, &[3; 32]);
+        assert_eq!((pl.cand_n, pl.cand[0]), (1, key(7)), "day 7's wallet only: day 6's has no build for the next fight");
         pl.status = ST_ENDED;
         roll_cands(&mut pl, &x, &[3; 32]);
         assert_eq!((pl.cand_n, pl.cand[0]), (0, Pubkey::default()));

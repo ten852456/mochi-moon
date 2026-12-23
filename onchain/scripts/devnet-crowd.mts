@@ -151,16 +151,21 @@ const begin = async (w: Who, kind: string) => {
   await answered(w, (d) => d[P.status] === 1, 'VRF run start');
   await send(w, 'pick_hero', [u8(crypto.randomInt(3))], [...keysPS(w), W(w.profile)]);
 };
-type Fight = { me: string; day: number; rolled: number; ghost: boolean; opp: string; ok: boolean; req0?: number; req1?: number; prevDay?: number; runDay?: number; guided?: boolean };
+type Fight = { me: string; day: number; rolled: number; ghost: boolean; opp: string; ok: boolean; req0?: number; req1?: number; prevDay?: number; runDay?: number; guided?: boolean; afterLc?: boolean; short?: number };
 const fights: Fight[] = [];
+/** wallets whose last chance came right after their last fight */
+const lastChance = new Set<string>();
 async function random(w: Who, code: number, a = 0) {
   const d = await mine(w);
   const met = code === 10 ? keysIn(d, P.cand, d[P.candN]) : [];
+  if (code === 7) lastChance.add(w.id);
+  // rolled wallets with no run that reaches this fight's day (day = the last one fought + 1)
+  const short = met.length ? (await many(met.map(buildsOf))).filter((b) => !runsIn(b).some((r) => r.rules === 0 && r.end > d[P.lastDay])).length : 0;
   await send(w, 'request_action', [u8(code), u8(a), u8(0)], keysReq(w, met), code === 10 ? 'fight request' : 'roll request');
   const q = await answered(w, (x) => x[P.pendState] === 0, code === 10 ? 'VRF fight' : 'VRF roll');
   if (code !== 10) return;
   const day = q[P.lastDay], ghost = q[P.lastKind] === 1, opp = ghost ? keysIn(q, P.lastOppOwner, 1)[0] : null;
-  fights.push({ me: w.id, day, rolled: met.length, ghost, opp: opp?.toBase58() ?? '', guided: d[8 + 6705] === 1, req0: d.readUInt32LE(P.pendReq), req1: q.readUInt32LE(P.pendReq), prevDay: d[P.lastDay], runDay: d[P.run + 20], ok: (!opp || met.some((o) => o.equals(opp))) && (q[P.lastOppSeat] === 1) === ghost });
+  fights.push({ me: w.id, day, rolled: met.length, short, afterLc: lastChance.delete(w.id), ghost, opp: opp?.toBase58() ?? '', guided: d[8 + 6705] === 1, req0: d.readUInt32LE(P.pendReq), req1: q.readUInt32LE(P.pendReq), prevDay: d[P.lastDay], runDay: d[P.run + 20], ok: (!opp || met.some((o) => o.equals(opp))) && (q[P.lastOppSeat] === 1) === ghost });
 }
 /** the wallets that still need this run's results */
 const opponents = (d: Buffer, after: boolean) => {
@@ -280,6 +285,8 @@ try {
   }
   check('a player is met whenever the program rolled wallets, a bot only when nobody reached the day', fights.every((f) => f.ghost === f.rolled > 0 || f.guided), `${fights.filter((f) => f.ghost).length} of ${fights.length} fights against players`);
   { const odd = fights.filter((f) => f.ghost !== f.rolled > 0); if (odd.length) console.log('  odd:', JSON.stringify(odd.slice(0, 4))); }
+  { const lc = fights.filter((f) => f.afterLc), off = fights.filter((f) => f.short);
+    check('every rolled wallet had reached the day of the fight, also after a last chance', !off.length && lc.length > 0, `${fights.length} fights, ${lc.length} right after a last chance (${lc.filter((f) => f.ghost).length} against players); ${off.length} with a wallet that had not, ${off.filter((f) => f.afterLc).length} of them after a last chance`); }
   check('nobody meets their own run; every opponent is a rolled wallet', fights.every((f) => f.opp !== f.me && f.ok));
   const last = fights.filter((f) => waves.at(-1)!.some((w) => w.id === f.me));
   console.log(`  last wave: ${new Set(last.filter((f) => f.ghost).map((f) => f.opp)).size} different opponents; days fought ${Math.min(...last.map((f) => f.day))}-${Math.max(...last.map((f) => f.day))}`);

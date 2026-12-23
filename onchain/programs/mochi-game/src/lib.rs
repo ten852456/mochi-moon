@@ -2837,6 +2837,64 @@ mod tests {
         assert_eq!((pl.cand_n, pl.cand[0]), (0, Pubkey::default()));
     }
 
+    /// Whole runs of wins, losses, draws and every last-chance choice: after each fight the wallets are rolled for the
+    /// day the next fight is really on, however the run gets there; nobody that far: none are rolled, and that is a bot.
+    #[test]
+    fn the_rolled_day_is_always_the_next_fights_day() {
+        use mochi_engine::run::{LC_AWAKEN, LC_MARK, LC_SUPPLY};
+        // key(d) has one run, to day d: the wallets rolled tell the day they were rolled for
+        let mut x = arena::tests::index(RULES_CLASSIC);
+        for d in 1..=16u8 {
+            x.add(d, arena::RunRef { owner: key(100 + d), run_no: 1 });
+        }
+        let day_of = |k: &Pubkey| (1..=16u8).find(|&d| *k == key(100 + d)).unwrap();
+        let (mut normal, mut draws, mut chances, mut bots, mut r) = (0, 0, [0; 3], 0, 77u64);
+        for run in 0..3000u32 {
+            let mut pl = t_player(key(1), RULES_CLASSIC);
+            pl.status = ST_RUN;
+            let lose = 2 + run as u64 % 7; // of 10: some runs end early, some late
+            for _ in 0..40 {
+                let roll = arena::next(&mut r) % 10;
+                let (won, draw) = (roll > lose, roll == lose);
+                let seed = arena::next(&mut r) as u32;
+                run_mut(&mut pl).record_result(won, draw, Some(seed));
+                after_actions(&mut pl);
+                let h = hashv(&[&seed.to_le_bytes()]).to_bytes();
+                roll_cands(&mut pl, &x, &h);
+                if pl.status != ST_RUN {
+                    assert_eq!(pl.cand_n, 0, "an ended run rolls none");
+                    break;
+                }
+                let kind = if run_mut(&mut pl).phase == PHASE_LASTCHANCE {
+                    let opt = [LC_AWAKEN, LC_SUPPLY, LC_MARK][seed as usize % 3];
+                    run_mut(&mut pl).choose_last_chance(opt, Some(seed));
+                    if run_mut(&mut pl).phase == PHASE_MARK {
+                        assert!(run_mut(&mut pl).apply_mark(-1, Some(seed)));
+                    }
+                    chances[seed as usize % 3] += 1;
+                    "last chance"
+                } else if won {
+                    "win"
+                } else if draw {
+                    draws += 1;
+                    "draw"
+                } else {
+                    normal += 1;
+                    "loss"
+                };
+                let day = run_mut(&mut pl).day;
+                let n = pl.cand_n as usize;
+                assert_eq!(n, (17usize.saturating_sub(day as usize)).min(CANDS), "day {day} after a {kind}");
+                assert!(pl.cand[..n].iter().all(|k| day_of(k) >= day), "day {day} after a {kind}: a wallet that never reached it");
+                if n == 0 {
+                    bots += 1;
+                    assert_eq!(pick_among(&mut pl, &[], day, &mut 9).1, None, "nobody that far: a bot");
+                }
+            }
+        }
+        assert!(normal > 1000 && draws > 1000 && bots > 0 && chances.iter().all(|&c| c > 100), "{normal} {draws} {bots} {chances:?}");
+    }
+
     #[test]
     fn defense_results_go_to_the_ghosts_owner_and_name_the_attacker() {
         // key(1) beat a ghost of key(5), lost to and drew with ghosts of key(7)

@@ -42,7 +42,7 @@ export function parseConfig(d) {
 }
 /** GameSeason: admin, id, start, end, commit[32], version u8, state u8, … */
 export function parseSeason(d) {
-  return { admin: new PublicKey(d.subarray(8, 40)), id: d.readUInt32LE(40), start: Number(d.readBigInt64LE(44)), end: Number(d.readBigInt64LE(52)), state: d[8 + 32 + 4 + 8 + 8 + 32 + 1] };
+  return { admin: new PublicKey(d.subarray(8, 40)), id: d.readUInt32LE(40), start: Number(d.readBigInt64LE(44)), end: Number(d.readBigInt64LE(52)), state: d[8 + 32 + 4 + 8 + 8 + 32 + 1], layout: d.readUInt16LE(96), pools: d.readUInt16LE(172) };
 }
 
 /**

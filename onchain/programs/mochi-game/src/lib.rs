@@ -1054,7 +1054,7 @@ pub mod mochi_game {
         let loaded = views.iter().map(|v| v.load()).collect::<Result<Vec<_>>>()?;
         let refs: Vec<&arena::Builds> = loaded.iter().map(|v| &**v).collect();
         let (me, mut seen, mut r) = (ctx.accounts.signer.key(), 0u64, seed | 1);
-        let p = arena::pick(&refs, &me, RULES_CLASSIC, day, &mut seen, &mut r);
+        let p = arena::pick(&refs, &me, RULES_CLASSIC, day, None, &mut seen, &mut r);
         require!(p.is_some() || refs.is_empty(), GameError::BadStatus);
         core::hint::black_box(&p);
         if roll == 1 {

@@ -173,6 +173,9 @@ const opponents = (d: Buffer, after: boolean) => {
   return out;
 };
 let results = 0;
+/** results each wallet had before this run of the script */
+const before0 = new Map<string, number>();
+const resultsOf = (b: Buffer) => b.readUInt16LE(BD.wins) + b.readUInt16LE(BD.losses);
 const errors: string[] = [];
 const STOP = Date.now() + 60 * 60_000;
 /** play until the run ends (not finished): returns its Player bytes */
@@ -259,7 +262,12 @@ try {
   await pool(ws, 5, async (w) => { const d = await mine(w); if (d[P.status] === ST.ENDED) await finish(w); await post(w); if (d[P.status] !== ST.IDLE) resumed++; });
   if (resumed) console.log(`  ${resumed} wallets go on from an interrupted run`);
   // results other runs of this script left in these Builds
-  results = (await many(ws.map((w) => w.builds))).reduce((n, b) => n + b.readUInt16LE(BD.wins) + b.readUInt16LE(BD.losses), 0);
+  {
+    const index = await acct(S.runs), ids = new Set(ws.map((w) => w.id));
+    for (let d = 0; d < IX.days; d++) for (let q = 0; q < index[IX.count + d]; q++) { const o = IX.refs + 36 * (d * IX.perDay + q); ids.add(new PublicKey(index.subarray(o, o + 32)).toBase58()); }
+    const list = [...ids];
+    for (let i = 0; i < list.length; i += 50) (await many(list.slice(i, i + 50).map((o) => buildsOf(new PublicKey(o))))).forEach((b, n) => before0.set(list[i + n], resultsOf(b)));
+  }
   for (const [i, wave] of waves.entries()) {
     const from = fights.length, t = Date.now();
     const done = await Promise.all(wave.map((w) => errOf(() => play(w))));
@@ -276,18 +284,23 @@ try {
   const last = fights.filter((f) => waves.at(-1)!.some((w) => w.id === f.me));
   console.log(`  last wave: ${new Set(last.filter((f) => f.ghost).map((f) => f.opp)).size} different opponents; days fought ${Math.min(...last.map((f) => f.day))}-${Math.max(...last.map((f) => f.day))}`);
   // ---------- the books balance ----------
+  // (a live season has other players too: they may be met, and file runs and results of their own)
   const books = async (what: string, wallets: Who[]) => {
-    const index = await acct(S.runs), builds = await many(wallets.map((w) => w.builds));
-    let refs = 0, bad = 0;
+    const index = await acct(S.runs), mineIds = new Set(wallets.map((w) => w.id));
+    const listed: { o: string; no: number; day: number }[] = [];
     for (let d = 0; d < IX.days; d++) for (let k = 0; k < index[IX.count + d]; k++) {
       const o = IX.refs + 36 * (d * IX.perDay + k);
-      const i = wallets.findIndex((w) => w.k.publicKey.equals(new PublicKey(index.subarray(o, o + 32))));
-      refs++;
-      if (i < 0 || !runsIn(builds[i]).some((r) => r.no === index.readUInt32LE(o + 32) && r.end === d + 1)) bad++;
+      listed.push({ o: new PublicKey(index.subarray(o, o + 32)).toBase58(), no: index.readUInt32LE(o + 32), day: d + 1 });
     }
-    check(`${what}: every run in the index is one its owner's Builds keep`, bad === 0 && refs > 0, `${refs} runs listed, ${index.readUInt32LE(IX.total)} filed`);
-    const got = builds.reduce((s, b) => s + b.readUInt16LE(BD.wins) + b.readUInt16LE(BD.losses), 0);
-    check(`${what}: every result reached the opponent's Builds`, got === results, `${got} of ${results}`);
+    const all = [...new Set([...mineIds, ...before0.keys(), ...listed.map((x) => x.o), ...fights.map((f) => f.opp).filter(Boolean)])];
+    const builds = new Map<string, Buffer>();
+    for (let i = 0; i < all.length; i += 50) (await many(all.slice(i, i + 50).map((o) => buildsOf(new PublicKey(o))))).forEach((b, n) => builds.set(all[i + n], b));
+    const bad = listed.filter((x) => !runsIn(builds.get(x.o)!).some((r) => r.no === x.no && r.end === x.day)).length;
+    const others = all.length - mineIds.size;
+    check(`${what}: every run in the index is one its owner's Builds keep`, bad === 0 && listed.length > 0, `${listed.length} runs listed, ${listed.filter((x) => !mineIds.has(x.o)).length} of other players`);
+    const got = all.reduce((n, o) => n + resultsOf(builds.get(o)!) - (before0.get(o) ?? 0), 0);
+    // others who play at the same time add results of their own: never fewer than ours, and exactly ours when alone
+    check(`${what}: every result reached the opponent's Builds`, others ? got >= results : got === results, `${got} delivered, ${results} from these wallets${others ? ` (${others} other players in the season)` : ''}`);
   };
   await books('after the waves', ws);
 

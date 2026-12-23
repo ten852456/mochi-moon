@@ -66,7 +66,7 @@ const SETTINGS: [string, string, string][] = [
   ['TEE Operator, Game Admin hand-over', 'Game Admin (2 steps for the admin)', 'set_operator / propose_admin + accept_admin'],
   ['Season metadata hash', 'Game Admin', 'set_season_metadata'],
   ['Minimum notice for an earlier end', 'Upgrade authority, once', 'init_config (no setter yet)'],
-  ['Fight and run rules, SIM_VERSION, layouts, rewards, pool seats, VRF timeouts', 'Upgrade only', 'a new program build (pinned per season at activation)'],
+  ['Fight and run rules, SIM_VERSION, layouts, rewards, matchmaking, VRF timeouts', 'Upgrade only', 'a new program build (pinned per season at activation)'],
 ];
 
 let phantom: Phantom | null = null;

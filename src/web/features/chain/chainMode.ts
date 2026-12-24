@@ -11,6 +11,8 @@
  * a plain `/play` link (the landing page, the wiki, the playtest page) opens the game the player chose. `?chain=0`
  * ("Play without a wallet" on the wallet screen, or the settings switch) forgets it.
  */
+import './sponsor'; // a sponsor code in the address is kept before any login leaves the page
+
 const KEY = 'mochi.chainGame';
 /** the old key (2026-12-10 build, chain by default): a remembered server-game choice; now the default, so it is dropped */
 const OLD_KEY = 'mochi.serverGame';

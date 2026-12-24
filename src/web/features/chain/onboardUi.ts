@@ -1,7 +1,7 @@
 /**
  * The new player's wallet onboarding (on-chain game), after the Knight demo and the story:
  *   wallet choice (Phantom / email or Google via Privy) → [email login] → what the game key is → the name → the SOL
- *   check with the faucet panel when short → one approval for everything → the game (and the tutorial question).
+ *   check (sponsored with a code: sponsor.ts; else the faucet panel when short) → one approval for everything → the game (and the tutorial question).
  * The steps after the wallet are driven by chain.ts's `onSetup` (ConnectOpts): it is called only when the chain shows
  * something to set up, so a returning player (accounts made) never sees them. Every screen here only explains and
  * collects choices; chain.ts decides from chain state and the program checks everything.
@@ -13,6 +13,7 @@ import type { SetupChoice, SetupPlan } from './chain';
 import type { EmailLogin } from './ownerWallet';
 import { browserPollDeps, startBalancePoll, type PollState } from './balancePoll';
 import { sol } from './setupCost';
+import { askSponsor, sponsorCode } from './sponsor';
 import { track } from '../../app/track';
 import { openLayer } from '../../ui/layers';
 
@@ -97,6 +98,8 @@ let preApproved = false;
 
 export async function onboardSetup(plan: SetupPlan): Promise<SetupChoice> {
   const steps = 4;
+  // a sponsored player's SOL is on its way while they read the first screens and choose a name
+  const gift = plan.testNet && sponsorCode() ? sponsorSol(plan) : null;
   // 1. what the wallet and the game key are
   track('onboard', { act: 'explain' });
   await new Promise<void>((resolve, reject) => {
@@ -148,9 +151,10 @@ export async function onboardSetup(plan: SetupPlan): Promise<SetupChoice> {
   // 3. the SOL: enough for the setup? The faucet panel when short
   const base = plan.price({ name: !!name, storage: false });
   const full = plan.price({ name: !!name, storage: true });
-  const have = await fundStep(plan, base.need, full.need, steps);
+  const have = await fundStep(plan, base.need, full.need, steps, gift);
   const storage = plan.storageMissing && have >= full.need;
   const cost = storage ? full : base;
+  const paid = !!gift && have >= full.need && (await gift);
   // 4. one approval for everything
   track('onboard', { act: 'approve' });
   await new Promise<void>((resolve, reject) => {
@@ -163,7 +167,7 @@ export async function onboardSetup(plan: SetupPlan): Promise<SetupChoice> {
         ${storage ? `<li>${L('พื้นที่ไฟต์และอุปกรณ์หอคอย (ไม่ต้องอนุมัติอีกตอนปีนหอคอยครั้งแรก)', 'Tower fight and equipment storage (no extra approval before your first Tower climb)')}</li>` : ''}
         <li>${L(`กุญแจเกมของเบราว์เซอร์นี้ ${plan.sessionDays} วัน`, `This browser's game key for ${plan.sessionDays} days`)}</li>
       </ul></div>
-      <p>${L('ค่าเก็บข้อมูลบนเชน', 'On-chain storage rent')}: <b>${sol(cost.total)} SOL</b> <span class="ob-note">${L('(ส่วนหนึ่งได้คืนตอนจบซีซัน)', '(part of it comes back at season end)')}</span></p>
+      <p>${L('ค่าเก็บข้อมูลบนเชน', 'On-chain storage rent')}: <b>${sol(cost.total)} SOL</b> <span class="ob-note">${L('(ส่วนหนึ่งได้คืนตอนจบซีซัน)', '(part of it comes back at season end)')}</span>${paid ? `<br><span class="ob-ok">✓ ${L('เราออก SOL ทดสอบให้แล้ว คุณไม่ต้องจ่ายอะไร', 'We sent you the test SOL for this: you pay nothing')}</span>` : ''}</p>
       <p class="ob-note">${L('กระเป๋าจะขออนุมัติครั้งเดียวสำหรับทั้งหมด ถ้าเครือข่ายช้ามาก อาจขออีกครั้งเฉพาะกุญแจเกม', 'Your wallet asks once for all of it. If the network is very slow it may ask once more, for the game key only.')}</p>
       <div class="ob-row"><button data-o="cancel">${L('ยกเลิก', 'Cancel')}</button><button class="main" data-o="go">${L('อนุมัติและเริ่มเล่น', 'Approve and play')}</button></div>`, () => reject(new C.SetupCancelled('cancelled')));
     el.addEventListener('click', (e) => {
@@ -175,9 +179,43 @@ export async function onboardSetup(plan: SetupPlan): Promise<SetupChoice> {
   return { name, storage };
 }
 
+/** our server's SOL for this setup: true when the wallet has been filled, or will be in a moment */
+async function sponsorSol(plan: SetupPlan): Promise<boolean> {
+  const full = plan.price({ name: !plan.named, storage: true }).need;
+  const have = await C.chainOwnerBalance().catch(() => null);
+  if (have !== null && have >= full) return false; // nothing to ask for
+  const ok = await askSponsor(plan.wallet);
+  track('onboard', { act: ok ? 'sponsored' : 'sponsor_no' });
+  return ok;
+}
+/** wait for the sponsored SOL to show in the wallet; the last balance read (null: never read) */
+async function waitSponsor(gift: Promise<boolean>, full: number, steps: number): Promise<number | null> {
+  let have: number | null = null;
+  let stop = false;
+  const cancelled = new Promise<never>((_, reject) => {
+    const cancel = () => { stop = true; reject(new C.SetupCancelled('cancelled')); };
+    const el = card(`${dots(2, steps)}
+      <h3>${L('กำลังเตรียม SOL ทดสอบให้คุณ', 'Preparing your test SOL')}</h3>
+      <div class="ob-box" aria-live="polite"><span class="ob-spin" aria-hidden="true"></span>${L('เราออกให้ ไม่ต้องทำอะไร ใช้เวลาไม่กี่วินาที', 'It is on us. Nothing to do: this takes a few seconds')}</div>
+      <div class="ob-row"><button data-o="cancel">${L('ยกเลิก', 'Cancel')}</button></div>`, cancel);
+    el.querySelector('[data-o="cancel"]')!.addEventListener('click', () => { closeCard(); cancel(); });
+  });
+  const arrive = async () => {
+    if (!(await gift)) return C.chainOwnerBalance().catch(() => null);
+    for (let i = 0; i < 12 && !stop; i++) {
+      have = await C.chainOwnerBalance().catch(() => have);
+      if (have !== null && have >= full) break;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    return have;
+  };
+  return Promise.race([arrive(), cancelled]);
+}
+
 /** The SOL check; the faucet panel while the wallet holds less than `need`. Resolves with the balance. */
-async function fundStep(plan: SetupPlan, need: number, full: number, steps: number): Promise<number> {
-  const first = await C.chainOwnerBalance().catch(() => null);
+async function fundStep(plan: SetupPlan, need: number, full: number, steps: number, gift: Promise<boolean> | null): Promise<number> {
+  let first = await C.chainOwnerBalance().catch(() => null);
+  if (gift && (first === null || first < full)) first = (await waitSponsor(gift, full, steps)) ?? first;
   if (first !== null && first >= need) return first;
   track('onboard', { act: 'fund' });
   return new Promise<number>((resolve, reject) => {

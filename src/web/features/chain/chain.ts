@@ -1315,11 +1315,11 @@ const seasonFns: (() => void)[] = [];
 /** the last season read (null before the first connect) */
 export const chainSeason = () => seasonView;
 export const onChainSeason = (f: () => void) => { seasonFns.push(f); };
-/** a season made by a program from before this build's Tower rules (0 = unknown: this build's) */
-export const seasonTowerOld = (tower: number) => tower > 0 && tower < TOWER_FIGHT_VERSION;
+/** the older Tower rules a season was made with (undefined = this build's, or not read yet) */
+export const seasonTowerV = (tower: number): 1 | 2 | undefined => (tower > 0 && tower < TOWER_FIGHT_VERSION ? (tower as 1 | 2) : undefined);
 function setSeasonView(v: ChainSeason) {
   seasonView = v;
-  setChainNoLink(seasonTowerOld(v.tower));
+  setChainNoLink(seasonTowerV(v.tower) === 1);
   for (const f of seasonFns) f();
 }
 let seasonCheck: Promise<ChainSeason | null> | null = null;

@@ -93,9 +93,13 @@ export function gearFx(set: GearSet | undefined, band: Band): GearFx {
 }
 
 // ---------- floors (rules 3) ----------
-/** monster HP and damage × this on each floor, on top of the floor scale: no early wall (F5 / F10), F20 stays for strong teams */
+/**
+ * Monster HP and damage × this on each floor, on top of the first floor scale. Tuned 2026-12-24 with
+ * `tools/sim/tower-curve.ts --gear` (the first curve let 77% of strong teams clear F20): bosses still ease in, F16+ needs
+ * T2, F20 is for T3 teams.
+ */
 export const FLOOR_CURVE: number[] = [
-  0.62, 0.63, 0.64, 0.66, 0.42, 0.55, 0.57, 0.59, 0.61, 0.44, 0.74, 0.77, 0.8, 0.82, 0.7, 0.84, 0.85, 0.86, 0.87, 0.86,
+  0.64, 0.68, 0.72, 0.76, 0.58, 0.82, 0.87, 0.92, 0.97, 0.78, 1.16, 1.23, 1.3, 1.37, 1.25, 1.55, 1.64, 1.73, 1.82, 2.1,
 ].map(P);
 
 // ---------- the guiding lantern ----------

@@ -22,7 +22,7 @@ import { addClears, CHAIN_DUST_BOSS, CHAIN_DUST_FLOOR, floorLootBase, type Floor
 import * as TW from '../../../sim/tower';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView, TowerView, VaultOpReq, VaultView } from '../../app/api';
-import { buildOf, chainBoardNames, chainBusyNote, chainEnsureSlices, chainParts, chainSeason, chainTrack, seasonTowerOld, townSettled, vrfRetry } from './chain';
+import { buildOf, chainBoardNames, chainBusyNote, chainEnsureSlices, chainParts, chainSeason, chainTrack, seasonTowerV, townSettled, vrfRetry } from './chain';
 import { noRandomness } from './chainErrors';
 import { chainFarm } from './townChain';
 
@@ -44,12 +44,12 @@ const S = {
 const BUILD = 93, SAVE = 3 + BUILD, NH = 10;
 /**
  * The season's Tower rules (GameSeason.tower_version; the program refuses a climb in a season of other rules). A v1
- * season was made by a program from before the 2026-12-10 floors and the Seal link: its climbs replay on the v1 floor
- * scale without the link. Unknown (0, no season read yet) = this build's rules.
+ * season is from before the 2026-12-10 floors and the Seal link (v1 floor scale, no link), a v2 season from before the
+ * harder floors of 2026-12-24 (v2 floors, with the link). Unknown (0, no season read yet) = this build's rules.
  */
-const seasonV1 = () => seasonTowerOld(chainSeason()?.tower ?? 0);
-const chainFloors = () => ({ v1: seasonV1() });
-const chainClimb = () => ({ noLink: seasonV1() });
+const seasonV = () => seasonTowerV(chainSeason()?.tower ?? 0);
+const chainFloors = () => ({ v: seasonV() });
+const chainClimb = () => ({ noLink: seasonV() === 1 });
 const TS = { IDLE: 0, SEEDING: 1, CLIMBING: 2, DONE: 3 } as const;
 const BANK_MAX = 3, ORE_PER_FLOOR = 2, ORE_FLOORS = 15, FIRST_CLEARS = [5, 10, 15, 20];
 const CRAFTS_PER_DAY = 4, MOON_WEEK_CAP = 2, LINE_RANK_C = 30;

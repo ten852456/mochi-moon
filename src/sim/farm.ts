@@ -177,8 +177,14 @@ export const FIRST_SHIFT_WINDOW_MS = 2 * 60_000;
  * machines 2 and 3 are built with town resources. Cosmetic only, never sold or traded.
  */
 export const EGG_WINS = [3, 10];
-/** game hours an egg takes in a machine, by its win mark (numbers to tune) */
-export const INC_HOURS: Record<C.EggKind, number> = { 3: 12, 10: 24, tower: 16, boss: 24 };
+/**
+ * Game minutes an egg takes in a machine, by its kind. The common (3-win) egg: 15 minutes (owner 2026-12-24, was 12 h),
+ * so a run's egg can hatch in the same sitting; the rarer eggs stay a reason to come back. An egg already in a machine
+ * keeps the time it started with. FARM_VERSION stays: the chain program refuses a town of another version.
+ */
+export const INC_MIN: Record<C.EggKind, number> = { 3: 15, 10: 24 * 60, tower: 16 * 60, boss: 24 * 60 };
+/** the 3-win egg before 2026-12-24: what a chain season made by an older program still takes */
+export const INC_MIN_OLD_3 = 12 * 60;
 /** what machine 2 and 3 cost to build (machine 1 is free; numbers to tune) */
 export const MACHINE_COST: Partial<Record<Res, number>>[] = [{}, { wood: 300, ore: 200 }, { wood: 800, ore: 600, crystal: 20 }];
 export const MACHINES_MAX = 3;
@@ -489,7 +495,7 @@ export function machineSlots(f: FarmState): (Inc | null)[] {
  * (`h` of `need`): half done = half the timer, a ready one hatches at once.
  */
 export function incMs(e: Egg): number {
-  const full = INC_HOURS[eggKind(e)] * H;
+  const full = INC_MIN[eggKind(e)] * 60_000;
   if (!(e.need > 0) || !(e.h > 0)) return full;
   return Math.floor((full * (e.need - Math.min(e.h, e.need))) / e.need);
 }

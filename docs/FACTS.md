@@ -84,6 +84,13 @@ Tower (2026-12-10, tower fight v2, `npx tsx tools/sim/tower-curve.ts 10 60`; bot
 0% (F5 passed 41% → 69%); typical F9 / 1% → F9 / 0%; tester F11 / 5% → F10 / 0%; strong F16 / 20% → F14 / 3%; best
 (maxed, meta) F20 / 77% → F19 / 25%. Details in `docs/design/TOWER_BALANCE.md`. Simulated, not real players.
 
+Tower (2026-12-24, tower fight v3, same command; replaces the floors above from F6 up, F1-5 unchanged): with Kit
+(rules 2): casual F6 / 0%; typical F9 / 0%; tester F9 / 0%; strong F13 / 1%; best F19 / 12%. With equipment (rules 3,
+`--gear`): casual (none) F9 / 0%; typical (T1) F12 / 0%; tester (T2) F14 / 0%; strong (T2) F16 / 3%; best (T3) F19 /
+33%. Simulated, not real players. Not deployed: a chain season keeps the floors it was made with (season 9: v2).
+
+Eggs (2026-12-24): the 3-win egg hatches in 15 minutes (was 12 h); 10-win 24 h, Tower 16 h, Boss 24 h as before.
+
 New heroes, first tuning pass vs final: Lucky Cat 93% → 44%, Sage Turtle 4% → 45%.
 
 ## Money model (newest decision)
@@ -296,6 +303,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-24 (owner: "make the Tower harder to climb, common egg 15 min to hatch"): tower fight v2 → v3 (F6-20 harder, F1-5 the same; the equipment curve retuned), Tower boards start fresh (`@v2.2`, with equipment `@v3.1`), 3-win egg 12 h → 15 min. Branch `feat/tower-harder-eggs`. On chain it needs a program upgrade and a new season: the program refuses climbs in a season of another Tower version.
 - 2026-12-23 (owner approved #174 and the rollout): **devnet season 8 closed for good and season 9 started, with no player limit.** All 26 season 8 players were refunded with the old program first (0.479369392 SOL, each refund checked on chain); then `CVDW5q…` was upgraded to layout 9 (slot 536151836, 1,377,656 B, sha256 `24072110…`, the same on Solana and the TEE). Season 9 runs 30 days, to 2027-01-22 07:39 UTC. Staging runs v0.0.17 on it: browser 45/45 with a new wallet, 30/30 with a wallet that already had a town and a name (both kept). 50 wallets: 653 of 655 fights against players. One of the two bot fights was a small bug: after the last-chance loss the next opponents were rolled for the day just played (branch `fix/next-fight-day`, not deployed). 52 test wallets have runs in season 9. The live site and mainnet were not touched.
 - 2026-12-23: season 8 is full: 24 of 24 seats taken (4 pool shards × 6; `Ranking.fill` 4, read from the TEE), test wallets included, so no new wallet can join until season 9, which has no player limit (#174). Owner: new players play on chain and get their test SOL from the faucet themselves; Google login works. v0.0.17 prepared.
 - 2026-12-23: the server refused about 1.3% of honest server-game runs late in the run ("this run could not have paid for this build"): it allowed at most 4 new stars a day, while late shops deal 2 star cards a roll and Supply's gold buys 5. The limit is now what the gold and the rolls allow (`starRerolls`, `src/server/game/validate.ts`). Bots, 4 heroes: 94 of 6,759 runs refused before, 0 of 6,944 after. No rule of the game changes; it was also what failed CI at random.

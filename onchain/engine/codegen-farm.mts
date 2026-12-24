@@ -89,7 +89,7 @@ i('FIRST_SHIFT_WINDOW_MS', F.FIRST_SHIFT_WINDOW_MS);
 // egg kinds: index 0 = 3-win, 1 = 10-win, 2 = tower, 3 = boss (cosmetics.ts EGG_KINDS order)
 if (C.EGG_KINDS.join() !== '3,10,tower,boss') throw new Error('egg kind order');
 out.push('/// egg kinds: 0 = 3-win, 1 = 10-win, 2 = tower, 3 = boss');
-arr('INC_HOURS', 'i64', C.EGG_KINDS.map((k) => F.INC_HOURS[k]));
+arr('INC_MIN', 'i64', C.EGG_KINDS.map((k) => F.INC_MIN[k]));
 out.push(`pub const MACHINE_COST: [[i64; 3]; ${F.MACHINE_COST.length}] = [${F.MACHINE_COST.map((c) => `[${R.map((r) => c[r] ?? 0).join(', ')}]`).join(', ')}];`);
 i('MACHINES_MAX', F.MACHINES_MAX, 'usize');
 arr('EGG_WINS', 'i64', F.EGG_WINS);

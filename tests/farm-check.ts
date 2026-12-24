@@ -263,8 +263,8 @@ const veteran = () => {
   check('a 3-win egg never gives a Legendary', F.eggOdds(f, 3).find((o) => o.rarity === 'legendary')!.p === 0);
   const g = F.hatch(f, 0, T0 + 24 * H, 1, 0.01, 0.5);
   check('hatch gives a part in a colour, Common on a low roll, and frees the machine', typeof g !== 'string' && !!CS.parseVariant(g.got) && g.rarity === 'common' && f.cosmetics.includes(g.got) && !g.dupe && F.machineSlots(f)[0] === null);
-  check('an old egg keeps its work-hours as a share of the timer: half done = half, ready = none', F.incMs({ h: 60, need: 120, from: T0 }) === 12 * H && F.incMs({ h: 120, need: 120, from: T0 }) === 0 && F.incMs({ h: 0, need: 48, from: T0 }) === 12 * H);
-  check('a new egg takes the full timer', F.incMs({ h: 0, need: 0, from: T0, kind: 'boss' }) === 24 * H && F.incMs({ h: 0, need: 48, from: T0, kind: 3 }) === 12 * H);
+  check('an old egg keeps its work-hours as a share of the timer: half done = half, ready = none', F.incMs({ h: 60, need: 120, from: T0 }) === 12 * H && F.incMs({ h: 120, need: 120, from: T0 }) === 0 && F.incMs({ h: 0, need: 48, from: T0 }) === 15 * 60_000);
+  check('a new egg takes the full timer', F.incMs({ h: 0, need: 0, from: T0, kind: 'boss' }) === 24 * H && F.incMs({ h: 0, need: 48, from: T0, kind: 3 }) === 15 * 60_000);
   {
     const o = veteran();
     o.eggs = [{ h: 10, need: 120, from: T0 }];
@@ -293,7 +293,7 @@ const veteran = () => {
   F.eggsFor(f, 3, T0);
   op(f, { op: 'incubate', egg: 0, slot: 1 }, T0);
   op(f, { op: 'incubate', egg: 0, slot: 2 }, T0);
-  check('two machines hatch side by side (12 h each for 3-win eggs)', [1, 2].every((i) => F.incLeft(F.machineSlots(f)[i]!, T0 + 12 * H) === 0));
+  check('two machines hatch side by side (15 min each for 3-win eggs)', [1, 2].every((i) => F.incLeft(F.machineSlots(f)[i]!, T0 + 15 * 60_000) === 0 && F.incLeft(F.machineSlots(f)[i]!, T0 + 14 * 60_000) === 60_000));
   // the stamp card's egg reward takes 24 h off every hatching egg
   const s = veteran();
   F.eggsFor(s, 10, T0);
@@ -337,7 +337,7 @@ const veteran = () => {
   check('tower drop: the bag holds 8, the rest are reported lost', f.eggs.length === F.NEST && F.NEST === 8 && all.missed === 4);
   const g = veteran();
   check('tower drop: an unlucky climb gets none', F.towerEggs(g, floors, () => 0.99, T0).got.length === 0 && g.eggs.length === 0);
-  check('tower and boss eggs hatch in 16 h and 24 h', F.INC_HOURS.tower === 16 && F.INC_HOURS.boss === 24);
+  check('tower and boss eggs hatch in 16 h and 24 h', F.INC_MIN.tower === 16 * 60 && F.INC_MIN.boss === 24 * 60);
   check('a Boss egg is luckier than a Tower egg', CS.EGG_TABLE.boss.legendary > CS.EGG_TABLE.tower.legendary && CS.EGG_TABLE.boss.common < CS.EGG_TABLE.tower.common);
   // the run end reports the eggs it laid and the ones a full bag lost
   const h = veteran();

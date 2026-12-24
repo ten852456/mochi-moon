@@ -46,7 +46,7 @@ pub const ADOPT_CRYSTAL: i64 = 3;
 pub const FIRST_SHIFT_MS: i64 = 300000;
 pub const FIRST_SHIFT_WINDOW_MS: i64 = 120000;
 /// egg kinds: 0 = 3-win, 1 = 10-win, 2 = tower, 3 = boss
-pub const INC_HOURS: [i64; 4] = [12, 24, 16, 24];
+pub const INC_MIN: [i64; 4] = [15, 1440, 960, 1440];
 pub const MACHINE_COST: [[i64; 3]; 3] = [[0, 0, 0], [300, 200, 0], [800, 600, 20]];
 pub const MACHINES_MAX: usize = 3;
 pub const EGG_WINS: [i64; 2] = [3, 10];

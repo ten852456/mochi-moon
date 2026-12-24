@@ -6,7 +6,7 @@ import { chainOn } from '../chain/chainMode';
 import { IMAGES } from '../../art/assets';
 import { COLOUR_SETS, RARITY_COLOUR, setMyWear } from '../../art/chibi';
 import * as C from '../../../sim/cosmetics';
-import { eggFrom, eggImg, eggName } from './eggs';
+import { eggFrom, eggImg, eggName, eggTime } from './eggs';
 import * as HS from './hatchShow';
 import { L } from '../../../shared/i18n';
 import { HEROES, HEROES_BY_ID } from '../../../sim/heroes';
@@ -347,7 +347,7 @@ export function eggHTML(_open = false): string {
     ? f.eggs
         .map(
           (e, i) => `<button class="hegg${pickEgg === i ? ' sel' : ''}" data-a="farmEggPick" data-i="${i}" data-egg="${i}" aria-pressed="${pickEgg === i}" aria-label="${eggName(e.kind)}" title="${L('ลากไปใส่เครื่อง หรือแตะแล้วแตะเครื่อง', 'Drag it into a machine, or tap it then tap a machine')}">
-          ${eggImg(e.kind, 'big')}<b>${eggName(e.kind)}</b><small>${L(`ฟัก ${e.hours} ชม.`, `${e.hours}h to hatch`)}</small></button>`,
+          ${eggImg(e.kind, 'big')}<b>${eggName(e.kind)}</b><small>${L(`ฟัก ${eggTime(e.min)}`, `${eggTime(e.min)} to hatch`)}</small></button>`,
         )
         .join('')
     : `<p class="muted small">${L(`ยังไม่มีไข่ · ชนะ ${F.EGG_WINS.join(' และ ')} ครั้งในรอบเดียวเพื่อได้ไข่`, `No eggs yet · win ${F.EGG_WINS.join(' and ')} fights in a run for an egg`)}</p>`;

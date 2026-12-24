@@ -389,13 +389,14 @@ function eggs() {
   const kind = (k: string) => ({ '3': t('ไข่ชนะ 3', '3-win egg'), '10': t('ไข่ชนะ 10', '10-win egg'), tower: t('ไข่หอเวท', 'Tower egg'), boss: t('ไข่บอส', 'Boss egg') })[k] ?? k;
   const from = (k: string) => ({ '3': t('แรงค์ชนะ 3', 'Ranked, 3 wins'), '10': t('ชนะ 10 (แรงค์ หรือทั่วไปครั้งแรกของวัน)', '10 wins (Ranked, or Casual first of the day)'), tower: t('มอนสเตอร์ในการปีนนับผล', 'monsters in counted climbs'), boss: t('บอส F5/10/15/20', 'bosses F5/10/15/20') })[k] ?? k;
   const pc = (x: number) => `${Math.round(x * 100)}%`;
+  const hatchTime = (m: number) => (m < 60 ? t(`${m} นาที`, `${m} min`) : t(`${m / 60} ชม.`, `${m / 60} h`));
   return `
   ${status('on')}
   ${table(
     [t('ไข่', 'Egg'), t('ได้จาก', 'From'), t('ฟัก', 'Hatch'), 'Common', 'Rare', 'Epic', 'Legendary'],
     E.kinds.map((k) => {
       const tb = E.table[k as keyof typeof E.table];
-      return [`${icon('egg.webp')} ${kind(k)}`, from(k), t(`${E.hours[k as keyof typeof E.hours]} ชม.`, `${E.hours[k as keyof typeof E.hours]} h`), pc(tb.common), pc(tb.rare), pc(tb.epic), pc(tb.legendary)];
+      return [`${icon('egg.webp')} ${kind(k)}`, from(k), hatchTime(E.mins[k as keyof typeof E.mins]), pc(tb.common), pc(tb.rare), pc(tb.epic), pc(tb.legendary)];
     }),
   )}
   ${facts([

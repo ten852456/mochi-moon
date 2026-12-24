@@ -878,7 +878,7 @@ impl Farm {
                 self.inc_kind[s] = kind;
                 self.inc_from[s] = from;
                 self.inc_start[s] = c.now;
-                self.inc_ms[s] = INC_HOURS[kind as usize] * 3_600_000;
+                self.inc_ms[s] = INC_MIN[kind as usize] * 60_000;
                 Ok(0)
             }
             Op::BuildMachine => {

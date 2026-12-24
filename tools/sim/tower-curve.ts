@@ -3,6 +3,7 @@
 // pays from).
 //   npx tsx tools/sim/tower-curve.ts [days=10] [teams=60] [--json out.json] [--best]
 //     [--hp 1,1.05,…] [--atk 1,1.03,…]   try another floor table (20 numbers each) without editing tower.ts
+//     [--gear] equipment rules (rules 3) instead of Kit   [--curve 0.62,…] try another FLOOR_CURVE (with --gear)
 // Profiles (who brings what; Hero Book Saves only come from Classic runs, so a Save is the build at a run's end):
 //   casual   a 3-5 win Classic run (build of day 7, normal bot), no Kit, a D5 Seal on one hero, 1 Ration
 //   typical  a 6-8 win run (day 9, normal bot), Kit T1, C6 Seals of each hero's line, 2 Rations + 1 Spare Heart
@@ -18,6 +19,7 @@ import { HEROES, HEROES_BY_ID } from '../../src/sim/heroes';
 import { Rng, hashSeed } from '../../src/sim/rng';
 import { simulate } from '../../src/sim/combat';
 import { LINES, type Build, type Line } from '../../src/sim/types';
+import { FLOOR_CURVE, type GearSet, type GearTier } from '../../src/sim/towerGear';
 
 const args = process.argv.slice(2);
 const flag = (k: string) => args.includes(k);
@@ -30,6 +32,31 @@ for (const [k, arr] of [['--hp', TW.FLOOR_HP], ['--atk', TW.FLOOR_ATK]] as const
   if (!v) continue;
   if (v.length !== TW.TOWER_FLOORS || v.some((x) => !(x > 0))) throw new Error(`${k}: ${TW.TOWER_FLOORS} positive numbers`);
   arr.splice(0, arr.length, ...v);
+}
+
+/** equipment rules: what each profile wears instead of its Kit (weapon + armour + charm tier, special step 0-4) */
+const RULES3 = flag('--gear');
+const GEAR: Record<Profile, { tiers: [GearTier, GearTier, GearTier]; step: number } | null> = {
+  casual: null,
+  typical: { tiers: [1, 1, 1], step: 0 },
+  tester: { tiers: [2, 2, 2], step: 1 },
+  strong: { tiers: [2, 2, 2], step: 2 },
+  best: { tiers: [3, 3, 3], step: 4 },
+};
+function gearSet(p: Profile, slot: number): GearSet | undefined {
+  const g = GEAR[p];
+  if (!g) return undefined;
+  return {
+    weapon: { tier: g.tiers[0], special: { id: 'boss', step: g.step } },
+    armour: { tier: g.tiers[1], special: { id: slot === 0 ? 'front' : 'low', step: g.step } },
+    charm: { tier: g.tiers[2], charm: slot === 0 ? 'ration' : 'bar' },
+  };
+}
+const RULES: TW.TowerRules = RULES3 ? 3 : 2;
+const curve = opt('--curve')?.split(',').map(Number);
+if (curve) {
+  if (curve.length !== TW.TOWER_FLOORS || curve.some((x) => !(x > 0))) throw new Error(`--curve: ${TW.TOWER_FLOORS} positive numbers`);
+  FLOOR_CURVE.splice(0, FLOOR_CURVE.length, ...curve.map((x) => Math.round(x * 1e6)));
 }
 
 type Profile = 'casual' | 'typical' | 'tester' | 'strong' | 'best';
@@ -90,7 +117,7 @@ function team(p: Profile, heroes: string[], seals: (Line | undefined)[] | undefi
       return {
         build: x.b,
         ...(s.seal && sealed.has(i) ? { seal: { line, grade: s.seal.grade, roll: s.seal.roll, timing: 'late' as const, ...(s.seal.mutated ? { mutated: true } : {}) } } : {}),
-        ...(s.kit ? { kit: { tier: s.kit, ...(s.kit === 3 ? { line: HEROES_BY_ID[x.h].line } : {}) } } : {}),
+        ...(RULES3 ? (gearSet(p, i) ? { gear: gearSet(p, i) } : {}) : s.kit ? { kit: { tier: s.kit, ...(s.kit === 3 ? { line: HEROES_BY_ID[x.h].line } : {}) } } : {}),
       };
     }) as TW.TowerTeam['heroes'],
     supplyRule: 'auto',
@@ -124,7 +151,7 @@ if (flag('--best')) {
         const xs: number[] = [];
         for (let d = 0; d < 4; d++) {
           const tm = team('best', [ids[a], ids[b], ids[c]], undefined, hashSeed('best', a, b, c, d), true);
-          xs.push(TW.climb(tm, TW.floorsFor(1, 100 + d), hashSeed('bc', a, b, c, d), { band: 'full' }).reached);
+          xs.push(TW.climb(tm, TW.floorsFor(1, 100 + d, RULES), hashSeed('bc', a, b, c, d), { band: 'full' }).reached);
         }
         rows.push({ t: [ids[a], ids[b], ids[c]].join(','), m: med(xs), avg: xs.reduce((s, x) => s + x, 0) / xs.length });
       }
@@ -137,7 +164,7 @@ if (flag('--best')) {
 const stats: Record<Profile, Stat> = { casual: newStat(), typical: newStat(), tester: newStat(), strong: newStat(), best: newStat() };
 const ids = HEROES.map((h) => h.id);
 for (let d = 0; d < days; d++) {
-  const floors = TW.floorsFor(1, d);
+  const floors = TW.floorsFor(1, d, RULES);
   for (const p of ['casual', 'typical', 'tester', 'strong'] as Profile[])
     for (let k = 0; k < nTeams; k++) {
       const r = new Rng(hashSeed('pick', p, d, k));
@@ -153,7 +180,7 @@ for (let d = 0; d < days; d++) {
 }
 
 const out: Record<string, unknown> = { days, teams: nTeams, profiles: {} };
-console.log(`Tower curve: ${days} daily towers; ${nTeams} random teams a day for casual / typical / tester / strong, ${BEST.length * 3} best teams a day (Full band, rules 2)`);
+console.log(`Tower curve: ${days} daily towers; ${nTeams} random teams a day for casual / typical / tester / strong, ${BEST.length * 3} best teams a day (Full band, rules ${RULES})`);
 console.log('profile   median  p25  p75  p90   F5+   F10+  F15+  F20');
 for (const [p, st] of Object.entries(stats)) {
   const x = st.reached;

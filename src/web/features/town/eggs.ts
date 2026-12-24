@@ -6,6 +6,8 @@ import type { EggKind } from '../../../sim/cosmetics';
 
 export const eggName = (k: EggKind) =>
   k === 'tower' ? L('ไข่หอคอย', 'Tower egg') : k === 'boss' ? L('ไข่บอส', 'Boss egg') : L(`ไข่ชนะ ${k}`, `${k}-win egg`);
+/** how long an egg takes in a machine: "15 min", "16 h" */
+export const eggTime = (min: number) => (min < 60 ? L(`${min} นาที`, `${min} min`) : L(`${Math.ceil(min / 60)} ชม.`, `${Math.ceil(min / 60)} h`));
 /** where an egg type comes from (the odds tabs and tooltips) */
 export const eggFrom = (k: EggKind) =>
   k === 'tower'

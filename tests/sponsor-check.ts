@@ -24,7 +24,7 @@ check('the amount covers the full setup (name, Tower storage, equipment, game ke
 // ---------- the made-up chain ----------
 const sponsor = Keypair.generate();
 const world = { genesis: DEVNET, height: 1000, down: false, land: true, bal: new Map<string, number>(), txs: new Map<string, 'ok'>(), paid: [] as { to: string; lamports: number }[] };
-world.bal.set(sponsor.publicKey.toBase58(), 10e9);
+world.bal.set(sponsor.publicKey.toBase58(), 100e9);
 const ctx = { slot: 1 };
 const rpc = createServer((req, res) => {
   let s = '';
@@ -63,7 +63,7 @@ let proc: ChildProcess;
 let out = '';
 async function start(env: Record<string, string> = {}) {
   proc = spawn(process.execPath, ['--import', 'tsx', 'src/server/index.ts'], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, ADMIN_TOKEN: 'sponsor-check-token-1234567890-abcdefgh', SPONSOR_RPC: `http://127.0.0.1:${RPC_PORT}`, SPONSOR_KEY: JSON.stringify([...sponsor.secretKey]), SPONSOR_CODES: 'survey-a1:4,other-b2:50', SPONSOR_DAILY: '6', ...env },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, ADMIN_TOKEN: 'sponsor-check-token-1234567890-abcdefgh', SPONSOR_RPC: `http://127.0.0.1:${RPC_PORT}`, SPONSOR_KEY: JSON.stringify([...sponsor.secretKey]), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   proc.stdout!.on('data', (c) => { out += c; });
@@ -73,8 +73,8 @@ async function start(env: Record<string, string> = {}) {
 }
 const stop = () => new Promise<void>((r) => { proc.once('exit', () => r()); proc.kill('SIGKILL'); });
 const wallet = () => Keypair.generate().publicKey.toBase58();
-const ask = async (w: unknown, code: unknown = 'survey-a1') => {
-  const r = await fetch(`${B}/api/sponsor`, { method: 'POST', body: JSON.stringify({ wallet: w, code }) });
+const ask = async (w: unknown, ip = '10.0.0.1') => {
+  const r = await fetch(`${B}/api/sponsor`, { method: 'POST', headers: { 'x-real-ip': ip }, body: JSON.stringify({ wallet: w }) });
   const j = (await r.json()) as { state?: string; reason?: string; error?: string };
   return `${r.status} ${j.state ?? j.reason ?? j.error}`;
 };
@@ -84,13 +84,11 @@ const is = async (n: string, got: Promise<string>, want: string) => { const g = 
 try {
   await start();
   const a = wallet();
-  await is('a new wallet with the code is paid', ask(a), '200 ok');
+  await is('a new wallet is paid', ask(a), '200 ok');
   check('it gets the fixed amount', world.bal.get(a) === EACH);
   await is('asked again with enough SOL: nothing more', ask(a), '409 already');
   world.bal.set(a, 0);
   await is('spent it: not a second time', ask(a), '409 already');
-  await is('a wrong code', ask(wallet(), 'nope-nope'), '403 unknown code');
-  await is('no code', ask(wallet(), null), '403 unknown code');
   await is('not an address', ask('hello'), '400 not a wallet address');
   await is('a program address (no wallet can sign for it)', ask('BxJqFfjgskkq4RsRA8rrzyv7kTHfZz2LHbvyrnc4qPcC'), '400 not a wallet address');
   const rich = wallet();
@@ -103,18 +101,14 @@ try {
   const b = wallet(), n0 = world.paid.length;
   const twice = await Promise.all([ask(b), ask(b), ask(b)]);
   check('three requests at once pay once', twice.every((x) => x === '200 ok') && world.paid.length === n0 + 1, twice.join(' / '));
-  // one place left under this code: 5 wallets at once
-  const five = await Promise.all(Array.from({ length: 5 }, () => ask(wallet())));
-  check('5 wallets for the code\'s last place: one gets it', five.filter((x) => x === '200 ok').length === 1 && five.filter((x) => x === '403 used up').length === 4, five.join(' / '));
   await stop();
   await start();
-  await is('after a restart the code is still used up', ask(wallet()), '403 used up');
-  await is('and a paid wallet is still paid', ask(b, 'other-b2'), '409 already');
+  await is('after a restart a paid wallet is still paid', ask(b), '409 already');
 
   // sent but not seen, then the server dies: the grant is on disk, and the chain decides
   world.land = false;
   const c = wallet();
-  const lost = ask(c, 'other-b2').catch(() => 'cut');
+  const lost = ask(c).catch(() => 'cut');
   await sleep(2500);
   await stop();
   await lost;
@@ -122,30 +116,40 @@ try {
   check('the grant was saved before the answer', onDisk.grants.some((g) => g.w === c && g.st === 'sent'));
   await start();
   world.land = true;
-  await is('its transaction may still land: not paid again', ask(c, 'other-b2'), '200 pending');
+  await is('its transaction may still land: not paid again', ask(c), '200 pending');
   world.height += 1000;
-  await is('it can never land now: paid once', ask(c, 'other-b2'), '200 ok');
+  await is('it can never land now: paid once', ask(c), '200 ok');
   check('one payment to that wallet', world.paid.filter((p) => p.to === c).length === 1);
 
   world.down = true;
-  await is('the RPC is down', ask(wallet(), 'other-b2'), '503 failed');
+  await is('the RPC is down', ask(wallet()), '503 failed');
   world.down = false;
   const had = world.bal.get(sponsor.publicKey.toBase58())!;
   world.bal.set(sponsor.publicKey.toBase58(), 100_000_000);
-  await is('the sponsor wallet is empty', ask(wallet(), 'other-b2'), '503 empty');
+  await is('the sponsor wallet is empty', ask(wallet()), '503 empty');
   check('the admin page warns', (await admin()).low === true);
   world.bal.set(sponsor.publicKey.toBase58(), had);
 
   check('admin: off', (await admin({ on: false })).ok === true);
-  await is('switched off', ask(wallet(), 'other-b2'), '503 off');
+  await is('switched off', ask(wallet()), '503 off');
   await stop();
   await start();
-  await is('still off after a restart', ask(wallet(), 'other-b2'), '503 off');
+  await is('still off after a restart', ask(wallet()), '503 off');
   await admin({ on: true });
-  await is('on again: the 6th of the day', ask(wallet(), 'other-b2'), '200 ok');
-  await is('the day\'s limit', ask(wallet(), 'other-b2'), '403 used up today');
+  await is('on again', ask(wallet()), '200 ok');
+  // one connection: 60 wallets a day (this server run has paid 1 to it); another connection is not affected
+  const many = await Promise.all(Array.from({ length: 64 }, () => ask(wallet(), '10.0.0.1')));
+  check('one connection gets 60 wallets a day', many.filter((x) => x === '200 ok').length === 59 && many.filter((x) => x === '429 slow down').length === 5, many.join(' / '));
+  await is('another connection still gets it', ask(wallet(), '10.0.0.2'), '200 ok');
   check('the admin API needs its token', (await fetch(`${B}/api/admin/sponsor`)).status === 401);
   check('the key is in no answer', !JSON.stringify(await admin()).includes(bs58.encode(sponsor.secretKey)) && !JSON.stringify(await admin()).includes([...sponsor.secretKey].slice(0, 8).join(',')));
+  await stop();
+
+  // a daily limit, when set: one place left, 5 wallets at once
+  const day = (JSON.parse(fs.readFileSync(path.join(dir, 'sponsor.json'), 'utf8')) as { grants: { st: string }[] }).grants.filter((g) => g.st !== 'failed').length;
+  await start({ SPONSOR_DAILY: String(day + 1) });
+  const five = await Promise.all(Array.from({ length: 5 }, () => ask(wallet())));
+  check('5 wallets for the day\'s last place: one gets it', five.filter((x) => x === '200 ok').length === 1 && five.filter((x) => x === '403 used up today').length === 4, five.join(' / '));
   await stop();
 
   // months later: still once per wallet
@@ -153,25 +157,25 @@ try {
   const aged = JSON.parse(fs.readFileSync(f, 'utf8')) as { grants: { t: number }[] };
   for (const g of aged.grants) g.t -= 200 * 86_400_000;
   fs.writeFileSync(f, JSON.stringify(aged));
-  await start({ SPONSOR_DAILY: '50' });
+  await start();
   world.bal.set(b, 0);
-  await is('200 days later: a paid wallet is not paid again', ask(b, 'other-b2'), '409 already');
+  await is('200 days later: a paid wallet is not paid again', ask(b), '409 already');
   await stop();
 
   const paid = world.paid.length;
   world.genesis = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
-  await start({ SPONSOR_DAILY: '50' });
-  await is('mainnet: refused', ask(wallet(), 'other-b2'), '503 failed');
+  await start();
+  await is('mainnet: refused', ask(wallet()), '503 failed');
   check('nothing was sent there', world.paid.length === paid);
   await stop();
   world.genesis = DEVNET;
 
   await start({ SPONSOR_KEY: '' });
-  await is('no key: off', ask(wallet(), 'other-b2'), '503 off');
+  await is('no key: off', ask(wallet()), '503 off');
   await stop();
   fs.writeFileSync(path.join(dir, 'sponsor.json'), '{broken');
-  await start({ SPONSOR_DAILY: '50' });
-  await is('an unreadable list: nothing is sent', ask(wallet(), 'other-b2'), '503 off');
+  await start();
+  await is('an unreadable list: nothing is sent', ask(wallet()), '503 off');
   check('and the file is left as it is', fs.readFileSync(path.join(dir, 'sponsor.json'), 'utf8') === '{broken');
   check('the key is never logged', !out.includes([...sponsor.secretKey].slice(0, 8).join(',')) && !out.includes(bs58.encode(sponsor.secretKey)));
 } finally {

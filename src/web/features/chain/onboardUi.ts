@@ -1,7 +1,7 @@
 /**
  * The new player's wallet onboarding (on-chain game), after the Knight demo and the story:
  *   wallet choice (Phantom / email or Google via Privy) → [email login] → what the game key is → the name → the SOL
- *   check (sponsored with a code: sponsor.ts; else the faucet panel when short) → one approval for everything → the game (and the tutorial question).
+ *   check (sponsored: sponsor.ts; else the faucet panel when short) → one approval for everything → the game (and the tutorial question).
  * The steps after the wallet are driven by chain.ts's `onSetup` (ConnectOpts): it is called only when the chain shows
  * something to set up, so a returning player (accounts made) never sees them. Every screen here only explains and
  * collects choices; chain.ts decides from chain state and the program checks everything.
@@ -13,7 +13,7 @@ import type { SetupChoice, SetupPlan } from './chain';
 import type { EmailLogin } from './ownerWallet';
 import { browserPollDeps, startBalancePoll, type PollState } from './balancePoll';
 import { sol } from './setupCost';
-import { askSponsor, sponsorCode } from './sponsor';
+import { askSponsor } from './sponsor';
 import { track } from '../../app/track';
 import { openLayer } from '../../ui/layers';
 
@@ -98,8 +98,8 @@ let preApproved = false;
 
 export async function onboardSetup(plan: SetupPlan): Promise<SetupChoice> {
   const steps = 4;
-  // a sponsored player's SOL is on its way while they read the first screens and choose a name
-  const gift = plan.testNet && sponsorCode() ? sponsorSol(plan) : null;
+  // the player's SOL is on its way while they read the first screens and choose a name
+  const gift = plan.testNet ? sponsorSol(plan) : null;
   // 1. what the wallet and the game key are
   track('onboard', { act: 'explain' });
   await new Promise<void>((resolve, reject) => {

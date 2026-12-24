@@ -232,8 +232,8 @@ export interface FarmView {
   stampedToday: boolean;
   stardust: number;
   pass: boolean;
-  /** the egg bag (waiting); `hours` = how long it takes in a machine */
-  eggs: { kind: EggKind; hours: number }[];
+  /** the egg bag (waiting); `min` = the minutes it takes in a machine */
+  eggs: { kind: EggKind; min: number }[];
   /** hatching machines (one per machine built): real ms left and in all, at `now`; null = empty */
   machines: ({ kind: EggKind; left: number; total: number } | null)[];
   /** what the next machine costs (null = all built) */

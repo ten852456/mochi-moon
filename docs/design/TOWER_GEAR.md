@@ -2,7 +2,7 @@
 
 Owner decisions 2026-12-02 and 2026-12-03. It replaces Kit in the Tower. Nothing here enters the Arena or Ranked.
 The engine is in `src/sim/towerGear.ts`, `tower.ts` and `towerFight.ts`; **off until every part below is merged**:
-nothing asks for rules 3, sends a `gear` set or passes a `light` yet, and rules 2 (Kit) climbs are unchanged.
+the server game still has it behind `TOWER_GEAR=on`. On chain (2026-12-24, not deployed yet): see "On chain" below.
 
 ## Pieces
 
@@ -51,13 +51,27 @@ Only when the server has `TOWER_GEAR=on` (default off). The player ops are in `P
 
 ## Floors and modifiers (rules 3)
 
-The floor scale × `FLOOR_CURVE` (F5 ×0.42, F10 ×0.44, F15 ×0.70, F20 ×0.86). Regenerating 1.5 → 1.0%, Frenzied 30 →
+The floor scale × `FLOOR_CURVE` (v3, 2026-12-24: F5 ×0.58, F10 ×0.78, F15 ×1.25, F20 ×2.10; the full list is in `towerGear.ts`). Regenerating 1.5 → 1.0%, Frenzied 30 →
 20%, Glass attack ×1.3 → ×1.2. The curve and the modifiers were tuned together, not one by one.
 
 ## Boards
 
 Pure: no equipment and no Seals. Fair (the main one): base values up to T2, no specials, Seals on. Full: everything.
 A climb with a lantern never counts on a board: the board columns run without it.
+
+## On chain (2026-12-24, `onchain/programs/mochi-game/src/gear.rs`)
+
+Same rules and numbers (generated from `src/shared/gear.ts` by `codegen-tower.mts`). What differs from the server game:
+
+- A public `Gear` account per wallet, made (one approval) with the Tower's fight storage before the first counted climb.
+- A piece loses its climb when the climb is locked, so a climb given up on costs one use like any other.
+- Upgrades, rerolls and the slot pick use the VRF: the cost is paid with the request, the answer comes in a second
+  transaction; one waits at a time.
+- At most 16 pieces wait for a slot pick; a further one comes as a piece of a rolled slot.
+- Kits: converted the first time a climb is locked or the equipment is used. New Kits cannot be crafted or listed; an old
+  listing can still be bought or taken back.
+- Not there yet: the guiding lantern, and equipment on the Market.
+- A season keeps the Tower rules it was made with: equipment starts with the first Tower v3 season.
 
 ## The guiding lantern
 
@@ -70,6 +84,8 @@ the account and are not traded. F15-20 are not
 guaranteed for the weakest teams (owner).
 
 ## What the simulations say
+
+These runs used the curve before 2026-12-24; the numbers on the v3 curve are in `docs/FACTS.md`.
 
 600 bot teams (hard bot builds, C7 Seals, 8 days each; the run strength is the team's mean progress without equipment),
 F20 cleared by the top 30% of teams, rules 3 in this engine: none 40%, T2 84%, T3 without specials 96% (scratch run),

@@ -41,6 +41,8 @@ pub mod climb;
 pub use climb::*;
 pub mod store;
 pub use store::*;
+pub mod gear;
+pub use gear::*;
 pub mod market;
 /// Moon Duel (routes/duel.ts): one fight between saved builds (ghosts), outside the Arena
 pub mod duel;
@@ -372,10 +374,11 @@ pub mod mochi_game {
             }
             // public (everyone reads them): the Tower board, the market shards, and (owner 2026-12-04) the wallets' Builds and
             // their index, which only ever hold finished runs, and the live ranking (board.rs)
-            K_TBOARD | K_MARKET | K_BUILDS | K_RUNS | K_RANKING => {
+            K_TBOARD | K_MARKET | K_BUILDS | K_RUNS | K_RANKING | K_GEAR => {
                 match kind {
                     K_TBOARD => drop(view_mut::<TowerBoard>(&acc)?),
                     K_MARKET => drop(view_mut::<MarketShard>(&acc)?),
+                    K_GEAR => drop(view_mut::<Gear>(&acc)?),
                     K_BUILDS => drop(view_mut::<Builds>(&acc)?),
                     K_RUNS => drop(view_mut::<RunIndex>(&acc)?),
                     _ => drop(view_mut::<Ranking>(&acc)?),
@@ -1000,6 +1003,50 @@ pub mod mochi_game {
     pub fn store_act(ctx: Context<StoreAct>, ops: Vec<u8>) -> Result<()> {
         store::do_store_act(ctx, ops)
     }
+    /// Solana, owner: the wallet's equipment account (["gear", owner]), once, with the fight slices
+    pub fn init_gear(ctx: Context<InitGear>) -> Result<()> {
+        gear::do_init_gear(ctx)
+    }
+    /// TEE, owner or session key: equipment ops (wear, take off, repair, take apart, keep / take a rerolled special, turn
+    /// old Kits into equipment), all-or-nothing; 4 bytes each: [op, id u16, argument]
+    pub fn gear_act(ctx: Context<GearAct>, ops: Vec<u8>) -> Result<()> {
+        gear::do_gear_act(ctx, ops)
+    }
+    /// TEE, owner or session key: a random equipment op (1 upgrade, 2 reroll, 3 pick a waiting piece's slot): paid now,
+    /// rolled by the VRF callback `gear_apply`
+    pub fn gear_request(ctx: Context<GearRequest>, kind: u8, id: u16, arg: u8) -> Result<()> {
+        gear::do_gear_request(ctx, kind, id, arg)
+    }
+    pub fn retry_gear(ctx: Context<GearRequest>) -> Result<()> {
+        gear::do_retry_gear(ctx)
+    }
+    pub fn gear_apply(ctx: Context<GearApply>, randomness: [u8; 32], req: u32) -> Result<()> {
+        gear::do_gear_apply(&ctx.accounts.gear, &randomness, req)
+    }
+    /// LOCAL VALIDATOR ONLY (feature "local"): the admin stands in for the VRF oracle.
+    #[cfg(feature = "local")]
+    pub fn local_gear_apply(ctx: Context<LocalGear>, randomness: [u8; 32], req: u32) -> Result<()> {
+        require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
+        gear::do_gear_apply(&ctx.accounts.gear, &randomness, req)
+    }
+    /// LOCAL VALIDATOR ONLY (feature "local", never deployed): a Kit from before equipment, worn by hero `on` - 1 (0 = none)
+    #[cfg(feature = "local")]
+    pub fn local_kit(ctx: Context<LocalGrant>, tier: u8, uses: u8, on: u8) -> Result<()> {
+        require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
+        let mut k = [0u8; 16];
+        k[2..6].copy_from_slice(&[tier, 10, uses, 0]);
+        let s = &mut ctx.accounts.tower.load_mut()?.store;
+        store::put_item(s, 3, &k)?;
+        let n = s.n_kit as usize;
+        s.kit[n - 1].on = on;
+        Ok(())
+    }
+    /// LOCAL VALIDATOR ONLY (feature "local", never deployed): a test piece (tier 0 = none) and parts of a slot
+    #[cfg(feature = "local")]
+    pub fn local_gear_grant(ctx: Context<LocalGear>, slot: u8, tier: u8, parts: u8, seed: u32) -> Result<()> {
+        require_keys_eq!(ctx.accounts.season.admin, ctx.accounts.admin.key(), GameError::NotOwner);
+        gear::grant(&mut *ctx.accounts.gear.load_mut()?, slot, tier, parts, seed)
+    }
     /// TEE: one Crack step of a C Seal (paid now, rolled by the VRF callback `crack_apply`)
     /// TEE, owner or session key: the day's Overtime (working heroes who wear a Seal add their morning hours)
     pub fn overtime(ctx: Context<StoreAct>) -> Result<()> {
@@ -1099,7 +1146,7 @@ pub mod mochi_game {
     /// season's / day's floors
     #[cfg(feature = "bench")]
     /// `prof` = 1: also log the engine's compute profile of the fight (tower_fight PROF_* parts; adds the probes' own cost)
-    /// `gear`: per hero [seal?, line, grade D, roll, late, mutated, Kit tier, Kit line]; `supply`: [rule, ration, heart]
+    /// `gear`: per hero [seal?, line, grade D, roll, late, mutated, equipment u16 (packGear)]; `supply`: [rule, ration, heart]
     pub fn bench_tower(_ctx: Context<BenchSigner>, builds: [[u8; BUILD_BYTES]; 3], gear: [u8; 24], supply: [u8; 3], season: u32, day: u32, seed: u32, floor: u8, prof: u8) -> Result<()> {
         use mochi_engine::tower::*;
         #[cfg(feature = "cuprof")]
@@ -1110,15 +1157,16 @@ pub mod mochi_game {
             team.heroes[i] = TowerHero {
                 build: read_build(&builds[i]),
                 seal: if g[0] == 1 { Some(TowerSeal { line: g[1], grade_d: g[2] == 1, roll: g[3] as i64, late: g[4] == 1, mutated: g[5] == 1 }) } else { None },
-                kit_tier: g[6],
-                kit_line: g[7],
+                kit_tier: 0,
+                kit_line: 10,
+                gear: u16::from_le_bytes([g[6], g[7]]),
             };
         }
         team.supply_rule = supply[0];
         team.ration = supply[1] as i64;
         team.spare_heart = supply[2] as i64;
-        let floors = floors_for(season as u64, day as u64);
-        let mut c = climb_start(&team, BAND_FULL);
+        let floors = floors_for(season as u64, day as u64, true);
+        let mut c = climb_start(&team, BAND_FULL, true);
         c.fought = if floor == 255 { 0 } else { floor };
         // floor 255 = everything but the fight (the baseline: the transaction's compute minus it is the floor's)
         if floor != 255 {
@@ -1854,6 +1902,8 @@ pub const K_MARKET: u8 = 10;
 /// rules], rules = the `shard` arg): public (arena.rs). Kind 3 was the pool shard of layouts 1 to 8.
 pub const K_BUILDS: u8 = 11;
 pub const K_RUNS: u8 = 12;
+/// a wallet's Tower equipment (["gear", owner]): public (gear.rs)
+pub const K_GEAR: u8 = 13;
 
 /// the seeds (without bump) of kind `kind`'s PDA; Player / RunSecret use the signer's key
 fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey) -> Result<([&'a [u8]; 3], usize)> {
@@ -1869,6 +1919,7 @@ fn kind_seeds<'a>(kind: u8, s: &'a [u8; 4], sh: &'a [u8; 2], signer: &'a Pubkey)
         K_TOWER => ([b"tower", signer.as_ref(), &[]], 2),
         K_TSLICE => ([b"tslice", signer.as_ref(), sh], 3),
         K_TBOARD => ([b"tboard", s, &[]], 2),
+        K_GEAR => ([b"gear", signer.as_ref(), &[]], 2),
         K_MARKET => ([b"market", sh, &[]], 2),
         _ => return err!(GameError::BadAccount),
     })
@@ -2870,6 +2921,7 @@ mod tests {
         assert_eq!(8 + core::mem::size_of::<Profile>(), 1568);
         assert_eq!(8 + core::mem::size_of::<Tower>(), 3672);
         assert_eq!(SLICE_SIZE, 8920);
+        assert_eq!(8 + gear::GEAR_SIZE, 1008);
         assert_eq!(8 + ClaimReceipt::INIT_SPACE, 49);
         assert_eq!(8 + Wallet::INIT_SPACE, 48);
         // the name (claim_name): PlayerName + NameClaim, priced in the setup (setupCost.ts SIZES.pname / nameClaim)

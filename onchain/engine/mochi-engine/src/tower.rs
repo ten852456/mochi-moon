@@ -1,11 +1,11 @@
-//! The Tower climb (src/sim/tower.ts, rules 2 = Kit rules, the live ones): today's floors from the public day seed, and
+//! The Tower climb (src/sim/tower.ts; rules 2 = Kit, rules 3 = equipment, towerGear.ts): today's floors from the public day seed, and
 //! a climb of the team floor after floor with HP carried over, Seals, Kit, supplies, the rest every 5th floor. The climb
 //! is resumable (`ClimbState` + `climb_floor`), so the program can run one floor per transaction; `climb` runs it whole.
 use crate::data::*;
 use crate::fixed::{mul_p, rdiv, ONE};
 use crate::rng::{Fnv, Rng};
 use crate::tower_data::*;
-use crate::tower_fight::{tower_fight, BreakSeal, End, FightIn, FightOut, HeroIn, Start, TProbe};
+use crate::tower_fight::{tower_fight, BreakSeal, End, FightIn, FightOut, GearFight, HeroIn, Start, TProbe};
 use crate::types::Build;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,6 +18,8 @@ pub struct Floor {
     pub kind: u8,
     pub hp_p: i64,
     pub atk_p: i64,
+    /// equipment rules (rules 3): the team's equipment counts, its Kit does not
+    pub gear: bool,
 }
 
 /// drawMods: F11-20 get one modifier each; within a 5-floor block all differ and no two punish the same archetype
@@ -59,9 +61,9 @@ pub fn draw_mods(season: u64, day: u64) -> [u8; TOWER_FLOORS] {
     out
 }
 
-/// floorsFor (rules 2): bosses on F5 / F10 / F15 / F20, a normal monster from the floor's pool on the others (never the
+/// floorsFor (`gear` = rules 3, else rules 2): bosses on F5 / F10 / F15 / F20, a normal monster from the floor's pool on the others (never the
 /// same one twice in a row). Same season and day → the same floors for everyone.
-pub fn floors_for(season: u64, day: u64) -> [Floor; TOWER_FLOORS] {
+pub fn floors_for(season: u64, day: u64, gear: bool) -> [Floor; TOWER_FLOORS] {
     let mut rng = Rng::new(Fnv::new().s("tower-floors-v2").n(season).n(day).get());
     let mods = draw_mods(season, day);
     let mut out = [Floor::default(); TOWER_FLOORS];
@@ -86,22 +88,22 @@ pub fn floors_for(season: u64, day: u64) -> [Floor; TOWER_FLOORS] {
             id = if nok > 0 { ok[rng.int(nok as u32) as usize] } else { pool[rng.int(np as u32) as usize] };
         }
         prev = id;
-        out[n - 1] = Floor { n: n as u8, modi: mods[n - 1], monster: id, kind: MONSTERS[id as usize].kind, hp_p: FLOOR_HP_P[n - 1], atk_p: FLOOR_ATK_P[n - 1] };
+        out[n - 1] = Floor { n: n as u8, modi: mods[n - 1], monster: id, kind: MONSTERS[id as usize].kind, hp_p: if gear { GEAR_FLOOR_HP_P[n - 1] } else { FLOOR_HP_P[n - 1] }, atk_p: if gear { GEAR_FLOOR_ATK_P[n - 1] } else { FLOOR_ATK_P[n - 1] }, gear };
     }
     out
 }
 
-/// what a floor modifier does to the floor's enemy (modStart, rules 2)
-fn mod_start(m: u8, s: &mut Start, fatigue_at: &mut i64) {
+/// what a floor modifier does to the floor's enemy (modStart; soft = rules 3)
+fn mod_start(m: u8, s: &mut Start, fatigue_at: &mut i64, soft: bool) {
     match m {
         x if x == MOD_ARMORED => {
             s.take_p[0] = mul_p(s.take_p[0], MOD_ARMORED_TAKE);
             s.take_p[5] = mul_p(s.take_p[5], MOD_ARMORED_TAKE);
         }
         x if x == MOD_EVASIVE => s.dodge += MOD_EVASIVE_DODGE,
-        x if x == MOD_REGENERATING => s.regen_p += MOD_REGEN_P,
+        x if x == MOD_REGENERATING => s.regen_p += if soft { MOD_REGEN_SOFT } else { MOD_REGEN_P },
         x if x == MOD_FRENZIED => {
-            s.haste_p = MOD_FRENZY_HASTE;
+            s.haste_p = if soft { MOD_FRENZY_SOFT } else { MOD_FRENZY_HASTE };
             s.haste_t = MAX_TICKS;
         }
         x if x == MOD_JUGGERNAUT => {
@@ -110,7 +112,7 @@ fn mod_start(m: u8, s: &mut Start, fatigue_at: &mut i64) {
         }
         x if x == MOD_GLASS => {
             s.hp_p = mul_p(s.hp_p, MOD_GLASS_HP);
-            s.atk_p = mul_p(s.atk_p, MOD_GLASS_ATK);
+            s.atk_p = mul_p(s.atk_p, if soft { MOD_GLASS_ATK_SOFT } else { MOD_GLASS_ATK });
         }
         x if x == MOD_PURIFYING => {
             s.take_p[2] = mul_p(s.take_p[2], MOD_PURIFY_TAKE);
@@ -141,6 +143,49 @@ pub struct TowerHero {
     pub kit_tier: u8,
     /// a tier-3 Kit's line (LINE_NONE = none)
     pub kit_line: u8,
+    /// the working equipment worn (rules 3), packed as towerGear.ts packGear; 0 = none
+    pub gear: u16,
+}
+
+/// what a hero's equipment gives on a board column (towerGear.ts gearFx)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GearFx {
+    pub hp_p: i64,
+    pub atk_p: i64,
+    pub ration: i64,
+    pub fight: GearFight,
+}
+pub fn gear_fx(g: u16, band: u8) -> GearFx {
+    let mut out = GearFx { hp_p: ONE, atk_p: ONE, ration: 0, fight: GearFight::default() };
+    if g == 0 || band == BAND_PURE {
+        return out;
+    }
+    let bits = |at: u16, n: u16| ((g >> at) & ((1 << n) - 1)) as usize;
+    let tier = |t: usize| if band == BAND_FAIR && t > FAIR_TIER as usize { FAIR_TIER as usize } else { t };
+    let (w, a, c) = (bits(0, 2), bits(7, 2), bits(13, 2));
+    out.atk_p = ONE + GEAR_BASE[tier(w)];
+    out.hp_p = ONE + GEAR_BASE[tier(a)];
+    if bits(15, 1) == 0 {
+        out.fight.bar = CHARM_BAR[tier(c)] as u32;
+    } else {
+        out.ration = CHARM_RATION[tier(c)];
+    }
+    if band == BAND_FULL {
+        let step = |at: u16| core::cmp::min(bits(at, 3), SPECIAL_STEPS - 1);
+        let v = |x: i64| x as u32;
+        match bits(2, 2) {
+            0 => out.fight.boss = v(WEAPON_SP[0][w][step(4)]),
+            1 => out.fight.stagger = v(WEAPON_SP[1][w][step(4)]),
+            2 => out.fight.normal = v(WEAPON_SP[2][w][step(4)]),
+            _ => {}
+        }
+        if bits(9, 1) == 0 {
+            out.fight.front = v(ARMOUR_SP[0][a][step(10)]);
+        } else {
+            out.fight.low = v(ARMOUR_SP[1][a][step(10)]);
+        }
+    }
+    out
 }
 pub const SUPPLY_AUTO: u8 = 0;
 pub const SUPPLY_HEARTS: u8 = 1;
@@ -242,17 +287,18 @@ fn seals_of(team: &Team, band: u8) -> [Option<TowerSeal>; 3] {
     }
 }
 
-/// a climb's start (tower.ts climb, before the first floor). Panics on a team that is not 3 different heroes.
-pub fn climb_start(team: &Team, band: u8) -> ClimbState {
+/// a climb's start (tower.ts climb, before the first floor; `gear` = rules 3). Panics on a team that is not 3 different
+/// heroes.
+pub fn climb_start(team: &Team, band: u8, gear: bool) -> ClimbState {
     let h = &team.heroes;
     assert!(h[0].build.hero != h[1].build.hero && h[0].build.hero != h[2].build.hero && h[1].build.hero != h[2].build.hero, "tower: a team is 3 different heroes");
     let cap = BAND_CAP[band as usize];
     let mut c = ClimbState { band, ..ClimbState::default() };
     for i in 0..3 {
         let g = if band == BAND_PURE { ONE } else { core::cmp::min(cap, kit_mult(h[i].kit_tier, h[i].kit_line, h[i].build.hero)) };
-        c.hp_p[i] = g;
-        c.atk_p[i] = g;
-        c.max_hp[i] = core::cmp::max(1, mul_p(base_max_hp(&h[i].build), g));
+        let fx = gear_fx(h[i].gear, band);
+        (c.hp_p[i], c.atk_p[i]) = if gear { (fx.hp_p, fx.atk_p) } else { (g, g) };
+        c.max_hp[i] = core::cmp::max(1, mul_p(base_max_hp(&h[i].build), c.hp_p[i]));
         c.hp[i] = c.max_hp[i];
     }
     c.ration = if team.supply_rule == SUPPLY_AUTO { team.ration } else { 0 };
@@ -287,6 +333,9 @@ pub fn floor_begin(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &m
         mul_p(seal_scale(s, n), seal_link(&team.heroes[i].build, s.line))
     };
     let mut used_supply = false;
+    // equipment rules: what each hero wears; the team's best Ration charm counts
+    let fx: [GearFx; 3] = core::array::from_fn(|i| gear_fx(if fl.gear { team.heroes[i].gear } else { 0 }, c.band));
+    let ration_p = fx.iter().map(|x| x.ration).max().unwrap_or(0);
     // Ration at the floor start: one Ration heals every hero standing under half HP
     let low: [bool; 3] = core::array::from_fn(|i| c.hp[i] > 0 && c.hp[i] * ONE < RATION_BELOW * c.max_hp[i]);
     if low.iter().any(|&x| x) && c.ration > 0 {
@@ -295,7 +344,7 @@ pub fn floor_begin(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &m
         used_supply = true;
         for i in 0..3 {
             if low[i] {
-                c.hp[i] = core::cmp::min(c.max_hp[i], c.hp[i] + mul_p(c.max_hp[i], mul_p(RATION_HEAL, ONE)));
+                c.hp[i] = core::cmp::min(c.max_hp[i], c.hp[i] + mul_p(c.max_hp[i], mul_p(RATION_HEAL, ONE + ration_p)));
             }
         }
     }
@@ -304,13 +353,16 @@ pub fn floor_begin(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &m
         build: team.heroes[i].build,
         start: Start { hp: Some(core::cmp::max(1, c.hp[i])), hp_p: c.hp_p[i], atk_p: c.atk_p[i], ..Start::default() },
         down: c.hp[i] <= 0,
+        gear: fx[i].fight,
     });
     for i in 0..3 {
         let Some(s) = seals[i] else { continue };
-        // Coin: +1.5% damage per clean floor so far (no supply used); rules 2 clamps Kit and Coin together
+        // Coin: +1.5% damage per clean floor so far (no supply used); rules 2 clamps Kit and Coin together,
+        // equipment and Coin add up
         if s.line == 8 && c.clean_floors > 0 && c.hp[i] > 0 {
             let cc = core::cmp::min(mul_p(SEAL_COIN_MAX, k(i)), mul_p(SEAL_COIN_STEP, k(i)) * c.clean_floors);
-            heroes[i].start.atk_p = core::cmp::min(cap, mul_p(c.atk_p[i], ONE + cc));
+            let atk = mul_p(c.atk_p[i], ONE + cc);
+            heroes[i].start.atk_p = if fl.gear { atk } else { core::cmp::min(cap, atk) };
         }
         // Tick: the holder's top skill starts charged
         if s.line == 9 && c.hp[i] > 0 {
@@ -326,7 +378,7 @@ pub fn floor_begin(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, c: &m
     let mut foe = Start { hp_p: fl.hp_p, atk_p: fl.atk_p, ..Start::default() };
     let mut fatigue_at = 0;
     if fl.modi != 255 {
-        mod_start(fl.modi, &mut foe, &mut fatigue_at);
+        mod_start(fl.modi, &mut foe, &mut fatigue_at, fl.gear);
     }
     let mut bs = [BreakSeal::default(); 3];
     let mut nbs = 0;
@@ -423,7 +475,7 @@ pub fn floor_end(team: &Team, floors: &[Floor; TOWER_FLOORS], c: &mut ClimbState
 
 /// a whole climb (tower.ts climb): `up_to` = TOWER_FLOORS for a full climb
 pub fn climb(team: &Team, floors: &[Floor; TOWER_FLOORS], seed: u32, band: u8, up_to: usize) -> ClimbState {
-    let mut c = climb_start(team, band);
+    let mut c = climb_start(team, band, floors[0].gear);
     while climb_floor(team, floors, seed, &mut c, up_to, None) {}
     c
 }

@@ -35,6 +35,9 @@ pub const F_FIRST_SHIFT: u8 = 8;
 pub const F_FIRST_SHIFT_AT: u8 = 16;
 pub const F_HEAD: u8 = 32;
 pub const F_ROLLOVER: u8 = 64;
+// bit 128 is the program's own (lib.rs F_GUIDED): `flags` is full, new daily flags go to `day_flags`
+/// day_flags: today's 3-win egg of a Casual run was laid (2026-12-24)
+pub const DF_CASUAL_EGG3: u8 = 1;
 
 /// One player's town. Field order: 8-byte, 4-byte, 2-byte, 1-byte fields, so `repr(C)` adds no padding inside.
 #[repr(C)]
@@ -105,12 +108,14 @@ pub struct Farm {
     pub inc_kind: [u8; MACHINES_MAX],
     pub roll_tickets: u8,
     pub roll_damaged: u8,
+    /// DF_*: cleared every day (a padding byte before 2026-12-24: 0 in every town made before)
+    pub day_flags: u8,
     pub _pad: [u8; FARM_PAD],
 }
 const FARM_FIELDS: usize = 8 * (3 * N_B * MAX_JOBS + N_HEROES * N_B + N_B + 2 + NEST + 3 * MACHINES_MAX + 7 + COS_WORDS)
     + 4 * (3 + 2 + 4)
     + 2 * (N_B + 6 + N_HEROES * N_SLOTS)
-    + (2 * N_B * MAX_JOBS + N_B + 9 + NEST + 1 + MACHINES_MAX + 2);
+    + (2 * N_B * MAX_JOBS + N_B + 9 + NEST + 1 + MACHINES_MAX + 3);
 pub const FARM_PAD: usize = (8 - FARM_FIELDS % 8) % 8;
 pub const FARM_SIZE: usize = core::mem::size_of::<Farm>();
 const _: () = assert!(FARM_SIZE == FARM_FIELDS + FARM_PAD && core::mem::align_of::<Farm>() == 8);
@@ -451,6 +456,7 @@ impl Farm {
         self.shiny_rolls = 0;
         self.set_flag(F_CASUAL_TICKET, false);
         self.set_flag(F_CASUAL_EGG, false);
+        self.day_flags = 0;
     }
     /// stamp(): once a day; a full card pays crystal and takes hours off every hatching egg
     pub fn stamp(&mut self, now: i64) -> bool {
@@ -878,7 +884,7 @@ impl Farm {
                 self.inc_kind[s] = kind;
                 self.inc_from[s] = from;
                 self.inc_start[s] = c.now;
-                self.inc_ms[s] = INC_HOURS[kind as usize] * 3_600_000;
+                self.inc_ms[s] = INC_MIN[kind as usize] * 60_000;
                 Ok(0)
             }
             Op::BuildMachine => {
@@ -998,17 +1004,28 @@ impl Farm {
                 self.tickets += 1;
                 ticket = true;
             }
-        } else if wins >= CASUAL_TICKET_WINS {
-            // once a day: a full bag loses that day's egg (farm.ts runEnded, main 2026-12-03), it does not wait for a later run
-            if !self.flag(F_CASUAL_EGG) {
-                earned = 1;
+        } else {
+            // once a day each: a full bag loses that day's egg (farm.ts runEnded), it does not wait for a later run
+            let mut lay = [false; 2];
+            if wins >= EGG_WINS[0] && self.day_flags & DF_CASUAL_EGG3 == 0 {
+                self.day_flags |= DF_CASUAL_EGG3;
+                lay[0] = true;
+            }
+            if wins >= EGG_WINS[1] && !self.flag(F_CASUAL_EGG) {
                 self.set_flag(F_CASUAL_EGG, true);
+                lay[1] = true;
+            }
+            for (k, kind) in [EGG3, EGG10].into_iter().enumerate() {
+                if !lay[k] {
+                    continue;
+                }
+                earned += 1;
                 if (self.n_eggs as usize) < NEST {
-                    self.push_egg(EGG10, now);
-                    eggs = 1;
+                    self.push_egg(kind, now);
+                    eggs += 1;
                 }
             }
-            if !self.flag(F_CASUAL_TICKET) && (self.tickets as i64) < TICKET_HOLD {
+            if wins >= CASUAL_TICKET_WINS && !self.flag(F_CASUAL_TICKET) && (self.tickets as i64) < TICKET_HOLD {
                 self.tickets += 1;
                 self.set_flag(F_CASUAL_TICKET, true);
                 ticket = true;

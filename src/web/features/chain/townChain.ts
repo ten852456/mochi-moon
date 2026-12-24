@@ -10,7 +10,7 @@ import * as C from '../../../sim/cosmetics';
 import type { DailyClaim, DailyView, FarmOpReq, FarmView } from '../../app/api';
 import { DAILY_GIFTS, DAILY_STEPS, giftStep, giftWeek, type Gift } from '../../../shared/daily';
 import * as V from '../../../shared/vault';
-import { chainFound, chainParts, chainQuietRoll, chainSyncFail, chainTownConfirmed, chainTrack, setTownTail, townSettled, vrfRetry } from './chain';
+import { chainFound, chainParts, chainQuietRoll, chainSeason, chainSyncFail, chainTownConfirmed, chainTrack, seasonTowerV, setTownTail, townSettled, vrfRetry } from './chain';
 import { noRandomness } from './chainErrors';
 import { chainOvertime, chainOvertimeSeals } from './towerChain';
 import { encodeTownOps, farmOfBytes, FARM_SIZE, ROLLING_OPS, variantOf } from './farmBytes';
@@ -85,7 +85,7 @@ function viewOf(f: F.FarmState, stardust: number, mon: { points: number; players
     stardust, pass: !!f.pass,
     finds: f.finds ?? {}, shinies: f.shinies ?? [], findRolls: f.findRolls ?? 0,
     casualRuns: f.casualRuns ?? 0, casualTicket: !!f.casualTicket,
-    eggs: f.eggs.map((e) => ({ kind: F.eggKind(e), hours: F.INC_HOURS[F.eggKind(e)] })), cosmetics: f.cosmetics,
+    eggs: f.eggs.map((e) => ({ kind: F.eggKind(e), min: F.eggKind(e) === 3 && seasonTowerV(chainSeason()?.tower ?? 0) ? F.INC_MIN_OLD_3 : F.INC_MIN[F.eggKind(e)] })), cosmetics: f.cosmetics,
     odds: { 3: F.eggOdds(f, 3), 10: F.eggOdds(f, 10), tower: F.eggOdds(f, 'tower'), boss: F.eggOdds(f, 'boss') },
     machines: F.machineSlots(f).map((m) => (m ? { kind: F.eggKind(m.egg), left: Math.ceil(F.incLeft(m, now, 1)), total: Math.ceil(m.ms) } : null)),
     machineCost: F.machinesOf(f) < F.MACHINES_MAX ? F.MACHINE_COST[F.machinesOf(f)] : null,

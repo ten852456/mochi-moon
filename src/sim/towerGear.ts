@@ -92,10 +92,34 @@ export function gearFx(set: GearSet | undefined, band: Band): GearFx {
   return out;
 }
 
+/**
+ * A hero's working set as 16 bits (0 = nothing worn), as the chain keeps it for a climb (tower.rs GearSet): weapon tier
+ * (2), special (2), step (3); armour tier (2), special (1), step (3); charm tier (2), kind (1).
+ */
+export function packGear(s: GearSet | undefined): number {
+  let n = 0;
+  if (s?.weapon) n |= s.weapon.tier | (WEAPON_SPECIALS.indexOf((s.weapon.special?.id ?? 'boss') as WeaponSpecial) << 2) | ((s.weapon.special?.step ?? 0) << 4);
+  if (s?.armour) n |= (s.armour.tier << 7) | (ARMOUR_SPECIALS.indexOf((s.armour.special?.id ?? 'front') as ArmourSpecial) << 9) | ((s.armour.special?.step ?? 0) << 10);
+  if (s?.charm) n |= (s.charm.tier << 13) | (CHARM_KINDS.indexOf(s.charm.charm ?? 'bar') << 15);
+  return n;
+}
+export function unpackGear(n: number): GearSet {
+  const out: GearSet = {};
+  const w = n & 3, a = (n >> 7) & 3, c = (n >> 13) & 3;
+  if (w) out.weapon = { tier: w as GearTier, special: { id: WEAPON_SPECIALS[(n >> 2) & 3], step: (n >> 4) & 7 } };
+  if (a) out.armour = { tier: a as GearTier, special: { id: ARMOUR_SPECIALS[(n >> 9) & 1], step: (n >> 10) & 7 } };
+  if (c) out.charm = { tier: c as GearTier, charm: CHARM_KINDS[(n >> 15) & 1] };
+  return out;
+}
+
 // ---------- floors (rules 3) ----------
-/** monster HP and damage × this on each floor, on top of the floor scale: no early wall (F5 / F10), F20 stays for strong teams */
+/**
+ * Monster HP and damage × this on each floor, on top of the first floor scale. Tuned 2026-12-24 with
+ * `tools/sim/tower-curve.ts --gear` (the first curve let 77% of strong teams clear F20): bosses still ease in, F16+ needs
+ * T2, F20 is for T3 teams.
+ */
 export const FLOOR_CURVE: number[] = [
-  0.62, 0.63, 0.64, 0.66, 0.42, 0.55, 0.57, 0.59, 0.61, 0.44, 0.74, 0.77, 0.8, 0.82, 0.7, 0.84, 0.85, 0.86, 0.87, 0.86,
+  0.64, 0.68, 0.72, 0.76, 0.58, 0.82, 0.87, 0.92, 0.97, 0.78, 1.16, 1.23, 1.3, 1.37, 1.25, 1.55, 1.64, 1.73, 1.82, 2.1,
 ].map(P);
 
 // ---------- the guiding lantern ----------

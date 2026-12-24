@@ -4,7 +4,8 @@
 //   dump <i> <floor> <tick> [n]   print the TS digest rows of one floor of case i around a tick (debugging)
 //   stress <N> <out.txt>          N heavy teams for the compute bench (full gear on all three, both supplies, big
 //                                 builds): the same first six fields, no floors / result (tower_scan.rs, tower-bench.mts)
-// Line: head | seals | kits | build0 | build1 | build2 | floors | result | per floor: ticks hash
+// Half of the gen cases climb by the equipment rules (rules 3: head[8] = 3, the packed sets after the kits).
+// Line: head | seals | kits, equipment | build0 | build1 | build2 | floors | result | per floor: ticks hash
 import fs from 'node:fs';
 import { randomAiBuild } from '../../../src/sim/bot';
 import { HEROES } from '../../../src/sim/heroes';
@@ -17,6 +18,7 @@ import * as TW from '../../../src/sim/tower';
 import { towerFight } from '../../../src/sim/towerFight';
 import { MONSTERS } from '../../../src/sim/monsters';
 import { LINES, type Build, type Line } from '../../../src/sim/types';
+import * as TG from '../../../src/sim/towerGear';
 import { enc } from './enc.mts';
 
 const RULES: TW.SupplyRule[] = ['auto', 'heartsOnly', 'none'];
@@ -51,6 +53,17 @@ function botOf(hero: string, i: number, k: number): Build {
   return randomAiBuild(TW.TOWER_DAY, hashSeed('tw-bot', i, k));
 }
 
+/** each slot worn 3 times out of 4, any tier, special and step */
+function gearSet(g: Rng): TG.GearSet {
+  const out: TG.GearSet = {};
+  const tier = () => (1 + g.int(3)) as TG.GearTier;
+  if (g.next() < 0.75) out.weapon = { tier: tier(), special: { id: g.pick(TG.WEAPON_SPECIALS), step: g.int(TG.SPECIAL_STEPS) } };
+  if (g.next() < 0.75) out.armour = { tier: tier(), special: { id: g.pick(TG.ARMOUR_SPECIALS), step: g.int(TG.SPECIAL_STEPS) } };
+  if (g.next() < 0.75) out.charm = { tier: tier(), charm: g.pick(TG.CHARM_KINDS) };
+  if (JSON.stringify(TG.unpackGear(TG.packGear(out))) !== JSON.stringify(out)) throw new Error('packGear does not read back');
+  return out;
+}
+
 export function caseOf(i: number) {
   const rng = new Rng(hashSeed('tower-diff', i));
   const heroes = [...HEROES.map((h) => h.id)];
@@ -73,7 +86,15 @@ export function caseOf(i: number) {
   const seed = rng.int(4_294_967_295);
   const band = rng.pick(BANDS);
   const upTo = rng.next() < 0.1 ? 1 + rng.int(TW.TOWER_FLOORS) : TW.TOWER_FLOORS;
-  return { team, season, day, seed, band, upTo };
+  // its own dice, so the rules 2 cases stay what they were
+  const rules: TW.TowerRules = i % 4 >= 2 ? 3 : 2;
+  const g = new Rng(hashSeed('tower-diff-gear', i));
+  for (const h of team.heroes) {
+    const set = gearSet(g);
+    // a few rules 2 teams wear equipment too: it must count for nothing there
+    if (rules === 3 || g.next() < 0.1) h.gear = set;
+  }
+  return { team, season, day, seed, band, upTo, rules };
 }
 
 type Case = ReturnType<typeof caseOf>;
@@ -84,7 +105,7 @@ const mix = (h: number, x: number) => {
 };
 
 export function run(c: Case, keep?: { floor: number; rows: number[][] }) {
-  const floors = TW.floorsFor(c.season, c.day, 2);
+  const floors = TW.floorsFor(c.season, c.day, c.rules);
   const climb = TW.climb(c.team, floors, c.seed, { band: c.band, upTo: c.upTo });
   let nonInt = 0;
   const per = climb.floors.map((f, k) => {
@@ -137,12 +158,12 @@ if (mode === 'gen') {
     ticks += r.per.reduce((a, p) => a + p[0], 0);
     reached[r.climb.reached]++;
     for (const f of r.climb.floors) for (const tk of f.tokens) if (tk.k === 'fired') fired[tk.seal] = (fired[tk.seal] ?? 0) + 1;
-    const head = [c.season, c.day, c.seed, BANDS.indexOf(c.band), c.upTo, RULES.indexOf(c.team.supplyRule), c.team.supplies.ration, c.team.supplies.spareHeart];
+    const head = [c.season, c.day, c.seed, BANDS.indexOf(c.band), c.upTo, RULES.indexOf(c.team.supplyRule), c.team.supplies.ration, c.team.supplies.spareHeart, c.rules];
     const fl = r.floors.flatMap((f) => [MONSTERS.findIndex((m) => m.id === f.monster), f.mods.length ? TW.MODS.indexOf(f.mods[0]) : 255]);
     const cl = r.climb;
     const res = [cl.reached, cl.floors.length, cl.used.ration, cl.used.spareHeart, r.score, ...cl.hp];
     lines.push([
-      ...head, '|', ...c.team.heroes.flatMap((h) => sealEnc(h.seal)), '|', ...c.team.heroes.flatMap((h) => kitEnc(h.kit)), '|',
+      ...head, '|', ...c.team.heroes.flatMap((h) => sealEnc(h.seal)), '|', ...c.team.heroes.flatMap((h) => kitEnc(h.kit)), ...c.team.heroes.map((h) => TG.packGear(h.gear)), '|',
       ...enc(c.team.heroes[0].build), '|', ...enc(c.team.heroes[1].build), '|', ...enc(c.team.heroes[2].build), '|',
       ...fl, '|', ...res, '|', ...r.per.flat(),
     ].join(' '));

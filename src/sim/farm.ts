@@ -177,8 +177,14 @@ export const FIRST_SHIFT_WINDOW_MS = 2 * 60_000;
  * machines 2 and 3 are built with town resources. Cosmetic only, never sold or traded.
  */
 export const EGG_WINS = [3, 10];
-/** game hours an egg takes in a machine, by its win mark (numbers to tune) */
-export const INC_HOURS: Record<C.EggKind, number> = { 3: 12, 10: 24, tower: 16, boss: 24 };
+/**
+ * Game minutes an egg takes in a machine, by its kind. The common (3-win) egg: 15 minutes (owner 2026-12-24, was 12 h),
+ * so a run's egg can hatch in the same sitting; the rarer eggs stay a reason to come back. An egg already in a machine
+ * keeps the time it started with. FARM_VERSION stays: the chain program refuses a town of another version.
+ */
+export const INC_MIN: Record<C.EggKind, number> = { 3: 15, 10: 24 * 60, tower: 16 * 60, boss: 24 * 60 };
+/** the 3-win egg before 2026-12-24: what a chain season made by an older program still takes */
+export const INC_MIN_OLD_3 = 12 * 60;
 /** what machine 2 and 3 cost to build (machine 1 is free; numbers to tune) */
 export const MACHINE_COST: Partial<Record<Res, number>>[] = [{}, { wood: 300, ore: 200 }, { wood: 800, ore: 600, crystal: 20 }];
 export const MACHINES_MAX = 3;
@@ -250,6 +256,8 @@ export interface FarmState {
   casualRuns?: number;
   casualTicket?: true;
   casualEgg?: true;
+  /** today's 3-win egg of a Casual run already earned */
+  casualEgg3?: true;
   /** lucky finds: count per find id, find rolls used today, part of an hour carried to the next collect */
   finds?: Record<string, number>;
   findRolls?: number;
@@ -338,6 +346,7 @@ export function rollDay(f: FarmState, now: number) {
   Object.assign(f, { day: d, free: Math.min(FREE_BANK, f.free + FREE_RUNS * days), crafted: 0, casualRuns: 0, findRolls: 0, shinyRolls: 0 });
   delete f.casualTicket;
   delete f.casualEgg;
+  delete f.casualEgg3;
 }
 
 /** Any collect or run stamps today once. A full card pays out and starts a new one. Returns true on a payout. */
@@ -489,7 +498,7 @@ export function machineSlots(f: FarmState): (Inc | null)[] {
  * (`h` of `need`): half done = half the timer, a ready one hatches at once.
  */
 export function incMs(e: Egg): number {
-  const full = INC_HOURS[eggKind(e)] * H;
+  const full = INC_MIN[eggKind(e)] * 60_000;
   if (!(e.need > 0) || !(e.h > 0)) return full;
   return Math.floor((full * (e.need - Math.min(e.h, e.need))) / e.need);
 }
@@ -575,7 +584,8 @@ export const stardustMult = (mode: Mode, nth: number) =>
 
 /**
  * A run ended: tickets and eggs by mode. Ranked: eggs at the 3 and 10 win marks, the ticket back at 7+ wins.
- * Casual: an egg only for a 10-win run, once a day; the first 10-win casual run of the day earns a ticket.
+ * Casual (Sprint too): the day's first run with 3+ wins lays a 3-win egg (owner 2026-12-24), the day's first 10-win run a
+ * 10-win egg and a ticket.
  */
 export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): { eggs: number; kinds: C.EggKind[]; missed: number; ticket: boolean } {
   rollDay(f, now);
@@ -587,17 +597,18 @@ export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): {
     eggs = eggsFor(f, wins, now);
     earned = EGG_WINS.filter((w) => wins >= w).length;
     if (wins >= RANKED_REFUND_WINS && f.tickets < TICKET_HOLD) (f.tickets++, (ticket = true));
-  } else if (wins >= CASUAL_TICKET_WINS) {
-    // once a day: a full bag loses that day's egg (and says so), it does not wait for a later run
-    if (!f.casualEgg) {
-      earned = 1;
-      f.casualEgg = true;
+  } else {
+    // once a day each: a full bag loses that day's egg (and says so), it does not wait for a later run
+    for (const [w, key] of [[3, 'casualEgg3'], [10, 'casualEgg']] as const) {
+      if (wins < w || f[key]) continue;
+      earned++;
+      f[key] = true;
       if (f.eggs.length < NEST) {
-        f.eggs.push({ h: 0, need: EGG_HOURS[10], from: now, kind: 10 });
-        eggs = 1;
+        f.eggs.push({ h: 0, need: EGG_HOURS[w], from: now, kind: w });
+        eggs++;
       }
     }
-    if (!f.casualTicket && f.tickets < TICKET_HOLD) {
+    if (wins >= CASUAL_TICKET_WINS && !f.casualTicket && f.tickets < TICKET_HOLD) {
       f.tickets++;
       f.casualTicket = true;
       ticket = true;

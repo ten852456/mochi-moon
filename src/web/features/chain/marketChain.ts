@@ -5,7 +5,7 @@
 import { PublicKey } from '@solana/web3.js';
 import type { Line } from '../../../sim/types';
 import type { MarketOpReq, MarketView, VaultView } from '../../app/api';
-import { chainParts, townSettled } from './chain';
+import { chainGearOn, chainParts, townSettled } from './chain';
 import { chainFarm } from './townChain';
 import { chainVault, itemNo, kitOf, le16, le32, readTower, sealOf, storeOf } from './towerChain';
 
@@ -90,7 +90,8 @@ async function view(): Promise<MarketView> {
         id: s.id, key: s.bright ? `bright:${s.line}` : `seal:${s.line}:${s.roll}`, line: s.line as Line, roll: s.roll,
         ...(s.bright ? { bright: s.bright } : {}), ...(s.mutated ? { mutated: true } : {}),
       })),
-      kit: st.kit.filter((k) => k.tradable).map((k) => ({ id: k.id, key: k.tier === 3 && k.line ? `kit3:${k.line}` : 'kit2', tier: k.tier, uses: k.uses, ...(k.line ? { line: k.line } : {}) })),
+      // equipment replaced the Kit: the program takes no new Kit listing
+      kit: (chainGearOn() ? [] : st.kit).filter((k) => k.tradable).map((k) => ({ id: k.id, key: k.tier === 3 && k.line ? `kit3:${k.line}` : 'kit2', tier: k.tier, uses: k.uses, ...(k.line ? { line: k.line } : {}) })),
     },
     listings: list.filter((r) => r.seller === me).map((r) => ({ id: rowId(r), key: keyOf(r.kind, r.item), price: r.price, t: r.t })),
   };

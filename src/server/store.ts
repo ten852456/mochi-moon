@@ -35,8 +35,8 @@ export const SEASON = (process.env.SEASON ?? 's1').slice(0, 16);
 /** Tower equipment replaces Kit (docs/design/TOWER_GEAR.md). Off until every part of it is merged. */
 export const GEAR_ON = process.env.TOWER_GEAR === 'on';
 /** rules 3 floors score on their own board: their results do not compare with rules 2 */
-/** rules 2 since the tower balance of 2026-12-10 (tower fight v2: harder floors) scores on a fresh board, `@v2.1` */
-export const TOWER_BOARD = `${SEASON}@v${GEAR_ON ? 3 : '2.1'}`;
+/** tower fight v3 (2026-12-24: harder floors) scores on fresh boards: `@v2.2` with Kit, `@v3.1` with equipment */
+export const TOWER_BOARD = `${SEASON}@v${GEAR_ON ? '3.1' : '2.2'}`;
 
 export type BotTier = 'easy' | 'normal' | 'hard';
 

@@ -36,6 +36,7 @@ fn team_of(p: &[Vec<i64>]) -> Team {
             seal: if s[0] == 1 { Some(TowerSeal { line: s[1] as u8, grade_d: s[2] == 1, roll: s[3], late: s[4] == 1, mutated: s[5] == 1 }) } else { None },
             kit_tier: kit[0] as u8,
             kit_line: kit[1] as u8,
+            gear: p[2].get(6 + k).copied().unwrap_or(0) as u16,
         };
     }
     team
@@ -64,20 +65,20 @@ fn chunked_fights_equal_one_go() {
         let h = &p[0];
         let (season, day, seed, band, up_to) = (h[0] as u64, h[1] as u64, h[2] as u32, h[3] as u8, h[4] as usize);
         let team = team_of(&p);
-        let floors = floors_for(season, day);
+        let floors = floors_for(season, day, h.get(8) == Some(&3));
         // one go
-        let mut a = climb_start(&team, band);
+        let mut a = climb_start(&team, band, floors[0].gear);
         let mut outs_a: Vec<FightOut> = vec![];
         while let Some(input) = floor_begin(&team, &floors, seed, &mut a, up_to) {
             let r = mochi_engine::tower_fight::tower_fight(&input, None);
             outs_a.push(r);
             floor_end(&team, &floors, &mut a, up_to, &r);
         }
-        let mut whole = climb_start(&team, band);
+        let mut whole = climb_start(&team, band, floors[0].gear);
         while climb_floor(&team, &floors, seed, &mut whole, up_to, None) {}
         assert_eq!(a, whole, "case {ci}: floor_begin + floor_end differ from climb_floor");
         // in chunks, the state moved between buffers like account data between transactions
-        let mut b = climb_start(&team, band);
+        let mut b = climb_start(&team, band, floors[0].gear);
         let mut k = 0;
         while let Some(input) = floor_begin(&team, &floors, seed, &mut b, up_to) {
             let mut acc = buffer();
@@ -118,4 +119,10 @@ fn chunked_fights_equal_one_go() {
         climbs += 1;
     }
     println!("chunked = one go: {climbs} climbs, {fights} floor fights in {chunks} chunks ({multi} fights cut up), TSIM_SIZE {TSIM_SIZE} B");
+}
+
+/// the wallets' fight slices on chain were made for exactly this size (climb.rs SLICE_SIZE 8,920 × 3)
+#[test]
+fn fight_state_fits_the_slices_made_before_equipment() {
+    assert_eq!((TSIM_SIZE.div_ceil(3) + 7) / 8 * 8, 8920);
 }

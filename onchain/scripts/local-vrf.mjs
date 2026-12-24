@@ -8,6 +8,7 @@
 //   - a town request waiting for its roll (Profile pend_state 1) → local_farm_apply(random 32 bytes, req)
 //     (a town turning over from the season before passes that season's monument: the season the Config named before)
 //   - a counted Tower climb waiting for its seed (Tower state 1)  → local_tower_seed(random 32 bytes, climb_no)
+//   - an equipment roll waiting (Gear req_kind)                  → local_gear_apply(random 32 bytes, req)
 //   - a Seal's Crack step waiting for its roll (store crack_state 1) → local_crack_apply(random 32 bytes, req)
 // with fresh crypto randomness, signed by the season admin. On devnet / mainnet the VRF program does this.
 //   node onchain/scripts/local-vrf.mjs [--once]
@@ -39,6 +40,9 @@ const R = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: false }
 const OFF = { owner: 8 + 40, season: 8 + 204, runNo: 8 + 208, pendReq: 8 + 236, status: 8 + 253, pendCode: 8 + 260, pendState: 8 + 263, rules: 8 + 6404, candN: 8 + 6706, cand: 8 + 6716 };
 const PLAYER_DISC = crypto.createHash('sha256').update('account:Player').digest().subarray(0, 8);
 const PROFILE_DISC = crypto.createHash('sha256').update('account:Profile').digest().subarray(0, 8);
+/** Gear (gear.rs): offsets with the discriminator */
+const GEAR = { req: 52, reqKind: 76 };
+const GEAR_DISC = crypto.createHash('sha256').update('account:Gear').digest().subarray(0, 8);
 const TOWER_DISC = crypto.createHash('sha256').update('account:Tower').digest().subarray(0, 8);
 // Profile (town.rs) and Tower (climb.rs) offsets, +8 discriminator
 const PROF = { pendReq: 8 + 100, pendState: 8 + 116 };
@@ -97,6 +101,14 @@ for (;;) {
     const apply = (prev) => send('local_farm_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(PROF.pendReq))], [R(admin.publicKey, true), W(pubkey), R(season), W(monument), R(prev)]);
     await apply(monument).catch((e) => (prevMonument.equals(monument) ? Promise.reject(e) : apply(prevMonument)))
       .then(() => console.log('answered town request', key)).catch((e) => console.error(key, e.message));
+  }
+  for (const { pubkey, account } of await ofKind(GEAR_DISC)) {
+    const d = account.data;
+    if (!d[GEAR.reqKind]) continue;
+    const key = `gear:${pubkey}:${d.readUInt32LE(GEAR.req)}`;
+    if (answered.has(key)) continue;
+    answered.add(key);
+    await send('local_gear_apply', [crypto.randomBytes(32), u32(d.readUInt32LE(GEAR.req))], [R(admin.publicKey, true), R(season), W(pubkey)]).then(() => console.log('answered equipment roll', key)).catch((e) => console.error(key, e.message));
   }
   for (const { pubkey, account } of await ofKind(TOWER_DISC)) {
     const d = account.data;

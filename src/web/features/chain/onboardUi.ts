@@ -160,7 +160,7 @@ export async function onboardSetup(plan: SetupPlan): Promise<SetupChoice> {
         ${plan.fresh ? `<li>${L('บัญชีซีซันของคุณ', 'Your season account')}</li>` : ''}
         <li>${L('เมือง และหอคอยของคุณ (บันทึกฮีโร่ทุกตัวที่เล่น)', 'Your town and your Tower (the Hero Book of every hero you play)')}</li>
         ${name ? `<li>${L('ชื่อ', 'Your name')} <b>${esc(name)}</b>#????</li>` : ''}
-        ${storage ? `<li>${L('พื้นที่ไฟต์หอคอย (ไม่ต้องอนุมัติอีกตอนปีนหอคอยครั้งแรก)', 'Tower fight storage (no extra approval before your first Tower climb)')}</li>` : ''}
+        ${storage ? `<li>${L('พื้นที่ไฟต์และอุปกรณ์หอคอย (ไม่ต้องอนุมัติอีกตอนปีนหอคอยครั้งแรก)', 'Tower fight and equipment storage (no extra approval before your first Tower climb)')}</li>` : ''}
         <li>${L(`กุญแจเกมของเบราว์เซอร์นี้ ${plan.sessionDays} วัน`, `This browser's game key for ${plan.sessionDays} days`)}</li>
       </ul></div>
       <p>${L('ค่าเก็บข้อมูลบนเชน', 'On-chain storage rent')}: <b>${sol(cost.total)} SOL</b> <span class="ob-note">${L('(ส่วนหนึ่งได้คืนตอนจบซีซัน)', '(part of it comes back at season end)')}</span></p>

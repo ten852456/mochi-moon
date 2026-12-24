@@ -354,8 +354,8 @@ ranked) and a mockup (claude.ai artifact "Mochi Moon town hub redesign"); owner 
   preview** (`roomsUI.ts`, looks in `art/outfits.ts`): an owned hero at the mirror, 8 looks made from chibi parts, each
   tagged with where it is planned to come from (work egg, Tower floor, other), and the egg cosmetics you have. Nothing
   is owned, worn, saved or sent; wearing outfits is planned for later (owner, 2026-12-02).
-- **Casual free + Ranked ticket.** Casual: free, unlimited, stardust ×0.5 (×0.25 after 3 a day), an egg and a
-  ticket for the first 10-win casual run of a day, off the leaderboard. Ranked: 1 ticket per run, 1 free ticket a
+- **Casual free + Ranked ticket.** Casual: free, unlimited, stardust ×0.5 (×0.25 after 3 a day), a 3-win egg
+  for the first 3+ win casual run of a day (2026-12-24), a 10-win egg and a ticket for the first 10-win one, off the leaderboard. Ranked: 1 ticket per run, 1 free ticket a
   day (bank 3), crafted tickets (30 wood + 20 ore, 4 a day, hold 8), 7+ wins refunds the ticket, stardust ×1.2,
   eggs at 3 and 10 wins, the leaderboard and prizes. A tutorial run is always casual. Casual and Ranked share one
   ghost pool (few players).

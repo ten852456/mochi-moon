@@ -45,8 +45,8 @@ const onboard = SC.setupCost({ rate: DEV, make: [...base, 'name'], delegate: bas
 check('devnet one-time setup (accounts + Tower + name, 3 transactions, 1 approval): 57,242,706 (0.0572 SOL)', onboard.total === 57_242_706, `${onboard.total}`);
 check('it must hold the season account\'s delegation buffer on top (20,455,800), back in the same transaction', onboard.need === onboard.total + 20_455_800, `${onboard.need}`);
 check('the game key gets nothing in TEE mode', !onboard.lines.some((l) => l.back === 'logout'));
-const full = SC.setupCost({ rate: DEV, make: [...base, 'name', 'slice', 'slice', 'slice'], delegate: [...base, 'slice', 'slice', 'slice'], topUp: 0, txs: 5 });
-check('devnet full setup (+ Tower fight storage, 5 transactions, still 1 approval): 136,702,954 (0.1367 SOL)', full.total === 136_702_954, `${full.total}`);
+const full = SC.setupCost({ rate: DEV, make: [...base, 'name', 'slice', 'slice', 'slice', 'gear'], delegate: [...base, 'slice', 'slice', 'slice', 'gear'], topUp: 0, txs: 5 });
+check('devnet full setup (+ Tower fight storage and equipment, 5 transactions, still 1 approval): 142,757,290 (0.1428 SOL)', full.total === 142_757_290, `${full.total}`);
 check('the funding guidance holds: 0.1 SOL covers the setup, 0.2 SOL the full setup', onboard.need < 0.1e9 && full.need < 0.2e9 && full.need > 0.1e9, `${SC.sol(onboard.need)} / ${SC.sol(full.need)}`);
 check('the season account and secret rent come back at season end; the deposits are spent', sum(onboard, (l) => l.back === 'season end') === SC.rentOf(DEV, 7816) + SC.rentOf(DEV, 128) + SC.rentOf(DEV, 1848) && sum(onboard, (l) => l.what.includes('deposit')) === 12_667_200 + 459 * 6960);
 

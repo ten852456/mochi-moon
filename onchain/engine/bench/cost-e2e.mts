@@ -201,6 +201,8 @@ try {
     const sl = await c.getMultipleAccountsInfo(keys);
     check('fight storage: 3 slices made, the program\'s, 8,920 B (also the one someone sent lamports to)', sl.every((x) => !!x && x.owner.equals(PROGRAM) && x.data.length === SC.SIZES.slice));
     check('fight storage: the wallet paid the priced cost (less the lamports already on the address)', b0 - b1 === cost.total - gift, `paid ${b0 - b1}, priced ${cost.total} (${sol(cost.total)} SOL)`);
+    const ga = await c.getAccountInfo(P.gearPda());
+    check('Tower storage: the equipment account is made with it, the program\'s, 1,008 B', !!ga && ga.owner.equals(PROGRAM) && ga.data.length === SC.SIZES.gear);
     const b2 = await bal(A.publicKey);
     await C.chainEnsureSlices();
     const again = await fails(() => send([A], [mk('init_tower_slices', [], [W(A.publicKey, true), W(keys[0]), W(keys[1]), W(keys[2]), sys])]));

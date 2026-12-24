@@ -133,7 +133,7 @@ export const wikiFacts = () => {
       levelStep: pct(F.LEVEL_STEP), stamps: F.STAMPS, stampsNew: F.STAMPS_NEW, stampReward: F.STAMP_REWARD,
     },
     eggs: {
-      kinds: C.EGG_KINDS.map(String), table: C.EGG_TABLE, hours: F.INC_HOURS, machines: F.MACHINE_COST, nest: F.NEST,
+      kinds: C.EGG_KINDS.map(String), table: C.EGG_TABLE, mins: F.INC_MIN, machines: F.MACHINE_COST, nest: F.NEST,
       towerMax: pct(C.TOWER_DROP_MAX), pityEpic: C.PITY_EPIC, pityLegend: C.PITY_LEGEND, dupe: C.DUPE_STARDUST, wear: C.WEAR_COST,
       colours: C.COLOURS, rarityOfColour: C.COLOUR_RARITY, parts: C.PARTS.length, slots: C.COS_SLOTS.length,
     },

@@ -321,7 +321,8 @@ check('a Sprint run end pays the Sprint table (times the Casual multiplier)', fs
 check('a Sprint build is not kept as a Hero Book Save (it never reaches the Tower)', !db.vaults['sp-sprint-1'].saves.knight && !db.vaults['sp-sprint-1'].pending.knight && jf.reward.saved === undefined);
 check('a Sprint adds 1 line rank', jf.reward.lineRank === 1, jf.reward);
 check('the Seal follows the Sprint rule (a clear with 2 losses or fewer)', !!jf.reward.seal === (ps.s.wins === 5 && ps.s.losses <= 2), { seal: jf.reward.seal, wins: ps.s.wins, losses: ps.s.losses });
-check('no egg, no ticket, no 10-win count from a Sprint', !jf.reward.eggs && !jf.reward.ticket && !db.players['sp-sprint-1'].tenWins && db.players['sp-sprint-1'].best === undefined);
+// owner 2026-12-24: the day's first Casual run with 3+ wins lays a 3-win egg, a Sprint too
+check('a Sprint with 3+ wins lays the day\'s 3-win egg; no ticket, no 10-win count', (jf.reward.eggs ?? 0) === (ps.s.wins >= 3 ? 1 : 0) && (ps.s.wins < 3 || jf.reward.eggKinds.join() === '3') && !jf.reward.ticket && !db.players['sp-sprint-1'].tenWins && db.players['sp-sprint-1'].best === undefined);
 const fc = finish('sp-classic-1', pc.s);
 const jc = fc.json as J;
 check('a Classic run end is as before: the Classic table, the Save kept', fc.status === 200 && jc.reward.stardust === Math.round(runStardust('classic', pc.s.wins, pc.s.losses).stardust * stardustMult('casual', 1)) && jc.reward.rules === 'classic' && jc.reward.target === 10 && jc.run.rules === undefined && !!db.vaults['sp-classic-1'].saves.knight && jc.reward.saved === true, jc.reward);

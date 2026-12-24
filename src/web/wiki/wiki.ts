@@ -107,6 +107,7 @@ function arena() {
     if (w >= R.sealD) x.push(t(`ตรา${w >= R.sealC ? ' (C ถ้าแรงค์สายถึง ' + R.lineRankC + ')' : ' D'}`, `a Seal${w >= R.sealC ? ` (C at line rank ${R.lineRankC})` : ' (D)'}`));
     if (R.eggWins.includes(w)) x.push(t('แรงค์: ไข่', 'Ranked: an egg'));
     if (w === R.refund) x.push(t('แรงค์: คืนตั๋ว', 'Ranked: ticket back'));
+    if (w === R.eggWins[0]) x.push(t('ทั่วไป: ไข่ (ครั้งแรกของวัน)', 'Casual: an egg (first of the day)'));
     if (w === R.casualTicket) x.push(t('ทั่วไป: ไข่ + ตั๋ว (ครั้งแรกของวัน)', 'Casual: egg + ticket (first of the day)'));
     return x.join(' · ');
   };
@@ -137,7 +138,7 @@ function arena() {
     [
       [t('ค่าเข้า', 'Entry'), t('ฟรี ไม่จำกัด', 'free, unlimited'), t(`ตั๋ว 1 (ฟรีวันละ ${R.freeRuns} เก็บได้ ${R.freeBank})`, `1 ticket (${R.freeRuns} free a day, banked up to ${R.freeBank})`)],
       [t('ผงดาว', 'Stardust'), t(`×${R.casual[0]} ใน ${R.casualFull} รอบแรกของวัน แล้ว ×${R.casual[1]}`, `×${R.casual[0]} for the first ${R.casualFull} runs a day, then ×${R.casual[1]}`), `×${R.ranked}`],
-      [t('ไข่', 'Eggs'), t(`ชนะ ${R.casualTicket} (ครั้งแรกของวัน)`, `${R.casualTicket} wins (first of the day)`), t(`ชนะ ${R.eggWins.join(' และ ')}`, `${R.eggWins.join(' and ')} wins`)],
+      [t('ไข่', 'Eggs'), t(`ชนะ ${R.eggWins.join(' และ ')} (อย่างละครั้งแรกของวัน)`, `${R.eggWins.join(' and ')} wins (the first of each a day)`), t(`ชนะ ${R.eggWins.join(' และ ')}`, `${R.eggWins.join(' and ')} wins`)],
       [t('ตั๋ว', 'Tickets'), t(`ชนะ ${R.casualTicket} ได้ 1 (ครั้งแรกของวัน)`, `1 for ${R.casualTicket} wins (first of the day)`), t(`ชนะ ${R.refund}+ คืนตั๋ว`, `${R.refund}+ wins give it back`)],
       [t('ฮีโร่ที่เลือกได้', 'Heroes on offer'), t(`ของเรา + ทดลองเล่น · ${RUN.guarantee} รอบแรกมีฮีโร่ของเราที่ยังไม่มีตราเสมอ`, `yours + trial · the first ${RUN.guarantee} runs always offer an owned hero with no Seal`), t('เซิร์ฟเวอร์สุ่ม เหมือนกันทุกคน', 'drawn by the server, the same for everyone')],
     ],
@@ -389,13 +390,14 @@ function eggs() {
   const kind = (k: string) => ({ '3': t('ไข่ชนะ 3', '3-win egg'), '10': t('ไข่ชนะ 10', '10-win egg'), tower: t('ไข่หอเวท', 'Tower egg'), boss: t('ไข่บอส', 'Boss egg') })[k] ?? k;
   const from = (k: string) => ({ '3': t('แรงค์ชนะ 3', 'Ranked, 3 wins'), '10': t('ชนะ 10 (แรงค์ หรือทั่วไปครั้งแรกของวัน)', '10 wins (Ranked, or Casual first of the day)'), tower: t('มอนสเตอร์ในการปีนนับผล', 'monsters in counted climbs'), boss: t('บอส F5/10/15/20', 'bosses F5/10/15/20') })[k] ?? k;
   const pc = (x: number) => `${Math.round(x * 100)}%`;
+  const hatchTime = (m: number) => (m < 60 ? t(`${m} นาที`, `${m} min`) : t(`${m / 60} ชม.`, `${m / 60} h`));
   return `
   ${status('on')}
   ${table(
     [t('ไข่', 'Egg'), t('ได้จาก', 'From'), t('ฟัก', 'Hatch'), 'Common', 'Rare', 'Epic', 'Legendary'],
     E.kinds.map((k) => {
       const tb = E.table[k as keyof typeof E.table];
-      return [`${icon('egg.webp')} ${kind(k)}`, from(k), t(`${E.hours[k as keyof typeof E.hours]} ชม.`, `${E.hours[k as keyof typeof E.hours]} h`), pc(tb.common), pc(tb.rare), pc(tb.epic), pc(tb.legendary)];
+      return [`${icon('egg.webp')} ${kind(k)}`, from(k), hatchTime(E.mins[k as keyof typeof E.mins]), pc(tb.common), pc(tb.rare), pc(tb.epic), pc(tb.legendary)];
     }),
   )}
   ${facts([

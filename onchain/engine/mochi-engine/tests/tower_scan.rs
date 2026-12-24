@@ -37,6 +37,7 @@ pub fn team_of(p: &[Vec<i64>]) -> Team {
             seal: if s[0] == 1 { Some(TowerSeal { line: s[1] as u8, grade_d: s[2] == 1, roll: s[3], late: s[4] == 1, mutated: s[5] == 1 }) } else { None },
             kit_tier: kit[0] as u8,
             kit_line: kit[1] as u8,
+            gear: p[2].get(6 + k).copied().unwrap_or(0) as u16,
         };
     }
     team
@@ -52,12 +53,12 @@ fn scan() {
     for (ci, line) in text.lines().enumerate() {
         let p: Vec<Vec<i64>> = line.split(" | ").map(|s| s.split(' ').map(|x| x.parse().unwrap()).collect()).collect();
         let team = team_of(&p);
-        let floors = floors_for(p[0][0] as u64, p[0][1] as u64);
+        let floors = floors_for(p[0][0] as u64, p[0][1] as u64, p[0].get(8) == Some(&3));
         for f in 0..20u8 {
             let mut best = u128::MAX;
             let mut ticks = 0;
             for _ in 0..3 {
-                let mut c = climb_start(&team, BAND_FULL);
+                let mut c = climb_start(&team, BAND_FULL, floors[0].gear);
                 c.fought = f;
                 let t0 = std::time::Instant::now();
                 climb_floor(&team, &floors, p[0][2] as u32, &mut c, 20, None);

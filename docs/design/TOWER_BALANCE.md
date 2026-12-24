@@ -107,6 +107,25 @@ Median seconds of a cleared fight, after (before): normal floors 6-19 s (6-19 s)
 The five archetypes of the older harness (`npx tsx tools/sim/tower.ts 7 40`, Fair band, day 9 bots, C7, Kit T2):
 medians freeze F14 → F12, bulwark F14 → F13, burst F14 → F13, gold F12 → F10, rot F8 → F8; F20 clears 0-2% → 0%.
 
+## v3: harder again (2026-12-24)
+
+Owner: "make tower balance more hard to climb". F1-5 stay (casual teams still pass F5 69% of the time); F6+ are higher
+and steeper. Numbers: `FLOOR_HP` / `FLOOR_ATK` in `tower.ts` (F10 ×1.85 / ×1.55, F15 ×2.75 / ×2.08, F20 ×4.4 / ×2.85);
+the v2 table stays as `FLOOR_HP_V2` / `FLOOR_ATK_V2` for chain seasons made by a v2 program (`floorsFor(…, { v: 2 })`).
+`npx tsx tools/sim/tower-curve.ts 10 60` (v2 → v3):
+
+| Profile | Median | F10+ | F15+ | Clears F20 |
+|---|---|---|---|---|
+| casual | F6 → F6 | 3% → 1% | 0% | 0% |
+| typical | F9 → F9 | 33% → 22% | 2% → 1% | 0% |
+| tester | F10 → F9 | 58% → 48% | 12% → 6% | 0% |
+| strong | F14 → F13 | 92% → 85% | 42% → 26% | 3% → 1% |
+| best | F19 → F19 | 99% → 97% | 88% → 81% | 25% → 12% |
+
+Equipment (rules 3, `--gear`): the first `FLOOR_CURVE` was far too easy (8 days × 30 teams: strong T2 teams cleared F20
+77% of the time, best T3 teams 97%). Retuned: typical T1 F12, tester T2 F14, strong T2 F16 (F20 3%), best T3 F19 (F20
+33%). A team with no equipment stops at F9, so equipment is what carries a player past F10.
+
 ## Versions, the board and the chain
 
 - `TOWER_FIGHT_VERSION` 1 → 2 (`towerFight.ts`). A saved climb stores each floor's monster numbers, so old climbs still

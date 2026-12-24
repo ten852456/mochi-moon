@@ -134,7 +134,7 @@ const setupIxs = (by: Keypair, id: number, secret: Buffer) => {
     ix('init_tower_board', [u32(id)], [p, W(s.board), sys, cf, sa]),
   ];
 };
-const profile = pda('profile', player.publicKey.toBuffer()), tower = pda('tower', player.publicKey.toBuffer());
+const profile = pda('profile', player.publicKey.toBuffer()), tower = pda('tower', player.publicKey.toBuffer()), gearAcc = pda('gear', player.publicKey.toBuffer());
 /** a town visit with no roll: send starter hero `hero` to building `b` (farm.rs decode_action code 0) */
 const farmAct = (seasonId: number, b: number, hero: number, signer = player) => {
   const ops = Buffer.from([0, b, hero]);
@@ -149,7 +149,7 @@ const farmTurn = async (seasonId: number, prev: number, seasonAdminKey: Keypair,
   await send([seasonAdminKey], ix('local_farm_apply', [crypto.randomBytes(32), u32(req)], [R(seasonAdminKey.publicKey, true), W(profile), R(seasonPda(seasonId)), mon, prevMon]));
 };
 const towerLock = (seasonId: number) =>
-  ix('tower_lock', [Buffer.from([0, 1, 2]), Buffer.from([0, 0, 0])], [W(player.publicKey, true), W(tower), R(profile), R(seasonPda(seasonId)), W(VRF_QUEUE), R(pda('identity')), R(VRF_PROGRAM), R(SLOT_HASHES), sys, R(config)]);
+  ix('tower_lock', [Buffer.from([0, 1, 2]), Buffer.from([0, 0, 0])], [W(player.publicKey, true), W(tower), R(profile), R(seasonPda(seasonId)), W(VRF_QUEUE), R(pda('identity')), R(VRF_PROGRAM), R(SLOT_HASHES), sys, R(config), W(gearAcc)]);
 const crackReq = (boardSeason: number) =>
   ix('crack_request', [u16(1)], [W(player.publicKey, true), W(tower), W(profile), R(pda('tboard', u32(boardSeason))), W(VRF_QUEUE), R(pda('identity')), R(VRF_PROGRAM), R(SLOT_HASHES), sys, R(config)]);
 const farmSeason = async () => {
@@ -199,7 +199,7 @@ console.log('\n4. Schedule and activate');
 await refused('activate a Draft', 'BadSeasonState', [admin], activate(admin, 1, 0));
 await refused('the operator schedules', 'NotAdmin', [operator], seasonAdmin('schedule_season', operator, 1));
 await must('the admin schedules season 1', [admin], seasonAdmin('schedule_season', admin, 1));
-await must('a player makes their town (Profile) and Tower', [player], ix('init_profile', [], [W(player.publicKey, true), W(profile), sys]), ix('init_tower', [], [W(player.publicKey, true), W(tower), sys]));
+await must('a player makes their town (Profile), Tower and equipment account', [player], ix('init_profile', [], [W(player.publicKey, true), W(profile), sys]), ix('init_tower', [], [W(player.publicKey, true), W(tower), sys]), ix('init_gear', [], [W(player.publicKey, true), W(gearAcc), sys]));
 await refused('town play in a Scheduled season', 'NotCurrentSeason', [player], farmAct(1, 0, 2));
 await must('anyone starts season 1 once its start came (the crank)', [stranger], activate(stranger, 1, 0));
 await refused('activate season 1 again', 'BadSeasonState', [stranger], activate(stranger, 1, 0));

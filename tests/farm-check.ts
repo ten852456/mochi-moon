@@ -142,8 +142,13 @@ const veteran = () => {
   check('ranked 6 wins: no ticket back', !F.runEnded(g, 'ranked', 6, T0).ticket);
   const c1 = F.runEnded(g, 'casual', 10, T0);
   const c2 = F.runEnded(g, 'casual', 10, T0);
-  check('casual: the first 10-win run of the day earns a ticket and an egg, the second nothing', c1.ticket && c1.eggs === 1 && !c2.ticket && !c2.eggs);
-  check('casual 9 wins: nothing', !F.runEnded(g, 'casual', 9, T0 + 24 * H).ticket);
+  check('casual: the first 10-win run of the day earns a ticket, a 3-win and a 10-win egg, the second nothing', c1.ticket && c1.kinds.join() === '3,10' && !c2.ticket && !c2.eggs);
+  const d1 = T0 + 24 * H;
+  g.eggs = [];
+  check('casual 2 wins: nothing', !F.runEnded(g, 'casual', 2, d1).eggs);
+  const e1 = F.runEnded(g, 'casual', 3, d1), e2 = F.runEnded(g, 'casual', 9, d1), e3 = F.runEnded(g, 'casual', 10, d1);
+  check('casual: the first 3+ win run of the day lays a 3-win egg, once a day; the 10-win egg still comes', e1.kinds.join() === '3' && !e1.ticket && !e2.eggs && !e2.missed && e3.kinds.join() === '10' && e3.ticket);
+  check('casual: a new day lays the 3-win egg again', F.runEnded(g, 'casual', 5, d1 + 24 * H).kinds.join() === '3');
 }
 
 // lucky finds: one roll per whole hero-hour, capped per day
@@ -263,8 +268,8 @@ const veteran = () => {
   check('a 3-win egg never gives a Legendary', F.eggOdds(f, 3).find((o) => o.rarity === 'legendary')!.p === 0);
   const g = F.hatch(f, 0, T0 + 24 * H, 1, 0.01, 0.5);
   check('hatch gives a part in a colour, Common on a low roll, and frees the machine', typeof g !== 'string' && !!CS.parseVariant(g.got) && g.rarity === 'common' && f.cosmetics.includes(g.got) && !g.dupe && F.machineSlots(f)[0] === null);
-  check('an old egg keeps its work-hours as a share of the timer: half done = half, ready = none', F.incMs({ h: 60, need: 120, from: T0 }) === 12 * H && F.incMs({ h: 120, need: 120, from: T0 }) === 0 && F.incMs({ h: 0, need: 48, from: T0 }) === 12 * H);
-  check('a new egg takes the full timer', F.incMs({ h: 0, need: 0, from: T0, kind: 'boss' }) === 24 * H && F.incMs({ h: 0, need: 48, from: T0, kind: 3 }) === 12 * H);
+  check('an old egg keeps its work-hours as a share of the timer: half done = half, ready = none', F.incMs({ h: 60, need: 120, from: T0 }) === 12 * H && F.incMs({ h: 120, need: 120, from: T0 }) === 0 && F.incMs({ h: 0, need: 48, from: T0 }) === 15 * 60_000);
+  check('a new egg takes the full timer', F.incMs({ h: 0, need: 0, from: T0, kind: 'boss' }) === 24 * H && F.incMs({ h: 0, need: 48, from: T0, kind: 3 }) === 15 * 60_000);
   {
     const o = veteran();
     o.eggs = [{ h: 10, need: 120, from: T0 }];
@@ -293,7 +298,7 @@ const veteran = () => {
   F.eggsFor(f, 3, T0);
   op(f, { op: 'incubate', egg: 0, slot: 1 }, T0);
   op(f, { op: 'incubate', egg: 0, slot: 2 }, T0);
-  check('two machines hatch side by side (12 h each for 3-win eggs)', [1, 2].every((i) => F.incLeft(F.machineSlots(f)[i]!, T0 + 12 * H) === 0));
+  check('two machines hatch side by side (15 min each for 3-win eggs)', [1, 2].every((i) => F.incLeft(F.machineSlots(f)[i]!, T0 + 15 * 60_000) === 0 && F.incLeft(F.machineSlots(f)[i]!, T0 + 14 * 60_000) === 60_000));
   // the stamp card's egg reward takes 24 h off every hatching egg
   const s = veteran();
   F.eggsFor(s, 10, T0);
@@ -337,7 +342,7 @@ const veteran = () => {
   check('tower drop: the bag holds 8, the rest are reported lost', f.eggs.length === F.NEST && F.NEST === 8 && all.missed === 4);
   const g = veteran();
   check('tower drop: an unlucky climb gets none', F.towerEggs(g, floors, () => 0.99, T0).got.length === 0 && g.eggs.length === 0);
-  check('tower and boss eggs hatch in 16 h and 24 h', F.INC_HOURS.tower === 16 && F.INC_HOURS.boss === 24);
+  check('tower and boss eggs hatch in 16 h and 24 h', F.INC_MIN.tower === 16 * 60 && F.INC_MIN.boss === 24 * 60);
   check('a Boss egg is luckier than a Tower egg', CS.EGG_TABLE.boss.legendary > CS.EGG_TABLE.tower.legendary && CS.EGG_TABLE.boss.common < CS.EGG_TABLE.tower.common);
   // the run end reports the eggs it laid and the ones a full bag lost
   const h = veteran();
@@ -349,7 +354,7 @@ const veteran = () => {
   const lost = F.runEnded(h, 'casual', 10, T0);
   h.eggs.pop();
   const again = F.runEnded(h, 'casual', 10, T0);
-  check('casual: a full bag loses that day egg, a later run that day gets none', lost.missed === 1 && lost.eggs === 0 && again.eggs === 0 && again.missed === 0 && h.eggs.length === F.NEST - 1);
+  check('casual: a full bag loses that day\'s eggs, a later run that day gets none', lost.missed === 2 && lost.eggs === 0 && again.eggs === 0 && again.missed === 0 && h.eggs.length === F.NEST - 1);
 }
 
 // the Dressing Room: wearing parts costs stardust, only owned pieces on owned heroes, class shapes locked

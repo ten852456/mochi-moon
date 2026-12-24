@@ -110,11 +110,13 @@ const hard = (hero: string, seed: number): Build => {
   check('no 5-floor block repeats a modifier or holds two hostile to the same archetype (60 days)', blockOk);
   check('monsters get stronger by floor', TW.floorHpP(20) > TW.floorHpP(1) && TW.floorAtkP(20) > TW.floorAtkP(1));
   // tower balance 2026-12-10 (docs/design/TOWER_BALANCE.md): F1-5 no harder than v1, F6+ harder, F20 the top
-  const v1 = TW.floorsFor(1, 3, 2, { v1: true });
+  const v1 = TW.floorsFor(1, 3, 2, { v: 1 });
+  const v2 = TW.floorsFor(1, 3, 2, { v: 2 });
   const now = TW.floorsFor(1, 3, 2);
   const v1Hp = (n: number) => ONE + P(0.05) * (n - 1);
   const v1Atk = (n: number) => ONE + P(0.035) * (n - 1);
   check('v1 floors keep the first scale (+5% HP, +3.5% damage a floor) for the chain game', v1.every((f) => f.hpP === v1Hp(f.n) && f.atkP === v1Atk(f.n)));
+  check('v2 floors stay as chain season 9 has them; v3 keeps F1-5 and is harder on every floor after', v2[19].hpP === P(3.1) && v2[19].atkP === P(2.3) && now.every((f, i) => (f.n <= 5 ? f.hpP === v2[i].hpP && f.atkP === v2[i].atkP : f.hpP > v2[i].hpP && f.atkP > v2[i].atkP)));
   check('the same monsters and modifiers with either scale', now.every((f, i) => f.monster === v1[i].monster && JSON.stringify(f.mods) === JSON.stringify(v1[i].mods)));
   check('F1-5 are no harder than before (the friendly start)', now.slice(0, 5).every((f, i) => f.hpP <= v1[i].hpP && f.atkP <= v1[i].atkP));
   check('F6-20 are harder than before, and F20 is the hardest floor', now.slice(5).every((f, i) => f.hpP > v1[i + 5].hpP && f.atkP > v1[i + 5].atkP) && now.every((f) => f.hpP <= now[19].hpP && f.atkP <= now[19].atkP));
@@ -331,7 +333,7 @@ const floors = TW.floorsFor(1, 1);
   const f3 = TW.floorsFor(1, 1, 3);
   const f2 = TW.floorsFor(1, 1);
   check('rules 2 stays the default and has no rules mark', f2.every((f) => f.rules === undefined) && JSON.stringify(f2) === JSON.stringify(TW.floorsFor(1, 1, 2)));
-  check('rules 3: the same monsters and modifiers, weaker by the floor curve', f3.every((f, i) => f.monster === f2[i].monster && JSON.stringify(f.mods) === JSON.stringify(f2[i].mods) && f.hpP < f2[i].hpP && f.atkP < f2[i].atkP));
+  check('rules 3: the same monsters and modifiers, weaker by the floor curve up to F10', f3.every((f, i) => f.monster === f2[i].monster && JSON.stringify(f.mods) === JSON.stringify(f2[i].mods) && (f.n > 10 || (f.hpP < f2[i].hpP && f.atkP < f2[i].atkP))));
   check('the floor curve has 20 floors and eases F5 and F10 the most', TG.FLOOR_CURVE.length === 20 && TG.FLOOR_CURVE[4] === Math.min(...TG.FLOOR_CURVE) && TG.FLOOR_CURVE[9] < TG.FLOOR_CURVE[8]);
 
   const fx = TG.gearFx(full, 'full');

@@ -176,18 +176,20 @@ export interface Floor {
 export type TowerRules = 2 | 3;
 
 /**
- * Monster HP and damage × by floor, rules 2 (tower balance, 2026-12-10, docs/design/TOWER_BALANCE.md): F1-4 as before,
- * the F5 Big Slime softer (it stopped half of the casual teams), then steeper: +6% a floor in F6-10, +5-6% in
- * F11-15 from ×1.75, +6-7% in F16-19 from ×2.4, and F20 (×3.1) a wall that only the strongest teams pass. Tuned with
- * tools/sim/tower-curve.ts. Before: +5% HP and +3.5% damage a floor (×1.95 / ×1.67 on F20).
+ * Monster HP and damage × by floor, rules 2 (tower fight v3, 2026-12-24, docs/design/TOWER_BALANCE.md): F1-5 as in v2
+ * (the first climbs stay friendly), F6+ harder and steeper, F20 (×4.4) a wall for the best teams. Tuned with
+ * tools/sim/tower-curve.ts.
  */
-export const FLOOR_HP: number[] = [1, 1.05, 1.1, 1.15, 0.9, 1.3, 1.36, 1.42, 1.48, 1.55, 1.75, 1.85, 1.95, 2.05, 2.15, 2.4, 2.55, 2.7, 2.85, 3.1];
-export const FLOOR_ATK: number[] = [1, 1.035, 1.07, 1.105, 0.95, 1.2, 1.25, 1.3, 1.35, 1.4, 1.5, 1.57, 1.64, 1.71, 1.78, 1.95, 2.03, 2.11, 2.19, 2.3];
+export const FLOOR_HP: number[] = [1, 1.05, 1.1, 1.15, 0.9, 1.4, 1.5, 1.6, 1.7, 1.85, 2.12, 2.28, 2.44, 2.6, 2.75, 3.15, 3.4, 3.65, 3.9, 4.4];
+export const FLOOR_ATK: number[] = [1, 1.035, 1.07, 1.105, 0.95, 1.28, 1.34, 1.41, 1.48, 1.55, 1.7, 1.79, 1.88, 1.98, 2.08, 2.3, 2.42, 2.54, 2.66, 2.85];
+/** tower fight v2 (2026-12-10 to 12-24): kept for chain seasons made by a v2 program (`floorsFor(…, { v: 2 })`) */
+export const FLOOR_HP_V2: readonly number[] = [1, 1.05, 1.1, 1.15, 0.9, 1.3, 1.36, 1.42, 1.48, 1.55, 1.75, 1.85, 1.95, 2.05, 2.15, 2.4, 2.55, 2.7, 2.85, 3.1];
+export const FLOOR_ATK_V2: readonly number[] = [1, 1.035, 1.07, 1.105, 0.95, 1.2, 1.25, 1.3, 1.35, 1.4, 1.5, 1.57, 1.64, 1.71, 1.78, 1.95, 2.03, 2.11, 2.19, 2.3];
 export const floorHpP = (n: number) => P(FLOOR_HP[Math.max(1, Math.min(TOWER_FLOORS, n)) - 1]);
 export const floorAtkP = (n: number) => P(FLOOR_ATK[Math.max(1, Math.min(TOWER_FLOORS, n)) - 1]);
 /**
  * The first scale (tower fight v1), kept for two users: rules 3 (equipment, off), whose FLOOR_CURVE (towerGear.ts) was
- * tuned on top of it, and chain seasons made by a program from before tower fight v2 (`floorsFor(…, { v1: true })`).
+ * tuned on top of it, and chain seasons made by a program from before tower fight v2 (`floorsFor(…, { v: 1 })`).
  */
 export const V1_FLOOR_SCALE = { hpStep: 0.05, atkStep: 0.035 };
 const v1HpP = (n: number) => ONE + P(V1_FLOOR_SCALE.hpStep) * (n - 1);
@@ -215,10 +217,11 @@ export function drawMods(season: number | string, day: number): ModId[][] {
 /**
  * Today's 20 floors: bosses on F5 / F10 / F15 / F20, a normal monster drawn from the floor's pool on the others (never
  * the same one twice in a row). Same season and day → the same floors, for everyone.
- * `v1`: the floor scale of tower fight v1, for a chain season made by a program from before v2 (GameSeason.tower_version
- * 1; the program refuses a climb in a season of other rules, the browser replays an old season's climbs with these).
+ * `v`: the rules 2 floor scale of an older tower fight version, for a chain season made by an older program
+ * (GameSeason.tower_version; the program refuses a climb in a season of other rules, the browser shows and replays an
+ * old season's climbs with these).
  */
-export function floorsFor(season: number | string, day: number, rules: TowerRules = 2, o: { v1?: boolean } = {}): Floor[] {
+export function floorsFor(season: number | string, day: number, rules: TowerRules = 2, o: { v?: 1 | 2 } = {}): Floor[] {
   const rng = new Rng(hashSeed('tower-floors-v2', season, day));
   const mods = drawMods(season, day);
   const out: Floor[] = [];
@@ -236,7 +239,7 @@ export function floorsFor(season: number | string, day: number, rules: TowerRule
       n, mods: mods[n - 1], monster: id, kind: MONSTERS_BY_ID[id].kind,
       ...(rules === 3
         ? { hpP: scaleFloor(v1HpP(n), c), atkP: scaleFloor(v1AtkP(n), c), rules }
-        : o.v1 ? { hpP: v1HpP(n), atkP: v1AtkP(n) } : { hpP: floorHpP(n), atkP: floorAtkP(n) }),
+        : o.v === 1 ? { hpP: v1HpP(n), atkP: v1AtkP(n) } : o.v === 2 ? { hpP: P(FLOOR_HP_V2[n - 1]), atkP: P(FLOOR_ATK_V2[n - 1]) } : { hpP: floorHpP(n), atkP: floorAtkP(n) }),
     });
   }
   return out;

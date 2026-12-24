@@ -91,6 +91,9 @@ Tower (2026-12-24, tower fight v3, same command; replaces the floors above from 
 
 Eggs (2026-12-24): the 3-win egg hatches in 15 minutes (was 12 h); 10-win 24 h, Tower 16 h, Boss 24 h as before.
 
+Engagement balance: a proposal only, nothing built (`docs/design/ENGAGEMENT.md`; paces from `tools/sim/loop-pace.ts`, assumed
+play habits, not player data).
+
 New heroes, first tuning pass vs final: Lucky Cat 93% → 44%, Sage Turtle 4% → 45%.
 
 ## Money model (newest decision)

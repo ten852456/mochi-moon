@@ -29,7 +29,7 @@ Pick for me, the guided first run (once per wallet), the town, the Hero Book and
 Moon Duel, "While you were away", the town feed, the Moon Market, names and the leaderboard. What still differs is
 listed in `onchain/README.md` ("Chain mode and the server game"). To try it locally against devnet:
 `npm run build && PORT=18787 DATA_DIR=$(mktemp -d) npm start`, then `http://localhost:18787/play?chain=1` with
-Phantom on devnet (about 0.12 devnet SOL for a new wallet).
+Phantom on devnet (about 0.14 devnet SOL for a new wallet).
 
 ## Layout
 

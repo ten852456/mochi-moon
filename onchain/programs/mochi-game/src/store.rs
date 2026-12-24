@@ -39,7 +39,6 @@ pub const CRAFTS_PER_DAY: u8 = 4;
 /// shared/craft.ts CRAFT_COST [wood, ore, crystal]: kit1, kit2, ration, spareHeart
 pub const CRAFT_COST: [[i64; 3]; 4] = [[20, 40, 0], [60, 120, 1], [15, 0, 0], [25, 5, 0]];
 const WEEK_MS: i64 = 7 * 86_400_000;
-const LINE_NONE: u8 = 10;
 
 pub const SF_BOUND: u8 = 1;
 pub const SF_MUTATED: u8 = 2;
@@ -63,7 +62,7 @@ pub struct SealRec {
     pub on: u8,
     pub _p: u8,
 }
-/// a Kit: tier 1-3, line LINE_NONE unless T3
+/// a Kit: tier 1-3, line 10 (none) unless T3
 #[zero_copy]
 #[derive(Default)]
 pub struct KitRec {
@@ -130,11 +129,13 @@ pub struct Store {
     pub kit: [KitRec; KIT_MAX],
     pub tray: [OfferRec; TRAY_MAX],
     pub mail: [OfferRec; MAIL_MAX],
-    /// the counted climb's gear as locked: per hero [seal?, line, grade D, roll, late, mutated, Kit tier, Kit line]
+    /// the counted climb's gear as locked: per hero [seal?, line, grade D, roll, late, mutated, equipment (u16, engine
+    /// packGear)]; a climb locked before equipment (climb_rules 0) has [Kit tier, Kit line] there
     pub climb_gear: [u8; 24],
     /// [supply rule, Rations taken, Spare Hearts taken] (taken out of the store at the lock)
     pub climb_take: [u8; 3],
-    pub _q: u8,
+    /// the rules the climb was locked with: 3 = equipment, 0 = before it (Kit)
+    pub climb_rules: u8,
     /// the worn Seal / Kit ids of each hero (0 = none): worn down at the climb's end
     pub worn: [u16; 6],
     /// the game day Overtime was last paid (u32::MAX = never)
@@ -143,7 +144,7 @@ pub struct Store {
 pub const STORE_SIZE: usize = core::mem::size_of::<Store>();
 const _: () = assert!(STORE_SIZE == 1048);
 
-fn week_of(now_ms: i64) -> u32 {
+pub(crate) fn week_of(now_ms: i64) -> u32 {
     core::cmp::max(0, (now_ms - climb::CLOCK_EPOCH_MS).div_euclid(WEEK_MS)) as u32
 }
 fn day_of(now_ms: i64) -> u32 {
@@ -158,9 +159,6 @@ fn new_id(s: &mut Store) -> u16 {
 }
 pub fn seal_tradable(x: &SealRec) -> bool {
     x.flags & SF_BOUND == 0 && x.grade == 1 && (x.roll >= 7 || x.flags & SF_MUTATED != 0 || x.crack > 0)
-}
-pub fn kit_tradable(k: &KitRec) -> bool {
-    k.tier >= 2 && k.on == 0
 }
 fn seal_at(s: &Store, id: u16) -> Option<usize> {
     if id == 0 {
@@ -182,7 +180,7 @@ fn remove_seal(s: &mut Store, i: usize) -> SealRec {
     s.n_seals -= 1;
     x
 }
-fn remove_kit(s: &mut Store, i: usize) -> KitRec {
+pub(crate) fn remove_kit(s: &mut Store, i: usize) -> KitRec {
     let n = s.n_kit as usize;
     let x = s.kit[i];
     s.kit.copy_within(i + 1..n, i);
@@ -217,14 +215,6 @@ pub fn add_seal(s: &mut Store, line: u8, grade: u8, roll: u8, late: u8, mutated:
     s.n_seals += 1;
     s.line_rank[line as usize] = s.line_rank[line as usize].saturating_add(2);
     Ok(i)
-}
-pub fn add_kit(s: &mut Store, tier: u8, line: u8) -> Result<()> {
-    require!((1..=3).contains(&tier) && (if tier == 3 { line < 10 } else { line == LINE_NONE }), GameError::BadArgs);
-    require!((s.n_kit as usize) < KIT_MAX, GameError::StoreFull);
-    let i = s.n_kit as usize;
-    s.kit[i] = KitRec { id: new_id(s), tier, line, uses: KIT_USES, on: 0, _p: [0; 2] };
-    s.n_kit += 1;
-    Ok(())
 }
 /// one use of a worn Seal / Kit (a climb); gone at 0. An item that is no longer here is skipped.
 fn wear(s: &mut Store, id: u16, n: u8) {
@@ -528,7 +518,8 @@ fn apply_op(t: &mut Tower, b: &[u8], i: usize, owned: &dyn Fn(u8) -> bool, w: &m
         }
         OP_CRAFT => {
             let item = arg(1)? as usize;
-            require!(item < 4, GameError::BadArgs);
+            // equipment replaced the Kit: no new Kits (items 0 and 1)
+            require!((2..4).contains(&item), GameError::BadArgs);
             if s.craft_day != day {
                 s.craft_day = day;
                 s.crafts = 0;
@@ -539,7 +530,6 @@ fn apply_op(t: &mut Tower, b: &[u8], i: usize, owned: &dyn Fn(u8) -> bool, w: &m
                 require!(have.res[r] - w.res[r] >= cost[r], GameError::NotEnough);
             }
             match item {
-                0 | 1 => add_kit(s, item as u8 + 1, LINE_NONE)?,
                 2 => {
                     require!(s.ration < SUPPLY_MAX, GameError::StoreFull);
                     s.ration += 1;
@@ -748,26 +738,23 @@ pub fn do_overtime(ctx: Context<StoreAct>) -> Result<()> {
 
 // ---------------- the Tower climb's gear ----------------
 
-/// tower_lock: the team's worn Seal / Kit and the supplies taken (out of the store until the climb's end)
-pub fn lock_gear(s: &mut Store, heroes: &[u8; 3], rule: u8, ration: u8, spare: u8) -> Result<()> {
+/// tower_lock: the team's worn Seals, its equipment (`gear`: each hero's packed set) and the supplies taken (out of the
+/// store until the climb's end)
+pub fn lock_gear(s: &mut Store, gear: &[u16; 3], heroes: &[u8; 3], rule: u8, ration: u8, spare: u8) -> Result<()> {
     require!(rule <= 2 && ration <= 2 && spare <= 2, GameError::BadArgs);
     require!(s.ration >= ration && s.spare >= spare, GameError::NotEnough);
     s.ration -= ration;
     s.spare -= spare;
     s.climb_take = [rule, ration, spare];
+    s.climb_rules = 3;
     s.climb_gear = [0; 24];
     s.worn = [0; 6];
     for (i, &h) in heroes.iter().enumerate() {
         let g = &mut s.climb_gear[i * 8..i * 8 + 8];
-        g[7] = LINE_NONE;
+        g[6..8].copy_from_slice(&gear[i].to_le_bytes());
         if let Some(x) = s.seals[..s.n_seals as usize].iter().find(|x| x.on == h + 1) {
             g[..6].copy_from_slice(&[1, x.line, (x.grade == 0) as u8, x.roll, x.late, (x.flags & SF_MUTATED != 0) as u8]);
             s.worn[i * 2] = x.id;
-        }
-        if let Some(k) = s.kit[..s.n_kit as usize].iter().find(|k| k.on == h + 1) {
-            g[6] = k.tier;
-            g[7] = k.line;
-            s.worn[i * 2 + 1] = k.id;
         }
     }
     Ok(())
@@ -801,9 +788,8 @@ pub fn take_tradable(s: &mut Store, kind: u8, id: u16) -> Result<[u8; 16]> {
             out.copy_from_slice(bytemuck::bytes_of(&remove_seal(s, k)));
         }
         3 => {
-            let k = kit_at(s, id).ok_or(GameError::NoItem)?;
-            require!(kit_tradable(&s.kit[k]), GameError::NotTradable);
-            out[..8].copy_from_slice(bytemuck::bytes_of(&remove_kit(s, k)));
+            // equipment replaced the Kit: no new Kit listings (old ones can still be bought or taken back)
+            return err!(GameError::NotTradable);
         }
         _ => return err!(GameError::BadArgs),
     }

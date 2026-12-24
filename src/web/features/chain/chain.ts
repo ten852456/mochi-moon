@@ -296,6 +296,20 @@ export const profilePda = () => pda([enc('profile'), owner.toBytes()]);
 /** the wallet's lasting Tower (Hero Book, counted climbs) and its 3 fight slices (program src/climb.rs) */
 export const towerPda = () => pda([enc('tower'), owner.toBytes()]);
 export const slicePda = (i: number) => pda([enc('tslice'), owner.toBytes(), u16(i)]);
+/** the wallet's Tower equipment (gear.rs) */
+export const gearPda = () => pda([enc('gear'), owner.toBytes()]);
+/** the season climbs by the equipment rules (Tower v3); an older season's program knows no Gear account */
+export const chainGearOn = () => seasonTowerV(seasonView?.tower ?? 0) === undefined;
+/** what the first counted climb needs beside the Tower: the 3 fight slices and the equipment account */
+const towerStore = (): { key: PublicKey; acct: 'slice' | 'gear' }[] => [
+  ...[0, 1, 2].map((i) => ({ key: slicePda(i), acct: 'slice' as const })),
+  ...(chainGearOn() ? [{ key: gearPda(), acct: 'gear' as const }] : []),
+];
+type AccInfo = import('@solana/web3.js').AccountInfo<Buffer> | null | undefined;
+const storeMade = (a: AccInfo, acct: 'slice' | 'gear') => !!a && a.data.length === SIZES[acct];
+/** not made, or made but not delegated yet */
+const storeOnSolana = (a: AccInfo, acct: 'slice' | 'gear') => !storeMade(a, acct) || a!.owner.equals(prog());
+const storePermissions = () => towerStore().map((x, i) => (x.acct === 'gear' ? permissionIx(K_GEAR, x.key) : permissionIx(K_TSLICE, x.key, i)));
 /** a season's public Tower board */
 export const boardPda = (season: number) => pda([enc('tboard'), u32(season)]);
 /** anchor discriminator: sha256("global:<name>")[..8] */
@@ -327,12 +341,12 @@ const finishKeys = (season: number, signer: PublicKey, met: PublicKey[]) => [
 ];
 const tee = () => cfg!.mode === 'tee';
 /** for townChain.ts (the town on chain): the connected chain's pieces; null before chainConnect */
-export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, boardPda, playerPda, buildsPda, buildsOf, runsOf, rankPda, monumentPda, seasonSecretPda } : null);
+export const chainParts = () => (cfg && game && session ? { cfg, game, owner, session, ix, W, Rd, vrfTail, sendSession, sendOwner, pda, enc, u32, u16, seasonPda, configPda, profilePda, towerPda, slicePda, gearPda, boardPda, playerPda, buildsPda, buildsOf, runsOf, rankPda, monumentPda, seasonSecretPda } : null);
 /** the season's public Monument (town.rs: the community total and the town feed) */
 const monumentPda = () => pda([enc('monument'), u32(cfg!.season)]);
 
 /** `delegate` / `set_permission` kinds (program K_*) */
-const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8, K_BUILDS = 11;
+const K_PLAYER = 0, K_SECRET = 1, K_PROFILE = 5, K_TOWER = 7, K_TSLICE = 8, K_BUILDS = 11, K_GEAR = 13;
 /** args of `delegate` / `set_permission`: kind u8, season u32, shard u16 (a Tower slice: its index) */
 const kindArgs = (kind: number, shard = 0) => [kind, ...u32(cfg!.season), ...u16(shard)];
 function delegateIx(kind: number, acc: PublicKey, shard?: number): TransactionInstruction {
@@ -951,10 +965,11 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   const burnerOwner = owner.equals(session.publicKey);
   rate = 0;
   say('connecting', L('กำลังหาบัญชีของคุณ…', 'looking for your accounts…'));
-  const slices = [0, 1, 2].map((i) => slicePda(i));
+  const store = towerStore();
+  const slices = store.map((x) => x.key);
   const [pInfo, profInfo, towerInfo, ...sliceInfo] = await within(base.getMultipleAccountsInfo([playerPda(), profilePda(), towerPda(), ...slices], 'confirmed'), 30_000, 'Solana RPC (accounts)');
   const fresh = !pInfo, noProfile = !profInfo, noTower = !towerInfo;
-  const storageMissing = sliceInfo.some((a) => !a || a.data.length !== SIZES.slice || (tee() && a.owner.equals(prog())));
+  const storageMissing = store.some((x, i) => !storeMade(sliceInfo[i], x.acct) || (tee() && storeOnSolana(sliceInfo[i], x.acct)));
   // a season that is over takes no new account (init_player refuses it); a wallet already in it may still look and
   // archive a run that ended
   if (!canConnect(sv.phase, !fresh)) throw new SeasonUnavailable(sv);
@@ -1023,13 +1038,15 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   const until = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 - 120;
   const approve = approveIxs({ live, burnerOwner, towerSession, until });
 
+  const storeMake = store.flatMap((x, i) => (storeMade(sliceInfo[i], x.acct) ? [] : [x.acct]));
+  const storeDelegate = tee() ? store.flatMap((x, i) => (storeOnSolana(sliceInfo[i], x.acct) ? [x.acct] : [])) : [];
   // ---- the one-time setup: the onboarding screens explain it, take the name, make sure of the SOL ----
   let choice: SetupChoice = { storage: false };
   const named = !!(await chainMyName().catch(() => null));
   const price = (o: { name: boolean; storage: boolean }) => setupCost({
     rate: rateNow,
-    make: [...made, ...(o.name && !named ? ['name' as const] : []), ...(o.storage && storageMissing ? ['slice' as const, 'slice' as const, 'slice' as const] : [])],
-    delegate: tee() ? [...made, ...(o.storage && storageMissing ? ['slice' as const, 'slice' as const, 'slice' as const] : [])] : [],
+    make: [...made, ...(o.name && !named ? ['name' as const] : []), ...(o.storage ? storeMake : [])],
+    delegate: tee() ? [...made, ...(o.storage ? storeDelegate : [])] : [],
     topUp,
     txs: (closes.length ? 1 : 0) + (setup.length ? 1 : 0) + (tower.length ? 1 : 0) + (o.name && !named ? 1 : 0) + (o.storage && storageMissing ? sliceSetupGroups(sliceInfo).filter((g) => g.length).length : 0),
     refund,
@@ -1045,20 +1062,20 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
   if (solGroups.length) {
     const cost = setupCost({
       rate: rateNow,
-      make: [...made, ...(nameIxs.length ? ['name' as const] : []), ...(storage ? sliceInfo.flatMap((a) => (a && a.data.length === SIZES.slice ? [] : ['slice' as const])) : [])],
-      delegate: tee() ? [...made, ...(storage ? sliceInfo.flatMap((a) => (a && a.data.length === SIZES.slice && !a.owner.equals(prog()) ? [] : ['slice' as const])) : [])] : [],
+      make: [...made, ...(nameIxs.length ? ['name' as const] : []), ...(storage ? storeMake : [])],
+      delegate: tee() ? [...made, ...(storage ? storeDelegate : [])] : [],
       topUp, txs: solGroups.length, refund,
     });
     await checkFunds(cost);
     const what = [fresh ? L('บัญชีซีซัน', 'your season account') : '', noProfile ? L('เมืองของคุณ', 'your town') : '', noTower ? L('หอคอยของคุณ', 'your Tower') : '', nameIxs.length ? L(`ชื่อ ${choice.name}`, `your name ${choice.name}`) : '', storage ? L('พื้นที่ไฟต์หอคอย', 'your Tower fight storage') : '', topUp ? L(`${sol(topUp)} SOL สำหรับกุญแจเกมของเบราว์เซอร์นี้`, `${sol(topUp)} SOL for this browser's game key`) : ''].filter(Boolean).join(', ');
     const back = old.length ? sol(refund) : '';
     // the TEE part is signed in the same approval (its own blockhash); sent once the accounts are on the TEE
-    const teeGroups = tee() && !burnerOwner ? [approve, storage ? slices.map((k, i) => permissionIx(K_TSLICE, k, i)) : []].filter((g) => g.length) : [];
+    const teeGroups = tee() && !burnerOwner ? [approve, storage ? storePermissions() : []].filter((g) => g.length) : [];
     say('approve', L(`อนุมัติครั้งเดียวใน wallet: ${what || 'ตั้งค่า'} และกุญแจเกม ${SESSION_DAYS} วัน (${sol(cost.total)} SOL${back ? `, ได้คืน ${back} จากซีซันที่แล้ว` : ''})`, `approve once in your wallet: ${what || 'set up'}${teeGroups.length ? ` and this browser's game key for ${SESSION_DAYS} days` : ''} (${sol(cost.total)} SOL${back ? `, ${back} back from your last season` : ''})`) + L(' · กดอนุมัติภายใน 30 วินาที', ' · approve within 30 s'));
     // a slow approval (longer than a blockhash lasts) is asked again for what has not landed, not a failed connect
     signedTee = (await sendOwnerPlan([...solGroups.map((ixs) => ({ c: base, ixs })), ...teeGroups.map((ixs) => ({ c: game, ixs }))], solGroups.length)).rest;
     names.delete(owner.toBase58());
-    if (storage) try { localStorage.setItem(SLICES_KEY, tw.toBase58()); } catch { /* private mode */ }
+    if (storage) try { localStorage.setItem(SLICES_KEY, storeMark()); } catch { /* private mode */ }
   }
   const waitPlayer = async (what: string) => {
     say('connecting', what);
@@ -1080,7 +1097,7 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
       say('connecting', 'waiting for your Tower storage on the TEE…');
       for (let i = 0; i < 60; i++) {
         const a = await game.getMultipleAccountsInfo(slices, 'confirmed').catch(() => []);
-        if (a.length === 3 && a.every(Boolean)) break;
+        if (a.length === slices.length && a.every(Boolean)) break;
         await sleep(1500);
       }
     }
@@ -1088,7 +1105,7 @@ export async function chainConnect(onStatus: (s: string) => void = () => {}, sil
     if (!sent) {
       // no setup (a returning wallet on a new browser, an expired key), or the signed TEE part ran out of time
       if (!burnerOwner) say('approve', L(`อนุมัติใน wallet: ให้เบราว์เซอร์นี้เล่นได้ ${SESSION_DAYS} วัน`, `approve in your wallet: let this browser play for ${SESSION_DAYS} days`));
-      await sendOwnerAll(game, [approve, storage && tee() ? slices.map((k, i) => permissionIx(K_TSLICE, k, i)) : []]);
+      await sendOwnerAll(game, [approve, storage && tee() ? storePermissions() : []]);
     }
     if (!live && !burnerOwner) p = await waitPlayer('reading your account…');
   }
@@ -1158,14 +1175,16 @@ async function nameClaimIxs(name: string): Promise<TransactionInstruction[]> {
   }
   throw new Error('no free tag found for that name: try another name');
 }
-/** the Tower fight storage's Solana part (make + delegate: 2 transactions), for what is missing */
+/** the Tower storage's Solana part (fight slices and equipment: make + delegate, 2 transactions), for what is missing */
 function sliceSetupGroups(infos: (import('@solana/web3.js').AccountInfo<Buffer> | null)[]): TransactionInstruction[][] {
-  const keys = [0, 1, 2].map((i) => slicePda(i));
-  const made = infos.map((a) => !!a && a.data.length === SIZES.slice);
-  const toDelegate = tee() ? [0, 1, 2].filter((i) => !made[i] || infos[i]!.owner.equals(prog())) : [];
-  const init = made.every(Boolean) ? [] : [ix('init_tower_slices', [], [W(owner, true), W(keys[0]), W(keys[1]), W(keys[2]), Rd(SystemProgram.programId)])];
-  const del = toDelegate.map((i) => delegateIx(K_TSLICE, keys[i], i));
-  return [[...init, ...del.slice(0, 1)], del.slice(1)];
+  const store = towerStore();
+  const keys = store.map((x) => x.key);
+  const missing = store.map((x, i) => !storeMade(infos[i], x.acct));
+  const waits = store.map((x, i) => tee() && storeOnSolana(infos[i], x.acct));
+  const init = missing.slice(0, 3).some(Boolean) ? [ix('init_tower_slices', [], [W(owner, true), W(keys[0]), W(keys[1]), W(keys[2]), Rd(SystemProgram.programId)])] : [];
+  const del = [0, 1, 2].filter((i) => waits[i]).map((i) => delegateIx(K_TSLICE, keys[i], i));
+  const gear = [...(missing[3] ? [ix('init_gear', [], [W(owner, true), W(keys[3]), Rd(SystemProgram.programId)])] : []), ...(waits[3] ? [delegateIx(K_GEAR, keys[3])] : [])];
+  return [[...init, ...del.slice(0, 1)], [...del.slice(1), ...gear]];
 }
 
 // ---------------- the game key while playing: renew before it runs out ----------------
@@ -1412,30 +1431,29 @@ async function endedSeasons(): Promise<{ season: number; lamports: number }[]> {
 }
 
 /**
- * The Tower's 3 fight slices (they carry a counted climb's fight from one transaction to the next), made before the
+ * The Tower's storage: the equipment account (0.9 KB, public) and the 3 fight slices (they carry a counted climb's fight from one transaction to the next), made before the
  * wallet's first counted climb instead of at setup: 3 × 8,920 bytes, most of a new wallet's rent, not paid by a
  * wallet that never climbs. Owner approvals, once per wallet: Solana (make + delegate, 2 transactions, one popup), then
  * the TEE (privacy: no members). Every step is skipped once done, so an interrupted setup carries on where it stopped.
  */
 export async function chainEnsureSlices(onStatus: (s: string) => void = () => {}): Promise<void> {
-  const keys = [0, 1, 2].map((i) => slicePda(i));
-  const mark = towerPda().toBase58();
+  const store = towerStore();
+  const keys = store.map((x) => x.key);
+  const mark = storeMark();
   let known = false;
   try { known = localStorage.getItem(SLICES_KEY) === mark; } catch { /* private mode */ }
   const infos = await within(base.getMultipleAccountsInfo(keys, 'confirmed'), 30_000, 'Solana RPC (Tower storage)');
-  const made = infos.map((a) => !!a && a.data.length === SIZES.slice);
-  // made but still on Solana (not delegated yet)
-  const toDelegate = tee() ? [0, 1, 2].filter((i) => !made[i] || infos[i]!.owner.equals(prog())) : [];
+  const made = store.map((x, i) => storeMade(infos[i], x.acct));
+  // not made, or still on Solana (not delegated yet)
+  const toDelegate = tee() ? store.filter((x, i) => storeOnSolana(infos[i], x.acct)) : [];
   if (made.every(Boolean) && !toDelegate.length && (!tee() || known)) return;
   const tell = (state: ChainStatus, m: string) => { setChainStatus(state, m); onStatus(m); };
   // a refused or timed-out approval must not leave the status on "approve" (the badge then says Stuck): the climb
   // shows the error itself
   try {
     if (!made.every(Boolean) || toDelegate.length) {
-      const init = made.every(Boolean) ? [] : [ix('init_tower_slices', [], [W(owner, true), W(keys[0]), W(keys[1]), W(keys[2]), Rd(SystemProgram.programId)])];
-      const del = toDelegate.map((i) => delegateIx(K_TSLICE, keys[i], i));
-      const list = [[...init, ...del.slice(0, 1)], del.slice(1)];
-      const cost = setupCost({ rate: await rentRate(), make: made.flatMap((m) => (m ? [] : ['slice' as const])), delegate: toDelegate.map(() => 'slice' as const), topUp: 0, txs: list.filter((l) => l.length).length });
+      const list = sliceSetupGroups(infos);
+      const cost = setupCost({ rate: await rentRate(), make: store.flatMap((x, i) => (made[i] ? [] : [x.acct])), delegate: toDelegate.map((x) => x.acct), topUp: 0, txs: list.filter((l) => l.length).length });
       await checkFunds(cost);
       tell('approve', `approve in your wallet: storage for your Tower fights (once, before your first counted climb: ${sol(cost.total)} SOL)`);
       await sendOwnerAll(base, list);
@@ -1444,7 +1462,7 @@ export async function chainEnsureSlices(onStatus: (s: string) => void = () => {}
       const permKeys = keys.map((k) => pda([enc('permission:'), k.toBytes()], PERMISSION_PROGRAM));
       const permsAll = async () => {
         const a = await game.getMultipleAccountsInfo(permKeys, 'confirmed').catch(() => []);
-        return a.length === 3 && a.every(Boolean);
+        return a.length === keys.length && a.every(Boolean);
       };
       // Only right after this call delegated them: a moment for the TEE to take the slices over. Storage delegated
       // earlier is not waited for: without its privacy the TEE does not show the slices, so that wait ran its whole
@@ -1454,14 +1472,14 @@ export async function chainEnsureSlices(onStatus: (s: string) => void = () => {}
         onStatus('waiting for your Tower storage on the TEE…');
         for (let i = 0; i < 10; i++) {
           const a = await game.getMultipleAccountsInfo(keys, 'confirmed').catch(() => []);
-          if ((a.length === 3 && a.every(Boolean)) || (await permsAll())) break;
+          if ((a.length === keys.length && a.every(Boolean)) || (await permsAll())) break;
           await sleep(1500);
         }
       }
       // the privacy (idempotent in the program); skipped when the TEE shows all three permissions already
       if (!(await permsAll())) {
         tell('approve', 'approve in your wallet: keep your Tower fights private');
-        await sendOwner(game, keys.map((k, i) => permissionIx(K_TSLICE, k, i)));
+        await sendOwner(game, storePermissions());
       }
     }
     try { localStorage.setItem(SLICES_KEY, mark); } catch { /* private mode */ }
@@ -1471,6 +1489,7 @@ export async function chainEnsureSlices(onStatus: (s: string) => void = () => {}
 }
 const TOWER_SESSION_KEY = 'arena.chain.towerSession';
 const SLICES_KEY = 'arena.chain.slices';
+const storeMark = () => towerPda().toBase58() + (chainGearOn() ? ':gear' : '');
 
 /**
  * Start a run: one VRF request; returns the hero choices (+ their day-1 shops) once the program's callback answered.

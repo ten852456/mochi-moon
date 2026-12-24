@@ -20,8 +20,8 @@ const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0)
 /** parity encoding (enc.mts) → the Rust Build's bytes: the same fields minus the relic count */
 const buildBytes = (e: number[]) => Buffer.from([e[0], e[1], ...e.slice(3)]);
 
-/** a parity / stress line's gear and supplies, as bench_tower takes them */
-const gearOf = (r: number[][]) => Buffer.from([0, 1, 2].flatMap((k) => [...r[1].slice(k * 6, k * 6 + 6), ...r[2].slice(k * 2, k * 2 + 2)]));
+/** a parity / stress line's Seals, equipment (packGear) and supplies, as bench_tower takes them */
+const gearOf = (r: number[][]) => Buffer.from([0, 1, 2].flatMap((k) => [...r[1].slice(k * 6, k * 6 + 6), (r[2][6 + k] ?? 0) & 255, (r[2][6 + k] ?? 0) >> 8]));
 const supplyOf = (r: number[][]) => Buffer.from([r[0][5], r[0][6], r[0][7]]);
 
 async function run(r: number[][], floor: number) {

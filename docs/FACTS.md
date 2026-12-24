@@ -188,7 +188,7 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   longer be upgraded with an Anchor 1.0.2 build; see `onchain/README.md`.
 - **On chain today vs server:** on chain (test program) = Arena runs, every roll in a run, season ranking and claim,
   the town, resources, hero unlocks, tickets, stardust, eggs, hatching, looks, the season monument. Still only on the
-  game server = equipment (Tower rules 3, still switched off on the server too), the town feed, a moonlit hero
+  game server = the guiding lantern, equipment trading, the town feed, a moonlit hero
   showing on its ghost. Run end to end on a local validator (2026-12-03, `game-e2e.mts` 68/68), not deployed: the
   Tower and the Hero Book (stage 3), the account store (Seals, Kit, supplies, Moonstone, Seal tray, crafting, Crack,
   Overtime), the pure / fair / full Tower board, the moonlit roll at the hero pick and a player market for stardust
@@ -267,8 +267,13 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   (enforced by the program); no per-player public account, no fight logs, no lasting replays. Chain mode reads the
   leaderboard and Scout (finished runs in the pool) from chain data; replay is the current run's last fight only,
   from the player's private account, gone when the run ends.
-- **Not yet:** audit, mainnet, the public server build (Railway service); equipment on chain (future scope, owner
-  2026-12-04); stages 3-4 on devnet
+- **Tower equipment on chain (2026-12-24, branch `feat/onchain-equipment`, local only, not deployed):** a public `Gear`
+  account per wallet (944 B: up to 60 pieces, parts, counters), made with the Tower's fight storage. Drops at a counted
+  climb's payout, wear, upgrade, reroll and slot picks (VRF), repair, scrap; old Kits become pieces; new Kits cannot be
+  made or listed. Full setup 0.1426 devnet SOL (0.1367 before). Engine 2,000 / 2,000 climbs equal to the TS game;
+  program tests 48; local validator: game 122/122, cost 36/36, season 98/98. Not on chain: the guiding lantern,
+  equipment trading. Needs a program upgrade and a new season (Tower v3); not run on devnet or the TEE yet.
+- **Not yet:** audit, mainnet, the public server build (Railway service); stages 3-4 on devnet
   + TEE (the 1.15 MB program needs about 8.5 devnet SOL to deploy; the local validator has no TEE, so privacy is not
   tested there); a browser test of the town in chain mode with Phantom; more than one pool shard (6 wallets each).
 
@@ -303,6 +308,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-24 (owner: "move equipment to the on-chain game"; replaces the 2026-12-04 "future scope"): built and tested locally on `feat/onchain-equipment`, not deployed.
 - 2026-12-24 (owner: "make the Tower harder to climb, common egg 15 min to hatch"): tower fight v2 → v3 (F6-20 harder, F1-5 the same; the equipment curve retuned), Tower boards start fresh (`@v2.2`, with equipment `@v3.1`), 3-win egg 12 h → 15 min. Branch `feat/tower-harder-eggs`. On chain it needs a program upgrade and a new season: the program refuses climbs in a season of another Tower version.
 - 2026-12-23 (owner approved #174 and the rollout): **devnet season 8 closed for good and season 9 started, with no player limit.** All 26 season 8 players were refunded with the old program first (0.479369392 SOL, each refund checked on chain); then `CVDW5q…` was upgraded to layout 9 (slot 536151836, 1,377,656 B, sha256 `24072110…`, the same on Solana and the TEE). Season 9 runs 30 days, to 2027-01-22 07:39 UTC. Staging runs v0.0.17 on it: browser 45/45 with a new wallet, 30/30 with a wallet that already had a town and a name (both kept). 50 wallets: 653 of 655 fights against players. One of the two bot fights was a small bug: after the last-chance loss the next opponents were rolled for the day just played (branch `fix/next-fight-day`, not deployed). 52 test wallets have runs in season 9. The live site and mainnet were not touched.
 - 2026-12-23: season 8 is full: 24 of 24 seats taken (4 pool shards × 6; `Ranking.fill` 4, read from the TEE), test wallets included, so no new wallet can join until season 9, which has no player limit (#174). Owner: new players play on chain and get their test SOL from the faucet themselves; Google login works. v0.0.17 prepared.

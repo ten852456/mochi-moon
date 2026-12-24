@@ -117,7 +117,7 @@ program running in the attested TEE (top-16 verification records skipped for now
 Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
 
 - **delegation + privacy (one instruction each, `kind`: 0 Player, 1 RunSecret, 2 SeasonSecret, 3 Pool shard,
-  4 Ranking, 5 Profile, 6 Monument, 7 Tower, 8 Tower fight slice (shard = its index), 9 Tower board, 10 market
+  4 Ranking, 5 Profile, 6 Monument, 7 Tower, 8 Tower fight slice (shard = its index), 9 Tower board, 10 market, 13 equipment
   shard; args
   `kind, season, shard`):** `delegate` (to the TEE validator) and
   `set_permission` (TEE). Player / RunSecret / Profile: their owner signs; SeasonSecret: the season admin signs (pass
@@ -154,7 +154,7 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   the Tower as an optional last account and records the run's build in the Hero Book (an owned hero's first Save at
   once, later runs pending; kept or dropped with `store_act`), then the store's run end (line rank, the Seal offer
   rolled from the run's VRF secret). A counted climb: `tower_lock(heroes, rule, ration, spare)`
-  (3 owned heroes with a Save, their worn Seal and Kit, the supplies taken; spends a banked climb, 1 a day up to 3;
+  (3 owned heroes with a Save, their worn Seal and equipment, the supplies taken; spends a banked climb, 1 a day up to 3;
   VRF request), `tower_seed` (VRF callback),
   `retry_tower_seed` (after VRF_TIMEOUT_SLOTS), then `tower_play(climb_no, cursor, budget)` until the climb is paid:
   floors are fought one after another; a transaction plays at most `budget` fight ticks (a new floor counts 64), then
@@ -163,14 +163,18 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   the compute limit changes nothing). Not the remaining compute: devnet has the `sol_remaining_compute_units`
   syscall switched off (feature `5TuppMutoyzhUSfuYdhgzD47F92GL1g89KpCZQKqedxP`, 2026-12-04), and a build that calls it
   cannot be deployed there; the local validator script runs with `--deactivate-feature` for it. The last one pays the climb: ore
-  (2 per floor F1-15) and eggs into the Profile's town, Moonstone (weekly F20, first clears F10 / F20), first clears,
-  the season board, unused supplies back, worn Seals 1 use and Kit 2. Practice climbs run in the browser only.
+  (2 per floor F1-19) and eggs into the Profile's town, Moonstone (weekly F20, first clears F10 / F20), first clears,
+  the season board, unused supplies back, worn Seals 1 use, and the equipment drops. Practice climbs run in the browser only.
 - **store (stage 4, src/store.rs; in the Tower account; owner or session key, on the TEE):** `store_act(ops)`
   (claim, discard, take mail, keep / drop a Hero Book run, equip, unequip, glow, merge, dissolve, craft; up to 16,
   all-or-nothing; stardust and town resources from the Profile); `crack_request(id)` pays a Crack step, `crack_apply`
-  (VRF callback) rolls it, `retry_crack` after VRF_TIMEOUT_SLOTS. Equipment (Tower rules 3) is not on chain: future
-  scope (owner 2026-12-04), behind the server's `TOWER_GEAR` switch, which stays off; nothing on chain reads it and no
-  account keeps room for it.
+  (VRF callback) rolls it, `retry_crack` after VRF_TIMEOUT_SLOTS. New Kits cannot be crafted or listed.
+- **equipment (src/gear.rs; Tower rules 3; owner or session key, on the TEE):** `init_gear` (on Solana, any time) makes
+  the wallet's public `Gear` account (["gear", owner], kind 13, 944 B). `gear_act(ops)` (wear, take off, repair, take
+  apart, pick a rerolled special, convert Kits; 4 bytes an op, up to 30, all-or-nothing). `gear_request(kind, id, arg)`
+  pays an upgrade, a reroll or a slot pick, `gear_apply` (VRF callback) rolls it, `retry_gear` after
+  VRF_TIMEOUT_SLOTS. `tower_lock` and `tower_play` take the account last: the lock takes one climb from every worn
+  piece, the payout rolls the drops. Tower v3 seasons only. Rules: `docs/design/TOWER_GEAR.md`.
 - **market (stage 4, src/market.rs):** `init_market(shard)` (any payer, 4 shards ["market", shard], public, kind 10),
   `market_list(kind, id, price)` (1 Moonstone, 2 Seal, 3 Kit; the item leaves the store; 10 a player),
   `market_cancel(slot, nonce)`, `market_buy(slot, nonce, max)` (the buyer's stardust; the seller's Profile gets the
@@ -183,7 +187,7 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   anyone: a FINAL Player + its RunSecret are closed, everything they hold goes to the owner in their seeds; the
   client sends it for the wallet's ended seasons in its next season's setup approval). `init_player` refuses an
   ended season, so a closed season account cannot be made again.
-- `local_vrf`, `local_apply`, `local_farm_apply`, `local_tower_seed`, `local_crack_apply` exist only with `--features local` (local
+- `local_vrf`, `local_apply`, `local_farm_apply`, `local_tower_seed`, `local_crack_apply`, `local_gear_apply`, `local_gear_grant`, `local_kit` exist only with `--features local` (local
   validator: the admin answers VRF requests, `scripts/local-vrf.mjs`); `bench_*` only with
   `--features bench`. Neither is ever deployed.
 

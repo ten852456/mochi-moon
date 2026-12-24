@@ -6,7 +6,7 @@
  */
 
 /** bytes on Solana, discriminator included (program test `account_sizes_for_the_client`; keep in step) */
-export const SIZES = { player: 7816, secret: 128, builds: 1848, profile: 1568, tower: 3672, slice: 8920, claim: 49, wallet: 48, pname: 86, nameClaim: 40 } as const;
+export const SIZES = { player: 7816, secret: 128, builds: 1848, profile: 1568, tower: 3672, slice: 8920, gear: 944, claim: 49, wallet: 48, pname: 86, nameClaim: 40 } as const;
 /** Solana's base fee per signature, lamports */
 export const SIG_FEE = 5000;
 /**
@@ -20,16 +20,16 @@ export const SESSION_TOP_UP = 10_000_000;
 /** the game key is topped up again under this */
 export const SESSION_LOW = 3_000_000;
 
-export type Acct = 'player' | 'secret' | 'builds' | 'profile' | 'tower' | 'slice' | 'name';
+export type Acct = 'player' | 'secret' | 'builds' | 'profile' | 'tower' | 'slice' | 'gear' | 'name';
 /** the seeds' lengths (delegation metadata keeps them) and the TEE permission's members (program `prefund`) */
-const SEEDS: Record<Exclude<Acct, 'name'>, number[]> = { player: [6, 4, 32], secret: [6, 4, 32], builds: [6, 4, 32], profile: [7, 32], tower: [5, 32], slice: [6, 32, 2] };
+const SEEDS: Record<Exclude<Acct, 'name'>, number[]> = { player: [6, 4, 32], secret: [6, 4, 32], builds: [6, 4, 32], profile: [7, 32], tower: [5, 32], slice: [6, 32, 2], gear: [4, 32] };
 /** TEE permission members (none: the name lives on Solana only, never delegated) */
-const MEMBERS: Record<Acct, number> = { player: 2, secret: 0, builds: 0, profile: 2, tower: 2, slice: 0, name: -1 };
+const MEMBERS: Record<Acct, number> = { player: 2, secret: 0, builds: 0, profile: 2, tower: 2, slice: 0, gear: 0, name: -1 };
 /** a season account comes back at season end (`close_player`); the others are kept for good */
-const BACK: Record<Acct, Back> = { player: 'season end', secret: 'season end', builds: 'season end', profile: 'kept', tower: 'kept', slice: 'kept', name: 'kept' };
-const NAMES: Record<Acct, string> = { player: 'season account', secret: 'run secret', builds: 'saved builds', profile: 'town', tower: 'Tower', slice: 'Tower fight storage', name: 'name' };
+const BACK: Record<Acct, Back> = { player: 'season end', secret: 'season end', builds: 'season end', profile: 'kept', tower: 'kept', slice: 'kept', gear: 'kept', name: 'kept' };
+const NAMES: Record<Acct, string> = { player: 'season account', secret: 'run secret', builds: 'saved builds', profile: 'town', tower: 'Tower', slice: 'Tower fight storage', gear: 'Tower equipment', name: 'name' };
 /** bytes of what an account type makes (the name: its PlayerName and its NameClaim, two accounts) */
-const BYTES: Record<Acct, number[]> = { player: [SIZES.player], secret: [SIZES.secret], builds: [SIZES.builds], profile: [SIZES.profile], tower: [SIZES.tower], slice: [SIZES.slice], name: [SIZES.pname, SIZES.nameClaim] };
+const BYTES: Record<Acct, number[]> = { player: [SIZES.player], secret: [SIZES.secret], builds: [SIZES.builds], profile: [SIZES.profile], tower: [SIZES.tower], slice: [SIZES.slice], gear: [SIZES.gear], name: [SIZES.pname, SIZES.nameClaim] };
 
 /** MagicBlock delegation records per delegated account: DelegationRecord (8 + 88 B) + DelegationMetadata
  *  (8 + 8 + 1 + 32 + 4 + Σ(4 + seed)); paid by the delegating wallet. */

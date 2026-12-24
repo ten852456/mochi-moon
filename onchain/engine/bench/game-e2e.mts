@@ -56,6 +56,21 @@ async function localSave(build: Uint8Array) {
   const sig = await conn.sendRawTransaction(tx.serialize());
   await conn.confirmTransaction(sig, 'confirmed');
 }
+/** local_kit / local_gear_grant (feature "local" only): a Kit from before equipment; a test piece and parts */
+async function localAdmin(name: string, data: number[], accs: 'tower' | 'gear') {
+  const cfg = JSON.parse(fs.readFileSync(new URL('../../.local-season.json', import.meta.url), 'utf8'));
+  const admin = Keypair.fromSecretKey(Uint8Array.from(cfg.admin));
+  const P = C.chainParts()!;
+  const w = (pubkey: InstanceType<typeof PublicKey>) => ({ pubkey, isSigner: false, isWritable: true });
+  const keys = [{ pubkey: admin.publicKey, isSigner: true, isWritable: false }, { pubkey: P.seasonPda(), isSigner: false, isWritable: false }, ...(accs === 'gear' ? [w(P.gearPda())] : [w(P.towerPda()), w(P.profilePda())])];
+  const conn = new Connection(cfg.rpc, 'confirmed');
+  const tx = new Transaction().add(new TransactionInstruction({ programId: new PublicKey(cfg.program), keys, data: Buffer.concat([createHash('sha256').update('global:' + name).digest().subarray(0, 8), Buffer.from(data)]) }));
+  tx.feePayer = admin.publicKey;
+  tx.recentBlockhash = (await conn.getLatestBlockhash()).blockhash;
+  tx.sign(admin);
+  const r = await conn.confirmTransaction(await conn.sendRawTransaction(tx.serialize()), 'confirmed');
+  if (r.value.err) throw new Error(`${name}: ${JSON.stringify(r.value.err)}`);
+}
 /** a Build as the engine's 93 bytes (chain.ts buildOf reads them back): hero, n, relics[3], 8 × 11-byte skills */
 async function buildBytes(b: import('../../../src/sim/types').Build): Promise<Uint8Array> {
   const { HEROES } = await import('../../../src/sim/heroes');
@@ -163,7 +178,7 @@ if (process.env.BUY) {
     await grant(100, [0, 0, 0], 0);
     const sd = (await TC.chainFarm()).stardust;
     await refused('buyer: a max price under the listing is refused (the offer changed)', () => MK.chainMarketOp({ op: 'buyNow', id, max: Number(price) - 1 } as never), /changed/);
-    await step('buyer: buy the listing', async () => { const o = await MK.chainMarketOp({ op: 'buyNow', id, max: Number(price) } as never); return `stardust ${sd} → ${o.vault.stardust}, kit ${o.vault.kit.length}`; });
+    await step('buyer: buy the listing', async () => { const o = await MK.chainMarketOp({ op: 'buyNow', id, max: Number(price) } as never); return `stardust ${sd} → ${o.vault.stardust}, seals ${o.vault.seals.length}`; });
     await refused('buyer: buy the same listing again (gone)', () => MK.chainMarketOp({ op: 'buyNow', id, max: Number(price) } as never), /ListingGone|changed/);
   } catch (e) {
     check('buyer flow', false, msg(e));
@@ -447,6 +462,22 @@ try {
         await localSave(bytes);
       }
       check('local: strong Saves for the counted climb (bytes read back as the same builds)', same);
+      // equipment: a worn T3 Kit from before it (turned into pieces at the lock), a granted weapon and charm
+      const { HEROES } = await import('../../../src/sim/heroes');
+      await C.chainEnsureSlices();
+      const ga = await C.chainParts()!.game.getAccountInfo(C.chainParts()!.gearPda());
+      check('player cost: the equipment account is made with the fight slices (944 B)', ga?.data.length === 944, `${ga?.data.length}`);
+      await localAdmin('local_kit', [3, 20, HEROES.findIndex((h) => h.id === saved[0]) + 1], 'tower');
+      await localAdmin('local_kit', [2, 5, 0], 'tower');
+      await localAdmin('local_gear_grant', [0, 2, 3, 7, 0, 0, 0], 'gear');
+      await localAdmin('local_gear_grant', [2, 1, 0, 9, 0, 0, 0], 'gear');
+      await step('equipment: wear a weapon and a charm on the second hero', async () => {
+        const g = (await TW.chainVault()).gear!.items;
+        const v = await TW.chainVaultOps(g.map((x) => ({ op: 'gearEquip' as const, id: x.id, hero: saved[1] })));
+        const on = v.gear!.items.filter((x) => x.on === saved[1]);
+        if (on.length !== 2 || !on.every((x) => x.bound)) throw new Error(JSON.stringify(v.gear!.items));
+        return on.map((x) => `${x.slot} T${x.tier}`).join(', ');
+      });
       const t1 = Date.now();
       // the client logs "the browser replay reached …" when the chain's climb and the TS replay differ
       const errs: string[] = [];
@@ -462,6 +493,14 @@ try {
       check('the counted climb on chain = its replay in the browser (TS engine)', !errs.some((e) => e.includes('replay reached')), errs.join(' | ').slice(0, 120));
       if (cv) {
         const c = cv as NonNullable<typeof cv>;
+        const v = await TW.chainVault();
+        const worn = c.team.heroes.map((h) => Object.entries(h.gear ?? {}).map(([s, p]) => `${s} T${p.tier}`).join('+') || '-');
+        check('the climb was fought with the equipment (the Kit\'s pieces included), rules 3', worn[0] === 'weapon T3+armour T2' && worn[1] === 'weapon T2+charm T1' && worn[2] === '-', worn.join(' | '));
+        check('both Kits are equipment now: none left, the T3 one still worn', !v.kit.length && v.gear!.items.filter((x) => x.on === saved[0]).length === 2 && v.gear!.items.filter((x) => !x.on && x.left === 3).length === 2, v.gear!.items.map((x) => `${x.slot}${x.tier}${x.on ? '*' : ''}:${x.left}`).join(' '));
+        check('every worn piece lost one climb', v.gear!.items.filter((x) => x.on).every((x) => x.left === 9));
+        const bosses = [5, 10, 15, 20].filter((f) => c.climb.reached >= f);
+        const dr = c.rewards.gear ?? [];
+        check('drops: the F3 gift once, a boss drop only from a cleared boss, the sure count goes up', (c.climb.reached >= 3) === dr.some((d) => d.floor === 3 && 'choice' in d) && dr.every((d) => d.floor === 3 || bosses.includes(d.floor)) && bosses.every((f) => v.gear!.clears[f].n === 1), dr.map((d) => `F${d.floor} ${'item' in d ? `${d.item.slot} T${d.item.tier}` : 'choice' in d ? `pick T${d.tier}` : `parts ${d.parts}`}`).join(', ') || 'none');
         const fl = c.rewards.floors ?? [];
         const sum = (k: 'ore' | 'stardust') => fl.reduce((a, e) => a + e[k], 0);
         const want = c.climb.floors.filter((f) => f.cleared).reduce((a, f) => a + (f.kind !== 'normal' ? 3 : 1), 0);
@@ -486,6 +525,59 @@ try {
     const v = await TW.chainVault();
     return `stardust ${v.stardust}, crystal ${v.crystal}, moonstone ${JSON.stringify(v.moonstone)}, seals ${v.seals.length}`;
   });
+
+  // ---------------- equipment ops ----------------
+  if ((await TW.chainVault()).gear?.items.length) {
+    const G = async () => (await TW.chainVault()).gear!;
+    const g0 = await G();
+    if (g0.choices.length) await step('equipment: pick the slot of the waiting piece (VRF)', async () => {
+      const v = await TW.chainVaultOps([{ op: 'gearChoose', id: g0.choices[0].id, slot: 'armour' }]);
+      if (v.gear!.choices.length !== g0.choices.length - 1 || v.gear!.items.at(-1)!.slot !== 'armour') throw new Error('no armour came');
+      return `armour T${v.gear!.items.at(-1)!.tier}`;
+    });
+    const w = (await G()).items.find((x) => x.on === saved[1] && x.slot === 'weapon')!;
+    await step('equipment: upgrade T2 (VRF): a part and 20 ore paid once, the same request id is not paid twice', async () => {
+      const [a, ore] = [await G(), (await TC.chainFarm()).res.ore];
+      const v = await TW.chainVaultOps([{ op: 'gearUp', id: w.id, rid: 'e2e-upgrade-1' }]);
+      const r = v.gearRes;
+      if (r?.kind !== 'up' || a.parts.weapon - v.gear!.parts.weapon !== 1 || ore - (v.ore ?? 0) !== 20) throw new Error(JSON.stringify([r, a.parts, v.gear!.parts, ore, v.ore]));
+      const again = await TW.chainVaultOps([{ op: 'gearUp', id: w.id, rid: 'e2e-upgrade-1' }]);
+      if (again.ore !== v.ore || again.gear!.parts.weapon !== v.gear!.parts.weapon) throw new Error('paid twice');
+      return r.ok ? `worked: T${r.tier}` : `missed, ${r.tries} in a row`;
+    });
+    await step('equipment: reroll (VRF), then keep or take', async () => {
+      const v = await TW.chainVaultOps([{ op: 'gearRoll', id: w.id, keep: true, rid: 'e2e-reroll-1' }]);
+      const r = v.gearRes;
+      if (r?.kind !== 'roll' || r.next.id !== w.special!.id) throw new Error(JSON.stringify(r));
+      await refused('equipment: no upgrade while a special waits for the pick', () => TW.chainVaultOps([{ op: 'gearUp', id: w.id, rid: 'e2e-upgrade-2' }]), /pick a special first/);
+      const t = await TW.chainVaultOps([{ op: 'gearPick', id: w.id, take: true }]);
+      const now = t.gear!.items.find((x) => x.id === w.id)!;
+      if (now.next || now.special!.step !== r.next.step) throw new Error(JSON.stringify(now));
+      return `step ${w.special!.step} → ${r.next.step}`;
+    });
+    await step('equipment: repair a worn piece, take a bag piece apart', async () => {
+      const a = await G();
+      const spare = a.items.find((x) => !x.on)!;
+      const v = await TW.chainVaultOps([{ op: 'gearRepair', id: w.id }, { op: 'gearScrap', id: spare.id }]);
+      if (v.gear!.items.find((x) => x.id === w.id)!.left !== 10 || v.gear!.items.some((x) => x.id === spare.id) || v.gear!.parts[spare.slot] <= a.parts[spare.slot]) throw new Error('not done');
+      return `${spare.slot} parts ${a.parts[spare.slot]} → ${v.gear!.parts[spare.slot]}`;
+    });
+    await refused('equipment: repair a piece that is not worn out', () => TW.chainVaultOps([{ op: 'gearRepair', id: w.id }]), /not worn out/);
+    await refused('equipment: take apart a worn piece', () => TW.chainVaultOps([{ op: 'gearScrap', id: w.id }]), /worn/);
+    await refused('equipment: a piece that does not exist', () => TW.chainVaultOps([{ op: 'gearOff', id: '60000' }]), /no such item/);
+    await refused('equipment: a hero that is not owned', async () => { const { HEROES } = await import('../../../src/sim/heroes'); const own = (await TC.chainFarm()).owned; return TW.chainVaultOps([{ op: 'gearEquip', id: w.id, hero: HEROES.find((h) => !own.includes(h.id))!.id }]); }, /not owned/);
+    const other = Keypair.generate();
+    const P2 = C.chainParts()!;
+    await refused('equipment: another wallet cannot touch it (NotOwner)', async () => {
+      const conn = P2.game;
+      await conn.confirmTransaction(await conn.requestAirdrop(other.publicKey, 1e9), 'confirmed');
+      const tx = new Transaction().add(P2.ix('gear_act', [...TW.le32(4), 2, ...TW.le16(Number(w.id)), 0], [P2.Rd(other.publicKey, true), P2.W(P2.towerPda()), P2.W(P2.gearPda()), P2.W(P2.profilePda())]));
+      tx.feePayer = other.publicKey;
+      tx.recentBlockhash = (await conn.getLatestBlockhash()).blockhash;
+      tx.sign(other);
+      await conn.sendRawTransaction(tx.serialize());
+    }, /NotOwner/);
+  } else check('equipment ops (no equipment account)', false);
 
   // ---------------- Crack ----------------
   vault = await TW.chainVault();
@@ -514,15 +606,16 @@ try {
       await refused('market: cancel it again', () => MK.chainMarketOp({ op: 'cancel', id: listed } as never));
     }
   } else check('market list / cancel (skipped: nothing tradable yet: Seals from runs are bound, no Moonstone)', true);
-  // a crafted Kit T2 is tradable: list it, then a second wallet (child process) buys it
-  await step('craft a Kit T2 (tradable)', async () => { const c = await TW.chainTowerCraft('kit2' as never); return `kit ${c.vault.kit.length}`; });
-  const kitId = (await MK.chainMarket()).mine.kit[0]?.id;
-  if (kitId) {
+  await refused('no new Kits: equipment replaced them', () => TW.chainTowerCraft('kit2' as never));
+  // a C Seal of roll 8 is tradable: list it, then a second wallet (child process) buys it
+  await grant(0, [0, 0, 0], 0, { line: 2, grade: 1, roll: 8 });
+  const saleId = (await MK.chainMarket()).mine.seals.at(-1)?.id;
+  if (saleId) {
     const PRICE = 20;
-    const o = await MK.chainMarketOp({ op: 'list', item: kitId, price: PRICE } as never);
+    const o = await MK.chainMarketOp({ op: 'list', item: saleId, price: PRICE } as never);
     const lid = o.market.listings[0]?.id;
-    check('market: list a Kit T2 for 20 stardust', !!lid, lid ?? '');
-    await refused('market: list the same Kit twice', () => MK.chainMarketOp({ op: 'list', item: kitId, price: PRICE } as never));
+    check('market: list a Seal for 20 stardust', !!lid, lid ?? '');
+    await refused('market: list the same Seal twice', () => MK.chainMarketOp({ op: 'list', item: saleId, price: PRICE } as never));
     const sd0 = (await TC.chainFarm()).stardust;
     const { spawnSync } = await import('node:child_process');
     const child = spawnSync(process.execPath, ['--import', 'tsx', new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')], { env: { ...process.env, BUY: `${lid} ${PRICE}` }, encoding: 'utf8', timeout: 600_000 });
@@ -531,7 +624,7 @@ try {
     const sd1 = (await TC.chainFarm()).stardust;
     check('seller got the price minus the 10% fee (burned)', sd1 - sd0 === PRICE - Math.floor(PRICE / 10), `${sd0} → ${sd1}`);
     check('the listing is gone from the seller list', (await MK.chainMarket()).listings.length === 0);
-  } else check('market sale (skipped: could not craft a Kit T2)', false);
+  } else check('market sale (skipped: no tradable Seal)', false);
 
   // ---------------- Overtime ----------------
   await step('Overtime status reads', async () => { const o = await TW.chainOvertimeSeals(); return o ? `${o.seals.length} seals, ready ${o.ready}` : 'no store'; });

@@ -8,7 +8,9 @@
 //                  state is on chain, the next counted climb press carries it on.
 //   practice       in the browser only (same engine, a random seed, pays and wears nothing), as the taster
 //   store ops      store_act (all-or-nothing); a Crack step: crack_request → VRF → crack_apply
-// Equipment (TOWER_GEAR, rules 3) is not on chain: rules 2 only, as live.
+//   equipment      gear_act (all-or-nothing); an upgrade, a reroll or a slot pick: gear_request → VRF → gear_apply
+//                  (gearChain.ts reads the account). A season of Tower v3 or newer climbs by the equipment rules, an
+//                  older one by the Kit rules it was made with. The guiding lantern is not on chain.
 import { PublicKey } from '@solana/web3.js';
 import { L } from '../../../shared/i18n';
 import { CRAFT_COST, CRAFT_IDS, type CraftId } from '../../../shared/craft';
@@ -22,8 +24,11 @@ import { addClears, CHAIN_DUST_BOSS, CHAIN_DUST_FLOOR, floorLootBase, type Floor
 import * as TW from '../../../sim/tower';
 import { LINES, type Build, type Line } from '../../../sim/types';
 import type { SaveView, SealOfferView, SealView, TowerBoardLine, TowerClimbView, TowerView, VaultOpReq, VaultView } from '../../app/api';
-import { buildOf, chainBoardNames, chainBusyNote, chainEnsureSlices, chainParts, chainSeason, chainTrack, seasonTowerV, townSettled, vrfRetry } from './chain';
-import { noRandomness } from './chainErrors';
+import { GOP_KITS, gearLootOf, gearOpBytes, gearRandomArgs, gearRefusal, gearRequestOf, gearSetOn, gearViewOf, isGearOp } from './gearChain';
+import type { GearOp, GearOpOut } from '../../../shared/gear';
+import { unpackGear } from '../../../sim/towerGear';
+import { buildOf, chainBoardNames, chainBusyNote, chainEnsureSlices, chainGearOn, chainParts, chainSeason, chainTrack, seasonTowerV, townSettled, vrfRetry } from './chain';
+import { gameErrorOf, noRandomness } from './chainErrors';
 import { chainFarm } from './townChain';
 
 /** Tower offsets (8-byte discriminator + climb.rs Tower, 3,664 B; the store at 2,576, the band scores at 3,624) */
@@ -39,7 +44,7 @@ const S = {
   moonWeek: 8, claimDay: 16, craftDay: 20, crackReq: 24, crackBright: 28, moonBound: 32, moonTradable: 34, lineRank: 36,
   weekEarned: 60, freeD: 62, crafts: 63, crackState: 65, crackOk: 66, crackFrom: 67, crackTo: 68, crackOdds: 69,
   ration: 70, spare: 71, nSeals: 72, nKit: 73, nTray: 74, nMail: 75, seals: 76, kit: 556, tray: 796, mail: 844,
-  climbGear: 1004, climbTake: 1028, overtimeDay: 1044, size: 1048,
+  climbGear: 1004, climbTake: 1028, climbRules: 1031, overtimeDay: 1044, size: 1048,
 };
 const BUILD = 93, SAVE = 3 + BUILD, NH = 10;
 /**
@@ -51,7 +56,10 @@ const seasonV = () => seasonTowerV(chainSeason()?.tower ?? 0);
 const chainFloors = () => ({ v: seasonV() });
 const chainClimb = () => ({ noLink: seasonV() === 1 });
 const TS = { IDLE: 0, SEEDING: 1, CLIMBING: 2, DONE: 3 } as const;
-const BANK_MAX = 3, ORE_PER_FLOOR = 2, ORE_FLOORS = 15, FIRST_CLEARS = [5, 10, 15, 20];
+/** the season's rules: 3 = equipment, 2 = Kit (a season from before it) */
+const rulesNow = (): TW.TowerRules => (chainGearOn() ? 3 : 2);
+const oreFloorsOf = (rules: TW.TowerRules) => (rules === 3 ? 19 : 15);
+const BANK_MAX = 3, ORE_PER_FLOOR = 2, FIRST_CLEARS = [5, 10, 15, 20];
 const CRAFTS_PER_DAY = 4, MOON_WEEK_CAP = 2, LINE_RANK_C = 30;
 const SF = { BOUND: 1, MUTATED: 2, GLOW: 4 };
 const OP = { claim: 1, discard: 2, takeMail: 3, keepSave: 4, dropPending: 5, equip: 6, unequip: 7, glow: 8, merge: 9, dissolve: 10, craft: 11 } as const;
@@ -85,6 +93,14 @@ export async function readTower(): Promise<Uint8Array> {
   const a = await parts().game.getAccountInfo(parts().towerPda(), 'confirmed');
   if (!a) throw new Error(L('ยังไม่มีหอคอยบนเชน: เชื่อมต่อกระเป๋าอีกครั้งเพื่อสร้าง', 'no Tower on chain yet: reconnect your wallet to set it up'));
   return new Uint8Array(a.data);
+}
+
+/** the wallet's equipment account; null = not made yet (before the first counted climb), or a season without it */
+async function readGear(): Promise<Uint8Array | null> {
+  if (!chainGearOn()) return null;
+  const c = parts();
+  const a = await c.game.getAccountInfo(c.gearPda(), 'confirmed');
+  return a ? new Uint8Array(a.data) : null;
 }
 
 /** the season record as the program will see it today (climb.rs roll_record) */
@@ -248,16 +264,16 @@ export async function chainTower(): Promise<TowerView> {
   return {
     season: String(season),
     day,
-    floors: TW.floorsFor(season, day, 2, chainFloors()).map(floorView),
+    floors: TW.floorsFor(season, day, rulesNow(), chainFloors()).map(floorView),
     left: leftOf(t, season, day),
     firstClears: FIRST_CLEARS.filter((_, k) => rec.firstClears & (1 << k)),
     craft: { cost: CRAFT_COST, perDay: CRAFTS_PER_DAY },
     board: { pure: board.pure, fair: board.fair, full: board.full, mine: rec.climbs ? { pure: bandBest(0), fair: bandBest(1), full: best, climbs: rec.climbs } : null },
-    rules: { floors: TW.TOWER_FLOORS, restEvery: TW.REST_EVERY, supplyMax: 2, kitWear: 2, sealWear: 1, oreFloors: ORE_FLOORS, orePerFloor: ORE_PER_FLOOR, moonFloor: TW.TOWER_FLOORS, firstClearMoon: [10, 20], dust: [CHAIN_DUST_FLOOR, CHAIN_DUST_BOSS] },
+    rules: { floors: TW.TOWER_FLOORS, restEvery: TW.REST_EVERY, supplyMax: 2, kitWear: 2, sealWear: 1, oreFloors: oreFloorsOf(rulesNow()), orePerFloor: ORE_PER_FLOOR, moonFloor: TW.TOWER_FLOORS, firstClearMoon: [10, 20], dust: [CHAIN_DUST_FLOOR, CHAIN_DUST_BOSS] },
   };
 }
 
-function vaultOf(t: Uint8Array, farm: { res: { crystal: number }; stardust: number }): VaultView {
+function vaultOf(t: Uint8Array, farm: { res: { crystal: number; ore: number; wood: number }; stardust: number }, gear: Uint8Array | null): VaultView {
   const now = Date.now();
   const s = storeOf(t, now);
   const day = dayOf(now);
@@ -269,12 +285,13 @@ function vaultOf(t: Uint8Array, farm: { res: { crystal: number }; stardust: numb
     crystal: farm.res.crystal, stardust: farm.stardust, kit: s.kit,
     runs: dv(t).getUint32(T.runs, true),
     supplies: s.supplies, moonstone: s.moon,
+    ...(chainGearOn() ? { gear: gearViewOf(gear, now), ore: farm.res.ore, wood: farm.res.wood } : {}),
   };
 }
 /** the account store on chain (the Hero Book included) */
 export async function chainVault(): Promise<VaultView> {
-  const [t, farm, marketOpen] = await Promise.all([readTower(), chainFarm(), chainMarketOpen()]);
-  return { ...vaultOf(t, farm), marketOpen };
+  const [t, farm, marketOpen, gear] = await Promise.all([readTower(), chainFarm(), chainMarketOpen(), readGear()]);
+  return { ...vaultOf(t, farm, gear), marketOpen };
 }
 
 /**
@@ -330,7 +347,8 @@ async function storeAct(bytes: number[]): Promise<void> {
 }
 
 /** store ops, all-or-nothing in one transaction (16 at most); a Crack goes alone (a VRF request, waited for) */
-export async function chainVaultOps(ops: VaultOpReq[]): Promise<VaultView & { cracks?: CrackOut[] }> {
+export async function chainVaultOps(ops: VaultOpReq[]): Promise<VaultView & { cracks?: CrackOut[]; gearRes?: GearOpOut['res'] }> {
+  if (ops.some(isGearOp)) return gearOps(ops);
   const crack = ops.find((o) => o.op === 'crack');
   if (crack && crack.op === 'crack') {
     if (ops.length > 1) throw new Error('a crack goes alone');
@@ -339,6 +357,72 @@ export async function chainVaultOps(ops: VaultOpReq[]): Promise<VaultView & { cr
   }
   if (ops.length) await storeAct(ops.flatMap(encodeOp));
   return chainVault();
+}
+
+// ---------------- equipment ----------------
+/** a refusal in the words of the server's answer (gearUI reads "409 {error}"); anything else goes on as it is */
+function gearFail(e: unknown, op: GearOp['op']): never {
+  const raw = (e as { raw?: string })?.raw ?? (e instanceof Error ? e.message : String(e));
+  const why = gearRefusal(gameErrorOf(raw), op);
+  if (why) throw new Error(`409 ${JSON.stringify({ error: why })}`);
+  throw e;
+}
+async function gearAct(bytes: number[]): Promise<void> {
+  await townSettled();
+  const c = parts();
+  await c.sendSession([c.ix('gear_act', [...le32(bytes.length), ...bytes], [c.Rd(c.session.publicKey, true), c.W(c.towerPda()), c.W(c.gearPda()), c.W(c.profilePda())])]);
+}
+async function gearOps(ops: VaultOpReq[]): Promise<VaultView & { gearRes?: GearOpOut['res'] }> {
+  const list = ops.filter(isGearOp);
+  if (!chainGearOn() || list.length !== ops.length) throw new Error('409 {"error":"bad op"}');
+  const args = list.map(gearRandomArgs);
+  if (args.some(Boolean)) {
+    if (list.length > 1) throw new Error('409 {"error":"a roll goes alone"}');
+    const res = await chainTrack('random', () => gearRoll(args[0]!, list[0], (ops[0] as { rid?: string }).rid), 'equipment roll');
+    return { ...(await chainVault()), ...(res ? { gearRes: res } : {}) };
+  }
+  if (list.length) await gearAct(list.flatMap(gearOpBytes)).catch((e) => gearFail(e, list[0].op));
+  return chainVault();
+}
+/** request id → the program's request number: a press again after a lost answer waits for that roll, never pays twice */
+const gearRids = new Map<string, number>();
+async function gearRoll(args: number[], op: GearOp, rid?: string): Promise<GearOpOut['res']> {
+  await townSettled();
+  const c = parts();
+  const keys = () => [c.W(c.session.publicKey, true), c.Rd(c.towerPda()), c.W(c.gearPda()), c.W(c.profilePda()), ...c.vrfTail()];
+  const read = async () => {
+    const a = await readGear();
+    if (!a) throw new Error('409 {"error":"no such item"}');
+    return { a, ...gearRequestOf(a) };
+  };
+  let g = await read();
+  let want = rid ? gearRids.get(rid) : undefined;
+  if (want === undefined || g.req < want) {
+    if (g.waiting) want = g.req; // another roll still waits for its answer: settle it first
+    else {
+      want = g.req + 1;
+      if (rid) gearRids.set(rid, want);
+      await c.sendSession([c.ix('gear_request', args, keys())]).catch((e) => gearFail(e, op.op));
+    }
+  }
+  const t0 = Date.now();
+  let nextRetry = t0 + 20_000;
+  let lastRetry: string | null = null;
+  for (;;) {
+    g = await read();
+    if (!g.waiting && g.req >= want) break;
+    if (Date.now() > t0 + 120_000) throw new Error(noRandomness('equipment', 120, lastRetry, ' (press again to keep waiting)'));
+    if (Date.now() > nextRetry) {
+      nextRetry = Date.now() + 20_000;
+      lastRetry = (await vrfRetry(() => c.sendSession([c.ix('retry_gear', [], keys())]), 'equipment')) ?? lastRetry;
+    }
+    await sleep(400);
+  }
+  if (op.op === 'gearRoll') {
+    const next = gearViewOf(g.a).items.find((x) => x.id === op.id)?.next;
+    return next ? { kind: 'roll', next } : undefined;
+  }
+  return g.res;
 }
 
 function chainCrack(id: number): Promise<CrackOut> {
@@ -373,14 +457,14 @@ async function crackWait(id: number): Promise<CrackOut> {
   }
 }
 
-/** town crafting (Kit T1 / T2, Ration, Spare Heart): paid from the town's resources, 4 a day */
+/** town crafting (Ration, Spare Heart; Kit T1 / T2 only in a season from before equipment): paid from the town's resources, 4 a day */
 export async function chainTowerCraft(item: CraftId) {
   const k = CRAFT_IDS.indexOf(item);
   if (k < 0) throw new Error('bad item');
   await storeAct([OP.craft, k]);
   const season = parts().cfg.season;
-  const [t, farm] = await Promise.all([readTower(), chainFarm()]);
-  return { item, left: leftOf(t, season, dayOf(Date.now())), res: farm.res, vault: vaultOf(t, farm) };
+  const [t, farm, gear] = await Promise.all([readTower(), chainFarm(), readGear()]);
+  return { item, left: leftOf(t, season, dayOf(Date.now())), res: farm.res, vault: vaultOf(t, farm, gear) };
 }
 
 // ---------------- climbs ----------------
@@ -408,15 +492,16 @@ async function browserClimb(body: ClimbReq): Promise<TowerClimbView> {
   const t = await readTower();
   const saves = bookOf(t, T.saves);
   const st = storeOf(t);
+  const items = chainGearOn() && !body.taster ? gearViewOf(await readGear()).items : [];
   if (body.taster && tasterUsed()) throw new Error('the taster was used');
   if (!body.taster && practiceUsed(day) >= PRACTICE_PER_DAY) throw new Error('no practice climbs left today');
   const heroes = body.heroes.map((h) => {
     const b: Build | undefined = saves[h]?.build ?? (body.taster ? loaner(h) : undefined);
     if (!b) throw new Error(`${h} has no Save in the Hero Book`);
-    return { build: b, ...(body.taster ? {} : gearOf(st, h)) };
+    return { build: b, ...(body.taster ? {} : gearOf(st, h)), ...(chainGearOn() && !body.taster ? { gear: gearSetOn(items, h) } : {}) };
   });
   const team: TW.TowerTeam = { heroes: heroes as TW.TowerTeam['heroes'], supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 } };
-  const floors = TW.floorsFor(season, day, 2, chainFloors());
+  const floors = TW.floorsFor(season, day, rulesNow(), chainFloors());
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const climb = TW.climb(team, floors, seed, { ...chainClimb(), band: 'full', ...(body.taster ? { upTo: 1 } : {}) });
   try {
@@ -437,14 +522,18 @@ function loaner(hero: string): Build {
   return aiBuild(hero, 9, [h?.line ?? 'hit', second], hashSeed('loaner', hero), 'normal');
 }
 
-/** the climb's team as locked on chain: builds, worn Seals / Kit, the supply rule and supplies taken */
+/** the rules a climb was locked with (store.rs climb_rules) */
+const climbRules = (t: Uint8Array): TW.TowerRules => (t[T.store + S.climbRules] === 3 ? 3 : 2);
+
+/** the climb's team as locked on chain: builds, worn Seals, equipment (or Kit), the supply rule and supplies taken */
 function teamOf(t: Uint8Array): TW.TowerTeam {
   const s = t.subarray(T.store, T.store + S.size);
   const heroes = [0, 1, 2].map((i) => {
     const g = s.subarray(S.climbGear + i * 8, S.climbGear + i * 8 + 8);
     const h: TW.TowerHero = { build: buildOf(t.subarray(T.team + i * BUILD, T.team + (i + 1) * BUILD)) };
     if (g[0] === 1) h.seal = { line: LINES[g[1]], grade: g[2] ? 'D' : 'C', roll: g[3], timing: g[4] ? 'late' : 'early', ...(g[5] ? { mutated: true } : {}) };
-    if (g[6]) h.kit = { tier: g[6] as 1 | 2 | 3, ...(g[6] === 3 && g[7] < 10 ? { line: LINES[g[7]] } : {}) };
+    if (s[S.climbRules] === 3) h.gear = unpackGear(g[6] | (g[7] << 8));
+    else if (g[6]) h.kit = { tier: g[6] as 1 | 2 | 3, ...(g[6] === 3 && g[7] < 10 ? { line: LINES[g[7]] } : {}) };
     return h;
   });
   const take = s.subarray(S.climbTake, S.climbTake + 3);
@@ -472,12 +561,14 @@ async function countedClimbRun(body: ClimbReq, onStatus: (s: string) => void): P
   const tw = c.towerPda();
   const eggsBefore = (await chainFarm()).eggs.length;
   let t = await readTower();
-  const lockKeys = () => [c.W(c.session.publicKey, true), c.W(tw), c.Rd(c.profilePda()), c.Rd(c.seasonPda()), ...c.vrfTail(), c.Rd(c.configPda())];
+  const lockKeys = () => [c.W(c.session.publicKey, true), c.W(tw), c.Rd(c.profilePda()), c.Rd(c.seasonPda()), ...c.vrfTail(), c.Rd(c.configPda()), ...(chainGearOn() ? [c.W(c.gearPda())] : [])];
   if (t[T.state] !== TS.SEEDING && t[T.state] !== TS.CLIMBING) {
     const idx = body.heroes.map(heroIndex);
     if (idx.some((h) => h < 0) || new Set(idx).size !== 3) throw new Error('pick 3 different heroes');
     const rule = Math.max(0, RULES.indexOf(body.supplyRule));
     const take = (n: number) => Math.max(0, Math.min(2, Math.floor(n) || 0));
+    // Kits from before equipment become pieces first (a worn Kit's pieces stay worn)
+    if (chainGearOn() && storeOf(t).kit.length) await gearAct(GOP_KITS);
     onStatus(L('ล็อกทีมบนเชน…', 'locking the team on chain…'));
     await c.sendSession([c.ix('tower_lock', [...idx, rule, take(body.supplies.ration), take(body.supplies.spareHeart)], lockKeys())]);
     t = await readTower();
@@ -510,7 +601,7 @@ async function countedClimbRun(body: ClimbReq, onStatus: (s: string) => void): P
     const budget = Math.round(playBudget);
     try {
       await c.sendSession([c.ix('tower_play', [...c.u32(no), ...c.u32(cursor), ...c.u32(budget)], [
-        c.Rd(c.session.publicKey, true), c.W(tw), c.W(c.profilePda()), c.W(c.slicePda(0)), c.W(c.slicePda(1)), c.W(c.slicePda(2)), boardKey,
+        c.Rd(c.session.publicKey, true), c.W(tw), c.W(c.profilePda()), c.W(c.slicePda(0)), c.W(c.slicePda(1)), c.W(c.slicePda(2)), boardKey, ...(chainGearOn() ? [c.W(c.gearPda())] : []),
       ])]);
       sent++;
       fails = 0;
@@ -536,11 +627,15 @@ async function countedClimbRun(body: ClimbReq, onStatus: (s: string) => void): P
  * replayed here exactly), first clears and their Moonstone. If the replay does not match the chain's egg counts, the
  * eggs go on the last floor (the totals are the chain's either way).
  */
-export function chainFloorLoot(t: Uint8Array, floors: readonly { n: number; kind: string; cleared: boolean }[], bag: number): FloorLoot[] {
+export function chainFloorLoot(t: Uint8Array, floors: readonly { n: number; kind: string; cleared: boolean }[], bag: number, drops: readonly { floor: number }[] = []): FloorLoot[] {
   const d = dv(t);
   const reached = t[T.reached];
   const cleared = floors.filter((f) => f.cleared && f.n <= reached);
-  const out = floorLootBase(cleared, { ore: ORE_PER_FLOOR, oreFloors: ORE_FLOORS, dust: true });
+  const out = floorLootBase(cleared, { ore: ORE_PER_FLOOR, oreFloors: oreFloorsOf(climbRules(t)), dust: true });
+  for (const g of drops) {
+    const e = out.find((x) => x.n === g.floor);
+    if (e) e.gear++;
+  }
   const rng = new Rng(hashSeed('tower-eggs', d.getUint32(T.seed, true), d.getUint32(T.climbNo, true)));
   let got = 0, missed = 0;
   for (const e of out) {
@@ -571,20 +666,22 @@ async function climbView(t: Uint8Array, eggsBefore: number): Promise<TowerClimbV
   const d = dv(t);
   const season = d.getUint32(T.climbSeason, true), day = d.getUint32(T.climbDay, true), seed = d.getUint32(T.seed, true);
   const team = teamOf(t);
-  const floors = TW.floorsFor(season, day, 2, chainFloors());
+  const floors = TW.floorsFor(season, day, climbRules(t), chainFloors());
   const climb = TW.climb(team, floors, seed, { ...chainClimb(), band: 'full' });
   if (climb.reached !== t[T.reached]) console.error('[chain] tower: the browser replay reached', climb.reached, 'the chain', t[T.reached]);
   const farm = await chainFarm();
   const got = t[T.eggsGot];
   const eggs = got ? farm.eggs.slice(Math.max(eggsBefore, farm.eggs.length - got)).map((e) => e.kind as 'tower' | 'boss') : [];
-  const floorLoot = chainFloorLoot(t, climb.floors, Math.max(0, farm.eggs.length - got));
+  const ga = climbRules(t) === 3 ? await readGear() : null;
+  const loot = ga && gearLootOf(ga, d.getUint32(T.climbNo, true));
+  const floorLoot = chainFloorLoot(t, climb.floors, Math.max(0, farm.eggs.length - got), loot?.gear);
   const nowSeason = parts().cfg.season, nowDay = dayOf(Date.now());
   const sc = Number(d.getBigInt64(T.score, true));
   const st = storeOf(t);
   return {
     day, counted: true, seed, climb, team, floorsFull: floors.slice(0, climb.floors.length),
     columns: { pure: Number(d.getBigInt64(T.bandScore, true)), fair: Number(d.getBigInt64(T.bandScore + 8, true)), full: sc },
-    rewards: { ore: t[T.ore], moonstone: t[T.moonNew], firstClear: FIRST_CLEARS.filter((_, k) => t[T.firstNew] & (1 << k)), eggs, eggsMissed: t[T.eggsMissed], stardust: t[T.dustNew], floors: floorLoot },
+    rewards: { ore: t[T.ore], moonstone: t[T.moonNew], firstClear: FIRST_CLEARS.filter((_, k) => t[T.firstNew] & (1 << k)), eggs, eggsMissed: t[T.eggsMissed], stardust: t[T.dustNew], floors: floorLoot, ...(loot ? { gear: loot.gear, ...(loot.broke.length ? { broke: loot.broke } : {}) } : {}) },
     left: leftOf(t, nowSeason, nowDay),
     supplies: st.supplies, moonstone: st.moon, res: farm.res,
   };

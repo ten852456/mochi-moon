@@ -11,6 +11,7 @@ import * as TF from '../../src/sim/towerFight';
 import { BOSS_OF, MONSTERS, type MoveFx } from '../../src/sim/monsters';
 import { LINES } from '../../src/sim/types';
 import * as TG from '../../src/sim/towerGear';
+import * as SG from '../../src/shared/gear';
 
 const out: string[] = [];
 const i = (name: string, x: number, ty = 'i64', doc?: string) => {
@@ -103,6 +104,25 @@ out.push(`pub const WEAPON_SP: [[[i64; ${TG.SPECIAL_STEPS}]; 4]; ${TG.WEAPON_SPE
 out.push(`/// armour specials by index (${TG.ARMOUR_SPECIALS.join(', ')}), tier, step`);
 out.push(`pub const ARMOUR_SP: [[[i64; ${TG.SPECIAL_STEPS}]; 4]; ${TG.ARMOUR_SPECIALS.length}] = [${TG.ARMOUR_SPECIALS.map(special).join(', ')}];`);
 if (TG.WEAPON_SPECIALS.join() !== 'boss,stagger,normal' || TG.ARMOUR_SPECIALS.join() !== 'front,low' || TG.CHARM_KINDS.join() !== 'bar,ration') throw new Error('gear order changed: update tower.rs gear_fx');
+// ---- equipment in the account store (shared/gear.ts; the program's gear.rs)
+const ppm = (x: number) => Math.round(x * 1e6);
+i('GEAR_RUNS', SG.GEAR_RUNS, 'u8', 'climbs before a piece breaks');
+i('GEAR_BAG', SG.GEAR_BAG, 'usize');
+arr('REPAIR_ORE', 'i64', byTier((t) => SG.REPAIR_ORE[t]));
+arr('REROLL_ORE', 'i64', byTier((t) => SG.REROLL_ORE[t]));
+i('REROLL_SURE', SG.REROLL_SURE, 'u8');
+arr('SCRAP_PARTS', 'u16', byTier((t) => SG.SCRAP_PARTS[t]));
+arr('UP_ODDS', 'u32', [0, SG.UPGRADE[1].odds, SG.UPGRADE[2].odds].map(ppm), 'upgrade from tier t: chance (ppm), the sure try, ore');
+arr('UP_SURE', 'u8', [0, SG.UPGRADE[1].sure, SG.UPGRADE[2].sure]);
+arr('UP_ORE', 'i64', [0, SG.UPGRADE[1].ore, SG.UPGRADE[2].ore]);
+i('T3_WEEK', SG.T3_WEEK, 'u8');
+i('DROP_ODDS', ppm(SG.DROP_ODDS), 'u32');
+i('GIFT_FLOOR', SG.GIFT_FLOOR, 'u8');
+arr('SPECIAL_ODDS', 'u32', TG.SPECIAL_ODDS.map((x) => ppm(x / 100)), 'chance of each special step, ppm');
+const drops = Object.entries(SG.BOSS_DROPS).map(([f, d]) => `[${[Number(f), d.slot ? TG.GEAR_SLOTS.indexOf(d.slot) : 255, d.tiers[0], d.tiers[1], ppm(d.high), d.sure, d.sureTier].join(', ')}]`);
+out.push('/// boss drops: [floor, slot (255 = the player picks), lower tier, higher tier, chance of the higher (ppm), sure clear, its tier]');
+out.push(`pub const BOSS_DROPS: [[u32; 7]; ${drops.length}] = [${drops.join(', ')}];`);
+if (TG.GEAR_SLOTS.join() !== 'weapon,armour,charm') throw new Error('slot order changed: update gear.rs');
 // ---- floor modifiers (modStart, rules 2)
 out.push(`/// MODS order: ${TW.MODS.map((m, k) => `${k}=${m}`).join(' ')}`);
 i('N_MODS', TW.MODS.length, 'usize');

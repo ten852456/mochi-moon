@@ -9,7 +9,7 @@
 //!
 //! - the account store (store.rs: Seals, Kit, supplies, Moonstone, line rank, the Seal tray)
 //!
-//! A counted climb (routes/tower.ts, rules 2: the worn Seal and Kit, supplies; no equipment):
+//! A counted climb (routes/tower.ts, rules 3: the worn Seal and equipment (gear.rs), supplies; no guiding lantern):
 //!   tower_lock(heroes)  spends a banked climb, copies the 3 Saves, asks the VRF for the seed (the seed does not
 //!                       exist yet when the team is locked, so a climb cannot be re-rolled)
 //!   tower_seed          the VRF callback: the seed, the climb starts
@@ -50,8 +50,8 @@ pub const ENGINE_TAG: u32 = (TSIM_SIZE as u32) ^ ((CLIMB_BYTES as u32) << 16) ^ 
 /// routes/tower.ts rules
 pub const BANK_MAX: u8 = 3;
 pub const ORE_PER_FLOOR: i64 = 2;
-/// without equipment ore stops at F15 (ORE_FLOORS = 15 while GEAR_ON is off)
-pub const ORE_FLOORS: i64 = 15;
+/// with equipment ore goes on to F19 (its repairs, upgrades and rerolls cost ore)
+pub const ORE_FLOORS: i64 = 19;
 pub const FIRST_CLEARS: [u8; 4] = [5, 10, 15, 20];
 /// stardust a cleared floor pays on chain (owner 2026-12-17: "each floor gets a little"): a monster floor 1, a boss
 /// floor 3 (at most 28 a climb, about a 3-win Arena run); into the Profile like a run's stardust
@@ -247,11 +247,13 @@ fn team_of(t: &Tower) -> Team {
     for i in 0..3 {
         let b: &[u8; BUILD_BYTES] = t.team[i * BUILD_BYTES..(i + 1) * BUILD_BYTES].try_into().unwrap();
         let g = &s.climb_gear[i * 8..i * 8 + 8];
+        let kit = s.climb_rules != 3;
         team.heroes[i] = TowerHero {
             build: read_build(b),
             seal: if g[0] == 1 { Some(TowerSeal { line: g[1], grade_d: g[2] == 1, roll: g[3] as i64, late: g[4] == 1, mutated: g[5] == 1 }) } else { None },
-            kit_tier: g[6],
-            kit_line: g[7],
+            kit_tier: if kit { g[6] } else { 0 },
+            kit_line: if kit { g[7] } else { 10 },
+            gear: if kit { 0 } else { u16::from_le_bytes([g[6], g[7]]) },
         };
     }
     team
@@ -437,7 +439,12 @@ pub fn do_lock(ctx: Context<TowerLock>, heroes: [u8; 3], rule: u8, ration: u8, s
         require!(t.store.crack_state == store::CR_NONE, GameError::Pending);
         roll_record(&mut t, sid, day)?;
         require!(t.bank >= 1, GameError::NoClimbLeft);
-        store::lock_gear(&mut t.store, &heroes, rule, ration, spare)?;
+        {
+            let mut g = a.gear.load_mut()?;
+            gear::check_gear(&g, &t.owner)?;
+            let sets = gear::lock_sets(&mut g, &heroes, t.climb_no + 1);
+            store::lock_gear(&mut t.store, &sets, &heroes, rule, ration, spare)?;
+        }
         t.bank -= 1;
         for (i, &h) in heroes.iter().enumerate() {
             let at = h as usize * SAVE_BYTES + 3;
@@ -497,12 +504,12 @@ pub fn do_seed(tower: &AccountLoader<Tower>, randomness: &[u8; 32], no: u32) -> 
     require!(t.state == TS_SEEDING && t.climb_no == no, GameError::StaleCallback);
     t.seed = u32_of(&hashv(&[&b"mochi-tower"[..], &randomness[..], t.owner.as_ref(), &no.to_le_bytes()[..]]).to_bytes());
     let team = team_of(&t);
-    // pure and fair differ from full only with a Seal or Kit worn: else only the full climb is played
+    // pure and fair differ from full only with a Seal or equipment worn: else only the full climb is played
     let band = if geared(&team) { BAND_PURE } else { BAND_FULL };
     t.band = band;
     t.band_score = [0; 2];
     t.band_reached = [0; 2];
-    let c = climb_start(&team, band);
+    let c = climb_start(&team, band, t.store.climb_rules == 3);
     write_climb(&mut t, &c);
     t.engine_tag = ENGINE_TAG;
     t.state = TS_CLIMBING;
@@ -522,7 +529,9 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32, budget: u32) -> Re
     check_slices(&sl, &t.owner)?;
     t.cursor += 1;
     let team = team_of(&t);
-    let floors = floors_for(t.climb_season as u64, t.climb_day as u64);
+    // a climb locked before the equipment program carries on by the Kit rules
+    let rules3 = t.store.climb_rules == 3;
+    let floors = floors_for(t.climb_season as u64, t.climb_day as u64, rules3);
     let seed = t.seed;
     // `c`: the climb as before the floor being fought (it changes only when a floor ends)
     let mut c = read_climb(&t);
@@ -544,7 +553,7 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32, budget: u32) -> Re
                 t.band_score[k] = score(&w);
                 t.band_reached[k] = w.reached;
                 t.band = if t.band == BAND_PURE { BAND_FAIR } else { BAND_FULL };
-                c = climb_start(&team, t.band);
+                c = climb_start(&team, t.band, rules3);
                 t.fight_on = 0;
                 write_climb(&mut t, &c);
                 continue;
@@ -557,6 +566,11 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32, budget: u32) -> Re
             let mut p = a.profile.load_mut()?;
             town::check_profile_of(&p, &t.owner)?;
             pay_climb(&mut t, &mut p, &w, &floors, a.board.as_ref())?;
+            if rules3 {
+                let mut g = a.gear.load_mut()?;
+                gear::check_gear(&g, &t.owner)?;
+                gear::climb_drops(&mut g, w.reached, t.seed, t.climb_no);
+            }
             msg!("tower_play ticks {} of {} (paid)", used.get(), budget);
             return Ok(());
         };
@@ -585,7 +599,7 @@ pub fn do_play(ctx: Context<TowerPlay>, no: u32, cursor: u32, budget: u32) -> Re
     Ok(())
 }
 
-/// a climb's end (routes/tower.ts, counted, bare team): ore F1-15, eggs from cleared floors, first clears, the board
+/// a climb's end (routes/tower.ts, counted): ore F1-19, eggs from cleared floors, first clears, the board
 fn pay_climb(t: &mut Tower, p: &mut Profile, c: &ClimbState, floors: &[mochi_engine::tower::Floor; TOWER_FLOORS], board: Option<&UncheckedAccount>) -> Result<()> {
     let now = town::now_ms()?;
     let sc = score(c);
@@ -686,9 +700,9 @@ fn board_add(acc: &AccountInfo, season: u32, player: Pubkey, cols: [(i64, u8); 3
     }
     Ok(())
 }
-/// a hero of the team wears a Seal or Kit (the pure / fair / full climbs differ)
+/// a hero of the team wears a Seal or equipment (the pure / fair / full climbs differ)
 fn geared(team: &Team) -> bool {
-    team.heroes.iter().any(|h| h.seal.is_some() || h.kit_tier > 0)
+    team.heroes.iter().any(|h| h.seal.is_some() || h.kit_tier > 0 || h.gear != 0)
 }
 
 // ---------------- accounts ----------------
@@ -763,6 +777,9 @@ pub struct TowerLock<'info> {
     /// the Config: the season must be THE current one
     #[account(seeds = [b"config".as_ref()], bump = config.bump)]
     pub config: Account<'info, Config>,
+    /// the wallet's equipment (gear.rs; checked: the Tower owner's)
+    #[account(mut)]
+    pub gear: AccountLoader<'info, gear::Gear>,
 }
 
 #[derive(Accounts)]
@@ -803,6 +820,9 @@ pub struct TowerPlay<'info> {
     /// CHECK: ["tboard", the climb's season] (checked in board_add; may not exist)
     #[account(mut)]
     pub board: Option<UncheckedAccount<'info>>,
+    /// the wallet's equipment: boss drops (checked at the payout)
+    #[account(mut)]
+    pub gear: AccountLoader<'info, gear::Gear>,
 }
 
 #[cfg(test)]
@@ -810,7 +830,7 @@ mod dust_tests {
     use super::*;
     #[test]
     fn floor_stardust_is_small() {
-        let floors = floors_for(7, 20_000);
+        let floors = floors_for(7, 20_000, true);
         let bosses: Vec<u8> = floors.iter().filter(|f| f.kind != 0).map(|f| f.n).collect();
         assert_eq!(bosses, vec![5, 10, 15, 20]);
         assert_eq!(climb_dust(&floors, 0), 0);

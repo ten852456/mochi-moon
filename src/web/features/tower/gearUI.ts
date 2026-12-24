@@ -17,6 +17,7 @@ import { farm } from '../town/farmUI';
 import { baseHp, heroFace, itemAttr, resImg, sealChip, sealOn } from '../town/itemCards';
 import { STAT } from '../town/itemFacts';
 import { setVault, vault } from '../town/vaultUI';
+import { chainOn } from '../chain/chainMode';
 import { ZONES } from '../story/storyData';
 import { armKey, lookKey, myLook, renderChibi, rollLook, type Arm } from '../../art/chibi';
 import { armOf, baseFx, gearName, leftShort, leftText, pctOf, repairText, scrapText, SLOT_WORD, SPECIAL_COL, SPECIAL_WORD, specialFx, TIER_COL } from './gearFacts';
@@ -149,7 +150,7 @@ function selHTML(): string {
   if (g.on) acts.push(btn('towerGearDo', 'gearOff', L('สังเคราะห์กลับเป็นแกน (ฟรี)', 'Synthesise back (free)'), false));
   if (!g.on) acts.push(btn('towerGearDo', 'gearScrap', scrapText(g), false));
   const worn = other ? `<small>${L(`${heroName(other)}ใส่อยู่`, `${heroName(other)} wears it`)}</small>` : '';
-  return `<b class="gw-name" style="--t:${TIER_COL[g.tier]}">${esc(gearName(g))} <em>${SLOT_WORD[g.slot]()} T${g.tier}</em></b><span>${esc(baseFx(g))}</span>${g.special ? `<span style="color:${SPECIAL_COL[g.special.id]}">${esc(specialFx(g.special, g.tier))}</span>` : ''}<small class="${g.left < 3 ? 'gw-low' : 'gw-ok'}">${leftText(g.left)}${g.bound ? ` · ${L('ผูกบัญชี', 'bound')}` : vault?.marketOpen && g.tier >= 2 && !g.on && !g.next ? ` · ${L('ขายในตลาดได้ (ยังไม่เคยใส่)', 'tradable in the market (never worn)')}` : ''}</small>${worn}${g.left < GEAR_RUNS && ore < REPAIR_ORE[g.tier] ? `<small class="gw-low">${L(`แร่ไม่พอซ่อม (มี ${ore})`, `Not enough ore to repair (you have ${ore})`)}</small>` : ''}<div class="gw-acts">${acts.join('')}</div>`;
+  return `<b class="gw-name" style="--t:${TIER_COL[g.tier]}">${esc(gearName(g))} <em>${SLOT_WORD[g.slot]()} T${g.tier}</em></b><span>${esc(baseFx(g))}</span>${g.special ? `<span style="color:${SPECIAL_COL[g.special.id]}">${esc(specialFx(g.special, g.tier))}</span>` : ''}<small class="${g.left < 3 ? 'gw-low' : 'gw-ok'}">${leftText(g.left)}${g.bound ? ` · ${L('ผูกบัญชี', 'bound')}` : vault?.marketOpen && !chainOn() && g.tier >= 2 && !g.on && !g.next ? ` · ${L('ขายในตลาดได้ (ยังไม่เคยใส่)', 'tradable in the market (never worn)')}` : ''}</small>${worn}${g.left < GEAR_RUNS && ore < REPAIR_ORE[g.tier] ? `<small class="gw-low">${L(`แร่ไม่พอซ่อม (มี ${ore})`, `Not enough ore to repair (you have ${ore})`)}</small>` : ''}<div class="gw-acts">${acts.join('')}</div>`;
 }
 function choicesHTML(): string {
   const cs = vault?.gear?.choices ?? [];
@@ -175,7 +176,7 @@ function mainHTML(): string {
     <section class="gw-box gw-bag"><h4>${L('กระเป๋า', 'Bag')} <small>${gear.bag.n}/${gear.bag.max}</small>${oreChip()}</h4>${choicesHTML()}
       <div class="gw-tabs">${tab('all', L('ทั้งหมด', 'All'))}${GEAR_SLOTS.map((s) => tab(s, SLOT_WORD[s]())).join('')}</div>
       <div class="gw-grid">${bag.length ? bag.map((g) => cell(g, g.slot, 'mini')).join('') : `<p class="muted">${L('ยังไม่มีของ: ชนะบอสในการปีนนับผล', 'Nothing yet: beat a boss in a counted climb')}</p>`}</div>
-      <div class="gw-foot"><p class="gw-parts">${L('วัตถุดิบ', 'Parts')} ${parts}</p><span class="gw-links"><button class="small" data-a="towerGearView" data-i="floors" title="${L('ของแต่ละชั้น', 'What floors give')}">${icon('flag')}${L('ชั้น', 'Floors')}</button><button class="small${lit ? ' lit' : ''}" data-a="towerGearView" data-i="light" title="${L('โคมนำทาง', 'Guiding lantern')}">${LANTERN}${L('โคม', 'Lantern')}</button></span></div>
+      <div class="gw-foot"><p class="gw-parts">${L('วัตถุดิบ', 'Parts')} ${parts}</p><span class="gw-links"><button class="small" data-a="towerGearView" data-i="floors" title="${L('ของแต่ละชั้น', 'What floors give')}">${icon('flag')}${L('ชั้น', 'Floors')}</button>${gear.light.max ? `<button class="small${lit ? ' lit' : ''}" data-a="towerGearView" data-i="light" title="${L('โคมนำทาง', 'Guiding lantern')}">${LANTERN}${L('โคม', 'Lantern')}</button>` : ''}</span></div>
     </section></div>`;
 }
 
@@ -327,7 +328,8 @@ export function gearScreenHTML(t: TowerView | null = null): string {
   if (view === 'up') return upHTML(g!);
   if (view === 'roll') return rollHTML(g!);
   if (view === 'floors') return floorsHTML(t);
-  if (view === 'light') return lightHTML();
+  // (no lantern on chain: max 0)
+  if (view === 'light' && vault?.gear?.light.max) return lightHTML();
   return mainHTML();
 }
 /** back to the equipment page (the Gear tab opened again) */

@@ -29,7 +29,9 @@ const SCOPE: { th: string; en: string; where: 'chain' | 'server' }[] = [
   { th: 'เมือง ทรัพยากร ปลดล็อกฮีโร่ ตั๋ว ผงดาว (บัญชีเดียวต่อกระเป๋า ทุกซีซัน)', en: 'Town, resources, hero unlocks, tickets, stardust (one account per wallet, every season)', where: 'chain' },
   { th: 'ไข่ ตู้ฟัก และชุดแต่งตัว (สุ่มด้วย VRF)', en: 'Eggs, hatching machines and looks (VRF rolls)', where: 'chain' },
   { th: 'อนุสาวรีย์ประจำซีซัน (ยอดรวมทุกคน เปิดเผย)', en: 'Season monument (community total, public)', where: 'chain' },
-  { th: 'หอคอย อุปกรณ์ และคลัง', en: 'Tower, equipment and vault', where: 'server' },
+  { th: 'หอคอย สมุดฮีโร่ ตรา และตลาด', en: 'Tower, Hero Book, Seals and the Market', where: 'chain' },
+  { th: 'อุปกรณ์หอคอย: ดรอป อัปเกรด สุ่มใหม่ (ซีซันที่ใช้กติกาหอคอยใหม่)', en: 'Tower equipment: drops, upgrades, rerolls (seasons on the new Tower rules)', where: 'chain' },
+  { th: 'ตะเกียงนำทาง และการซื้อขายอุปกรณ์', en: 'The guiding lantern and equipment trading', where: 'server' },
 ];
 
 const CSS = `

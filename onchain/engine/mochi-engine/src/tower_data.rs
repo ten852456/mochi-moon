@@ -78,6 +78,24 @@ pub const SPECIAL_STEPS: usize = 5;
 pub const WEAPON_SP: [[[i64; 5]; 4]; 3] = [[[0, 0, 0, 0, 0], [30000, 37500, 45000, 52500, 60000], [50000, 67500, 85000, 102500, 120000], [70000, 97500, 125000, 152500, 180000]], [[0, 0, 0, 0, 0], [50000, 62500, 75000, 87500, 100000], [80000, 110000, 140000, 170000, 200000], [120000, 165000, 210000, 255000, 300000]], [[0, 0, 0, 0, 0], [60000, 75000, 90000, 105000, 120000], [100000, 135000, 170000, 205000, 240000], [140000, 195000, 250000, 305000, 360000]]];
 /// armour specials by index (front, low), tier, step
 pub const ARMOUR_SP: [[[i64; 5]; 4]; 2] = [[[0, 0, 0, 0, 0], [10000, 13250, 16500, 19750, 23000], [20000, 26250, 32500, 38750, 45000], [27000, 37250, 47500, 57750, 68000]], [[0, 0, 0, 0, 0], [25000, 31250, 37500, 43750, 50000], [45000, 58750, 72500, 86250, 100000], [60000, 83750, 107500, 131250, 155000]]];
+/// climbs before a piece breaks
+pub const GEAR_RUNS: u8 = 10;
+pub const GEAR_BAG: usize = 30;
+pub const REPAIR_ORE: [i64; 4] = [0, 14, 40, 60];
+pub const REROLL_ORE: [i64; 4] = [0, 5, 10, 20];
+pub const REROLL_SURE: u8 = 30;
+pub const SCRAP_PARTS: [u16; 4] = [0, 1, 3, 9];
+/// upgrade from tier t: chance (ppm), the sure try, ore
+pub const UP_ODDS: [u32; 3] = [0, 500000, 150000];
+pub const UP_SURE: [u8; 3] = [0, 5, 20];
+pub const UP_ORE: [i64; 3] = [0, 10, 20];
+pub const T3_WEEK: u8 = 3;
+pub const DROP_ODDS: u32 = 500000;
+pub const GIFT_FLOOR: u8 = 3;
+/// chance of each special step, ppm
+pub const SPECIAL_ODDS: [u32; 5] = [400000, 280000, 180000, 100000, 40000];
+/// boss drops: [floor, slot (255 = the player picks), lower tier, higher tier, chance of the higher (ppm), sure clear, its tier]
+pub const BOSS_DROPS: [[u32; 7]; 4] = [[5, 0, 1, 2, 200000, 10, 1], [10, 1, 1, 2, 500000, 10, 2], [15, 2, 2, 3, 200000, 10, 2], [20, 255, 2, 3, 500000, 3, 3]];
 /// MODS order: 0=armored 1=evasive 2=regenerating 3=frenzied 4=juggernaut 5=glass 6=purifying 7=crumbling
 pub const N_MODS: usize = 8;
 /// the archetype a modifier punishes (0 = none)

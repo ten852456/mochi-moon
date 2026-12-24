@@ -18,6 +18,22 @@ export interface Note {
 /** Newest first. Player-facing words only: what changed for them, not how. */
 export const NOTES: Note[] = [
   {
+    v: '0.0.18',
+    date: '2026-12-24',
+    th: [
+      'อุปกรณ์หอคอยบนเชน (เริ่มซีซัน 10): บอสดรอปอาวุธ ชุดเกราะ และเครื่องราง ใส่ อัปเกรด สุ่มความสามารถใหม่ และซ่อมได้ Kit เดิมกลายเป็นอุปกรณ์',
+      'หอคอยยากขึ้นตั้งแต่ชั้น 6 ชั้น 1-5 เหมือนเดิม กระดานหอคอยเริ่มใหม่',
+      'ไข่จากรอบที่ชนะ 3 ครั้งฟักใน 15 นาที (เดิม 12 ชั่วโมง)',
+      'รอบทั่วไปหรือ Moon Sprint รอบแรกของวันที่ชนะ 3 ครั้งขึ้นไปได้ไข่ 1 ฟอง (บนเชนเริ่มซีซัน 10)',
+    ],
+    en: [
+      'Tower equipment on chain (from season 10): bosses drop weapons, armour and charms to wear, upgrade, reroll and repair. Your old Kits become equipment',
+      'The Tower is harder from floor 6; floors 1-5 are the same. Tower boards start fresh',
+      'The egg from a 3-win run hatches in 15 minutes (was 12 hours)',
+      'The first Casual or Moon Sprint run of the day with 3+ wins gives an egg (on chain from season 10)',
+    ],
+  },
+  {
     v: '0.0.17',
     date: '2026-12-23',
     th: [

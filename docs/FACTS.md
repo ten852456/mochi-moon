@@ -315,7 +315,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
-- 2026-12-24 (owner: testers get stuck at the faucet, "add sponsorship"): sponsored devnet SOL built on `feat/sponsored-sol`: a link with a code fills a new wallet up to 0.18 devnet SOL (the full setup needs 0.176), once per wallet; devnet only, off until the owner sets the key and codes. `docs/ops/SPONSOR.md`.
+- 2026-12-24 (owner: testers get stuck at the faucet, "add sponsorship"): sponsored devnet SOL (#182, then open to every new player: "make it default"): our server fills a new wallet up to 0.18 devnet SOL (the full setup needs 0.176), once per wallet; devnet only, off until the owner sets the key. `docs/ops/SPONSOR.md`.
 - 2026-12-24 (owner: "lets start season 10"): **devnet season 9 closed for good and season 10 started: Tower equipment, Tower v3 and the daily Casual egg are on chain.** All 56 season 9 players were closed with the old program first (1.467432 SOL back to their wallets, 50 of them test wallets; ranking root published, 16 rows), then `CVDW5q…` was upgraded and season 10 made (to 2027-01-23 06:37 UTC). Played on devnet + TEE with test wallets: three wallets (one new, two that already had a town) played 13 Casual runs (one 3-win egg a day each), a counted climb each (F9, F10, F12), and picked, wore and rerolled a piece. The live site (v0.0.16) and mainnet were not touched.
 - 2026-12-24 (owner: "yes yes"): the daily Casual 3-win egg, and room for the lantern in the equipment account. Both on `feat/onchain-equipment`, not deployed.
 - 2026-12-24 (owner: "move equipment to the on-chain game"; replaces the 2026-12-04 "future scope"): built and tested locally on `feat/onchain-equipment`, not deployed.

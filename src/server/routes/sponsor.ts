@@ -1,13 +1,12 @@
-// Sponsored test SOL (owner, 2026-12-24: testers get stuck at the devnet faucet). A new player who came with a sponsor
-// code (`/play?chain=1&sponsor=<code>`) gets the setup's SOL from our own devnet wallet, so the faucet step disappears.
+// Sponsored test SOL (owner, 2026-12-24: testers get stuck at the devnet faucet; "make it default"). Every new player's
+// setup is paid from our own devnet wallet until it is empty, so the faucet step disappears.
 // Devnet only: the network's genesis hash is checked before anything is signed.
 //   SPONSOR_KEY    the sponsor wallet (a wallet used for nothing else): a solana-keygen JSON array or base58
-//   SPONSOR_CODES  who may ask: "code:max wallets", comma separated, for example "survey-a1b2:60"
-//   SPONSOR_DAILY  wallets per day over all codes (default 60)
+//   SPONSOR_DAILY  optional: wallets per day (not set: until the wallet is empty)
 //   SPONSOR_RPC    optional; else SOLANA_RPC, then the RPCs of chain.json
-// Without a key or a code the route answers 503 and the game shows the faucet panel as before.
+// Without a key the route answers 503 and the game shows the faucet panel as before.
 // One grant per wallet, ever. The browser never says how much: the wallet is filled up to SPONSOR_LAMPORTS.
-// A grant is on disk (data/sponsor.json: wallet, code, time, amount, signature) BEFORE it is sent, so a retry or a
+// A grant is on disk (data/sponsor.json: wallet, time, amount, signature) BEFORE it is sent, so a retry or a
 // restart finds it and asks the chain what became of it instead of paying again.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,15 +24,15 @@ const FEE = 5000;
 const KEEP = 1_000_000;
 /** the admin page warns under this many full grants */
 const LOW_GRANTS = 10;
-/** asks per IP per hour (a class on one Wi-Fi), and wrong codes per IP per hour */
+/** asks per IP per hour, and wallets paid per IP per day (a class on one Wi-Fi fits, a script does not empty the wallet) */
 const PER_IP = 200;
-const WRONG_PER_IP = 30;
+const PAID_PER_IP = 60;
 /** how long a request waits for its transaction before it answers "pending" */
 const WAIT_MS = 20_000;
 /** blocks after a transaction's last valid one before it counts as never landed */
 const DEAD_MARGIN = 60;
 
-interface Grant { w: string; code: string; t: number; lamports: number; sig: string; until: number; st: 'sent' | 'ok' | 'failed' }
+interface Grant { w: string; t: number; lamports: number; sig: string; until: number; st: 'sent' | 'ok' | 'failed' }
 
 const FILE = join(DATA_DIR, 'sponsor.json');
 function load(): { off: boolean; grants: Grant[] } {
@@ -74,14 +73,8 @@ function readKey(): Keypair | null {
   }
 }
 const key = readKey();
-const codes = new Map<string, number>();
-for (const part of (process.env.SPONSOR_CODES ?? '').split(',')) {
-  const m = part.trim().match(/^([\w-]{4,40}):(\d{1,5})$/);
-  if (m) codes.set(m[1], Number(m[2]));
-  else if (part.trim()) console.error('sponsor: an entry of SPONSOR_CODES is not "code:max", skipped');
-}
-const DAILY = Math.max(0, Number(process.env.SPONSOR_DAILY ?? 60) || 0);
-const ready = () => !!key && codes.size > 0 && !broken;
+const DAILY = Number(process.env.SPONSOR_DAILY) > 0 ? Number(process.env.SPONSOR_DAILY) : 0;
+const ready = () => !!key && !broken;
 
 const net = JSON.parse(readFileSync(join(ROOT, 'src', 'web', 'public', 'chain.json'), 'utf8')) as { rpc: string; rpcFallback?: string[] };
 const rpcs = [...new Set([process.env.SPONSOR_RPC?.trim(), process.env.SOLANA_RPC?.trim(), net.rpc, ...(net.rpcFallback ?? [])])].filter((u): u is string => !!u);
@@ -123,7 +116,7 @@ type State = 'ok' | 'enough' | 'pending';
 const done = (state: State): Res => ({ status: 200, json: { state } });
 const no = (reason: string, status: number): Res => ({ status, json: { error: reason, reason } });
 
-async function grant(wallet: PublicKey, code: string): Promise<Res> {
+async function grant(wallet: PublicKey, ip: string): Promise<Res> {
   await checkDevnet();
   const w = wallet.toBase58();
   const old = store.grants.find((g) => g.w === w && g.st !== 'failed');
@@ -140,12 +133,11 @@ async function grant(wallet: PublicKey, code: string): Promise<Res> {
     .add(SystemProgram.transfer({ fromPubkey: key!.publicKey, toPubkey: wallet, lamports }));
   tx.sign(key!);
   // from here to save(): no await, so two requests can never both take the last place of a limit
-  const live = store.grants.filter((g) => g.st !== 'failed');
   if (store.off) return no('off', 503);
-  if (live.filter((g) => g.code === code).length >= codes.get(code)!) return no('used up', 403);
   const today = dayOf(Date.now());
-  if (live.filter((g) => dayOf(g.t) === today).length >= DAILY) return no('used up today', 403);
-  const g: Grant = { w, code, t: Date.now(), lamports, sig: bs58.encode(tx.signature!), until: bh.lastValidBlockHeight, st: 'sent' };
+  if (DAILY && store.grants.filter((g) => g.st !== 'failed' && dayOf(g.t) === today).length >= DAILY) return no('used up today', 403);
+  if (!allow('sponsor-paid:' + ip, PAID_PER_IP, 86_400_000)) return no('slow down', 429);
+  const g: Grant = { w, t: Date.now(), lamports, sig: bs58.encode(tx.signature!), until: bh.lastValidBlockHeight, st: 'sent' };
   store.grants.push(g);
   try {
     save();
@@ -168,12 +160,11 @@ async function grant(wallet: PublicKey, code: string): Promise<Res> {
 /** one request per wallet at a time: a second one gets the first one's answer */
 const busy = new Map<string, Promise<Res>>();
 
-/** POST /api/sponsor {wallet, code} → {state: ok | enough | pending}, or an error (the game then shows the faucet) */
+/** POST /api/sponsor {wallet} → {state: ok | enough | pending}, or an error (the game then shows the faucet) */
 export async function handleSponsor(raw: unknown, ip: string): Promise<Res> {
-  const body = (raw && typeof raw === 'object' ? raw : {}) as { wallet?: unknown; code?: unknown };
+  const body = (raw && typeof raw === 'object' ? raw : {}) as { wallet?: unknown };
   if (!ready() || store.off) return no('off', 503);
   if (!allow('sponsor:' + ip, PER_IP, 3_600_000)) return no('slow down', 429);
-  if (typeof body.code !== 'string' || !codes.has(body.code)) return allow('sponsor-code:' + ip, WRONG_PER_IP, 3_600_000) ? no('unknown code', 403) : no('slow down', 429);
   let wallet: PublicKey;
   try {
     wallet = new PublicKey(String(body.wallet));
@@ -184,7 +175,7 @@ export async function handleSponsor(raw: unknown, ip: string): Promise<Res> {
   const w = wallet.toBase58();
   let p = busy.get(w);
   if (!p) {
-    p = grant(wallet, body.code)
+    p = grant(wallet, ip)
       .catch((e: Error) => {
         console.error('sponsor:', e.message.replace(/https?:\/\/\S+/g, '<rpc>'));
         return no('failed', 503);
@@ -205,7 +196,6 @@ export async function adminSponsor(): Promise<Res> {
     json: {
       key: !!key, on: ready() && !store.off, off: store.off, broken, address: key?.publicKey.toBase58() ?? '', balance, each: SPONSOR_LAMPORTS,
       low: balance !== null && balance < LOW_GRANTS * SPONSOR_LAMPORTS,
-      codes: [...codes].map(([code, max]) => ({ code, max, used: live.filter((g) => g.code === code).length })),
       today: live.filter((g) => dayOf(g.t) === today).length, daily: DAILY,
       sent: live.reduce((n, g) => n + g.lamports, 0), total: live.length,
       grants: store.grants.slice(-100).reverse(),

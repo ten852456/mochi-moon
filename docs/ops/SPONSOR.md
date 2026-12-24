@@ -16,7 +16,7 @@ Code: `src/server/routes/sponsor.ts`, `src/web/features/chain/sponsor.ts`, `onbo
 
 ## Rules
 
-- One grant per wallet and season; the server decides the amount. A grant is saved in `data/sponsor.json` (wallet
+- One grant per wallet, ever (a later season's setup is the player's own); the server decides the amount. A grant is saved in `data/sponsor.json` (wallet
   address, code, time, amount, signature) before it is sent, so a retry or restart never pays twice.
 - Devnet only: the network's genesis hash is checked. **Never use this for mainnet:** anyone with a code can make many
   wallets, and the SOL can be moved out. On mainnet the program itself would have to take a sponsor and pay it back.

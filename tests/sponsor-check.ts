@@ -7,7 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { Keypair, SystemInstruction, SystemProgram, Transaction } from '@solana/web3.js';
 import bs58 from 'bs58';
-import { accountDisc } from '../src/web/features/chain/seasonConfig';
 import * as SC from '../src/web/features/chain/setupCost';
 
 let failed = 0;
@@ -15,7 +14,6 @@ const check = (n: string, ok: boolean, d = '') => { if (!ok) failed++; if (!ok |
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const DEVNET = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 const EACH = 180_000_000;
-const PROGRAM = (JSON.parse(fs.readFileSync('src/web/public/chain.json', 'utf8')) as { program: string }).program;
 const net = JSON.parse(fs.readFileSync('src/web/public/chain.json', 'utf8')) as { sessionTopUp?: number };
 
 // ---------- the price: what is sent covers the full setup ----------
@@ -25,9 +23,8 @@ check('the amount covers the full setup (name, Tower storage, equipment, game ke
 
 // ---------- the made-up chain ----------
 const sponsor = Keypair.generate();
-const world = { genesis: DEVNET, season: 10, height: 1000, down: false, land: true, bal: new Map<string, number>(), txs: new Map<string, 'ok'>(), paid: [] as { to: string; lamports: number }[] };
+const world = { genesis: DEVNET, height: 1000, down: false, land: true, bal: new Map<string, number>(), txs: new Map<string, 'ok'>(), paid: [] as { to: string; lamports: number }[] };
 world.bal.set(sponsor.publicKey.toBase58(), 10e9);
-const config = () => { const d = Buffer.alloc(200); Buffer.from(accountDisc('Config')).copy(d); d.writeUInt32LE(world.season, 12 + 96); return d; };
 const ctx = { slot: 1 };
 const rpc = createServer((req, res) => {
   let s = '';
@@ -37,7 +34,6 @@ const rpc = createServer((req, res) => {
     const { id, method, params } = JSON.parse(s) as { id: string; method: string; params: any[] };
     const reply = (result: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id, result })); };
     if (method === 'getGenesisHash') return reply(world.genesis);
-    if (method === 'getAccountInfo') return reply({ context: ctx, value: { data: [config().toString('base64'), 'base64'], owner: PROGRAM, lamports: 1, executable: false, rentEpoch: 0 } });
     if (method === 'getBalance') return reply({ context: ctx, value: world.bal.get(params[0]) ?? 0 });
     if (method === 'getLatestBlockhash') return reply({ context: ctx, value: { blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: world.height + 150 } });
     if (method === 'getBlockHeight') return reply(world.height);
@@ -92,7 +88,7 @@ try {
   check('it gets the fixed amount', world.bal.get(a) === EACH);
   await is('asked again with enough SOL: nothing more', ask(a), '409 already');
   world.bal.set(a, 0);
-  await is('spent it: not a second time this season', ask(a), '409 already');
+  await is('spent it: not a second time', ask(a), '409 already');
   await is('a wrong code', ask(wallet(), 'nope-nope'), '403 unknown code');
   await is('no code', ask(wallet(), null), '403 unknown code');
   await is('not an address', ask('hello'), '400 not a wallet address');
@@ -152,10 +148,14 @@ try {
   check('the key is in no answer', !JSON.stringify(await admin()).includes(bs58.encode(sponsor.secretKey)) && !JSON.stringify(await admin()).includes([...sponsor.secretKey].slice(0, 8).join(',')));
   await stop();
 
-  world.season = 11;
+  // months later: still once per wallet
+  const f = path.join(dir, 'sponsor.json');
+  const aged = JSON.parse(fs.readFileSync(f, 'utf8')) as { grants: { t: number }[] };
+  for (const g of aged.grants) g.t -= 200 * 86_400_000;
+  fs.writeFileSync(f, JSON.stringify(aged));
   await start({ SPONSOR_DAILY: '50' });
   world.bal.set(b, 0);
-  await is('a new season: a returning wallet is paid again', ask(b, 'other-b2'), '200 ok');
+  await is('200 days later: a paid wallet is not paid again', ask(b, 'other-b2'), '409 already');
   await stop();
 
   const paid = world.paid.length;
@@ -180,5 +180,5 @@ try {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 if (failed) { console.error(`${failed} sponsor checks FAILED`); process.exit(1); }
-console.log('sponsored test SOL: paid once per wallet and season, within every limit, on devnet only');
+console.log('sponsored test SOL: paid once per wallet, within every limit, on devnet only');
 process.exit(0);

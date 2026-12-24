@@ -6,14 +6,13 @@
 //   SPONSOR_DAILY  wallets per day over all codes (default 60)
 //   SPONSOR_RPC    optional; else SOLANA_RPC, then the RPCs of chain.json
 // Without a key or a code the route answers 503 and the game shows the faucet panel as before.
-// One grant per wallet and season. The browser never says how much: the wallet is filled up to SPONSOR_LAMPORTS.
+// One grant per wallet, ever. The browser never says how much: the wallet is filled up to SPONSOR_LAMPORTS.
 // A grant is on disk (data/sponsor.json: wallet, code, time, amount, signature) BEFORE it is sent, so a retry or a
 // restart finds it and asks the chain what became of it instead of paying again.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import bs58 from 'bs58';
-import { isConfig, readConfig } from '../../web/features/chain/seasonConfig';
 import { bad, type Res } from '../http/http';
 import { DATA_DIR, ROOT } from '../store';
 import { allow, dayOf } from './site';
@@ -34,7 +33,7 @@ const WAIT_MS = 20_000;
 /** blocks after a transaction's last valid one before it counts as never landed */
 const DEAD_MARGIN = 60;
 
-interface Grant { w: string; season: number; code: string; t: number; lamports: number; sig: string; until: number; st: 'sent' | 'ok' | 'failed' }
+interface Grant { w: string; code: string; t: number; lamports: number; sig: string; until: number; st: 'sent' | 'ok' | 'failed' }
 
 const FILE = join(DATA_DIR, 'sponsor.json');
 function load(): { off: boolean; grants: Grant[] } {
@@ -84,7 +83,7 @@ for (const part of (process.env.SPONSOR_CODES ?? '').split(',')) {
 const DAILY = Math.max(0, Number(process.env.SPONSOR_DAILY ?? 60) || 0);
 const ready = () => !!key && codes.size > 0 && !broken;
 
-const net = JSON.parse(readFileSync(join(ROOT, 'src', 'web', 'public', 'chain.json'), 'utf8')) as { rpc: string; rpcFallback?: string[]; program: string };
+const net = JSON.parse(readFileSync(join(ROOT, 'src', 'web', 'public', 'chain.json'), 'utf8')) as { rpc: string; rpcFallback?: string[] };
 const rpcs = [...new Set([process.env.SPONSOR_RPC?.trim(), process.env.SOLANA_RPC?.trim(), net.rpc, ...(net.rpcFallback ?? [])])].filter((u): u is string => !!u);
 /** each call goes to the first RPC that answers (8 s each) */
 const anyRpc = async (_url: unknown, init?: RequestInit): Promise<Response> => {
@@ -105,12 +104,6 @@ let onDevnet = false;
 async function checkDevnet() {
   if (!onDevnet && (await chain.getGenesisHash()) !== DEVNET) throw new Error('not devnet');
   onDevnet = true;
-}
-async function seasonNow(): Promise<number> {
-  const program = new PublicKey(net.program);
-  const a = await chain.getAccountInfo(PublicKey.findProgramAddressSync([Buffer.from('config')], program)[0]);
-  if (!a?.owner.equals(program) || !isConfig(a.data)) throw new Error('no season config');
-  return readConfig(a.data).current;
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -133,8 +126,7 @@ const no = (reason: string, status: number): Res => ({ status, json: { error: re
 async function grant(wallet: PublicKey, code: string): Promise<Res> {
   await checkDevnet();
   const w = wallet.toBase58();
-  const season = await seasonNow();
-  const old = store.grants.find((g) => g.w === w && g.season === season && g.st !== 'failed');
+  const old = store.grants.find((g) => g.w === w && g.st !== 'failed');
   if (old) {
     const st = await settle(old);
     if (st === 'ok') return no('already', 409);
@@ -153,7 +145,7 @@ async function grant(wallet: PublicKey, code: string): Promise<Res> {
   if (live.filter((g) => g.code === code).length >= codes.get(code)!) return no('used up', 403);
   const today = dayOf(Date.now());
   if (live.filter((g) => dayOf(g.t) === today).length >= DAILY) return no('used up today', 403);
-  const g: Grant = { w, season, code, t: Date.now(), lamports, sig: bs58.encode(tx.signature!), until: bh.lastValidBlockHeight, st: 'sent' };
+  const g: Grant = { w, code, t: Date.now(), lamports, sig: bs58.encode(tx.signature!), until: bh.lastValidBlockHeight, st: 'sent' };
   store.grants.push(g);
   try {
     save();

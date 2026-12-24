@@ -366,7 +366,7 @@ async function test() {
 interface Sponsor {
   key: boolean; on: boolean; off: boolean; broken: boolean; address: string; balance: number | null; each: number; low: boolean;
   codes: { code: string; max: number; used: number }[]; today: number; daily: number; sent: number; total: number;
-  grants: { w: string; season: number; code: string; t: number; lamports: number; sig: string; st: string }[];
+  grants: { w: string; code: string; t: number; lamports: number; sig: string; st: string }[];
 }
 /** Sponsored devnet SOL (routes/sponsor.ts): what is left, who got it, and the off switch. */
 async function sponsor() {
@@ -380,8 +380,8 @@ async function sponsor() {
     ${s.low ? '<p class="err">Running low: send devnet SOL to this wallet.</p>' : ''}
     <button data-sponsor="${s.on ? '0' : '1'}">${s.on ? 'Turn off' : 'Turn on'}</button></section>
     <table class="wide"><thead><tr><th>Code</th><th>Used</th><th>Max</th></tr></thead><tbody>${s.codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.used}</td><td>${c.max}</td></tr>`).join('')}</tbody></table>
-    <table class="wide"><thead><tr><th>When</th><th>Wallet</th><th>Season</th><th>Code</th><th>SOL</th><th>State</th><th></th></tr></thead><tbody>${s.grants
-      .map((g) => `<tr><td>${when(g.t)}</td><td class="mono">${esc(g.w.slice(0, 4) + '…' + g.w.slice(-4))}</td><td>${g.season}</td><td>${esc(g.code)}</td><td>${sol(g.lamports)}</td><td>${esc(g.st)}</td><td><a href="https://explorer.solana.com/tx/${encodeURIComponent(g.sig)}?cluster=devnet" target="_blank" rel="noopener">tx</a></td></tr>`)
+    <table class="wide"><thead><tr><th>When</th><th>Wallet</th><th>Code</th><th>SOL</th><th>State</th><th></th></tr></thead><tbody>${s.grants
+      .map((g) => `<tr><td>${when(g.t)}</td><td class="mono">${esc(g.w.slice(0, 4) + '…' + g.w.slice(-4))}</td><td>${esc(g.code)}</td><td>${sol(g.lamports)}</td><td>${esc(g.st)}</td><td><a href="https://explorer.solana.com/tx/${encodeURIComponent(g.sig)}?cluster=devnet" target="_blank" rel="noopener">tx</a></td></tr>`)
       .join('')}</tbody></table>`;
 }
 

@@ -1,0 +1,13 @@
+Mochi Moon trailer v5: Thai voiceover (Gemini TTS gemini-3.8-flash-tts, voice Achird, 1.12x tempo without pitch change; "Mochi Moon" line at 1.02x)
+Cut: v4 (27.0 s: end card one beat longer for the last line). Every line was checked back with Gemini ASR; the full mix transcribes as written.
+
+เวลา (วินาที)   ช็อต                          เสียงบรรยาย
+0.10 – 2.55     hook: อัลติน้ำแข็ง             มาจัดทีมสุดน่ารัก แล้วปล่อยให้สู้เอง!
+2.75 – 5.67     ลูป 1-2-3                      เลือกฮีโร่ ซื้อสกิล แล้วนั่งดูบิลด์ลุย!
+8.05 – 10.01    จอแยก ฮีโร่เดียวคนละบิลด์      ตัวเดียวกัน คนละบิลด์ ก็สู้คนละแบบ
+11.05 – 12.32   43 สกิล / อุปกรณ์               ยิ่งจัด ยิ่งเก่ง!
+14.00 – 16.94   หอคอย บอส เมือง                ปีนหอคอย ปราบบอส แล้วกลับมาพักที่เมือง
+22.90 – 24.52   KO เลือดเหลือ 5                 เกือบแพ้... แต่ชนะ!
+24.95 – 26.97   end card + URL                  โม-จิ มูน! เล่นฟรีเลย!   (เขียน "โม-จิ มูน" เพื่อให้ TTS ออกเสียง Mochi Moon ถูก)
+
+ช่วง 6.0–7.9 (ไฟต์ KO −308) และ 17–22 วิ (montage) ปล่อยให้เสียงเกมกับเพลงเล่นเอง

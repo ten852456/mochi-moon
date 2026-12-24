@@ -10,7 +10,7 @@ import { esc } from '../ui/html';
 const KEY = 'mochi.admin';
 const root = document.getElementById('admin')!;
 let token = sessionStorage.getItem(KEY) ?? '';
-let tab: 'overview' | 'retention' | 'economy' | 'v51' | 'feedback' | 'errors' | 'waitlist' | 'runs' | 'announce' | 'test' | 'seasons' = 'overview';
+let tab: 'overview' | 'retention' | 'economy' | 'v51' | 'feedback' | 'errors' | 'waitlist' | 'runs' | 'announce' | 'test' | 'sponsor' | 'seasons' = 'overview';
 
 const when = (t: number) => new Date(t).toLocaleString();
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + '%' : '–');
@@ -38,7 +38,7 @@ function login(err = '') {
 }
 
 function shell(body: string) {
-  const tabs = ['overview', 'retention', 'economy', 'v51', 'feedback', 'errors', 'waitlist', 'runs', 'announce', 'test', 'seasons'] as const;
+  const tabs = ['overview', 'retention', 'economy', 'v51', 'feedback', 'errors', 'waitlist', 'runs', 'announce', 'test', 'sponsor', 'seasons'] as const;
   root.innerHTML = `<nav class="bar"><img src="/assets/img/logo.webp" alt="" width="110"><b>Admin</b>
     ${tabs.map((t) => `<button data-tab="${t}" aria-pressed="${t === tab}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
     <span class="sp"></span><a href="/" target="_blank">Site ↗</a><a href="/play" target="_blank">Game ↗</a><button data-out>Log out</button></nav>
@@ -363,6 +363,28 @@ async function test() {
     <button>Make test player</button> <a href="/play/" target="_blank" rel="noopener">Open the game</a><p class="ok"></p></form>`;
 }
 
+interface Sponsor {
+  key: boolean; on: boolean; off: boolean; broken: boolean; address: string; balance: number | null; each: number; low: boolean;
+  codes: { code: string; max: number; used: number }[]; today: number; daily: number; sent: number; total: number;
+  grants: { w: string; season: number; code: string; t: number; lamports: number; sig: string; st: string }[];
+}
+/** Sponsored devnet SOL (routes/sponsor.ts): what is left, who got it, and the off switch. */
+async function sponsor() {
+  const s = await call<Sponsor>('/api/admin/sponsor');
+  const sol = (n: number) => (n / 1e9).toFixed(2);
+  const setup = '<p class="note">Set SPONSOR_KEY (a devnet wallet used for nothing else) and SPONSOR_CODES ("code:max wallets") on the server. Players then open /play?chain=1&amp;sponsor=code. docs/ops/SPONSOR.md</p>';
+  if (!s.key || !s.codes.length || s.broken) return `<section class="card"><h2>Sponsored test SOL: not set up</h2>${s.broken ? '<p class="err">data/sponsor.json could not be read: nothing is sent.</p>' : ''}${setup}</section>`;
+  return `<section class="card"><h2>Sponsored test SOL: ${s.on ? 'on' : 'OFF'}</h2>
+    <p>Wallet <span class="mono">${esc(s.address)}</span></p>
+    <p><b>${s.balance === null ? 'balance not readable now' : `${sol(s.balance)} SOL left: about ${Math.floor(s.balance / s.each)} players`}</b> · ${s.total} players so far, ${sol(s.sent)} SOL · today ${s.today} of ${s.daily}</p>
+    ${s.low ? '<p class="err">Running low: send devnet SOL to this wallet.</p>' : ''}
+    <button data-sponsor="${s.on ? '0' : '1'}">${s.on ? 'Turn off' : 'Turn on'}</button></section>
+    <table class="wide"><thead><tr><th>Code</th><th>Used</th><th>Max</th></tr></thead><tbody>${s.codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.used}</td><td>${c.max}</td></tr>`).join('')}</tbody></table>
+    <table class="wide"><thead><tr><th>When</th><th>Wallet</th><th>Season</th><th>Code</th><th>SOL</th><th>State</th><th></th></tr></thead><tbody>${s.grants
+      .map((g) => `<tr><td>${when(g.t)}</td><td class="mono">${esc(g.w.slice(0, 4) + '…' + g.w.slice(-4))}</td><td>${g.season}</td><td>${esc(g.code)}</td><td>${sol(g.lamports)}</td><td>${esc(g.st)}</td><td><a href="https://explorer.solana.com/tx/${encodeURIComponent(g.sig)}?cluster=devnet" target="_blank" rel="noopener">tx</a></td></tr>`)
+      .join('')}</tbody></table>`;
+}
+
 /** the on-chain season lifecycle: its own module (it brings @solana/web3.js), loaded only when this tab opens.
  *  It reads the chain, not this server: the ADMIN_TOKEN plays no part in it, the wallet's on-chain role does. */
 async function seasons() {
@@ -375,7 +397,7 @@ async function seasons() {
 async function show() {
   if (!token) return login();
   try {
-    const body = await { overview, retention, economy, v51, feedback, errors, waitlist, runs, announce, test, seasons }[tab]();
+    const body = await { overview, retention, economy, v51, feedback, errors, waitlist, runs, announce, test, sponsor, seasons }[tab]();
     shell(body);
     bindTab();
   } catch (e) {
@@ -407,6 +429,10 @@ function bindTab() {
       void show();
     }),
   );
+  root.querySelector<HTMLButtonElement>('[data-sponsor]')?.addEventListener('click', async (e) => {
+    await call('/api/admin/sponsor', { method: 'POST', body: JSON.stringify({ on: (e.currentTarget as HTMLButtonElement).dataset.sponsor === '1' }) });
+    void show();
+  });
   root.querySelector('[data-csv]')?.addEventListener('click', async () => {
     const r = await fetch('/api/admin/waitlist.csv', { headers: { authorization: 'Bearer ' + token } });
     if (!r.ok) return;

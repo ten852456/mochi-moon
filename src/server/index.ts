@@ -24,6 +24,7 @@ import { adminV51, recordStock } from './routes/telemetry';
 import { adminVaultGrant, handleVaultGet, handleVaultOps } from './routes/vault';
 import { adminTestPlayer, adminTestRunVersion } from './routes/testtools';
 import { adminEconomy } from './game/ledger';
+import { adminSponsor, adminSponsorSwitch, handleSponsor } from './routes/sponsor';
 import { adminErrors, adminErrorsClear, flushClientErrors, handleClientError } from './routes/clientErrors';
 import { WIN_TARGET } from '../sim/run';
 import { cleanName, isDefaultName } from './game/validate';
@@ -133,6 +134,7 @@ const routes: Record<string, Route> = {
   'POST /api/events': async (req) => handleEvents(await readBody(req), ipOf(req)),
   // a client error report is small: a bigger body is refused before it is parsed
   'POST /api/errors': async (req) => handleClientError(await readBody(req, 8 * 1024), ipOf(req)),
+  'POST /api/sponsor': async (req) => handleSponsor(await readBody(req, 1024), ipOf(req)),
   'GET /api/announce': () => handleAnnounce(),
   'GET /api/scout': (_req, q) => handleScout(q),
   'GET /api/profile': (_req, q) => handleProfile(q),
@@ -186,6 +188,8 @@ const adminRoutes: Record<string, Route> = {
   'POST /api/admin/feedback/done': async (req) => adminFeedbackDone(await readBody(req)),
   'GET /api/admin/errors': () => adminErrors(),
   'POST /api/admin/errors/clear': async (req) => adminErrorsClear(await readBody(req)),
+  'GET /api/admin/sponsor': () => adminSponsor(),
+  'POST /api/admin/sponsor': async (req) => adminSponsorSwitch(await readBody(req)),
   'GET /api/admin/waitlist': () => adminWaitlist(),
   'GET /api/admin/runs': () => adminRuns(),
   'GET /api/admin/economy': (_req, q) => adminEconomy(q),

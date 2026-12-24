@@ -93,11 +93,34 @@ pub struct BreakSeal {
     /// ppm of its C7 value
     pub scale: i64,
 }
+/// in-fight effects of a hero's equipment (towerGear.ts GearFight; ppm, 0 = none)
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct GearFight {
+    /// more damage to this floor's kind of monster: `boss` or `normal`, whichever fits it
+    pub boss: u32,
+    pub normal: u32,
+    pub stagger: u32,
+    pub front: u32,
+    pub low: u32,
+    pub bar: u32,
+}
+/// the same for one fight: the monster is known, so boss / normal is one number
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct GearNow {
+    foe: u32,
+    stagger: u32,
+    front: u32,
+    low: u32,
+    bar: u32,
+}
 #[derive(Clone, Copy)]
 pub struct HeroIn {
     pub build: Build,
     pub start: Start,
     pub down: bool,
+    pub gear: GearFight,
 }
 pub struct FightIn {
     pub heroes: [HeroIn; 3],
@@ -405,7 +428,9 @@ pub struct TSim {
     nraised: usize,
     seals: [BreakSeal; 3],
     nseals: usize,
-    seals_fired: [i64; 10],
+    /// (u16 and the packed `gear`: TSIM_SIZE stays what the wallets' fight slices were made for)
+    seals_fired: [u16; 10],
+    gear: [GearNow; 3],
     dealt: [i64; 6],
     foe_healed: i64,
     foe_dodged: i64,
@@ -519,6 +544,26 @@ impl TSim {
         if target == M && self.stagger_t > 0 && kind != Kind::Fatigue {
             m = mul_p(m, ONE + STAGGER_TAKE);
         }
+        // equipment (towerFight.ts deal): a weapon's special on the monster, an armour's on the monster's hits
+        if kind != Kind::Fatigue && by != NO_BY {
+            if target == M && by != M {
+                let g = self.gear[by];
+                if g.foe != 0 {
+                    m = mul_p(m, ONE + g.foe as i64);
+                }
+                if g.stagger != 0 && self.stagger_t > 0 {
+                    m = mul_p(m, ONE + g.stagger as i64);
+                }
+            } else if target != M && by == M && kind == Kind::Hit {
+                let g = self.gear[target];
+                if g.front != 0 && self.front() == Some(target) {
+                    m = mul_p(m, ONE - g.front as i64);
+                }
+                if g.low != 0 && self.f[target].f.hp * 2 < self.f[target].f.max_hp {
+                    m = mul_p(m, ONE - g.low as i64);
+                }
+            }
+        }
         if m != ONE {
             amount = if m > 0 { max(1, mul_p(amount, m)) } else { 0 };
         }
@@ -603,12 +648,15 @@ impl TSim {
         }
     }
     #[inline(always)]
-    fn fill(&mut self, n: i64, line: u8, _by: usize) {
-        prof!(self, 17, self.fill_in(n, line, _by))
+    fn fill(&mut self, n: i64, line: u8, by: usize) {
+        prof!(self, 17, self.fill_in(n, line, by))
     }
-    fn fill_in(&mut self, n: i64, line: u8, _by: usize) {
+    fn fill_in(&mut self, mut n: i64, line: u8, by: usize) {
         if self.stagger_t > 0 || self.f[M].f.hp <= 0 || n <= 0 {
             return;
+        }
+        if by < M && self.gear[by].bar != 0 {
+            n = mul_p(n, ONE + self.gear[by].bar as i64);
         }
         let m = self.line_mult(line);
         let winding = self.ults[..self.nults].iter().any(|u| u.wind > 0);
@@ -1969,6 +2017,10 @@ pub fn fight_init(s: &mut TSim, input: &FightIn) {
         s.bar_max = max(1, mul_p(s.f[M].f.max_hp, BAR_SHARE[d.kind as usize]));
     }
     for i in 0..input.nh {
+        let g = input.heroes[i].gear;
+        s.gear[i] = GearNow { foe: if MONSTERS[input.monster].kind != 0 { g.boss } else { g.normal }, stagger: g.stagger, front: g.front, low: g.low, bar: g.bar };
+    }
+    for i in 0..input.nh {
         if s.f[i].f.ult_lv > 0 && !s.f[i].f.ult_done {
             s.ult_armed |= 1 << i;
         }
@@ -2276,7 +2328,7 @@ pub fn fight_out(s: &TSim) -> FightOut {
         breaks: s.breaks,
         raised: s.raised,
         nraised: s.nraised,
-        seals_fired: s.seals_fired,
+        seals_fired: s.seals_fired.map(|x| x as i64),
         dealt: s.dealt,
         foe_healed: s.foe_healed,
         foe_dodged: s.foe_dodged,

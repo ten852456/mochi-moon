@@ -63,12 +63,13 @@ fn tower_matches_ts() {
                 seal: if s[0] == 1 { Some(TowerSeal { line: s[1] as u8, grade_d: s[2] == 1, roll: s[3], late: s[4] == 1, mutated: s[5] == 1 }) } else { None },
                 kit_tier: kit[0] as u8,
                 kit_line: kit[1] as u8,
+                gear: p[2].get(6 + k).copied().unwrap_or(0) as u16,
             };
         }
         let want_floors = &p[6];
         let want = &p[7];
         let want_per = &p[8];
-        let floors = floors_for(season, day);
+        let floors = floors_for(season, day, h.get(8) == Some(&3));
         let mut why = String::new();
         for (k, f) in floors.iter().enumerate() {
             if f.monster as i64 != want_floors[2 * k] || f.modi as i64 != want_floors[2 * k + 1] {
@@ -76,7 +77,7 @@ fn tower_matches_ts() {
                 break;
             }
         }
-        let mut c = climb_start(&team, band);
+        let mut c = climb_start(&team, band, floors[0].gear);
         let mut k = 0;
         while why.is_empty() {
             let keep = dump.as_ref().filter(|d| d[0] == ci && d[1] == k).map(|_| vec![]);

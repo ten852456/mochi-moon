@@ -142,8 +142,13 @@ const veteran = () => {
   check('ranked 6 wins: no ticket back', !F.runEnded(g, 'ranked', 6, T0).ticket);
   const c1 = F.runEnded(g, 'casual', 10, T0);
   const c2 = F.runEnded(g, 'casual', 10, T0);
-  check('casual: the first 10-win run of the day earns a ticket and an egg, the second nothing', c1.ticket && c1.eggs === 1 && !c2.ticket && !c2.eggs);
-  check('casual 9 wins: nothing', !F.runEnded(g, 'casual', 9, T0 + 24 * H).ticket);
+  check('casual: the first 10-win run of the day earns a ticket, a 3-win and a 10-win egg, the second nothing', c1.ticket && c1.kinds.join() === '3,10' && !c2.ticket && !c2.eggs);
+  const d1 = T0 + 24 * H;
+  g.eggs = [];
+  check('casual 2 wins: nothing', !F.runEnded(g, 'casual', 2, d1).eggs);
+  const e1 = F.runEnded(g, 'casual', 3, d1), e2 = F.runEnded(g, 'casual', 9, d1), e3 = F.runEnded(g, 'casual', 10, d1);
+  check('casual: the first 3+ win run of the day lays a 3-win egg, once a day; the 10-win egg still comes', e1.kinds.join() === '3' && !e1.ticket && !e2.eggs && !e2.missed && e3.kinds.join() === '10' && e3.ticket);
+  check('casual: a new day lays the 3-win egg again', F.runEnded(g, 'casual', 5, d1 + 24 * H).kinds.join() === '3');
 }
 
 // lucky finds: one roll per whole hero-hour, capped per day
@@ -349,7 +354,7 @@ const veteran = () => {
   const lost = F.runEnded(h, 'casual', 10, T0);
   h.eggs.pop();
   const again = F.runEnded(h, 'casual', 10, T0);
-  check('casual: a full bag loses that day egg, a later run that day gets none', lost.missed === 1 && lost.eggs === 0 && again.eggs === 0 && again.missed === 0 && h.eggs.length === F.NEST - 1);
+  check('casual: a full bag loses that day\'s eggs, a later run that day gets none', lost.missed === 2 && lost.eggs === 0 && again.eggs === 0 && again.missed === 0 && h.eggs.length === F.NEST - 1);
 }
 
 // the Dressing Room: wearing parts costs stardust, only owned pieces on owned heroes, class shapes locked

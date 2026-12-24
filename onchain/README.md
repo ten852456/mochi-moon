@@ -170,7 +170,7 @@ Instructions (sim v22, layout 6; randomness: docs/RANDOMNESS.md):
   all-or-nothing; stardust and town resources from the Profile); `crack_request(id)` pays a Crack step, `crack_apply`
   (VRF callback) rolls it, `retry_crack` after VRF_TIMEOUT_SLOTS. New Kits cannot be crafted or listed.
 - **equipment (src/gear.rs; Tower rules 3; owner or session key, on the TEE):** `init_gear` (on Solana, any time) makes
-  the wallet's public `Gear` account (["gear", owner], kind 13, 944 B). `gear_act(ops)` (wear, take off, repair, take
+  the wallet's public `Gear` account (["gear", owner], kind 13, 1,008 B, 68 of them free for the lantern). `gear_act(ops)` (wear, take off, repair, take
   apart, pick a rerolled special, convert Kits; 4 bytes an op, up to 30, all-or-nothing). `gear_request(kind, id, arg)`
   pays an upgrade, a reroll or a slot pick, `gear_apply` (VRF callback) rolls it, `retry_gear` after
   VRF_TIMEOUT_SLOTS. `tower_lock` and `tower_play` take the account last: the lock takes one climb from every worn

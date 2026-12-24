@@ -296,10 +296,14 @@ try {
   adopt((await C.chainPickHero(0)).run);
   const bestBefore = (await C.chainProfile())!.bestScore;
   const sdBefore = (await TC.chainFarm()).stardust;
+  const eggs0 = (await TC.chainFarm()).eggs.length;
   const r2 = await playOut(80);
   await finish();
   const farm2 = await TC.chainFarm();
   check('Casual run plays and finishes', (await C.chainState())?.status === 0 && r2.ok === r2.fights, `${r2.fights} fights, ${run!.wins} wins`);
+  // the day's first Casual run with 3+ wins lays a 3-win egg (farm.ts runEnded), a 10-win one the 10-win egg too
+  const laid = farm2.eggs.slice(eggs0).map((e) => e.kind).join();
+  check('Casual: the first 3+ win run of the day lays a 3-win egg', laid === (run!.wins >= 10 ? '3,10' : run!.wins >= 3 ? '3' : ''), `${run!.wins} wins, laid ${laid || 'none'}`);
   check('Casual pays stardust (half rate)', farm2.stardust > sdBefore, `${sdBefore} → ${farm2.stardust}`);
   check('Casual never touches the leaderboard', (await C.chainProfile())!.bestScore === bestBefore, `best ${bestBefore}`);
   // a quick casual concede on day 1 (edge: ends with 0 wins); a hero not owned when offered (a pending Hero Book build)
@@ -466,7 +470,7 @@ try {
       const { HEROES } = await import('../../../src/sim/heroes');
       await C.chainEnsureSlices();
       const ga = await C.chainParts()!.game.getAccountInfo(C.chainParts()!.gearPda());
-      check('player cost: the equipment account is made with the fight slices (944 B)', ga?.data.length === 944, `${ga?.data.length}`);
+      check('player cost: the equipment account is made with the fight slices (1,008 B)', ga?.data.length === 1008, `${ga?.data.length}`);
       await localAdmin('local_kit', [3, 20, HEROES.findIndex((h) => h.id === saved[0]) + 1], 'tower');
       await localAdmin('local_kit', [2, 5, 0], 'tower');
       await localAdmin('local_gear_grant', [0, 2, 3, 7, 0, 0, 0], 'gear');

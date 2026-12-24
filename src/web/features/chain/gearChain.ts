@@ -8,10 +8,10 @@ import { HEROES } from '../../../sim/heroes';
 import { ARMOUR_SPECIALS, CHARM_KINDS, GEAR_SLOTS, WEAPON_SPECIALS, type GearSet, type GearSlot, type GearSpecial, type GearTier } from '../../../sim/towerGear';
 import type { VaultView } from '../../app/api';
 
-/** gear.rs Gear offsets, the 8-byte discriminator included (program test `account_sizes_for_the_client`: 944 B) */
+/** gear.rs Gear offsets, the 8-byte discriminator included (program test `account_sizes_for_the_client`: 1,008 B) */
 export const GEAR_AT = {
   req: 52, week: 56, climbNo: 60, parts: 68, reqKind: 76, resKind: 78, resOk: 79, resTier: 80, resTries: 81, t3: 82, gift: 83,
-  tries: 84, clears: 90, nItems: 94, nChoices: 95, nDrops: 96, nBroke: 97, broke: 98, drops: 116, choices: 156, items: 220, size: 944,
+  tries: 84, clears: 90, nItems: 94, nChoices: 95, nDrops: 96, nBroke: 97, broke: 98, drops: 116, choices: 156, items: 220, size: 1008,
 } as const;
 const REC = 12;
 /** GearRec.flags */

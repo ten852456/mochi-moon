@@ -2921,7 +2921,7 @@ mod tests {
         assert_eq!(8 + core::mem::size_of::<Profile>(), 1568);
         assert_eq!(8 + core::mem::size_of::<Tower>(), 3672);
         assert_eq!(SLICE_SIZE, 8920);
-        assert_eq!(8 + gear::GEAR_SIZE, 944);
+        assert_eq!(8 + gear::GEAR_SIZE, 1008);
         assert_eq!(8 + ClaimReceipt::INIT_SPACE, 49);
         assert_eq!(8 + Wallet::INIT_SPACE, 48);
         // the name (claim_name): PlayerName + NameClaim, priced in the setup (setupCost.ts SIZES.pname / nameClaim)

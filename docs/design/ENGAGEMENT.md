@@ -1,6 +1,6 @@
 # Proposal: a stronger reason to play one more run, and to come back tomorrow
 
-**Status: proposal, nothing here is built** (owner, 2026-12-24: "propose new balance for making game more addicted").
+**Status: step 1 (the egg) is built and room for the lantern is reserved (owner approved both, 2026-12-24); the rest is a proposal** (owner, 2026-12-24: "propose new balance for making game more addicted").
 The harder Tower (v3), the 15-minute egg and equipment on chain are separate changes and are taken as given.
 
 Numbers for today come from the code. Paces come from `npx tsx tools/sim/loop-pace.ts`: arithmetic and dice on assumed
@@ -18,7 +18,7 @@ play habits, **not player data**. Every new number is a first guess to test.
 
 ## The proposal, in order
 
-### 1. An egg in the first good run of the day (do this first)
+### 1. An egg in the first good run of the day (built, except the "Hatch now" button)
 
 - The first Casual or Sprint run of a day with 3+ wins gives the 3-win egg. One a day; the 10-win egg and Ranked eggs stay.
 - The run-end screen offers "Hatch now (15 min)" when a machine is free, and the town shows the timer.
@@ -94,13 +94,12 @@ With about 20 testers a small change cannot be told from luck: read the directio
 | 1 egg, 2 hero prices, 5 storage | `src/sim/farm.ts` and its Rust port | parity run, program upgrade |
 | 3 best floor | server + `climb.rs` | program upgrade |
 | 3 boss progress | client only | – |
-| 3 lantern on chain | new account space, `climb.rs`, client | the largest piece; a new account or a grown `Gear` account before it ships |
+| 3 lantern on chain | `gear.rs`, `climb.rs`, client | the largest piece; its room in the `Gear` account is reserved |
 | 4 weekly goals | server + a new on-chain counter | program upgrade |
-
-If the lantern is wanted, decide **before** equipment goes to devnet: the `Gear` account's size cannot grow on the TEE later.
 
 ## Decisions for the owner
 
-1. Is step 1 (the daily Casual egg) approved? Recommended: yes, and in the same program upgrade as equipment.
-2. Hero prices: the proposed table, or a milder one?
-3. The lantern: reserve room in the `Gear` account now? Recommended: yes.
+1. Hero prices: the proposed table, or a milder one?
+2. Which of steps 3, 4 and 5 comes next?
+
+Decided 2026-12-24: step 1 goes in the same program upgrade as equipment; the lantern's room is reserved.

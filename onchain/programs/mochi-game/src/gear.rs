@@ -123,12 +123,15 @@ pub struct Gear {
     pub drops: [DropRec; DROPS_MAX],
     pub choices: [ChoiceRec; CHOICES_MAX],
     pub items: [GearRec; ITEMS_MAX],
-    pub _pad: [u8; 4],
+    /// zeros, kept for the guiding lantern (shards and steps per zone, cores, the day of the last core: 20 B) and
+    /// what comes after it: the account cannot grow once it is on the TEE
+    pub reserved: [u8; RESERVED],
 }
+pub const RESERVED: usize = 68;
 pub const GEAR_SIZE: usize = core::mem::size_of::<Gear>();
 // the browser reads it at fixed offsets (features/chain/gearChain.ts)
 const _: () = assert!(core::mem::size_of::<GearRec>() == 12 && ITEMS_MAX == 60 && BOSS_DROPS.len() == 4);
-const _: () = assert!(core::mem::offset_of!(Gear, items) == 212 && GEAR_SIZE == 936);
+const _: () = assert!(core::mem::offset_of!(Gear, items) == 212 && GEAR_SIZE == 1000);
 
 pub fn gear_pda(owner: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[b"gear", owner.as_ref()], &crate::ID).0

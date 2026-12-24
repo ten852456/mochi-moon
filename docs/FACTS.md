@@ -90,8 +90,10 @@ Tower (2026-12-24, tower fight v3, same command; replaces the floors above from 
 33%. Simulated, not real players. Not deployed: a chain season keeps the floors it was made with (season 9: v2).
 
 Eggs (2026-12-24): the 3-win egg hatches in 15 minutes (was 12 h); 10-win 24 h, Tower 16 h, Boss 24 h as before.
+The day's first Casual or Sprint run with 3+ wins lays a 3-win egg too (once a day; before, only Ranked did). On chain with
+the same program upgrade as equipment.
 
-Engagement balance: a proposal only, nothing built (`docs/design/ENGAGEMENT.md`; paces from `tools/sim/loop-pace.ts`, assumed
+Engagement balance: step 1 (the daily Casual egg) is built, the rest is a proposal (`docs/design/ENGAGEMENT.md`; paces from `tools/sim/loop-pace.ts`, assumed
 play habits, not player data).
 
 New heroes, first tuning pass vs final: Lucky Cat 93% → 44%, Sage Turtle 4% → 45%.
@@ -271,10 +273,10 @@ Code in `onchain/` of the game repo (merged from `ten852456/mochi-onchain` on 20
   leaderboard and Scout (finished runs in the pool) from chain data; replay is the current run's last fight only,
   from the player's private account, gone when the run ends.
 - **Tower equipment on chain (2026-12-24, branch `feat/onchain-equipment`, local only, not deployed):** a public `Gear`
-  account per wallet (944 B: up to 60 pieces, parts, counters), made with the Tower's fight storage. Drops at a counted
+  account per wallet (1,008 B: up to 60 pieces, parts, counters, 68 B free for the lantern), made with the Tower's fight storage. Drops at a counted
   climb's payout, wear, upgrade, reroll and slot picks (VRF), repair, scrap; old Kits become pieces; new Kits cannot be
-  made or listed. Full setup 0.1426 devnet SOL (0.1367 before). Engine 2,000 / 2,000 climbs equal to the TS game;
-  program tests 48; local validator: game 122/122, cost 36/36, season 98/98. Not on chain: the guiding lantern,
+  made or listed. Full setup 0.1428 devnet SOL (0.1367 before). Engine 2,000 / 2,000 climbs equal to the TS game;
+  program tests 48; local validator: game 123/123, cost 36/36, season 98/98. Not on chain: the guiding lantern,
   equipment trading. Needs a program upgrade and a new season (Tower v3); not run on devnet or the TEE yet.
 - **Not yet:** audit, mainnet, the public server build (Railway service); stages 3-4 on devnet
   + TEE (the 1.15 MB program needs about 8.5 devnet SOL to deploy; the local validator has no TEE, so privacy is not
@@ -311,6 +313,7 @@ fallback if TEE costs do not fit.
 
 ## Change log
 
+- 2026-12-24 (owner: "yes yes"): the daily Casual 3-win egg, and room for the lantern in the equipment account. Both on `feat/onchain-equipment`, not deployed.
 - 2026-12-24 (owner: "move equipment to the on-chain game"; replaces the 2026-12-04 "future scope"): built and tested locally on `feat/onchain-equipment`, not deployed.
 - 2026-12-24 (owner: "make the Tower harder to climb, common egg 15 min to hatch"): tower fight v2 → v3 (F6-20 harder, F1-5 the same; the equipment curve retuned), Tower boards start fresh (`@v2.2`, with equipment `@v3.1`), 3-win egg 12 h → 15 min. Branch `feat/tower-harder-eggs`. On chain it needs a program upgrade and a new season: the program refuses climbs in a season of another Tower version.
 - 2026-12-23 (owner approved #174 and the rollout): **devnet season 8 closed for good and season 9 started, with no player limit.** All 26 season 8 players were refunded with the old program first (0.479369392 SOL, each refund checked on chain); then `CVDW5q…` was upgraded to layout 9 (slot 536151836, 1,377,656 B, sha256 `24072110…`, the same on Solana and the TEE). Season 9 runs 30 days, to 2027-01-22 07:39 UTC. Staging runs v0.0.17 on it: browser 45/45 with a new wallet, 30/30 with a wallet that already had a town and a name (both kept). 50 wallets: 653 of 655 fights against players. One of the two bot fights was a small bug: after the last-chance loss the next opponents were rolled for the day just played (branch `fix/next-fight-day`, not deployed). 52 test wallets have runs in season 9. The live site and mainnet were not touched.

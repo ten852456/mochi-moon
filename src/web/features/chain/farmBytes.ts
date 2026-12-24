@@ -50,7 +50,7 @@ export function readFarm(b: Uint8Array) {
     lv: arr(NB, u16), owned: u16(), shinies: u16(), fastHeroes: u16(), pity: u16(), pityLeg: u16(), casualRuns: u16(), wear: grid(NH, NS, u16),
     jobHero: grid(NB, MAX_JOBS, u8), jobFast: grid(NB, MAX_JOBS, u8), jobN: arr(NB, u8),
     tickets: u8(), free: u8(), crafted: u8(), stamps: u8(), findRolls: u8(), shinyRolls: u8(), flags: u8(), damaged: u8(), nEggs: u8(),
-    eggKind: arr(NEST, u8), machines: u8(), incKind: arr(NM, u8), rollTickets: u8(), rollDamaged: u8(),
+    eggKind: arr(NEST, u8), machines: u8(), incKind: arr(NM, u8), rollTickets: u8(), rollDamaged: u8(), dayFlags: u8(),
   };
   return { ...x, size: o };
 }
@@ -83,6 +83,7 @@ export function farmOfBytes(b: Uint8Array): F.FarmState {
     casualRuns: x.casualRuns,
     ...(fl(FLAG.CASUAL_TICKET) ? { casualTicket: true as const } : {}),
     ...(fl(FLAG.CASUAL_EGG) ? { casualEgg: true as const } : {}),
+    ...(x.dayFlags & 1 ? { casualEgg3: true as const } : {}),
     finds: Object.fromEntries(F.FINDS.map((d, k) => [d.id, x.finds[k]])),
     findRolls: x.findRolls,
     findCarry: x.findCarry,

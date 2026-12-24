@@ -42,7 +42,7 @@ export function encodeFarm(f: F.FarmState): number[] {
       fl(j.fast ? (j.fastCap ?? 0) : 0);
     }
   }
-  o.push(...R.map((r) => f.res[r]), mask(f.owned), f.tickets, dayNum(f.day), f.casualRuns ?? 0, f.casualTicket ? 1 : 0, f.casualEgg ? 1 : 0);
+  o.push(...R.map((r) => f.res[r]), mask(f.owned), f.tickets, dayNum(f.day), f.casualRuns ?? 0, f.casualTicket ? 1 : 0, f.casualEgg ? 1 : 0, f.casualEgg3 ? 1 : 0);
   o.push(...F.FINDS.map((x) => f.finds?.[x.id] ?? 0), f.findRolls ?? 0);
   fl(f.findCarry ?? 0);
   o.push(mask(f.shinies), f.shinyRolls ?? 0, f.free, f.crafted, f.stamps, f.stampDay === undefined ? -2147483648 : dayNum(f.stampDay));
@@ -249,11 +249,12 @@ function caseOf(i: number) {
 
 const [mode, ...args] = process.argv.slice(2);
 if (mode === 'gen') {
-  const N = Number(args[0]);
+  // gen <N> <out> [first]: towns first..first+N-1, so parts can run side by side
+  const N = Number(args[0]), first = Number(args[2] ?? 0);
   const lines: string[] = [];
   const codes = Array(18).fill(0), rejected = Array(18).fill(0);
   let hatched = 0, worn = 0, rolled = 0, maxLv = 0, finds = 0;
-  for (let i = 0; i < N; i++) {
+  for (let i = first; i < first + N; i++) {
     const c = caseOf(i);
     const f = F.newFarm(c.start);
     const season = { s: 1 };

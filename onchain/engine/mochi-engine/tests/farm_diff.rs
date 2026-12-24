@@ -32,6 +32,7 @@ pub fn encode(f: &Farm) -> Vec<i64> {
     o.extend([f.owned as i64, f.tickets as i64, f.day as i64, f.casual_runs as i64]);
     o.push((f.flags & F_CASUAL_TICKET != 0) as i64);
     o.push((f.flags & F_CASUAL_EGG != 0) as i64);
+    o.push((f.day_flags & DF_CASUAL_EGG3 != 0) as i64);
     o.extend(f.finds.iter().map(|&x| x as i64));
     o.push(f.find_rolls as i64);
     fl(&mut o, f.find_carry);

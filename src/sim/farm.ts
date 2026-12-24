@@ -256,6 +256,8 @@ export interface FarmState {
   casualRuns?: number;
   casualTicket?: true;
   casualEgg?: true;
+  /** today's 3-win egg of a Casual run already earned */
+  casualEgg3?: true;
   /** lucky finds: count per find id, find rolls used today, part of an hour carried to the next collect */
   finds?: Record<string, number>;
   findRolls?: number;
@@ -344,6 +346,7 @@ export function rollDay(f: FarmState, now: number) {
   Object.assign(f, { day: d, free: Math.min(FREE_BANK, f.free + FREE_RUNS * days), crafted: 0, casualRuns: 0, findRolls: 0, shinyRolls: 0 });
   delete f.casualTicket;
   delete f.casualEgg;
+  delete f.casualEgg3;
 }
 
 /** Any collect or run stamps today once. A full card pays out and starts a new one. Returns true on a payout. */
@@ -581,7 +584,8 @@ export const stardustMult = (mode: Mode, nth: number) =>
 
 /**
  * A run ended: tickets and eggs by mode. Ranked: eggs at the 3 and 10 win marks, the ticket back at 7+ wins.
- * Casual: an egg only for a 10-win run, once a day; the first 10-win casual run of the day earns a ticket.
+ * Casual (Sprint too): the day's first run with 3+ wins lays a 3-win egg (owner 2026-12-24), the day's first 10-win run a
+ * 10-win egg and a ticket.
  */
 export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): { eggs: number; kinds: C.EggKind[]; missed: number; ticket: boolean } {
   rollDay(f, now);
@@ -593,17 +597,18 @@ export function runEnded(f: FarmState, mode: Mode, wins: number, now: number): {
     eggs = eggsFor(f, wins, now);
     earned = EGG_WINS.filter((w) => wins >= w).length;
     if (wins >= RANKED_REFUND_WINS && f.tickets < TICKET_HOLD) (f.tickets++, (ticket = true));
-  } else if (wins >= CASUAL_TICKET_WINS) {
-    // once a day: a full bag loses that day's egg (and says so), it does not wait for a later run
-    if (!f.casualEgg) {
-      earned = 1;
-      f.casualEgg = true;
+  } else {
+    // once a day each: a full bag loses that day's egg (and says so), it does not wait for a later run
+    for (const [w, key] of [[3, 'casualEgg3'], [10, 'casualEgg']] as const) {
+      if (wins < w || f[key]) continue;
+      earned++;
+      f[key] = true;
       if (f.eggs.length < NEST) {
-        f.eggs.push({ h: 0, need: EGG_HOURS[10], from: now, kind: 10 });
-        eggs = 1;
+        f.eggs.push({ h: 0, need: EGG_HOURS[w], from: now, kind: w });
+        eggs++;
       }
     }
-    if (!f.casualTicket && f.tickets < TICKET_HOLD) {
+    if (wins >= CASUAL_TICKET_WINS && !f.casualTicket && f.tickets < TICKET_HOLD) {
       f.tickets++;
       f.casualTicket = true;
       ticket = true;

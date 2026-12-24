@@ -87,7 +87,8 @@ check('the same collect predicts the same amount', !('error' in got) && !('error
 // have room for (2026-12-21: machines 2 and 3 showed as empty ones and an egg put there came back to the bag)
 {
   const FB = await import('../src/web/features/chain/farmBytes');
-  const machinesAt = FB.FARM_FIELDS - 2 - F.MACHINES_MAX - 1;
+  // after it: the machines' eggs, roll_tickets, roll_damaged, day_flags
+  const machinesAt = FB.FARM_FIELDS - 3 - F.MACHINES_MAX - 1;
   const bytes = (machines: number) => {
     const b = new Uint8Array(FB.FARM_SIZE);
     b.fill(255, machinesAt + 1, machinesAt + 1 + F.MACHINES_MAX); // no egg in any machine

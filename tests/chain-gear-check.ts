@@ -10,7 +10,7 @@ import * as G from '../src/web/features/chain/gearChain';
 
 // ---------- offsets = the Rust struct (repr(C), no implicit padding: bytemuck checks that in the program) ----------
 const rs = fs.readFileSync(new URL('../onchain/programs/mochi-game/src/gear.rs', import.meta.url), 'utf8');
-const LEN: Record<string, number> = { ITEMS_MAX: GEAR_BAG + 3 * HEROES.length, CHOICES_MAX: 16, DROPS_MAX: 1 + Object.keys(BOSS_DROPS).length };
+const LEN: Record<string, number> = { ITEMS_MAX: GEAR_BAG + 3 * HEROES.length, CHOICES_MAX: 16, DROPS_MAX: 1 + Object.keys(BOSS_DROPS).length, RESERVED: 68 };
 const SIZE: Record<string, number> = { u8: 1, u16: 2, u32: 4, u64: 8, Pubkey: 32, GearRec: 12, ChoiceRec: 4, DropRec: 8 };
 const sizeOf = (t: string): number => {
   const a = /^\[(.+); (\w+)\]$/.exec(t.trim());

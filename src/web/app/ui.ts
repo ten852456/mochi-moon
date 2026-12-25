@@ -109,6 +109,8 @@ export interface Stage {
 type View =
   | 'town' | 'title' | 'shop' | 'relic' | 'fighting' | 'result' | 'lastchance' | 'mark' | 'over' | 'replay' | 'replayDone'
   | 'profile' | 'leaderboard' | 'towerClimb'
+  /** the Hex mode's own screen lies over the game (src/web/pick) */
+  | 'hexRun'
   /** the Knight demo of a new browser (features/demo): the Tower scene with its own controls on top */
   | 'demo';
 
@@ -243,6 +245,10 @@ function onEnterView(v: View) {
       heroPrompted = true;
       voice('choose_hero');
     }
+  } else if (v === 'hexRun') {
+    music('shop');
+  } else if (v === 'replayDone' && hexShow) {
+    music(hexShow.res.won ? 'victory' : 'town');
   } else if (v === 'shop') {
     music('shop');
     if (run && run.day !== lastShopDay) {
@@ -770,6 +776,8 @@ function render() {
     shownView = view;
     onEnterView(view);
   }
+  if (view !== 'replay' && view !== 'replayDone') hexShow = null;
+  hexPage?.showPick(view === 'hexRun');
   if (view !== 'towerClimb' && view !== 'demo') stage.tower?.stop();
   if (view === 'town' && selected === 'tower') void stage.needTower(false);
   stage.show(view === 'town' || view === 'profile' || view === 'leaderboard' ? 'town' : view === 'towerClimb' || view === 'demo' ? 'tower' : 'combat');
@@ -778,7 +786,8 @@ function render() {
   document.body.classList.toggle('low-hp', hpFrac <= 0.3);
   // the arena's sky and moon follow the mode: a run's own on its screens, on the hero select the mode the moon shows
   const runMode = run && RUN_VIEWS.has(view) ? MM.runModeOf(run) : null;
-  scene?.setSky(runMode ?? (view === 'title' ? moonMode() : 'classic'));
+  const sky = runMode ?? (view === 'title' ? moonMode() : 'classic');
+  scene?.setSky(sky === 'hex' ? 'classic' : sky); // the Hex mode has no sky of its own yet
   document.body.classList.toggle('crit', hpFrac <= 0.15);
   const logoEl = document.querySelector<HTMLElement>('header .logo');
   if (logoEl) {
@@ -803,6 +812,8 @@ function render() {
     replayDone: renderReplayDone,
     towerClimb: renderTowerClimb,
     // the demo draws its own controls over the scene (demoUi.ts)
+    // its page lies over everything (src/web/pick)
+    hexRun: () => '',
     demo: () => `<div class="demov">${stageSlot(true, 'demo-slot')}</div>`,
   }[view]();
   hideTip();
@@ -857,7 +868,7 @@ function render() {
   } else {
     shopPage = 0;
     const hdr = document.querySelector<HTMLElement>('body > header, #app > header');
-    if (hdr?.inert) hdr.inert = false;
+    if (hdr && hdr.inert !== (view === 'hexRun')) hdr.inert = view === 'hexRun';
   }
   if (view === 'over') overAfterRender();
   else RF.stop();
@@ -956,21 +967,26 @@ let pickMode: 'casual' | 'ranked' = fetchStore('mochi.mode') === 'ranked' ? 'ran
 /** the kind of Casual run chosen at the hero pick (sim v23, src/sim/rules.ts): the 10-win Classic, or the 5-win Moon Sprint. Remembered; Play again keeps it. Until the player chooses, the Sprint is chosen (owner, 2026-12-08: the short run is the easier one to start). */
 const RULES_KEY = 'mochi.rules';
 let pickRules: RulesId = fetchStore(RULES_KEY) === 'classic' ? 'classic' : 'sprint';
+/** the Hex mode was chosen (stored under RULES_KEY as 'hex'); it needs a server that has it open (vault.pickOpen) */
+let pickHex = (fetchStore(RULES_KEY) ?? 'hex') === 'hex'; // while the test is open it is also what a player who has not chosen gets
+const hexPossible = () => !chainOn() && !!VU.vault?.pickOpen && sprintPossible();
+const hexOn = () => pickMode === 'casual' && pickHex && hexPossible();
 /** a Sprint can start here: Casual only (on chain too: begin_sprint), never the guided first run (its steps are written for Classic) */
 const sprintPossible = () => !seedPick && !tutorialFight && !document.querySelector('.gd-root');
 const sprintOk = () => pickMode === 'casual' && sprintPossible();
 /** the rules the next run starts with */
-const startRules = (): RulesId => (sprintOk() ? pickRules : 'classic');
+const startRules = (): RulesId => (sprintOk() && !hexOn() ? pickRules : 'classic');
 /** the arena mode the moon shows on the hero select: Ranked, or the Casual run's size (Sprint / Classic) */
-const moonMode = (): MM.MoonMode => (runActive() ? MM.runModeOf(run!) : pickMode === 'ranked' ? 'ranked' : startRules());
+const moonMode = (): MM.MoonMode => (runActive() ? MM.runModeOf(run!) : pickMode === 'ranked' ? 'ranked' : hexOn() ? 'hex' : startRules());
 /** a mode picked on the moon: Ranked or Casual, and the Casual run's size; a new mode deals new heroes */
 function setMoonMode(m: MM.MoonMode) {
   if (m === moonMode()) return;
   pickMode = m === 'ranked' ? 'ranked' : 'casual';
   store('mochi.mode', pickMode);
   if (m !== 'ranked' && sprintPossible()) {
-    pickRules = m;
-    store(RULES_KEY, pickRules);
+    pickHex = m === 'hex';
+    if (m !== 'hex') pickRules = m;
+    store(RULES_KEY, m);
   }
   // a Ranked offer shown earlier may have been used in another tab: check it again (same offer = no re-render)
   if (pickMode === 'ranked' && rankedSeed !== null && rankedAsk !== 'loading') askRankedOffer();
@@ -981,13 +997,16 @@ const moonName = MM.modeName;
 const moonMeta = (m: MM.MoonMode) =>
   m === 'ranked'
     ? L(`ชนะ ${RULES.classic.winTarget} · ตั๋ว ${FU.rankedTickets()} ใบ`, `${RULES.classic.winTarget} wins · ${FU.rankedTickets()} tickets`)
+    : m === 'hex'
+      ? L(`ชนะ ${RULES.classic.winTarget} · เลือกแล้ววาง`, `${RULES.classic.winTarget} wins · pick and place`)
     : L(`ชนะ ${RULES[m].winTarget} · ~${DS.runMinutes(m, DS.dayMinutes())} นาที`, `${RULES[m].winTarget} wins · ~${DS.runMinutes(m, DS.dayMinutes())} min`);
 /** the modes the player can pick here, in order: Sprint only where a Sprint can start (as moonCards) */
-const moonModes = (): MM.MoonMode[] => (sprintPossible() ? ['sprint', 'classic', 'ranked'] : ['classic', 'ranked']);
+const moonModes = (): MM.MoonMode[] => [...(hexPossible() ? ['hex' as const] : []), ...(sprintPossible() ? ['sprint' as const] : []), 'classic', 'ranked'];
 /** the cards on the moon: Sprint only where a Sprint can start (off chain, not the guided first run) */
 function moonCards(): MM.ModeCard[] {
   const casual = L('ทั่วไป', 'Casual');
   const cards: MM.ModeCard[] = [];
+  if (hexPossible()) cards.push({ id: 'hex', tag: L('ทดลอง', 'Test'), name: moonName('hex'), meta: moonMeta('hex'), desc: L('เลือก skill 3 ใบต่อรอบ วางให้เกิด Combo · ยังไม่ให้รางวัล', 'Pick 3 skills a round, place them to make Combos · no rewards yet') });
   if (sprintPossible()) cards.push({ id: 'sprint', tag: casual, name: moonName('sprint'), meta: moonMeta('sprint'), desc: L('ฟรี เล่นได้ไม่จำกัด · ได้ของวิเศษตั้งแต่วันแรก', 'Free, unlimited · a relic on day 1') });
   cards.push({ id: 'classic', tag: casual, name: moonName('classic'), meta: moonMeta('classic'), desc: L('ฟรี เล่นได้ไม่จำกัด · ผงดาวครึ่งเดียว', 'Free, unlimited · half stardust'), extraHTML: sprintPossible() ? `<small class="amm-note">${DS.classicOnlyText()}</small>` : '' });
   cards.push({ id: 'ranked', tag: L('ซีซัน', 'Season'), name: moonName('ranked'), meta: moonMeta('ranked'), desc: L('ใช้ตั๋ว 1 ใบ · ชนะ 7+ ได้ตั๋วคืน · ขึ้นกระดานผู้นำ', '1 ticket · 7+ wins refunds it · leaderboard and prizes'), extraHTML: RU.pointsStripHTML(RU.cachedRank()?.mult ?? null, RU.cachedRank()) });
@@ -1346,7 +1365,7 @@ function day1Shop(id: string): (R.Offer | null)[] {
  */
 function startEvent(mode: RP.ArenaMode): DailyEvent | null {
   // chain mode: the program fixes the event at begin_casual / begin_sprint from the game day (events.rs, same rule)
-  return mode === 'casual' && !seedPick && (chainOn() || !FS.beforeFirstRun()) ? DE.todayEvent() : null;
+  return mode === 'casual' && !hexOn() && !seedPick && (chainOn() || !FS.beforeFirstRun()) ? DE.todayEvent() : null;
 }
 function day1HTML(id: string) {
   const shop = day1Shop(id).filter((o): o is R.Offer => !!o);
@@ -1373,7 +1392,9 @@ function renderTitle() {
     });
   }
   if (!vaultAsked) askVault(['title']); // the first-runs offer guarantee reads the store
-  const offered = runActive() ? [] : heroOffer().map((id) => HEROES_BY_ID[id]);
+  if (hexOn()) askHexRun();
+  const hexWaits = hexOn() && !runActive() ? hexSaved : null;
+  const offered = runActive() || hexWaits ? [] : heroOffer().map((id) => HEROES_BY_ID[id]);
   // arena modes (farm): Casual is free, Ranked costs a ticket; the moon above the heroes picks one (modeMoon.ts)
   const noRuns = !runActive() && pickMode === 'ranked' && FU.outOfRuns();
   const mode = moonMode();
@@ -1387,13 +1408,16 @@ function renderTitle() {
   pickPeek = null; // a re-render (a language switch) draws the hero with its window closed
   const deal = !pickDealt && !!offered.length;
   if (offered.length) pickDealt = true; // a Ranked offer still on its way deals its cards when it arrives
-  if (scene) scene.idle(runActive() ? run!.hero : pickFocus, runActive() ? R.lookOf(run!) : pickFocus ? look(pickFocus) : 0);
+  if (scene) scene.idle(runActive() ? run!.hero : hexWaits ? hexWaits.hero : pickFocus, runActive() ? R.lookOf(run!) : hexWaits ? hexWaits.look : pickFocus ? look(pickFocus) : 0);
   const resume = runActive()
     ? `<button class="primary" data-a="resume" data-key="Enter">${L(
         `เล่นต่อ: ${HEROES_BY_ID[run!.hero].name} วันที่ ${run!.day} (ชนะ ${run!.wins})`,
         `Continue: ${HEROES_BY_ID[run!.hero].name}, day ${run!.day} (${RC.nWins(run!.wins)})`,
       )}</button>`
-    : '';
+    : hexWaits
+      ? `<button class="primary" data-a="hexGo" data-key="Enter">${L(`เล่นต่อ: ${HEROES_BY_ID[hexWaits.hero].name} รอบที่ ${hexWaits.round} (ชนะ ${hexWaits.wins})`, `Continue: ${HEROES_BY_ID[hexWaits.hero].name}, round ${hexWaits.round} (${RC.nWins(hexWaits.wins)})`)}</button>
+        <button data-a="hexNew">${L('เริ่มเกมใหม่', 'Start a new one')}</button>`
+      : '';
   const cards = offered.map(
     (h, n) => `<div class="pk-card${h.id === pickFocus ? ' focused' : ''} own-${heroOwnState(h.id)}" style="--i:${n};--pa:var(--p-${h.line})" data-a="heroFocus" data-i="${h.id}" data-key="${n + 1}" role="button" tabindex="0"
         aria-label="${esc(`${h.name} · ${ownWord(h.id)}`)}" aria-expanded="${h.id === pickFocus}">
@@ -1410,7 +1434,7 @@ function renderTitle() {
           <div class="pk-bh"><b class="pk-nm">${h.name}</b><span class="pk-tag">${lineLabel(h.line)}</span></div>
           <p class="pk-style">${h.style}</p>
           <div class="pk-ult"><b>★ ${L('ท่าไม้ตาย', 'Ultimate')} ${esc(h.ult.name)}</b>
-            <span class="info-simp">${L(`ซื้อ skill ${LINE_ICON[h.line]} สาย${LINE_NAME[h.line]} 3 ใบ เพื่อปลดท่าไม้ตาย`, `buy 3 ${LINE_ICON[h.line]} ${LINE_NAME[h.line]} skills to unlock it`)}</span>
+            <span class="info-simp">${hexOn() ? L('ซื้อ trait ประจำตัวครบ 3 อย่าง เพื่อปลดท่าไม้ตาย', 'buy this hero’s 3 own traits to unlock it') : L(`ซื้อ skill ${LINE_ICON[h.line]} สาย${LINE_NAME[h.line]} 3 ใบ เพื่อปลดท่าไม้ตาย`, `buy 3 ${LINE_ICON[h.line]} ${LINE_NAME[h.line]} skills to unlock it`)}</span>
             <span class="info-det">${h.ult.trigger} → ${h.ult.effect}</span></div>
           <p class="pk-passive info-det"><span aria-hidden="true">✨</span> ${h.passive}</p>
           <div class="pk-uniq"><img class="skill-icon" src="${skillIcon(h.unique)}" alt=""><b>${SKILLS[h.unique].name}</b>${chipsHTML({ id: h.unique, v: '' })}</div>
@@ -1432,7 +1456,7 @@ function renderTitle() {
   </div>
   <div class="pk-head${runActive() ? '' : ' has-moon'}">
     ${runActive() ? '' : MM.moonButtonHTML(mode, moonName(mode), moonMeta(mode), moonModes())}
-    <h2 class="pk-title">${runActive() ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
+    <h2 class="pk-title">${runActive() || hexWaits ? L('รอบที่เล่นค้างไว้', 'Run in progress') : L('เลือกฮีโร่', 'Choose your hero')}</h2>
     <p class="pk-rules" title="${esc(rules)}">🏆 ${L(`ชนะ ${shown.winTarget}`, `${shown.winTarget} wins`)} <span class="sep">·</span> ❤ ${shown.startHp} HP${!runActive() && lastDone() ? ` <span class="sep">·</span> <button class="pk-last" data-a="lastResults">${L('ผลรอบล่าสุด ▸', 'Last run ▸')}</button>` : ''}</p>
     <p class="pk-rules-full info-det">${esc(rules)}</p>
     ${runActive() ? '' : DE.eventCardHTML('pick', startEvent(pickMode))}
@@ -1440,7 +1464,7 @@ function renderTitle() {
   </div>
   ${resume ? `<div class="pk-resume">${resume}</div>` : ''}
   <div class="pk-cards">${cards}${noRuns && !offered.length ? noTicketHTML() : ''}${!noRuns && !runActive() && !chainOn() && pickMode === 'ranked' && !offered.length ? rankedWaitHTML() : ''}${!runActive() && chainOn() && !offered.length ? chainDrawHTML(noRuns) : ''}</div>
-  ${!runActive() && !pickFocus ? allHeroesStripHTML() : ''}
+  ${!runActive() && !hexWaits && !pickFocus ? allHeroesStripHTML() : ''}
   ${offered.length ? `<aside class="pk-stats glass"${fh ? ` style="--pa:var(--p-${fh.line})"` : ''}>${fh ? statsHTML(fh.id) : ''}</aside>
   <button class="primary pk-start" data-a="start" data-key="Enter" data-i="${pickFocus ?? ''}">${mode === 'sprint' ? L('เริ่มสปรินต์', 'Start Sprint') : mode === 'ranked' ? L('เริ่มแรงค์', 'Start Ranked') : L('เริ่ม!', 'Start!')} ▶</button>
   <button class="ghost pk-return" data-a="heroBack" data-key="Escape">← ${L('ดูตัวอื่น', 'Other heroes')}</button>
@@ -1584,6 +1608,24 @@ function startHero(id: string): 'ok' | 'wait' | 'no' {
     render();
     return 'no';
   }
+  if (hexOn()) {
+    const worn = pickLook(id); // the costume on the card: the run and its fights keep it
+    launching = true;
+    const root = $panel.querySelector<HTMLElement>('.pickv');
+    const quick = !root || reducedMotion();
+    root?.classList.add('launch');
+    sfx('fight_start', { force: true });
+    if (!quick) scene.react('buy');
+    setTimeout(() => {
+      launching = false;
+      nextSeed = null; // the next run gets a fresh offer
+      pickFocus = null;
+      pickDealt = false;
+      heroVoice(id, 'pick', true);
+      openHex(id, worn);
+    }, quick ? 0 : 650);
+    return 'ok';
+  }
   const mode = pickMode;
   const rules = startRules();
   const event = startEvent(mode);
@@ -1627,6 +1669,66 @@ function startHero(id: string): 'ok' | 'wait' | 'no' {
   scene.react('buy');
   setTimeout(() => void offer.then(go), 650);
   return 'ok';
+}
+
+// ---------- the Hex mode (src/web/pick: its own page over the game; its fights play in the arena like a replay) ----------
+let hexPage: typeof import('../pick/pick') | null = null;
+/** the Hex run that waits on the server, shown on the hero select */
+let hexSaved: { hero: string; look: number; round: number; wins: number } | null = null;
+let hexAsked = false;
+/** the Hex fight on screen: what the server fought, how it went, the run after it, and the way back to the run */
+let hexShow: { res: HexResult; run: HexRun; round: number; back: () => void } | null = null;
+type HexRun = import('../../sim/pick/run').PickRun;
+type HexResult = import('../pick/game').FightResult;
+const hexOver = () => !!hexShow && hexShow.run.phase !== 'pick';
+
+function askHexRun() {
+  if (hexAsked) return;
+  hexAsked = true;
+  void api.pickRun(M.playerId()).then(
+    ({ run: r }) => {
+      hexSaved = r && r.run.phase === 'pick' ? { hero: r.run.hero, look: r.run.look ?? 0, round: r.run.round, wins: r.run.wins } : null;
+      if (hexSaved && view === 'title') render();
+    },
+    () => { hexAsked = false; },
+  );
+}
+/** open the run: a new one with this hero, or the one that waits */
+function openHex(hero?: string, look = 0) {
+  hexSaved = null;
+  hexAsked = false; // the next hero select asks the server again
+  view = 'hexRun';
+  render();
+  void import('../pick/pick').then(
+    (page) => {
+      hexPage = page;
+      if (view !== 'hexRun') return; // the player left while it loaded
+      void page.openPick({ fight: hexFight, leave: leaveHex }, { hero, look });
+    },
+    () => {
+      toast = L('เปิดโหมดนี้ไม่สำเร็จ ลองอีกครั้ง', 'Could not open this mode, please try again');
+      view = 'title';
+      render();
+    },
+  );
+}
+function leaveHex() {
+  hexSaved = null;
+  hexAsked = false;
+  view = 'title';
+  render();
+}
+/** the server's fight, played in the arena from the same boards and seed */
+function hexFight(res: HexResult, after: HexRun, round: number, back: () => void) {
+  const { a, b, seed } = res.replay;
+  hexShow = { res, run: after, round, back };
+  const side = (t: typeof a) => hexPage!.buildOf(t);
+  replay = { id: '', v: SIM_VERSION, day: round, seed, winner: res.won ? 0 : res.draw ? -1 : 1, a: { name: playerName(), build: { ...side(a), look: a.look ?? 0 } }, b: { name: res.name || `AI · ${withLang('th', () => HEROES_BY_ID[b.hero].name)}`, ai: !res.name, build: side(b) } };
+  sfx('fight_start');
+  setVoiceHero(a.hero);
+  voice('fight');
+  music('battle');
+  playReplay();
 }
 
 // ---------- play again: the last hero and mode, one tap (the run-end screen, the town's shortcut) ----------
@@ -2607,6 +2709,14 @@ function renderFighting() {
       <span class="fv-stars" role="img" aria-label="${esc(L(`ชนะ ${wins} จาก ${R.winTargetOf(run)}`, `${wins} of ${R.winTargetOf(run)} wins`))}">${stars}<small>${wins}/${R.winTargetOf(run)}</small></span>
       <span class="fv-hearts" aria-label="${esc(L(`หัวใจ ${hearts} จาก ${R.startHpOf(run)}`, `Hearts ${hearts} of ${R.startHpOf(run)}`))}">❤ ${hearts}/${R.startHpOf(run)}</span>`;
   }
+  if (hexShow) {
+    // the numbers from before this fight, so the bar does not give the result away
+    const { res, run: r, round } = hexShow;
+    const wins = r.wins - (res.won ? 1 : 0);
+    top = `<span class="fv-day">${L('รอบที่', 'Round')} ${round}</span>
+      <span class="fv-stars" role="img" aria-label="${esc(L(`ชนะ ${wins} จาก ${RULES.classic.winTarget}`, `${wins} of ${RULES.classic.winTarget} wins`))}">${Array.from({ length: RULES.classic.winTarget }, (_, i) => `<i class="${i < wins ? 'on' : ''}"></i>`).join('')}<small>${wins}/${RULES.classic.winTarget}</small></span>
+      <span class="fv-hearts">❤ ${r.hp + res.lost}/${RULES.classic.startHp}</span>`;
+  }
   const ctl = view === 'fighting' && confirmConcede
     ? `<div class="fv-ctl fv-ctl-ask">${concedeHTML()}</div>`
     : `<div class="fv-ctl">
@@ -3251,7 +3361,7 @@ function overKey(e: KeyboardEvent) {
 
 /** Display names of a replay: "คุณ" (you) for your own fights, and never two identical names. */
 function replayNames(f: ReplayRecord): [string, string] {
-  const mine = !!duelOut || !!run?.log.some((l) => l.fightId === f.id) || M.localHistory().some((h) => h.bestFightId === f.id);
+  const mine = !!hexShow || !!duelOut || !!run?.log.some((l) => l.fightId === f.id) || M.localHistory().some((h) => h.bestFightId === f.id);
   const a = mine ? youName() : displayName(f.a.name || 'ผู้เล่น');
   const b = oppLabel({ name: f.b.name, ai: f.b.ai, tier: (f.b as { tier?: unknown }).tier });
   return b === a ? [`${a} ${L('(ซ้าย)', '(left)')}`, `${b} ${L('(ขวา)', '(right)')}`] : [a, b];
@@ -3271,9 +3381,27 @@ function duelPaidHTML(d: DuelResult): string {
   <p class="small muted">${L('Duel นี้อยู่นอกสนามประลอง: ไม่กระทบแรงค์หรือรอบที่เล่นอยู่ · ไฟต์ใหม่พรุ่งนี้', 'A duel is outside the Arena: it changes no rank and no run · a new one tomorrow')}</p>`;
 }
 
+/** after a Hex fight: how it went, what it gave, and the way to the next round */
+function hexResultHTML({ res, run: r, round }: NonNullable<typeof hexShow>) {
+  const f = replay!;
+  const title = res.won ? L('ชนะ!', 'You won!') : res.draw ? L('เสมอ', 'Draw') : L('แพ้', 'You lost');
+  const got = res.won ? `+1 ★ · 🪙 +${hexPage!.winCoins(r)}` : `${res.lost ? `−${res.lost} ❤` : L('ไม่เสียเลือด', 'No HP lost')} · 🪙 +${hexPage!.COINS_LOSS}`;
+  return `<div class="resv hexv">
+  <div class="rv-side">
+  ${stageSlot(false, 'rv-slot')}
+  <div class="mm-result"><h2>${title}</h2><p><b>${got}</b></p>${hexPage!.questHTML(res)}
+  <p>${L(`รอบที่ ${round}`, `Round ${round}`)} · ★ ${r.wins}/${RULES.classic.winTarget} · ❤ ${r.hp}/${RULES.classic.startHp}</p>
+  <p><span class="who s0">${esc(names[0])}</span> <span class="muted">vs</span> <span class="who s1">${esc(names[1])}</span></p></div>
+  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="hexNext" data-key="Enter">${hexOver() ? L('ดูผลทั้งเกม', 'See how it ended') : L(`ไปรอบที่ ${r.round}`, `Go to round ${r.round}`)} ▶</button></div>
+  </div>
+  <div class="rv-main glass"><h3>${L('สรุปการสู้', 'Fight summary')}</h3>${replayResult ? vsSummary(replayResult, [f.a.build, f.b.build], names) : ''}</div>
+  </div>`;
+}
+
 function renderReplayDone() {
   const f = replay!;
   const d = duelOut;
+  if (hexShow) return hexResultHTML(hexShow);
   const x = replayResult ? explain(replayResult, [f.a.build, f.b.build], 0, names) : null;
   return `<div class="resv${d ? ' duelv' : ''}">
   <div class="rv-side">
@@ -3417,6 +3545,8 @@ function describe(e: CombatEvent): string | null {
             ? L('พิษ', 'poison')
           : e.src === 'ult'
             ? L('ท่าไม้ตาย', 'the ultimate')
+          : e.src === 'corrupted' || e.src === 'bloodmoon'
+            ? e.src === 'corrupted' ? L('skill แปดเปื้อนของตัวเอง', 'a corrupted skill of their own') : L('จันทร์สีเลือด', 'the Blood moon')
           : e.src === 'fatigue'
             ? L('ความเหนื่อยล้า', 'fatigue')
             : logRefl.has(e)
@@ -3851,7 +3981,7 @@ function playReplay() {
   // recomputed locally from the seed (a Tower part also from its start state)
   const t = f.tower;
   // a fight fought under a Daily Event replays with the same rule (both sides)
-  const result = simulate(f.a.build, f.b.build, f.seed, f.day, { trace: true, ...(t ? { start: t.start, ...(t.stopAt ? { stopAt: t.stopAt } : {}), ...(t.fatigueAt ? { fatigueAt: t.fatigueAt } : {}) } : eventFightOpts(cleanEvent(f.event), f.a.build, f.b.build)) });
+  const result = simulate(f.a.build, f.b.build, f.seed, f.day, { trace: true, ...(hexShow ? { pick: [hexPage!.sideOf(hexShow.res.replay.a), hexPage!.sideOf(hexShow.res.replay.b)] as [import('../../sim/combat').PickSide, import('../../sim/combat').PickSide] } : {}), ...(t ? { start: t.start, ...(t.stopAt ? { stopAt: t.stopAt } : {}), ...(t.fatigueAt ? { fatigueAt: t.fatigueAt } : {}) } : eventFightOpts(cleanEvent(f.event), f.a.build, f.b.build)) });
   replayResult = result;
   namesFn = () => replayNames(f);
   names = namesFn();
@@ -3859,7 +3989,7 @@ function playReplay() {
   view = 'replay';
   render();
   beginLog(result, [f.a.build, f.b.build]);
-  const left = { name: names[0], label: myFightLabel(names[0]), seedName: seedNames[0], build: f.a.build };
+  const left = { name: names[0], label: myFightLabel(names[0]), seedName: seedNames[0], build: f.a.build, ...(hexShow ? { mine: true } : {}) };
   const right = { name: names[1], seedName: seedNames[1], build: f.b.build };
   const endLabel = t?.end === 'swap' ? L('สลับตัว', 'Tag out') : t?.end === 'time' ? L('หมดเวลา', 'Time') : undefined;
   scene.play({ result, left, right, ...(endLabel ? { endLabel } : {}) }, addLog, () => {
@@ -4133,6 +4263,7 @@ function onClick(ev: Event) {
     case 'pickRules':
       if (launching) return;
       pickRules = arg === 'sprint' ? 'sprint' : 'classic';
+      pickHex = false;
       store(RULES_KEY, pickRules);
       break;
     case 'pickMode':
@@ -4156,14 +4287,14 @@ function onClick(ev: Event) {
     }
     case 'moonSet':
       // the small screens' mode switch in the sky
-      if (launching || runActive() || !(arg === 'sprint' || arg === 'classic' || arg === 'ranked')) return;
+      if (launching || runActive() || !MM.isMoonMode(arg)) return;
       if (arg === moonMode()) return;
       setMoonMode(arg);
       break;
     case 'moonPick':
     case 'moonClose': {
       if (launching) return;
-      const want: MM.MoonMode = a === 'moonPick' && (arg === 'sprint' || arg === 'classic' || arg === 'ranked') ? arg : moonMode();
+      const want: MM.MoonMode = a === 'moonPick' && MM.isMoonMode(arg) ? arg : moonMode();
       MM.closeMoon($panel, () => setMoonMode(want), render);
       return;
     }
@@ -4463,6 +4594,21 @@ function onClick(ev: Event) {
       err = R.applyMark(run!, n);
       view = phaseView(run!);
       break;
+    case 'hexGo':
+      openHex();
+      return;
+    case 'hexNew':
+      // the waiting run is only given up when a new one starts
+      hexSaved = null;
+      break;
+    case 'hexNext': {
+      const back = hexShow?.back;
+      replay = null;
+      view = 'hexRun';
+      render();
+      back?.();
+      return;
+    }
     case 'replayAgain':
       playReplay();
       return;

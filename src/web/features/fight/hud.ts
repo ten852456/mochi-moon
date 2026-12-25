@@ -224,6 +224,8 @@ class FightHud {
           this.dirty.feed = true;
           break;
         }
+        // Hex mode: a corrupted skill or the Blood moon hurts its own side; it is not a hit of the other one
+        if (e.kind === 'fatigue' && e.src !== 'fatigue') break;
         if (e.src === 'fatigue') {
           const old = this.items.find((x) => x.k === 'fatigue');
           if (old && old.t === e.t) break; // both sides take it in the same tick: one line
@@ -390,6 +392,8 @@ class FightHud {
       const nm = $(`fh-nm${s}`);
       if (nm) nm.innerHTML = `${esc(f.label ?? f.name)}<small> · ${esc(HEROES_BY_ID[f.hero]?.name ?? '')}</small>`;
       const q = $(`fh-q${s}`);
+      // Hex mode boards hold up to 19 skills: smaller icons, so the arena keeps its height
+      q?.classList.toggle('many', f.build.skills.length > 8);
       if (q)
         q.innerHTML = f.build.skills
           .map((k, i) => `<span class="fq" data-i="${i}" style="--c:${lineColor(k.id)}" title="${esc(nodeOf(k).name)}"><img src="${sIcon(k.id)}" alt="${esc(nodeOf(k).name)}"></span>`)

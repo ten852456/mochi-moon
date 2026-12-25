@@ -531,7 +531,8 @@ const HEAD = 'M100 40 C 150 40 168 75 166 105 C 164 135 138 148 100 148 C 62 148
 /** viewBox: x 0..200, y -12..220; the feet stand on y = 207 */
 export const VIEW = { w: 200, h: 232, top: -12, feet: 207 };
 
-export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number) {
+/** `only: 'head'` = a portrait: ears, face and headgear, nothing under the chin */
+export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number, only?: 'head') {
   const p = look.pal;
   const q = look.parts;
   const hit = pose === 'hit';
@@ -566,6 +567,7 @@ export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number)
     part('offhand'),
     part('fx'),
   ];
+  if (only) return `<svg viewBox="16 -14 168 168" width="${size ?? 168}" height="${size ?? 168}" xmlns="http://www.w3.org/2000/svg">${[1, 4, 5, 6].map((i) => layers[i]).join('')}</svg>`;
   let inner = `<ellipse cx="100" cy="207" rx="50" ry="7" fill="${L}" opacity=".14"/>`;
   if (pose === 'cast') inner += `<g transform="rotate(6 100 207)">${layers.join('')}</g>` + star4(178, 68, 16, p.accent) + star4(160, 40, 7, '#fff');
   else if (hit) inner += `<g transform="rotate(-6 100 207)">${layers.join('')}</g>`;

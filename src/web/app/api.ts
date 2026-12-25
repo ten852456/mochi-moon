@@ -289,6 +289,8 @@ export interface VaultView {
   casualRuns?: number;
   /** the Moon Market is open on this server (MOON_MARKET=on) */
   marketOpen?: boolean;
+  /** the pick-and-place arena mode is open on this server (PICK_MODE=on) */
+  pickOpen?: boolean;
   seals: SealView[];
   saves: Record<string, SaveView>;
   pending: Record<string, SaveView>;
@@ -455,6 +457,8 @@ export const api = {
   vaultOps: (playerId: string, ops: VaultOpReq[]): Promise<VaultOpsOut> => chainMode() ? towerC().then((t) => t.chainVaultOps(ops)) : req<VaultOpsOut>('/api/vault', { method: 'POST', body: JSON.stringify({ playerId, ops }) }),
   /** sim v23: the day-1 relic offer of this player's next Moon Sprint (the same one until a Sprint starts with it) */
   sprintStart: (playerId: string, hero: string) => req<{ relics: string[]; re: string[][] }>('/api/sprint/start', { method: 'POST', body: JSON.stringify({ playerId, hero }) }),
+  /** the Hex mode run that waits on the server (routes/pick.ts; only while vault.pickOpen) */
+  pickRun: (playerId: string) => req<{ run: { run: import('../../sim/pick/run').PickRun } | null }>('/api/pick?' + qs({ playerId })),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */
   rankedOffer: (playerId: string) => req<{ seed: number; heroes: string[] }>('/api/ranked/offer', { method: 'POST', body: JSON.stringify({ playerId }) }),
   tower: (playerId: string) => (chainMode() ? towerC().then((t) => t.chainTower()) : req<TowerView>('/api/tower?' + qs({ playerId }))),

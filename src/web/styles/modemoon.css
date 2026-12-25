@@ -9,8 +9,11 @@
 .pickv { --ma: #ffe3a3; --ma-ink: #150e27; }
 .pickv[data-mode='sprint'] { --ma: #9df0df; }
 .pickv[data-mode='ranked'] { --ma: #ffd572; }
+.pickv[data-mode='hex'] { --ma: #ffb3c7; }
+/* no Hero Book or Seals from this mode yet: the cards do not promise them */
+.pickv[data-mode='hex'] .pk-state { display: none; }
 
-#panel .pickv[data-mode='sprint'] .pk-start, #panel .pickv[data-mode='ranked'] .pk-start { --fill: var(--ma); color: var(--ma-ink); }
+#panel .pickv:is([data-mode='sprint'], [data-mode='hex']) .pk-start, #panel .pickv[data-mode='ranked'] .pk-start { --fill: var(--ma); color: var(--ma-ink); }
 .pickv .pk-card.focused { --pk-ring: var(--ma); }
 
 /* ---- the moon and its pill, at the top of the head ---- */
@@ -38,6 +41,8 @@
 .amm-crater.c3 { left: 36%; top: 66%; width: 9%; height: 9%; }
 #panel .amm-moon.amm-sprint { --fill: radial-gradient(circle at 40% 35%, #e9fff8, #9df0df 70%, #5cc7b4); --sh: 0 0 34px rgba(157, 240, 223, 0.8); }
 #panel .amm-moon.amm-sprint .amm-crater { background: rgba(31, 90, 87, 0.25); }
+#panel .amm-moon.amm-hex { --fill: radial-gradient(circle at 40% 35%, #fff2f5, #ffb3c7 70%, #d9779a); --sh: 0 0 34px rgba(255, 179, 199, 0.8); }
+#panel .amm-moon.amm-hex .amm-crater { background: rgba(122, 45, 78, 0.22); }
 #panel .amm-moon.amm-ranked {
   --fill: radial-gradient(circle, #2a0f22 0 56%, #3a1230 60%, #ffd572 64%, #ffa05a 69%, rgba(255, 160, 90, 0) 71%);
   --sh: 0 0 40px rgba(255, 190, 100, 0.8);
@@ -78,8 +83,12 @@
     white-space: nowrap; transition: background-color 0.25s, color 0.25s;
   }
   #panel .amm-seg-b.amm-sprint { --c: #9df0df; }
+  #panel .amm-seg-b.amm-hex { --c: #ffb3c7; }
   #panel .amm-seg-b.amm-classic { --c: #ffe3a3; }
   #panel .amm-seg-b.amm-ranked { --c: #ffd572; }
+  /* four modes: the ones not picked show their icon only on an upright phone, so the switch stays on one line */
+  #panel .amm-seg:has(.amm-hex) .amm-seg-b { padding: 0 clamp(8px, 2.6vw, 12px); }
+  #panel .amm-seg:has(.amm-hex) .amm-seg-b:not(.on) b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #panel .amm-seg-b .amm-ico { width: 16px; height: 16px; flex: none; }
   #panel .amm-seg-b.on { --fill: var(--c); color: #150e27; }
   #panel .amm-seg-b:hover:not(:disabled):not(.on) { --fill: rgba(255, 255, 255, 0.08); transform: none; }
@@ -156,6 +165,7 @@ body[data-moon] #panel { background-color: #0d0820; }
 #panel .amm-cards .amm-card.on { --sh: 0 8px 0 #3a2b48, 0 0 0 6px var(--mc); }
 #panel .amm-cards .amm-card.amm-classic { --mc: #ffe3a3; color: var(--cream); --fill: radial-gradient(circle at 50% 14%, #fff4e4 0 22px, rgba(255, 227, 163, 0.4) 28px, transparent 110px), linear-gradient(180deg, #4d4290, #2a2150 70%, #150e27); }
 #panel .amm-cards .amm-card.amm-sprint { --mc: #9df0df; color: var(--cream); --fill: radial-gradient(circle at 80% 12%, rgba(157, 240, 223, 0.6) 0 24px, transparent 110px), linear-gradient(180deg, #2a6e69, #143c44 70%, #0b222b); }
+#panel .amm-cards .amm-card.amm-hex { --mc: #ffb3c7; color: var(--cream); --fill: radial-gradient(circle at 50% 14%, rgba(255, 179, 199, 0.55) 0 24px, transparent 110px), linear-gradient(180deg, #7a3a63, #42204a 70%, #1d0f2b); }
 #panel .amm-cards .amm-card.amm-ranked { --mc: #ffd572; color: var(--cream); --fill: radial-gradient(circle at 50% 14%, #1a0a1c 0 22px, #ffd572 25px, rgba(255, 160, 90, 0.35) 32px, transparent 110px), linear-gradient(180deg, #6e2642, #3a1230 70%, #1a0a1c); }
 .amm-tag { position: absolute; top: 10px; left: 10px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(10, 6, 24, 0.55); color: var(--mc); }
 .amm-medal { display: flex; align-items: center; justify-content: center; width: clamp(56px, 9vh, 88px); aspect-ratio: 1; border-radius: 50%; background: rgba(10, 6, 24, 0.35); border: 3px solid var(--mc); color: var(--mc); }
@@ -193,6 +203,7 @@ body[data-moon] #panel { background-color: #0d0820; }
 .amm-badge b { font-weight: 600; }
 .amm-badge.amm-sprint { color: #9df0df; }
 .amm-badge.amm-classic { color: #d4c8f7; }
+.amm-badge.amm-hex { color: #ffb3c7; }
 .amm-badge.amm-ranked { color: #ffd572; }
 @media (--w-2xl), (--h-sm) {
   .amm-badge { padding: 2px 6px; font-size: max(var(--fs-min, 0px), 11px); }

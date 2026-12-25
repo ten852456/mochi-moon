@@ -24,12 +24,13 @@ export default defineConfig({
   },
   plugins: [
     {
+      // /pick is the pick-and-place prototype (src/web/pick): dev only, not one of the built pages
       // dev only: /play, /admin, /wiki and /playtest (no trailing slash, query kept) are their pages, as the production server does;
       // without this Vite serves the landing page there (and the landing page sends /play?… back to /play)
       name: 'page-dirs',
       configureServer(server) {
         server.middlewares.use((req, _res, next) => {
-          if (req.url) req.url = req.url.replace(/^\/(play|admin|wiki|playtest)(?=$|\?|#)/, '/$1/');
+          if (req.url) req.url = req.url.replace(/^\/(play|admin|wiki|playtest|pick)(?=$|\?|#)/, '/$1/');
           next();
         });
       },
@@ -53,7 +54,7 @@ export default defineConfig({
     port: 5173,
     // note the trailing slash: '/api' alone would also capture the client's own /api.ts module
     proxy: {
-      '/api/': 'http://localhost:8787',
+      '/api/': `http://localhost:${process.env.API_PORT ?? 8787}`,
       // on-chain mode (tee): the MagicBlock TEE RPC through our origin (no CORS), same ?token= query
       '/tee': { target: 'https://devnet-tee.magicblock.app', changeOrigin: true, rewrite: (p) => p.replace(/^\/tee\/?/, '/') },
     },

@@ -1,0 +1,52 @@
+/**
+ * PROTOTYPE: stand-in pictures for the upgrade steps, until they get real art. The base skills already have theirs.
+ * One line per skill, in the order a, b, a1, a2, b1, b2; tests/pick-proto-check.ts proves none is missing or repeated.
+ */
+const STEPS = ['a', 'b', 'a1', 'a2', 'b1', 'b2'];
+export const MOCK_ICONS: Record<string, string> = {
+  strike: '🔪 ⚔️ 📌 🏁 ⛈️ 🩸',
+  charge: '💪 ⏩ 🎲 ♨️ 👣 💓',
+  heavy: '🔨 🎯 ☄️ 🌋 👁️ ⚒️',
+  jab: '💨 💗 ⚡ 🎭 📍 ⛓️',
+  riposte: '🤺 👟 💀 📌 💃 🩸',
+  sidestep: '🍃 🪞 🌀 💗 👤 🥷',
+  shield: '🏰 🛡️ 🧱 ⚓ 👊 💗',
+  stoneskin: '🗿 💥 ⛰️ 🩹 🌑 📌',
+  cleanse: '💧 🤺 🌊 🧱 ⚔️ 🛡️',
+  feast: '🍔 🌱 🎂 🍲 ♾️ 🍷',
+  train: '🏋️ 🏃 🔥 🥋 ♾️ 🥊',
+  mend: '⏩ 🩸 ♾️ ✨ 🦾 🤺',
+  ignite: '🔥 🕯️ 👹 🌪️ ♾️ ❄️',
+  blaze: '🎆 🧨 ☄️ 📌 🌧️ ♨️',
+  scorch: '🩹 🔥 🧿 💧 🌊 🌾',
+  venom: '🧪 🐍 ☠️ 🧫 ⛈️ 🩸',
+  plague: '💥 🦠 👑 🕸️ 🏋️ 💔',
+  thorns: '🌵 ⏳ 💀 ⛓️ 🌳 🛡️',
+  frost: '🧊 🔪 🏔️ 🥶 📌 🌨️',
+  icelance: '🥶 ⏩ 💥 🧊 ⛈️ 🦷',
+  glacier: '🏔️ 🔪 ♾️ 🔨 🌵 💥',
+  chill: '🌬️ 🎐 🥶 🔪 ♾️ 👐',
+  tailwind: '🌀 🧪 🌪️ 💧 ⛈️ ✂️',
+  dispel: '🌪️ 👊 🌟 🔨 💀 🧲',
+  ironwill: '🔩 ✊ 🚫 💎 ❤️‍🔥 🦁',
+  gear: '🏋️ ⏩ 🔩 🛡️ ⛈️ 👯',
+  overclock: '💪 ⏩ 🔋 🛡️ ⚡ ♻️',
+  coin: '🏋️ 🎰 🥇 📌 🌧️ 🩸',
+  bribe: '🧱 ⏸️ 🏦 🧼 ⏳ 🤝',
+  jackpot: '💰 ⏩ 👑 🏁 🎰 🛡️',
+  tick: '📢 🔔 🌋 📌 ♾️ 🩸',
+  patience: '🧘 💗 🗿 💎 🌬️ 🌸',
+  pendulum: '🏋️ ⏩ 🔨 📌 ⛈️ 🏃',
+  execute: '🪓 ⏩ 💀 📌 🔪 🩸',
+  flurry: '🔪 🗡️ ⚔️ 👤 🔨 ⛓️',
+  bulwark: '⚔️ 🛡️ 🔨 🌋 🏰 💗',
+  rampage: '😡 🏋️ 👹 📈 🔨 🩸',
+  inferno: '💥 🕯️ ☄️ 🎆 🌋 🌫️',
+  spikewall: '💥 🌱 🎯 💍 🌳 💗',
+  shatter: '🔨 👊 💥 🥶 📌 🧊',
+  timewarp: '🌬️ 🔪 ⏸️ 🐌 ✂️ 🏃',
+  goldrain: '🏋️ 🛡️ ⛈️ 🎯 🎭 💗',
+  ageless: '⏳ 🐢 📜 📈 ♾️ ♻️',
+};
+/** the picture of an upgrade step ('' for a base skill, which has real art) */
+export const mockIcon = (id: string, v: string) => MOCK_ICONS[id]?.split(' ')[STEPS.indexOf(v)] ?? '';

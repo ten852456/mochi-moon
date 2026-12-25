@@ -1399,7 +1399,8 @@ export class CombatScene extends Phaser.Scene {
       if (kill) this.killBlow(s);
       return;
     }
-    if (e.src === 'fatigue') {
+    // (Hex mode: what a corrupted skill costs its owner looks the same)
+    if (e.src === 'fatigue' || e.kind === 'fatigue') {
       if (e.amount > 0) this.ffx.number(s, `-${e.amount}`, 'fatigue', 0.9);
       this.ffx.flash(s);
       fightSfx('squish', { pitch: -5, vol: 0.5 });

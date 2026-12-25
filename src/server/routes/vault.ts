@@ -22,6 +22,8 @@ import { ev } from './telemetry';
 export const TEST_CLOCK_SCALE = Math.max(1, Math.min(3600, Number(process.env.TEST_CLOCK_SCALE ?? 1) || 1));
 /** Moon Market open: weekly Moonstone is tradable (before that every piece is bound). Off for the prototype. */
 export const MARKET_OPEN = process.env.MOON_MARKET === 'on';
+/** the client shows the Hex arena mode only then (routes/pick.ts) */
+const PICK_OPEN = process.env.PICK_MODE === 'on';
 const MAX_OPS = 16;
 
 /** A player's store; `create` makes one (only server-side callers: run end and the admin grant). */
@@ -55,7 +57,7 @@ function view(v: V.Vault | null, playerId: string, now: number) {
   const stardust = Object.hasOwn(db.players, playerId) ? db.players[playerId].stardust : 0;
   // runs finished on this account (the first-steps card counts them; the browser's own history is per device)
   const runs = Object.hasOwn(db.players, playerId) ? db.players[playerId].runs : 0;
-  return { stored: !!v, ...V.vaultView(v ?? V.newVault(now, TEST_CLOCK_SCALE), now, TEST_CLOCK_SCALE), crystal, stardust, runs, marketOpen: MARKET_OPEN, ...(ore !== undefined ? { ore, wood: db.farms[playerId].res.wood } : {}) };
+  return { stored: !!v, ...V.vaultView(v ?? V.newVault(now, TEST_CLOCK_SCALE), now, TEST_CLOCK_SCALE), crystal, stardust, runs, marketOpen: MARKET_OPEN, ...(PICK_OPEN ? { pickOpen: true } : {}), ...(ore !== undefined ? { ore, wood: db.farms[playerId].res.wood } : {}) };
 }
 
 export function handleVaultGet(q: URLSearchParams): Res {

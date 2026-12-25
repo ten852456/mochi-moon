@@ -76,6 +76,24 @@ offer (for another hero: that hero's offer of the same seed). The run's first fi
 relic that is not in this offer (or its rerolls) is refused, and a Sprint that never asked has no day-1 relic.
 429 over 60 calls a minute per IP; players with no town yet share the Ranked offer's budget of new players per IP.
 
+## Hex mode, "pick mode" in the code (test only: `PICK_MODE=on`)
+
+The "pick, place, market" run (`src/sim/pick/`, `src/server/routes/pick.ts`). Off by default: every route then answers
+404, and `GET /api/vault` has no `pickOpen: true`, so the Arena does not show the mode. Casual only, off chain, and it pays nothing yet. The server holds the whole run; the client sends what the player
+did and gets the run back (without its seed, and without skills still face down).
+
+- `GET /api/pick?playerId=` → `{ run }`: the player's last run (`{ id, n, run }`), or `null`.
+- `POST /api/pick/start {playerId, hero, look?}` → `{ run }`: a new run; an open one is given up. `look` is the costume's
+  number (a picture only), kept for the whole run and shown to the players who meet this board.
+- `POST /api/pick/act {playerId, id, n, op, name?}` → `{ run, gone?, fight? }`: one action. `op` is an `Op` of
+  `src/sim/pick/run.ts` or `{ "op": "fight" }`. `n` is the run's action count: a repeated or late request changes
+  nothing and gets `409` (`code: "step"`) with the run as it is. An action that is not allowed gets `400` with the
+  reason in `code`. Every action is rolled with a fresh secret seed. A fight's answer has `fight.replay`
+  (`{ a, b, seed, round }`, both sides as fought): the page plays the same fight in the arena from it.
+
+Opponents are boards other players fought the same round with (closest in wins, never the same twice), else a bot.
+Kept: 1 run per player (2,000 in all), 60 boards per round. A new `PICK_VERSION` drops both.
+
 ## GET /api/replay/:fightId
 
 ```json

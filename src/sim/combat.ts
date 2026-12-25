@@ -126,6 +126,40 @@ export const THORNS_MAX = 0.75;
 /** While the enemy has thorns, your healing is multiplied by this. */
 export const THORNS_HEAL = 0.5;
 
+/**
+ * Pick mode (src/sim/pick/, off-chain Casual only): what one side of its fights has that a list build has not. Like
+ * SideStart, no other fight passes one, so every field and branch below that reads it is skipped there: SIM_VERSION and
+ * the Rust engine are unchanged (tests/pick-golden.ts compares ordinary fights with hashes from before this existed).
+ */
+export interface PickSide {
+  /** per skill of the build: its one Combo (`to` = the skill it is linked to, -1 = none), which replaces the list's connect bonuses */
+  combo: { dmg: number; power: number; haste: number; to: number }[];
+  /** per skill: corrupted (stronger, and hurts its owner at every cast) */
+  corrupt: boolean[];
+  /** the Ultimate is unlocked (3 unique traits in place of 3 skills of the hero's type); one level */
+  ult: boolean;
+  /** from the passive skills that only this mode has (board.ts PICK_PASSIVES; ppm): max HP lost at every cast, hit damage given back as HP */
+  castCost?: number;
+  leech?: number;
+  /** heal once, the first time HP falls under a line (PICK_NUM.windAt) */
+  wind?: boolean;
+}
+/** Pick mode's fight numbers (ppm), one place to tune them */
+export const PICK_NUM = {
+  corruptPower: P(1.4),
+  /** a corrupted cast costs this share of max HP; it never takes the last HP */
+  corruptHurt: P(0.02),
+  /** after the Ultimate: Duelist sends this share of a dodged hit back */
+  riposte: P(0.5),
+  /** Ice Witch: damage of hits on a frozen enemy */
+  shatter: P(1.25),
+  /** Lucky Cat: shield from every Gold cast, share of max HP */
+  goldShield: P(0.04),
+  /** Second wind: under this share of max HP, heal this share, once */
+  windAt: P(0.3),
+  windHeal: P(0.25),
+};
+
 export interface Block {
   inst: SkillInstance;
   /** cooldown at the start of the fight (⏫ accel cuts `cd` from this) */
@@ -246,6 +280,10 @@ export interface Fighter {
   regenP?: number;
   /** shields this side gains from skills and ultimates ×ppm (Daily Event: Shield Day) */
   shieldP?: number;
+  /** Pick mode only (PickSide): the skills that are corrupted, and the hero whose Ultimate's lasting effect is on */
+  pick?: PickSide;
+  after?: string;
+  windDone?: boolean;
 }
 
 export interface Dot {
@@ -378,27 +416,27 @@ export function secondLine(b: Build): string | null {
   return best;
 }
 
-function makeBlocks(b: Build): Block[] {
+function makeBlocks(b: Build, pick?: PickSide): Block[] {
   const skills = b.skills.filter((k) => SKILLS[k.id]);
   const act = activeBonuses(skills);
   const out: Block[] = [];
   b.skills.forEach((inst, idx) => {
     if (!SKILLS[inst.id]) return;
-    const t = bonusTotals(skills, out.length, act);
+    const t = pick ? { ...pick.combo[idx], shield: 0, triggers: [] } : bonusTotals(skills, out.length, act);
     out.push({
       inst: { ...inst }, idx, cd0: 0, cd: mulP(cdTicks(inst, t.haste), (b.relics ?? []).includes('permafrost') ? ONE + P(T['relic.permafrostCd']) : ONE), prog: 0,
-      power: mulAll(P(t.power), affinityP(b.hero, inst.id, inst.v), lvOf(inst.v) >= 3 ? starPowerP(inst.star) : ONE, relicPowerP(b, inst), inst.mark === 'steadfast' ? 1_250_000 : ONE),
+      power: mulAll(P(t.power), affinityP(b.hero, inst.id, inst.v), lvOf(inst.v) >= 3 ? starPowerP(inst.star) : ONE, relicPowerP(b, inst), inst.mark === 'steadfast' ? 1_250_000 : ONE, pick?.corrupt[idx] ? PICK_NUM.corruptPower : ONE),
       dmg: t.dmg, shieldOnFire: t.shield, triggers: t.triggers, // indexes into `skills` = into blocks
       adj: [], rr: 0, trigAt: 0, reacts: reacts(nodeOf(inst)), reactAt: 0,
     });
   });
-  out.forEach((blk, i) => { blk.adj = [i - 1, i + 1].filter((j) => j >= 0 && j < out.length); blk.cd0 = blk.cd; });
+  out.forEach((blk, i) => { blk.adj = (pick ? [pick.combo[i].to] : [i - 1, i + 1]).filter((j) => j >= 0 && j < out.length); blk.cd0 = blk.cd; });
   return out;
 }
 
 export const emptyStat = (): BlockStat => ({ c: 0, tc: 0, d: 0, bd: 0, bf: 0, h: 0, sh: 0, fz: 0 });
 
-export function makeFighter(b: Build, side: Side, day: number): Fighter {
+export function makeFighter(b: Build, side: Side, day: number, pick?: PickSide): Fighter {
   const hooks = HEROES_BY_ID[b.hero]?.hooks ?? {};
   const relics = new Set((b.relics ?? []).filter((r) => typeof r === 'string'));
   let maxHp = hooks.maxHp ? hooks.maxHp(hpFor(day)) : hpFor(day);
@@ -408,7 +446,8 @@ export function makeFighter(b: Build, side: Side, day: number): Fighter {
   const rawWorth = worthOf(b.skills.filter((k) => SKILLS[k.id]));
   const start = (hooks.startShield ? hooks.startShield(0, maxHp) : 0) + (relics.has('bastion') ? mulP(maxHp, P(T['relic.bastion'])) : 0)
     + (relics.has('luckycoin') ? mulP(mulP(rawWorth, worthMul), P(T['relic.luckycoin'])) : 0);
-  const blocks = makeBlocks(b);
+  const blocks = makeBlocks(b, pick);
+  const ultLv = pick ? +pick.ult : ultLevel(b);
   // early days only: a slow line's first cast comes by FIRST_CAST (fights on days 1–FIRST_CAST_DAYS are short)
   // sim v19: staggered by list order (3.5 s, 4 s, 4.5 s, 5 s …) so the line's first casts don't land as one volley with the ult
   if (day <= FIRST_CAST_DAYS) {
@@ -423,11 +462,12 @@ export function makeFighter(b: Build, side: Side, day: number): Fighter {
     hp: maxHp, maxHp, shield: start,
     frozen: 0, frozenTotal: 0, delayN: 0, slowP: 0, slowT: 0, slowTotal: 0, growth: [], charge: ONE, chargeIdx: -1, thorns: [],
     burns: [], poisons: [], dodge: 0, dodges: 0, hasteP: 0, hasteT: 0, woundP: 0, woundT: 0,
-    ultLv: ultLevel(b), ultDone: false, shieldGot: 0, hitsTaken: 0, lineCasts: 0, ctlLanded: 0, bigHit: 0, ultUntil: 0,
+    ultLv, ultDone: false, shieldGot: 0, hitsTaken: 0, lineCasts: 0, ctlLanded: 0, bigHit: 0, ultUntil: 0,
     freezeN: 0, ctlKeep: ONE, ignoreFreeze: false, chargeHits: 0, leechNext: 0, thornsHeal: P(THORNS_HEAL), flags: {},
     stats: b.skills.map(emptyStat), dealtTotal: 0,
     immuneUntil: 0, pendingReact: [], lastFire: 0,
-    side_: { casts: 0, never: [], fr: 0, dl: 0, sl: 0, ctl: 0, resisted: 0, ultLv: ultLevel(b), ult: -1, dodged: 0 },
+    side_: { casts: 0, never: [], fr: 0, dl: 0, sl: 0, ctl: 0, resisted: 0, ultLv, ult: -1, dodged: 0 },
+    ...(pick ? { pick } : {}),
   };
 }
 
@@ -441,10 +481,12 @@ export function simulate(
     trace?: boolean; /** simulator only: these sides fight with their ultimate locked */ noUlt?: [boolean, boolean]; digest?: (row: number[]) => void;
     /** Tower only: start states, a stop share of max HP per side (ppm, 0 = none) and an earlier fatigue tick */
     start?: [SideStart | undefined, SideStart | undefined]; stopAt?: [number, number]; fatigueAt?: number;
+    /** Pick mode only: both sides' boards */
+    pick?: [PickSide, PickSide];
   } = {},
 ): CombatResult & { left?: FightLeft } {
   const rng = new Rng(seed);
-  const F: [Fighter, Fighter] = [makeFighter(a, 0, day), makeFighter(b, 1, day)];
+  const F: [Fighter, Fighter] = [makeFighter(a, 0, day, opts.pick?.[0]), makeFighter(b, 1, day, opts.pick?.[1])];
   for (const f of F) if (opts.noUlt?.[f.side]) f.ultLv = f.side_.ultLv = 0;
   const tower = !!opts.start;
   const events: CombatEvent[] = [];
@@ -567,6 +609,13 @@ export function simulate(
   /** owner = the attacker's block that gets credit (idx into its build.skills), -1 = none */
   /** shieldable: true / false, or the share of the hit (ppm) that shields can block */
   /** src = skill id for hits (for the UI), 'thorns' / 'burn' / … otherwise; kind = what dealt it (the rules use kind) */
+  /** Pick mode's own passives give HP back */
+  function pickHeal(f: Fighter, n: number) {
+    const h = Math.min(n, f.maxHp - f.hp);
+    if (h <= 0) return;
+    f.hp += h;
+    emit({ type: 'heal', side: f.side, amount: h });
+  }
   function deal(target: Fighter, amount: number, shieldable: boolean | number, src: string, kind: DamageKind, owner = -1, bonusPart = 0) {
     if (amount <= 0 || target.hp <= 0) return;
     if (tower) {
@@ -600,6 +649,13 @@ export function simulate(
     emit({ type: 'damage', side: target.side, amount: amount - blocked, blocked, src, kind });
     if (undying) fireUlt(target);
     target.hooks.onDamaged?.(hookApi(target), amount - blocked, kind);
+    if (!target.pick) return;
+    const by = F[1 - target.side];
+    if (kind === 'hit' && by.pick?.leech && by.hp > 0) pickHeal(by, mulP(amount, by.pick.leech));
+    if (target.pick.wind && !target.windDone && target.hp > 0 && target.hp < mulP(target.maxHp, PICK_NUM.windAt)) {
+      target.windDone = true;
+      pickHeal(target, mulP(target.maxHp, PICK_NUM.windHeal));
+    }
   }
 
   /** ไฟ/พิษละลายโล่: a burning or poisoned fighter gains less shield (tuning.ts `burn.shield`) */
@@ -620,6 +676,7 @@ export function simulate(
     emit({ type: 'status', side: foe.side, status: 'poison', value: dps(foe.poisons) });
   }
   function addDodge(f: Fighter, n: number) {
+    if (F[1 - f.side].after === 'assassin') return;
     f.dodge = Math.min(dodgeCap(f.hero, [...f.relics]), f.dodge + n);
     emit({ type: 'status', side: f.side, status: 'dodge', value: f.dodge });
   }
@@ -639,8 +696,10 @@ export function simulate(
   /** remove up to n burn / poison stacks, strongest first (burn wins ties) */
   function removeDots(f: Fighter, n: number) {
     let removed = 0;
-    for (let r = 0; r < n && (f.burns.length || f.poisons.length); r++) {
-      const all = [...f.burns.map((x) => ({ x, list: f.burns })), ...f.poisons.map((x) => ({ x, list: f.poisons }))];
+    // Pick mode, after the Pyromancer's Ultimate: Burn on the enemy stays
+    const burns = F[1 - f.side].after === 'pyro' ? [] : f.burns;
+    for (let r = 0; r < n && (burns.length || f.poisons.length); r++) {
+      const all = [...burns.map((x) => ({ x, list: f.burns })), ...f.poisons.map((x) => ({ x, list: f.poisons }))];
       let k = 0;
       all.forEach((y, i) => { if (y.x.dps > all[k].x.dps) k = i; });
       const { x, list } = all[k];
@@ -728,7 +787,7 @@ export function simulate(
       case 'witch': {
         // no diminishing returns and no immunity window, but still under the control cap (and ใจเหล็ก)
         let ticks = rdiv(mulP(pow * TPS, foe.ctlKeep), ONE);
-        ticks = Math.max(0, Math.min(ticks, ctlRoom(foe) + foe.frozen));
+        ticks = foe.after === 'berserker' ? 0 : Math.max(0, Math.min(ticks, ctlRoom(foe) + foe.frozen));
         if (ticks > foe.frozen) {
           foe.frozenTotal += ticks - foe.frozen;
           foe.frozen = ticks;
@@ -770,13 +829,21 @@ export function simulate(
         // sim v15: every cooldown jumps forward by pow of its length (was: all ready at once), then cleanse all
         for (const b of f.blocks) b.prog = Math.min(b.cd * ONE, b.prog + mulP(b.cd, pow) * ONE);
         let n = removeDots(f, 99);
-        if (f.slowT > 0) { f.slowT = 0; f.slowP = 0; n++; }
+        if (f.slowT > 0 && foe.after !== 'chrono') { f.slowT = 0; f.slowP = 0; n++; }
         if (f.frozen > 0) { f.frozen = 0; f.immuneUntil = t + CTL_IMMUNE; n++; }
         if (f.woundT > 0) { f.woundT = 0; n++; }
         emit({ type: 'status', side: f.side, status: 'cleanse', value: n });
         break;
       }
     }
+    if (!f.pick) return;
+    // Pick mode: the lasting effect starts once the cast itself is done, and stays until the fight ends
+    f.after = f.hero;
+    if (f.hero === 'assassin' && foe.dodge > 0) {
+      foe.dodge = 0;
+      emit({ type: 'status', side: foe.side, status: 'dodge', value: 0 });
+    }
+    if (f.hero === 'berserker') f.frozen = f.slowT = f.slowP = 0;
   }
   /** Has f's trigger been met? (นักรบคลั่ง's also fires inside deal on a killing blow) */
   function ultReady(f: Fighter): boolean {
@@ -836,7 +903,7 @@ export function simulate(
       inLine: inLine(f.hero, inst.id),
       power,
       // ⏳ seconds so far in ppm: t / TPS × sundial, capped
-      secsP: Math.min(TIME_CAP_S * ONE, mulP(t * (ONE / TPS), f.relics.has('sundial') ? ONE + P(T['relic.sundial']) : ONE)),
+      secsP: Math.min(f.after === 'sage' ? MAX_TICKS * ONE : TIME_CAP_S * ONE, mulP(t * (ONE / TPS), f.relics.has('sundial') ? ONE + P(T['relic.sundial']) : ONE)),
       worth: f.worth,
       accel(pct, min) {
         blk.cd = Math.max(mulP(blk.cd0, P(min)), blk.cd - mulP(blk.cd0, P(pct)));
@@ -854,6 +921,7 @@ export function simulate(
         let dmg = rdiv(((n + bonusDmg) * ONE + sum(f.growth)) * mult, ONE * ONE);
         if (f.hooks.onHit) dmg = Math.max(0, f.hooks.onHit(hookApi(f), dmg));
         if (f.relics.size) dmg = mulP(dmg, relicHit(f, foe));
+        if (f.after === 'witch' && foe.frozen > 0) dmg = mulP(dmg, PICK_NUM.shatter);
         if (f.relics.has('glasscannon')) dmg = Math.min(mulP(dmg, ONE + P(T['relic.glassDmg'])), Math.max(dmg, dmg + mulP(foe.maxHp, P(T['relic.glassCap']))));
         if (!o.sure && foe.dodge > 0) {
           // dodged: the whole hit misses (a charge is spent on it too), no thorns, no leech
@@ -873,6 +941,7 @@ export function simulate(
           // sim v16: a slowed enemy dodges the wind badly (จอมเวทลม: more of the hit still lands)
           const graze = mulP(dmg, P(f.hero === 'chrono' && foe.slowT > 0 ? T['chrono.graze'] : T['dodge.graze']));
           if (graze > 0) deal(foe, graze, ONE - P(o.pierce ?? 0), inst.id, 'hit', blk.idx);
+          if (foe.after === 'duelist' && foe.hp > 0) deal(f, mulP(dmg, PICK_NUM.riposte), true, 'thorns', 'thorns');
           return -1;
         }
         if (o.sure && foe.dodge > 0) emit({ type: 'status', side: foe.side, status: 'sure', value: foe.dodge });
@@ -946,7 +1015,7 @@ export function simulate(
       wound(pct, secs) { addWound(foe, P(pct), mulP(P(secs), ctl)); },
 
       freeze(secs) {
-        if (!canControl(foe)) {
+        if (foe.after === 'berserker' || !canControl(foe)) {
           emit({ type: 'status', side: foe.side, status: 'freeze', value: 0 });
           return;
         }
@@ -979,7 +1048,7 @@ export function simulate(
         const p = Math.min(SLOW_CAP_P, mulP(pct, foe.ctlKeep));
         foe.slowP = foe.slowT > 0 ? Math.max(foe.slowP, p) : p;
         // total slowed time has its own cap (1.75 × the freeze cap), which also grows with the fight (2 × CTL_SHARE = 1/2)
-        const room = shaking(foe) ? 0 : Math.max(0, Math.min(sCap, Math.floor(Math.max(t, CTL_MIN_T) / 2)) - foe.slowTotal - foe.slowT);
+        const room = shaking(foe) || foe.after === 'berserker' ? 0 : Math.max(0, Math.min(sCap, Math.floor(Math.max(t, CTL_MIN_T) / 2)) - foe.slowTotal - foe.slowT);
         // a fractional duration lasts until its last partial tick: ceil (v21 kept a fractional slowT, which also ran on)
         const add = Math.min(room, Math.max(0, ceilDiv(secs * TPS, ONE) - foe.slowT));
         if (add <= 0 && foe.slowT <= 0) {
@@ -1046,7 +1115,7 @@ export function simulate(
           return n;
         }
         if (f.woundT > 0) { f.woundT = 0; f.woundP = 0; n++; }
-        if (f.slowT > 0) { f.slowT = 0; f.slowP = 0; n++; }
+        if (f.slowT > 0 && foe.after !== 'chrono') { f.slowT = 0; f.slowP = 0; n++; }
         if (f.frozen > 0) { f.frozen = 0; f.immuneUntil = t + CTL_IMMUNE; n++; }
         emit({ type: 'status', side: f.side, status: 'cleanse', value: n });
         return n;
@@ -1077,7 +1146,7 @@ export function simulate(
           if (!any) break;
         }
         // shields are a buff too: strip part of them
-        const cut = Math.floor((foe.shield * P(shieldShare)) / ONE);
+        const cut = foe.after === 'knight' ? 0 : Math.floor((foe.shield * P(shieldShare)) / ONE);
         if (cut > 0) { foe.shield -= cut; n++; }
         emit({ type: 'status', side: foe.side, status: 'dispel', value: n });
         return n;
@@ -1139,6 +1208,15 @@ export function simulate(
       emit({ type: 'cast', side: f.side, skill: inst.id, lv: lvOf(inst.v), idx: blk.idx, echo: true });
       runSkill(f, foe, blk, rdiv(power, 2), mulP(blk.dmg, rdiv(q.mult, 2)));
     }
+    if (f.after === 'luckycat' && f.hp > 0 && SKILLS[inst.id].line === 'gold') {
+      const n = meltShield(f, mulP(f.maxHp, PICK_NUM.goldShield));
+      f.shield += n;
+      f.shieldGot += n;
+      st.sh += n;
+      emit({ type: 'shield', side: f.side, amount: n });
+    }
+    if (f.pick?.corrupt[blk.idx] && f.hp > 1 && foe.hp > 0) deal(f, Math.min(f.hp - 1, Math.max(1, mulP(f.maxHp, PICK_NUM.corruptHurt))), false, 'corrupted', 'fatigue');
+    if (f.pick?.castCost && f.hp > 1 && foe.hp > 0) deal(f, Math.min(f.hp - 1, Math.max(1, mulP(f.maxHp, f.pick.castCost))), false, 'bloodmoon', 'fatigue');
     // sim v20: only the skill's own casts (an engine or a trigger setting it off does not burn again)
     if (inst.mark === 'burn' && foe.hp > 0 && q.from === undefined) addBurn(foe, 1 + Math.floor(day / 3), 4 * ONE, blk.idx);
     // ★★★ signature (sim v18): every cast echoes once more at star.echo power
@@ -1280,14 +1358,14 @@ export function simulate(
           for (const x of f.burns) if (foeStats[x.idx]) foeStats[x.idx].d += x.dps;
           // ไฟเผาโล่: each burn tick also burns away shield (tuning.ts `burn.scorch` × the burn per second);
           // done before the burn damage so that damage event's snapshot already shows the smaller shield
-          f.shield -= Math.min(f.shield, mulP(mulP(dps(f.burns), P(T['burn.scorch'])), F[1 - f.side].relics.has('meltdown') ? P(T['relic.meltdown']) : ONE));
+          if (f.after !== 'knight') f.shield -= Math.min(f.shield, mulP(mulP(dps(f.burns), P(T['burn.scorch'])), F[1 - f.side].relics.has('meltdown') ? P(T['relic.meltdown']) : ONE));
           deal(f, dps(f.burns), false, 'burn', 'burn');
           f.burns = f.burns.map((x) => ({ ...x, t: x.t - TPS })).filter((x) => x.t > 0);
         }
         if (f.poisons.length && f.hp > 0) {
           for (const x of f.poisons) if (foeStats[x.idx]) foeStats[x.idx].d += x.dps;
           deal(f, dps(f.poisons), false, 'poison', 'poison');
-          f.poisons = f.poisons.map((x) => ({ ...x, t: x.t - TPS })).filter((x) => x.t > 0);
+          f.poisons = f.poisons.map((x) => ({ ...x, t: F[1 - f.side].after === 'thornguard' ? x.t : x.t - TPS })).filter((x) => x.t > 0);
         }
       }
       ultCheck();

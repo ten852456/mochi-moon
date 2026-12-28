@@ -48,6 +48,13 @@ export function heroStats(id: string): Record<Axis, number> | null {
   return r ? { hp: hpRating(id), ...r } : null;
 }
 
+/** The same six ratings as short bars, for places too small for the radar's labels. `style`: only the last three, beside a hero's real stats. */
+export function statBarsHTML(id: string, style = false) {
+  const s = heroStats(id);
+  if (!s) return '';
+  return `<ul class="sbars${style ? ' three' : ''}">${(style ? AXES.slice(3) : AXES).map((a) => { const n = Math.round(s[a]); return `<li aria-label="${axisName(a)} ${n}/5"><span>${axisName(a)}</span><i aria-hidden="true">${[1, 2, 3, 4, 5].map((k) => `<b${k <= n ? ' class="on"' : ''}></b>`).join('')}</i></li>`; }).join('')}</ul>`;
+}
+
 /** The radar as inline SVG. Colour comes from the panel's --pa (the hero's line colour). */
 export function radarHTML(id: string) {
   const s = heroStats(id);

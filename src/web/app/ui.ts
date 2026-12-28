@@ -31,7 +31,7 @@ import { T } from '../../sim/tuning';
 import { HASTE_BONUS, POWER_BONUS, activeBonuses, bonusTotals, bonusValue, matches } from '../../sim/links';
 import { KEYWORDS, LINE_ICON, LINE_NAME, ROLE_NAME, SKILLS, SKILL_ROLE, TIME_CAP_S, worthOf, chipsOf, lineLabel, lvOf, nextVariants, nodeOf, epicAfter, rarityOf, upgradeDiff, type Keyword, type Variant } from '../../sim/skills';
 import type { BlockStat, Bonus, Build, CombatEvent, CombatResult, Mark, SkillInstance } from '../../sim/types';
-import { lookKey, myLook, renderChibi, rollLook } from '../art/chibi';
+import { lookKey, myLook, renderChibi, rollLook, setMyWear, wearLook } from '../art/chibi';
 import { api, type DuelResult, type FightResponse, type ReplayRecord } from './api';
 import { SPEED_KEY, type CombatScene } from '../features/fight/combatScene';
 import { BUILDING_BY_ID } from '../features/town/townData';
@@ -73,7 +73,8 @@ import { radarHTML } from '../ui/heroStats';
 import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/shop/coach';
 import { saveBuildCard, type BuildCardImage } from '../features/run-end/shareCard';
 import * as FU from '../features/town/farmUI';
-import { FINDS, stardustMult } from '../../sim/farm';
+import * as GT from '../features/guild/guild';
+import { FINDS, heroType, stardustMult } from '../../sim/farm';
 import { runStardust } from '../../shared/rewards';
 import * as VU from '../features/town/vaultUI';
 import * as BV from '../features/town/buildView';
@@ -690,7 +691,7 @@ const heroSvgs: Record<string, string> = {};
 function heroArt(id: string, cls = '', look = 0) {
   const k = lookKey(id, look);
   heroSvgs[k] ??= renderChibi(rollLook(id, look));
-  return `<span class="hero-art ${cls}" role="img" aria-label="${HEROES_BY_ID[id]?.name ?? id}">${heroSvgs[k]}</span>`;
+  return `<span class="hero-art ${cls}" role="img" aria-label="${HEROES_BY_ID[heroType(id)]?.name ?? id}">${heroSvgs[k]}</span>`;
 }
 /** One of the player's own heroes: its saved town look when it has one, as the arena draws it (combatScene: myLook). */
 function myHeroArt(id: string, cls = '', seed = 0) {
@@ -726,6 +727,8 @@ const runActive = () => !!run && (run.phase === 'shop' || run.phase === 'relic' 
 /** the last run finished and its end screen was left (a reload): its results stay one tap away on the hero pick */
 const lastDone = () => !!run && (run.phase === 'won' || run.phase === 'dead');
 const arenaView = (): View =>
+  // the Guild's town: the Arena's door is a window over the town (its runs are Hex runs)
+  GT.guildTown() ? 'town' :
   runActive() ? phaseView(run!) : run && (run.phase === 'won' || run.phase === 'dead') && !M.claimed(run.id) ? 'over' : 'title';
 
 const arenaAwaited = new Set<() => void>();
@@ -769,7 +772,11 @@ function render() {
   if (view !== 'shop') drawerOpen = false;
   scene?.setPodium(view === 'title'); // hero select: the hero stands forward on a platform
   // shop → shop (a buy, a sale, a reroll, a lock...): patch the screen instead of rebuilding it (ui/morph.ts)
-  const patch = view === 'shop' && shownView === 'shop' && !!$panel.querySelector(':scope > .shopv');
+  let patch = view === 'shop' && shownView === 'shop' && !!$panel.querySelector(':scope > .shopv');
+  // the Guild's town: the same page (or the map) again is patched too, so its motion plays once
+  const gt = view === 'town' && GT.guildTown();
+  const pageWas = $panel.querySelector<HTMLElement>(':scope > .gp')?.dataset.b ?? null;
+  const gtTown = gt && shownView === 'town' && !!$panel.querySelector(':scope > .gt');
   if (view !== shownView) {
     document.body.classList.remove('hdr-open'); // the town's settings overlay folds on a screen change
     if (view === 'town') towerAsked = false; // the Today card counts today's Tower climbs: fresh on every visit
@@ -827,9 +834,13 @@ function render() {
   const cardKeep = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].map((e) => [e.className, e.scrollTop] as const);
   const full = (toast ? `<div class="toast">${esc(toast)}</div>` : '') + html + treeHTML() + branchHTML() + BV.buildPopHTML();
   // the patch compares like with like: emoji in the new HTML become icons first, as the live screen's did
+  const pageNow = gt ? selected : null;
+  GT.leavePage($panel, pageNow);
+  if (gtTown && pageNow === pageWas && pageNow !== 'hatch' && pageNow !== 'wardrobe') patch = true;
   if (patch) morph($panel, full, iconify);
   else $panel.innerHTML = full;
   toast = '';
+  if (gt) GT.afterTown($panel);
   if (keep) $panel.querySelectorAll<HTMLElement>('.sv-sec, .sv-side').forEach((e, k) => (e.scrollTop = keep[k] ?? 0));
   for (const [cls, top] of cardKeep) {
     const c = [...$panel.querySelectorAll<HTMLElement>('.tn-card')].find((e) => e.className === cls);
@@ -900,7 +911,11 @@ function syncWindows() {
   // the opened hero card is not a window (the screen stays in use): Back and Escape fold it, Start keeps the focus
   if (view === 'title' && pickFocus) list.push({ key: 'hero', el: q('.pk-card.focused'), close: () => pickFocusDom(null), modal: false, focus: false });
   if (view === 'title' && pickFocus && pickPeek) list.push({ key: 'hero-peek', el: q('.pk-peek-box'), close: () => pickPeekDom(null), modal: false, focus: false });
-  if (view === 'town' && (selected || restoreOpen))
+  if (view === 'town' && GT.guildTown()) {
+    if (selected) list.push({ key: `place:${selected}`, el: q('.gp'), close: shut(() => { if (!GT.pageBack()) selected = null; }) });
+    const over = GT.overKey();
+    if (over) list.push({ key: over, el: q('.gt-show, .kn-talk'), close: shut(() => { const go = GT.overNext(); if (go) selected = go; }) });
+  } else if (view === 'town' && (selected || restoreOpen))
     list.push({ key: `town:${selected ?? 'restore'}`, el: q('.town-modal'), close: shut(() => { selected = null; restoreOpen = false; }) });
   if (confirmConcede) list.push({ key: 'concede', el: q('.concede-box'), close: shut(() => (confirmConcede = false)), modal: false });
   if (treeOpen) list.push({ key: 'tree', el: q('.modal[data-a="treeClose"]'), close: shut(() => (treeOpen = null)) });
@@ -1029,6 +1044,38 @@ function rankPillHTML() {
   }</button>`;
 }
 
+const townSlotHTML = `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`;
+GT.setGuildHooks({
+  art: (t, wear) => {
+    if (!wear) return myHeroArt(t, 'small');
+    const k = `${t}:${JSON.stringify(wear)}`;
+    return `<span class="hero-art small" role="img" aria-label="${esc(HEROES_BY_ID[t].name)}">${(heroSvgs[k] ??= renderChibi(wearLook(t, wear)))}</span>`;
+  },
+  render: () => view === 'town' && render(),
+  watch: (show, n) => void openFloorShow(show, n),
+  startRun: (key) => {
+    selected = null;
+    if (!key) return openHex();
+    // the run knows hero types only: until it ends, the type wears what this hero wears (the server's farm view says so too)
+    const type = heroType(key);
+    setMyWear({ ...FU.farm?.wear, [type]: FU.farm?.wear[key] ?? {} });
+    openHex(type, myLook(type, 0), key);
+  },
+});
+/** The Guild's town (features/guild): the map, and each place as a full page. */
+function renderGuildTown() {
+  if (selected && GT.sayLocked(selected)) selected = null;
+  stage.town.setGuildTown(true, GT.locks(), selected ? null : GT.goalPlace());
+  let page = selected ? GT.pageOf(selected) : null;
+  if (selected === 'hatch') page = GT.oldPage('hatch', RM.hatcheryHTML());
+  if (selected === 'wardrobe') {
+    if (popped !== 'wardrobe') void RM.wardrobeAction('enter');
+    page = GT.oldPage('wardrobe', RM.wardrobeHTML());
+  }
+  popped = selected;
+  return GT.townHTML(townSlotHTML, page ?? '');
+}
+
 function renderTown() {
   stage.town.setSelected(selected);
   stage.town.setFarm(FU.farm, FU.canUnlockAny());
@@ -1040,6 +1087,8 @@ function renderTown() {
       resumeReplay();
     });
   }
+  if (GT.guildTown()) return renderGuildTown();
+  stage.town.setGuildTown(false);
   const b = selected ? BUILDING_BY_ID[selected] : null;
   let detail = '';
   if (b) {
@@ -1180,7 +1229,7 @@ function renderTown() {
   if (!chainOn()) WB.maybeOpen(FU.farmGotAt() >= (sessionAway()?.at ?? Infinity) && (!!DG.daily() || Date.now() - FU.farmGotAt() > 4000), !!selected || restoreOpen || DG.giftOpen() || FS.beforeFirstRun());
   return TH.townScreenHTML(
     { heroArt: (h) => myHeroArt(h, 'small'), running: runActive(), runDay: townRunDay(), marketOpen: !!VU.vault?.marketOpen, tab, autoTab, todayOpen, restoreOpen, steps, away: FS.beforeFirstRun() ? '' : DC.defenseCardHTML(!!DU.duel()?.builds.length), duel: FS.beforeFirstRun() ? null : DU.duelRowHTML({ heroArt: (h) => heroArt(h, 'tiny'), running: runActive() }), rank: rankPillHTML(), again: townAgain(), gift: DG.giftRow(), giftDot: DG.giftWaiting(), event: FS.beforeFirstRun() ? '' : DE.eventCardHTML('town') },
-    `<div class="stage-slot town-slot bleed" data-stage="cover" data-pan aria-hidden="true"></div>`,
+    townSlotHTML,
     detail + DG.giftModalHTML() + (chainOn() ? '' : WB.welcomeHTML() + FW.weekDoneHTML()),
   );
 }
@@ -1694,7 +1743,7 @@ function askHexRun() {
   );
 }
 /** open the run: a new one with this hero, or the one that waits */
-function openHex(hero?: string, look = 0) {
+function openHex(hero?: string, look = 0, own?: string) {
   hexSaved = null;
   hexAsked = false; // the next hero select asks the server again
   view = 'hexRun';
@@ -1703,7 +1752,7 @@ function openHex(hero?: string, look = 0) {
     (page) => {
       hexPage = page;
       if (view !== 'hexRun') return; // the player left while it loaded
-      void page.openPick({ fight: hexFight, leave: leaveHex }, { hero, look });
+      void page.openPick({ fight: hexFight, leave: leaveHex, own: GT.guildTown() }, { hero, look, own });
     },
     () => {
       toast = L('เปิดโหมดนี้ไม่สำเร็จ ลองอีกครั้ง', 'Could not open this mode, please try again');
@@ -1712,9 +1761,22 @@ function openHex(hero?: string, look = 0) {
     },
   );
 }
-function leaveHex() {
+function leaveHex(failed = false) {
+  if (failed) toast = L('เปิดสนามประลองไม่สำเร็จ รอสักครู่แล้วลองอีกครั้ง', 'Could not open the Arena. Wait a moment and try again.');
   hexSaved = null;
   hexAsked = false;
+  if (GT.guildTown()) {
+    // the run paid the town and trained or took its hero: fresh numbers, and a hero just trained is shown
+    view = 'town';
+    farmAsked = false;
+    selected = null;
+    GT.backFromArena((w) => {
+      if (view !== 'town') return;
+      if (!selected) selected = w;
+      render();
+    });
+    return render();
+  }
   view = 'title';
   render();
 }
@@ -3863,6 +3925,7 @@ async function openReplay(id: string) {
 }
 /** Show the last Tower climb in the Tower scene: the tower from outside, the last floor's fight, then the tower view. */
 async function openClimbShow() {
+  heroShow = false;
   const c = TU.lastClimb();
   if (!c || !TU.tower) return;
   const tower = await stage.needTower();
@@ -3890,6 +3953,17 @@ async function openClimbShow() {
     },
   );
 }
+/** a floor of the Guild's town Tower is being shown (features/guild/tower.ts): the scene only, and the way back */
+let heroShow = false;
+async function openFloorShow(show: import('../features/tower/towerScene').ClimbShow, n: number) {
+  const tower = await stage.needTower();
+  if (view !== 'town') return;
+  heroShow = true;
+  view = 'towerClimb';
+  tower.teamPanel = false;
+  render();
+  tower.openAt(show, n, { onMode: () => view === 'towerClimb' && render() });
+}
 let climbNow = '';
 /** the floor just won and what it gave (the floor reward panel) */
 let climbGot: { n: number; loot: import('../../shared/towerLoot').FloorLoot | null } | null = null;
@@ -3897,8 +3971,13 @@ let climbGot: { n: number; loot: import('../../shared/towerLoot').FloorLoot | nu
 let leaveDemoTo: View = 'town';
 
 function renderTowerClimb() {
-  const c = TU.lastClimb();
   const t = stage.tower!;
+  if (heroShow)
+    return `<div class="fightv tclimbv tc-peek"><div class="fv-arena">${stageSlot(false, 'fv-slot')}
+      <button class="small hw-back" data-a="tcBack" data-key="Escape">‹ ${L('หอคอย', 'Tower')}</button>
+      <div class="tc-ctl"><button class="small speed-cycle" data-a="tcSpeed" aria-label="${esc(L(`ความเร็ว ${t.speed}x (กดเพื่อเปลี่ยน)`, `Speed ${t.speed}x (press to change)`))}">▶ ${t.speed}x</button>
+        ${t.mode === 'room' ? `<button class="small" data-a="tcSkip" data-key="Space">⏭ ${L('ข้าม', 'Skip')}</button>` : ''}</div></div></div>`;
+  const c = TU.lastClimb();
   // the climb is over (the whole tower in view): what it earned, on the scene itself, so a phone (drawer closed) sees it
   const done = c && t.mode === 'tower' ? TU.climbDoneHTML(c) : '';
   const room = t.mode === 'room';
@@ -4190,6 +4269,16 @@ function onClick(ev: Event) {
     });
     return;
   }
+  if (a.startsWith('gt') || /^tw[A-Z]/.test(a)) {
+    (el as HTMLButtonElement).disabled = true;
+    sfx('click');
+    void GT.guildAction(a, el.dataset.i ?? '').then((r) => {
+      if (r.toast) toast = r.toast;
+      if (r.goto !== undefined) selected = r.goto;
+      if (view === 'town') render();
+    });
+    return;
+  }
   if (a.startsWith('farm')) {
     (el as HTMLButtonElement).disabled = true;
     const before = FU.farm;
@@ -4427,6 +4516,10 @@ function onClick(ev: Event) {
         break;
       }
       view = arenaView();
+      if (GT.guildTown()) void GT.guildAction('gtGo', 'arena').then((r) => {
+        if (r.goto) selected = r.goto;
+        if (view === 'town') render();
+      });
       break;
     case 'buy':
       err = buyOffer(n, null, el.dataset.v || undefined);
@@ -5187,6 +5280,7 @@ export function startUI(st: Stage) {
   // tapping the selected arena (or its "Enter" bubble) on the town map = the "Enter the Arena" button
   st.town.onEnter = (id) => {
     if (view !== 'town' || id !== 'arena' || busy) return;
+    if (GT.guildTown()) selected = 'arena';
     view = arenaView();
     render();
   };
@@ -5724,6 +5818,8 @@ export const guideHooks = {
   /** chain mode: the wallet is connected and the game is playable (the guide waits for it, behind the wallet screen) */
   chainReady: () => !chainOn() || chainConn === 'ready',
   chainOn,
+  /** the server's Guild town is on (known once the town has answered; no answer = the usual town) */
+  guildTown: () => FU.loadFarm().then(() => GT.guildTown()),
   /** chain mode: the connected wallet (the story and the guide are remembered per wallet), null before the connect */
   chainWallet: (): string | null => (chainOn() && C ? (C.chainInfo()?.owner ?? null) : null),
   setTutorialFight(on: boolean) {

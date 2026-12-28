@@ -10,6 +10,7 @@ import { HEROES_BY_ID } from '../../sim/heroes';
 import { cleanId, cleanName } from '../game/validate';
 import { FEED_CAP, SEASON, db, save, type MonumentRec } from '../store';
 import { rankedStartCheck, takeRankedOffer } from './ranked';
+import { TOWN_LOOP, crewOf, wearsOf } from '../game/roster';
 import { allow } from './site';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
@@ -31,7 +32,7 @@ const NEW_TOWNS_PER_IP = 100;
 export const newTownAllowed = (ip: string) => allow('farmnew:' + ip, NEW_TOWNS_PER_IP, 3_600_000);
 
 
-function knownBeforeLaunch(playerId: string): boolean {
+export function knownBeforeLaunch(playerId: string): boolean {
   const p = db.players[playerId];
   if (p && p.createdAt < FARM_LAUNCH) return true;
   return Object.values(db.tracks).some((t) => t.playerId === playerId && t.t < FARM_LAUNCH);
@@ -106,6 +107,8 @@ export function farmView(f: F.FarmState, playerId: string, now: number) {
   return {
     overtime, overtimeReady: !!vlt && vlt.overtimeDay !== f.day && overtime.length > 0,
     v: f.v, now, scale: FARM_TIME_SCALE, runLimit: RUN_LIMIT,
+    // the Guild's town: who can work is each hero of the Hero Hall, not each hero type
+    ...(TOWN_LOOP ? { crew: crewOf(playerId) } : {}),
     owned: f.owned, usable: F.usableHeroes(f, now), rotation: F.todaysRotation(f, now), inRun: heroesInRun(playerId),
     res: f.res, caps: { wood: F.capOf(f, 'wood'), ore: F.capOf(f, 'ore'), crystal: F.capOf(f, 'crystal') },
     lv: f.lv, slots: Object.fromEntries(F.BUILDING_IDS.map((b) => [b, F.slotsOf(f, b)])), jobs,
@@ -119,7 +122,7 @@ export function farmView(f: F.FarmState, playerId: string, now: number) {
     // hatching machines: real ms left and in all (the client counts down from `now`)
     machines: F.machineSlots(f).map((m) => (m ? { kind: F.eggKind(m.egg), left: Math.ceil(F.incLeft(m, now, FARM_TIME_SCALE) / FARM_TIME_SCALE), total: Math.ceil(m.ms / FARM_TIME_SCALE) } : null)),
     machineCost: F.machinesOf(f) < F.MACHINES_MAX ? F.MACHINE_COST[F.machinesOf(f)] : null,
-    pity: f.pity, pityLeg: f.pityLeg ?? 0, wear: f.wear ?? {},
+    pity: f.pity, pityLeg: f.pityLeg ?? 0, wear: TOWN_LOOP ? wearsOf(playerId) : (f.wear ?? {}),
     headStart: Math.round(F.headStart(f, now) * 1000) / 1000,
     newbie: Math.round(F.newbieBoost(f, now) * 100) / 100,
     ...(f.rollover ? { rollover: f.rollover } : {}),
@@ -171,7 +174,12 @@ export function handleFarmOps(body: any, ip: string): Res {
       otAt = overtimeOf(copy, vlt).filter(([b, h]) => before.has(`${b}:${h.hero}`));
     }
     const before = { ...copy.res, tickets: copy.tickets };
+    // the Guild's town sends single heroes ("knight#12"); everything else still goes by hero type
+    const crew = TOWN_LOOP && (ops[i] as { op?: unknown })?.op === 'send';
+    const types = copy.owned;
+    if (crew) copy.owned = crewOf(playerId);
     const r = F.applyOp(copy, ops[i], { ...ctx, stardust });
+    copy.owned = types;
     if (typeof r === 'string') return { status: 409, json: { error: r, at: i } };
     stardust -= r.stardust;
     const after = { ...copy.res, tickets: copy.tickets };

@@ -540,8 +540,13 @@ export function initGuide() {
     else void playPrologue({ startCard: true }).then(() => startGuide());
   };
   if (!H.chainOn()) {
-    if (seen(GUIDE_KEY) || seen(TUTORIAL_KEY) || H.runActive()) return;
-    return begin();
+    // the Guild's town teaches with its goal card, one thing at a time: only the story plays, no guide
+    if (!prologueSeen() || !seen(GUIDE_KEY))
+      void H.guildTown().then((guild) => {
+        if (guild) return prologueSeen() ? undefined : void playPrologue({ startCard: true });
+        if (!seen(GUIDE_KEY) && !seen(TUTORIAL_KEY) && !H.runActive()) begin();
+      });
+    return;
   }
   // chain mode: per wallet (a new wallet is a new player, even in a browser that saw the story), and only once the
   // wallet is connected and the first-time name question is closed (the wallet screen sits on top of the game).

@@ -11,9 +11,13 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { PICK_VERSION, type Placed } from '../../sim/pick/board';
 import { PICK_HEROES, applyOp, fight, foeRun, newPickRun, teamOf, type FightInfo, type Op, type PickRun } from '../../sim/pick/run';
+import { heroType } from '../../sim/farm';
+import { foeRound } from '../../shared/roster';
 import { cleanId, cleanName } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { PICK_TEAMS_PER_ROUND, db, save, type PickRec, type PickTeam } from '../store';
+import { TOWN_LOOP, rosterRec } from '../game/roster';
+import { enterArena, leaveArena } from './roster';
 import { allow } from './site';
 
 const ON = process.env.PICK_MODE === 'on';
@@ -47,9 +51,19 @@ export function handlePickStart(raw: unknown, ip: string): Res {
   if (no) return no;
   const body = (raw && typeof raw === 'object' ? raw : {}) as { playerId?: unknown; hero?: unknown; look?: unknown };
   const playerId = cleanId(body.playerId);
-  if (!playerId || typeof body.hero !== 'string' || !PICK_HEROES.includes(body.hero)) return bad('bad request');
+  if (!playerId || typeof body.hero !== 'string') return bad('bad request');
+  // the Guild's town: the run is fought by one of the player's own rookies ("knight#12")
+  const type = TOWN_LOOP ? heroType(body.hero) : body.hero;
+  if (!PICK_HEROES.includes(type)) return bad('bad request');
   if (!recOf(playerId) && !allow('picknew:' + ip, NEW_PLAYERS_PER_HOUR, 3_600_000)) return bad('too many new players from here, try again later', 429);
-  const r: PickRec = (db.pickRuns[playerId] = { id: randomUUID(), v: PICK_VERSION, n: 0, run: newPickRun(body.hero, newSeed()), met: [], t: Date.now() });
+  if (TOWN_LOOP) {
+    // an open run decides about its hero: it is played on or given up, never swapped for another
+    const open = recOf(playerId);
+    if (open?.hero && open.run.phase === 'pick') return { status: 409, json: { error: 'another hero is in the Arena', code: 'open', run: view(open) } };
+    const no = enterArena(playerId, body.hero);
+    if (no) return bad(no, 409);
+  }
+  const r: PickRec = (db.pickRuns[playerId] = { id: randomUUID(), v: PICK_VERSION, n: 0, run: newPickRun(type, newSeed()), ...(TOWN_LOOP ? { hero: body.hero } : {}), met: [], t: Date.now() });
   // the costume is only a picture; the top numbers mean "worn look" in the client (chibi.ts MY_LOOK)
   const look = body.look;
   if (typeof look === 'number' && Number.isInteger(look) && look > 0 && look < 0xfffffff0) r.run.look = look;
@@ -70,7 +84,7 @@ export function handlePickAct(raw: unknown, ip: string): Res {
   if (no) return no;
   const body = (raw && typeof raw === 'object' ? raw : {}) as { playerId?: unknown; id?: unknown; n?: unknown; op?: unknown; name?: unknown };
   const playerId = cleanId(body.playerId);
-  const op = body.op as (Op | { op: 'fight' }) | null;
+  const op = body.op as (Op | { op: 'fight' } | { op: 'giveUp' }) | null;
   if (!playerId || !op || typeof op !== 'object') return bad('bad request');
   const r = recOf(playerId);
   if (!r) return bad('no run', 404);
@@ -82,14 +96,20 @@ export function handlePickAct(raw: unknown, ip: string): Res {
   if (op.op === 'fight') {
     // both are read before the fight: it moves the run on to the next round
     const [round, wins, mine] = [s.round, s.wins, teamOf(s)];
-    const foe = findTeam(playerId, r);
-    const f = fight(s, foe?.team ?? teamOf(foeRun(round, newSeed())));
+    // before the first trained hero the opponents are weaker (shared/roster.ts foeRound), and only bots
+    const trained = r.hero ? (rosterRec(playerId)?.wins ?? 0) : 1;
+    const at = foeRound(round, trained);
+    const foe = trained ? findTeam(playerId, r) : null;
+    const f = fight(s, foe?.team ?? teamOf(foeRun(at, newSeed())));
     if (!f || typeof f === 'string') return { status: 400, json: { error: 'not possible now', code: f, run: view(r) } };
     result = { ...f, name: foe?.name ?? '', ai: !foe };
     if (foe) r.met.push(foe.id);
     db.pickTeams.push({ id: randomUUID(), v: PICK_VERSION, playerId, name: cleanName(body.name, playerId), round, wins, team: mine, t: Date.now() });
     const same = db.pickTeams.filter((x) => x.round === round);
     if (same.length > PICK_TEAMS_PER_ROUND) db.pickTeams.splice(db.pickTeams.indexOf(same[0]), 1);
+  } else if (op.op === 'giveUp') {
+    if (!r.hero || s.phase !== 'pick') return { status: 400, json: { error: 'not possible now', code: 'empty', run: view(r) } };
+    s.phase = 'dead';
   } else {
     const x = applyOp(s, op);
     if (typeof x === 'string') return { status: 400, json: { error: 'not possible now', code: x, run: view(r) } };
@@ -97,6 +117,8 @@ export function handlePickAct(raw: unknown, ip: string): Res {
   }
   r.n++;
   r.t = Date.now();
+  // the run is over: its hero is trained with this build, or gone
+  const paid = r.hero && s.phase !== 'pick' ? leaveArena(playerId, r.hero, s.phase === 'won', s.wins, teamOf(s)) : null;
   save();
-  return { status: 200, json: { run: view(r), ...(gone ? { gone } : {}), ...(result ? { fight: result } : {}) } };
+  return { status: 200, json: { run: view(r), ...(gone ? { gone } : {}), ...(result ? { fight: { ...result, ...(paid ? { paid } : {}) } } : {}) } };
 }

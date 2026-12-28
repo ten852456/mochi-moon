@@ -15,7 +15,8 @@ const playerName = () => {
     return '';
   }
 };
-export type FightResult = FightInfo & { name?: string; ai?: boolean };
+/** `paid`: the run ended with this fight, and what the town got for it (the Guild's town) */
+export type FightResult = FightInfo & { name?: string; ai?: boolean; paid?: { stardust: number; eggs: number } };
 export type Answer = { err: Err | 'net' | 'step'; gone?: Placed; fight?: FightResult };
 interface View { id: string; n: number; run: PickRun }
 interface Json { run?: View | null; gone?: Placed; fight?: FightResult; code?: string }
@@ -50,18 +51,20 @@ export class PickGame {
     if (status === 200 && json.run?.run.phase === 'pick') this.take(json.run, true);
     return status === 200;
   }
-  async start(hero: string, look = 0): Promise<boolean> {
+  /** `own`: the player's own hero ("knight#12") in the Guild's town */
+  async start(hero: string, look = 0, own?: string): Promise<boolean> {
     if (this.seed !== null) {
       this.run = newPickRun(hero, this.seed);
       if (look) this.run.look = look;
       return true;
     }
-    const { status, json } = await this.call('/api/pick/start', { playerId: playerId(), hero, look });
-    if (status === 200 && json.run) this.take(json.run, true);
-    return status === 200;
+    const { status, json } = await this.call('/api/pick/start', { playerId: playerId(), hero: own ?? hero, look });
+    // 409 with a run: another hero is still in the Arena, so that run goes on
+    if (json.run) this.take(json.run, true);
+    return !!json.run;
   }
 
-  private send(op: Op | { op: 'fight' }): Promise<Answer> {
+  private send(op: Op | { op: 'fight' } | { op: 'giveUp' }): Promise<Answer> {
     this.open++;
     const job = this.line.then(async (): Promise<Answer> => {
       const { status, json } = await this.call('/api/pick/act', { playerId: playerId(), ...this.at, op, name: playerName() });
@@ -84,8 +87,9 @@ export class PickGame {
     return null;
   }
   /** an action the server decides; `then` gets its answer */
-  ask(op: Op | { op: 'fight' }, then: (a: Answer) => void) {
+  ask(op: Op | { op: 'fight' } | { op: 'giveUp' }, then: (a: Answer) => void) {
     if (this.seed !== null) {
+      if (op.op === 'giveUp') return then({ err: 'empty' });
       const x = op.op === 'fight' ? fight(this.run!) : applyOp(this.run!, op);
       return then(typeof x === 'string' ? { err: x } : x && 'secs' in x ? { err: null, fight: x } : { err: null, gone: x ?? undefined });
     }

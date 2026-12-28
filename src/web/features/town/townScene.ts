@@ -56,6 +56,9 @@ const onCanvas = (p: Phaser.Input.Pointer) => (p.event?.target as Element | null
  * collect); badges mark an egg to hatch or a hero to unlock; tapping the arena goes straight to battle. The life
  * layer (townLife.ts) walks the working heroes, townsfolk and critters and tints the night by the local clock.
  */
+/** the places only the Guild's town has: the plaza, and the clearing past the Lumber Yard */
+const GUILD_AT: Record<'guild' | 'training', [number, number]> = { guild: [0, 0], training: [0, -7] };
+
 export class TownScene extends Phaser.Scene {
   onSelect?: (id: string) => void;
   /** the arena was tapped */
@@ -92,6 +95,8 @@ export class TownScene extends Phaser.Scene {
     for (const k of Object.values(TOWN_TEX.landmark)) this.load.image(k, img[k]);
     this.load.image(TOWN_TEX.nest, img.tdNest);
     this.load.image(TOWN_TEX.hatchEgg, img.tdHatchEgg);
+    this.load.svg('tdGuild', img.tdGuild, { width: 400, height: 380 });
+    this.load.svg('tdTraining', img.tdTraining, { width: 400, height: 340 });
     for (const k of Object.values(RES_KEY)) this.load.image(k, img[k]);
     for (const id of new Set(PROPS_AT.map((p) => p.id))) this.load.image(`deco_${id}`, img[`deco${id[0].toUpperCase()}${id.slice(1)}`]);
     // real art for any other TOWN_TEX key goes here (load it under the same key and the painted one is skipped)
@@ -119,7 +124,9 @@ export class TownScene extends Phaser.Scene {
       if (!this.textures.exists(key)) continue;
       const img = this.add.image(x, y + 6, key).setOrigin(0.5, 0.9).setDepth(DEPTH.world + y + 6);
       img.setScale(p.w / img.width);
+      if (p.id === 'fountain') this.fountain = img;
     }
+    this.makeGuild();
 
     for (const b of BUILDINGS) {
       const key = TOWN_TEX.landmark[b.id] ?? TOWN_TEX.landmark.hall;
@@ -285,6 +292,7 @@ export class TownScene extends Phaser.Scene {
       this.subs.get(b.id)?.setFontSize(sceneFont(9, st.s, LABEL_MAX));
       this.placeLabel(b.id);
     }
+    for (const id of Object.keys(GUILD_AT)) this.labels.get(id)?.setFontSize(sceneFont(11, st.s, LABEL_MAX));
     const k = sceneFont(10, st.s, 10 * TAG_GROW) / 10;
     const res = Math.min(4, Math.ceil(ZOOM * k * 2) / 2);
     const sharp = (t: Phaser.GameObjects.Text) => t.style.resolution !== res && t.setResolution(res);
@@ -318,6 +326,48 @@ export class TownScene extends Phaser.Scene {
     const total = label.width + sub.width;
     label.setOrigin(0, 0).setX(img.x - total / 2);
     sub.setX(label.x + label.width);
+  }
+
+  // ---------- the Guild's town (features/guild): the Guild on the plaza, and landmarks that open later ----------
+  private fountain: Phaser.GameObjects.Image | null = null;
+  private guildKey = '';
+  private arrow!: Phaser.GameObjects.Text;
+  private makeGuild() {
+    for (const [id, tex, w] of [['guild', 'tdGuild', 78], ['training', 'tdTraining', 84]] as const) {
+      const [x, y] = iso(...GUILD_AT[id]);
+      const img = this.add.image(x, y + 12, tex).setOrigin(0.5, 0.86).setDepth(DEPTH.world + y + 12).setVisible(false);
+      img.setScale(w / img.width).setInteractive({ useHandCursor: true });
+      img.on('pointerover', () => img.setTint(0xfff1c8)).on('pointerout', () => img.clearTint());
+      img.on('pointerup', (p: Phaser.Input.Pointer) => onCanvas(p) && this.tapBuilding(id));
+      this.images.set(id, img);
+      this.labels.set(id, this.add.text(x, y + 17, '', { fontFamily: FONT, fontSize: '11px', color: '#ffffff', stroke: '#1d1612', strokeThickness: 4 }).setOrigin(0.5, 0).setDepth(DEPTH.ui).setVisible(false));
+    }
+    this.arrow = this.add.text(0, 0, '▼', { fontFamily: FONT, fontSize: '16px', color: '#ffe3a3', stroke: '#1d1612', strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(DEPTH.ui + 30).setVisible(false);
+  }
+  /** `on`: the Guild stands on the plaza; `locks`: landmark → what opens it; `goal`: the landmark to point at */
+  setGuildTown(on: boolean, locks: Record<string, string> = {}, goal: string | null = null) {
+    const key = JSON.stringify([on, locks, goal, L('ไทย', 'English')]);
+    if (key === this.guildKey) return;
+    this.guildKey = key;
+    this.fountain?.setVisible(!on);
+    for (const [id, name] of [['guild', L('กิลด์', 'Guild')], ['training', L('ลานฝึก', 'Training')]]) {
+      this.images.get(id)!.setVisible(on).setAlpha(locks[id] ? 0.4 : 1);
+      this.labels.get(id)!.setVisible(on).setText(locks[id] ?? name).setAlpha(locks[id] ? 0.8 : 1);
+    }
+    for (const b of BUILDINGS) {
+      if (PRODUCER[b.id]) continue;
+      const lock = locks[b.id];
+      this.images.get(b.id)!.setAlpha(lock ? 0.4 : 1);
+      this.labels.get(b.id)!.setText(lock ?? (on && b.id === 'tower' ? L('หอคอย', 'Tower') : on && b.id === 'board' ? L('กระดานผู้นำ', 'Leaderboard') : b.name)).setAlpha(lock ? 0.8 : 1);
+    }
+    this.egg.setAlpha(locks.hatch ? 0.4 : 1);
+    this.tweens.killTweensOf(this.arrow);
+    const at = goal ? this.images.get(goal) : null;
+    this.arrow.setVisible(on && !!at);
+    if (!at) return;
+    const top = at.y - at.displayHeight * at.originY - 2;
+    this.arrow.setPosition(at.x, top);
+    if (!reducedMotion()) this.tweens.add({ targets: this.arrow, y: top - 7, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
 
   private tapBuilding(id: string) {
@@ -504,15 +554,16 @@ export class TownScene extends Phaser.Scene {
 
   /** Re-draw the building labels after a language change. */
   refreshLabels() {
+    this.guildKey = '';
     for (const b of BUILDINGS) this.labels.get(b.id)?.setText(b.open ? b.name : `${b.name} · ${L('เร็วๆ นี้', 'soon')}`);
   }
 
   /** Outline the selected landmark's plot (a gold diamond on the ground; drawn once per selection, not per frame). */
   setSelected(id: string | null) {
     this.ring.clear();
-    const b = id ? BUILDINGS.find((x) => x.id === id) : null;
-    if (!b) return;
-    const [x, y] = iso(b.pos[0], b.pos[1]);
+    const pos = id && id in GUILD_AT ? GUILD_AT[id as 'guild'] : BUILDINGS.find((x) => x.id === id)?.pos;
+    if (!pos) return;
+    const [x, y] = iso(pos[0], pos[1]);
     const hw = TW * 1.5;
     const hh = TH * 1.5;
     const pts = [new Phaser.Math.Vector2(x, y - hh), new Phaser.Math.Vector2(x + hw, y), new Phaser.Math.Vector2(x, y + hh), new Phaser.Math.Vector2(x - hw, y)];

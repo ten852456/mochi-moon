@@ -76,6 +76,17 @@ offer (for another hero: that hero's offer of the same seed). The run's first fi
 relic that is not in this offer (or its rerolls) is refused, and a Sprint that never asked has no day-1 relic.
 429 over 60 calls a minute per IP; players with no town yet share the Ranked offer's budget of new players per IP.
 
+## The Guild's town (test only: `TOWN_LOOP=on` together with `PICK_MODE=on`)
+
+Single heroes ("knight#12") instead of hero types. Rules: `src/shared/roster.ts`; records: `db.rosters`.
+
+- `GET /api/roster?playerId=`: the heroes, the Hero Hall size, the Guild's offer of 3 and picks left, the open Arena run, the odds of a new hero type. Stores nothing.
+- `POST /api/roster` `{ playerId, op }`: `{ op: 'pick', i }`, `{ op: 'hall' }` (bigger Hero Hall), `{ op: 'call' }` (a new hero type), `{ op: 'train', hero }` / `{ op: 'rest', hero }` (to and from the Training Ground, 3 places) or `{ op: 'star', hero }` (level 10 and its price in wood, ore and crystal give the next star, up to 5; stars 1, 3 and 5 roll a trait), `{ op: 'name', hero, name }` (a name tag, from the first star on; up to 14 characters, empty takes it off) or `{ op: 'wear', hero, look }` (the Dressing Room for one hero: pieces the player owns or the hero came in, paid in stardust). Every hero comes in a random first costume (`w0`, seen on the offer; looks only) and with their own stat roll (`iv`: HP, Attack, Defense, -20 to +20 percent of the type's; never used in the Arena). Answers `{ roster, farm, got?, call? }`.
+| `GET /api/roster/board?playerId` | The Tower's Leaderboard of the new town: the best climb of every player (highest floor, then the shortest time, then most heroes standing). At most 50 rows, and the player's own. 404 when `TOWN_LOOP` is off |
+- `POST /api/farm`: `send` and `recall` take a hero's own name; the answer has `crew`, the heroes who can work.
+- `POST /api/pick/start`: `hero` is one of the player's own untrained heroes. 409 with the open run while another hero is in the Arena.
+- `POST /api/pick/act`: also `{ op: 'giveUp' }`. A won run gives the hero 1 star, a first trait and its build; a lost or given up one removes the hero. The last fight's answer has `fight.paid`.
+
 ## Hex mode, "pick mode" in the code (test only: `PICK_MODE=on`)
 
 The "pick, place, market" run (`src/sim/pick/`, `src/server/routes/pick.ts`). Off by default: every route then answers

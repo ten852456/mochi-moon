@@ -40,6 +40,8 @@ export const IMAGES = {
   tdMine: `${BASE}img/td-mine.webp`,
   tdShrine: `${BASE}img/td-shrine.webp`,
   tdLumber: `${BASE}img/td-lumber.webp`,
+  tdGuild: `${BASE}img/td-guild.svg`,
+  tdTraining: `${BASE}img/td-training.svg`,
   tdHall: `${BASE}img/td-hall.webp`,
   tdArena: `${BASE}img/td-arena.webp`,
   tdBoard: `${BASE}img/td-board.webp`,

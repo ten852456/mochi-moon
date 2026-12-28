@@ -127,6 +127,8 @@ const ULT_LOOK: Record<string, UltLook> = {
 export interface ClimbShow {
   climb: TowerClimbView;
   info: TowerView['floors'];
+  /** the Guild's town: which hero each one is ("knight#12"), so each wears their own clothes */
+  keys?: string[];
 }
 export type TowerMode = 'intro' | 'tower' | 'room';
 export interface ClimbHooks {
@@ -519,6 +521,16 @@ export class TowerScene extends Phaser.Scene {
   /** the fight on screen: its replay clock (ticks) and how many of its events have played (null: no fight playing) */
   get fightAt(): { clock: number; played: number } | null {
     return this.cur ? { clock: this.cur.clock, played: this.cur.ei } : null;
+  }
+
+  /** Straight to floor `n` of a climb (the Guild's town), then the tower view. */
+  openAt(show: ClimbShow, n: number, hooks: ClimbHooks = {}) {
+    this.stop();
+    this.show = show;
+    this.hooks = hooks;
+    this.resetRooms();
+    for (const f of show.climb.climb.floors) this.paintShell(f.n, f.cleared ? 'on' : 'lost');
+    this.watchFloor(n);
   }
 
   /** Zoom into an entered floor and play its fight, then back to the tower view. */
@@ -1029,7 +1041,8 @@ export class TowerScene extends Phaser.Scene {
         // the player's own Tower team: each hero in its Dressing Room look
         // a rules 3 climb: the worn weapon's tier ornament and special glow (looks only)
         const arm = armOf(this.show?.climb.team.heroes.find((h) => h.build.hero === b.hero)?.gear?.weapon);
-        const p = await ensureChibi(this, b.hero, this.lookFor(b, heroName(a.id)), arm);
+        const key = this.show?.keys?.[i];
+        const p = await ensureChibi(this, key ?? b.hero, key ? myLook(key, 0) : this.lookFor(b, heroName(a.id)), arm);
         if (gen !== this.gen) return;
         a.prefix = p;
         a.img.setTexture(p + '_idle');

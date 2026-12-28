@@ -43,7 +43,9 @@ let loading: Promise<void> | null = null;
 /** bumped by every farm action: a fetch that started before the latest action must not overwrite its answer */
 let actionGen = 0;
 
-const name = (h: string) => HEROES_BY_ID[h]?.name ?? h;
+const name = (h: string) => HEROES_BY_ID[F.heroType(h)]?.name ?? h;
+/** who can work: each hero of the Hero Hall in the Guild's town, else each hero type owned */
+const crew = (f: FarmView) => f.crew ?? f.owned;
 
 /** Fetch the farm (the town calls this on entry and the timer refreshes it). */
 export function loadFarm(onDone?: () => void): Promise<void> {
@@ -189,7 +191,7 @@ export function landmarkHTML(b: FarmBuilding, heroArt: (id: string) => string): 
     })
     .join('');
   const free = f.slots[b] - jobs.length;
-  const idle = f.owned.filter((h) => !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
+  const idle = crew(f).filter((h) => !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
   // heroes whose line fits this landmark first
   idle.sort((a, c) => Number(F.fits(c, b)) - Number(F.fits(a, b)));
   const send = free > 0 && idle.length
@@ -597,7 +599,7 @@ export async function farmAction(a: string, el: HTMLElement): Promise<string> {
 export function fillOps(): FarmOpReq[] {
   const f = farm;
   if (!f) return [];
-  const idle = f.owned.filter((h) => !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
+  const idle = crew(f).filter((h) => !F.BUILDING_IDS.some((x) => f.jobs[x].some((j) => j.hero === h)));
   // the same spread as the farm sim: every landmark works (sim/farm.ts fillPlan)
   const plan = F.fillPlan({ ...(F.newFarm(Date.now())), lv: f.lv, pass: f.pass, jobs: f.jobs as unknown as F.FarmState['jobs'] }, idle);
   return plan.map((p) => ({ op: 'send' as const, b: p.b, hero: p.hero }));
@@ -642,7 +644,7 @@ export const canUnlockAny = () =>
 // ---------- town screen (2026-12-01 redesign): compact bar, restore %, free-slot bubbles, idle list ----------
 /** the hero working at a landmark, or null */
 const workplace = (f: FarmView, h: string): FarmBuilding | null => F.BUILDING_IDS.find((b) => f.jobs[b].some((j) => j.hero === h)) ?? null;
-export const idleHeroes = (f: FarmView) => f.owned.filter((h) => !workplace(f, h));
+export const idleHeroes = (f: FarmView) => crew(f).filter((h) => !workplace(f, h));
 
 /** The compact resource bar of the town screen: wood, ore, crystal, stardust, Ranked tickets (no labels; titles say). */
 /** an item card on tap (itemCards.ts reads data-item; kept local: itemCards imports this file) */
@@ -654,7 +656,7 @@ export function townResHTML(): string {
   const lab = (k: string) => `<small class="tres-n">${esc(resName(k))}</small>`;
   const pill = (k: 'wood' | 'ore' | 'crystal') =>
     `<span class="tres${f.res[k] >= f.caps[k] ? ' full' : ''}" data-res="${k}"${itemAttr(`res:${k}`)} title="${esc(`${resName(k)} ${f.res[k]}/${f.caps[k]}`)}">${resIcon(k)}<b>${f.res[k]}</b>${lab(k)}</span>`;
-  const tickets = f.runLimit
+  const tickets = f.runLimit && !f.crew
     ? `<span class="tres tres-ticket"${itemAttr('res:ticket')} title="${esc(L(`ตั๋วแรงค์: ฟรี ${f.free} + ที่ทำ ${f.tickets} · ทั่วไปเล่นฟรีเสมอ`, `Ranked tickets: ${f.free} free + ${f.tickets} crafted · Casual is always free`))}">${resIcon('ticket')}<b>${f.runsLeft}</b><small class="tres-n">${L('ตั๋วแรงค์', 'Ranked')}</small></span>`
     : '';
   return `${pill('wood')}${pill('ore')}${pill('crystal')}<span class="tres"${itemAttr('res:stardust')} title="${esc(resName('stardust'))}">${resIcon('stardust')}<b>${f.stardust}</b>${lab('stardust')}</span>${tickets}`;
@@ -710,7 +712,7 @@ export function workRows(): { hero: string; b: FarmBuilding | null; fill: number
   const f = farm;
   if (!f) return [];
   const plan = fillOps();
-  return f.owned.map((h) => {
+  return crew(f).map((h) => {
     const b = workplace(f, h);
     const j = b ? f.jobs[b].find((x) => x.hero === h) : undefined;
     const p = plan.find((x) => x.op === 'send' && x.hero === h) as { b: FarmBuilding } | undefined;

@@ -15,6 +15,7 @@ import { esc } from '../ui/html';
 import * as P from '../../sim/pick/run';
 import { PickGame, type Answer, type FightResult } from './game';
 import * as T from './pickText';
+import { everyHTML, factsHTML, kwHTML } from './facts';
 import { mockIcon } from './mockIcons';
 import { ROOT_R, TREE_R, SkillTree, type Camera, placeOf } from './tree';
 import { MEDIA } from '../app/breakpoints';
@@ -45,7 +46,9 @@ export interface PickHooks {
   /** play the fight in the arena, then call `back` */
   fight?: (f: FightResult, run: P.PickRun, round: number, back: () => void) => void;
   /** back to the Arena (the run waits on the server) */
-  leave?: () => void;
+  leave?: (failed?: boolean) => void;
+  /** the Guild's town: a won run trains the hero for good, a lost one takes them away; there is no "play again" */
+  own?: boolean;
 }
 let hooks: PickHooks = {};
 let game = new PickGame(null, () => sync());
@@ -70,6 +73,8 @@ let say = '';
 let mood: '' | 'happy' | 'sad' = '';
 let sureFight = false;
 let menu = false;
+/** "Give up" was tapped once: the next tap does it */
+let sureGiveUp = false;
 let overlay: 'heroes' | 'ult' | { fight: FightResult; round: number } | null = 'heroes';
 /** a card already dealt does not fly in again on a re-render */
 let dealt = '';
@@ -175,30 +180,6 @@ function tagHTML(r: P.PickRun, c: P.Card) {
   if (best && best.gain > 0) return `<span class="tag combo">Combo${best.gain > 1 ? ` ×${best.gain}` : ''}</span>`;
   if (SKILLS[c.id].hero) return `<span class="tag own-s">${L('skill ประจำตัว', 'Hero skill')}</span>`;
   return '';
-}
-
-const FLAME_PATH = 'M12 1.5c.6 4-5.5 6.3-5.5 12.5a6.5 6.5 0 0 0 13 0c0-3-1.4-4.8-2.5-6-.2 1.7-.9 2.6-1.9 3 .5-3.5-.6-7.3-3.1-9.5z';
-const DROP_PATH = 'M12 2c3.5 4.8 6.5 8.3 6.5 12.3a6.5 6.5 0 0 1-13 0c0-4 3-7.5 6.5-12.3z';
-/** the sword of each kind of damage: plain steel, or in the element's colour with its flame or drop */
-const swordHTML = (kind: 'dmg' | 'burn' | 'poison') => `<svg class="sw" viewBox="0 0 24 24" aria-hidden="true"><path class="bl" d="M21.5 2.5l-1.2 5.5L10.5 17.8 6.2 13.5 16 3.7z"/><path class="gr" d="M4.3 12.2l7.5 7.5M7.5 16.5l-4.3 4.3"/>${kind === 'dmg' ? '' : `<g transform="translate(11.5 10.5) scale(.56)"><path class="em" d="${kind === 'burn' ? FLAME_PATH : DROP_PATH}"/></g>`}</svg>`;
-const factIcon = (kind: T.FactKind) => (kind === 'def' ? '🛡️' : kind === 'util' ? '✨' : swordHTML(kind));
-/** numbers stand out in a fact, and its keywords are underlined */
-const bigNum = (s: string) => esc(s.replace(T.KEYWORD, '\u0001$1\u0002')).replace(/(?:×|\+|−)?\d[\d.–]*(?:%|\/s|s\b|\/วิ)?/g, '<strong>$&</strong>').replaceAll('\u0001', '<span class="kw">').replaceAll('\u0002', '</span>');
-/** what a skill's keywords mean, one line each */
-const kwHTML = (k: Pick<P.Placed, 'id' | 'kind' | 'v'>) => {
-  const list = k.kind === 'skill' ? T.keywords(k) : [];
-  return list.length ? `<span class="kws">${list.map(([name, mean]) => `<span><b>${esc(name)}</b> ${esc(mean)}</span>`).join('')}</span>` : '';
-};
-/** how often a skill works: a clock and the seconds */
-const everyHTML = (k: Pick<P.Placed, 'id' | 'v'>) => `<span class="fact every" title="${esc(T.everyText(k))}"><i role="img" aria-label="${L('ใช้ทุก', 'Every')}">⏱️</i><span class="v"><strong>${T.everySecs(k)}${L(' วิ', 's')}</strong></span></span>`;
-/**
- * What a skill does: Damage, Defense, Utility, then how often. An icon in front of each group and all words in one column
- * behind it (the icon's name is for screen readers). A card shows how often beside its type. `line` = one running text for small places. A passive has one rule and stays a sentence.
- */
-function factsHTML(k: Pick<P.Placed, 'id' | 'kind' | 'v'>, line: boolean | 'card' = false) {
-  if (k.kind === 'passive') return esc(T.passiveText(k.id));
-  const row = (cls: string, icon: string, name: string, list: string[]) => `<span class="fact ${cls}"><i role="img" aria-label="${esc(name)}" title="${esc(name)}">${icon}</i><span class="v">${list.map((x) => `<span>${bigNum(x)}</span>`).join('')}</span></span>`;
-  return `<span class="facts${line === true ? ' line' : ''}">${T.facts(k).map(({ kind, list }) => row(kind, factIcon(kind), T.FACTS[kind](), list)).join('')}${line === 'card' ? '' : everyHTML(k)}</span>`;
 }
 
 /** a Combo in short: "Combo (the type it wants beside it): what it gives" */
@@ -542,7 +523,7 @@ function topHTML(r: P.PickRun) {
     <span class="wn" aria-label="${esc(L(`ชนะ ${r.wins} จาก ${WIN_TARGET}`, `${r.wins} of ${WIN_TARGET} wins`))}"><i aria-hidden="true">★</i><b>${r.wins}</b><small>/${WIN_TARGET}</small></span>
     <span class="grow"></span>
     <span class="menu"><button class="plain" data-a="menu" data-f="menu" aria-expanded="${menu}" aria-label="${L('เมนู', 'Menu')}">☰</button>
-      ${menu ? `<span class="menu-p"><button data-a="lang" data-f="lang">${getLang() === 'th' ? 'English' : 'ภาษาไทย'}</button><button data-a="restart" data-f="restart">${L('เริ่มเกมใหม่', 'New game')}</button>${hooks.leave ? `<button data-a="leave" data-f="leave">${L('พักไว้ก่อน', 'Leave for now')}</button>` : ''}</span>` : ''}</span>
+      ${menu ? `<span class="menu-p"><button data-a="lang" data-f="lang">${getLang() === 'th' ? 'English' : 'ภาษาไทย'}</button>${hooks.own ? `<button data-a="giveUp" data-f="giveUp">${sureGiveUp ? L('ฮีโร่จะหายไปตลอดกาล แน่ใจไหม', 'The hero is gone forever. Sure?') : L('ยอมแพ้', 'Give up')}</button>` : `<button data-a="restart" data-f="restart">${L('เริ่มเกมใหม่', 'New game')}</button>`}${hooks.leave ? `<button data-a="leave" data-f="leave">${L('พักไว้ก่อน', 'Leave for now')}</button>` : ''}</span>` : ''}</span>
     ${treeToggle(false)}
   </header>`;
 }
@@ -568,6 +549,14 @@ function overHTML(): string {
   }
   const { fight: f, round } = overlay;
   const end = s.phase !== 'pick';
+  if (end && hooks.own) {
+    const n = HEROES_BY_ID[s.hero].name;
+    const won = s.phase === 'won';
+    const paid = [f.paid?.stardust ? L(`+${f.paid.stardust} ผงดาว`, `+${f.paid.stardust} stardust`) : '', f.paid?.eggs ? L(`+${f.paid.eggs} ไข่`, `+${f.paid.eggs} egg${f.paid.eggs > 1 ? 's' : ''}`) : ''].filter(Boolean).join(' · ');
+    return `<div class="sheet small result ${won ? 'w' : 'l'}"><h1>${esc(won ? L(`${n} ฝึกสำเร็จแล้ว!`, `${n} is trained!`) : L(`${n} จากไปแล้ว`, `${n} is gone`))}</h1>
+      <p>${won ? L('build จากเกมนี้จะอยู่กับพวกเขาตลอดไป', 'The build from this run stays with them for good.') : L(`ชนะไป ${s.wins} จาก ${WIN_TARGET} ไฟต์ ฮีโร่ที่แพ้จะไม่กลับมาอีก`, `They won ${s.wins} of ${WIN_TARGET} fights. A hero who loses does not come back.`)}</p>${paid ? `<p class="gain">${paid}</p>` : ''}
+      <button class="go" data-a="leave" data-f="go">${L('กลับเมือง', 'Back to town')}</button></div>`;
+  }
   return `<div class="sheet small result ${f.won ? 'w' : f.draw ? 'd' : 'l'}">
     <h1>${s.phase === 'won' ? L('ชนะทั้งเกม!', 'You cleared the game!') : s.phase === 'dead' ? L('จบเกม', 'Game over') : f.won ? L('ชนะ!', 'You won!') : f.draw ? L('เสมอ', 'Draw') : L('แพ้', 'You lost')}</h1>
     <p>${esc(L(`รอบที่ ${round} · สู้กับ ${HEROES_BY_ID[f.foe].name}${f.name ? ` ของ ${f.name}` : ''} · ${f.secs} วิ`, `Round ${round} against ${f.name ? `${f.name}’s ` : ''}${HEROES_BY_ID[f.foe].name}, ${f.secs}s`))}</p>
@@ -791,8 +780,9 @@ function begin() {
   cam.build(s.hero, faceOf(s));
   render();
 }
-async function start(hero: string, look = 0) {
-  if (await game.start(hero, look)) return begin();
+async function start(hero: string, look = 0, own?: string) {
+  if (await game.start(hero, look, own)) return begin();
+  if (hooks.own) return hooks.leave?.(true);
   offline = true;
   render();
 }
@@ -927,7 +917,18 @@ function act(a: string, d: DOMStringMap) {
     case 'trait': openTrait = openTrait === i ? null : i; held = null; break;
     case 'removeTrait': if (openTrait !== null) ask({ op: 'removeTrait', i: openTrait }, (x) => { if (!fail(x.err)) openTrait = null; }); break;
     case 'ult': overlay = 'ult'; break;
-    case 'menu': menu = !menu; break;
+    case 'menu': menu = !menu; sureGiveUp = false; break;
+    case 'giveUp':
+      menu = true;
+      if (!sureGiveUp) {
+        sureGiveUp = true;
+        break;
+      }
+      menu = sureGiveUp = false;
+      game.ask({ op: 'giveUp' }, (x) => {
+        if (!fail(x.err)) overlay = { fight: { won: false, draw: false, secs: 0, foe: r.hero, lost: 0, replay: null as never }, round: r.round };
+      });
+      break;
     case 'fight': {
       if (r.picks > 0 && !sureFight) {
         sureFight = true;
@@ -1279,7 +1280,7 @@ export const showPick = (on: boolean) => {
   host.hidden = !on;
 };
 /** Open the screen: a new run with this hero, or the one that is waiting. `seed`: played in the browser only (tests) */
-export async function openPick(h: PickHooks, o: { hero?: string; look?: number; seed?: number } = {}) {
+export async function openPick(h: PickHooks, o: { hero?: string; own?: string; look?: number; seed?: number } = {}) {
   hooks = h;
   if (o.seed !== undefined) game = new PickGame(o.seed, () => sync());
   host.hidden = false;
@@ -1290,10 +1291,11 @@ export async function openPick(h: PickHooks, o: { hero?: string; look?: number; 
   render();
   if (o.hero && P.PICK_HEROES.includes(o.hero)) {
     overlay = 'heroes'; // stays, with its message, only if the server does not answer
-    return start(o.hero, o.look);
+    return start(o.hero, o.look, o.own);
   }
   offline = !(await game.resume());
   if (game.run?.phase === 'pick' && !offline) return begin();
+  if (hooks.own) return hooks.leave?.(offline); // no open run: heroes are chosen in the town
   overlay = 'heroes';
   render();
 }

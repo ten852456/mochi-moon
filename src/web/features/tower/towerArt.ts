@@ -839,6 +839,25 @@ function paintGrave(c: Ctx) {
 /** a room's texture key: one per zone, and its boss floor */
 export const roomKey = (zone: TowerZone, boss: boolean) => `tw_room_${zone}${boss ? '_boss' : ''}`;
 
+/** The same paintings for a page (features/guild/tower.ts): a room, the outer wall (the page tints it by height), the roof, the ground. */
+export function towerPicture(what: { room: TowerZone; boss: boolean } | { shell: number } | 'roof' | 'ground'): HTMLCanvasElement {
+  const [w, h, draw]: [number, number, (c: Ctx) => void] =
+    what === 'roof' ? [ART.roof.w, ART.roof.h, paintRoof]
+    : what === 'ground' ? [2400, ART.ground.h, (c) => { c.translate((2400 - ART.ground.w) / 2, 0); paintGround(c); }]
+    : 'room' in what ? [ART.room.w, ART.room.h, (c) => paintRoom(c, what.boss, what.room)]
+    : [ART.shell.w, ART.shell.h, (c) => paintShell(c, what.shell)];
+  const k = 1.3;
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil(w * k);
+  cv.height = Math.ceil(h * k);
+  const c = cv.getContext('2d');
+  if (c) {
+    c.scale(k, k);
+    draw(c);
+  }
+  return cv;
+}
+
 /** paint every Tower texture once, one per step (keys: tw_room_<zone>[_boss], tw_shell0-2, tw_win_off/on/lost, tw_roof, tw_ground, tw_door, tw_grave) */
 export function* paintTowerArt(scene: Phaser.Scene): Generator<void> {
   for (const z of TOWER_ZONES) {

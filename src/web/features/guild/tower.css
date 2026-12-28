@@ -1,0 +1,178 @@
+/* The Tower (tower.ts): the painted tower of the Tower scene (towerArt.ts) to scroll, a room for each floor. --u = one unit
+   of those paintings. */
+.gp-tower { --pl: #2f2a5e; --pl2: #28244f; --ed: #a39be8; --lt: #ffe3a3; --tint: rgba(18, 14, 52, 0.55); }
+.gp-board { --pl: #46285f; --pl2: #3b2052; --ed: #e2b45a; --tint: rgba(40, 20, 68, 0.6); }
+/* the tower takes the whole height; who climbs is chosen beside it */
+.gp-tower .gp-b { grid-template: 'stage hint' auto 'stage tray' auto 'stage side' minmax(0, 1fr) / minmax(0, 1fr) 410px; }
+.gp-tower.climbing .gp-b { grid-template: 'stage hint' auto 'stage side' minmax(0, 1fr) / minmax(0, 1fr) 410px; }
+:is(#panel, .gp-gone) .gp-tower .gp-tray .hc { width: 92px; padding-bottom: 4px; }
+.gp-tower .gp-tray .hc > b { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; text-align: center; }
+.gp-tower .gp-tray .hc .hero-art { width: 48px !important; height: 54px !important; }
+.gp-tower .gp-tray .hc-lv { display: none; }
+.gp-tower .gp-tray .st5 i { width: 12px; height: 12px; }
+.tw-go { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+:is(#panel, .gp-gone) .tw-go button { min-height: 62px; border-radius: 14px; padding: 0 14px; font-size: 16px; }
+:is(#panel, .gp-gone) .tw-go button.primary { --fill: var(--m-moon); color: var(--ink); font-size: 21px; }
+:is(#panel, .gp-gone) .tw-go button:disabled { --fill: rgba(16, 9, 28, 0.55); --sh: none; background: rgba(16, 9, 28, 0.55); color: #cfc3e6; opacity: 1; }
+/* one world: sky, tower and garden fill the page, the panels float over them. The stage is only the free part of it (tower.ts layout) */
+.gp-tower .gp-bg { display: none; }
+.gp-tower .gp-b { max-width: none; padding-inline: max(18px, calc((100% - 1324px) / 2)); }
+.gp-tower .gp-stage { position: static; align-items: stretch; justify-content: flex-start; min-height: 0; }
+.gp-tower :is(.gp-hint, .gp-tray, .gp-side, .twr-map) { position: relative; z-index: 2; }
+.tw-scr { position: absolute; inset: 0; z-index: 0; box-sizing: border-box; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+.tw-scr::-webkit-scrollbar { display: none; }
+.twr { width: min(100%, 520px); margin: 0 auto; padding-top: calc(var(--pt, 0px) + 40px); container-type: inline-size; }
+.gp-stage:has(.twr-map) .twr { translate: 40px 0; }
+.twr > * { --u: calc(100cqw / 596); }
+
+.tw-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: linear-gradient(var(--s1, #2c2058), var(--s2, #3a2a6a)); }
+.tw-sky i { position: absolute; display: block; }
+/* the last light of the day behind the garden, gone a few floors up */
+.sk-glow { inset: 25% 0 0; background: linear-gradient(transparent, #a5589a 62%, #ffb08a 92%); opacity: calc(var(--gl, 0) * 0.85); }
+.sk-st { inset: 0 0 -420px; color: var(--st, #fff); translate: 0 calc(var(--p, 0) * -400px); background: radial-gradient(circle, currentColor 1.4px, transparent 2px) 24px 60px / 210px 190px, radial-gradient(circle, currentColor 1px, transparent 1.6px) 130px 20px / 170px 230px, radial-gradient(circle, currentColor 2px, transparent 3px) 80px 150px / 390px 330px; animation: sk-tw 4.2s infinite ease-in-out; }
+.sk-st.b { background-position: 160px 130px, 40px 110px, 250px 30px; animation-delay: -2.1s; }
+@keyframes sk-tw { 0%, 100% { opacity: 0.85; } 50% { opacity: 0.25; } }
+.sk-shot { left: 62%; top: 12%; width: 150px; height: 2.5px; border-radius: 2px; background: linear-gradient(90deg, transparent, #fff); opacity: 0; animation: sk-fly 11s infinite 3s linear; }
+.sk-shot.b { left: 14%; top: 30%; animation: sk-fly 17s infinite 8s linear; }
+@keyframes sk-fly { 0% { transform: rotate(24deg) translateX(-120px); opacity: 0; } 2% { opacity: 0.95; } 7%, 100% { transform: rotate(24deg) translateX(460px); opacity: 0; } }
+/* far things pass slowly, near ones faster: --p is 0 at the roof and 1 in the garden */
+.sk-far, .sk-near { position: absolute; left: 0; right: 0; top: 0; }
+.sk-far { height: calc(100% + 1100px); transform: translateY(calc(var(--p, 0) * -1100px)); }
+.sk-near { height: calc(100% + 2500px); transform: translateY(calc(var(--p, 0) * -2500px)); }
+.sk-moon { left: 9%; top: 90px; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle at 66% 30%, rgba(214, 190, 140, 0.55) 0 9%, transparent 10%), radial-gradient(circle at 36% 62%, rgba(214, 190, 140, 0.5) 0 13%, transparent 14%), radial-gradient(circle at 42% 38%, #fffbe6, #ffe6a6); box-shadow: 0 0 70px 24px rgba(255, 230, 166, 0.45); }
+.cl { left: 0; width: var(--w); aspect-ratio: 2.6; background: var(--cl, #b9a8f0); -webkit-mask: var(--puff) center / 100% 100% no-repeat; mask: var(--puff) center / 100% 100% no-repeat; animation: sk-drift var(--d) var(--at) infinite linear;
+  --puff: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 100' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop stop-color='%23fff'/%3E%3Cstop offset='1' stop-color='%23fff' stop-opacity='.15'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M30 92a24 24 0 0 1-4-47 34 34 0 0 1 50-19 46 46 0 0 1 82-6 34 34 0 0 1 50 18 28 28 0 0 1 20 54z'/%3E%3C/svg%3E"); }
+.sk-far .cl { opacity: 0.2; } .sk-near .cl { opacity: 0.34; }
+@keyframes sk-drift { from { transform: translateX(-560px); } to { transform: translateX(calc(100vw + 60px)); } }
+.tw-roof { background: center / 100% 100% no-repeat; }
+.twr > .tw-roof { position: relative; z-index: 2; width: calc(720 * var(--u)); height: calc(440 * var(--u)); margin: 0 calc(-62 * var(--u)) calc(-40 * var(--u)); pointer-events: none; }
+.twr ol { list-style: none; margin: 0; padding: 0; }
+.tw-foot { position: relative; left: 50%; width: calc(2400 * var(--u)); height: calc(150 * var(--u) + var(--pb, 0px)); translate: -50% 0; background: #2f4a2c top center / 100% calc(260 * var(--u)) no-repeat; }
+.fl { position: relative; padding: 0 calc(18 * var(--u)); }
+.fl, .tw-w { background: linear-gradient(var(--t1), var(--t2)), var(--shell, none) center / 100% 100% no-repeat, #7a66bd !important; background-blend-mode: multiply !important; }
+.fl-room { position: relative; height: calc(250 * var(--u)); background: #2a2440 center / 100% 100% no-repeat; overflow: hidden; }
+.fl-top { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 3px 12px 3px 8px; box-sizing: border-box; padding-bottom: 26px; background: linear-gradient(rgba(12, 6, 24, 0.86), rgba(12, 6, 24, 0.55) 55%, transparent); text-shadow: 0 1px 3px #0c0618; }
+.fl-top > span { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; }
+.fl-top > span > b { font-size: 17px; font-weight: 600; line-height: 1.15; }
+.fl-n { flex: none; min-width: 38px; border-radius: 10px; background: #ffe3a3; color: #3a2348; font: 600 23px/36px Mitr, Kanit, sans-serif; text-align: center; }
+.boss .fl-n { background: #e2495b; color: #fff; }
+.fl-w { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; }
+.fl-w small { font-size: 14px; }
+.ln { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px 1px 4px; border-radius: 12px; background: rgba(16, 9, 32, 0.62); box-shadow: inset 0 0 0 1.5px var(--c); font-size: 14px; font-weight: 500; }
+.ln img { width: 18px; height: 18px; }
+.fl-r { display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-size: 15px; }
+.fl-r small { font-size: 13px; line-height: 1.1; }
+.fl-r .ok { color: #a8f0c4; } .fl-r .no { color: #ffb3b3; }
+.tw-loot { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 3px 10px; font-weight: 600; }
+.tw-loot span { display: inline-flex; align-items: center; gap: 4px; }
+.tw-loot .ficon { width: 22px; height: 22px; }
+/* the fighters stand on the planks (towerArt ROOM.floorY), the team left, the monster right */
+.fl-m { position: absolute; left: 79%; bottom: 8.5%; height: 50%; translate: -50% 0; transform-origin: 50% 100%; filter: drop-shadow(0 5px 0 rgba(10, 5, 20, 0.35)); }
+.boss .fl-m { height: 66%; }
+.fl.won .fl-m { filter: grayscale(1) brightness(0.4); }
+.fl-h { position: absolute; bottom: 6%; height: 42%; aspect-ratio: 0.87; translate: -50% 0; transform-origin: 40% 100%; }
+.fl-h.p0 { left: 56%; } .fl-h.p1 { left: 41%; bottom: 9%; } .fl-h.p2 { left: 26%; }
+.gp-tower .fl-h .hero-art { display: block; width: 100% !important; height: 100% !important; }
+.fl:is(.now, .here) .fl-room { box-shadow: 0 0 0 4px #ffd56b; z-index: 1; }
+.fl.now .fl-h { animation: tw-hit 1.3s infinite cubic-bezier(0.5, 0, 0.4, 1); }
+.fl.now .fl-h.p1 { animation-delay: 0.4s; } .fl.now .fl-h.p2 { animation-delay: 0.8s; }
+.fl.now .fl-m { animation: tw-foe 1.3s infinite; }
+@keyframes tw-hit { 0%, 100% { transform: none; } 38% { transform: rotate(-8deg) translateX(-5px); } 54% { transform: rotate(10deg) translateX(14px); } }
+@keyframes tw-foe { 0%, 50%, 100% { transform: none; } 58% { transform: translateX(6px) rotate(5deg) scale(1.04, 0.95); } 70% { transform: translateX(-3px); } }
+:is(#panel, .gp-gone) .fl-room > button { --fill: rgba(27, 16, 46, 0.9); --sh: none; position: absolute; left: 12px; bottom: 12px; min-height: 44px; padding: 0 18px; border: 2px solid var(--lt); border-radius: 12px; background: rgba(27, 16, 46, 0.88); color: var(--m-cream); font-size: 16px; }
+.fl-best { position: absolute; left: 12px; bottom: 12px; padding: 1px 12px; border-radius: 10px; background: #e2495b; color: #fff; font-size: 14px; font-weight: 600; }
+.fl-z { display: block; padding: 4px 0 10px; font-style: normal; line-height: 1.2; text-align: center; }
+.fl-z b { display: inline-block; padding: 1px 18px; border-radius: 12px; background: rgba(20, 10, 42, 0.78); color: var(--lt); font-weight: 600; font-size: 15px; }
+/* the roof's rim hangs over the top room */
+#fl-20 .fl-top { top: calc(40 * var(--u)); background: none; }
+
+/* the whole tower, small */
+.twr-map { flex: none; display: flex; flex-direction: column; width: 78px; }
+.twr-map .tw-roof { flex: none; height: 58px; margin: 0 -8px -5px; position: relative; z-index: 1; }
+:is(#panel, .gp-gone) .twr-map button { --fill: #4f3e8c; --sh: none; flex: 1 1 0; min-height: 0; margin: 0 4px; padding: 0; border: 0; border-radius: 0; color: #fff; line-height: 1; }
+.twr-map button b { display: inline-block; min-width: 26px; padding: 2px 4px 3px; border-radius: 9px 9px 3px 3px; background: #241a40; font-size: 14px; font-weight: 600; }
+.twr-map button.boss b { box-shadow: 0 0 0 2px #e2495b; }
+.twr-map button.lit b { background: #ffd56b; color: #3a2348; }
+.twr-map button.at { position: relative; z-index: 1; outline: 3px solid #ffd56b; }
+
+/* the team as it stands in the fight: back, middle, front, and the monster at the right */
+.twr-form { position: relative; flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.15fr); align-items: stretch; height: 196px; border: 3px solid #1c1230; border-radius: 14px; background: #2a2440 center / 100% 100% no-repeat; overflow: hidden; }
+:is(#panel, .gp-gone) .lu { --fill: transparent; --sh: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0; min-width: 0; min-height: 0; padding: 4px 3px 5px; border: 0; border-radius: 10px; background: linear-gradient(transparent 52%, rgba(16, 9, 30, 0.88) 72%) !important; color: var(--m-cream); font-size: 14px; font-weight: 400; line-height: 1.2; }
+:is(#panel, .gp-gone) button.lu { cursor: grab; }
+:is(#panel, .gp-gone) button.lu:hover { background: linear-gradient(rgba(255, 227, 163, 0.18), rgba(16, 9, 30, 0.88) 72%) !important; }
+:is(#panel, .gp-gone) .lu:is(.on, .over) { box-shadow: inset 0 0 0 3px var(--m-moon); background: linear-gradient(rgba(255, 213, 107, 0.4), rgba(16, 9, 30, 0.88) 72%) !important; }
+.lu-p { margin-bottom: auto; padding: 1px 9px; border-radius: 9px; background: rgba(16, 9, 30, 0.82); color: var(--lt); font-size: 15px; font-weight: 600; text-align: center; }
+.lu-p small { display: block; color: var(--m-cream); font-size: 13px; font-weight: 400; }
+.lu-a { display: flex; align-items: flex-end; justify-content: center; height: 84px; }
+.gp-tower .lu-a .hero-art { width: 74px !important; height: 84px !important; }
+.lu-a img { height: 96px; }
+.lu-a i { display: grid; place-items: center; width: 54px; height: 54px; margin-bottom: 8px; border: 3px dashed var(--lt); border-radius: 50%; color: var(--lt); font-style: normal; font-size: 28px; }
+.lu > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+.gp-tower .lu small { color: var(--m-cream); font-size: 14px; white-space: nowrap; opacity: 1; }
+.lu .bar { width: 84%; margin: 2px 0; }
+.lu.down .lu-a { filter: grayscale(1) brightness(0.6); rotate: -78deg; }
+.bar.hp { flex: none; } .bar.hp i { background: linear-gradient(#fff6, transparent 55%), #6fd694; }
+.twr-got h3 { margin: 0 0 4px; font-size: 16px; font-weight: 500; color: var(--lt); }
+.twr-got .tw-loot { justify-content: flex-start; font-size: 18px; }
+.sh-team { display: inline-flex; justify-content: center; }
+.sh-team .hero-art + .hero-art { margin-left: -24px; }
+.sh-card .tw-loot { justify-content: center; font-size: 20px; }
+
+/* ---------- the Leaderboard ---------- */
+.lbs { list-style: none; width: 100%; margin: 0; padding: 4px 6px 12px; overflow-y: auto; box-sizing: border-box; }
+.lb { display: grid; grid-template-columns: 54px auto minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-bottom: 8px; padding: 6px 18px 6px 8px; border: 2.5px solid var(--ed); border-radius: 16px; background: rgba(38, 20, 62, 0.9); }
+.lb.me { border-color: #fff3cf; background: rgba(104, 62, 130, 0.95); }
+.lb-n { justify-self: center; font: 600 24px/44px Mitr, Kanit, sans-serif; min-width: 44px; text-align: center; border-radius: 50%; }
+.lb.r1 .lb-n { background: #ffc23d; color: #3a2348; } .lb.r2 .lb-n { background: #d5dcef; color: #3a2348; } .lb.r3 .lb-n { background: #e09a63; color: #3a2348; }
+.lb-t { display: flex; }
+.lb-t > span { display: flex; flex-direction: column; align-items: center; }
+.lb-t .hero-art { width: 58px !important; height: 66px !important; }
+.lb-t .st5 i { width: 11px; height: 11px; }
+.lb-p { display: flex; flex-direction: column; min-width: 0; }
+.lb-p > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-p > b { font-size: 18px; } .lb-p small { font-size: 14px; }
+.lb-f { display: flex; align-items: center; gap: 18px; font-size: 17px; white-space: nowrap; }
+.lb-f b { font-size: 21px; color: var(--lt); }
+.lb-f span { display: inline-flex; align-items: center; gap: 4px; }
+.lb-0 { align-self: center; font-size: 20px; }
+
+/* watching a floor (ui.ts): the scene is the screen */
+.hw-back { position: absolute; left: 14px; top: 14px; z-index: 3; min-height: 44px; pointer-events: auto; }
+.twr-egg { width: 28px; height: 32px; object-fit: contain; }
+
+@media (--upright) {
+  .gp-tower .gp-b, .gp-tower.climbing .gp-b { display: flex; padding-inline: 10px; }
+  .twr { padding-top: calc(var(--pt, 0px) + 10px); }
+  .gp-stage:has(.twr-map) .twr { translate: none; }
+  .sk-moon { width: 90px; height: 90px; }
+  .gp-tower .gp-stage { flex: 1 1 0; min-height: 220px; }
+  .twr-map { display: none; }
+  .fl-top { gap: 7px; padding: 2px 8px 2px 6px; }
+  .fl-top > span > b { font-size: 15px; }
+  .fl-n { min-width: 30px; font-size: 18px; line-height: 30px; }
+  .twr-form { height: 172px; }
+  .gp-tower .lu-a .hero-art { width: 62px !important; height: 72px !important; }
+  .lu-a { height: 72px; } .lu-a img { height: 80px; }
+  :is(#panel, .gp-gone) .tw-go button { min-height: 54px; }
+  .lb { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 2px 8px; padding: 6px 12px 6px 4px; }
+  .lb-n { font-size: 19px; line-height: 36px; min-width: 36px; }
+  .lb-t { grid-column: 2; } .lb-p { grid-column: 2 / 4; grid-row: 2; } .lb-t .hero-art { width: 46px !important; height: 54px !important; }
+  .lb-f { flex-direction: column; align-items: flex-end; gap: 0; font-size: 15px; }
+}
+@media (--h-sm) {
+  .gp-tower .gp-b { grid-template: 'stage tray' auto 'stage side' minmax(0, 1fr) / minmax(0, 1fr) 330px; }
+  .gp-tower.climbing .gp-b { grid-template: 'stage side' minmax(0, 1fr) / minmax(0, 1fr) 330px; }
+  .gp-tower .gp-hint, .gp-tower .gp-tray h3, .gp-tower .gp-tray .st5, .twr-map, .lu-p small { display: none; }
+  :is(#panel, .gp-gone) .gp-tower .gp-tray .hc { width: 78px; }
+  .gp-tower .gp-tray .hc .hero-art { width: 32px !important; height: 36px !important; }
+  .gp-tower .gp-tray .hc > b, .gp-tower .gp-tray .hc-s { font-size: 13px; white-space: nowrap; }
+  .fl-top { min-height: 40px; }
+  .gp-stage:has(.twr-map) .twr { translate: none; }
+  .twr-form { height: 126px; }
+  .gp-tower .lu-a .hero-art { width: 44px !important; height: 50px !important; }
+  .lu-a { height: 50px; } .lu-a img { height: 56px; }
+  .lu .bar + small { display: none; }
+  :is(#panel, .gp-gone) .tw-go button { min-height: 44px; font-size: 14px; } :is(#panel, .gp-gone) .tw-go button.primary { font-size: 17px; }
+}
+/* leaving: the world fades as one, it does not slide apart */
+.gp-gone.gp-tower .gp-stage { animation: none; }

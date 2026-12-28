@@ -353,6 +353,9 @@ export function defaultName(key: string) {
 /** control characters, zero-width and bidi overrides, and < > (no markup in a name, even though every view escapes it) */
 const BAD_CHARS = new RegExp('[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e<>]', 'g');
 
+/** a free text a player typed: trimmed, no control characters, cut to `max` */
+export const cleanText = (x: unknown, max: number) => (typeof x === 'string' ? x : '').replace(BAD_CHARS, '').trim().slice(0, max).trim();
+
 /** Trimmed, no control characters, max 24 chars; empty / "ผู้เล่น" becomes a unique default. */
 export function cleanName(x: unknown, key: string) {
   const n = (typeof x === 'string' ? x : '').replace(BAD_CHARS, '').trim().slice(0, 24);

@@ -480,7 +480,7 @@ span.when.when { color: var(--moon); font-size: 13px; }
 .sheet { background: var(--panel); border: 3px solid var(--ink); border-radius: 24px; box-shadow: 0 6px 0 var(--ink); padding: 24px; text-align: center; max-width: 100%; }
 .sheet h1 { font-size: 32px; }
 .sheet .sub, .sheet .note { color: var(--soft); }
-.small { width: 440px; display: grid; gap: 12px; }
+.small { width: min(440px, calc(100vw - 24px)); box-sizing: border-box; display: grid; gap: 12px; }
 .go { min-height: 52px; border: 3px solid var(--ink); border-radius: var(--r); background: var(--peach); color: var(--plum); font: 500 19px Mitr, Kanit, sans-serif; box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.5), 0 3px 0 var(--ink); }
 .result.w h1 { color: var(--gold); }
 .result.l h1 { color: var(--red); }

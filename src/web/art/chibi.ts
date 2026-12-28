@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { artRes } from '../app/perf';
 import { L as tr } from '../../shared/i18n';
 import * as C from '../../sim/cosmetics';
+import { heroType } from '../../sim/farm';
 
 /**
  * Mochi chibi heroes, built from layered SVG parts (ported from the chibi template).
@@ -430,7 +431,8 @@ function rng(seed: number) {
 
 /** The look for a hero and look seed. Seed 0 = the designed default; any other seed rolls everything non-iconic. */
 export function rollLook(hero: string, seed: number): Look {
-  if (seed === MY_LOOK) return wearLook(hero, myWear.get(hero) ?? {});
+  if (seed === MY_LOOK) return wearLook(heroType(hero), myWear.get(hero) ?? {});
+  hero = heroType(hero);
   const c = CLASSES[hero] ?? CLASSES.knight;
   if (!seed) return { hero, parts: { ...c.base.parts }, pal: { ...c.base.pal } };
   const pick = rng(seed);
@@ -777,7 +779,7 @@ export function wearLook(hero: string, wear: C.Wear): Look {
   return Object.keys(pp).length ? { ...look, pp } : look;
 }
 
-/** what the player's own heroes wear (from the farm view); a hero not in it keeps its usual look */
+/** what the player's own heroes wear (from the farm view), by type, or by hero ("knight#12") in the Guild's town; a hero not in it keeps its usual look */
 const myWear = new Map<string, C.Wear>();
 let wearSig = '';
 /** look seed meaning "this player's worn look" (never a real look seed) */
@@ -794,7 +796,7 @@ export function setMyWear(w: Record<string, C.Wear> | undefined): boolean {
 /** The look seed to draw one of the player's own heroes with: its worn look when it has one, else `seed`. */
 export const myLook = (hero: string, seed: number) => (myWear.has(hero) ? MY_LOOK : seed);
 /** a cache key for a hero + look seed (saving a new worn look gives a new key) */
-export const lookKey = (hero: string, seed: number) => (seed === MY_LOOK ? `${hero}_w${hashStr(JSON.stringify(myWear.get(hero) ?? {}))}` : `${hero}_${seed >>> 0}`);
+export const lookKey = (hero: string, seed: number) => `${heroType(hero)}_${seed === MY_LOOK ? `w${hashStr(JSON.stringify(myWear.get(hero) ?? {}))}` : seed >>> 0}`;
 const texPrefix = (hero: string, seed: number) => `chibi_${lookKey(hero, seed)}`;
 function hashStr(x: string) {
   let h = 2166136261;

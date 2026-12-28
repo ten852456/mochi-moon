@@ -53,9 +53,9 @@ export interface TownHudCtx {
 }
 
 const bname = (b: string) => BUILDING_BY_ID[b]?.name ?? b;
-const hname = (h: string) => HEROES_BY_ID[h]?.name ?? h;
+const hname = (h: string) => HEROES_BY_ID[F.heroType(h)]?.name ?? h;
 const CHECK = `<svg class="tn-check" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg>`;
-const ICON = {
+export const ICON = {
   gear: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>`,
   home: `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`,
   hero: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="12" cy="8" r="4"/><path class="f" d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>`,

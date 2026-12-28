@@ -1,5 +1,6 @@
 // JSON-file store (data/db.json). Fine for one Railway replica; swap for Postgres/Redis later.
 // Every collection has a cap so the file cannot grow without bound, and a failed write never stops the server.
+import type { Roster } from '../shared/roster';
 import type { EggKind } from '../sim/cosmetics';
 import { readFileSync } from 'node:fs';
 import { type FileHandle, mkdir, open, rename } from 'node:fs/promises';
@@ -282,6 +283,8 @@ export interface PickRec {
   /** actions done so far: every request names it, so a repeated or late one changes nothing */
   n: number;
   run: PickRun;
+  /** the player's own hero who fights it (game/roster.ts), "knight#12" */
+  hero?: string;
   /** saved boards already met */
   met: string[];
   t: number;
@@ -300,6 +303,8 @@ export interface PickTeam {
 export interface Db {
   /** playerId → pick mode run (routes/pick.ts) */
   pickRuns: Record<string, PickRec>;
+  /** playerId → their heroes, Hero Hall and Guild picks (routes/roster.ts) */
+  rosters: Record<string, Roster>;
   /** pick mode boards other players can meet, oldest first */
   pickTeams: PickTeam[];
   snapshots: Snapshot[];
@@ -488,6 +493,7 @@ function loadDb(): Db {
   return {
     // pick mode: another rules version cannot go on, so its runs and boards are dropped
     pickRuns: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.pickRuns) ? d.pickRuns : {}).filter(([, r]) => isObj(r) && r.v === PICK_VERSION && isObj(r.run)))),
+    rosters: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.rosters) ? d.rosters : {}).filter(([, r]) => isObj(r) && Array.isArray(r.heroes) && Array.isArray(r.offer)))),
     pickTeams: (Array.isArray(d.pickTeams) ? d.pickTeams : []).filter((x) => x?.v === PICK_VERSION && isObj(x.team)),
     // builds from an older combat version have another format: they can't fight or replay any more (a version the
     // sim says it carries, combat.ts SIM_CARRY, fights the same and stays)
@@ -624,6 +630,7 @@ export function enforceCaps() {
   if (Object.keys(db.players).length !== nPlayers) playersRev++;
   capRecord(db.tutorials, PLAYER_CAP, (x) => (typeof x === 'number' ? x : 0));
   capFarms();
+  for (const k of Object.keys(db.rosters)) if (!Object.hasOwn(db.farms, k)) delete db.rosters[k]; // the heroes live in the town
   capVaults();
   capRankedOffers(); // after capFarms: an evicted town's offer is loose
   capSprintStarts();

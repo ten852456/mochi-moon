@@ -951,7 +951,7 @@ export class TownLife {
         if (f.jobs[b].length) this.busy.add(b);
       }
       let gate = 0;
-      for (const h of f.owned) if (!want.has(h)) want.set(h, { job: null, slot: f.inRun.includes(h) ? 2 + gate++ : 0, fight: f.inRun.includes(h) });
+      for (const h of f.crew ?? f.owned) if (!want.has(h)) want.set(h, { job: null, slot: f.inRun.includes(h) ? 2 + gate++ : 0, fight: f.inRun.includes(h) });
     }
     for (const [h, rig] of this.heroes)
       if (!want.has(h)) {

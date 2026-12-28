@@ -369,7 +369,10 @@ export const storageHOf = (lv: number) => STORAGE_H[tableIdx(lv)];
 export const isRuin = (f: Pick<FarmState, 'lv' | 'damaged'>, b: Building) => f.lv[b] <= RUIN_LV || f.damaged === b;
 export const slotsOf = (f: FarmState, b: Building) => SLOTS[tableIdx(f.lv[b])] + (f.pass ? PASS_SLOTS : 0);
 export const masteryOf = (f: FarmState, hero: string, b: Building) => masteryLevel(f.mastery?.[masteryKey(hero, b)] ?? 0);
-export const fits = (hero: string, b: Building) => AFFINITY[b].includes(HEROES_BY_ID[hero]?.line as Line);
+/** a worker's hero type. The Guild's town (src/shared/roster.ts) has single heroes, named "knight#12"; elsewhere a worker is its type */
+export const heroType = (hero: string) => hero.split('#')[0];
+/** a hero type's work bonus. A single hero has none: in the Guild's town only traits make a hero better at something */
+export const fits = (hero: string, b: Building) => !hero.includes('#') && AFFINITY[b].includes(HEROES_BY_ID[heroType(hero)]?.line as Line);
 export const newbieBoost = (f: FarmState, now: number) =>
   NEWBIE_BOOST * Math.max(0, 1 - (now - (f.createdAt ?? 0)) / (NEWBIE_DAYS * 24 * H));
 export const rateOf = (f: FarmState, b: Building, hero: string, now: number) =>
@@ -455,7 +458,7 @@ export function collect(f: FarmState, b: Building, now: number, scale = 1, rng?:
   // only adopted heroes work (owner, 2026-12-01): a free-rotation worker from an older save is paid for its shift above
   // and goes home (before, nothing sent it home, so a few days of rotations filled every slot with heroes the player
   // never adopted)
-  f.jobs[b] = f.jobs[b].filter((j) => f.owned.includes(j.hero));
+  f.jobs[b] = f.jobs[b].filter((j) => f.owned.includes(heroType(j.hero)));
   f.updatedAt = now;
   return got;
 }
@@ -660,7 +663,7 @@ export function applyOp(f: FarmState, o: FarmOp, c: OpCtx): string | { stardust:
   const isB = (b: unknown): b is Building => BUILDING_IDS.includes(b as Building);
   switch (o?.op) {
     case 'send': {
-      if (!isB(o.b) || typeof o.hero !== 'string' || !HEROES_BY_ID[o.hero]) return 'bad op';
+      if (!isB(o.b) || typeof o.hero !== 'string' || !HEROES_BY_ID[heroType(o.hero)]) return 'bad op';
       // only adopted heroes work; free-rotation heroes are for runs (owner, 2026-12-01)
       if (!f.owned.includes(o.hero)) return 'hero not owned';
       const at = heroBusy(f, o.hero);

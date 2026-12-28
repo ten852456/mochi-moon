@@ -16,6 +16,8 @@ import { nameOf } from './pickText';
 
 /** the radius of a skill's round icon, in units (1 unit = 1 px at zoom 1) */
 export const ROOT_R = 34;
+/** how far out the last steps of the skills stand */
+export const TREE_R = 865;
 /** how far out the tree goes, and the galaxy's dust around it */
 const EDGE = 960;
 const DUST = 1180;
@@ -175,6 +177,15 @@ const label = (text: string) =>
     return c;
   });
 
+/** where a star's name is drawn, from the star's middle, at zoom k: an end's name beside it, the others' under it (a path's first step over it, where its twin is below) */
+function nameBox(s: Star, k: number) {
+  const pic = label(s.label);
+  const z = Math.max(11.5, Math.min(24, 19 * k)) / LABEL_PX;
+  const [w, h] = [pic.width * z, pic.height * z];
+  if (s.kind === 'n3') return { x: s.r * k + 2, y: -h / 2, w, h };
+  return { x: -w / 2, y: s.key.endsWith(':a') ? -s.r * k - h + 4 : s.r * k - 1, w, h };
+}
+
 /** the same stars every time (only a picture: nothing of the game reads it) */
 function dice(seed: number) {
   let t = seed;
@@ -260,6 +271,10 @@ export type Mode = 'rest' | 'free' | 'focus' | 'off';
 const MIN = 0.3;
 const MAX = 2.4;
 const ease = (t: number) => 1 - (1 - t) ** 3;
+/** the same, a little too far and back */
+const spring = (t: number) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
+/** a burst: how long one star takes, how much later one that stands further out starts (ms per unit), how far the tree is wound up (radians) */
+const BURST = { ms: 480, late: 0.38, wind: 1.25, streaks: 750 };
 
 export class SkillTree {
   private el: Pic;
@@ -277,7 +292,9 @@ export class SkillTree {
   private quiet = false;
   /** where the camera is, where it glides to, and the wheel's zoom still to come */
   private now: Camera = { x: 0, y: 0, k: 0.5, rot: 0 };
-  private fly: { from: Camera; to: Camera; t0: number } | null = null;
+  private fly: { from: Camera; to: Camera; t0: number; ms: number } | null = null;
+  /** the tree unwinds out of the hero: when it began, and which way the stars rush past */
+  private burstAt: { t0: number; way: 'out' | 'up' } | null = null;
   private pull: { k: number; x: number; y: number } | null = null;
   private raf = 0;
   private last = 0;
@@ -417,7 +434,7 @@ export class SkillTree {
   }
   private go2(c: Camera, smooth: boolean) {
     this.pull = null;
-    this.fly = smooth && !this.still.matches && this.drawn ? { from: { ...this.now }, to: c, t0: performance.now() } : null;
+    this.fly = smooth && !this.still.matches && this.drawn ? { from: { ...this.now }, to: c, t0: performance.now(), ms: 550 } : null;
     if (!this.fly) this.now = c;
     this.wake();
   }
@@ -430,6 +447,88 @@ export class SkillTree {
     rot = from + ((((rot - from) % 360) + 540) % 360) - 180;
     const [px, py] = p ? at(p.deg + rot, p.r * k) : [0, 0];
     this.go2({ x: sx - px, y: sy - py, k, rot }, smooth);
+  }
+  /**
+   * Show skill `id` with every step and name of it inside a screen box, as large as fits (at most `max`). Branches are not
+   * equally wide, so one zoom for all of them left some steps outside.
+   */
+  fit(id: string, box: { x: number; y: number; w: number; h: number }, max: number, grow: 'right' | 'down' | null, smooth = true) {
+    const p = place.get(id);
+    if (!p) return;
+    const rot = grow ? (grow === 'right' ? 90 : 180) - p.deg : 0;
+    const a = (rot * Math.PI) / 180;
+    const [px, py] = at(p.deg + rot, p.r);
+    const mine = this.stars.filter((s) => s.id === id).map((s) => ({ s, x: s.x * Math.cos(a) - s.y * Math.sin(a) - px, y: s.x * Math.sin(a) + s.y * Math.cos(a) - py }));
+    /** what it covers around the skill, at zoom k: left, top, right, bottom */
+    const reach = (k: number) => {
+      const e = [0, 0, 0, 0];
+      for (const { s, x, y } of mine) {
+        const [r, n] = [(s.r + 4) * k, nameBox(s, k)];
+        const [l, t] = [Math.min(-r, n.x), Math.min(-r, n.y)];
+        e[0] = Math.min(e[0], x * k + l);
+        e[1] = Math.min(e[1], y * k + t);
+        e[2] = Math.max(e[2], x * k + Math.max(r, n.x + n.w));
+        e[3] = Math.max(e[3], y * k + Math.max(r, n.y + n.h));
+      }
+      return e;
+    };
+    let k = max;
+    let e = reach(k);
+    while (k > MIN && (e[2] - e[0] > box.w || e[3] - e[1] > box.h)) e = reach((k = Math.max(MIN, k - 0.03)));
+    // growing right it starts at the box's left edge, else it stands in the middle
+    const sx = grow === 'right' ? box.x - e[0] : box.x + (box.w - e[0] - e[2]) / 2;
+    this.look(id, sx, box.y + (box.h - e[1] - e[3]) / 2, k, grow, smooth);
+  }
+  /** the view changes: the tree grows out of the hero in a spiral, the camera turning with it. `out` = into the tree, `up` = out of the town */
+  burst(way: 'out' | 'up') {
+    if (this.still.matches || !this.hero) return;
+    const t0 = 0; // set by the first frame: drawing the new page takes a moment, and that would eat the start
+    const to = this.cam;
+    this.burstAt = { t0, way };
+    this.fly = { from: way === 'up' ? { ...to, rot: to.rot - 35 } : { ...this.now }, to, t0, ms: 900 };
+    if (way === 'up') this.now = { ...this.fly.from };
+    this.wake();
+  }
+  /** how far a point of the tree has unwound: its place now (all of it once the burst is over) */
+  private grown(t: number, x: number, y: number): readonly [number, number, number] {
+    if (!this.burstAt) return [x, y, 1];
+    const p = Math.max(0, Math.min(1, (t - this.burstAt.t0 - Math.hypot(x, y) * BURST.late) / BURST.ms));
+    if (p === 1) return [x, y, 1];
+    const [far, a] = [spring(p), -(1 - ease(p)) * BURST.wind];
+    const [c, s] = [Math.cos(a) * far, Math.sin(a) * far];
+    return [x * c - y * s, x * s + y * c, p];
+  }
+  /** stars rushing past: from the middle outwards, or downwards as you rise */
+  private streaks(t: number) {
+    const { g, w, h } = this;
+    const p = this.burstAt ? (t - this.burstAt.t0) / BURST.streaks : 1;
+    if (p <= 0 || p >= 1) return;
+    const up = this.burstAt!.way === 'up';
+    const rnd = dice(23);
+    const size = Math.hypot(w, h);
+    const fast = Math.sin(p * Math.PI);
+    g.globalCompositeOperation = 'lighter';
+    g.lineCap = 'round';
+    for (let i = 0; i < 70; i++) {
+      const [q, d, v] = [rnd(), rnd(), 0.5 + rnd()];
+      const long = fast * v * (up ? h * 0.2 : size * 0.13);
+      let [x, y, dx, dy] = [q * w, ((d + ease(p) * v * 1.1) % 1.2) * h - h * 0.1, 0, 1];
+      if (!up) {
+        const a = q * TAU;
+        [dx, dy] = [Math.cos(a), Math.sin(a)];
+        const far = (0.08 + ((d + ease(p) * v * 0.7) % 1) * 0.6) * size;
+        [x, y] = [this.now.x + dx * far, this.now.y + dy * far];
+      }
+      g.globalAlpha = fast * (0.2 + 0.5 * d);
+      g.strokeStyle = i % 3 ? '#e9ddff' : '#ffe3a3';
+      g.lineWidth = 0.8 + v;
+      g.beginPath();
+      g.moveTo(x - dx * long, y - dy * long);
+      g.lineTo(x, y);
+      g.stroke();
+    }
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
   }
   /** back to a view the player had */
   go(c: Camera) {
@@ -525,9 +624,17 @@ export class SkillTree {
       this.el.height = Math.round(h * dpr);
     }
     let busy = false;
+    if (this.burstAt) {
+      busy = true;
+      if (!this.burstAt.t0) {
+        this.burstAt.t0 = t;
+        if (this.fly) this.fly.t0 = t;
+      }
+      if (t - this.burstAt.t0 > BURST.ms + EDGE * BURST.late) this.burstAt = null;
+    }
     if (this.fly) {
-      const { from, to, t0 } = this.fly;
-      const p = Math.max(0, Math.min(1, (t - t0) / 550));
+      const { from, to, t0, ms } = this.fly;
+      const p = Math.max(0, Math.min(1, (t - t0) / ms));
       const e = ease(p);
       for (const q of ['x', 'y', 'k', 'rot'] as const) this.now[q] = from[q] + (to[q] - from[q]) * e;
       if (p === 1) {
@@ -621,18 +728,24 @@ export class SkillTree {
       }
     }
 
+    this.streaks(t);
+
     // ---- the paths
     const focus = this.mode === 'focus';
     const off = (x: number, y: number, r: number) => x < -r || y < -r || x > w + r || y > h + r;
     g.lineCap = 'round';
     for (const e of this.paths) {
-      const want = focus && e.named ? 0 : e.named ? (e.on || e.next ? 1 : this.quiet ? 0.45 : 0.6) : e.on ? (free ? 1 : 0.45) : free ? 0.42 : 0.07;
+      const want = focus && e.named ? 0 : e.named ? (e.on || e.next ? 1 : this.quiet ? 0.45 : 0.6) : e.on ? (free ? 1 : 0.45) : free ? 0.42 : this.burstAt ? 0.35 : 0.07;
       e.alpha = fade(e.alpha, want);
       if (e.alpha < 0.02) continue;
-      const [ax, ay] = this.put(...e.a);
-      const [bx, by] = this.put(...e.b);
+      const [gax, gay] = this.grown(t, ...e.a);
+      const [gbx, gby, out] = this.grown(t, ...e.b);
+      if (out === 0) continue;
+      const [ax, ay] = this.put(gax, gay);
+      const [bx, by] = this.put(gbx, gby);
       if ((ax < 0 && bx < 0) || (ay < 0 && by < 0) || (ax > w && bx > w) || (ay > h && by > h)) continue;
-      const [cx, cy] = this.put(...e.c);
+      const [gcx, gcy] = this.grown(t, ...e.c);
+      const [cx, cy] = this.put(gcx, gcy);
       const lit = e.on || e.next || e.named;
       g.beginPath();
       g.moveTo(ax, ay);
@@ -675,8 +788,10 @@ export class SkillTree {
       g.globalCompositeOperation = 'source-over';
     };
     for (const u of this.hubs) {
-      const [x, y] = this.put(u.x, u.y);
-      const r = 36 * now.k;
+      const [ux, uy, out] = this.grown(t, u.x, u.y);
+      if (out === 0) continue;
+      const [x, y] = this.put(ux, uy);
+      const r = 36 * now.k * Math.min(1, spring(out));
       if (off(x, y, r * 2.5)) continue;
       light(u.color, x, y, r * 2.4, this.hubA * 0.6);
       const i = this.img(u.src);
@@ -734,18 +849,21 @@ export class SkillTree {
     for (const s of this.stars) {
       const locked = !!s.lock && !this.open.has(s.lock);
       const lit = s.on || s.next || s.named;
-      const want = focus && s.named ? 0 : s.named ? (s.on || s.next ? 1 : this.quiet ? 0.5 : 0.92) : s.on ? (free ? 1 : 0.45) : free ? (locked ? 0.38 : 0.92) : 0.1;
+      const want = focus && s.named ? 0 : s.named ? (s.on || s.next ? 1 : this.quiet ? 0.5 : 0.92) : s.on ? (free ? 1 : 0.45) : free ? (locked ? 0.38 : 0.92) : this.burstAt ? 0.7 : 0.1;
       s.a = fade(s.a, want);
       const shows = s.named ? !this.quiet : free && (s.kind === 'n1' || (s.kind === 'np' ? !locked || now.k > 0.75 : now.k > (s.kind === 'n2' ? 0.95 : 1.3)));
       s.la = fade(s.la, shows && !(focus && s.named) ? 1 : 0);
       if (s.a < 0.02) continue;
-      const [x, y] = this.put(s.x, s.y);
-      const r = s.r * now.k;
+      const [sx, sy, out] = this.grown(t, s.x, s.y);
+      if (out === 0) continue;
+      const [x, y] = this.put(sx, sy);
+      const grow = out < 1 ? Math.max(0.05, spring(out)) : 1;
+      const r = s.r * now.k * grow;
       if (off(x, y, r * 3 + 60)) continue;
       const pulse = live && s.on ? 1 + Math.sin(t / 420 + s.x) * 0.12 : 1;
       if (lit) light(s.on ? '#ffe9b0' : s.color, x, y, r * 2.7 * pulse, s.a * 0.8);
       g.globalAlpha = s.a;
-      const half = halfOf(s.r) * now.k * (s.named && !focus ? 1.06 : 1);
+      const half = halfOf(s.r) * now.k * grow * (s.named && !focus ? 1.06 : 1);
       const big = now.k * dpr > SMALL * 1.15 ? this.close(s) : null;
       if (big) g.drawImage(big, x - half, y - half, 2 * half, 2 * half);
       else {
@@ -761,7 +879,8 @@ export class SkillTree {
       }
     }
     // ---- the names, over everything
-    for (const s of this.stars) {
+    // (they wait for the burst to end)
+    for (const s of this.burstAt ? [] : this.stars) {
       if (s.la < 0.02 || s.a < 0.02) continue;
       const [x, y] = this.put(s.x, s.y);
       if (off(x, y, 160)) continue;
@@ -770,12 +889,9 @@ export class SkillTree {
         continue;
       }
       const pic = label(s.label);
-      const z = Math.max(11.5, Math.min(24, 19 * now.k)) / LABEL_PX;
-      const [lw, lh] = [pic.width * z, pic.height * z];
+      const n = nameBox(s, now.k);
       g.globalAlpha = s.la * Math.min(1, s.a * 1.1);
-      // an end's name stands beside it, the others' under (a path's first step over it, where its twin is below)
-      if (s.kind === 'n3') g.drawImage(pic, x + s.r * now.k + 2, y - lh / 2, lw, lh);
-      else g.drawImage(pic, x - lw / 2, s.key.endsWith(':a') ? y - s.r * now.k - lh + 4 : y + s.r * now.k - 1, lw, lh);
+      g.drawImage(pic, x + n.x, y + n.y, n.w, n.h);
     }
     return fading || this.more;
   }

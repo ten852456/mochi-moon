@@ -141,6 +141,8 @@ export interface PickSide {
   /** from the passive skills that only this mode has (board.ts PICK_PASSIVES; ppm): max HP lost at every cast, hit damage given back as HP */
   castCost?: number;
   leech?: number;
+  /** more max HP, from a rune (runes.ts; ppm) */
+  hp?: number;
   /** heal once, the first time HP falls under a line (PICK_NUM.windAt) */
   wind?: boolean;
 }
@@ -442,6 +444,7 @@ export function makeFighter(b: Build, side: Side, day: number, pick?: PickSide):
   let maxHp = hooks.maxHp ? hooks.maxHp(hpFor(day)) : hpFor(day);
   if (relics.has('ironhide')) maxHp = mulP(maxHp, ONE + P(T['relic.ironhide']));
   if (relics.has('glasscannon')) maxHp = Math.max(1, mulP(maxHp, P(T['relic.glassHp'])));
+  if (pick?.hp) maxHp = mulP(maxHp, ONE + pick.hp);
   const worthMul = hooks.worth ? P(hooks.worth()) : ONE;
   const rawWorth = worthOf(b.skills.filter((k) => SKILLS[k.id]));
   const start = (hooks.startShield ? hooks.startShield(0, maxHp) : 0) + (relics.has('bastion') ? mulP(maxHp, P(T['relic.bastion'])) : 0)

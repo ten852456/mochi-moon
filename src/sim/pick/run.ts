@@ -13,7 +13,7 @@ import { Rng, hashSeed } from '../rng';
 import { START_HP, WIN_TARGET, damageFor } from '../run';
 import { SKILLS, SKILL_LIST, isEngine, lvOf, nextVariants } from '../skills';
 import { LINES, type Line } from '../types';
-import { FRIEND, HEXES, PASSIVES, PICK_PASSIVES, TIER, linkOf, linksOf, teamFight, typeOf, type Placed, type Team } from './board';
+import { FRIEND, HEXES, PASSIVES, PICK_PASSIVES, TIER, linkOf, linksOf, runesOf, teamFight, typeOf, type Placed, type Team } from './board';
 
 export * from './board';
 
@@ -56,7 +56,7 @@ export interface Card extends Placed {
 // ---------------- the 3 unique traits of each hero ----------------
 /** what a unique trait does. Each hero's three, in the order they are sold; all three bought = the Ultimate */
 export type Fx =
-  | 'moreOwn' | 'corruptOwn' | 'freeOwn' | 'coin' | 'cheapRandom' | 'freeStock' | 'firstUp' | 'cheapChosen' | 'freeAny' | 'shuffle' | 'twoOfThree'
+  | 'moreOwn' | 'corruptOwn' | 'freeOwn' | 'coin' | 'cheapRandom' | 'firstUp' | 'cheapChosen' | 'freeAny' | 'shuffle' | 'twoOfThree'
   | 'firstBuy' | 'freeClean' | 'lossCoins' | 'corrupted' | 'lossPick' | 'cursed' | 'cursedCombo' | 'keep' | 'keepRound' | 'keepUp' | 'shuffleMore' | 'wideShuffle'
   | 'savings' | 'skipMore' | 'carry';
 export const UNIQUES: Record<string, readonly [Fx, Fx, Fx]> = {
@@ -68,7 +68,7 @@ export const UNIQUES: Record<string, readonly [Fx, Fx, Fx]> = {
   thornguard: ['moreOwn', 'cursed', 'cursedCombo'],
   witch: ['keep', 'keepRound', 'keepUp'],
   chrono: ['shuffle', 'shuffleMore', 'wideShuffle'],
-  luckycat: ['coin', 'cheapRandom', 'freeStock'],
+  luckycat: ['coin', 'cheapRandom', 'firstBuy'],
   sage: ['savings', 'skipMore', 'carry'],
 };
 export const PICK_HEROES = Object.keys(UNIQUES);
@@ -116,8 +116,6 @@ export const NUM = {
   /** a deal lasts this round and the next, a quest the next two fights */
   rounds: 2,
   quickSecs: 10, combos: 5, colors: 6,
-  /** new stock: its first price in a round, and how much more every time */
-  stock: 2, stockMore: 1,
 } as const;
 export const QUEST_COINS = { hunt: 20, streak: 14, quick: 9, combos: 9, colors: 9, darkWin: 10, saver: 8 } as const;
 type QuestId = keyof typeof QUEST_COINS;
@@ -166,8 +164,6 @@ export interface PickRun {
   bonusOpen: boolean;
   traits: Trait[];
   deals: Deal[];
-  /** new stock bought this round */
-  stocked: number;
   /** unique traits bought (they stay counted when one is removed) */
   uniques: number;
   shuffles: number;
@@ -204,6 +200,8 @@ export const deal = (s: PickRun, id: TraitId) => s.deals.find((d) => d.id === id
 export const fx = (s: PickRun, f: Fx) => s.traits.some((t) => t.id === 'unique' && UNIQUES[s.hero][t.n!] === f && live(s, t));
 export const nextFx = (s: PickRun, n: number): Fx => UNIQUES[s.hero][n];
 export const links = (s: PickRun) => linksOf(s.board, fx(s, 'cursedCombo'));
+/** the runes its Combos draw */
+export const runes = (s: PickRun) => runesOf(links(s));
 export const link = (s: PickRun, i: number) => linkOf(s.board, i, fx(s, 'cursedCombo'));
 /** what something costs now: the % traits one after the other, rounded down, then Knight's 1 less on the first buy of a round. Never under 1 */
 export function price(s: PickRun, base: number, drop = false): number {
@@ -236,7 +234,7 @@ export const freeHexes = (s: PickRun) => s.board.map((k, i) => (!k && isOpen(s, 
 export function newPickRun(hero: string, seed: number): PickRun {
   const s: PickRun = {
     hero, seed, roll: 0, round: 0, hp: START_HP, wins: 0, coins: 0, picks: 0, picked: 0, offer: [], board: HEXES.map(() => null), bonusOpen: false,
-    traits: [], deals: [], stocked: 0, uniques: 0, shuffles: 0, freeDiscards: 0, freeCleans: 0, blood: 0, bleeds: 0, bought: false, two: false, keep: null, lastLost: false, market: [], out: [], hand: null, phase: 'pick',
+    traits: [], deals: [], uniques: 0, shuffles: 0, freeDiscards: 0, freeCleans: 0, blood: 0, bleeds: 0, bought: false, two: false, keep: null, lastLost: false, market: [], out: [], hand: null, phase: 'pick',
   };
   beginRound(s);
   return s;
@@ -270,7 +268,6 @@ export function beginRound(s: PickRun) {
   s.picks = PICKS + (fx(s, 'carry') ? Math.min(CARRY_MAX, s.picks) : 0) + (s.lastLost && fx(s, 'lossPick') ? 1 : 0) + (has(s, 'lastStand') && s.hp <= NUM.lastStand ? 1 : 0) + (deal(s, 'extraPick') ? 1 : 0);
   s.picked = 0;
   s.out = [];
-  s.stocked = 0;
   s.bought = false;
   s.two = s.round % 3 === 0 && fx(s, 'twoOfThree');
   s.hand = null;
@@ -621,17 +618,6 @@ export function rollMarket(s: PickRun) {
   for (const k of ['luck', ...KINDS, rng.pick(KINDS.slice(1))] as Kind[]) show(k);
   s.market.sort((a, b) => KINDS.indexOf(TRAITS[a.id].kind) - KINDS.indexOf(TRAITS[b.id].kind));
 }
-/** new goods on the shelf before the next round; dearer every time */
-export const stockCost = (s: PickRun) => (fx(s, 'freeStock') && !s.stocked ? 0 : price(s, NUM.stock + NUM.stockMore * s.stocked));
-export function restock(s: PickRun): Err {
-  if (s.hand) return 'busy';
-  const cost = stockCost(s);
-  if (poor(s, cost)) return 'coins';
-  spend(s, cost);
-  s.stocked++;
-  rollMarket(s);
-  return null;
-}
 /** different types among the skills on the board */
 export const colorsOf = (s: PickRun) => new Set(s.board.filter((k) => k?.kind === 'skill').map((k) => typeOf(k!))).size;
 
@@ -886,7 +872,7 @@ export function fight(s: PickRun, foe: Team = teamOf(foeRun(s.round, hashSeed(s.
 /** one action as it is sent to the server; Fight is not here (the server chooses the opponent) */
 export type Op =
   | { op: 'take'; i: number; path?: string } | { op: 'place'; hex: number } | { op: 'cancel' } | { op: 'move'; from: number; to: number }
-  | { op: 'skip' } | { op: 'shuffle' } | { op: 'bleed' } | { op: 'restock' } | { op: 'keep'; i: number } | { op: 'discard'; how: 'random' | 'again' | 'chosen' | 'free' } | { op: 'discardAt'; hex: number }
+  | { op: 'skip' } | { op: 'shuffle' } | { op: 'bleed' } | { op: 'keep'; i: number } | { op: 'discard'; how: 'random' | 'again' | 'chosen' | 'free' } | { op: 'discardAt'; hex: number }
   | { op: 'passBlind' } | { op: 'buy'; i: number } | { op: 'gift'; id: GiftId } | { op: 'unique' } | { op: 'removeTrait'; i: number } | { op: 'clean'; hex: number };
 const at = (x: unknown, n: number): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) < n;
 
@@ -901,7 +887,6 @@ export function applyOp(s: PickRun, o: Op): Placed | Err {
     case 'skip': return skipPick(s);
     case 'shuffle': return shuffle(s);
     case 'bleed': return bleed(s);
-    case 'restock': return restock(s);
     case 'keep': return at(o.i, s.offer.length) ? keepCard(s, o.i) : 'empty';
     case 'discard':
       return o.how === 'random' ? discardRandom(s) : o.how === 'again' ? discardRandom(s, true) : o.how === 'chosen' ? startDiscard(s) : o.how === 'free' ? startDiscard(s, true) : 'empty';

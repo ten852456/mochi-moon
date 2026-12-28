@@ -121,7 +121,7 @@ function play(hero: string, seed: number, style: number) {
         else if (a <= 5) P.buyUnique(s);
         else if (a === 6) rng.next() < 0.6 ? P.buyOffer(s, rng.int(s.market.length)) : P.buyGift(s, rng.next() < 0.5 ? 'blind' : 'randomSkill');
         else if (a === 7 && s.traits.length > 3) P.removeTrait(s, rng.int(s.traits.length));
-        else if (a === 8) [P.shuffle, P.bleed, P.restock][rng.int(3)](s);
+        else if (a === 8) [P.shuffle, P.bleed][rng.int(2)](s);
         else if (a === 9) {
           P.keepCard(s, rng.int(s.offer.length));
           P.clean(s, rng.int(P.HEXES.length));
@@ -392,12 +392,9 @@ const at = (hero: string, n: number, round = 1, coins = 50) => {
   s = stand(own([]), 3);
   s.coins = 5;
   ok(quest('saver', s, weak) === undefined, 'saver: coins won in the fight do not count');
-  // ---- new stock: dearer every time, back to its price in the next round; Lucky Cat's first one is free
-  s = own([], { coins: 50 });
-  const c6 = s.coins;
-  ok(P.restock(s) === null && P.restock(s) === null && s.coins === c6 - 5, 'restock: 2, then 3 coins');
-  P.beginRound(s);
-  ok(P.stockCost(s) === 2 && P.stockCost(at('luckycat', 3)) === 0, 'restock: 2 again, free for Lucky Cat');
+  // ---- Lucky Cat's third trait: the first buy of a round costs 1 less
+  s = at('luckycat', 3, 3, 20);
+  ok(P.price(s, 4) === 3 && P.buyGift(s, 'randomSkill') === null && P.price(s, 4) === 4, 'Lucky Cat: only the first buy is cheaper');
   // every good is met in the market
   const met = new Set<string>();
   for (let i = 0; i < 600; i++) {
@@ -537,6 +534,49 @@ console.log(`Ultimates cast in ${locked} fights: ${Object.entries(cast).map(([h,
   const biggest = (ult: boolean) => { let n = 0; for (let i = 0; i < 20; i++) for (const e of P.teamFight(team('sage', ['tick', 'shield', 'cleanse', 'stoneskin', 'mend'], { ult }), team('knight', ['shield', 'stoneskin', 'cleanse', 'mend']), i, 30).events) if (e.type === 'damage' && e.src === 'tick' && e.t > 260) n = Math.max(n, e.amount + e.blocked); return n; };
   const [capped, free] = [biggest(false), biggest(true)];
   ok(capped > 0 && free > capped, `sage: Time still stops at 24 s (${capped} / ${free})`);
+}
+
+// ---------------- runes: shapes drawn by Combos ----------------
+{
+  const chain = (...h: number[]) => h.slice(1).map((to, i) => ({ from: h[i], to }));
+  const ids = (l: { from: number; to: number }[]) => P.runesOf(l).map((x) => x.rune.id).join();
+  ok(ids(chain(5, 0, 2)) === 'spear' && ids(chain(1, 0, 4)) === 'spear' && ids([{ from: 0, to: 5 }, { from: 0, to: 2 }]) === 'spear', 'Spear: 3 in a line, any direction, whichever skill has the Combo');
+  ok(ids(chain(5, 0, 1)) === '' && ids(chain(5, 0)) === '' && ids([]) === '', 'a bend of 3, one Combo or none is no rune');
+  ok(ids(chain(5, 0, 3, 11)) === 'bolt' && ids(chain(11, 3, 0, 5)) === 'bolt', 'Bolt: a zigzag of 4');
+  ok(ids(chain(1, 2, 3, 4)) === 'crescent' && ids(chain(3, 4, 5, 6)) === 'crescent', 'Crescent: 4 around a hexagon');
+  ok(ids([1, 3, 5].map((from) => ({ from, to: 0 }))) === 'star' && ids([2, 4, 6].map((from) => ({ from, to: 0 }))) === 'star', 'Star: 3 around 1');
+  ok(ids(chain(1, 2, 3, 4, 5, 6, 1)) === 'crescent,fullmoon', 'Full Moon: a ring of 6, and the Crescent in it');
+  // every rune anywhere: turning the whole board by a sixth changes nothing
+  const spin = P.HEXES.map(([a, b]) => P.HEXES.findIndex(([c, d]) => c === -b && d === a + b));
+  const rng = new Rng(hashSeed('runes'));
+  let woke = 0, wrong = 0;
+  for (let n = 0; n < 3000; n++) {
+    const l = P.HEXES.flatMap((_, from) => (rng.next() < 0.6 ? [{ from, to: P.TOUCH[from][Math.floor(rng.next() * P.TOUCH[from].length)] }] : []));
+    const a = ids(l);
+    if (a) woke++;
+    if (a !== ids(l.map((x) => ({ from: spin[x.from], to: spin[x.to] })))) wrong++;
+  }
+  ok(woke > 500 && wrong === 0, `a turned board has the same runes (${woke} awake, ${wrong} differ)`);
+  // what they do in the fight: found on random boards of real skills
+  const skills = SKILL_LIST.filter((d) => !d.hero).map((d) => d.id);
+  const seen = new Set<string>();
+  for (let n = 0; n < 6000 && seen.size < 4; n++) {
+    const board = P.HEXES.map((_, i) => (i < 12 ? { id: skills[Math.floor(rng.next() * skills.length)], kind: 'skill' as const, v: '' } : null));
+    const team = { hero: 'pyro', board, ult: false };
+    const g = P.runeGains(P.runesOf(P.linksOf(board)));
+    const side = P.sideOf(team);
+    const first = P.comboOf(board[0]!.id).e, on = !!P.linkOf(board, 0);
+    for (const x of P.runesOf(P.linksOf(board))) seen.add(x.rune.id);
+    ok((side.hp ?? 0) === g.hp * 10_000 && (side.leech ?? 0) === g.leech * 10_000, 'a rune gives its max HP and lifesteal');
+    ok(Math.abs(side.combo[0].haste - ((on && first === 'haste' ? 0.2 : 0) + g.haste / 100)) < 1e-9, 'a rune cuts every cooldown');
+    ok(Math.abs(side.combo[0].power - ((on && first === 'power' ? 1.15 : 1) * (100 + g.power)) / 100) < 1e-9, 'a rune makes every skill stronger');
+    if (g.hp && n < 400) {
+      const none = { ...team, board: P.HEXES.map((_, i) => (i ? null : board[0])) };
+      const f = P.teamFight(team, none, 1, 5);
+      ok(Math.abs(f.maxHp[0] / f.maxHp[1] - (1 + g.hp / 100)) < 0.01, `more max HP in the fight (${f.maxHp})`);
+    }
+  }
+  ok(seen.size >= 4, `random boards wake the four usual runes (${[...seen]})`);
 }
 
 // ---------------- whatever a client sends ----------------

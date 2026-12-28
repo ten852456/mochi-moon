@@ -8,21 +8,20 @@ import { HASTE_BONUS, POWER_BONUS } from '../links';
 import { RELICS, RELICS_BY_ID } from '../relics';
 import { SKILLS, SKILL_ROLE, hits, isEngine } from '../skills';
 import type { Build, CombatResult, Line } from '../types';
+import { HEXES } from './hexes';
+import { runeGains, runesOf } from './runes';
+
+export { HEXES };
+export * from './runes';
 
 /** Bump when a rule, number or price of this mode changes: open runs and saved boards of another version are dropped */
-export const PICK_VERSION = 4;
+export const PICK_VERSION = 5;
 
 /** the second type each hero's type goes with (the bonus hexagon and half of the Combos ask for it) */
 export const FRIEND: Record<Line, Line> = {
   hit: 'poison', dodge: 'hit', shield: 'heal', heal: 'hit', burn: 'poison', poison: 'shield', ice: 'hit', wind: 'ice', gold: 'shield', time: 'heal',
 };
 
-/** axial places: 0 = the centre, 1-6 = the inner ring, 7-18 = the outer ring, each clockwise from the upper right */
-export const HEXES: readonly (readonly [number, number])[] = [
-  [0, 0],
-  [1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1],
-  [1, -2], [2, -2], [2, -1], [2, 0], [1, 1], [0, 2], [-1, 2], [-2, 2], [-2, 1], [-2, 0], [-1, -1], [0, -2],
-];
 const AROUND = [[1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1]] as const;
 /** neighbours, clockwise from the upper right: the order a Combo looks for its partner */
 export const TOUCH: readonly number[][] = HEXES.map(([a, b]) =>
@@ -127,19 +126,22 @@ export function sideOf(t: Team): PickSide {
   const at = t.board.map((k, i) => (k?.kind === 'skill' ? i : -1)).filter((i) => i >= 0);
   const own = new Set(t.board.filter((k) => k?.kind === 'passive').map((k) => k!.id));
   const links = linksOf(t.board, t.cursedToo);
+  const rune = runeGains(runesOf(links));
+  const leech = (own.has('thirst') ? PASSIVE_NUM.leech : 0) + rune.leech;
   // whole %, added up, for every skill
-  const all = 100 + (own.has('scars') ? Math.min(PASSIVE_NUM.scarMax, PASSIVE_NUM.scar * (t.scars ?? 0)) : 0) + (own.has('bloodmoon') ? PASSIVE_NUM.moon : 0) + (own.has('starmap') ? PASSIVE_NUM.star * links.length : 0);
+  const all = 100 + (own.has('scars') ? Math.min(PASSIVE_NUM.scarMax, PASSIVE_NUM.scar * (t.scars ?? 0)) : 0) + (own.has('bloodmoon') ? PASSIVE_NUM.moon : 0) + (own.has('starmap') ? PASSIVE_NUM.star * links.length : 0) + rune.power;
   const bright = (i: number) => own.has('brightstar') && links.filter((l) => l.to === i).length >= 2;
   return {
     ...(own.has('bloodmoon') ? { castCost: PASSIVE_NUM.moonCost * 10_000 } : {}),
-    ...(own.has('thirst') ? { leech: PASSIVE_NUM.leech * 10_000 } : {}),
+    ...(leech ? { leech: leech * 10_000 } : {}),
+    ...(rune.hp ? { hp: rune.hp * 10_000 } : {}),
     ...(own.has('secondwind') ? { wind: true } : {}),
     ult: t.ult,
     corrupt: at.map((i) => t.board[i]!.special === 'corrupted'),
     combo: at.map((i) => {
       const l = linkOf(t.board, i, t.cursedToo);
       const e = l && comboOf(t.board[i]!.id).e;
-      return { dmg: e === 'dmg' ? COMBO_DMG : 0, power: ((e === 'power' ? 1 + POWER_BONUS : 1) * (all + (bright(i) ? PASSIVE_NUM.bright : 0))) / 100, haste: e === 'haste' ? HASTE_BONUS : 0, to: l ? at.indexOf(l.to) : -1 };
+      return { dmg: e === 'dmg' ? COMBO_DMG : 0, power: ((e === 'power' ? 1 + POWER_BONUS : 1) * (all + (bright(i) ? PASSIVE_NUM.bright : 0))) / 100, haste: (e === 'haste' ? HASTE_BONUS : 0) + rune.haste / 100, to: l ? at.indexOf(l.to) : -1 };
     }),
   };
 }

@@ -49,16 +49,15 @@ small { font-size: 13px; }
 #tip { position: fixed; z-index: 15; width: max-content; max-width: min(290px, 80vw); padding: 10px 14px; border-radius: 14px; background: #120b28; border: 2.5px solid var(--c); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); font-size: 14px; pointer-events: none; }
 #tip b { font: 500 17px/1.2 Mitr, Kanit, sans-serif; }
 #tip small { color: var(--c); }
-#tip .cb { color: var(--moon); }
 #tip .go-in { color: var(--soft); font-size: 12.5px; }
 
 /* ---------- the merchant's stall: the market has its own place ---------- */
 #shop { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.3s; background: linear-gradient(rgba(38, 17, 34, 0.5), rgba(38, 17, 34, 0.66)), url('/assets/img/bg-shop.webp') center / cover; }
 .in-market #shop { opacity: 1; }
 .in-market #tree { opacity: 0; transform: scale(1.5) translateY(-9%); }
-#tree { transition: opacity 0.4s, transform 0.55s cubic-bezier(0.3, 0.7, 0.2, 1); }
+#tree { transition: opacity 0.4s, transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); }
 /* the town lies under the sky: going to the market dives into it, leaving rises out of it */
-#shop { transform: translateY(16%) scale(1.22); transition: opacity 0.35s, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+#shop { transform: translateY(38%) scale(1.35); transition: opacity 0.4s, transform 0.75s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .in-market #shop { transform: none; }
 .in-market { --panel: #4b2c33; --panel-2: #67404a; --soft: #f0d9ca; }
 .in-market .plain { background: rgba(58, 30, 38, 0.92); border-color: #a06f5c; }
@@ -82,8 +81,22 @@ small { font-size: 13px; }
 #gone > .play { position: absolute; inset: 0; padding: 0; }
 #gone :is(.left, .mid) { animation: off-up 0.24s both ease-in; }
 #gone .go-market-cards :is(.left, .mid), #gone .go-market-tree :is(.left, .mid) { animation-name: off-down; }
-#gone .go-cards-tree .left { animation-name: off-left; }
-#gone .go-cards-tree .mid { animation-name: off-down; }
+#gone .go-cards-tree .left { animation: off-left 0.4s both cubic-bezier(0.5, 0, 0.9, 0.5); }
+/* into the tree: the cards are thrown aside, each its own way */
+#gone .go-cards-tree .mid { animation: off-late 0.6s both; }
+#gone .go-cards-tree :is(.card, .done) { animation: scatter 0.5s calc(var(--i, 1) * 0.035s) both cubic-bezier(0.45, -0.35, 0.8, 0.5); }
+#gone .go-cards-tree :is(.mid-h, .mid-f) { animation: off-late 0.18s both; }
+#gone .go-cards-tree .card { --out: 0; } #gone .go-cards-tree .card[data-card='0'] { --out: -1; } #gone .go-cards-tree .card[data-card='2'] { --out: 1; } #gone .go-cards-tree .card[data-card='3'] { --out: 1.6; }
+@keyframes scatter { to { opacity: 0; transform: translate(calc(var(--out, 0) * 38vw), 62vh) rotate(calc(var(--out, 0) * 34deg + 6deg)) scale(0.7); } }
+@keyframes off-late { 70% { opacity: 1; } to { opacity: 0; } }
+/* out of the market: the awning rolls up, the stall tips over and stays behind in the town */
+#gone :is(.go-market-cards, .go-market-tree) .mid { animation: off-late 0.55s both; }
+#gone :is(.go-market-cards, .go-market-tree) .left { animation: off-down 0.24s both ease-in; }
+#gone :is(.go-market-cards, .go-market-tree) .awning { transform-origin: top; animation: roll-up 0.2s both ease-in; }
+#gone :is(.go-market-cards, .go-market-tree) .shelves { transform-origin: 20% 100%; animation: tip-over 0.36s 0.03s both cubic-bezier(0.5, 0, 0.9, 0.6); }
+#gone :is(.go-market-cards, .go-market-tree) .peek { transform-origin: 80% 100%; animation: tip-over 0.3s both cubic-bezier(0.5, 0, 0.9, 0.6); }
+@keyframes roll-up { to { transform: scaleY(0); } }
+@keyframes tip-over { to { opacity: 0; transform: translateY(85vh) rotate(-9deg) scale(0.9); } }
 @keyframes off-up { to { opacity: 0; transform: translateY(-90px) scale(0.94); } }
 @keyframes off-down { to { opacity: 0; transform: translateY(150px) scale(0.96); } }
 @keyframes off-left { to { opacity: 0; transform: translateX(-120px); } }
@@ -97,14 +110,23 @@ small { font-size: 13px; }
 :is(.in-cards-market, .in-tree-market) :is(.say, .mkt, .ult) { animation: show 0.3s 0.25s backwards; }
 .offer:nth-child(2) { --n: 1; } .offer:nth-child(3) { --n: 2; } .offer:nth-child(4) { --n: 3; } .offer:nth-child(5) { --n: 4; } .offer:nth-child(6) { --n: 5; } .offer:nth-child(7) { --n: 6; } .offer:nth-child(8) { --n: 7; }
 /* the cards come down from the sky, or back up in front of the tree. Not the stage: the camera measures it */
-:is(.in-market-cards, .in-tree-cards) :is(.card, .done) { animation: from-sky 0.45s backwards cubic-bezier(0.2, 1.1, 0.4, 1); animation-delay: calc(0.1s + var(--i, 0) * 0.06s); }
-.in-tree-cards :is(.card, .done) { animation-name: rise; }
+:is(.in-market-cards, .in-tree-cards) :is(.card, .done) { animation: from-sky 0.68s backwards cubic-bezier(0.2, 0.9, 0.3, 1); animation-delay: calc(0.16s + var(--i, 0) * 0.09s); }
+.in-tree-cards :is(.card, .done) { animation-name: gather; animation-delay: calc(0.05s + var(--i, 0) * 0.07s); }
+/* the picture lands a moment after its card */
+:is(.in-market-cards, .in-tree-cards) .card .art { animation: land 0.45s backwards cubic-bezier(0.3, 1.8, 0.5, 1); animation-delay: calc(0.5s + var(--i, 0) * 0.09s); }
+.in-tree-cards .card { --out: 0; } .in-tree-cards .card[data-card='0'] { --out: -1; } .in-tree-cards .card[data-card='2'] { --out: 1; } .in-tree-cards .card[data-card='3'] { --out: 1.6; }
 :is(.in-market-cards, .in-tree-cards) :is(.mid-h, .mid-f, .say, .mkt, .ult) { animation: show 0.3s 0.2s backwards; }
-:is(.in-market-cards, .in-tree-cards) .who { animation: hop 0.55s 0.08s backwards ease-out; }
+.in-market-cards .who { animation: launch 0.85s 0.2s backwards; }
+.in-market-cards :is(.card, .done) { animation-delay: calc(0.26s + var(--i, 0) * 0.09s); }
+.in-market-cards .card .art { animation-delay: calc(0.6s + var(--i, 0) * 0.09s); }
+.in-tree-cards .who { animation: hop 0.6s 0.08s backwards ease-out; }
 .in-cards-tree, .in-market-tree { animation: none; }
-.explore.fresh > * { animation: show 0.35s 0.2s backwards; }
+.explore.fresh > * { animation: show 0.35s 0.45s backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(130px); } }
-@keyframes from-sky { from { opacity: 0; transform: translateY(-110px) rotate(-3deg); } }
+@keyframes from-sky { 0% { opacity: 0; transform: translateY(-75vh) rotate(-16deg) scale(0.75); } 25% { opacity: 1; } 62% { transform: translateY(16px) rotate(2deg) scale(1.02, 0.97); } 82% { transform: translateY(-5px) rotate(-0.6deg); } 100% { transform: none; } }
+@keyframes gather { 0% { opacity: 0; transform: translate(calc(var(--out, 0) * 30vw), 60vh) rotate(calc(var(--out, 0) * 28deg)) scale(0.75); } 30% { opacity: 1; } 68% { transform: translateY(-14px) rotate(calc(var(--out, 0) * -2deg)) scale(1.02); } 100% { transform: none; } }
+@keyframes land { from { transform: scale(0.55); } }
+@keyframes launch { 0% { opacity: 0; transform: translateY(75vh) scale(0.8, 1.25); animation-timing-function: cubic-bezier(0.1, 0.7, 0.3, 1); } 20% { opacity: 1; } 55% { transform: translateY(-46px) scale(0.94, 1.08) rotate(-5deg); animation-timing-function: ease-in; } 78% { transform: translateY(0) scale(1.1, 0.88); } 90% { transform: translateY(-7px) scale(0.98, 1.03); } 100% { transform: none; } }
 @keyframes unroll { from { transform: scaleY(0); } }
 @keyframes pop { from { opacity: 0; transform: scale(0.6); } }
 @keyframes swing { 0% { transform: rotate(-24deg); } 30% { transform: rotate(15deg); } 60% { transform: rotate(-8deg); } 82% { transform: rotate(4deg); } }
@@ -156,6 +178,13 @@ small { font-size: 13px; }
 .mkt { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; min-height: 48px; border: 2.5px solid var(--ink); border-radius: var(--r); background: var(--lav); color: var(--plum); font-weight: 600; box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.5), 0 3px 0 var(--ink); }
 .mkt:disabled { background: #3b315f; color: var(--soft); box-shadow: none; }
 .purse { font-size: 18px; white-space: nowrap; }
+.mkt small { display: block; font-size: 12px; font-weight: 400; line-height: 1.2; }
+.mkt span { line-height: 1.2; text-align: left; }
+/* a skill point: a violet diamond, the same one as over the cards; round and gold is always a coin */
+.pt { display: inline-block; width: 12px; height: 12px; margin: 0 8px 1px 0; rotate: 45deg; border-radius: 3px; background: #8f5bf0; border: 2px solid var(--ink); }
+.sh-h .purse { padding: 2px 11px; border-radius: 99px; background: rgba(20, 8, 14, 0.5); color: var(--gold); }
+/* the market's board is for looking, until a sale asks for a skill */
+.in-market .play:not(.hands) .hex { cursor: default; }
 .ult { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 8px 12px 9px; text-align: left; border: 2px solid color-mix(in srgb, var(--own) calc(var(--lv) * 30%), #5a4c8f); border-radius: 16px; background: rgba(27, 20, 56, 0.8); }
 .ult.l0 { --lv: 0; } .ult.l1 { --lv: 1; } .ult.l2 { --lv: 2; } .ult.l3 { --lv: 3; --own: #ffd05e; }
 .ult.l3 { box-shadow: 0 0 16px rgba(255, 208, 94, 0.5); }
@@ -179,10 +208,10 @@ small { font-size: 13px; }
 .mid-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mid-h h2 { font-size: 26px; }
 .left-n { color: var(--soft); white-space: nowrap; }
-.left-n i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--moon); margin-right: 3px; }
-.left-n i.on { background: var(--moon); }
+.left-n i { display: inline-block; width: 12px; height: 12px; rotate: 45deg; border-radius: 3px; border: 2px solid #b78bff; margin-right: 8px; }
+.left-n i.on { background: #b78bff; }
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; height: min(306px, 46vh); flex: none; }
-.card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 13px 14px 12px; min-height: 0; overflow: hidden; background: var(--panel-2); border: 3px solid var(--ink); border-top: 8px solid var(--c); border-radius: 20px; box-shadow: 0 5px 0 var(--ink); transition: transform 0.14s, box-shadow 0.14s; }
+.card { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 13px 14px 12px; min-height: 0; overflow: hidden; background: var(--panel-2); border: 3px solid var(--ink); border-top: 8px solid var(--c); border-radius: 20px; box-shadow: 0 5px 0 var(--ink); transition: transform 0.14s, box-shadow 0.14s; }
 button.card { touch-action: none; }
 button.card:hover, button.card:focus-visible { transform: translateY(-5px); box-shadow: 0 10px 0 var(--ink); }
 .cards.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -192,16 +221,60 @@ button.card:hover, button.card:focus-visible { transform: translateY(-5px); box-
 .pin { position: absolute; top: -13px; right: 8px; z-index: 2; padding: 5px 11px; font: 500 13px Kanit, sans-serif; color: var(--cream, #fff6e9); background: var(--panel-2); border: 2.5px solid var(--ink); border-radius: 99px; }
 .pin.on { background: #8fd8ff; color: #1d2b4a; }
 .pin:disabled { opacity: 0.4; }
-.card .art { flex: 0 1 auto; min-height: 44px; display: grid; place-items: center; }
-.card .art img { width: 86px; max-height: 100%; aspect-ratio: 1; object-fit: contain; }
+/* the picture gives its room to the words when a card has many */
+.card .art { --a: 76px; position: relative; flex: 0 1 var(--a); width: 100%; min-height: 30px; display: grid; place-items: center; }
+.card .art img { position: absolute; inset: 0; margin: auto; height: 100%; max-width: 100%; aspect-ratio: 1; object-fit: contain; }
 .pico { font-size: 48px; line-height: 1.2; }
 .nm { font-size: 21px; line-height: 1.2; }
 .ty { color: var(--c); font-size: 14px; }
-.tx { font-size: 15px; color: #ece4fb; flex: 1 0 auto; text-wrap: pretty; }
+.tx { align-self: stretch; font-size: 17px; line-height: 1.25; color: #ece4fb; flex: 1 0 auto; text-wrap: pretty; }
+/* what a skill does: icons in one column, words in the next, always in this order; the numbers carry the group's colour */
+.facts { display: grid; gap: 4px; text-align: left; }
+.fact { display: grid; grid-template-columns: 1.45em minmax(0, 1fr); gap: 0 0.35em; }
+.fact > i { font-style: normal; font-size: 0.95em; text-align: center; }
+.fact .v > span { display: block; }
+.fact strong { font-weight: 600; color: var(--f); }
+.dmg { --f: #ffb0a8; }
+.fact.burn { --f: #ffa04d; }
+.fact.poison { --f: #c08bff; }
+/* swords: steel, burning, poisoned */
+.sw { width: 1.42em; height: 1.42em; margin: -0.1em 0 -0.25em; vertical-align: middle; overflow: visible; }
+.sw .bl { fill: #eef2ff; stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
+.sw .gr { fill: none; stroke: #d9a860; stroke-width: 2.8; stroke-linecap: round; }
+:is(.burn, .poison) .sw .bl { fill: var(--f); }
+.sw .em { fill: var(--f); stroke: var(--ink); stroke-width: 2.6; paint-order: stroke; }
+.kw { white-space: nowrap; text-decoration: underline dotted; text-decoration-thickness: 1.5px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--f) 75%, transparent); }
+/* a card is narrow: a long keyword may take two lines */
+.card .kw { white-space: normal; }
+/* what the keywords mean, one line each */
+.kws { display: grid; gap: 4px; text-align: left; font-size: 14.5px; line-height: 1.3; color: #ddd3f5; }
+.kws b, #tip .kws b, .d-t .kws b, .info .kws b { font: 600 1em/1.3 Kanit, sans-serif; color: var(--moon); }
+.detail .kws { margin-top: 5px; }
+.learn { display: none; }
+.def { --f: #a5d0ff; }
+.util { --f: #e2c4ff; }
+.every { --f: #ece4fb; color: var(--soft); white-space: nowrap; }
+/* on a card: its type, and how often it works */
+.tyl { display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 14.5px; }
+.tyl .every { display: flex; gap: 3px; }
+/* one running text for small places */
+.facts.line { display: inline; }
+.line :is(.fact, .v, .v > span) { display: inline; }
+.line .fact > i { margin-right: 0.3em; }
+.line .v > span:not(:last-child)::after { content: ', '; }
+.line .fact:not(:last-child)::after { content: ' '; margin-right: 0.5em; }
+/* the Combo of a new skill: the type it wants to touch, in that type's colour */
+.want { align-self: stretch; padding: 5px 6px; border-radius: 11px; border: 2px dashed var(--w); background: rgba(20, 13, 44, 0.55); font-size: 13.5px; line-height: 1.25; color: #ece4fb; }
+.want .kw { color: var(--w); font-weight: 600; white-space: nowrap; }
+.want strong { display: block; font-weight: 600; }
+/* the type a Combo wants beside it */
+.ci { width: 1.5em; height: 1.5em; vertical-align: -0.4em; display: inline-block; }
 .ft { min-height: 28px; }
+.ft:empty { display: none; }
 .tag { display: inline-block; padding: 3px 11px; border-radius: 10px; font-size: 13.5px; font-weight: 600; color: var(--plum); background: var(--lav); }
 .tag.up { background: var(--mint); }
 .tag.combo { background: var(--moon); }
+.ft:has(.combo) { position: absolute; top: 5px; right: 6px; min-height: 0; }
 .tag.own-s { background: var(--peach); }
 .tag.passive { background: none; color: var(--soft); font-weight: 400; }
 .tag.need { background: none; color: var(--red); }
@@ -313,12 +386,36 @@ span.when.when { color: var(--moon); font-size: 13px; }
 /* one size and one place in every view: whatever is written under it has a fixed height */
 .right { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 0; padding: 10px 12px 12px; border-radius: 22px; background: rgba(20, 13, 43, 0.62); }
 .r-h { display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; }
+.runes { display: flex; gap: 3px; align-items: center; align-self: center; padding: 2px 6px; border-radius: 999px; pointer-events: auto; }
+.runes:is(:hover, .sel) { background: rgba(255, 227, 163, 0.14); }
+.runes i { display: block; width: 24px; height: 24px; }
+.rs { display: block; width: 100%; height: 100%; overflow: visible; }
+.rs path { fill: none; stroke: #7466a8; stroke-width: 2; }
+.rs circle { fill: #7466a8; }
+.on > .rs path { stroke: var(--moon); }
+.on > .rs circle { fill: var(--moon); }
+.on > .rs { filter: drop-shadow(0 0 4px #ffc94d); }
+.runes-l p { margin: 0 0 5px; color: var(--soft); font-size: 13.5px; }
+.runes-l ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.runes-l li { display: grid; grid-template-columns: 24px auto 1fr; gap: 9px; align-items: center; color: var(--soft); }
+.runes-l .rs { width: 24px; height: 24px; }
+.runes-l b, #tip .runes-l b { font: 600 15px/1.3 Kanit, sans-serif; color: #ece4fb; }
+.runes-l span { text-align: right; }
+.runes-l li.on :is(b, span), #tip .runes-l li.on b { color: var(--moon); }
+.runes-l :is(b, span) { white-space: nowrap; }
+/* opened by a tap or a click: a small sheet under the signs, over the board */
+.info.runes-p { position: absolute; left: auto; right: 12px; top: 46px; bottom: auto; width: min(290px, calc(100% - 24px)); height: auto; max-height: none; display: block; padding: 10px 14px; border-radius: 14px; background: #120b28; border: 2.5px solid var(--moon); z-index: 4; }
+.r-h b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-h :is(.runes, .cn) { flex: none; }
 .cn { color: var(--soft); font-size: 14px; }
 .cn.on { color: var(--moon); font-weight: 600; }
 .board { width: 100%; flex: 1 1 0; min-height: 150px; max-height: 500px; user-select: none; -webkit-user-select: none; }
 .hex { cursor: pointer; touch-action: none; }
 .hex path { fill: rgba(38, 29, 75, 0.92); stroke: #5a4c8f; stroke-width: 2.5; stroke-dasharray: 6 5; transition: fill 0.12s; }
-.hex.full path { fill: var(--panel-2); stroke: var(--c); stroke-width: 3; stroke-dasharray: none; }
+.hex.full path { fill: var(--panel-2); stroke: color-mix(in srgb, var(--c) 50%, var(--panel-2)); stroke-width: 3; stroke-dasharray: none; }
+/* its Combo is active: a bright edge, and light behind its picture */
+.hex.pulses path { stroke: var(--c); stroke-width: 4; }
+.hex.full { cursor: grab; }
 .hex.shut { cursor: default; }
 .hex.shut path { fill: rgba(27, 20, 56, 0.7); stroke: #3c3163; }
 .hex text { text-anchor: middle; fill: var(--soft); font: 400 13px Kanit, sans-serif; pointer-events: none; }
@@ -340,15 +437,26 @@ span.when.when { color: var(--moon); font-size: 13px; }
 .hex.drop path { stroke: var(--red); stroke-width: 4; }
 .hex:focus-visible { outline: none; }
 .hex:focus-visible path { stroke: var(--cream); stroke-width: 5; }
-.link { pointer-events: none; }
-.lk { stroke-width: 7; stroke-linecap: round; }
-.link circle { stroke: var(--ink); stroke-width: 1.5; }
+.bond { pointer-events: none; }
+/* an active Combo, once per BEAT_MS: a spark runs along the bond into the skill, whose picture beats like a heart and sends out a wave */
+.hex.pulses :is(image, .lit) { transform-box: fill-box; transform-origin: center; animation: heartbeat 1.6s var(--beat, 0s) infinite ease-in-out; }
+@keyframes heartbeat { 0%, 40%, 100% { transform: scale(1); } 10% { transform: scale(1.13); } 20% { transform: scale(1.01); } 30% { transform: scale(1.07); } }
+.wave { fill: none; stroke: var(--c); stroke-width: 4; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; animation: wave 1.6s var(--beat, 0s) infinite ease-out; }
+@keyframes wave { 0% { opacity: 1; transform: scale(1); } 45%, 100% { opacity: 0; transform: scale(1.5); } }
+.bond.golden path:not(.bond-b, .spark) { stroke: #ffd36e !important; stroke-width: 5; }
+.bond.golden .bond-b { stroke: rgba(255, 201, 77, 0.45); stroke-width: 13; }
+/* a skill in a rune: a ring of runic marks turns around its picture */
+.rune-c { fill: none; stroke: #ffe3a3; stroke-width: 3.5; stroke-dasharray: 2.4 3.1 7 3.7; pointer-events: none; transform-box: fill-box; transform-origin: center; animation: turn 14s var(--turn, 0s) infinite linear; }
+.bond .spark { stroke: #fff; stroke-width: 5; stroke-dasharray: 11 100; stroke-dashoffset: -34; animation: spark 1.6s var(--beat, 0s) infinite linear; }
+@keyframes spark { 0%, 62% { stroke-dashoffset: -34; } 100% { stroke-dashoffset: 11; } }
+.bond path { stroke-width: 4; }
+.bond .bond-b { stroke: var(--panel-2); stroke-width: 8; }
 .under { flex: none; height: 104px; }
-.info { height: 100%; overflow-y: auto; font-size: 14px; color: #ece4fb; }
+.info { height: 100%; overflow-y: auto; font-size: 15px; color: #ece4fb; }
 .info.quiet { color: var(--soft); text-align: center; display: grid; place-items: center; }
 .info b { font-size: 16px; color: var(--cream); }
-.info .cb { color: var(--soft); }
-.info .cb.on { color: var(--moon); }
+:is(.info, #tip) .cb { color: var(--soft); }
+:is(.info, #tip) .cb.on { color: var(--moon); }
 .info p.corrupted { color: #ff9fae; }
 .info p.cursed { color: #c9a8ff; }
 .held-i { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
@@ -401,11 +509,11 @@ dd em { color: var(--soft); font-style: normal; }
 .ly-h { display: flex; align-items: center; gap: 12px; }
 .ly-h h2 { flex: 1; font-size: 24px; text-shadow: 0 2px 6px var(--ink); }
 .map { position: relative; flex: 1; min-height: 0; margin: 8px 0; }
-.map svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.map path { fill: none; stroke: var(--c); stroke-width: 5; vector-effect: non-scaling-stroke; opacity: 0.4; }
-.map path.on { stroke-width: 9; opacity: 1; }
-.map path.can { stroke-width: 7; opacity: 0.95; stroke-dasharray: 11 8; }
-.map path.gone { opacity: 0.12; }
+.map > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.map > svg path { fill: none; stroke: var(--c); stroke-width: 5; vector-effect: non-scaling-stroke; opacity: 0.4; }
+.map > svg path.on { stroke-width: 9; opacity: 1; }
+.map > svg path.can { stroke-width: 7; opacity: 0.95; stroke-dasharray: 11 8; }
+.map > svg path.gone { opacity: 0.12; }
 /* the middle of the ball sits on the spot, the words hang beside or under it */
 .node { position: absolute; display: flex; align-items: center; gap: 12px; text-align: left; translate: calc(var(--b) / -2) -50%; }
 .ball { position: relative; flex: none; width: var(--b); height: var(--b); border-radius: 50%; background: var(--night); border: 4px solid var(--c); display: grid; place-items: center; }
@@ -416,8 +524,12 @@ dd em { color: var(--soft); font-style: normal; }
 .node.lv2 { --b: 78px; }
 .node.lv3 { --b: 60px; }
 .nt { flex: none; width: 210px; text-shadow: 0 1px 4px var(--ink), 0 0 10px var(--ink); }
-.nt b { display: block; font: 500 18px/1.2 Mitr, Kanit, sans-serif; }
-.nt small { display: block; line-height: 1.3; color: #ddd3f5; }
+.nt b { display: inline; font: 500 18px/1.2 Mitr, Kanit, sans-serif; }
+/* the same pattern as a card: icons in one column, words beside them, the clock next to the name */
+.nt .facts { display: inline-grid; gap: 1px; }
+.nt .kw { white-space: normal; }
+.nt > .every { display: inline-flex; gap: 2px; margin-left: 7px; font-size: 14px; }
+.nt small { display: block; font-size: 15px; line-height: 1.25; color: #ece4fb; }
 /* where lines leave to the right, the words go under the ball */
 .node.lv1, .node.lv2 { flex-direction: column; gap: 5px; text-align: center; translate: -50% calc(var(--b) / -2); }
 .node.lv1 .nt { width: 170px; }
@@ -432,12 +544,14 @@ dd em { color: var(--soft); font-style: normal; }
 .fresh .node:not(.lv1) { animation: unfold 0.4s backwards cubic-bezier(0.2, 0.9, 0.3, 1.1); }
 .fresh .node.lv2 { animation-delay: 0.2s; }
 .fresh .node.lv3 { animation-delay: 0.36s; }
-.fresh .map svg { animation: show 0.4s 0.25s backwards; }
+.fresh .map > svg { animation: show 0.4s 0.25s backwards; }
 @keyframes unfold { from { opacity: 0; transform: translateX(-50px); } }
 @keyframes show { from { opacity: 0; } }
 .detail { display: flex; align-items: center; gap: 18px; min-height: 112px; padding: 14px 18px; background: var(--panel); border: 3px solid var(--ink); border-radius: 20px; box-shadow: 0 5px 0 var(--ink); }
 .detail.empty { justify-content: center; color: var(--soft); min-height: 64px; }
 .d-t { flex: 1; min-width: 0; }
+.d-t .facts { display: flex; flex-wrap: wrap; gap: 2px 22px; font-size: 16.5px; line-height: 1.25; }
+#tip .facts { font-size: 16px; line-height: 1.25; }
 .d-t b { font: 500 20px/1.2 Mitr, Kanit, sans-serif; }
 .diff { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 4px; color: var(--mint); }
 .diff .bad { color: var(--red); }
@@ -465,15 +579,28 @@ dd em { color: var(--soft); font-style: normal; }
   .terms p { padding: 3px 10px 4px; }
 }
 
+/* a short window: names on the map, words in the panel */
+@media (--wide) and (--h-md) {
+  .nt > :is(small, .every) { display: none; }
+}
+
+/* with a mouse, pointing at a skill on the board shows its keywords beside it */
+@media (--wide) and (--mouse) {
+  .held-i .kws { display: none; }
+}
+
 /* ---------- narrower desktop ---------- */
 @media (--w-4xl) {
+  .runes { gap: 1px; padding: 2px 4px; }
+  .runes i { width: 21px; height: 21px; }
+  .tx { font-size: 16px; }
+  .card .kw { font-size: 14.5px; }
   .play, .shop { grid-template-columns: 140px minmax(0, 1fr) 330px; gap: 14px; }
   .offer em i, .second { display: none; }
   .goods .offer { padding: 0 6px 6px 7px; }
   .shelves .offer em { padding: 2px 5px 3px; font-size: 11.5px; }
   .goods .buy { padding: 1px 5px; }
   .who { width: 110px; }
-  .card .art img { width: 74px; }
 }
 
 /* ---------- a phone on its side ---------- */
@@ -493,14 +620,25 @@ dd em { color: var(--soft); font-style: normal; }
   .mkt { padding: 6px 10px; min-height: 44px; font-size: 14px; }
   .mid { gap: 5px; }
   .mid-h h2 { font-size: 18px; }
+  /* a card in the hand: its keywords lie over the hero, so the board stays free */
+  .left { position: relative; }
+  .learn { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; padding: 9px 12px; border-radius: 14px; background: #120b28; border: 2px solid #5a4c8f; }
+  .learn .kws { font-size: 13.5px; gap: 3px; line-height: 1.25; }
+  .held-i .kws { display: none; }
+  .info.hold { visibility: hidden; }
+  .card .kw { font-size: 12.8px; }
+  .card .fact { grid-template-columns: 1.3em minmax(0, 1fr); gap: 0 0.25em; }
   .cards, .done { height: auto; flex: 1; min-height: 0; }
   .card { padding: 6px 8px; gap: 1px; border-top-width: 6px; }
-  .card .art img { width: 52px; }
+  .card .art { --a: 52px; }
   .pico { font-size: 32px; }
   .nm { font-size: 16px; }
+  .card:has(.combo) .art img { margin-left: 2px; }
   .ty { font-size: 12px; }
-  .tx { font-size: 12.5px; line-height: 1.25; }
+  .tx { font-size: 14.5px; line-height: 1.2; }
+  .card .facts { gap: 2px; }
   .tag { font-size: 12px; padding: 1px 8px; }
+  .want { font-size: 12px; padding: 3px 5px; }
   .ft { min-height: 20px; }
   .map { margin: 0; }
   .node.lv1 { --b: 66px; }
@@ -508,14 +646,16 @@ dd em { color: var(--soft); font-style: normal; }
   .node.lv3 { --b: 38px; }
   .nt { width: 178px; }
   .nt b { font-size: 15px; }
-  .nt small { font-size: 12px; line-height: 1.15; }
   .node.lv1 .nt { width: 120px; }
-  .node.lv1 small, .node.lv2 small { display: none; }
+  /* the names only: the panel has the words */
+  .nt > :is(small, .every) { display: none; }
   .ly-h h2 { font-size: 18px; }
   .detail, .detail.empty { min-height: 0; padding: 7px 14px; }
   .d-t b { font-size: 16px; }
   .d-t p { font-size: 13px; line-height: 1.25; }
   .detail .go { min-height: 44px; }
+  .r-h b { display: none; }
+  .runes i { width: 21px; height: 21px; }
   .mid-f { min-height: 36px; }
   .mid-f .plain { min-height: 36px; padding: 3px 14px; }
   .right { gap: 3px; padding: 5px 8px 6px; }
@@ -571,23 +711,35 @@ dd em { color: var(--soft); font-style: normal; }
   .who { width: 62px; flex: none; }
   .say { margin: 0 0 0 8px; flex: 1; padding: 8px 10px; font-size: 14px; line-height: 1.25; }
   .say::after { left: -9px; bottom: calc(50% - 7px); border-width: 0 0 2.5px 2.5px; }
-  .mkt { min-height: 44px; padding: 6px 12px; font-size: 14px; max-width: 150px; line-height: 1.15; text-align: left; }
+  .mkt { min-height: 44px; padding: 6px 12px; font-size: 14px; max-width: 176px; line-height: 1.15; text-align: left; }
   .ult { padding: 3px 9px 6px; gap: 2px; min-width: 146px; }
   .ult-l, .ult-l b { font-size: 12.5px; }
   .ult .nx, .shop .uh { display: none; }
   .keys i { height: 9px; }
   .mid { flex: 1 1 auto; justify-content: flex-start; gap: 6px; }
   .mid-h h2 { font-size: 19px; }
+  /* a card in the hand: its keywords lie over the hero, so the board stays free */
+  .left { position: relative; }
+  .learn { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; padding: 9px 12px; border-radius: 14px; background: #120b28; border: 2px solid #5a4c8f; }
+  .learn .kws { font-size: 13.5px; gap: 3px; line-height: 1.25; }
+  .learn.of-held { display: none; }
+  .info.hold { visibility: hidden; }
+  .card .kw { font-size: 12.8px; }
+  .card .fact { grid-template-columns: 1.3em minmax(0, 1fr); gap: 0 0.25em; }
   .cards, .done { flex: 1; height: auto; min-height: 0; max-height: 330px; gap: 8px; }
   .card { padding: 7px 7px 6px; gap: 1px; border-width: 2.5px; border-top-width: 6px; border-radius: 16px; }
-  .card .art img { width: 50px; }
+  .card .art { --a: 50px; }
   .pico { font-size: 36px; }
   .nm { font-size: 16px; }
   .ty { font-size: 12.5px; }
-  .tx { font-size: 13px; line-height: 1.28; }
+  .tx { font-size: 14.5px; line-height: 1.2; }
+  .tyl { font-size: 13px; gap: 6px; }
   .tag { font-size: 12px; padding: 2px 7px; }
+  .want { font-size: 12px; padding: 3px 4px; }
   .ft { min-height: 22px; line-height: 1.2; }
-  .ft:empty { display: none; }
+  .card .facts { gap: 1px; }
+  /* a narrow card: the picture makes room for the Combo tag beside it */
+  .card:has(.combo) .art img { margin-left: 2px; }
   /* title and Skip share a line, so the big board has its room */
   .cards-view { display: grid; grid-template: 'h f' auto 'c c' minmax(0, 1fr) / 1fr auto; }
   .cards-view .mid-h { grid-area: h; justify-content: flex-start; }
@@ -604,7 +756,7 @@ dd em { color: var(--soft); font-style: normal; }
   .node.lv2 .nt { width: 150px; }
   .nt b { font-size: 14px; }
   .node.lv2 .nt b { font-size: 16px; }
-  .nt small { display: none; }
+  .nt > :is(small, .every) { display: none; }
   .map { margin: 30px 0 66px; }
   .detail { flex-direction: column; align-items: stretch; gap: 9px; min-height: 190px; padding: 13px; }
   .detail.empty { min-height: 60px; text-align: center; }
@@ -615,6 +767,8 @@ dd em { color: var(--soft); font-style: normal; }
   /* the name and the Combo count use the empty corners of the board; the list shares a row with Fight */
   .right { flex: none; display: grid; grid-template: 'b b' auto 'u f' 52px / minmax(0, 1fr) 150px; gap: 5px 8px; padding: 6px 8px 8px; }
   .r-h { position: absolute; left: 12px; right: 12px; top: 5px; pointer-events: none; }
+  .runes { position: absolute; left: -4px; top: 26px; width: 84px; flex-wrap: wrap; gap: 2px; padding: 3px 4px; border-radius: 12px; }
+  .runes i { width: 23px; height: 23px; }
   .board { grid-area: b; }
   .under { grid-area: u; height: 52px; }
   .fight { grid-area: f; line-height: 1.15; }
@@ -629,7 +783,7 @@ dd em { color: var(--soft); font-style: normal; }
   .in-market #pick { gap: 6px; }
   .second { display: none; }
   .info, .traits { font-size: 13px; line-height: 1.25; }
-  .held-i { position: absolute; left: 0; right: 0; bottom: 100%; height: auto; max-height: 190px; padding: 10px 12px; border-radius: 16px; background: #120b28; border: 2px solid #5a4c8f; z-index: 3; }
+  .held-i { position: absolute; left: 0; right: 0; bottom: 100%; height: auto; max-height: 215px; padding: 10px 12px; border-radius: 16px; background: #120b28; border: 2px solid #5a4c8f; z-index: 3; }
   .info .plain { min-height: 36px; padding: 3px 12px; }
   .traits { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
   .trait { flex: none; padding: 2px 10px; }
@@ -659,6 +813,7 @@ dd em { color: var(--soft); font-style: normal; }
 @media (--upright) and (--w-xl), (--wide) and (--h-sm) {
   .mid { position: relative; }
   .in-market .shelves { flex: 1 1 0; }
+  .in-market .goods .offer { min-height: 70px; }
   .plain.bag { display: block; }
   /* a tile is too small for two targets: a tap reads it, the box buys it */
   .offer .buy { pointer-events: none; }
@@ -690,11 +845,33 @@ dd em { color: var(--soft); font-style: normal; }
   .terms p { padding: 3px 8px 4px; font-size: 12.5px; }
 }
 
-/* a short phone: the merchant only says the word */
+/* a short phone: hero and merchant only say the word, and the cards are three rows */
 @media (--upright) and (--h-md) {
-  .shop .ult, .awning { display: none; }
-  .shop .left { grid-template-rows: 46px; }
-  .shop .who { width: 40px; }
+  .play .ult, .awning { display: none; }
+  .play .left { grid-template-rows: 46px; }
+  .play .who, .play .say::after { display: none; }
+  .play .say { font-size: 13px; padding: 5px 9px; margin: 0; }
+  .board { height: min(28dvh, 380px); }
+  .cards, .cards.n2, .cards.n4 { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(max-content, 1fr); gap: 4px; overflow-y: auto; }
+  .card, .cards.n4 .card { min-height: 52px; display: grid; grid-template: 'a n t f w' auto 'a x x x w' 1fr 'c x x x w' auto / 38px auto auto minmax(0, 1fr) auto; gap: 0 5px; align-items: center; text-align: left; padding: 3px 6px; border-top-width: 2.5px; border-left: 7px solid var(--c); border-radius: 13px; box-shadow: 0 3px 0 var(--ink); }
+  .card .art, .cards.n4 .art { grid-area: a; display: grid; width: 32px; height: 32px; min-height: 0; justify-self: center; }
+  .pico { font-size: 27px; }
+  .nm { grid-area: n; font-size: 14.5px; white-space: nowrap; }
+  .ty, .cards.n4 .ty { grid-area: t; display: block; }
+  .tx { grid-area: x; font-size: 13.5px; line-height: 1.2; align-self: start; }
+  /* a row: each group stays in one piece, side by side while they fit */
+  .tyl { display: contents; }
+  .tyl .every { grid-area: c; justify-self: center; font-size: 12px; gap: 1px; }
+  .card .facts { display: flex; flex-wrap: wrap; gap: 0 10px; }
+  .card .v > span { display: inline; }
+  .card .v > span:not(:last-child)::after { content: ', '; }
+  /* the star on its picture says hero skill already */
+  .ft:has(.own-s) { display: none; }
+  .ft, .ft:has(.combo) { position: static; grid-area: f; justify-self: end; min-height: 0; white-space: nowrap; }
+  .tag { padding: 0 5px; }
+  .card:has(.combo) .art img { margin: auto; }
+  .want { grid-area: w; align-self: center; width: 94px; text-align: center; line-height: 1.15; }
+  .card.hand { transform: none; }
   .in-market .shelves { padding-top: 6px; border-top: 3px solid #d9604f; }
 }
 
@@ -710,9 +887,9 @@ dd em { color: var(--soft); font-style: normal; }
 }
 
 @media (--reduced-motion) {
-  .deal .card, .aura, .aura *, .aura::before, .ult.up *, .ult.up::after { animation: none; }
+  .hex.pulses :is(image, .lit), .rune-c, .wave, .bond .spark, .deal .card, .aura, .aura *, .aura::before, .ult.up *, .ult.up::after { animation: none; }
   .ult.up::after { display: none; }
   #tree, #shop { transition: none; }
   .card, .hex path { transition: none; }
-  .fresh .node:not(.lv1), .fresh .map svg { animation: none; }
+  .fresh .node:not(.lv1), .fresh .map > svg { animation: none; }
 }

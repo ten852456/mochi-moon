@@ -8,7 +8,7 @@ import { L, getLang } from '../../shared/i18n';
 import { HEROES_BY_ID } from '../../sim/heroes';
 import { START_HP, WIN_TARGET } from '../../sim/run';
 import { SKILLS, VARIANTS, lvOf, nodeOf, upgradeDiff } from '../../sim/skills';
-import { LINE_COLORS, skillIcon } from '../art/assets';
+import { lineIcon, LINE_COLORS, skillIcon } from '../art/assets';
 import { myLook, renderChibi, rollLook } from '../art/chibi';
 import { onLang, setLang } from '../i18n/lang';
 import { esc } from '../ui/html';
@@ -16,7 +16,7 @@ import * as P from '../../sim/pick/run';
 import { PickGame, type Answer, type FightResult } from './game';
 import * as T from './pickText';
 import { mockIcon } from './mockIcons';
-import { ROOT_R, SkillTree, type Camera, placeOf } from './tree';
+import { ROOT_R, TREE_R, SkillTree, type Camera, placeOf } from './tree';
 import { MEDIA } from '../app/breakpoints';
 import { sfx } from '../art/audio';
 import css from './pick.css?inline';
@@ -53,7 +53,7 @@ let s: P.PickRun | null = null;
 /** the server did not answer when the page opened */
 let offline = false;
 let view: 'cards' | 'market' = 'cards';
-/** hexagon whose skill is picked up (to move it, or look at it) */
+/** hexagon whose skill is read in the panel, or dragged to another place */
 let held: number | null = null;
 /** the tree in front: one skill's paths (choosing an upgrade, or only reading), over the whole tree or the cards */
 let focus: { id: string; /** owned now ('none' = not owned) */ v: string; sel: string | null; /** the upgrade card it came from */ card: number | null; back: 'cards' | 'explore' } | null = null;
@@ -76,11 +76,26 @@ let dealt = '';
 /** the hero's own trait was bought just now: its aura bursts once */
 let leveled = false;
 let auraWas = -1;
+/** the runes awake at the last render: a new one is told by the hero */
+let runesWas: Set<P.RuneId> | null = null;
 
 const coin = '<i class="coin" aria-hidden="true"></i>';
 const lv = (v: string) => `Lv${lvOf(v)}`;
-const iconHTML = (k: Pick<P.Placed, 'id' | 'kind'>) =>
-  k.kind === 'passive' ? `<span class="pico" aria-hidden="true">${P.passiveOf(k.id).icon}</span>` : `<img src="${skillIcon(k.id)}" alt="" draggable="false">`;
+/** an upgraded skill shows its step's own picture: the same little planet as in the skill tree */
+const stepPics = new Map<string, string>();
+function picOf(k: Pick<P.Placed, 'id' | 'v'>): string {
+  const icon = k.v && mockIcon(k.id, k.v);
+  if (!icon) return skillIcon(k.id);
+  const key = `${k.id}:${k.v}`;
+  let pic = stepPics.get(key);
+  if (!pic) {
+    pic = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="-36 -36 72 72"><defs><radialGradient id="g" cx=".33" cy=".28" r=".8"><stop offset="0" stop-color="#453579"/><stop offset=".55" stop-color="#1e1542"/><stop offset="1" stop-color="#0d0824"/></radialGradient></defs><circle r="33" fill="url(#g)" stroke="${LINE_COLORS[SKILLS[k.id].line]}" stroke-width="4"/><text y="3" font-size="35" text-anchor="middle" dominant-baseline="middle" font-family="'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif">${icon}</text></svg>`)}`;
+    stepPics.set(key, pic);
+  }
+  return pic;
+}
+const iconHTML = (k: Pick<P.Placed, 'id' | 'kind' | 'v'>) =>
+  k.kind === 'passive' ? `<span class="pico" aria-hidden="true">${P.passiveOf(k.id).icon}</span>` : `<img src="${picOf(k)}" alt="" draggable="false">`;
 const color = (k: Pick<P.Placed, 'id' | 'kind'>) => LINE_COLORS[P.typeOf(k)];
 
 // ---------------- left: who talks to you. Your hero while you pick, the merchant in the market ----------------
@@ -113,27 +128,40 @@ function advice(r: P.PickRun): string {
   if (r.hand?.do === 'discard' && r.hand.sell !== undefined) return L('แตะ skill ที่จะขาย', 'Tap the skill to sell');
   if (r.hand?.do === 'discard') return r.hand.free === 'own' ? L(`แตะ skill ${T.typeName(P.lineOf(r))}ที่จะทิ้ง`, `Tap the ${T.typeName(P.lineOf(r))} skill to discard`) : L('แตะ skill ที่จะทิ้ง', 'Tap the skill to discard');
   if (r.hand?.do === 'blind') return L(`เปิดได้ ${T.nameOf(r.hand.now)}! แตะ skill ที่จะทิ้งเพื่อแลกที่`, `You opened ${T.nameOf(r.hand.now)}! Tap a skill to discard for it`);
-  if (held !== null) return L('แตะอีกช่องเพื่อย้าย', 'Tap another hexagon to move it');
+  if (held !== null && view !== 'market') return L('ลาก skill เพื่อย้ายหรือสลับที่', 'Drag a skill to move or swap it');
+  if (view === 'market' && r.picks > 0) return T.pointRule(r);
   if (view === 'market') return r.coins < 3 && !r.blood ? L('เหรียญน้อยไปนิด ดูของไว้ก่อนได้นะ', 'Short on coins? Feel free to look around') : L('เชิญเลือกดูก่อนได้เลยจ้า!', 'Welcome! Have a look around');
-  if (r.two) return L('ดาบคู่! สิทธิ์นี้หยิบได้ 2 ใบ', 'Twin blades! This pick takes 2 cards');
+  if (r.two) return L('ดาบคู่! แต้มนี้หยิบได้ 2 ใบ', 'Twin blades! This skill point takes 2 skills');
   if (r.picks > 0 && r.offer.length === 2) return L('หยิบอีก 1 ใบจากที่เหลือ', 'Now take 1 of the other two');
-  if (r.picks > 0) return r.round === 1 && r.picks === P.PICKS ? L('พร้อมลุย! เลือกการ์ด 1 ใบ', 'Ready! Let’s pick 1 card') : L('เลือกการ์ด 1 ใบ', 'Pick 1 card');
+  if (r.picks > 0) return T.pointRule(r);
   return r.coins >= 3 ? L('แวะตลาด หรือไปสู้เลย!', 'Visit the market, or fight!') : L('พร้อมแล้ว ไปสู้เลย!', 'All set. Fight!');
 }
 
+/** a skill point, beside a number */
+const pointDot = '<i class="pt" aria-hidden="true"></i>';
+/** phones: the keywords of the card in the hand, or (on its side) of the skill tapped on the board, over the hero */
+function learnHTML(r: P.PickRun) {
+  const placing = r.hand?.do === 'place' ? r.hand.card : null;
+  const k = placing ?? (held === null ? null : r.board[held]);
+  const html = k && kwHTML(k);
+  return html ? `<div class="learn${placing ? '' : ' of-held'}">${html}</div>` : '';
+}
 function leftHTML(r: P.PickRun) {
   const open = P.ultOpen(r);
   const inMarket = view === 'market';
   return `<aside class="left">
     <div class="talk ${mood}"><span class="who ${inMarket ? 'merchant' : 'me'}" aria-hidden="true">${inMarket ? RABBIT : auraHTML(r) + heroHTML(r)}</span><p class="say" aria-live="polite">${esc(advice(r))}</p></div>
     <button class="mkt${inMarket ? ' on' : ''}" data-a="market" data-f="market">
-      <span>${inMarket ? L('กลับไปเลือกการ์ด', 'Back to cards') : L('ตลาด', 'Market')}</span><b class="purse">${coin}${r.coins}</b></button>
+      ${inMarket
+        ? `<span>${L('กลับไปผังสกิล', 'Back to skill tree')}<small>${L('แต้มสกิลที่เหลือ', 'Skill points left')}</small></span><b class="purse">${pointDot}${r.picks}</b>`
+        : `<span>${L('ตลาด', 'Market')}<small>${L('เหรียญที่ใช้ได้', 'Coins to spend')}</small></span><b class="purse">${coin}${r.coins}</b>`}</button>
     <button class="ult l${r.uniques}${leveled ? ' up' : ''}" data-a="ult" data-f="ult" aria-label="${esc(L(`ท่าไม้ตาย: ปลดล็อก ${r.uniques} จาก 3`, `Ultimate: ${r.uniques} of 3 unlocked`))}">
       <span class="uh" aria-hidden="true">${auraHTML(r)}${headHTML(r)}</span>
       <span class="ult-l">${L('ท่าไม้ตาย', 'Ultimate')} <b>${open ? L('พร้อม!', 'Ready!') : `${r.uniques}/3`}</b></span>
       <span class="keys" aria-hidden="true">${[0, 1, 2].map((n) => `<i class="${n < r.uniques ? 'on' : ''}"></i>`).join('')}</span>
       <small class="nx">${open ? esc(HEROES_BY_ID[r.hero].ult.name) : `${L('ต่อไป', 'Next')}: ${esc(T.uniqueText(r.hero, r.uniques)[0])} ${coin}${P.price(r, P.UNIQUE_COST[r.uniques])}`}</small>
     </button>
+    ${learnHTML(r)}
   </aside>`;
 }
 
@@ -149,6 +177,47 @@ function tagHTML(r: P.PickRun, c: P.Card) {
   return '';
 }
 
+const FLAME_PATH = 'M12 1.5c.6 4-5.5 6.3-5.5 12.5a6.5 6.5 0 0 0 13 0c0-3-1.4-4.8-2.5-6-.2 1.7-.9 2.6-1.9 3 .5-3.5-.6-7.3-3.1-9.5z';
+const DROP_PATH = 'M12 2c3.5 4.8 6.5 8.3 6.5 12.3a6.5 6.5 0 0 1-13 0c0-4 3-7.5 6.5-12.3z';
+/** the sword of each kind of damage: plain steel, or in the element's colour with its flame or drop */
+const swordHTML = (kind: 'dmg' | 'burn' | 'poison') => `<svg class="sw" viewBox="0 0 24 24" aria-hidden="true"><path class="bl" d="M21.5 2.5l-1.2 5.5L10.5 17.8 6.2 13.5 16 3.7z"/><path class="gr" d="M4.3 12.2l7.5 7.5M7.5 16.5l-4.3 4.3"/>${kind === 'dmg' ? '' : `<g transform="translate(11.5 10.5) scale(.56)"><path class="em" d="${kind === 'burn' ? FLAME_PATH : DROP_PATH}"/></g>`}</svg>`;
+const factIcon = (kind: T.FactKind) => (kind === 'def' ? '🛡️' : kind === 'util' ? '✨' : swordHTML(kind));
+/** numbers stand out in a fact, and its keywords are underlined */
+const bigNum = (s: string) => esc(s.replace(T.KEYWORD, '\u0001$1\u0002')).replace(/(?:×|\+|−)?\d[\d.–]*(?:%|\/s|s\b|\/วิ)?/g, '<strong>$&</strong>').replaceAll('\u0001', '<span class="kw">').replaceAll('\u0002', '</span>');
+/** what a skill's keywords mean, one line each */
+const kwHTML = (k: Pick<P.Placed, 'id' | 'kind' | 'v'>) => {
+  const list = k.kind === 'skill' ? T.keywords(k) : [];
+  return list.length ? `<span class="kws">${list.map(([name, mean]) => `<span><b>${esc(name)}</b> ${esc(mean)}</span>`).join('')}</span>` : '';
+};
+/** how often a skill works: a clock and the seconds */
+const everyHTML = (k: Pick<P.Placed, 'id' | 'v'>) => `<span class="fact every" title="${esc(T.everyText(k))}"><i role="img" aria-label="${L('ใช้ทุก', 'Every')}">⏱️</i><span class="v"><strong>${T.everySecs(k)}${L(' วิ', 's')}</strong></span></span>`;
+/**
+ * What a skill does: Damage, Defense, Utility, then how often. An icon in front of each group and all words in one column
+ * behind it (the icon's name is for screen readers). A card shows how often beside its type. `line` = one running text for small places. A passive has one rule and stays a sentence.
+ */
+function factsHTML(k: Pick<P.Placed, 'id' | 'kind' | 'v'>, line: boolean | 'card' = false) {
+  if (k.kind === 'passive') return esc(T.passiveText(k.id));
+  const row = (cls: string, icon: string, name: string, list: string[]) => `<span class="fact ${cls}"><i role="img" aria-label="${esc(name)}" title="${esc(name)}">${icon}</i><span class="v">${list.map((x) => `<span>${bigNum(x)}</span>`).join('')}</span></span>`;
+  return `<span class="facts${line === true ? ' line' : ''}">${T.facts(k).map(({ kind, list }) => row(kind, factIcon(kind), T.FACTS[kind](), list)).join('')}${line === 'card' ? '' : everyHTML(k)}</span>`;
+}
+
+/** a Combo in short: "Combo (the type it wants beside it): what it gives" */
+function comboLine(id: string) {
+  const { want } = P.comboOf(id);
+  const icon = want === 'any' ? L('ใดก็ได้', 'any') : `<img class="ci" src="${lineIcon(want)}" alt="${esc(T.typeName(want))}">`;
+  return `<span class="kw">Combo ${icon}</span>: <strong>${esc(T.comboGain(id))}</strong>`;
+}
+/** what "Combo (type)" means, for a card that is not on the board yet */
+const comboMeanHTML = (k: P.Placed | P.Card) => (k.kind === 'skill' && !(s && noCombo(s, k)) ? `<span class="kws"><span><b>Combo</b> ${esc(T.comboMean(k.id))}</span></span>` : '');
+/** a cursed skill makes no Combo, unless its owner's trait says so */
+const noCombo = (r: P.PickRun, k: P.Placed) => k.special === 'cursed' && !P.fx(r, 'cursedCombo');
+/** a new skill says which type its Combo wants to touch, in that type's colour, before it is picked */
+function wantHTML(r: P.PickRun, c: P.Card) {
+  if (c.kind !== 'skill' || c.up !== undefined || noCombo(r, c)) return '';
+  const { want } = P.comboOf(c.id);
+  return `<span class="want" style="--w:${want === 'any' ? 'var(--moon)' : LINE_COLORS[want]}">${comboLine(c.id)}</span>`;
+}
+
 function cardHTML(r: P.PickRun, c: P.Card, i: number) {
   const inHand = r.hand?.do === 'place' && r.hand.from === 'pick' && r.hand.card.id === c.id;
   const blocked = c.up === undefined && !P.freeHexes(r).length;
@@ -157,8 +226,8 @@ function cardHTML(r: P.PickRun, c: P.Card, i: number) {
   const card = `<button class="${cls}" style="--c:${color(c)};--i:${i}" data-a="card" data-i="${i}" data-card="${i}" data-f="c${i}" aria-pressed="${inHand}">
     <span class="art">${iconHTML(c)}</span>
     <b class="nm">${esc(T.nameOf(c))}</b>
-    <span class="ty">${esc(T.typeName(type))}</span>
-    <span class="tx">${esc(T.sentence(c))}</span>
+    <span class="tyl"><span class="ty">${esc(T.typeName(type))}</span>${c.kind === 'skill' ? everyHTML(c) : ''}</span>
+    <span class="tx">${factsHTML(c, 'card')}</span>${wantHTML(r, c)}
     <span class="ft">${blocked ? `<span class="tag need">${L('ต้องมีช่องว่าง', 'Needs a free hexagon')}</span>` : tagHTML(r, c)}</span>
   </button>`;
   // Ice Witch: a pin beside the card keeps it on the table
@@ -173,30 +242,44 @@ function cardsHTML(r: P.PickRun) {
   dealt = key;
   const done = r.picks <= 0;
   const busy = !!r.hand;
-  return `<section class="mid cards-view" aria-label="${L('เลือกการ์ด', 'Pick a card')}">
+  return `<section class="mid cards-view" aria-label="${L('ผังสกิล', 'Skill tree')}">
     <div class="stage" aria-hidden="true"></div>
-    <div class="mid-h"><h2>${done ? L('เลือกครบแล้ว', 'Picks done') : r.two ? L('เลือก 2 ใบ', 'Pick 2 cards') : L('เลือก 1 ใบ', 'Pick 1 card')}</h2>
-      <span class="left-n" aria-label="${esc(L(`เหลือเลือก ${r.picks} ครั้ง`, `${r.picks} picks left`))}">${Array.from({ length: Math.max(P.PICKS, r.picks) }, (_, i) => `<i class="${i < r.picks ? 'on' : ''}"></i>`).join('')} ${L(`เหลือ ${r.picks}`, `${r.picks} left`)}</span></div>
+    <div class="mid-h"><h2>${done ? L('แต้มสกิลหมดแล้ว', 'No skill points left') : L(`เหลือ${T.picks(r.picks)}`, `${T.picks(r.picks)} left`)}</h2>
+      <span class="left-n" aria-hidden="true">${Array.from({ length: Math.max(P.PICKS, r.picks) }, (_, i) => `<i class="${i < r.picks ? 'on' : ''}"></i>`).join('')}</span></div>
     ${done ? combosHTML(r) : `<div class="cards n${r.offer.length}${fresh ? ' deal' : ''}">${r.offer.map((c, i) => cardHTML(r, c, i)).join('')}</div>`}
     <div class="mid-f">
       ${r.hand && r.hand.do !== 'blind' && !(r.hand.do === 'place' && r.hand.from === 'gift') ? `<button class="plain" data-a="cancel" data-f="cancel">${L('ยกเลิก', 'Cancel')}</button>` : ''}
       ${r.hand?.do === 'blind' ? `<button class="plain" data-a="passBlind" data-f="pass">${L(`ทิ้ง ${T.nameOf(r.hand.now)} แทน`, `Discard ${T.nameOf(r.hand.now)} instead`)}</button>` : ''}
       ${!busy && !done && r.shuffles > 0 ? `<button class="plain" data-a="shuffle" data-f="shuffle">${L('สับใหม่', 'Shuffle')} (${r.shuffles})</button>` : ''}
       ${!busy && !done ? `<button class="plain" data-a="skip" data-f="skip">${L('ข้าม', 'Skip')} +${P.skipCoins(r)} ${coin}</button>` : ''}
-      ${!busy && r.bleeds > 0 ? `<button class="plain" data-a="bleed" data-f="bleed" ${r.hp > P.NUM.bloodPick ? '' : 'disabled'} aria-label="${esc(L(`เสียเลือด ${P.NUM.bloodPick} เพื่อเลือกเพิ่ม 1 ใบ`, `Lose ${P.NUM.bloodPick} HP for 1 more pick`))}">${L('เลือกเพิ่ม', 'More')} ${heart(P.NUM.bloodPick)}</button>` : ''}
+      ${!busy && r.bleeds > 0 ? `<button class="plain" data-a="bleed" data-f="bleed" ${r.hp > P.NUM.bloodPick ? '' : 'disabled'} aria-label="${esc(L(`เสียเลือด ${P.NUM.bloodPick} แลกแต้มสกิล 1 แต้ม`, `Lose ${P.NUM.bloodPick} HP for 1 skill point`))}">${L('+1 แต้ม', '+1 point')} ${heart(P.NUM.bloodPick)}</button>` : ''}
     </div>
   </section>`;
 }
 
 /** no picks left: the time to arrange the board, so every skill's Combo and what it still needs */
 function combosHTML(r: P.PickRun) {
+  /** is a skill of the type it wants on the board at all? */
+  const partner = (i: number) => {
+    const { want } = P.comboOf(r.board[i]!.id);
+    return r.board.some((n, j) => j !== i && n?.kind === 'skill' && (want === 'any' || SKILLS[n.id].line === want));
+  };
   const rows = r.board.flatMap((k, i) => {
     if (k?.kind !== 'skill') return [];
+    const never = noCombo(r, k);
     const on = !!P.link(r, i);
-    const text = k.special === 'cursed' && !P.fx(r, 'cursedCombo') ? L('ต้องสาป: ไม่มี Combo', 'Cursed: no Combo') : T.comboText(k.id);
-    return [{ on, html: `<li class="${on ? 'on' : ''}"><img src="${skillIcon(k.id)}" alt=""><span><b>${esc(T.nameOf(k))}</b><small>${esc(text)}</small></span><i>${on ? L('ทำงาน', 'On') : L('ยังไม่ติด', 'Off')}</i></li>` }];
+    const { want } = P.comboOf(k.id);
+    // off for one of two reasons: its partner stands somewhere else, or there is none yet
+    const state = on ? L('ทำงาน', 'On') : never ? '' : partner(i) ? L('ย้ายได้', 'Move it') : want === 'any' ? L('ยังไม่มีคู่', 'No partner yet') : L(`ยังไม่มี ${T.typeName(want)}`, `No ${T.typeName(want)} yet`);
+    return [{ rank: on ? 2 : never ? 3 : partner(i) ? 0 : 1, html: `<li class="${on ? 'on' : ''}"><img src="${picOf(k)}" alt=""><span><b>${esc(T.nameOf(k))}</b><small>${never ? L('ต้องสาป: ไม่มี Combo', 'Cursed: no Combo') : comboLine(k.id)}</small></span><i>${esc(state)}</i></li>` }];
   });
-  return `<div class="done"><p>${L('ย้าย skill บนกระดานให้ Combo ติดมากขึ้น แล้วกดสู้', 'Move skills on the board to turn on more Combos, then fight')}</p><ul>${rows.sort((a, b) => +a.on - +b.on).map((x) => x.html).join('')}</ul></div>`;
+  const has = (rank: number) => rows.some((x) => x.rank === rank);
+  const hint = has(0)
+    ? L('ย้าย skill บนกระดานให้ Combo ติดมากขึ้น แล้วกดสู้', 'Move skills on the board to turn on more Combos, then fight')
+    : has(1)
+      ? L('รอบหน้ามองหาชนิดที่ยังขาด เพื่อให้ Combo ติด', 'Look for the missing types next round to turn on more Combos')
+      : has(2) ? L('Combo ติดครบแล้ว พร้อมสู้!', 'Every Combo is on. Ready to fight!') : L('พร้อมแล้วกดสู้ได้เลย', 'Fight when you are ready');
+  return `<div class="done"><p>${hint}</p><ul>${rows.sort((a, b) => a.rank - b.rank).map((x) => x.html).join('')}</ul></div>`;
 }
 
 const heart = (n: number) => `<i class="bl">♥${n}</i>`;
@@ -225,11 +308,10 @@ function marketHTML(r: P.PickRun) {
   const [un, ut] = open ? ['', ''] : T.uniqueText(r.hero, nth);
   const gift = (id: P.GiftId, short: string) => offerHTML(r, { key: id, name: T.offerText(id)[0], text: short, cost: P.price(r, P.GIFT_COST[id]), full: P.GIFT_COST[id], sold: r.out.includes(id), buy: `data-a="gift" data-v="${id}"` });
   const drop = (key: string, name: string, text: string, how: 'random' | 'chosen' | 'again' | null, off = none) => offerHTML(r, { key, name, text, cost: how ? P.discardCost(r, how) : 0, full: how ? P.COST[how] : 0, off, buy: `data-a="${key}"` });
-  const stock = P.stockCost(r);
   return `<section class="mid market-view" aria-label="${L('ตลาด', 'Market')}">
     <div class="shelves">
       <div class="awning" aria-hidden="true"></div>
-      <div class="sh-h"><h2>${L('ของวันนี้', 'Today’s goods')}</h2><button class="plain stock earn" data-a="look" data-v="income" data-look="income" data-f="income">+${T.incomeLines(r).reduce((a, [, n]) => a + n, 0)} ${coin}<span> ${L('รอบหน้า', 'next round')}</span></button><button class="plain stock" data-a="restock" data-f="restock" ${r.hand ? 'disabled' : ''}>${L('เปลี่ยนของใหม่', 'New goods')} ${priceHTML(r, stock)}</button><button class="plain stock bag" data-a="look" data-v="bag" data-f="bag">${L('ถุง', 'Bag')} ${r.traits.length + r.deals.length}</button></div>
+      <div class="sh-h"><b class="purse" aria-label="${esc(L(`มี ${r.coins} เหรียญ`, `You have ${r.coins} coins`))}">${coin}${r.coins}</b><h2>${L('ของวันนี้', 'Today’s goods')}</h2><button class="plain stock earn" data-a="look" data-v="income" data-look="income" data-f="income">+${T.incomeLines(r).reduce((a, [, n]) => a + n, 0)} ${coin}<span> ${L('รอบหน้า', 'next round')}</span></button><button class="plain stock bag" data-a="look" data-v="bag" data-f="bag">${L('ถุง', 'Bag')} ${r.traits.length + r.deals.length}</button></div>
       <div class="offers goods">
         ${open
           ? `<div class="offer k-hero done-u"><em><i aria-hidden="true">👑</i> 3/3</em><b>${L('ท่าไม้ตายพร้อม', 'Ultimate ready')}</b><small>${esc(T.ultPlus(r.hero))}</small></div>`
@@ -242,7 +324,7 @@ function marketHTML(r: P.PickRun) {
         ${gift('blind', L('คว่ำหน้า 5 ใบ', '5 face down'))}
         ${drop('dRandom', L('สุ่มทิ้ง', 'Random discard'), L('หาย 1 ใบ', 'Lose 1'), 'random')}
         ${drop('dChosen', L('เลือกทิ้ง', 'Chosen discard'), L('คุณเลือกใบ', 'You choose'), 'chosen')}
-        ${drop('dAgain', L('ทิ้ง + เลือกใหม่', 'Discard + pick'), L('ได้เลือกอีก 1 ใบ', '1 more pick'), 'again')}
+        ${drop('dAgain', L('ทิ้ง + แต้มสกิล', 'Discard + point'), L('ได้แต้มสกิล 1', '+1 skill point'), 'again')}
         ${r.freeDiscards > 0 ? drop('freeDiscard', ownOnly(r) ? L(`ทิ้ง${T.typeName(P.lineOf(r))}ฟรี`, `Free ${T.typeName(P.lineOf(r))} discard`) : L('ทิ้งฟรี', 'Free discard'), L('รอบละครั้ง', 'Once a round'), null, !r.board.some((k) => k && (!ownOnly(r) || P.typeOf(k) === P.lineOf(r)))) : ''}
       </div>
     </div>
@@ -251,7 +333,7 @@ function marketHTML(r: P.PickRun) {
 }
 
 // ---------------- under the shelves: an example of what you point at, or the traits you own ----------------
-const miniHTML = (k: P.Placed) => `<li class="${k.special ?? ''}" style="--c:${color(k)}">${iconHTML(k)}<span><b>${esc(T.nameOf(k))}</b><small>${esc(T.sentence(k))}</small></span></li>`;
+const miniHTML = (k: P.Placed) => `<li class="${k.special ?? ''}" style="--c:${color(k)}">${iconHTML(k)}<span><b>${esc(T.nameOf(k))}</b><small>${factsHTML(k, true)}</small></span></li>`;
 const traitHTML = (r: P.PickRun, t: P.Trait) => {
   const kw = T.keywordOf(r, t);
   const change = T.traitChange(r, t);
@@ -267,6 +349,18 @@ const ownedHTML = (r: P.PickRun, sub: boolean) => [
   ...r.deals.map((d, i) => ({ i: r.traits.length + i, k: T.kindOf(d), n: T.dealText(d)[0], s: T.dealLeft(r, d), always: true })),
   ...r.traits.map((t, i) => ({ i, k: T.kindOf(t), n: T.traitText(r.hero, t)[0], s: T.traitLeft(r, t), always: false })),
 ].map((x) => `<button class="trait k-${x.k}${openTrait === x.i ? ' sel' : ''}" data-a="trait" data-i="${x.i}" data-f="t${x.i}" aria-pressed="${openTrait === x.i}"><b><i aria-hidden="true">${T.KIND_ICON[x.k]}</i> ${esc(x.n)}</b>${sub || x.always ? `<small>${esc(x.s)}</small>` : ''}</button>`).join('');
+/** all about owned thing i (ownedHTML's numbers): what it does, how long it stays, the number it changes */
+function ownedTip(r: P.PickRun, i: number) {
+  const t = r.traits[i];
+  const d = r.deals[i - r.traits.length];
+  if (!t && !d) return '';
+  const [name, text] = t ? T.traitText(r.hero, t) : T.dealText(d);
+  const k = T.kindOf(t ?? d);
+  // before → after: the run without it, then with it
+  const change = t && T.traitChange({ ...r, traits: r.traits.filter((_, j) => j !== i) }, t);
+  const kw = t && T.keywordOf(r, t);
+  return `<b>${esc(name)}</b> <small>${T.KIND_ICON[k]} ${esc(T.kindName(k))}</small><p>${esc(text)}</p>${change ? `<p class="chg">${esc(change)}</p>` : ''}${kw ? `<p class="kws"><span><b>${esc(kw[0])}</b> ${esc(kw[1])}</span></p>` : ''}<p class="go-in">⏱ ${esc(t ? T.traitLeft(r, t) : T.dealLeft(r, d))}</p>`;
+}
 /** the words of the owned thing that is open; only a trait can be removed */
 function openText(r: P.PickRun): { text: [string, string]; trait: boolean } | null {
   if (openTrait === null) return null;
@@ -303,14 +397,14 @@ function peekHTML(r: P.PickRun): string {
     }
     const rule: Record<string, [string, string]> = {
       dRandom: [L('สุ่มทิ้ง', 'Random discard'), L('skill 1 ใบในนี้จะหายไป ช่องจะว่าง', 'One of these goes away and frees its hexagon')],
-      dAgain: [L('สุ่มทิ้ง + เลือกใหม่', 'Discard + pick'), L('skill 1 ใบในนี้จะหายไป แล้วได้สิทธิ์เลือกการ์ดเพิ่ม 1 ครั้ง', 'One of these goes away, and you get 1 more pick')],
+      dAgain: [L('สุ่มทิ้ง + แต้มสกิล', 'Discard + point'), L('skill 1 ใบในนี้จะหายไป แล้วได้แต้มสกิล 1 แต้ม', 'One of these goes away, and you get 1 skill point')],
       dChosen: [L('เลือกทิ้ง', 'Chosen discard'), L('แตะ skill บนกระดานที่ไม่ต้องการ ช่องจะว่าง', 'Tap the skill you do not want on the board. Its hexagon is free again')],
       freeDiscard: [L('ทิ้งฟรี', 'Free discard'), ownOnly(r) ? L(`แตะ skill ${T.typeName(P.lineOf(r))}ที่ไม่ต้องการ`, `Tap the ${T.typeName(P.lineOf(r))} skill you do not want`) : L('แตะ skill ที่ไม่ต้องการ', 'Tap the skill you do not want')],
     };
     if (rule[key]) {
       const mine = r.board.filter((k): k is P.Placed => !!k && (key !== 'freeDiscard' || !ownOnly(r) || P.typeOf(k) === P.lineOf(r)));
       const how = ({ dRandom: 'random', dAgain: 'again', dChosen: 'chosen' } as const)[key as 'dRandom'];
-      return `${head(rule[key][0], '')}${termsHTML({ lose: [...T.costLines(r, how ? P.discardCost(r, how) : 0), key === 'dRandom' || key === 'dAgain' ? L('skill สุ่ม 1 ใบ', '1 random skill') : L('skill 1 ใบที่คุณเลือก', '1 skill you choose')], get: [key === 'dAgain' ? L('ช่องว่าง 1 ช่อง และได้เลือกอีก 1 ใบ', 'A free hexagon and 1 more pick') : L('ช่องว่าง 1 ช่อง', 'A free hexagon')], when: '' })}${mine.length ? `<div class="own">${mine.map((k) => `<span title="${esc(T.nameOf(k))}">${iconHTML(k)}</span>`).join('')}</div>` : `<p class="kw">${L('ยังไม่มี skill บนกระดาน', 'No skill on the board yet')}</p>`}${boxHTML(key)}`;
+      return `${head(rule[key][0], '')}${termsHTML({ lose: [...T.costLines(r, how ? P.discardCost(r, how) : 0), key === 'dRandom' || key === 'dAgain' ? L('skill สุ่ม 1 ใบ', '1 random skill') : L('skill 1 ใบที่คุณเลือก', '1 skill you choose')], get: [key === 'dAgain' ? L('ช่องว่าง 1 ช่อง และแต้มสกิล 1 แต้ม', 'A free hexagon and 1 skill point') : L('ช่องว่าง 1 ช่อง', 'A free hexagon')], when: '' })}${mine.length ? `<div class="own">${mine.map((k) => `<span title="${esc(T.nameOf(k))}">${iconHTML(k)}</span>`).join('')}</div>` : `<p class="kw">${L('ยังไม่มี skill บนกระดาน', 'No skill on the board yet')}</p>`}${boxHTML(key)}`;
     }
   }
   const t = openText(r);
@@ -326,6 +420,25 @@ const hexPos = (i: number) => {
   const [a, b] = P.HEXES[i];
   return [HW * (a + b / 2), HH * 0.75 * b] as const;
 };
+/** a skill's round picture on its hexagon: how big, and how far above the middle (the level dots are under it) */
+const PIC_R = 27;
+const PIC_Y = -8;
+/** one heartbeat of the skills whose Combo is active (`heartbeat` in pick.css). The board is drawn anew on every tap: the beat goes on from where it was */
+const BEAT_MS = 1600;
+
+/** a rune's shape as a small sign: its skills as dots, its Combos as lines */
+function runeSign(u: P.Rune) {
+  const at = u.at.map(([a, b]) => [a + b / 2, b * 0.866]);
+  const [xs, ys] = [at.map((q) => q[0]), at.map((q) => q[1])];
+  const [mx, my] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  const p = at.map(([x, y]) => [((x - mx) * 9).toFixed(1), ((y - my) * 9).toFixed(1)]);
+  return `<svg class="rs" viewBox="-13 -13 26 26" aria-hidden="true"><path d="${u.bonds.map(([i, j]) => `M${p[i].join(' ')}L${p[j].join(' ')}`).join('')}"/>${p.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6"/>`).join('')}</svg>`;
+}
+/** every rune with its shape and what it gives, the awake ones lit */
+function runesHTML(r: P.PickRun) {
+  const on = new Set(P.runes(r).map((x) => x.rune.id));
+  return `<div class="runes-l"><p>${esc(T.runeRule())}</p><ul>${P.RUNES.map((u) => `<li class="${on.has(u.id) ? 'on' : ''}">${runeSign(u)}<b>${esc(T.runeName(u.id))}</b> <span>${esc(T.runeGain(u))}</span></li>`).join('')}</ul></div>`;
+}
 const HEX_PATH = `M0 ${-HH / 2 + 3}L${HW / 2 - 2.5} ${-HH / 4 + 1}V${HH / 4 - 1}L0 ${HH / 2 - 3}L${-HW / 2 + 2.5} ${HH / 4 - 1}V${-HH / 4 + 1}Z`;
 
 function boardHTML(r: P.PickRun) {
@@ -334,17 +447,21 @@ function boardHTML(r: P.PickRun) {
   const best = placing ? P.bestHex(r, placing) : null;
   const dropping = h?.do === 'discard' || h?.do === 'blind';
   const links = P.links(r);
+  // the bonds and skills that draw a rune shine in gold
+  const runes = P.runes(r);
+  const inRune = new Set(runes.flatMap((x) => x.hexes));
+  const golden = new Set(runes.flatMap((x) => x.rune.bonds.flatMap(([i, j]) => [`${x.hexes[i]}-${x.hexes[j]}`, `${x.hexes[j]}-${x.hexes[i]}`])));
   const hexes = P.HEXES.map((_, i) => {
     const k = r.board[i];
     const [x, y] = hexPos(i);
     const open = P.isOpen(r, i);
     const canDrop = dropping && k && (h?.do !== 'discard' || h.free !== 'own' || P.typeOf(k) === P.lineOf(r));
-    const target = placing ? open && !k : held !== null && held !== i && open;
-    const cls = `hex${open ? '' : ' shut'}${k ? ' full' : ''}${target ? ' target' : ''}${best?.hex === i && best.gain > 0 ? ' best' : ''}${held === i ? ' held' : ''}${canDrop ? ' drop' : ''}${k?.special ? ` ${k.special}` : ''}${k?.kind === 'passive' ? ' passive' : ''}`;
+    const target = placing ? open && !k : drag?.kind === 'hex' && drag.i !== i && open;
+    const cls = `hex${open ? '' : ' shut'}${k ? ' full' : ''}${target ? ' target' : ''}${best?.hex === i && best.gain > 0 ? ' best' : ''}${held === i ? ' held' : ''}${canDrop ? ' drop' : ''}${k?.special ? ` ${k.special}` : ''}${k?.kind === 'passive' ? ' passive' : ''}${links.some((l) => l.from === i) ? ' pulses' : ''}`;
     const label = k ? `${T.nameOf(k)} ${k.kind === 'skill' ? lv(k.v) : ''}` : open ? L('ช่องว่าง', 'Free hexagon') : i === P.BONUS_HEX ? T.bonusRule(r) : L('ยังไม่เปิด', 'Closed');
     const inner = k
-      ? `${k.kind === 'skill' ? `<image href="${skillIcon(k.id)}" x="-29" y="-33" width="58" height="58"/>` : `<text class="hx-p" y="6">${P.passiveOf(k.id).icon}</text>`}
-         ${k.kind === 'skill' ? `<g class="pips">${[0, 1, 2].map((n) => `<circle cx="${(n - 1) * 11}" cy="35" r="4" class="${n < lvOf(k.v) ? 'on' : ''}"/>`).join('')}</g>` : ''}`
+      ? `${k.kind === 'skill' ? `${links.some((l) => l.from === i) ? `<radialGradient id="lit${i}"><stop offset=".55" stop-color="${color(k)}" stop-opacity=".85"/><stop offset=".75" stop-color="${color(k)}" stop-opacity=".32"/><stop offset="1" stop-color="${color(k)}" stop-opacity="0"/></radialGradient><circle class="lit" cy="${PIC_Y}" r="44" fill="url(#lit${i})"/><circle class="wave" cy="${PIC_Y}" r="${PIC_R}"/>` : ''}<image href="${picOf(k)}" x="${-PIC_R}" y="${PIC_Y - PIC_R}" width="${2 * PIC_R}" height="${2 * PIC_R}"/>${inRune.has(i) ? `<circle class="rune-c" cy="${PIC_Y}" r="${PIC_R + 4}"/>` : ''}` : `<text class="hx-p" y="6">${P.passiveOf(k.id).icon}</text>`}
+         ${k.kind === 'skill' ? `<g class="pips">${[0, 1, 2].map((n) => `<circle cx="${(n - 1) * 8.5}" cy="29" r="3.2" class="${n < lvOf(k.v) ? 'on' : ''}"/>`).join('')}</g>` : ''}`
       : open
         ? '<text class="hx-plus" y="9">+</text>'
         : i === P.BONUS_HEX
@@ -354,38 +471,50 @@ function boardHTML(r: P.PickRun) {
             : '';
     return `<g class="${cls}" transform="translate(${x} ${y})" data-hex="${i}" data-f="h${i}" tabindex="0" role="button" aria-label="${esc(label)}" style="--c:${k ? color(k) : '#8d82b8'}"><path d="${HEX_PATH}"/>${inner}</g>`;
   });
+  // Combos look like a molecule's bonds: from picture to picture, never over them. One line = one skill gets its Combo
+  // (in that skill's colour), a double bond = both do
   const lines = links.map(({ from, to }) => {
     const [a, b] = [hexPos(from), hexPos(to)];
-    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const p = (t: readonly [number, number], f: number) => `${m[0] + (t[0] - m[0]) * f} ${m[1] + (t[1] - m[1]) * f}`;
-    // two Combos on the same border sit side by side, one arrow each way
-    const both = links.some((l) => l.from === to && l.to === from);
-    const [nx, ny] = [-(b[1] - a[1]) / HW, (b[0] - a[0]) / HW];
-    const o = both ? 8 : 0;
-    return `<g class="link" transform="translate(${nx * o} ${ny * o})" data-from="${from}"><path class="lk" style="stroke:${color(r.board[from]!)}" d="M${p(a, 0.42)}L${p(b, 0.42)}"/><circle cx="${m[0] + (b[0] - m[0]) * 0.42}" cy="${m[1] + (b[1] - m[1]) * 0.42}" r="5.5" style="fill:${color(r.board[from]!)}"/></g>`;
+    const far = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [ux, uy] = [(b[0] - a[0]) / far, (b[1] - a[1]) / far];
+    const o = links.some((l) => l.from === to && l.to === from) ? 3.6 : 0;
+    const p = (f: number) => `${(a[0] + ux * f - uy * o).toFixed(1)} ${(a[1] + PIC_Y + uy * f + ux * o).toFixed(1)}`;
+    const d = `M${p(PIC_R + 1)}L${p(far - PIC_R - 1)}`;
+    return `<g class="bond${golden.has(`${from}-${to}`) ? ' golden' : ''}"><path class="bond-b" d="${d}"/><path d="${d}" style="stroke:${color(r.board[from]!)}"/><path class="spark" d="${d}"/></g>`;
   });
-  return `<svg class="board${placing ? ' placing' : ''}${dropping ? ' dropping' : ''}" viewBox="-218 -204 436 408" role="group" aria-label="${L('กระดาน', 'Board')}">${hexes.join('')}${lines.join('')}</svg>`;
+  return `<svg class="board${placing ? ' placing' : ''}${dropping ? ' dropping' : ''}" viewBox="-218 -204 436 408" style="--beat:${-Math.round(performance.now() % BEAT_MS)}ms;--turn:${-Math.round(performance.now() % 14_000)}ms" role="group" aria-label="${L('กระดาน', 'Board')}">${hexes.join('')}${lines.join('')}</svg>`;
+}
+
+/** what the Combo of the skill on hexagon i asks for, lit when it is active */
+function comboHTML(r: P.PickRun, i: number) {
+  const k = r.board[i];
+  if (k?.kind !== 'skill' || (k.special === 'cursed' && !P.fx(r, 'cursedCombo'))) return '';
+  const on = !!P.link(r, i);
+  return `<p class="cb${on ? ' on' : ''}">${comboLine(k.id)}${on ? ' ✓' : ''}</p>`;
 }
 
 /** under the board: the skill you tapped, or your traits */
 function infoHTML(r: P.PickRun) {
   const k = held === null ? null : r.board[held];
   if (k && held !== null) {
-    const link = P.link(r, held);
     return `<div class="info held-i"><div><b>${esc(T.nameOf(k))} ${k.kind === 'skill' ? `<small>${lv(k.v)}</small>` : ''}</b>
-      <p>${esc(T.sentence(k))}</p>
+      <p>${factsHTML(k, true)}</p>${kwHTML(k)}
       ${k.special ? `<p class="${k.special}">${T.specialName(k.special)}: ${esc(T.specialText(k.special))}</p>` : ''}
-      ${k.kind === 'skill' && (k.special !== 'cursed' || P.fx(r, 'cursedCombo')) ? `<p class="cb${link ? ' on' : ''}">Combo${link ? ' ✓' : ''} · ${esc(T.comboText(k.id))}</p>` : ''}</div><div class="info-b">
+      ${comboHTML(r, held)}</div><div class="info-b">
       ${k.kind === 'skill' ? `<button class="plain" data-a="see" data-f="see">${L('ดูเส้นทาง', 'See its paths')}</button>` : ''}
       ${k.special ? `<button class="plain" data-a="clean" data-f="clean">${T.cleanLabel(r)}${P.cleanCost(r) ? ` ${coin}` : ''}</button>` : ''}
     </div></div>`;
   }
+  // a card in the hand: its keywords (on a phone they lie over the hero, see leftHTML)
+  if (r.hand?.do === 'place' && kwHTML(r.hand.card)) return `<div class="info hold">${kwHTML(r.hand.card)}</div>`;
   // in the market they are listed under the shelves
-  if (!(r.traits.length + r.deals.length) || view === 'market') return `<div class="info quiet"><p>${esc(r.bonusOpen ? L('แตะ skill เพื่อดูและย้าย', 'Tap a skill to read or move it') : T.bonusRule(r))}</p></div>`;
+  if (!(r.traits.length + r.deals.length) || view === 'market') return `<div class="info quiet"><p>${esc(r.bonusOpen ? L('แตะ skill เพื่อดู ลากเพื่อย้าย', 'Tap a skill to read it, drag to move it') : T.bonusRule(r))}</p></div>`;
   return `<div class="traits" role="group" aria-label="Traits">${ownedHTML(r, false)}</div>`;
 }
 
 let openTrait: number | null = null;
+/** the list of runes is open under the board */
+let openRunes = false;
 function traitPop(r: P.PickRun) {
   const t = openText(r);
   if (!t) return infoHTML(r);
@@ -394,16 +523,17 @@ function traitPop(r: P.PickRun) {
 
 function rightHTML(r: P.PickRun) {
   const n = P.links(r).length;
+  const awake = new Set(P.runes(r).map((x) => x.rune.id));
   return `<aside class="right">
-    <div class="r-h"><b>${esc(HEROES_BY_ID[r.hero].name)}</b><span class="cn${n ? ' on' : ''}">Combo ${n}</span></div>
+    <div class="r-h"><b>${esc(HEROES_BY_ID[r.hero].name)}</b><button class="runes${openRunes ? ' sel' : ''}" data-a="runes" data-f="runes" aria-expanded="${openRunes}" aria-label="${L('รูน', 'Runes')}">${P.RUNES.map((u) => `<i class="${awake.has(u.id) ? 'on' : ''}">${runeSign(u)}</i>`).join('')}</button><span class="cn${n ? ' on' : ''}">Combo ${n}</span></div>
     ${boardHTML(r)}
-    <div class="under">${openTrait !== null && view !== 'market' ? traitPop(r) : infoHTML(r)}</div>
-    <button class="fight${r.picks > 0 ? ' wait' : ''}${sureFight ? ' sure' : ''}" data-a="fight" data-f="fight" ${!P.canFight(r) || r.hand ? 'disabled' : ''}>${sureFight ? L(`ยังเลือกได้อีก ${r.picks} · สู้เลย?`, `${r.picks} picks left. Fight anyway?`) : L('สู้!', 'Fight!')}</button>
+    <div class="under">${openRunes ? `<div class="info held-i runes-p">${runesHTML(r)}</div>` : openTrait !== null && view !== 'market' ? traitPop(r) : infoHTML(r)}</div>
+    <button class="fight${r.picks > 0 ? ' wait' : ''}${sureFight ? ' sure' : ''}" data-a="fight" data-f="fight" ${!P.canFight(r) || r.hand ? 'disabled' : ''}>${sureFight ? (T.lostPoints(r) ? L(`${T.picks(T.lostPoints(r))}จะหายไป สู้เลย?`, `Lose ${T.picks(T.lostPoints(r))} and fight?`) : L(`ยังเหลือ${T.picks(r.picks)} สู้เลย?`, `${T.picks(r.picks)} left. Fight anyway?`)) : L('สู้!', 'Fight!')}</button>
   </aside>`;
 }
 
 /** one button, always at the same place: tree on, tree off */
-const treeToggle = (on: boolean) => `<button class="plain tgl" data-a="${on ? 'unexplore' : 'tree'}" data-f="${on ? 'untree' : 'tree'}" aria-pressed="${on}"><i aria-hidden="true"></i>${L('ผังสกิล', 'Skill tree')}</button>`;
+const treeToggle = (on: boolean) => `<button class="plain tgl" data-a="${on ? 'unexplore' : 'tree'}" data-f="${on ? 'untree' : 'tree'}" aria-pressed="${on}"><i aria-hidden="true"></i>${L('สกิลทั้งหมด', 'All skills')}</button>`;
 
 function topHTML(r: P.PickRun) {
   return `<header class="top">
@@ -469,7 +599,7 @@ function focusHTML(r: P.PickRun): string {
     const k = { id: f.id, kind: 'skill' as const, v };
     return `<button class="node lv${lvOf(v)} ${state(v)}${f.sel === v ? ' sel' : ''}" style="left:${x}%;top:${y}%" data-a="node" data-v="${v}" data-f="n${v}" aria-pressed="${f.sel === v}">
       <span class="ball">${v ? `<em aria-hidden="true">${mockIcon(f.id, v)}</em><i>${lvOf(v)}</i>` : `<img src="${skillIcon(f.id)}" alt="">`}</span>
-      <span class="nt"><b>${esc(T.nameOf(k))}</b><small>${esc(T.sentence(k))}</small></span></button>`;
+      <span class="nt"><b>${esc(T.nameOf(k))}</b>${everyHTML(k)}<small>${factsHTML(k, 'card')}</small></span></button>`;
   });
   return `<section class="focus" style="--c:${color}">
     <div class="ly-h"><button class="plain" data-a="unfocus" data-f="unfocus">← ${L('กลับ', 'Back')}</button><h2>${f.card !== null ? L('เลือกเส้นทาง', 'Choose a path') : esc(SKILLS[f.id].name)}</h2></div>
@@ -494,8 +624,8 @@ function detailHTML(r: P.PickRun): string {
         ? L('คุณเลือกอีกทางไปแล้ว', 'You took the other path')
         : lvOf(f.sel) === 3
           ? L(`ต่อจาก ${T.nameOf({ ...k, v: parent })}${r.round < P.LV3_ROUND ? ` · เปิดรอบ ${P.LV3_ROUND}` : ''}`, `Comes after ${T.nameOf({ ...k, v: parent })}${r.round < P.LV3_ROUND ? `, from round ${P.LV3_ROUND}` : ''}`)
-          : f.sel ? L('ต้องได้การ์ดอัปเกรดก่อน', 'Needs an upgrade card') : L('ต้องได้การ์ดนี้ก่อน', 'Needs its card first');
-  return `<div class="detail"><div class="d-t"><b>${esc(T.nameOf(k))} <small>${lv(f.sel)}</small></b><p>${esc(T.sentence(k))}</p>
+          : f.sel ? L('ต้องได้อัปเกรดก่อน', 'Needs an upgrade first') : L('ต้องได้ skill นี้ก่อน', 'You need this skill first');
+  return `<div class="detail"><div class="d-t"><b>${esc(T.nameOf(k))} <small>${lv(f.sel)}</small></b><p>${factsHTML(k)}</p>${kwHTML(k)}
       ${diff.length ? `<p class="diff">${diff.map((d) => `<span class="${d.worse ? 'bad' : ''}">${esc(d.text)}</span>`).join('')}</p>` : ''}</div>
     ${why ? `<p class="why">${esc(why)}</p>` : `<button class="go" data-a="take" data-f="take">${L('เลือกทางนี้', 'Choose this path')}</button>`}</div>`;
 }
@@ -505,7 +635,7 @@ function exploreHTML(): string {
   return `<section class="explore">
     <div class="ly-h"><span class="grow"></span>
       <button class="plain" data-a="zoom" data-v="-1" data-f="z-" aria-label="${L('ย่อ', 'Zoom out')}">−</button><button class="plain" data-a="zoom" data-v="1" data-f="z+" aria-label="${L('ขยาย', 'Zoom in')}">+</button>${treeToggle(true)}</div>
-    <div class="detail${p ? '' : ' empty'}">${p ? `<div class="d-t"><b>${esc(T.nameOf(p))} <small>${esc(T.tierTag(p.id))}</small></b><p>${esc(T.sentence(p))}</p></div>` : `<p>${L('ลากเพื่อเลื่อนดู แตะ skill เพื่ออ่าน', 'Drag to look around. Tap a skill to read it')}</p>`}</div>
+    <div class="detail${p ? '' : ' empty'}">${p ? `<div class="d-t"><b>${esc(T.nameOf(p))} <small>${esc(T.tierTag(p.id))}</small></b><p>${factsHTML(p)}</p></div>` : `<p>${L('ลากเพื่อเลื่อนดู แตะ skill เพื่ออ่าน', 'Drag to look around. Tap a skill to read it')}</p>`}</div>
   </section>`;
 }
 
@@ -533,9 +663,9 @@ function aim(smooth = true) {
     // a skill tapped on the board: the free camera flies to it
     const at = held === null ? null : s.board[held];
     const key = at ? `explore:${at.id}` : 'explore';
-    if (at && camKey !== key && placeOf(at.id)) cam.look(at.id, cx, cy, 0.85, null, smooth);
+    if (at && camKey !== key && placeOf(at.id)) cam.fit(at.id, { x: 12, y: 60, w: w - boardAt.right - 24, h: h - boardAt.bottom - 130 }, 1.1, null, smooth);
     else if (!camKey.startsWith('explore') && leftAt) cam.go(leftAt);
-    else if (!camKey.startsWith('explore')) cam.look(null, cx, cy, Math.max(0.42, Math.min(w, h) / 1500), null, smooth);
+    else if (!camKey.startsWith('explore')) cam.look(null, cx, cy, Math.max(upright() ? 0.42 : 0.3, Math.min(w - boardAt.right, h - boardAt.bottom) / 2 / TREE_R), null, smooth);
     camKey = key;
     leftAt = null;
     return;
@@ -545,14 +675,16 @@ function aim(smooth = true) {
   cam.light(s, k ? (k.paths?.length ? k.paths.map((v) => ({ ...k, v })) : [k]) : [], k?.id ?? '');
   const stage = root.querySelector('.stage')?.getBoundingClientRect();
   const seen = stage && stage.height > 90 ? stage : null;
-  const key = `${k?.id ?? ''}|${w}|${h}|${Math.round(seen?.height ?? 0)}|${Math.round(seen?.left ?? 0)}`;
+  // the box with the keywords stands over the foot of the stage: the paths stay above it
+  const foot = seen && !tip.hidden && hover === k ? Math.min(seen.bottom, tip.getBoundingClientRect().top - 6) : (seen?.bottom ?? 0);
+  const key = `${k?.id ?? ''}|${w}|${h}|${Math.round(foot)}|${Math.round(seen?.height ?? 0)}|${Math.round(seen?.left ?? 0)}`;
   if (key === camKey) return;
   camKey = key;
   if (!k || !placeOf(k.id)) return cam.look(null, seen ? seen.left + seen.width / 2 : w / 2, h / 2, (Math.max(w, h) * 1.25) / 2000, null, smooth);
   if (!seen) return cam.look(k.id, w / 2, h * 0.32, 0.9, 'down', smooth);
   // the skill stands at the left of the stage and its paths grow to the right
   if (k.kind === 'passive') return cam.look(k.id, seen.left + seen.width / 2, seen.top + seen.height / 2, 1.5, 'right', smooth);
-  cam.look(k.id, seen.left + 56, seen.top + seen.height / 2, Math.max(0.6, Math.min(1.35, (seen.width - 255) / 400)), 'right', smooth);
+  cam.fit(k.id, { x: seen.left, y: seen.top, w: seen.width, h: Math.max(80, foot - seen.top) }, 1.35, 'right', smooth);
 }
 
 // ---------------- render ----------------
@@ -573,7 +705,7 @@ function leave(from: string, to: string) {
     box.append(e);
   }
   gone.append(box);
-  setTimeout(() => box.remove(), 420);
+  setTimeout(() => box.remove(), 640);
 }
 function render() {
   const f = (shadow.activeElement as HTMLElement | null)?.dataset?.f;
@@ -587,11 +719,22 @@ function render() {
   const now = !s ? '' : front ? 'tree' : view;
   const moves = !!scene && !!now && scene !== now && !calm.matches;
   const come = moves ? ` in-${scene}-${now}` : '';
+  const came = scene;
   if (moves && scene !== 'tree') leave(scene, now);
   scene = now;
   leveled = !!s && auraWas >= 0 && s.uniques > auraWas;
   auraWas = s?.uniques ?? -1;
   if (leveled) sfx('unlock');
+  if (s) {
+    const now = P.runes(s).map((x) => x.rune);
+    const woke = runesWas && now.filter((u) => !runesWas!.has(u.id)).pop();
+    if (woke) {
+      say = L(`รูน${T.runeName(woke.id)}ตื่นแล้ว! ${T.runeGain(woke)}`, `${T.runeName(woke.id)} rune! ${T.runeGain(woke)}`);
+      mood = 'happy';
+      if (!leveled) sfx('unlock');
+    }
+    runesWas = new Set(now.map((u) => u.id));
+  }
   if (s) frame.style.setProperty('--own', LINE_COLORS[P.lineOf(s)]);
   if (s) {
     root.innerHTML = `${topHTML(s)}<main class="play${come}${view === 'market' ? ' shop' : ''}${s.hand || held !== null ? ' hands' : ''}">${leftHTML(s)}${view === 'market' ? marketHTML(s) : cardsHTML(s)}${rightHTML(s)}</main>`;
@@ -623,6 +766,8 @@ function render() {
   }
   markRisk();
   aim();
+  if (moves && now === 'tree' && !focus) cam.burst('out');
+  else if (moves && came === 'market') cam.burst('up');
   say = '';
   mood = '';
 }
@@ -637,6 +782,8 @@ function begin() {
   s = game.run!;
   view = 'cards';
   held = openTrait = focus = hover = readPassive = lookOver = lookAt = null;
+  openRunes = false;
+  runesWas = null;
   sureFight = menu = explore = offline = false;
   overlay = null;
   camKey = scene = '';
@@ -667,14 +814,16 @@ const ask = (op: P.Op, then: (a: Answer) => void = (a) => void fail(a.err)) => g
 function tapHex(i: number) {
   const r = s!;
   openTrait = null;
+  openRunes = false;
   if (r.hand?.do === 'place' || (r.hand?.do === 'blind' && !r.board[i])) {
     ask({ op: 'place', hex: i });
   } else if (r.hand) ask({ op: 'discardAt', hex: i }, lost);
-  else if (held !== null) {
-    if (held !== i) fail(game.now({ op: 'move', from: held, to: i }));
+  // a tap only reads the skill (the same one again closes it); it moves by dragging
+  else if (r.board[i]) held = held === i ? null : i;
+  else {
     held = null;
-  } else if (r.board[i]) held = i;
-  else if (!P.isOpen(r, i)) say = i === P.BONUS_HEX ? T.bonusRule(r) : L('ช่องนี้เปิดเองในรอบหลัง', 'This one opens by itself in a later round');
+    if (!P.isOpen(r, i)) say = i === P.BONUS_HEX ? T.bonusRule(r) : L('ช่องนี้เปิดเองในรอบหลัง', 'This one opens by itself in a later round');
+  }
 }
 function tapCard(i: number) {
   const r = s!;
@@ -731,6 +880,7 @@ function act(a: string, d: DOMStringMap) {
   if (a !== 'look') lookAt = null;
   if (!['clean', 'trait', 'closeTrait', 'removeTrait', 'see'].includes(a)) held = null;
   if (a !== 'removeTrait' && a !== 'trait') openTrait = null;
+  if (a !== 'runes') openRunes = false;
   switch (a) {
     case 'card': tapCard(i); break;
     case 'node': if (focus) focus.sel = focus.sel === d.v ? null : d.v!; break;
@@ -756,14 +906,14 @@ function act(a: string, d: DOMStringMap) {
     case 'unexplore': explore = false; readPassive = leftAt = null; break;
     case 'skip': ask({ op: 'skip' }); break;
     case 'shuffle': ask({ op: 'shuffle' }); break;
-    case 'bleed': ask({ op: 'bleed' }, (x) => { if (!fail(x.err)) { mood = 'sad'; say = L('โอ๊ย! แต่ได้เลือกอีก 1 ใบ', 'Ouch! But you get 1 more pick'); } }); break;
+    case 'bleed': ask({ op: 'bleed' }, (x) => { if (!fail(x.err)) { mood = 'sad'; say = L('โอ๊ย! แต่ได้แต้มสกิล 1 แต้ม', 'Ouch! But you get 1 skill point'); } }); break;
     case 'keep': fail(game.now({ op: 'keep', i })); break;
     case 'cancel': game.now({ op: 'cancel' }); break;
     case 'passBlind': ask({ op: 'passBlind' }); break;
-    case 'market': view = view === 'market' ? 'cards' : 'market'; break;
+    // a skill still in the hand goes back to its place: skills are taken in the skill tree only
+    case 'market': if (view === 'cards') game.now({ op: 'cancel' }); view = view === 'market' ? 'cards' : 'market'; break;
     case 'unlook': break; // lookAt and openTrait are already cleared above
     case 'look': lookAt = lookAt === d.v ? null : d.v!; break;
-    case 'restock': ask({ op: 'restock' }, (x) => { if (!fail(x.err)) { sfx('buy'); mood = 'happy'; say = L('ของมาใหม่จ้า!', 'Fresh goods!'); } }); break;
     case 'buy': ask({ op: 'buy', i }, (x) => { if (x.gone) return lost(x); if (!fail(x.err)) { if (d.v === 'skillSale') return; sfx('buy'); mood = 'happy'; say = d.v === 'heartSale' ? L('ขอบคุณสำหรับหัวใจนะ...', 'Thank you for your heart…') : L('ขอบคุณจ้า!', 'Thank you!'); } }); break;
     // new skills land on the board: back to it, to place them or to see them
     case 'gift': ask({ op: 'gift', id: d.v as P.GiftId }, (x) => { if (!fail(x.err)) { mood = 'happy'; view = 'cards'; if (!game.run!.hand) say = L('ได้ skill ใหม่ 5 ใบ!', '5 new skills!'); } }); break;
@@ -773,6 +923,7 @@ function act(a: string, d: DOMStringMap) {
     case 'dChosen': fail(game.now({ op: 'discard', how: 'chosen' })); break;
     case 'freeDiscard': fail(game.now({ op: 'discard', how: 'free' })); break;
     case 'clean': if (held !== null) ask({ op: 'clean', hex: held }); break;
+    case 'runes': openRunes = !openRunes; break;
     case 'trait': openTrait = openTrait === i ? null : i; held = null; break;
     case 'removeTrait': if (openTrait !== null) ask({ op: 'removeTrait', i: openTrait }, (x) => { if (!fail(x.err)) openTrait = null; }); break;
     case 'ult': overlay = 'ult'; break;
@@ -815,7 +966,7 @@ root.addEventListener('pointerdown', (e) => {
   const card = el.closest<HTMLElement>('button[data-card]');
   const hex = el.closest<SVGElement>('[data-hex]');
   if (card && s.offer[Number(card.dataset.card)]?.up === undefined) drag = { kind: 'card', i: Number(card.dataset.card), x: e.clientX, y: e.clientY, id: e.pointerId, ghost: null };
-  else if (hex && s.board[Number(hex.dataset.hex)] && !s.hand) drag = { kind: 'hex', i: Number(hex.dataset.hex), x: e.clientX, y: e.clientY, id: e.pointerId, ghost: null };
+  else if (hex && s.board[Number(hex.dataset.hex)] && !s.hand && view !== 'market') drag = { kind: 'hex', i: Number(hex.dataset.hex), x: e.clientX, y: e.clientY, id: e.pointerId, ghost: null };
 });
 addEventListener('pointermove', (e) => {
   if (!drag || !s || e.pointerId !== drag.id) return;
@@ -841,6 +992,11 @@ addEventListener('pointermove', (e) => {
   const at = hexAt(e.clientX, e.clientY);
   for (const h of root.querySelectorAll<SVGElement>('[data-hex]')) h.classList.toggle('over', Number(h.dataset.hex) === at);
 });
+// A drag redraws the page, which takes the touched element away; the browser then took the finger for a scroll and
+// ended the drag. Its touch events still go to that element, so it is the one that has to say no
+root.addEventListener('touchstart', (e) => {
+  if (drag) e.target?.addEventListener('touchmove', (m) => drag?.ghost && m.cancelable && m.preventDefault(), { passive: false });
+}, { passive: true });
 const endDrag = (e: PointerEvent, ok: boolean) => {
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag;
@@ -874,8 +1030,9 @@ function press(target: Element) {
     tapHex(Number(h.dataset.hex));
     return render();
   }
-  if (held !== null || menu || openTrait !== null) {
+  if (held !== null || menu || openTrait !== null || openRunes) {
     held = openTrait = null;
+    openRunes = false;
     menu = false;
     render();
   }
@@ -887,6 +1044,9 @@ frame.addEventListener('click', (e) => {
     return;
   }
   press(e.target as Element);
+  // the page was drawn anew under the mouse: what it points at is read again at once
+  const at = (e as PointerEvent).pointerType === 'mouse' ? shadow.elementFromPoint(e.clientX, e.clientY) : null;
+  if (at?.closest('[data-hex]')) peek(at);
 });
 document.addEventListener('keydown', (e) => {
   if (host.hidden) return;
@@ -901,29 +1061,81 @@ document.addEventListener('keydown', (e) => {
     else if (!overlay) {
       if (!game.waiting) game.now({ op: 'cancel' });
       held = openTrait = lookAt = lookOver = null;
+      openRunes = false;
       menu = sureFight = false;
     }
     render();
   }
 });
+/** all about the skill on hexagon i. While the panel under the board shows it, only its keywords */
+function hexTip(r: P.PickRun, i: number) {
+  const k = r.board[i]!;
+  if (held === i) return kwHTML(k);
+  return `<b>${esc(T.nameOf(k))}</b> <small>${k.kind === 'passive' ? esc(T.tierTag(k.id)) : `${esc(T.typeName(P.typeOf(k)))} · ${lv(k.v)}`}</small><p>${factsHTML(k)}</p>${kwHTML(k)}${comboHTML(r, i)}`;
+}
+/** the meaning of its keywords above a card, or a skill's details beside its hexagon */
+function tipAt(k: Look, at: Element, html: string) {
+  if (!html) return hideTip();
+  tip.style.setProperty('--c', color(k));
+  tip.innerHTML = html;
+  tip.hidden = false;
+  const q = at.getBoundingClientRect();
+  const board = at.matches('[data-hex]');
+  const [x, y] = board ? [q.left - tip.offsetWidth - 10, q.top + (q.height - tip.offsetHeight) / 2] : [q.left + (q.width - tip.offsetWidth) / 2, q.top - tip.offsetHeight - 12];
+  tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, x))}px`;
+  tip.style.top = `${Math.max(8, Math.min(innerHeight - tip.offsetHeight - 8, y))}px`;
+}
 // pointing at a card or a skill: the tree behind turns to it, and the board shows where a card would go
 let peekTimer = 0;
-const peek = (e: Event) => {
-  if (!s || drag || focus || explore) return;
-  const el = e.target as Element;
+const peek = (el: Element) => {
+  if (!s || drag?.ghost || focus) return;
   const card = el.closest<HTMLElement>('[data-card]');
   const hex = el.closest<SVGElement>('[data-hex]');
+  const runes = el.closest('.runes');
+  if (runes && !openRunes) {
+    hover = null;
+    tip.style.setProperty('--c', 'var(--moon)');
+    tip.innerHTML = runesHTML(s);
+    tip.hidden = false;
+    const q = runes.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, q.left + (q.width - tip.offsetWidth) / 2))}px`;
+    tip.style.top = `${q.bottom + 8}px`;
+    return;
+  }
+  // something you own, in the bag or under the board
+  const mine = el.closest<HTMLElement>('[data-a="trait"]');
+  if (mine && openTrait !== Number(mine.dataset.i)) {
+    hover = null;
+    tip.style.setProperty('--c', getComputedStyle(mine).borderTopColor);
+    tip.innerHTML = ownedTip(s, Number(mine.dataset.i));
+    tip.hidden = false;
+    const q = mine.getBoundingClientRect();
+    const over = q.top - tip.offsetHeight - 8;
+    tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, q.left))}px`;
+    tip.style.top = `${over >= 8 ? over : q.bottom + 8}px`;
+    return;
+  }
   const c = card ? s.offer[Number(card.dataset.card)] : null;
   const now: Look | null = c ?? (hex ? s.board[Number(hex.dataset.hex)] : null);
-  if (now?.id === hover?.id) return;
+  if (now?.id === hover?.id && !now === tip.hidden) return;
   hover = now;
+  // with a card in the hand its keywords already stand in a panel
+  if (now && hex && s.hand?.do !== 'place') tipAt(now, hex, hexTip(s, Number(hex.dataset.hex)));
+  else if (now && card && !s.hand) tipAt(now, card, kwHTML(now) + (c && c.up === undefined ? comboMeanHTML(c) : ''));
+  else hideTip();
+  if (explore) {
+    // the open tree stays where the player put it, and only lights the skill
+    cancelAnimationFrame(pointing);
+    pointing = 0;
+    return cam.light(s, [], now?.id);
+  }
   const best = s.hand ? undefined : c && c.up === undefined ? P.bestHex(s, c)?.hex : c?.up;
   for (const h of root.querySelectorAll<SVGElement>('[data-hex]')) h.classList.toggle('hint', Number(h.dataset.hex) === best);
   // a mouse that only passes by does not throw the tree around; leaving waits longer, so the way to the next card is calm
   clearTimeout(peekTimer);
   peekTimer = window.setTimeout(aim, now ? 90 : 500);
 };
-frame.addEventListener('pointerover', (e) => e.pointerType === 'mouse' && peek(e));
+frame.addEventListener('pointerover', (e) => e.pointerType === 'mouse' && peek(e.target as Element));
 /** the goods in question take a random skill: the board shows which ones could go */
 function markRisk() {
   const key = lookOver ?? lookAt;
@@ -942,7 +1154,7 @@ const peekOffer = (e: Event) => {
 };
 frame.addEventListener('pointerover', (e) => e.pointerType === 'mouse' && peekOffer(e));
 root.addEventListener('focusin', (e) => (e.target as Element).matches(':focus-visible') && peekOffer(e));
-root.addEventListener('focusin', (e) => (e.target as Element).matches(':focus-visible') && peek(e));
+root.addEventListener('focusin', (e) => (e.target as Element).matches(':focus-visible') && peek(e.target as Element));
 let sized = 0;
 addEventListener('resize', () => {
   clearTimeout(sized);
@@ -962,7 +1174,7 @@ function showTip(node: NonNullable<ReturnType<typeof cam.hit>>) {
   const [kind, id, v] = node.key.split(':');
   const k = { id, kind: kind === 'p' ? ('passive' as const) : ('skill' as const), v };
   tip.style.setProperty('--c', color(k));
-  tip.innerHTML = `<b>${esc(T.nameOf(k))}</b> <small>${kind === 'p' ? esc(T.tierTag(id)) : `${esc(T.typeName(P.typeOf(k)))} · ${lv(v)}`}</small><p>${esc(T.sentence(k))}</p>${kind === 's' && !v ? `<p class="cb">Combo · ${esc(T.comboText(id))}</p>` : ''}${kind === 's' ? `<p class="go-in">${L('คลิกเพื่อดูเส้นทาง', 'Click to see its paths')}</p>` : ''}`;
+  tip.innerHTML = `<b>${esc(T.nameOf(k))}</b> <small>${kind === 'p' ? esc(T.tierTag(id)) : `${esc(T.typeName(P.typeOf(k)))} · ${lv(v)}`}</small><p>${factsHTML(k)}</p>${kwHTML(k)}${kind === 's' && !v ? `<p class="cb on">${comboLine(id)}</p>` : ''}${kind === 's' ? `<p class="go-in">${L('คลิกเพื่อดูเส้นทาง', 'Click to see its paths')}</p>` : ''}`;
   tip.hidden = false;
   const n = cam.spot(node);
   const x = n.x + n.r + 12 + tip.offsetWidth < innerWidth ? n.x + n.r + 12 : n.x - n.r - 12 - tip.offsetWidth;

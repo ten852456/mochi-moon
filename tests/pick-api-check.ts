@@ -45,9 +45,9 @@ function play(playerId: string, hero: string, seed: number) {
     else if (s.coins >= 6 && !s.out.includes('blind') && rng.int(3) === 0) go({ op: 'gift', id: 'blind' });
     else if (s.picks > 0) {
       const up = s.offer.findIndex((c) => c.up !== undefined);
-      if (freeHexes(s).length && (up < 0 || rng.int(2))) {
-        const i = s.offer.findIndex((c) => c.up === undefined);
-        go({ op: 'take', i });
+      const fresh = s.offer.findIndex((c) => c.up === undefined); // -1 = only upgrades are on offer
+      if (fresh >= 0 && freeHexes(s).length && (up < 0 || rng.int(2))) {
+        go({ op: 'take', i: fresh });
       } else if (up >= 0) go({ op: 'take', i: up, path: s.offer[up].paths![rng.int(2)] });
       else go({ op: 'skip' });
     } else {

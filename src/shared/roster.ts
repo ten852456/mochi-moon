@@ -3,6 +3,7 @@
 // lost run takes them away forever. Trained heroes gain EXP at the Training Ground: level 10 gives the next star, up to 5.
 // Rules only (no clock, no dice of its own), shared by the server (src/server/routes/roster.ts) and the client.
 import { STARTERS, type Res } from '../sim/farm';
+import type { Sold } from './heroMarket';
 import type { TowerRec } from './heroTower';
 import { Rng, hashSeed } from '../sim/rng';
 import type { Team } from '../sim/pick/board';
@@ -124,6 +125,8 @@ export interface Hero extends Offer {
   at?: number;
   /** the build of the run that trained them */
   build?: Team;
+  /** offered at the Market (heroMarket.ts); `id` names the offer, never its player */
+  sale?: { id: string; price: number; at: number };
 }
 export interface Roster {
   heroes: Hero[];
@@ -141,6 +144,11 @@ export interface Roster {
   t: number;
   /** the Tower: the climb under way, the best one (heroTower.ts) */
   tower?: TowerRec;
+  /** a hero of theirs once had 5 stars: the Ritual is open (heroRitual.ts) */
+  five?: true;
+  /** the Market: the last heroes sold, newest first; the trader's heroes bought today */
+  sold?: Sold[];
+  trader?: { day: string; got: string[] };
 }
 /** the hero is up in the Tower */
 export const climbing = (r: Pick<Roster, 'tower'>, key: string) => !!r.tower?.climb?.team.some((h) => keyOf(h) === key);
@@ -161,6 +169,10 @@ function addStar(h: Hero, seed: number) {
     const t = rng.pick(BY_RARITY[x < 0.6 ? 0 : x < 0.9 ? 1 : 2]);
     if (!h.tr.includes(t)) return void h.tr.push(t);
   }
+}
+/** a rookie grown to `st` stars (the trader's heroes) */
+export function grow(h: Hero, st: number, seed: number) {
+  while (h.st < st) addStar(h, hashSeed(seed, 'star', h.st));
 }
 export const NAME_MAX = 14;
 export const wearOf = (h: Pick<Hero, 'w' | 'w0'>): C.Wear => h.w ?? h.w0 ?? {};
@@ -261,6 +273,7 @@ export function startTraining(r: Roster, key: unknown, now: number): string | nu
   if (h.st >= MAX_STARS) return 'max level';
   if (h.at !== undefined) return 'hero already in training';
   if (climbing(r, keyOf(h))) return 'hero is in the Tower';
+  if (h.sale) return 'hero is for sale';
   if (training(r).length >= TRAIN_PLACES) return 'no free training place';
   h.at = now;
   return null;
@@ -269,6 +282,7 @@ export function startTraining(r: Roster, key: unknown, now: number): string | nu
 export function starUp(r: Roster, key: unknown, seed: number): string | null {
   const h = heroAt(r, key);
   if (!h) return 'hero not owned';
+  if (h.sale) return 'hero is for sale';
   if (!starReady(h)) return 'not level 10 yet';
   addStar(h, seed);
   if (h.st >= MAX_STARS) delete h.at;

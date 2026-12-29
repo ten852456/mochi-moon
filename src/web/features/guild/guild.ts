@@ -21,14 +21,19 @@ import { sfx } from '../../art/audio';
 import { lookKey, lookOf, lookUrl } from '../town/townLooks';
 import { reducedMotion } from '../../ui/calm';
 import { esc } from '../../ui/html';
+import { inspectable, type Subject } from './inspect';
 import * as P from './place';
 import * as W from './tower';
-import type { ClimbShow } from '../tower/towerScene';
+import * as MK from './market';
+import * as RT from './ritual';
+import { MARKET_FLOOR } from '../../../shared/heroMarket';
+import { hexBoard, hexSums } from '../../pick/hexView';
+import type { TowerScene } from '../tower/towerScene';
 import { aboutHTML } from './about';
 import './guild.css';
 
 /** `art`: a hero ("knight#12", in their own clothes) or a hero type, `wear` = a costume to show on it */
-interface Hooks { art: (hero: string, wear?: C.Wear) => string; render: () => void; startRun: (key?: string) => void; /** show a floor of the climb in the Tower scene */ watch: (show: ClimbShow, n: number) => void }
+interface Hooks { art: (hero: string, wear?: C.Wear) => string; render: () => void; startRun: (key?: string) => void; /** the Tower scene, for the fights inside the Tower's page */ tower: () => Promise<TowerScene> }
 let H: Hooks;
 export const setGuildHooks = (h: Hooks) => (H = h);
 
@@ -91,14 +96,14 @@ const heroName = (t: string) => HEROES_BY_ID[t]?.name ?? t;
 /** a hero's name tag, else what they are */
 const nm = (h: G.Hero) => h.name ?? heroName(h.t);
 const typeOf = (t: string) => HEROES_BY_ID[t]?.line ?? 'none';
-export const bname = (b: string) => (b === 'guild' ? L('กิลด์', 'Guild') : b === 'training' ? L('ลานฝึก', 'Training Ground') : b === 'tower' ? L('หอคอย', 'Tower') : b === 'board' ? L('กระดานผู้นำ', 'Leaderboard') : (BUILDING_BY_ID[b]?.name ?? b));
+export const bname = (b: string) => (b === 'guild' ? L('กิลด์', 'Guild') : b === 'training' ? L('ลานฝึก', 'Training Ground') : b === 'tower' ? L('หอคอย', 'Tower') : b === 'board' ? L('กระดานผู้นำ', 'Leaderboard') : b === 'ritual' ? L('แท่นพิธี', 'Ritual') : (BUILDING_BY_ID[b]?.name ?? b));
 const YARDS = F.BUILDING_IDS;
 const isYard = (b: string): b is FarmBuilding => (YARDS as string[]).includes(b);
 const ruined = (b: FarmBuilding) => (FU.farm?.lv[b] ?? 0) <= F.RUIN_LV;
 const jobOf = (key: string): FarmBuilding | null => YARDS.find((b) => FU.farm?.jobs[b].some((j) => j.hero === key)) ?? null;
 const away = (key: string) => roster?.arena?.hero === key;
 const climbs = (key: string) => !!roster?.tower.climb?.team.some((h) => `${h.t}#${h.n}` === key);
-const free = (h: G.Hero) => !jobOf(G.keyOf(h)) && !away(G.keyOf(h)) && !climbs(G.keyOf(h)) && h.at === undefined;
+const free = (h: G.Hero) => !jobOf(G.keyOf(h)) && !away(G.keyOf(h)) && !climbs(G.keyOf(h)) && h.at === undefined && !h.sale;
 const rookies = () => (roster?.heroes ?? []).filter((h) => !h.st);
 /** the heroes as they are now: training goes on since the server's answer (the server counts for real) */
 function live(): G.Hero[] {
@@ -109,7 +114,7 @@ function live(): G.Hero[] {
 }
 const heroBy = (key: string) => live().find((h) => G.keyOf(h) === key);
 /** trained, below 5 stars, not in training yet */
-const canTrain = () => live().filter((h) => h.st > 0 && h.st < G.MAX_STARS && h.at === undefined && !climbs(G.keyOf(h)));
+const canTrain = () => live().filter((h) => h.st > 0 && h.st < G.MAX_STARS && h.at === undefined && !h.sale && !climbs(G.keyOf(h)));
 const wait = () => FU.fmtDur(gotAt + (roster?.nextPickIn ?? 0) - Date.now());
 const SEEN = () => `mochi.gt2.${M.playerId()}`;
 const once = (k: string) => (mem(SEEN()) ?? '').split(' ').includes(k);
@@ -125,12 +130,13 @@ export function lockOf(b: string): string | null {
   if (b === 'wardrobe') return f?.cosmetics.length ? null : L('ฟักไข่ใบแรก', 'Hatch an egg');
   if (b === 'tower') return (r?.wins ?? 0) >= G.TOWER_TEAM ? null : L(`ฝึกฮีโร่ให้ครบ ${G.TOWER_TEAM} ตัว`, `Train ${G.TOWER_TEAM} heroes`);
   if (b === 'training') return r?.wins ? null : L('ฝึกฮีโร่ตัวแรก', 'Train a first hero');
-  if (b === 'market') return (r?.tower.top ?? 0) < 5 ? L('ชนะบอสชั้น 5 ในหอคอย', 'Beat the boss on Tower floor 5') : L('รอเปิดเร็วๆ นี้', 'Wait a little, it opens soon');
+  if (b === 'market') return (r?.tower.top ?? 0) >= MARKET_FLOOR ? null : L(`ชนะบอสชั้น ${MARKET_FLOOR} ในหอคอย`, `Beat the boss on Tower floor ${MARKET_FLOOR}`);
+  if (b === 'ritual') return r?.five ? null : L('ฮีโร่ 5 ดาวตัวแรก', 'Raise a hero to 5 stars');
   return null;
 }
 /** for the map: the note under every locked landmark (none until both answers are in: no flash of locks) */
 export const locks = (): Record<string, string> =>
-  Object.fromEntries(['board', 'hatch', 'wardrobe', 'tower', 'market', 'training'].flatMap((b) => { const l = lockOf(b); return l ? [[b, l]] : []; }));
+  Object.fromEntries(['board', 'hatch', 'wardrobe', 'tower', 'market', 'training', 'ritual'].flatMap((b) => { const l = lockOf(b); return l ? [[b, l]] : []; }));
 
 // ---------- the goal card: one thing at a time ----------
 interface Goal { t: string; btn: string; go: string }
@@ -149,7 +155,7 @@ function goal(): Goal | null {
   if (!r.runs && !YARDS.some((b) => f.jobs[b].length)) return { t: L('ส่งฮีโร่ไปตัดไม้', 'Send a hero to cut wood'), btn: show, go: 'lumber' };
   if (!r.runs) return { t: L('ชิงดาวดวงแรก', 'Win a first star'), btn: toArena, go: 'arena' };
   const heroes = live();
-  const star = heroes.find(G.starReady);
+  const star = heroes.find((h) => G.starReady(h) && !h.sale);
   const lack = star && (Object.entries(G.STAR_COST[star.st + 1]) as [F.Res, number][]).find(([k, v]) => f.res[k] < v);
   if (star && lack) {
     const b = YARDS.find((y) => F.RES_OF[y] === lack[0])!;
@@ -173,7 +179,7 @@ export const goalPlace = () => goal()?.go ?? null;
 export function townHTML(slot: string, detail: string): string {
   refresh();
   // the Tower's pictures, a moment after the town is up
-  if (roster && !lockOf('tower')) setTimeout(W.paintTower, 1500, Math.min(20, roster.tower.top + 1));
+  if (roster && !lockOf('tower')) setTimeout(W.paintTower, 1500, (roster.tower.climb?.floors.length ?? 0) + 1, !roster.tower.climb);
   const g = goal();
   const r = roster;
   const run = r?.arena;
@@ -205,12 +211,24 @@ export function townHTML(slot: string, detail: string): string {
 }
 
 // ---------- hero cards: colour = type, stars, 3 pictures = the build ----------
-const skillsOf = (h: G.Hero) => (h.build?.board ?? []).filter((k) => k?.kind === 'skill').map((k) => k!.id);
+/** the board they won with, on its hexagons */
+const buildHTML = (h: G.Hero, head = '') =>
+  h.build?.board.some(Boolean) ? `<section class="bd">${head}<div class="bd-x">${hexBoard(h.build, { ix: inspectable('hero', () => fullOf(h)) })}</div>${hexSums(h.build)}</section>` : '';
+/** the full page of a trained hero: their own numbers, traits and play style beside the whole board */
+const fullOf = (h: G.Hero): Subject => ({
+  name: nm(h), c: LINE_COLORS[typeOf(h.t)], art: H.art(h.t, G.wearOf(h)), hero: h.t, team: h.build!,
+  sub: `<small>${esc(h.name ? `${heroName(h.t)} · ${LINE_NAME[typeOf(h.t)]}` : LINE_NAME[typeOf(h.t)])}</small>${P.starRow(h.st, 'big')}<small>${levelText(h)}</small>`,
+  about: [
+    { t: `${L('พลัง', 'Power')} ${G.powerOf(h)}`, html: statsHTML(h) },
+    { t: L('พรสวรรค์', 'Traits'), html: traitsHTML(h) },
+    { t: '', html: aboutHTML(h.t, 'bare', ' ') },
+  ],
+});
 const traitHTML = (t: G.TraitId) => `<span class="gt-tr r${G.TRAITS[t].r}">${esc(G.TRAITS[t].name())}</span>`;
 function status(h: G.Hero): string {
   const k = G.keyOf(h);
   const b = jobOf(k);
-  return away(k) ? L('อยู่ในสนามประลอง', 'In the Arena') : climbs(k) ? L('อยู่ในหอคอย', 'In the Tower') : h.at !== undefined ? L('กำลังฝึก', 'In training') : b ? L(`ทำงานที่${bname(b)}`, `At the ${bname(b)}`) : L('ว่าง', 'Free');
+  return away(k) ? L('อยู่ในสนามประลอง', 'In the Arena') : climbs(k) ? L('อยู่ในหอคอย', 'In the Tower') : h.sale ? L('วางขายอยู่', 'For sale') : h.at !== undefined ? L('กำลังฝึก', 'In training') : b ? L(`ทำงานที่${bname(b)}`, `At the ${bname(b)}`) : L('ว่าง', 'Free');
 }
 const levelText = (h: G.Hero) => (h.st >= G.MAX_STARS ? L('สูงสุด', 'Max') : h.st ? `Lv ${h.lv}` : '');
 /** a hero as a button: the same card on every page (`foot`: what this page adds) */
@@ -257,8 +275,9 @@ let dressing: string | null = null;
 let look = 0;
 let lookCall: string | null = null;
 let lastPage: string | null = null;
-const PLACES = ['guild', 'hall', 'arena', 'training', 'tower', 'board'];
-const env = (): W.Env => ({ r: roster!, gotAt, heroes: live(), nm: (h) => h.name ?? heroName(h.t), art: H.art, card, status });
+const PLACES = ['guild', 'hall', 'arena', 'training', 'tower', 'board', 'market', 'ritual'];
+const env = (): W.Env => ({ r: roster!, gotAt, heroes: live(), nm: (h) => h.name ?? heroName(h.t), art: H.art, card, status, scene: H.tower, redraw: H.render });
+const menv = (): MK.Env => ({ ...env(), stats: (h) => statsHTML(h), traits: traitsHTML, trait: traitHTML, skills: buildHTML });
 
 /** A landmark was tapped that has no page yet: Knight Mochi says why (true = handled). */
 export function sayLocked(b: string): boolean {
@@ -281,6 +300,9 @@ export function pageOf(b: string): string | null {
     lookCall = null;
   }
   if (b !== 'tower') W.leave();
+  if (b !== 'market') MK.leave();
+  if (b !== 'ritual') RT.leave();
+  if (b === 'market' && roster) MK.load(H.render);
   if (b === 'board') W.loadBoard(H.render);
   if (!PLACES.includes(b) && !isYard(b)) return null;
   if (!roster || !FU.farm) return P.pageHTML(b, { title: bname(b), stage: FU.loadStateHTML() });
@@ -288,14 +310,21 @@ export function pageOf(b: string): string | null {
   if (b === 'guild') return P.pageHTML(b, tab === 'call' && roster.runs ? callPage() : guildPage());
   if (b === 'arena') return P.pageHTML(b, arenaPage());
   if (b === 'training') return P.pageHTML(b, trainingPage());
-  if (b === 'tower') W.onDrop(H.render);
-  if (b === 'tower') return P.pageHTML(b, W.towerPage(env(), bname(b)));
+  if (b === 'market') return P.pageHTML(b, MK.marketPage(menv(), bname(b)));
+  if (b === 'ritual') return P.pageHTML(b, RT.ritualPage(menv(), bname(b)));
+  if (b === 'tower') {
+    const spot = W.placing(env());
+    return spot ? P.pageHTML('hall', hallPage(spot)) : P.pageHTML(b, W.towerPage(env(), bname(b)));
+  }
   if (b === 'board') return P.pageHTML(b, W.boardPage(env(), bname(b)));
   return P.pageHTML(b, hallPage());
 }
+/** the page that is really drawn for a place: picking a hero for the Tower's stage is the Hero Hall */
+export const pageId = (b: string | null) => (b === 'tower' && roster && W.placing(env()) ? 'hall' : b);
 /** Escape or Back inside a place: one level up (false = already at its first screen) */
 export function pageBack(): boolean {
   if (naming) return !(naming = false);
+  if (W.closeSlot()) return true;
   if (tab === 'pick') return false;
   tab = 'pick';
   return true;
@@ -358,33 +387,37 @@ const traitsHTML = (h: G.Hero) => `<div class="trs">${G.TRAIT_STARS.map((s, k) =
     : `<div class="trx off">${P.starRow(s)}<small>${s === 1 ? L('ชนะในสนามประลอง', 'Win an Arena run') : L(`เปิดที่ ${s} ดาว`, `Opens at ${s} stars`)}</small></div>`;
 }).join('')}</div>`;
 
-/** the Hero Hall: the book of all heroes on the left, everything about the open one on the right */
-function hallPage(): P.Page {
+/** the Hero Hall: the book of all heroes on the left, everything about the open one on the right. `spot`: opened from
+ * the Tower's stage to pick who stands there: trained heroes only, and one button */
+function hallPage(spot?: NonNullable<ReturnType<typeof W.placing>>): P.Page {
   const r = roster!;
   const f = FU.farm!;
-  const list = live().sort(byPower);
+  const list = live().filter((x) => !spot || (x.st > 0 && !x.sale)).sort(byPower);
   const h = list.find((x) => G.keyOf(x) === open) ?? list[0];
   const n = r.next;
-  const book = `<div class="picks"><b>${L('สมุดฮีโร่', 'Hero book')}</b><span class="bk-n">${list.length}/${r.cap}</span></div>
-    <div class="shelf">${list.map((x) => card(x, `data-a="gtHero" data-i="${G.keyOf(x)}" aria-pressed="${x === h}"`, `<small class="hc-s">${esc(status(x))}</small>`, x === h)).join('')}${'<span class="hc no" aria-hidden="true"></span>'.repeat(Math.max(0, r.cap - list.length))}</div>
-    ${n ? `<button data-a="gtHall" ${Object.entries(n.cost).every(([k, v]) => f.res[k as F.Res] >= v) ? '' : 'disabled'}>${L(`ขยายเป็น ${n.cap}`, `Room for ${n.cap}`)}<span>${FU.costHTML(n.cost, f.res)}</span></button>` : ''}`;
+  /** where a hero stands on the stage already, else what they do now */
+  const doing = (x: G.Hero) => (spot?.team.includes(G.keyOf(x)) ? L('อยู่ในทีม', 'In the team') : status(x));
+  const book = `<div class="picks"><b>${L('สมุดฮีโร่', 'Hero book')}</b>${spot ? '' : `<span class="bk-n">${list.length}/${r.cap}</span>`}</div>
+    <div class="shelf">${list.map((x) => card(x, `data-a="gtHero" data-i="${G.keyOf(x)}" aria-pressed="${x === h}"`, `<small class="hc-s">${esc(doing(x))}</small>`, x === h)).join('')}${'<span class="hc no" aria-hidden="true"></span>'.repeat(spot ? 0 : Math.max(0, r.cap - list.length))}</div>
+    ${n && !spot ? `<button data-a="gtHall" ${Object.entries(n.cost).every(([k, v]) => f.res[k as F.Res] >= v) ? '' : 'disabled'}>${L(`ขยายเป็น ${n.cap}`, `Room for ${n.cap}`)}<span>${FU.costHTML(n.cost, f.res)}</span></button>` : ''}`;
   if (!h) return { title: bname('hall'), hint: L('เงียบจัง ไปหาฮีโร่ที่กิลด์กัน', 'So quiet. Let us find heroes at the Guild.'), side: book, stage: `<div class="hd none"><button class="primary" data-a="goto" data-i="guild">${L('ไปที่กิลด์', 'Go to the Guild')}</button></div>` };
   const key = G.keyOf(h);
-  const skills = skillsOf(h);
   const job = jobOf(key);
   const ready = G.starReady(h);
-  const work = away(key) || climbs(key) || h.at !== undefined || job ? [] : YARDS.filter((b) => !ruined(b) && f.jobs[b].length < f.slots[b]);
-  const main = ready ? starBtn(h, L('รับดาวใหม่', 'Take the new star'))
+  const work = spot || away(key) || climbs(key) || h.sale || h.at !== undefined || job ? [] : YARDS.filter((b) => !ruined(b) && f.jobs[b].length < f.slots[b]);
+  const main = spot ? `<button class="${key === spot.now ? '' : 'primary'}" data-a="twHero" data-i="${key}">${key === spot.now ? L('ออกจากเวที', 'Take off the stage') : L(`วางตำแหน่ง${spot.place}`, `Put in the ${spot.place.toLowerCase()}`)}</button>`
+    : h.sale ? `<button class="primary" data-a="gtSell">${L('ดูที่ตลาด', 'See it at the Market')}</button>`
+    : ready ? starBtn(h, L('รับดาวใหม่', 'Take the new star'))
     : away(key) ? `<button class="primary" data-a="gtRun">${L('แข่งต่อ', 'Continue the run')}</button>`
     : !h.st ? `<button class="primary" data-a="gtArena" data-i="${key}">${L('ไปสนามประลอง', 'Take to the Arena')}</button>`
     : climbs(key) ? `<button class="primary" data-a="goto" data-i="tower">${L('ไปที่หอคอย', 'Open the Tower')}</button>`
     : h.st < G.MAX_STARS && h.at === undefined ? `<button class="primary" data-a="gtTrain" data-i="${key}">${L('ส่งไปฝึก', 'Send to training')}</button>` : '';
-  const tag = !h.st ? `<b>${esc(nm(h))}</b>`
+  const tag = !h.st || spot ? `<b>${esc(nm(h))}</b>`
     : naming ? `<span class="tag-in"><input id="gt-name" maxlength="${G.NAME_MAX}" value="${esc(h.name ?? '')}" placeholder="${esc(heroName(h.t))}" aria-label="${esc(L('ชื่อบนป้าย', 'Name on the tag'))}" autocomplete="off"><button class="primary" data-a="gtNameOk" data-i="${key}">${L('ตกลง', 'OK')}</button></span>`
     : `<button class="tag" data-a="gtName" title="${esc(L('ตั้งชื่อ', 'Set a name'))}"><b>${esc(nm(h))}</b><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20l1.2-5L16 4.2a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L9 18.8z" fill="#c98a4e" stroke="#4a2c1c" stroke-width="2.2" stroke-linejoin="round"/></svg></button>`;
   return {
-    title: bname('hall'), side: book,
-    hint: !h.st ? L('ชนะในสนามประลองเพื่อดาวแรก พรสวรรค์แรก และป้ายชื่อ', 'An Arena win gives the first star, a trait and a name tag.')
+    title: spot ? L(`ฮีโร่${spot.place}`, `${spot.place} hero`) : bname('hall'), side: book, back: spot ? bname('tower') : undefined, cls: spot ? 'picking' : undefined,
+    hint: spot ? undefined : !h.st ? L('ชนะในสนามประลองเพื่อดาวแรก พรสวรรค์แรก และป้ายชื่อ', 'An Arena win gives the first star, a trait and a name tag.')
       : h.st >= G.MAX_STARS ? L('5 ดาวเต็ม ภูมิใจมาก!', 'All 5 stars. I am so proud!')
       : ready ? (canPay(G.STAR_COST[h.st + 1]) ? L('เลเวล 10 แล้ว! รับดาวใหม่ได้เลย', 'Level 10! Take the new star.') : L('เลเวล 10 แล้ว! เก็บของให้ครบเพื่อรับดาว', 'Level 10! Collect what the star costs.'))
       : !h.name ? L('แตะป้ายเพื่อตั้งชื่อให้พวกเขา', 'Tap the tag to give them a name.') : L('ฝึกถึงเลเวล 10 เพื่อดาวดวงต่อไป', 'Level 10 gives the next star.'),
@@ -393,14 +426,15 @@ function hallPage(): P.Page {
         <div class="hd-t">${tag}<span class="hc-t">${esc(h.name ? `${heroName(h.t)} · ${LINE_NAME[typeOf(h.t)]}` : LINE_NAME[typeOf(h.t)])}</span></div>
         ${P.starRow(h.st, 'big')}${h.st ? xpBar(h) : ''}<small>${esc(status(h))}</small>
         <div class="hd-a">${main}
-          ${h.at !== undefined ? `<button data-a="gtRest" data-i="${key}">${L('หยุดฝึก', 'Stop training')}</button>` : job ? `<button data-a="farmRecall" data-i="${key}">${L('เรียกกลับจากงาน', 'Call back from work')}</button>` : ''}
+          ${spot ? '' : h.at !== undefined ? `<button data-a="gtRest" data-i="${key}">${L('หยุดฝึก', 'Stop training')}</button>` : job ? `<button data-a="farmRecall" data-i="${key}">${L('เรียกกลับจากงาน', 'Call back from work')}</button>` : ''}
+          ${!spot && h.st && !h.sale && !climbs(key) && !lockOf('market') ? `<button data-a="gtSell" data-i="${key}">${L('ขายที่ตลาด', 'Sell at the Market')}</button>` : ''}
           ${work.length ? `<div class="to"><small>${L('ส่งไปทำงาน', 'Send to work')}</small>${work.map((b) => `<button data-a="farmSend" data-i="${b}" data-h="${key}" title="${esc(bname(b))}" aria-label="${esc(L(`ส่งไป${bname(b)}`, `Send to the ${bname(b)}`))}">${FU.resIcon(F.RES_OF[b])}</button>`).join('')}</div>` : ''}</div>
       </div>
       <div class="hd-r">
         <section><h3>${L('พลัง', 'Power')} ${G.powerOf(h)}<small>${!nextOf(h) ? L('สูงสุดแล้ว', 'At the top') : !h.st || ready ? L('ดาวถัดไปได้เพิ่ม', 'Green: with the next star') : L('เลเวลถัดไปได้เพิ่ม', 'Green: with the next level')}</small></h3>${statsHTML(h, nextOf(h))}</section>
         <section><h3>${L('พรสวรรค์', 'Traits')}</h3>${traitsHTML(h)}</section>
-        <section><h3>${L('ชุดที่ใส่', 'Costume')}${lockOf('wardrobe') ? '' : `<button data-a="gtDress" data-i="${key}">${L('เปลี่ยนชุด', 'Change')}</button>`}</h3><div class="wcs">${wearHTML(G.wearOf(h)) || `<small>${L('ชุดประจำคลาส', 'Class costume')}</small>`}</div></section>
-        ${skills.length ? `<section class="bd"><h3>${L('build ประจำตัว', 'Their build')}</h3><span>${skills.map((x) => `<img src="${skillIcon(x)}" alt="${esc(SKILLS[x]?.name ?? x)}" title="${esc(SKILLS[x]?.name ?? x)}">`).join('')}</span></section>` : ''}
+        ${spot ? '' : `<section><h3>${L('ชุดที่ใส่', 'Costume')}${lockOf('wardrobe') ? '' : `<button data-a="gtDress" data-i="${key}">${L('เปลี่ยนชุด', 'Change')}</button>`}</h3><div class="wcs">${wearHTML(G.wearOf(h)) || `<small>${L('ชุดประจำคลาส', 'Class costume')}</small>`}</div></section>`}
+        ${buildHTML(h, `<h3>${L('build ประจำตัว', 'Their build')}</h3>`)}
         ${aboutHTML(h.t, 'bare', ' ')}
       </div></div>`,
   };
@@ -535,6 +569,8 @@ const OPENED: [string, () => string[], string][] = [
   ['board', () => [L('กระดานผู้นำเปิดแล้ว ไปดูผู้เล่นคนอื่นได้', 'The Leaderboard is open. See how other players do.')], ''],
   ['hatch', () => [L('คุณได้ไข่! ใส่เครื่องฟักแล้วรอนะ', 'You got an egg! Put it in a machine at the Hatchery.')], 'hatch'],
   ['wardrobe', () => [L('ในไข่มีชุด! แต่งตัวฮีโร่ได้ที่ห้องเปลี่ยนชุด', 'Eggs hold clothes! Try them on in the Dressing Room.')], 'wardrobe'],
+  ['market', () => [L('ตลาดเปิดแล้ว! ซื้อและขายฮีโร่ที่มีดาวได้ที่นี่', 'The Market is open! Buy and sell trained heroes there.')], 'market'],
+  ['ritual', () => [L('5 ดาว! แท่นพิธีตื่นขึ้นแล้ว', 'Five stars! The Ritual circle woke up.'), L('ที่นั่น ฮีโร่ตัวหนึ่งสละตัวเอง เพื่อมอบพรสวรรค์ให้อีกตัว', 'There, one hero gives up everything to pass a trait to another.')], 'ritual'],
 ];
 /** `map`: no page is open. What opened is told on the map only, never over something the player is doing */
 function lesson(map: boolean) {
@@ -547,6 +583,8 @@ function lesson(map: boolean) {
     if (r.arena) return;
     if (!r.wins && !once('lost')) return say('lost', [L('พวกเขาจากไปแล้ว เสียใจด้วยนะ', 'They are gone. I am sorry.'), L('ไม่เป็นไร กิลด์มีฮีโร่ใหม่มาเรื่อยๆ ลองอีกครั้งนะ', 'New heroes keep coming to the Guild. Let us try again.')], L('ตกลง', 'OK'));
     if (!map) return;
+    const news = MK.soldNews({ r });
+    if (news) return say('sold', news, L('เยี่ยม!', 'Great!'));
     const o = OPENED.find(([b]) => !lockOf(b) && !once(b));
     if (o) say(o[0], o[1](), o[2] ? L('ไปดู', 'Show me') : L('ตกลง', 'OK'), o[2] || undefined);
     return;
@@ -572,7 +610,7 @@ export function overNext(): string | undefined {
   if (!talk) return;
   if (++talk.at < talk.lines.length) return;
   const { id, go } = talk;
-  mark(id);
+  if (id !== 'sold') mark(id);
   talk = null;
   return go;
 }
@@ -590,6 +628,7 @@ export function backFromArena(then: (page: string | null) => void) {
 // ---------- buttons ----------
 const ERR_TH: Record<string, string> = {
   'no free training place': 'ที่ฝึกเต็มแล้ว', 'not level 10 yet': 'ยังไม่ถึงเลเวล 10', 'no Guild picks left': 'ใช้สิทธิ์เลือกครบแล้ว', 'Hero Hall is full': 'หอฮีโร่เต็มแล้ว', 'finish an Arena run first': 'จบเกมในสนามประลองก่อน 1 ครั้ง',
+  'already sold': 'ขายไปแล้ว', 'the price changed': 'ราคาเปลี่ยนแล้ว', 'too many heroes for sale': 'ที่ขายเต็มแล้ว', 'hero is for sale': 'ฮีโร่ตัวนี้วางขายอยู่', 'hero is not for sale': 'ฮีโร่ตัวนี้ไม่ได้วางขาย', 'hero is in the Tower': 'ฮีโร่อยู่ในหอคอย', 'price out of range': 'ตั้งราคานี้ไม่ได้',
 };
 const errText = (e: unknown) => {
   const m = FU.errText(e);
@@ -610,6 +649,8 @@ export function toDress(): string | null {
   dressing = null;
   return k;
 }
+/** a fight stands in the Tower's page: the game shows the Tower scene */
+export const towerStage = () => W.stageOn(roster);
 export const dress = (hero: string, look: Partial<Record<C.CosSlot, string | null>>) => op({ op: 'wear', hero, look });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || (e.target as HTMLElement).id !== 'gt-name') return;
@@ -629,17 +670,24 @@ export async function guildAction(a: string, i: string): Promise<{ goto?: string
     case 'gtName': naming = true; setTimeout(() => document.querySelector<HTMLInputElement>('#gt-name')?.focus(), 60); return {};
     case 'gtDress': dressing = i; return { goto: 'wardrobe' };
     case 'gtSee': lastPage = 'hall'; open = i; naming = false; return { goto: 'hall' };
-    case 'gtBack': tab = 'pick'; return {};
+    case 'gtBack': if (!W.closeSlot()) tab = 'pick'; return {};
     case 'gtArena': chosen = i; return { goto: 'arena' };
     case 'gtChoose': chosen = i; sfx('pickup'); return {};
     case 'gtLook': look = Number(i); sfx('pickup'); return {};
     case 'gtLookCall': lookCall = i; sfx('pickup'); return {};
     case 'gtRun': H.startRun(); return {};
     case 'gtStart': if (chosen) H.startRun(chosen); return {};
-    case 'twHero': W.tapHero(env(), i); sfx('pickup'); return {};
-    case 'twSlot': W.tapSlot(env(), Number(i)); sfx('pickup'); return {};
-    case 'twWatch': await W.zoomTo(i, reducedMotion()); H.watch(W.showOf(roster!), Number(i)); return {};
-    case 'twFloor': W.jump(i, reducedMotion()); return {};
+    case 'gtSell': MK.setTab('sell'); if (i && MK.pricing() !== i) MK.choose(heroBy(i)); return { goto: 'market' };
+    case 'hmTab': MK.setTab(i); return {};
+    case 'hmLook': MK.setLook(i); sfx('pickup'); return {};
+    case 'hmMine': MK.choose(heroBy(i)); sfx('pickup'); return {};
+    case 'hmStep': MK.step(heroBy(MK.pricing() ?? ''), i === '+'); return {};
+    case 'hmRetry': MK.load(H.render, true); return {};
+    case 'rtHero': RT.tap(i); sfx('pickup'); return {};
+    case 'rtPlace': RT.tapPlace(i); return {};
+    case 'rtTrait': RT.tapTrait(Number(i)); sfx('pickup'); return {};
+    case 'twHero': W.putHero(env(), i); sfx('buy'); return {};
+    case 'twSlot': open = W.openSlot(env(), Number(i)); naming = false; sfx('pickup'); return {};
     case 'twBoard': W.staleBoard(); return {};
   }
   try {
@@ -661,19 +709,50 @@ export async function guildAction(a: string, i: string): Promise<{ goto?: string
       case 'twGo': {
         const team = W.ready(env());
         if (!team) return {};
-        await op({ op: 'climb', team });
-        W.leave();
-        sfx('fight_start');
+        sfx('pickup');
+        if (!(await W.walkIn(env(), reducedMotion()))) return {};
+        try {
+          await op({ op: 'climb', team });
+          sfx('fight_start');
+        } finally {
+          W.leave();
+          W.walked(env());
+        }
         return {};
       }
       case 'twHome': {
         const c = roster?.tower.climb;
-        if (!c || !W.askHome(c.over)) return {};
+        if (!c?.over) return {};
         const { climbed } = await op({ op: 'home' });
         W.leave();
         W.staleBoard();
         if (climbed) show = W.homeShow(env(), c.team, climbed);
         sfx(climbed?.floor ? 'champion' : 'pickup');
+        return {};
+      }
+      case 'hmBuy': {
+        const g = MK.good(i);
+        if (!g) return {};
+        const r = await op({ op: 'buy', id: i, price: g.price });
+        MK.take(r.market);
+        const h = heroBy(r.got ?? '');
+        if (h) show = MK.boughtShow(menv(), h);
+        sfx('champion');
+        return {};
+      }
+      case 'hmSell': MK.take((await op({ op: 'sell', hero: i, price: MK.asked() })).market); MK.choose(undefined); sfx('buy'); return {};
+      case 'hmBack': MK.take((await op({ op: 'unsell', hero: i })).market); sfx('drop'); return {};
+      case 'rtGo': {
+        const o = RT.ready(menv());
+        if (!o) return {};
+        const gone = nm(heroBy(o.from)!);
+        await op({ op: 'ritual', ...o });
+        sfx('unlock');
+        await RT.play(reducedMotion());
+        const h = heroBy(o.hero);
+        if (h) show = RT.doneShow(menv(), h, o.trait, gone);
+        RT.leave();
+        sfx('champion');
         return {};
       }
       case 'gtHall': await op({ op: 'hall' }); sfx('unlock'); return {};
@@ -695,16 +774,17 @@ export async function guildAction(a: string, i: string): Promise<{ goto?: string
     }
   } catch (e) {
     loadRoster(H.render);
+    if (a.startsWith('hm')) MK.load(H.render, true);
     return { toast: errText(e) };
   }
   return {};
 }
 // the climb counts on while its page is open; a floor that is over is asked for at once
 setInterval(() => {
-  const el = document.hidden || !roster ? null : document.querySelector('#tw-left');
-  if (!el) return;
-  const ms = W.leftNow(roster!, gotAt);
-  if (ms > 0) el.textContent = L(`อีก ${FU.fmtDur(ms)}`, `${FU.fmtDur(ms)} left`);
+  if (document.hidden || !roster?.tower.climb || roster.tower.climb.over || !document.querySelector('#panel > .gp-tower')) return;
+  const el = document.querySelector('#tw-left');
+  const ms = W.leftNow(roster, gotAt);
+  if (ms > 0) { if (el) el.textContent = W.leftText(ms); }
   else if (Date.now() - askedAt > 1500) {
     askedAt = Date.now();
     loadRoster(H.render);

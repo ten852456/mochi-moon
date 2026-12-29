@@ -69,6 +69,8 @@ header .mute-btn { border-radius: 50%; }
 #stage-clip::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 22px rgba(20, 10, 50, 0.45); }
 #stage-clip.bleed { border-radius: 0; box-shadow: none; }
 #stage-clip.bleed::after { display: none; }
+#stage-clip.stage-ride { z-index: 0; border-radius: 0; box-shadow: none; background: none; pointer-events: none; }
+#stage-clip.stage-ride::after { display: none; }
 #stage-clip.off { visibility: hidden; pointer-events: none; }
 #stage { position: absolute; max-width: none; margin: 0; aspect-ratio: auto; overflow: hidden; }
 .stage-slot { pointer-events: none; min-width: 0; min-height: 0; }

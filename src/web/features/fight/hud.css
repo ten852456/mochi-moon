@@ -317,3 +317,20 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
   .fh-band .fh-por { flex: none; width: 32px; height: 32px; }
   .fh-band .fh-main { flex: 1 1 auto; min-width: 0; }
 }
+
+/* the Hex Arena: each side's board stands beside the arena (upright: under it), so its Combos stay in view */
+#panel .hexf .fh-q { display: block; flex: 1; min-height: 0; width: 100%; }
+#panel .hexf .fh-qw { justify-content: flex-start; overflow: hidden; }
+@media (--wide) and (--h-above-sm) {
+  #panel .fightv.fv2.hexf {
+    grid-template-columns: clamp(200px, 20vw, 340px) minmax(0, 1fr) clamp(200px, 20vw, 340px);
+    grid-template-rows: clamp(200px, 21vw, 48vh) minmax(0, 1fr) 30px 58px;
+    grid-template-areas: 'q0 arena q1' 'feed arena .' 'feed arena top' 'feed arena ctl';
+    gap: 8px 10px;
+  }
+  #panel .fv2.hexf .fv-arena { margin: 0; }
+}
+@media (--wide) and (--h-sm) { #panel .fightv.fv2.hexf { grid-template-rows: 172px minmax(0, 1fr) auto; } }
+@media (--upright) {
+  #panel .fightv.fv2.hexf { grid-template-rows: auto clamp(230px, 44dvh, 640px) clamp(150px, 25dvh, 300px) minmax(0, 1fr) auto; }
+}

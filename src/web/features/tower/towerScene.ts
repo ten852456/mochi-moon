@@ -66,6 +66,13 @@ const SLOTS = [
   { x: 258, dy: -12, s: 0.9 },
   { x: 218, dy: 12, s: 1.03 },
 ];
+/** the same inside a page's room (stand): the whole room is small there, so the heroes are bigger and further apart */
+const PAGE_SLOTS = [
+  { x: 310, dy: 6, s: 1 },
+  { x: 242, dy: -12, s: 0.92 },
+  { x: 176, dy: 12, s: 1.03 },
+];
+const PAGE_HERO_H = 86;
 /** the monster stands on the right half of the room */
 const FOE_X = 446;
 /** where fighters' feet stand, from the room's top (on the floor planks) */
@@ -191,6 +198,11 @@ export class TowerScene extends Phaser.Scene {
   /** the floor being watched (room mode) */
   roomN = 0;
   private gen = 0;
+  /** the team's places and height (stand() has its own) */
+  private slots = SLOTS;
+  private heroH = HERO_H;
+  /** the scene stands in a page's room (stand()) */
+  private standing = false;
   private show?: ClimbShow;
   private hooks: ClimbHooks = {};
   private camY = BASE;
@@ -295,6 +307,11 @@ export class TowerScene extends Phaser.Scene {
   private syncText() {
     const st = this.sys.isActive() ? stageScale() : null;
     if (st && !st.moving) this.ts = st.s;
+    // a page's room shows none of the 20 floors' labels: they are sized when the tower itself is on screen again
+    if (this.standing) {
+      this.textKey = '';
+      return;
+    }
     const key = `${this.ts.toFixed(2)}|${isBigText()}`;
     // (before the build's last step there is nothing to size yet: it calls this again)
     if (key === this.textKey || !this.hint) return;
@@ -449,7 +466,7 @@ export class TowerScene extends Phaser.Scene {
     // the floors' big wall labels are for the far view: from the path they would only be cut off
     for (const sh of this.shells) sh.label.setVisible(false), sh.info.setVisible(false), sh.fell.setVisible(false);
     const y = BASE + 30;
-    const img = this.add.image(CX - 330, y, '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(HERO_H)).setDepth(21).setVisible(false);
+    const img = this.add.image(CX - 330, y, '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(this.heroH)).setDepth(21).setVisible(false);
     this.roomObjs.push(img);
     try {
       const p = await ensureChibi(this, build.hero, this.lookFor(build, heroName(build.hero)));
@@ -523,14 +540,33 @@ export class TowerScene extends Phaser.Scene {
     return this.cur ? { clock: this.cur.clock, played: this.cur.ei } : null;
   }
 
-  /** Straight to floor `n` of a climb (the Guild's town), then the tower view. */
-  openAt(show: ClimbShow, n: number, hooks: ClimbHooks = {}) {
+  /**
+   * Floor `n` of a climb inside a page's own painting of that room (the Guild's Tower): the camera stands still. `from` =
+   * the ticks of the fight that are over already (undefined: they walk in now). True once its result was shown; false =
+   * something else was shown instead.
+   */
+  async stand(show: ClimbShow, n: number, from: number | undefined, hooks: ClimbHooks = {}): Promise<boolean> {
     this.stop();
     this.show = show;
     this.hooks = hooks;
     this.resetRooms();
-    for (const f of show.climb.climb.floors) this.paintShell(f.n, f.cleared ? 'on' : 'lost');
-    this.watchFloor(n);
+    for (const r of this.rooms) r.head.setVisible(false); // the page names the floor
+    this.standing = true;
+    this.slots = PAGE_SLOTS;
+    this.heroH = PAGE_HERO_H;
+    const gen = this.gen;
+    this.camZ = this.tZ = Z_ROOM;
+    this.camY = this.tY = roomMid(n);
+    this.applyCam();
+    this.shellLayer.setAlpha(0);
+    this.roof.setAlpha(0);
+    music(towerMusic(n));
+    let ok = false;
+    await this.guard(async () => {
+      await this.playRoom(n, gen, false, from);
+      ok = true;
+    });
+    return ok;
   }
 
   /** Zoom into an entered floor and play its fight, then back to the tower view. */
@@ -568,6 +604,9 @@ export class TowerScene extends Phaser.Scene {
   stop() {
     this.cancel();
     this.clearActors();
+    this.standing = false;
+    this.slots = SLOTS;
+    this.heroH = HERO_H;
     if (this.marker) this.tweens.killTweensOf(this.marker);
     this.marker?.destroy();
     this.marker = undefined;
@@ -631,7 +670,7 @@ export class TowerScene extends Phaser.Scene {
   }
 
   /** zoom into floor n, play its fight, mark it */
-  private async playRoom(n: number, gen: number, next = false) {
+  private async playRoom(n: number, gen: number, next = false, from?: number) {
     const s = this.show!.climb;
     const fi = s.climb.floors.findIndex((f) => f.n === n);
     const fl = s.climb.floors[fi];
@@ -649,15 +688,17 @@ export class TowerScene extends Phaser.Scene {
     fightSfx('whoosh', { pitch: -6 });
     const res = this.given ?? replayFloor(fl);
     await this.makeActors(fl, res, gen);
-    await this.wait(700, gen);
-    await this.walkIn(fl, gen);
+    if (from === undefined) {
+      await this.wait(700, gen);
+      await this.walkIn(fl, gen);
+    } else this.standIn();
     const pre = fl.tokens.filter((k) => k.k === 'supply' && k.what === 'ration');
     if (pre.length) {
       this.tokens(pre);
       await this.wait(this.beat(700), gen);
     }
-    sfx('fight_start');
-    await this.playFight(res, fl.fight.heroes.map((h) => h.build), gen);
+    if (!from) sfx('fight_start');
+    await this.playFight(res, fl.fight.heroes.map((h) => h.build), gen, from);
     this.skip = false;
     this.snap(res.events.at(-1)?.s ?? res.init, true);
     if (fl.cleared) {
@@ -851,7 +892,7 @@ export class TowerScene extends Phaser.Scene {
       const f = floors[n - 1] ?? s.info.find((x) => x.n === n);
       const bits = [f ? monName(this.lookOn(f)) : '', kindTag(f?.kind), ...(f?.mods ?? []).map(modName)].filter(Boolean).join(' · ');
       const r = this.rooms[n - 1];
-      r.head.setText(`F${n}${bits ? ` · ${bits}` : ''}`);
+      r.head.setVisible(true).setText(`F${n}${bits ? ` · ${bits}` : ''}`);
       const done = floors[n - 1];
       r.status.setText(done ? (done.cleared ? '✓' : '✗') : '').setColor(done?.cleared ? '#8fdcb0' : '#ff8a8a');
       r.dark.clear();
@@ -1005,10 +1046,10 @@ export class TowerScene extends Phaser.Scene {
     const init = res.init;
     this.heroes = fl.fight.heroes.map((h, i) => {
       const hp = init.hp[i];
-      const img = this.add.image(TX + ROOM.door.x, y, '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(HERO_H)).setDepth(6).setVisible(false);
+      const img = this.add.image(TX + ROOM.door.x, y, '__DEFAULT').setOrigin(0.5, CHIBI_ORIGIN_Y).setScale(chibiScale(this.heroH)).setDepth(6).setVisible(false);
       return {
         id: h.build.hero, img, prefix: null, hp, max: res.maxHp[i] || 1, sh: init.sh[i], ult: init.ult?.[i] ?? -1, down: hp <= 0, slot: i,
-        homeX: TX + SLOTS[i].x, homeY: y, flashUntil: 0, poseUntil: 0, baseScale: chibiScale(HERO_H), h: HERO_H, ui: 0,
+        homeX: TX + this.slots[i].x, homeY: y, flashUntil: 0, poseUntil: 0, baseScale: chibiScale(this.heroH), h: this.heroH, ui: 0,
       };
     });
     this.reslot();
@@ -1142,11 +1183,11 @@ export class TowerScene extends Phaser.Scene {
     for (const h of this.heroes) {
       if (h.down) continue;
       h.slot = k++;
-      const sl = SLOTS[Math.min(2, h.slot)];
+      const sl = this.slots[Math.min(2, h.slot)];
       h.homeX = TX + sl.x;
       h.homeY = this.standY() + sl.dy;
-      h.baseScale = chibiScale(HERO_H) * sl.s;
-      h.h = HERO_H * sl.s;
+      h.baseScale = chibiScale(this.heroH) * sl.s;
+      h.h = this.heroH * sl.s;
     }
   }
 
@@ -1196,6 +1237,16 @@ export class TowerScene extends Phaser.Scene {
       this.float(foe.homeX, foe.img.y - foe.h - 34, '!!', '#ff8a8a', 24);
       await this.wait(this.beat(500), gen);
     }
+  }
+
+  /** the fight is on already: everybody stands in their place */
+  private standIn() {
+    for (const h of this.heroes) {
+      if (h.down) continue;
+      h.img.setPosition(h.homeX, h.homeY).setFlipX(false).setAlpha(1).setVisible(true).setScale(h.baseScale).setDepth(this.depthOf(h));
+      h.ui = 1;
+    }
+    this.rig?.enter();
   }
 
   /** a boss's intro card: the room dims, its name and title slam in with its weak and resisted lines */
@@ -1448,7 +1499,7 @@ export class TowerScene extends Phaser.Scene {
 
   // ---------- the fight ----------
 
-  private playFight(res: TowerFightOut, builds: Build[], gen: number) {
+  private playFight(res: TowerFightOut, builds: Build[], gen: number, from = 0) {
     return new Promise<void>((resolve, reject) => {
       this.cur = {
         res, builds, ei: 0, ni: 0, mi: 0, clock: 0,
@@ -1459,6 +1510,14 @@ export class TowerScene extends Phaser.Scene {
           else reject(new Cancelled());
         },
       };
+      if (!from) return;
+      // the part that is over already: only how it left everybody
+      const c = this.cur;
+      const evs = res.events;
+      for (; c.ei < evs.length && evs[c.ei].t <= from; c.ei++) if (evs[c.ei].type === 'heart') this.onHeart((evs[c.ei] as { w: number }).w);
+      if (c.ei) this.snap(evs[c.ei - 1].s, true);
+      c.ni = c.mi = c.ei;
+      c.clock = from;
     });
   }
 
@@ -2246,7 +2305,7 @@ export class TowerScene extends Phaser.Scene {
     }
     if (aoe) {
       const wave = this.add.ellipse(foe.homeX, this.standY(), 40, 14, ult ? 0xff6b7a : 0xffd0a0, 0.5).setDepth(5.8);
-      this.tweens.add({ targets: wave, x: TX + SLOTS[1].x, scaleX: 9, alpha: 0, duration: 420, ease: 'Quad.easeOut', onComplete: () => wave.destroy() });
+      this.tweens.add({ targets: wave, x: TX + this.slots[1].x, scaleX: 9, alpha: 0, duration: 420, ease: 'Quad.easeOut', onComplete: () => wave.destroy() });
     }
   }
 

@@ -211,7 +211,8 @@ export interface LeaderboardResponse {
 export type FarmBuilding = 'lumber' | 'mine' | 'shrine';
 export interface FarmJobView { hero: string; ready: number; fill: number; fullIn: number; fits: boolean; mastery: number; fast?: true }
 export type RosterView = import('../../server/routes/roster').RosterView;
-export interface RosterAnswer { roster: RosterView; farm: FarmView; got?: string; call?: string; climbed?: { floor: number; loot: import('../../shared/heroTower').Loot; record: boolean; missed: number } }
+export interface RosterAnswer { roster: RosterView; farm: FarmView; got?: string; call?: string; market?: HeroMarketView; climbed?: { floor: number; loot: import('../../shared/heroTower').Loot; record: boolean; missed: number } }
+export type HeroMarketView = import('../../server/routes/heroMarket').HeroMarketView;
 export type HeroBoardView = import('../../server/routes/roster').HeroBoardView;
 export interface FarmView {
   /** the Guild's town: the single heroes who can work ("knight#12"); none = the town of hero types */
@@ -465,7 +466,8 @@ export const api = {
   /** the Guild's town (server switch TOWN_LOOP): the player's heroes, the Guild's offer */
   roster: (playerId: string) => req<RosterView>('/api/roster?' + qs({ playerId })),
   heroBoard: (playerId: string) => req<HeroBoardView>('/api/roster/board?' + qs({ playerId })),
-  rosterOp: (playerId: string, op: { op: 'climb'; team: string[] } | { op: 'home' } | { op: 'pick'; i: number } | { op: 'hall' } | { op: 'call' } | { op: 'train' | 'rest' | 'star'; hero: string } | { op: 'name'; hero: string; name: string } | { op: 'wear'; hero: string; look: Partial<Record<CosSlot, string | null>> }) => req<RosterAnswer>('/api/roster', { method: 'POST', body: JSON.stringify({ playerId, op }) }),
+  heroMarket: (playerId: string) => req<HeroMarketView>('/api/roster/market?' + qs({ playerId })),
+  rosterOp: (playerId: string, op: { op: 'sell'; hero: string; price: number } | { op: 'unsell'; hero: string } | { op: 'buy'; id: string; price: number } | { op: 'ritual'; hero: string; from: string; trait: number } | { op: 'climb'; team: string[] } | { op: 'home' } | { op: 'pick'; i: number } | { op: 'hall' } | { op: 'call' } | { op: 'train' | 'rest' | 'star'; hero: string } | { op: 'name'; hero: string; name: string } | { op: 'wear'; hero: string; look: Partial<Record<CosSlot, string | null>> }) => req<RosterAnswer>('/api/roster', { method: 'POST', body: JSON.stringify({ playerId, op }) }),
   /** the Hex mode run that waits on the server (routes/pick.ts; only while vault.pickOpen) */
   pickRun: (playerId: string) => req<{ run: { run: import('../../sim/pick/run').PickRun } | null }>('/api/pick?' + qs({ playerId })),
   /** v5.1: the server's Ranked offer for this player (the same one until a Ranked run starts with it) */

@@ -15,7 +15,7 @@ export const FLOORS = 20;
 export const TEAM = 3;
 /** bump when these rules or numbers change (a climb of other rules cannot be watched again) */
 export const HERO_TOWER_V = `${TOWER_FIGHT_VERSION}.1`;
-/** a floor takes this many times its fight's length, so a fast team is home sooner */
+/** a floor takes this many times its fight's length, so a fast team is home sooner: first the fight, as long as it is, then a rest before the next */
 export const IDLE = 12;
 /** after every 5th floor (a boss) the heroes standing heal to full */
 export const REST_EVERY = 5;
@@ -104,18 +104,30 @@ export interface Climb { v: string; at: number; team: Climber[]; floors: FloorEn
 export interface Best { floor: number; alive: number; t: number; at: number; team: Pick<Climber, 't' | 'n' | 'st' | 'name' | 'w'>[] }
 export interface TowerRec { /** highest floor ever cleared: its first-time gifts are given */ top: number; runs: number; climb?: Climb; best?: Best }
 
-/** real ms a floor takes (`scale`: test clock) */
-export const floorMs = (f: Pick<FloorEnd, 't'>, scale = 1) => (f.t / TPS) * 1000 * IDLE / scale;
-/** the floors over by now, the ms left on the one they are on, and until they are done with all */
-export function progress(c: Pick<Climb, 'at' | 'floors'>, now: number, scale = 1): { done: number; left: number; all: number; over: boolean } {
+/** the walk into a room, before the fight's first tick */
+export const WALK_MS = 3000;
+/** how fast a fight goes: as it is; a test clock at most doubles it, so it can still be watched */
+export const fightSpeed = (scale = 1) => Math.min(2, Math.max(1, scale));
+/** real ms of a floor's fight, the walk in included (`scale`: test clock) */
+export const fightMs = (f: Pick<FloorEnd, 't'>, scale = 1) => WALK_MS + ((f.t / TPS) * 1000) / fightSpeed(scale);
+/** real ms a floor takes: its fight, then the rest */
+export const floorMs = (f: Pick<FloorEnd, 't'>, scale = 1) => fightMs(f, scale) + Math.max(0, (f.t / TPS) * 1000 * IDLE - fightMs(f)) / scale;
+/**
+ * Where a climb is by now. done = the floors whose fight is over; rest = they wait on the last of those for the next one;
+ * gone / left = ms since this fight or rest began, and until it ends; all = until the last fight is over (nobody rests after it).
+ */
+export function progress(c: Pick<Climb, 'at' | 'floors'>, now: number, scale = 1): { done: number; rest: boolean; gone: number; left: number; all: number; over: boolean } {
   let t = now - c.at;
-  const all = Math.max(0, c.floors.reduce((a, f) => a + floorMs(f, scale), 0) - t);
-  for (let i = 0; i < c.floors.length; i++) {
+  const n = c.floors.length;
+  const all = Math.max(0, c.floors.reduce((a, f, i) => a + (i < n - 1 ? floorMs(f, scale) : fightMs(f, scale)), 0) - t);
+  for (let i = 0; i < n; i++) {
+    const fight = fightMs(c.floors[i], scale);
+    if (t < fight) return { done: i, rest: false, gone: t, left: fight - t, all, over: false };
     const ms = floorMs(c.floors[i], scale);
-    if (t < ms) return { done: i, left: ms - t, all, over: false };
+    if (i < n - 1 && t < ms) return { done: i + 1, rest: true, gone: t - fight, left: ms - t, all, over: false };
     t -= ms;
   }
-  return { done: c.floors.length, left: 0, all: 0, over: true };
+  return { done: n, rest: false, gone: 0, left: 0, all: 0, over: true };
 }
 /** order of the board, the better one first */
 export const byBest = (a: Best, b: Best) => b.floor - a.floor || a.t - b.t || b.alive - a.alive || a.at - b.at;

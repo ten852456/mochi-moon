@@ -1,0 +1,135 @@
+/* a hero looked at in full (inspect.ts): the hero | the board | the picked skill; upright phones: one column */
+.hxb[data-ix] { cursor: zoom-in; }
+.hxb[data-ix]:focus-visible { outline: 3px solid var(--m-moon); outline-offset: 2px; border-radius: 10px; }
+.hxb [role='button'] { cursor: pointer; outline: none; }
+.hxb [role='button']:hover > .in > path { fill: #43357c; }
+.hxb [role='button']:focus-visible > .in > path { stroke: #fff; stroke-width: 6; }
+.hxb .sel > .in > path { fill: #7a6130 !important; stroke: var(--m-moon) !important; stroke-width: 6; }
+.ix { --ink: #33244a; --lt: #ffe3a3; position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; box-sizing: border-box; padding: 0 18px 18px; background: #0d0824; color: var(--m-cream); font: 400 16px/1.35 Kanit, sans-serif; animation: ix-in 0.18s ease-out; }
+@keyframes ix-in { from { opacity: 0; } }
+.ix.out { opacity: 0; transform: scale(1.06); transition: opacity 0.2s, transform 0.2s ease-in; }
+.ix-sky, .ix-sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ix > :not(.ix-sky) { position: relative; }
+/* the big board has the page's galaxy behind it, and its hexagons come from the board that was tapped */
+.ix .hxb > .sky { display: none; }
+.ix .hxb .in, .ix .hxb .bonds { animation: none; }
+/* the panels slide in from their sides, what they say follows */
+.ix :is(.ix-hero, .ix-about) { animation: ix-l 0.45s 0.08s backwards cubic-bezier(0.2, 1.1, 0.4, 1); }
+.ix .ix-t { animation: ix-r 0.45s 0.14s backwards cubic-bezier(0.2, 1.1, 0.4, 1); }
+.ix .hxb-s, .ix-h { animation: ix-in 0.4s 0.3s backwards; }
+@keyframes ix-l { from { opacity: 0; transform: translateX(-60px); } }
+@keyframes ix-r { from { opacity: 0; transform: translateX(60px); } }
+.ix-k > * { animation: ix-up 0.3s backwards ease-out; }
+.ix-k > :nth-child(2) { animation-delay: 0.05s; }
+.ix-k > :nth-child(3) { animation-delay: 0.1s; }
+.ix-k > :nth-child(4) { animation-delay: 0.15s; }
+@keyframes ix-up { from { opacity: 0; transform: translateY(10px); } }
+.ix .sx .rg > i { transform-origin: left; animation: ix-bar 0.7s 0.35s backwards cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes ix-bar { from { transform: scaleX(0); } }
+
+/* the picked skill's paths */
+.ix-map { flex: none; height: 250px; }
+.ix-map svg { display: block; overflow: visible; }
+.ix-map .e path { fill: none; stroke: color-mix(in srgb, var(--c) 55%, #0d0824); stroke-width: 2.5; stroke-linecap: round; }
+.ix-map .e.on path { stroke: var(--c); stroke-width: 5; }
+.ix-map .e.on .gl { stroke-width: 16; opacity: 0.28; }
+.ix-map .e.on .run { stroke: #fff; stroke-width: 5; stroke-dasharray: 9 100; animation: ix-run 1.5s infinite linear; }
+@keyframes ix-run { from { stroke-dashoffset: 9; } to { stroke-dashoffset: -100; } }
+.ix-map .n { cursor: pointer; outline: none; }
+.ix-map .p { animation: ix-pop 0.4s calc(var(--i) * 45ms) backwards cubic-bezier(0.2, 1.5, 0.4, 1); }
+@keyframes ix-pop { from { opacity: 0; transform: scale(0.1) rotate(-60deg); } }
+.ix-map .p > .ball { fill: #1a1138; stroke: var(--c); stroke-width: 3; }
+.ix-map .n:not(.on) .p { opacity: 0.72; }
+.ix-map .halo { fill: var(--c); opacity: 0.22; }
+/* each moving part is its own layer: the galaxy's frames do not draw the page again */
+.ix-sky, .ix-map, .ix .hxb, .ix :is(.ix-hero, .ix-about, .ix-t) { will-change: transform; }
+.ix-map .own { fill: none; stroke: var(--lt); stroke-width: 2.5; stroke-dasharray: 2.4 3.1 7 3.7; animation: hx-turn 14s infinite linear; }
+.ix-map .em { text-anchor: middle; }
+.ix .hxb-s { align-self: center; padding: 6px 14px; border-radius: 14px; background: rgba(14, 8, 28, 0.6); }
+.ix-map .nm { fill: #d8cff0; font: 500 14px Kanit, sans-serif; paint-order: stroke; stroke: rgba(13, 8, 36, 0.9); stroke-width: 4px; stroke-linejoin: round; }
+.ix-map .on .nm { fill: #fff; }
+.ix-map .sel .nm { fill: var(--lt); }
+.ix-map .n:is(:hover, .sel) .p > .ball { fill: #5a4720; stroke: var(--lt); }
+.ix-map .n:focus-visible .p > .ball { stroke: #fff; stroke-width: 5; }
+.ix-own { padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.1); color: #d8cff0; font-size: 14px; }
+.ix-own.on { background: rgba(255, 227, 163, 0.2); color: var(--lt); }
+.ix h2, .ix h3 { margin: 0; font-family: Mitr, Kanit, sans-serif; font-weight: 500; }
+.ix-h { flex: none; display: flex; align-items: center; gap: 16px; height: 64px; }
+.ix-h h2 { font-size: 26px; color: var(--lt); }
+.ix-h button { min-height: 46px; padding: 0 18px; border: 2px solid #a58bd6; border-radius: 14px; background: #2b1d4c; color: inherit; font: 500 17px Kanit, sans-serif; cursor: pointer; }
+.ix-h button:hover { border-color: var(--lt); }
+.ix-b { flex: 1; min-height: 0; display: grid; gap: 0 18px; grid-template-columns: minmax(310px, 0.8fr) minmax(0, 1.25fr) minmax(370px, 1.05fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'hero board skill' 'about board skill'; }
+.ix-hero { grid-area: hero; padding: 12px 16px 8px; border-radius: 18px 18px 0 0; background: rgba(14, 8, 28, 0.74); }
+.ix-about { grid-area: about; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; scrollbar-width: thin; padding: 6px 16px 16px; border-radius: 0 0 18px 18px; background: rgba(14, 8, 28, 0.74); }
+.ix-about h3 { margin-bottom: 6px; color: var(--lt); font-size: 17px; }
+.ix-who { display: flex; align-items: center; gap: 14px; }
+.ix-who > div:last-child { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.ix-who b { font: 500 21px/1.15 Mitr, Kanit, sans-serif; }
+.ix-who small { font-size: 15px; color: #d8cff0; }
+.ix-art { flex: none; width: 104px; height: 120px; }
+.ix-art :is(.hero-art, svg) { display: block; width: 100% !important; height: 100% !important; }
+.ix .sts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ix .st5.big i { width: 28px; height: 28px; }
+.ix .trs { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ix .trx { min-height: 0; }
+.ix-board { grid-area: board; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.ix-x { flex: 1; min-height: 0; }
+.ix .hxb-s { font-size: 17px; }
+.ix-skill { grid-area: skill; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ix-t { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 14px 16px; border-radius: 18px; background: rgba(14, 8, 28, 0.74); }
+.ix .ab { font-size: 16px; }
+.ix-k { gap: 14px; }
+.ix-kh { display: flex; align-items: center; gap: 14px; }
+.ix-kh h3 { font-size: 23px; line-height: 1.15; }
+.ix-kh small { font-size: 15px; color: var(--c); }
+.ix-kh p { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.ix-lv { padding: 0 10px; border-radius: 8px; background: var(--c); color: #1b1238; font-weight: 600; }
+.ix .ix-f .facts { display: grid; gap: 6px; font-size: 19px; }
+.ix .ab .kw { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.ix .ab .kws { gap: 6px; font-size: 15px; }
+.ix .ab .kws b { font-size: 15px; }
+.ix-m { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ix-m li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; padding: 8px 12px; border-left: 4px solid #6b5ca3; border-radius: 10px; background: rgba(255, 255, 255, 0.06); }
+.ix-m li.on { border-color: var(--c); }
+.ix-m li.off { opacity: 0.75; }
+.ix-m li.ru { border-color: var(--lt); }
+.ix-m li.ru :is(b, strong) { color: var(--lt); }
+.ix-m b { font-weight: 600; }
+
+@media (--upright) {
+  .ix { padding: 0 10px 0; }
+  .ix-h { height: 56px; }
+  .ix-h h2 { font-size: 21px; }
+  .ix-b { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-bottom: 16px; }
+  .ix-b > * { flex: none; }
+  .ix-hero { padding: 6px 12px; border-radius: 16px; }
+  .ix-art { width: 66px; height: 76px; }
+  .ix-x { height: min(42dvh, 350px); flex: none; }
+  .ix-map { height: 230px; }
+  .ix-t { overflow: visible; padding: 12px; }
+  .ix-about { overflow: visible; padding: 12px; border-radius: 16px; }
+}
+@media (--wide) and (--h-sm) {
+  .ix { padding: 0 10px 8px; }
+  .ix-h { height: 46px; }
+  .ix-h button { min-height: 40px; }
+  .ix-h h2 { font-size: 20px; }
+  .ix-b { gap: 0 10px; grid-template-columns: 210px minmax(0, 1fr) 300px; }
+  .ix-hero { padding: 6px 10px 4px; }
+  .ix-art { width: 52px; height: 60px; }
+  .ix-who b { font-size: 17px; }
+  .ix-about { padding: 4px 10px 10px; }
+  .ix .st5.big { gap: 3px; }
+  .ix .st5.big i { width: 20px; height: 20px; }
+  .ix .sts { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .ix .hxb-s { font-size: 14px; gap: 0 10px; margin: 2px 0 0; }
+  .ix-map { height: 158px; }
+  .ix-map .nm { font-size: 12.5px; }
+  .ix-t { padding: 8px 10px; }
+  .ix-k { gap: 8px; }
+  .ix-kh h3 { font-size: 19px; }
+  .ix .ix-f .facts { font-size: 16px; }
+  .ix .ab .kws { display: grid; }
+}
+.ix.still, .ix.still * { animation: none !important; }
+@media (--reduced-motion) { .ix, .ix * { animation: none !important; } }

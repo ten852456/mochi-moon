@@ -16,8 +16,9 @@ import * as P from '../../sim/pick/run';
 import { PickGame, type Answer, type FightResult } from './game';
 import * as T from './pickText';
 import { everyHTML, factsHTML, kwHTML } from './facts';
+import { HEX_PATH, bondsHTML, color, hexPos, picOf } from './hexView';
 import { mockIcon } from './mockIcons';
-import { ROOT_R, TREE_R, SkillTree, type Camera, placeOf } from './tree';
+import { ROOT_R, TREE_R, SkillTree, type Camera } from './tree';
 import { MEDIA } from '../app/breakpoints';
 import { sfx } from '../art/audio';
 import css from './pick.css?inline';
@@ -86,22 +87,8 @@ let runesWas: Set<P.RuneId> | null = null;
 
 const coin = '<i class="coin" aria-hidden="true"></i>';
 const lv = (v: string) => `Lv${lvOf(v)}`;
-/** an upgraded skill shows its step's own picture: the same little planet as in the skill tree */
-const stepPics = new Map<string, string>();
-function picOf(k: Pick<P.Placed, 'id' | 'v'>): string {
-  const icon = k.v && mockIcon(k.id, k.v);
-  if (!icon) return skillIcon(k.id);
-  const key = `${k.id}:${k.v}`;
-  let pic = stepPics.get(key);
-  if (!pic) {
-    pic = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="-36 -36 72 72"><defs><radialGradient id="g" cx=".33" cy=".28" r=".8"><stop offset="0" stop-color="#453579"/><stop offset=".55" stop-color="#1e1542"/><stop offset="1" stop-color="#0d0824"/></radialGradient></defs><circle r="33" fill="url(#g)" stroke="${LINE_COLORS[SKILLS[k.id].line]}" stroke-width="4"/><text y="3" font-size="35" text-anchor="middle" dominant-baseline="middle" font-family="'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif">${icon}</text></svg>`)}`;
-    stepPics.set(key, pic);
-  }
-  return pic;
-}
 const iconHTML = (k: Pick<P.Placed, 'id' | 'kind' | 'v'>) =>
   k.kind === 'passive' ? `<span class="pico" aria-hidden="true">${P.passiveOf(k.id).icon}</span>` : `<img src="${picOf(k)}" alt="" draggable="false">`;
-const color = (k: Pick<P.Placed, 'id' | 'kind'>) => LINE_COLORS[P.typeOf(k)];
 
 // ---------------- left: who talks to you. Your hero while you pick, the merchant in the market ----------------
 const RABBIT = `<svg viewBox="0 0 120 122" aria-hidden="true">
@@ -395,12 +382,6 @@ function peekHTML(r: P.PickRun): string {
 }
 
 // ---------------- right: the hexagon board ----------------
-const HW = 86;
-const HH = 100;
-const hexPos = (i: number) => {
-  const [a, b] = P.HEXES[i];
-  return [HW * (a + b / 2), HH * 0.75 * b] as const;
-};
 /** a skill's round picture on its hexagon: how big, and how far above the middle (the level dots are under it) */
 const PIC_R = 27;
 const PIC_Y = -8;
@@ -420,7 +401,6 @@ function runesHTML(r: P.PickRun) {
   const on = new Set(P.runes(r).map((x) => x.rune.id));
   return `<div class="runes-l"><p>${esc(T.runeRule())}</p><ul>${P.RUNES.map((u) => `<li class="${on.has(u.id) ? 'on' : ''}">${runeSign(u)}<b>${esc(T.runeName(u.id))}</b> <span>${esc(T.runeGain(u))}</span></li>`).join('')}</ul></div>`;
 }
-const HEX_PATH = `M0 ${-HH / 2 + 3}L${HW / 2 - 2.5} ${-HH / 4 + 1}V${HH / 4 - 1}L0 ${HH / 2 - 3}L${-HW / 2 + 2.5} ${HH / 4 - 1}V${-HH / 4 + 1}Z`;
 
 function boardHTML(r: P.PickRun) {
   const h = r.hand;
@@ -431,7 +411,6 @@ function boardHTML(r: P.PickRun) {
   // the bonds and skills that draw a rune shine in gold
   const runes = P.runes(r);
   const inRune = new Set(runes.flatMap((x) => x.hexes));
-  const golden = new Set(runes.flatMap((x) => x.rune.bonds.flatMap(([i, j]) => [`${x.hexes[i]}-${x.hexes[j]}`, `${x.hexes[j]}-${x.hexes[i]}`])));
   const hexes = P.HEXES.map((_, i) => {
     const k = r.board[i];
     const [x, y] = hexPos(i);
@@ -452,18 +431,7 @@ function boardHTML(r: P.PickRun) {
             : '';
     return `<g class="${cls}" transform="translate(${x} ${y})" data-hex="${i}" data-f="h${i}" tabindex="0" role="button" aria-label="${esc(label)}" style="--c:${k ? color(k) : '#8d82b8'}"><path d="${HEX_PATH}"/>${inner}</g>`;
   });
-  // Combos look like a molecule's bonds: from picture to picture, never over them. One line = one skill gets its Combo
-  // (in that skill's colour), a double bond = both do
-  const lines = links.map(({ from, to }) => {
-    const [a, b] = [hexPos(from), hexPos(to)];
-    const far = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [ux, uy] = [(b[0] - a[0]) / far, (b[1] - a[1]) / far];
-    const o = links.some((l) => l.from === to && l.to === from) ? 3.6 : 0;
-    const p = (f: number) => `${(a[0] + ux * f - uy * o).toFixed(1)} ${(a[1] + PIC_Y + uy * f + ux * o).toFixed(1)}`;
-    const d = `M${p(PIC_R + 1)}L${p(far - PIC_R - 1)}`;
-    return `<g class="bond${golden.has(`${from}-${to}`) ? ' golden' : ''}"><path class="bond-b" d="${d}"/><path d="${d}" style="stroke:${color(r.board[from]!)}"/><path class="spark" d="${d}"/></g>`;
-  });
-  return `<svg class="board${placing ? ' placing' : ''}${dropping ? ' dropping' : ''}" viewBox="-218 -204 436 408" style="--beat:${-Math.round(performance.now() % BEAT_MS)}ms;--turn:${-Math.round(performance.now() % 14_000)}ms" role="group" aria-label="${L('กระดาน', 'Board')}">${hexes.join('')}${lines.join('')}</svg>`;
+  return `<svg class="board${placing ? ' placing' : ''}${dropping ? ' dropping' : ''}" viewBox="-218 -204 436 408" style="--beat:${-Math.round(performance.now() % BEAT_MS)}ms;--turn:${-Math.round(performance.now() % 14_000)}ms" role="group" aria-label="${L('กระดาน', 'Board')}">${hexes.join('')}${bondsHTML(r.board, links, runes, PIC_R, PIC_Y)}</svg>`;
 }
 
 /** what the Combo of the skill on hexagon i asks for, lit when it is active */
@@ -652,7 +620,7 @@ function aim(smooth = true) {
     // a skill tapped on the board: the free camera flies to it
     const at = held === null ? null : s.board[held];
     const key = at ? `explore:${at.id}` : 'explore';
-    if (at && camKey !== key && placeOf(at.id)) cam.fit(at.id, { x: 12, y: 60, w: w - boardAt.right - 24, h: h - boardAt.bottom - 130 }, 1.1, null, smooth);
+    if (at && camKey !== key && cam.placeOf(at.id)) cam.fit(at.id, { x: 12, y: 60, w: w - boardAt.right - 24, h: h - boardAt.bottom - 130 }, 1.1, null, smooth);
     else if (!camKey.startsWith('explore') && leftAt) cam.go(leftAt);
     else if (!camKey.startsWith('explore')) cam.look(null, cx, cy, Math.max(upright() ? 0.42 : 0.3, Math.min(w - boardAt.right, h - boardAt.bottom) / 2 / TREE_R), null, smooth);
     camKey = key;
@@ -669,7 +637,7 @@ function aim(smooth = true) {
   const key = `${k?.id ?? ''}|${w}|${h}|${Math.round(foot)}|${Math.round(seen?.height ?? 0)}|${Math.round(seen?.left ?? 0)}`;
   if (key === camKey) return;
   camKey = key;
-  if (!k || !placeOf(k.id)) return cam.look(null, seen ? seen.left + seen.width / 2 : w / 2, h / 2, (Math.max(w, h) * 1.25) / 2000, null, smooth);
+  if (!k || !cam.placeOf(k.id)) return cam.look(null, seen ? seen.left + seen.width / 2 : w / 2, h / 2, (Math.max(w, h) * 1.25) / 2000, null, smooth);
   if (!seen) return cam.look(k.id, w / 2, h * 0.32, 0.9, 'down', smooth);
   // the skill stands at the left of the stage and its paths grow to the right
   if (k.kind === 'passive') return cam.look(k.id, seen.left + seen.width / 2, seen.top + seen.height / 2, 1.5, 'right', smooth);
@@ -1274,6 +1242,7 @@ onLang(() => {
 });
 
 export { COINS_LOSS, buildOf, sideOf, winCoins } from '../../sim/pick/run';
+export { traitText } from './pickText';
 /** the game shows or hides this screen (a fight plays in the arena, or the player went to the town) */
 export const showPick = (on: boolean) => {
   if (host.hidden === on) cam.wake();

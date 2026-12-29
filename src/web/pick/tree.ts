@@ -11,7 +11,7 @@ import { SKILLS, SKILL_LIST, VARIANTS } from '../../sim/skills';
 import { LINES, type Line } from '../../sim/types';
 import { LINE_COLORS, lineIcon, skillIcon } from '../art/assets';
 import { mockIcon } from './mockIcons';
-import { FRIEND, PASSIVES, PICK_PASSIVES, TIER, packOf, has, lineOf, typeOf, type PickRun, type Placed } from '../../sim/pick/run';
+import { FRIEND, PASSIVES, PICK_PASSIVES, TIER, packOf, has, typeOf, type PickRun, type Placed } from '../../sim/pick/run';
 import { nameOf } from './pickText';
 
 /** the radius of a skill's round icon, in units (1 unit = 1 px at zoom 1) */
@@ -28,10 +28,6 @@ const at = (deg: number, r: number): Pt => {
   return [Math.cos(a) * r, Math.sin(a) * r];
 };
 const BRANCH: (Line | 'none')[] = [...LINES, 'none'];
-
-/** where each skill / passive sits: its direction from the hero (0 = up, clockwise) and how far out */
-const place = new Map<string, { deg: number; r: number }>();
-export const placeOf = (id: string) => place.get(id);
 
 type Pic = HTMLCanvasElement;
 interface Star {
@@ -243,6 +239,14 @@ function galaxy(arms: string[]): Pic {
   g.fillRect(-DUST, -DUST, 2 * DUST, 2 * DUST);
   return c;
 }
+/** the galaxy as one picture for the small boards, made once: its address, for CSS */
+let skyAt: Promise<string> | null = null;
+export const skyUrl = () =>
+  (skyAt ??= new Promise((ok) => {
+    const [c, g] = canvas(640);
+    g.drawImage(galaxy(LINES.map((l) => LINE_COLORS[l])), 0, 0, 640, 640);
+    c.toBlob((b) => ok(b ? URL.createObjectURL(b) : ''), 'image/webp', 0.8);
+  }));
 const TILE = 512;
 /** far stars, one tile that repeats */
 const far = (seed: number, n: number, big: number) =>
@@ -277,6 +281,13 @@ const spring = (t: number) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
 const BURST = { ms: 480, late: 0.38, wind: 1.25, streaks: 750 };
 
 export class SkillTree {
+  /** where each skill / passive sits: its direction from the hero (0 = up, clockwise) and how far out */
+  private place = new Map<string, { deg: number; r: number }>();
+  placeOf(id: string) {
+    return this.place.get(id);
+  }
+  /** only its space, no tree: the background of the inspect page ('still' = nothing twinkles, for a weak device) */
+  space: false | 'live' | 'still' = false;
   private el: Pic;
   private g: CanvasRenderingContext2D;
   private stars: Star[] = [];
@@ -345,7 +356,7 @@ export class SkillTree {
     // the hero's own type points up, its friend type sits beside it
     const order = [own, ...BRANCH.filter((l) => l !== own && l !== FRIEND[own]), FRIEND[own]];
     const step = 360 / order.length;
-    place.clear();
+    this.place.clear();
     const edge = (a: Pt, b: Pt, w: number, key: string, color: string, id = '', bend = 0.07) =>
       this.paths.push({ key, id, a, b, c: [(a[0] + b[0]) / 2 + (b[1] - a[1]) * bend, (a[1] + b[1]) / 2 - (b[0] - a[0]) * bend], color, w, on: false, next: false, named: false, alpha: 0 });
     const star = (o: Pick<Star, 'key' | 'id' | 'kind' | 'r' | 'color' | 'label' | 'icon'>, [x, y]: Pt, lock: Star['lock'] = null) =>
@@ -362,7 +373,7 @@ export class SkillTree {
         const a = mid + (j - (skills.length - 1) / 2) * sector;
         // every second skill sits further out, so the names have room
         const r = 400 + (j % 2) * 105;
-        place.set(d.id, { deg: a, r });
+        this.place.set(d.id, { deg: a, r });
         const root = at(a, r);
         edge(hub, root, 3, `s:${d.id}:`, color);
         (['a', 'b'] as const).forEach((p, pi) => {
@@ -384,7 +395,7 @@ export class SkillTree {
       passives.forEach((p, j) => {
         const a = mid + (j - (passives.length - 1) / 2) * (step / Math.max(3, passives.length));
         const r = 895 + (j % 2) * 48;
-        place.set(p.id, { deg: a, r });
+        this.place.set(p.id, { deg: a, r });
         const lock = packOf(p.id) ?? (TIER[p.id] === 1 ? null : (`tier${TIER[p.id]}` as 'tier2' | 'tier3'));
         star({ key: `p:${p.id}:`, id: p.id, kind: 'np', r: 24, color, label: nameOf({ id: p.id, kind: 'passive', v: '' }), icon: p.icon }, at(a, r), lock);
       });
@@ -394,8 +405,9 @@ export class SkillTree {
     // the big ones on top
     const rank = { n3: 0, n2: 1, np: 2, n1: 3 };
     this.stars.sort((a, b) => rank[a.kind] - rank[b.kind]);
-    this.img(face);
     clearTimeout(this.warming);
+    if (this.space) return;
+    this.img(face);
     this.warming = window.setTimeout(this.warm, 400);
   }
   private warming = 0;
@@ -407,17 +419,17 @@ export class SkillTree {
   };
 
   /** light what the board owns; `look` = where the looked-at skill can go next; `named` = the skill whose steps show names */
-  light(s: PickRun, look: Pick<Placed, 'id' | 'kind' | 'v'>[] = [], named = '') {
+  light(s: Pick<PickRun, 'hero' | 'board' | 'uniques' | 'traits'>, look: Pick<Placed, 'id' | 'kind' | 'v'>[] = [], named = '') {
     const on = new Set(s.board.filter((k) => !!k).flatMap((k) => treeKeys(k!)));
     const next = new Set(look.flatMap(treeKeys));
     this.level = s.uniques;
-    on.add(`t:${lineOf(s)}`);
+    on.add(`t:${HEROES_BY_ID[s.hero].line}`);
     for (const e of [...this.stars, ...this.paths]) {
       e.on = on.has(e.key);
       e.next = !e.on && next.has(e.key);
       e.named = !!named && e.id === named;
     }
-    this.open = new Set((['tier2', 'tier3', 'packBlood', 'packStar'] as const).filter((t) => has(s, t)));
+    this.open = new Set((['tier2', 'tier3', 'packBlood', 'packStar'] as const).filter((t) => has(s as PickRun, t)));
     this.wake();
   }
   private open = new Set<string>();
@@ -434,13 +446,13 @@ export class SkillTree {
   }
   private go2(c: Camera, smooth: boolean) {
     this.pull = null;
-    this.fly = smooth && !this.still.matches && this.drawn ? { from: { ...this.now }, to: c, t0: performance.now(), ms: 550 } : null;
+    this.fly = smooth && !this.still.matches && this.drawn ? { from: { ...this.now }, to: c, t0: performance.now(), ms: this.space ? 1100 : 550 } : null;
     if (!this.fly) this.now = c;
     this.wake();
   }
   /** put skill `id` (null = the hero) at a screen point, its branch growing to the right or down (null = as drawn) */
   look(id: string | null, sx: number, sy: number, k: number, grow: 'right' | 'down' | null, smooth = true) {
-    const p = id ? place.get(id) : null;
+    const p = id ? this.place.get(id) : null;
     const from = this.cam.rot;
     let rot = p && grow ? (grow === 'right' ? 90 : 180) - p.deg : 0;
     // the short way round
@@ -453,7 +465,7 @@ export class SkillTree {
    * equally wide, so one zoom for all of them left some steps outside.
    */
   fit(id: string, box: { x: number; y: number; w: number; h: number }, max: number, grow: 'right' | 'down' | null, smooth = true) {
-    const p = place.get(id);
+    const p = this.place.get(id);
     if (!p) return;
     const rot = grow ? (grow === 'right' ? 90 : 180) - p.deg : 0;
     const a = (rot * Math.PI) / 180;
@@ -617,7 +629,7 @@ export class SkillTree {
     const box = this.el.parentElement!;
     const [w, h] = [box.clientWidth, box.clientHeight];
     if (!w || !h) return; // the screen is hidden; showing it wakes the tree
-    const dpr = Math.min(2, devicePixelRatio || 1);
+    const dpr = Math.min(this.space ? 1.5 : 2, devicePixelRatio || 1); // soft light needs no more
     if (w !== this.w || h !== this.h || dpr !== this.dpr) {
       [this.w, this.h, this.dpr] = [w, h, dpr];
       this.el.width = Math.round(w * dpr);
@@ -652,7 +664,7 @@ export class SkillTree {
       } else this.scale(this.now.k * Math.exp(left * (1 - Math.exp(-dt / 70))), x, y);
       busy = true;
     }
-    const free = this.mode === 'free' && !this.still.matches;
+    const free = (this.space ? this.space === 'live' : this.mode === 'free') && !this.still.matches;
     // it lives (twinkling, light running along the paths) only while it is switched on, at half the frames when nothing moves
     if (!busy && free && !this.fading && t - this.drawn < 30) return this.wake();
     this.drawn = t;
@@ -665,7 +677,7 @@ export class SkillTree {
   private draw(t: number, f: number): boolean {
     const { g, w, h, dpr, now } = this;
     const free = this.mode === 'free';
-    const live = free && !this.still.matches;
+    const live = (this.space ? this.space === 'live' : free) && !this.still.matches;
     const full = this.mode !== 'rest';
     let fading = false;
     this.budget = this.pull || this.fly ? 0 : 2; // sharp pictures and new names wait until the camera is calm
@@ -729,6 +741,7 @@ export class SkillTree {
     }
 
     this.streaks(t);
+    if (this.space) return fading;
 
     // ---- the paths
     const focus = this.mode === 'focus';

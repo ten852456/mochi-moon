@@ -1,0 +1,66 @@
+/* a finished build on its hexagons (hexView.ts): Hero Hall, Market and both kinds of battle */
+.hxb { position: relative; display: block; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; }
+.hxb > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+/* the skill tree's galaxy turns behind every board */
+.hxb > .sky { position: absolute; top: -25%; left: 50%; height: 150%; aspect-ratio: 1; translate: -50% 0; background: var(--hx-sky, none) center / 100% 100%; pointer-events: none; animation: hx-turn 150s infinite linear; }
+@keyframes hx-turn { to { transform: rotate(1turn); } }
+/* it comes in like the tree: out of the middle in a spiral */
+.hxb .in { transform-box: fill-box; transform-origin: center; animation: hx-in 0.55s var(--d, 0ms) backwards cubic-bezier(0.2, 1.3, 0.4, 1); }
+@keyframes hx-in { from { opacity: 0; transform: translate(var(--x, 0), var(--y, 0)) rotate(-80deg) scale(0.2); } }
+.hxb .bonds { animation: hx-show 0.4s 0.55s backwards; }
+@keyframes hx-show { from { opacity: 0; } }
+.hxb .none { fill: rgba(20, 13, 42, 0.35); stroke: rgba(141, 130, 184, 0.35); stroke-width: 2; stroke-dasharray: 6 5; }
+.hxb .cell > .in > path { fill: rgba(46, 35, 89, 0.9); stroke: color-mix(in srgb, var(--c) 50%, #2e2359); stroke-width: 3; }
+.hxb .cell.linked > .in > path { stroke: var(--c); stroke-width: 4; }
+.hxb .cell.corrupted > .in > path { fill: #5b1f35; }
+.hxb .cell.cursed > .in > path { fill: #3d2470; }
+.hxb text { font-size: 36px; text-anchor: middle; pointer-events: none; }
+.hxb .pips circle { fill: none; stroke: #d8cff0; stroke-width: 1.6; }
+.hxb .pips .on { fill: var(--c); stroke: var(--c); }
+.hxb .rune { fill: none; stroke: #ffe3a3; stroke-width: 3.5; stroke-dasharray: 2.4 3.1 7 3.7; transform-box: fill-box; transform-origin: center; animation: hx-turn 14s infinite linear; }
+.hxb .bond { pointer-events: none; }
+.hxb .bond path { stroke-width: 4; }
+.hxb .bond .bond-b { stroke: #1b1238; stroke-width: 8; }
+/* an active Combo, as on the Arena's board: a spark runs into the skill, whose picture beats and sends out a wave */
+.hxb .bond .spark { stroke: #fff; stroke-width: 5; stroke-dasharray: 11 100; stroke-dashoffset: -34; animation: hx-spark 1.6s var(--beat, 0s) infinite linear; }
+@keyframes hx-spark { 0%, 62% { stroke-dashoffset: -34; } 100% { stroke-dashoffset: 11; } }
+.hxb .linked :is(image, .lit) { transform-box: fill-box; transform-origin: center; animation: hx-beat 1.6s var(--beat, 0s) infinite ease-in-out; }
+@keyframes hx-beat { 0%, 40%, 100% { transform: scale(1); } 10% { transform: scale(1.13); } 20% { transform: scale(1.01); } 30% { transform: scale(1.07); } }
+.hxb .wave { fill: none; stroke: var(--c); stroke-width: 4; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; }
+.hxb .linked .wave { animation: hx-wave 1.6s var(--beat, 0s) infinite ease-out; }
+@keyframes hx-wave { 0% { opacity: 1; transform: scale(1); } 45%, 100% { opacity: 0; transform: scale(1.5); } }
+.hxb .bond.golden path:not(.bond-b, .spark) { stroke: #ffd36e !important; stroke-width: 5; }
+.hxb .bond.golden .bond-b { stroke: rgba(255, 201, 77, 0.45); stroke-width: 13; }
+.hxb-s { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; margin: 4px 0 0; font-size: 15px; color: #d8cff0; }
+.hxb-s b { font-weight: 600; color: #fff; }
+.hxb-s .ru, .hxb-s .ru b { color: #ffe3a3; }
+.hxb-tip .facts, .hxb-tip .fact { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.hxb-tip .fact > i { font-style: normal; }
+.hxb-tip .fact .v > span { display: block; }
+.hxb-tip .sw { width: 1.42em; height: 1.42em; margin: -0.1em 0 -0.25em; vertical-align: middle; overflow: visible; }
+.hxb-tip .sw .bl { fill: #eef2ff; stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
+.hxb-tip .sw .gr { fill: none; stroke: #d9a860; stroke-width: 2.8; stroke-linecap: round; }
+.hxb-tip .sw .em { fill: var(--f); stroke: var(--ink); stroke-width: 2.6; paint-order: stroke; }
+.hxb-tip svg { width: 18px; height: 18px; }
+
+/* in a battle: the ring fills until the skill works again, the next one is gold, and it jumps when it works */
+.hxb.live .cell { --p: 0; }
+.hxb .ring0, .hxb .ring { fill: none; stroke-width: 6; }
+.hxb .ring0 { stroke: #1b1238; }
+.hxb .ring { stroke: var(--c); stroke-dasharray: calc(var(--p) * 100px) 100px; }
+.hxb .next > .in > path { fill: #6a5426; stroke: #ffe3a3; stroke-width: 5; }
+.hxb .next .ring { stroke: #ffe3a3; }
+/* only what happens moves here, so the fight keeps its frames */
+.hxb.live :is(image, .wave, .bond .spark) { animation: none; }
+.hxb .fire > .in { animation: hx-jump 0.42s ease-out; }
+@keyframes hx-jump { 0% { transform: none; } 30% { transform: scale(1.24) rotate(4deg); } 65% { transform: scale(0.96); } 100% { transform: none; } }
+.hxb.live .fire .wave { stroke-width: 7; animation: hx-blast 0.6s ease-out; }
+@keyframes hx-blast { from { opacity: 1; transform: scale(0.9); } to { opacity: 0; transform: scale(2); } }
+.hxb.live .bond.fire .spark { stroke-width: 7; animation: hx-run 0.38s ease-in; }
+@keyframes hx-run { from { stroke-dashoffset: -34; } to { stroke-dashoffset: 11; } }
+.frozen > .hxb .ring { stroke: #8fd8ff; }
+.frozen > .hxb image, .dead > .hxb image { filter: saturate(0.4) brightness(0.8); }
+/* a weak device keeps the look and what happens, without what never stops */
+html[data-perf='low'] .hxb :is(.sky, .rune, image, .lit, .wave, .spark) { animation: none; }
+.hxb.still :is(.in, .sky, .bonds, .rune, image, .lit, .wave, .spark) { animation: none !important; }
+@media (--reduced-motion) { .hxb :is(.in, .sky, .bonds, .rune, image, .lit, .wave, .spark) { animation: none !important; } }

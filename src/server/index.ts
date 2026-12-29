@@ -15,7 +15,7 @@ import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/
 import { handleRankedOffer } from './routes/ranked';
 import { handleSprintStart } from './routes/sprint';
 import { handlePickAct, handlePickGet, handlePickStart } from './routes/pick';
-import { handleHeroBoard, handleRosterGet, handleRosterOp } from './routes/roster';
+import { handleHeroBoard, handleHeroMarket, handleRosterGet, handleRosterOp } from './routes/roster';
 import { handleEventGet } from './routes/event';
 import { handleDefenseGet, handleDefenseSeen } from './routes/defense';
 import { handleDuel, handleDuelGet } from './routes/duel';
@@ -170,6 +170,7 @@ const routes: Record<string, Route> = {
   'POST /api/sprint/start': async (req) => handleSprintStart(await readBody(req), ipOf(req)),
   'GET /api/roster': (_req, q) => handleRosterGet(q),
   'GET /api/roster/board': (_req, q) => handleHeroBoard(q),
+  'GET /api/roster/market': (_req, q) => handleHeroMarket(q),
   'POST /api/roster': async (req) => handleRosterOp(await readBody(req, 1024), ipOf(req)),
   'GET /api/pick': (req, q) => handlePickGet(q, ipOf(req)),
   'POST /api/pick/start': async (req) => handlePickStart(await readBody(req, 1024), ipOf(req)),

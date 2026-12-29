@@ -2,18 +2,22 @@
 //   GET  /api/roster?playerId=        → RosterView
 //   POST /api/roster {playerId, op}   → { roster, farm, got?, call? }
 //        op: { op: 'pick', i } | { op: 'hall' } | { op: 'call' } | { op: 'train' | 'rest' | 'star', hero }
-//          | { op: 'name', hero, name } | { op: 'wear', hero, look }
+//          | { op: 'name', hero, name } | { op: 'wear', hero, look } | { op: 'climb', team } | { op: 'home' }
+//          | { op: 'sell', hero, price } | { op: 'unsell', hero } | { op: 'buy', id, price } | { op: 'ritual', hero, from, trait }
 import { randomInt } from 'node:crypto';
 import * as F from '../../sim/farm';
 import { HEROES } from '../../sim/heroes';
 import { hashSeed } from '../../sim/rng';
 import * as H from '../../shared/heroTower';
 import * as G from '../../shared/roster';
-import { TOWN_LOOP, inArena, rosterRec } from '../game/roster';
+import { ritual, RITUAL_COST } from '../../shared/heroRitual';
+import { marketOpen, sell } from '../../shared/heroMarket';
+import { TOWN_LOOP, dustOf, inArena, moveDust, peek, rosterRec } from '../game/roster';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId, cleanText, defaultName } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { db, save } from '../store';
+import { buyHero, marketView, saleId } from './heroMarket';
 import { FARM_TIME_SCALE, farmOf, farmView, knownBeforeLaunch, newTownAllowed } from './farm';
 import { allow } from './site';
 
@@ -21,18 +25,11 @@ const ALL = HEROES.map((h) => h.id);
 /** a hero stops their town work (what they made is kept) */
 const recall = (f: F.FarmState, hero: string, now: number) =>
   F.applyOp(f, { op: 'recall', hero }, { now, scale: FARM_TIME_SCALE, stardust: 0, season: '', rng: () => randomInt(0, 2 ** 31) / 2 ** 31 });
-const newSeed = () => randomInt(0, 2 ** 32 - 1);
-/** a player's roster; one who never picked sees the first offer they will get (nothing is stored by looking) */
-function peek(playerId: string, types: string[], now: number): G.Roster {
-  const r = structuredClone(rosterRec(playerId) ?? G.newRoster(types, hashSeed(playerId, 'first'), now));
-  // heroes from before first costumes and stat rolls get theirs: the same ones at every look
-  for (const [i, h] of [...r.heroes, ...r.offer].entries()) {
-    const who = 'n' in h ? h.n : `o${i}`;
-    h.w0 ??= G.rollWear(h.t, hashSeed(playerId, `w${who}`));
-    h.iv ??= G.rollStats(hashSeed(playerId, `iv${who}`));
-  }
-  return r;
+/** a hero who left for good: what the town remembered of their work */
+export function forget(f: F.FarmState, hero: string) {
+  if (f.mastery) for (const b of F.BUILDING_IDS) delete f.mastery[F.masteryKey(hero, b)];
 }
+const newSeed = () => randomInt(0, 2 ** 32 - 1);
 
 /** Pay from the town's resources (false = not enough, nothing taken). */
 function pay(f: F.FarmState, cost: Partial<Record<F.Res, number>>): boolean {
@@ -46,7 +43,7 @@ function pay(f: F.FarmState, cost: Partial<Record<F.Res, number>>): boolean {
 }
 
 // ---------- the Tower (src/shared/heroTower.ts) ----------
-/** What the player may see of their Tower: only the floors that are over by now. */
+/** What the player may see of their Tower: the floors whose fight is over, and the fight that is on now (its seed: the browser shows it live). */
 function towerView(r: G.Roster, now: number) {
   const c = r.tower?.climb;
   const p = c && H.progress(c, now, FARM_TIME_SCALE);
@@ -54,6 +51,8 @@ function towerView(r: G.Roster, now: number) {
     top: r.tower?.top ?? 0, best: r.tower?.best ?? null, runs: r.tower?.runs ?? 0,
     climb: c && p ? {
       at: c.at, team: c.team, floors: c.floors.slice(0, p.done), over: p.over, left: Math.ceil(p.left), loot: H.lootOf(c.floors, p.done, r.tower!.top),
+      rest: p.rest,
+      now: !p.over && !p.rest ? { n: c.floors[p.done].n, s: c.floors[p.done].s, gone: Math.floor(p.gone), speed: H.fightSpeed(FARM_TIME_SCALE) } : null,
       /** its fights can still be shown (same rules as today's) */
       show: c.v === H.HERO_TOWER_V,
     } : null,
@@ -66,6 +65,7 @@ function startClimb(r: G.Roster, f: F.FarmState, keys: unknown, now: number): st
   const team = keys.map((k) => G.heroAt(r, k));
   if (team.some((h) => !h)) return 'hero not owned';
   if (team.some((h) => !h!.st)) return 'hero not trained yet';
+  if (team.some((h) => h!.sale)) return 'hero is for sale';
   for (const h of team as G.Hero[]) {
     delete h.at; // they leave the Training Ground; what they learned is counted
     if (F.heroBusy(f, G.keyOf(h))) recall(f, G.keyOf(h), now);
@@ -87,9 +87,7 @@ function endClimb(r: G.Roster, f: F.FarmState, playerId: string, now: number): {
     if (n) ledgerAdd(k, 'mint', n);
   }
   if (loot.stardust) {
-    const p = (db.players[playerId] ??= { id: playerId, name: '', stardust: 0, runs: 0, wins: 0, losses: 0, createdAt: now, updatedAt: now });
-    p.stardust = (p.stardust ?? 0) + loot.stardust;
-    p.updatedAt = now;
+    moveDust(playerId, loot.stardust, now);
     ledgerAdd('stardust', 'mint', loot.stardust);
   }
   let missed = 0;
@@ -126,7 +124,7 @@ function view(playerId: string, f: F.FarmState, now: number) {
   return {
     heroes: r.heroes, now, speed: FARM_TIME_SCALE, cap: G.capOf(r), next: G.HALL[r.hall + 1] ?? null,
     picks: r.picks, nextPickIn: G.nextPickIn(r, now, FARM_TIME_SCALE), offer: r.offer,
-    got: r.got, runs: r.runs, wins: r.wins, tower: towerView(r, now),
+    got: r.got, runs: r.runs, wins: r.wins, tower: towerView(r, now), five: !!r.five, sold: r.sold ?? [],
     arena: run ? { hero: away!, round: run.round, wins: run.wins } : null,
     call: { cost: G.callCost(f.owned.length), odds: G.callOdds(ALL, f.owned, F.bkDay(now)) },
   };
@@ -141,9 +139,19 @@ export function handleRosterGet(q: URLSearchParams): Res {
   return { status: 200, json: view(playerId, farmOf(playerId, now, false) ?? F.newFarm(now, knownBeforeLaunch(playerId)), now) };
 }
 
+/** GET /api/roster/market: the trader's heroes of today and what other players sell */
+export function handleHeroMarket(q: URLSearchParams): Res {
+  if (!TOWN_LOOP) return bad('not found', 404);
+  const playerId = cleanId(q.get('playerId'));
+  if (!playerId) return bad('bad request');
+  const now = Date.now();
+  const r = peek(playerId, [], now);
+  return marketOpen(r) ? { status: 200, json: marketView(playerId, r, now) } : bad('the Market is closed', 409);
+}
+
 export function handleRosterOp(raw: unknown, ip: string): Res {
   if (!TOWN_LOOP) return bad('not found', 404);
-  const body = (raw && typeof raw === 'object' ? raw : {}) as { playerId?: unknown; op?: { op?: unknown; i?: unknown; hero?: unknown; name?: unknown; look?: unknown; team?: unknown } | null };
+  const body = (raw && typeof raw === 'object' ? raw : {}) as { playerId?: unknown; op?: { op?: unknown; i?: unknown; hero?: unknown; name?: unknown; look?: unknown; team?: unknown; price?: unknown; id?: unknown; from?: unknown; trait?: unknown } | null };
   const playerId = cleanId(body.playerId);
   const op = body.op;
   if (!playerId || !op || typeof op !== 'object') return bad('bad request');
@@ -153,7 +161,7 @@ export function handleRosterOp(raw: unknown, ip: string): Res {
   const f = farmOf(playerId, now)!;
   const r = peek(playerId, f.owned, now);
   G.train(r, now, FARM_TIME_SCALE);
-  const extra: { got?: string; call?: string; climbed?: Exclude<ReturnType<typeof endClimb>, string> } = {};
+  const extra: { got?: string; call?: string; market?: ReturnType<typeof marketView>; climbed?: Exclude<ReturnType<typeof endClimb>, string> } = {};
   if (op.op === 'pick') {
     const h = G.takeOffer(r, op.i, f.owned, newSeed(), now, FARM_TIME_SCALE);
     if (typeof h === 'string') return bad(h, h === 'bad op' ? 400 : 409);
@@ -221,10 +229,36 @@ export function handleRosterOp(raw: unknown, ip: string): Res {
       player.updatedAt = now;
       ledgerAdd('stardust', 'burn', done.stardust);
     }
+  } else if (op.op === 'sell' || op.op === 'unsell' || op.op === 'buy') {
+    if (!marketOpen(r)) return bad('the Market is closed', 409);
+    if (op.op === 'buy') {
+      const got = buyHero(playerId, r, op.id, op.price, now);
+      if (typeof got === 'string') return bad(got, 409);
+      extra.got = G.keyOf(got);
+    } else if (op.op === 'sell') {
+      const no = sell(r, op.hero, op.price, saleId(), now);
+      if (no) return bad(no, 409);
+      if (F.heroBusy(f, op.hero as string)) recall(f, op.hero as string, now);
+    } else {
+      const h = G.heroAt(r, op.hero);
+      if (!h?.sale) return bad('hero is not for sale', 409);
+      delete h.sale;
+    }
+  } else if (op.op === 'ritual') {
+    if (!r.five) return bad('the Ritual is closed', 409);
+    if (dustOf(playerId) < RITUAL_COST) return bad('not enough resources', 409);
+    const from = op.from as string;
+    const no = ritual(r, op.hero, from, op.trait);
+    if (no) return bad(no, no === 'bad op' ? 400 : 409);
+    if (F.heroBusy(f, from)) recall(f, from, now);
+    forget(f, from);
+    moveDust(playerId, -RITUAL_COST, now);
+    ledgerAdd('stardust', 'burn', RITUAL_COST);
   } else return bad('bad request');
   r.t = f.updatedAt = now;
   db.rosters[playerId] = r;
   save();
+  if (op.op === 'sell' || op.op === 'unsell' || op.op === 'buy') extra.market = marketView(playerId, r, now);
   return { status: 200, json: { roster: view(playerId, f, now), farm: farmView(f, playerId, now), ...extra } };
 }
 
@@ -247,12 +281,10 @@ export function leaveArena(playerId: string, key: string, won: boolean, wins: nu
   const f = farmOf(playerId, now, false);
   if (!r || !f || !G.endRun(r, key, won, build, newSeed())) return { stardust: 0, eggs: 0 };
   r.t = now;
-  if (!won && f.mastery) for (const b of F.BUILDING_IDS) delete f.mastery[F.masteryKey(key, b)];
+  if (!won) forget(f, key);
   const stardust = wins * G.DUST_PER_WIN;
   if (stardust) {
-    const p = (db.players[playerId] ??= { id: playerId, name: '', stardust: 0, runs: 0, wins: 0, losses: 0, createdAt: now, updatedAt: now });
-    p.stardust = (p.stardust ?? 0) + stardust;
-    p.updatedAt = now;
+    moveDust(playerId, stardust, now);
     ledgerAdd('stardust', 'mint', stardust);
   }
   return { stardust, eggs: F.eggsFor(f, wins, now) };

@@ -17,6 +17,8 @@
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID, ultPow } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
+import type { Team } from '../../../sim/pick/board';
+import { fireCell, hexBoard } from '../../pick/hexView';
 import type { Build, CombatEvent, Fx, Side } from '../../../sim/types';
 import { lookKey, renderChibi, rollLook } from '../../art/chibi';
 import { skillIcon, SKILL_ICON_IDS } from '../../art/assets';
@@ -39,6 +41,8 @@ export interface HudFighter {
   hero: string;
   look: number;
   build: Build;
+  /** the Hex Arena: the board its skills stand on, shown instead of the row */
+  team?: Team;
 }
 
 /** what the scene knows each frame */
@@ -145,6 +149,8 @@ class FightHud {
   private feedKey = '';
   private qKey = ['', ''];
   private nextIdx = [-1, -1];
+  /** the skills on screen, in the build's order */
+  private cells: Element[][] = [[], []];
   private hpShown = ['', ''];
   private root: Element | null = null;
   private cardFor: { st: StatusId; s: number; pinned: boolean } | null = null;
@@ -393,11 +399,12 @@ class FightHud {
       if (nm) nm.innerHTML = `${esc(f.label ?? f.name)}<small> · ${esc(HEROES_BY_ID[f.hero]?.name ?? '')}</small>`;
       const q = $(`fh-q${s}`);
       // Hex mode boards hold up to 19 skills: smaller icons, so the arena keeps its height
-      q?.classList.toggle('many', f.build.skills.length > 8);
-      if (q)
-        q.innerHTML = f.build.skills
+      q?.classList.toggle('many', !f.team && f.build.skills.length > 8);
+      if (!q) continue;
+      q.innerHTML = f.team ? hexBoard(f.team, { live: true, ix: `f${s}` }) : f.build.skills
           .map((k, i) => `<span class="fq" data-i="${i}" style="--c:${lineColor(k.id)}" title="${esc(nodeOf(k).name)}"><img src="${sIcon(k.id)}" alt="${esc(nodeOf(k).name)}"></span>`)
           .join('');
+      this.cells[s] = [...q.querySelectorAll('[data-i]')];
     }
   }
 
@@ -524,7 +531,7 @@ class FightHud {
         next = i;
       }
     }
-    const kids = q.children;
+    const kids = this.cells[s];
     for (let i = 0; i < n; i++) (kids[i] as HTMLElement | undefined)?.style.setProperty('--p', ps[i].toFixed(3));
     const frozen = st.frozen[s] && !st.dead[s];
     const key = `${next}:${frozen}:${st.dead[s]}`;
@@ -545,11 +552,7 @@ class FightHud {
 
   private flashQueue(s: number, i: number) {
     if (this.quiet) return;
-    const el = $(`fh-q${s}`)?.children[i];
-    if (!el) return;
-    el.classList.remove('fire');
-    void (el as HTMLElement).offsetWidth;
-    el.classList.add('fire');
+    fireCell(this.cells[s][i]);
   }
 
   private who(s: number) {

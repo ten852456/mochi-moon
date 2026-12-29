@@ -15,7 +15,7 @@ const img = (f: string) => `${import.meta.env.BASE_URL}assets/img/${f}.webp`;
 /** the painting behind each place (blurred: the heroes in front are the player's own) */
 const SCENE: Record<string, string> = {
   guild: 'story/story-hope', hall: 'story/story-festival', lumber: 'story/story-rebuild', mine: 'story/story-rebuild', shrine: 'story/story-rebuild',
-  arena: 'story/story-arena', tower: 'bg-title', board: 'story/story-festival', training: 'bg-game-wide', hatch: 'bg-title', wardrobe: 'bg-shop',
+  arena: 'story/story-arena', tower: 'bg-title', board: 'story/story-festival', training: 'bg-game-wide', hatch: 'bg-title', wardrobe: 'bg-shop', market: 'bg-shop', ritual: 'story/story-tower',
 };
 
 // ---------- what heroes work on: ink lines like the town's buildings ----------
@@ -95,7 +95,7 @@ export function leavePage(panel: HTMLElement, next: string | null) {
   setTimeout(() => g.remove(), 360);
 }
 /** A picture flies from one place to another (cosmetic). */
-function fly(el: HTMLElement, from: DOMRect, to: DOMRect, ms: number, delay = 0) {
+export function fly(el: HTMLElement, from: DOMRect, to: DOMRect, ms: number, delay = 0) {
   Object.assign(el.style, { position: 'fixed', left: `${from.left}px`, top: `${from.top}px`, zIndex: '70', pointerEvents: 'none', margin: '0' });
   document.body.append(el);
   const x = to.left + to.width / 2 - from.left - from.width / 2;

@@ -1,19 +1,30 @@
-// The Tower of the Guild's town: one tall tower of 20 floors to scroll, three trained heroes who climb it by themselves,
-// and the Leaderboard of the best teams. Rules: src/shared/heroTower.ts; the server runs the climb and tells only the
-// floors that are over. Pages only: the buttons are in guild.ts, the fights are shown by tower/towerScene.ts.
+// The Tower of the Guild's town: one tall tower of 20 floors to scroll. Start is a button inside the room of floor 1, and the
+// fight that is on shows live inside its own room (the game canvas stands in the page, layout.ts data-stage="room"). While a
+// team is chosen the tower stands at the right and at the left is a stage with three spots, back to front, on the
+// grass beside floor 1: it scrolls with the tower. A spot opens the Hero Hall to pick who stands there (guild.ts hallPage).
+// Start: they walk off the stage into the tower while the camera goes to it (walkIn): during the climb the tower is in the middle
+// and bigger. The room they are in shows the floor, the wait and the rewards; after a won fight they rest there and walk back out
+// through the door to the next floor (goOut). There is nothing to press until the
+// climb is over. Upright phones: the tower above, the stage below. Also the Leaderboard of the best teams. Rules: src/shared/heroTower.ts; the server runs the climb and tells
+// the floors that are over and the fight that is on. The buttons are in guild.ts.
 import { L } from '../../../shared/i18n';
 import * as G from '../../../shared/roster';
 import * as T from '../../../shared/heroTower';
 import type { FloorLoot } from '../../../shared/towerLoot';
 import { TPS } from '../../../sim/combat';
+import { HEROES_BY_ID } from '../../../sim/heroes';
 import { MONSTERS_BY_ID } from '../../../sim/monsters';
 import { LINE_NAME } from '../../../sim/skills';
 import type { Line } from '../../../sim/types';
 import { towerFight } from '../../../sim/towerFight';
 import { api, type HeroBoardView, type RosterView, type TowerClimbView } from '../../app/api';
 import { LINE_COLORS, lineIcon } from '../../art/assets';
+import { once } from '../../ui/morph';
 import { icon } from '../../ui/icons';
 import { esc } from '../../ui/html';
+import { music } from '../../art/audio';
+import { placeStage } from '../../app/layout';
+import { reducedMotion } from '../../ui/calm';
 import * as M from '../records/meta';
 import { ZONES } from '../story/storyData';
 import { bossPortrait } from '../tower/bossPortrait';
@@ -21,7 +32,7 @@ import { mobPortrait } from '../tower/mobArt';
 import { mobLook } from '../tower/mobLooks';
 import { TOWER_ZONES, towerPicture, zoneOf } from '../tower/towerArt';
 import { floorTone } from '../tower/towerTone';
-import type { ClimbShow } from '../tower/towerScene';
+import type { ClimbShow, TowerScene } from '../tower/towerScene';
 import { eggImg } from '../town/eggs';
 import * as FU from '../town/farmUI';
 import * as P from './place';
@@ -36,6 +47,9 @@ export interface Env {
   art: (hero: string, wear?: G.Hero['w']) => string;
   card: (h: G.Hero, attr: string, foot?: string, on?: boolean) => string;
   status: (h: G.Hero) => string;
+  /** the Tower scene, built when it is first needed */
+  scene: () => Promise<TowerScene>;
+  redraw: () => void;
 }
 type Now = NonNullable<RosterView['tower']['climb']>;
 
@@ -45,45 +59,39 @@ const PLACE = () => [L('หน้า', 'Front'), L('กลาง', 'Middle'), L(
 const ORDER = [2, 1, 0];
 const KEY = () => `mochi.twr.${M.playerId()}`;
 let team: (string | null)[] | null = null;
-/** the place tapped: the next hero goes there, or it changes with the next place */
+/** the spot a hero is being picked for */
 let slot: number | null = null;
-/** "come home" was tapped once */
-let sure = false;
 const save = () => { try { localStorage.setItem(KEY(), JSON.stringify(team)); } catch { /* storage off */ } };
-const trained = (e: Env) => e.heroes.filter((h) => h.st > 0);
-/** the last team, without heroes who are gone; the first time the three strongest, the toughest in front */
+const trained = (e: Env) => e.heroes.filter((h) => h.st > 0 && !h.sale);
+/** the last team, without heroes who are gone; the first time nobody */
 function mine(e: Env): (string | null)[] {
   if (!team) {
     try { team = JSON.parse(localStorage.getItem(KEY()) ?? 'null'); } catch { team = null; }
-    if (!Array.isArray(team) || team.length !== T.TEAM) {
-      const tough = (h: G.Hero) => G.statsOf(h).hp + 5 * G.statsOf(h).def;
-      const best = trained(e).sort((a, b) => G.powerOf(b) - G.powerOf(a)).slice(0, T.TEAM).sort((a, b) => tough(b) - tough(a));
-      team = Array.from({ length: T.TEAM }, (_, i) => (best[i] ? G.keyOf(best[i]) : null));
-    }
+    if (!Array.isArray(team) || team.length !== T.TEAM) team = Array.from({ length: T.TEAM }, () => null);
   }
   const have = new Set(trained(e).map(G.keyOf));
   team = team.map((k) => (k && have.has(k) ? k : null));
   return team;
 }
-export function tapHero(e: Env, key: string) {
+/** the spot being filled: its name, who stands there and who is on the stage; null = the page shows the stage */
+export const placing = (e: Env) => (slot === null || e.r.tower.climb ? null : { place: PLACE()[slot], now: mine(e)[slot], team: mine(e) });
+/** a tap on a spot; returns the hero the Hall opens with: who stands there, else the strongest who is not on the stage */
+export function openSlot(e: Env, i: number): string | null {
+  slot = i;
   const t = mine(e);
-  const at = t.indexOf(key);
-  if (at >= 0) t[at] = null;
-  else {
-    const free = t.indexOf(null);
-    t[slot ?? (free < 0 ? T.TEAM - 1 : free)] = key;
-  }
-  slot = null;
-  save();
+  const best = trained(e).filter((h) => !t.includes(G.keyOf(h))).sort((a, b) => G.powerOf(b) - G.powerOf(a))[0];
+  return t[i] ?? (best ? G.keyOf(best) : null);
 }
-export function tapSlot(e: Env, i: number) {
+export const closeSlot = () => { const was = slot !== null; slot = null; return was; };
+/** the hero takes the spot (two on the stage change places), or leaves it when they stand there already */
+export function putHero(e: Env, key: string) {
+  if (slot === null) return;
   const t = mine(e);
-  if (slot === null) slot = i;
-  else {
-    [t[slot], t[i]] = [t[i], t[slot]];
+  if (t[slot] === key) {
+    t[slot] = null;
     slot = null;
     save();
-  }
+  } else dropHero(e, key, slot);
 }
 /** a hero dropped on a place: the two change places, or the hero takes it */
 function dropHero(e: Env, key: string, i: number) {
@@ -96,9 +104,7 @@ function dropHero(e: Env, key: string, i: number) {
 }
 /** the three to send, or null when a place is empty */
 export const ready = (e: Env): string[] | null => { const t = mine(e); return t.every(Boolean) ? (t as string[]) : null; };
-export const leave = () => { slot = null; sure = false; };
-/** two taps to bring a team home that is still climbing */
-export const askHome = (over: boolean) => over || sure || !(sure = true);
+export const leave = () => { slot = null; };
 
 // ---------- words and pictures ----------
 const monster = (n: number, px = 96) => {
@@ -111,12 +117,107 @@ export const lootHTML = (l: T.Loot) => `<span class="tw-loot">${(['stardust', 'w
 const clock = (ticks: number) => { const s = Math.round(ticks / TPS); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 /** ms left on the floor the team is on */
 export const leftNow = (r: RosterView, gotAt: number) => (r.tower.climb && !r.tower.climb.over ? r.tower.climb.left - (Date.now() - gotAt) : 0);
-const leftText = (ms: number) => (ms > 0 ? L(`อีก ${FU.fmtDur(ms)}`, `${FU.fmtDur(ms)} left`) : L('ใกล้จบแล้ว', 'Almost done'));
+export const leftText = (ms: number) => (ms > 0 ? L(`ชั้นต่อไป ${clock((ms / 1000) * TPS)}`, `Next floor ${clock((ms / 1000) * TPS)}`) : L('กำลังขึ้นชั้นต่อไป', 'Going up'));
+
+// ---------- the fight on screen ----------
+/** what the scene plays now: the fight that is on */
+let play: { key: string; n: number } | null = null;
+/** the live fight that was shown to its end (the server may need a moment to say so) */
+let ended = '';
+const liveKey = (r: RosterView) => `${r.tower.runs}:${r.tower.climb!.at}:${r.tower.climb!.now!.n}`;
+/** the room where the team rests after a won fight, until they are out of its door (the player sees them go before the next fight shows) */
+let room: { run: string; n: number; out: '' | 'walk' | 'gone' } | null = null;
+const runKey = (r: RosterView) => `${r.tower.runs}:${r.tower.climb?.at}`;
+/** the next fight is on already, but they have not left the last room yet */
+const lingers = (r: RosterView) => !!room && room.out !== 'gone' && room.run === runKey(r) && r.tower.climb?.now?.n === room.n + 1;
+/** the fight the page should show */
+function wanted(r: RosterView): typeof play {
+  const c = r.tower.climb;
+  if (!c?.show) return null;
+  // the fight on screen may end a little after its clock (cut-scenes, slow motion): it is seen to its end
+  if (play?.key.startsWith(`${runKey(r)}:`) && (!c.now || c.now.n <= play.n + 1)) return play;
+  if (lingers(r)) return null;
+  return c.now ? { key: liveKey(r), n: c.now.n } : null;
+}
+/** the page holds the scene: ui.ts shows the Tower scene and lets it play. Also while they rest: the town map waking up behind the page for that moment cost seconds on a slow phone. */
+export const stageOn = (r: RosterView | null) => !!r?.tower.climb?.show;
+/** the climb as far as the player has seen it: nothing about a fight that is still on screen */
+function seen(r: RosterView): Now | null {
+  const c = r.tower.climb;
+  const p = c && wanted(r);
+  if (c && lingers(r)) return { ...c, now: null, rest: true };
+  if (!c || !p || ended === p.key) return c;
+  const floors = c.floors.filter((f) => f.n < p.n);
+  return { ...c, floors, over: false, rest: false, loot: T.lootOf(floors, floors.length, r.tower.top) };
+}
+/** Once the page is drawn: the scene plays what the page shows. */
+async function follow(e: Env) {
+  const want = wanted(e.r);
+  if (!want || play?.key === want.key || ended === want.key) {
+    if (!want) play = null;
+    return;
+  }
+  play = want;
+  const c = e.r.tower.climb!;
+  const scene = await e.scene();
+  if (play !== want) return;
+  scene.teamPanel = false;
+  scene.speed = c.now!.speed;
+  const gone = c.now!.gone + Date.now() - e.gotAt - T.WALK_MS;
+  const from = gone > 0 ? (gone / 1000) * TPS * scene.speed : undefined;
+  const what = showOf(e.r, want.n);
+  const done = await scene.stand(what, want.n, from);
+  if (!done || play !== want) return;
+  if (what.climb.climb.floors[want.n - 1]?.cleared) room = { run: want.key.slice(0, want.key.lastIndexOf(':')), n: want.n, out: '' };
+  ended = want.key;
+  play = null;
+  e.redraw();
+}
+
+/** the walk to the door, ms: it ends as the rest does */
+const OUT_MS = 1700;
+let outAt: ReturnType<typeof setTimeout> | undefined;
+/** Once the page is drawn: a team that rests leaves in time for the next floor. */
+function leaveInTime(e: Env, still: boolean) {
+  clearTimeout(outAt);
+  const c = e.r.tower.climb;
+  if (!c || c.over || play) return;
+  const n = c.floors[c.floors.length - 1]?.n;
+  if (c.rest && (room?.run !== runKey(e.r) || room.n !== n)) room = { run: runKey(e.r), n, out: '' };
+  if (!room || room.out || (!c.rest && !lingers(e.r))) return;
+  outAt = setTimeout(() => void goOut(e, still), c.rest ? Math.max(0, leftNow(e.r, e.gotAt) - OUT_MS) : 0);
+}
+/** They turn round and walk out of the door, the nearest one first. */
+async function goOut(e: Env, still: boolean) {
+  const at = room;
+  if (!at || at.out) return;
+  at.out = 'walk';
+  const box = document.querySelector<HTMLElement>(`#panel #fl-${at.n} .fl-room`);
+  if (box && !still) {
+    const r = box.getBoundingClientRect();
+    const all = [...box.querySelectorAll<HTMLElement>('.fl-h')].reverse().map((el, k) => {
+      const b = el.getBoundingClientRect();
+      const x = r.left + r.width * DOOR.x - b.left - b.width / 2;
+      const y = r.top + r.height * DOOR.y - b.bottom;
+      const steps = Math.max(2, Math.round((-x / r.width) * 16));
+      const frames = Array.from({ length: 25 }, (_, i) => {
+        const p = i / 24;
+        return { transform: `translate(${x * p}px, ${y * p - Math.abs(Math.sin(p * steps * Math.PI)) * b.height * 0.08}px) scaleX(-1)`, opacity: p > 0.8 ? (1 - p) / 0.2 : 1 };
+      });
+      el.querySelector('.bar')?.animate({ opacity: 0 }, { duration: 150, fill: 'both' });
+      return el.animate(frames, { duration: 250 + (-x / r.width) * 2600, delay: k * 170, fill: 'both', easing: 'linear' }).finished;
+    });
+    // a hidden tab does not play animations: never wait for longer than they take
+    await Promise.race([Promise.allSettled(all), new Promise((ok) => setTimeout(ok, OUT_MS + 300))]);
+  }
+  at.out = 'gone';
+  e.redraw();
+}
 
 // ---------- the tower: the Tower scene's own paintings, once, as a style sheet ----------
 let painted = false;
-/** `n` = the floor in view: its zone is painted first. Called on the town map too, so the page opens with its pictures. */
-export function paintTower(n: number) {
+/** `n` = the floor in view: its zone is painted first, before it the `grass` when the team is still chosen there. Called on the town map too, so the page opens with its pictures. */
+export function paintTower(n: number, grass: boolean) {
   if (painted) return;
   painted = true;
   const css = document.head.appendChild(document.createElement('style'));
@@ -126,7 +227,8 @@ export function paintTower(n: number) {
   ];
   const first = Math.floor((n - 1) / 5);
   const shell = (v: number): [string, () => HTMLCanvasElement] => [`.sh-${v}`, () => towerPicture({ shell: v })];
-  const jobs = [shell(0), ...zone(first), shell(1), shell(2), ['.tw-foot', () => towerPicture('ground')], ['.tw-roof', () => towerPicture('roof')], ...[0, 1, 2, 3].filter((i) => i !== first).flatMap(zone)] as [string, () => HTMLCanvasElement][];
+  const foot: [string, () => HTMLCanvasElement] = ['.tw-foot', () => towerPicture('ground')];
+  const jobs = [...(grass ? [foot] : []), shell(0), ...zone(first), shell(1), shell(2), ...(grass ? [] : [foot]), ['.tw-roof', () => towerPicture('roof')], ...[0, 1, 2, 3].filter((i) => i !== first).flatMap(zone)] as [string, () => HTMLCanvasElement][];
   const next = () => {
     const j = jobs.shift();
     if (!j) return;
@@ -139,98 +241,140 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 /** the wall's colour from the floor's top to its bottom: each floor goes on where the one under it stops */
 const wall = (n: number) => `sh-${n % 3}" style="--t1:${hex(floorTone(n + 0.5).shell)};--t2:${hex(floorTone(n - 0.5).shell)}`;
 
-function floorHTML(e: Env, n: number, at: number | null): string {
-  const c = e.r.tower.climb;
+function floorHTML(e: Env, c: Now | null, n: number, at: number | null): string {
   const done = c?.floors.find((f) => f.n === n);
   const m = monster(n, 224);
   const boss = T.isBoss(n);
   const zone = Math.floor((n - 1) / 5);
   const here = at === n;
-  const fight = here && !c!.over;
-  const up = c?.floors[n - 2];
-  const hp = up ? T.rested(c!.team, up) : null;
-  const crew = here ? ORDER.map((i) => ((done ? done.hp[i] : hp ? hp[i] : 1) > 0 ? `<span class="fl-h p${i}">${e.art(G.keyOf(c!.team[i] as G.Hero))}</span>` : '')).join('') : '';
-  const watch = done && c!.show ? `<button data-a="twWatch" data-i="${n}" aria-label="${esc(L(`ดูไฟต์ชั้น ${n}`, `Watch the fight on floor ${n}`))}">${L('ดูไฟต์', 'Watch')}</button>` : '';
-  const right = done ? `<b class="${done.ok ? 'ok' : 'no'}">${done.ok ? L('ผ่าน', 'Cleared') : L('ทีมล้ม', 'Team fell')}</b>`
-    : fight ? `<b id="tw-left">${leftText(leftNow(e.r, e.gotAt))}</b>`
+  const on = wanted(e.r)?.n === n;
+  const crew = c && here && !on && !(room?.out === 'gone' && room.n === n && room.run === runKey(e.r)) ? ORDER.map((i) => {
+    const hp = done ? (c!.over ? done.hp : T.rested(c!.team, done))[i] : 1;
+    const part = done ? Math.round((100 * hp) / done.max[i]) : 100;
+    return hp > 0 ? `<span class="fl-h p${i}"><span class="bar hp" role="img" aria-label="HP ${part}%"><i style="width:${part}%"></i></span>${e.art(G.keyOf(c!.team[i] as G.Hero))}</span>` : '';
+  }).join('') : '';
+  // the room they are in: the wait and all they carry so far
+  const state = !c || !here || on ? '' : c.over ? `<b class="fl-s">${c.floors.length >= T.FLOORS && done?.ok ? L('ถึงยอดแล้ว!', 'They reached the top!') : L('ปีนจบแล้ว', 'The climb is over')}</b>`
+    : lingers(e.r) ? `<b class="fl-s">${leftText(0)}</b>` : c.rest ? `<b class="fl-s" id="tw-left">${leftText(leftNow(e.r, e.gotAt))}</b>` : '';
+  const right = c && here ? poolHTML(c.loot) : done ? `<b class="${done.ok ? 'ok' : 'no'}">${done.ok ? L('ผ่าน', 'Cleared') : L('ทีมล้ม', 'Team fell')}</b>`
     : n > e.r.tower.top ? `<small>${L('ครั้งแรกได้', 'First time')}</small>${lootHTML(T.firstLoot(n))}`
     : `<b class="ok">${L('เคยผ่าน', 'Beaten')}</b>`;
-  return `<li class="fl${done ? (done.ok ? ' won' : ' lost') : ''}${fight ? ' now' : here ? ' here' : ''} ${wall(n)}" id="fl-${n}"><div class="fl-room rm-${zoneOf(n)}${boss ? ' boss' : ''}">
-    ${m.src ? `<img class="fl-m" src="${m.src}" alt="">` : ''}${crew}
-    <div class="fl-top"><b class="fl-n">${n}</b><span><b>${esc(m.name)}</b><span class="fl-w"><small>${L('แพ้', 'Weak to')}</small>${lines(m.def.weak)}</span></span><div class="fl-r">${right}</div></div>
-    ${watch}${e.r.tower.best?.floor === n && !done ? `<span class="fl-best">${L('สถิติของคุณ', 'Your best')}</span>` : ''}
-    </div>${(n - 1) % 5 === 0 ? `<em class="fl-z"><b>${esc(L(ZONES[zone].name.th, ZONES[zone].name.en))}</b></em>` : ''}
+  const plate = `${m.src ? `<img class="fl-m" src="${m.src}" alt="">` : ''}${crew}
+    <div class="fl-top"><b class="fl-n">${n}</b><span><b>${esc(m.name)}</b>${state || `<span class="fl-w"><small>${L('แพ้', 'Weak to')}</small>${lines(m.def.weak)}</span>`}</span><div class="fl-r">${right}</div></div>
+    ${e.r.tower.best?.floor === n && !done ? `<span class="fl-best">${L('สถิติของคุณ', 'Your best')}</span>` : ''}`;
+  const go = !c && n === 1 && walking ? '' : !c && n === 1 ? `<button class="fl-go" data-a="twGo" ${ready(e) ? '' : 'disabled'}>${ready(e) ? L('เริ่มปีน', 'Start the climb') : L('เลือกฮีโร่ 3 ตัวก่อน', 'Choose 3 heroes first')}</button>`
+    : c?.over && here ? `<button class="fl-go" data-a="twHome">${L('รับกลับบ้าน', 'Bring them home')}</button>` : '';
+  const stage = `<div class="stage-slot" data-stage="room" aria-hidden="true"></div><div class="fl-top live"><b class="fl-n">${n}</b><div class="fl-r">${right}</div></div>`;
+  return `<li class="fl${done ? (done.ok ? ' won' : ' lost') : ''}${here && c ? ' here' : ''}${on ? ' on' : ''} ${wall(n)}" id="fl-${n}"><div class="fl-room rm-${zoneOf(n)}${boss ? ' boss' : ''}">${on ? stage : plate + go}</div>${(n - 1) % 5 === 0 ? `<em class="fl-z"><b>${esc(L(ZONES[zone].name.th, ZONES[zone].name.en))}</b></em>` : ''}
   </li>`;
 }
 /** the sky behind the tower: stars, the moon and two depths of clouds, all adrift. Its colours and heights follow the scroll (moveSky). */
 const SKY = `<div class="tw-sky" aria-hidden="true"><i class="sk-glow"></i><i class="sk-st"></i><i class="sk-st b"></i><i class="sk-shot"></i><i class="sk-shot b"></i><div class="sk-far"><i class="sk-moon"></i>${Array.from({ length: 7 }, (_, i) => `<i class="cl" style="top:${6 + i * 14}%;--w:${190 + ((i * 67) % 130)}px;--d:${120 + ((i * 41) % 60)}s;--at:-${(i * 53) % 120}s"></i>`).join('')}</div><div class="sk-near">${Array.from({ length: 8 }, (_, i) => `<i class="cl" style="top:${3 + i * 13}%;--w:${330 + ((i * 97) % 210)}px;--d:${66 + ((i * 29) % 40)}s;--at:-${(i * 37) % 66}s"></i>`).join('')}</div></div>`;
 
-/** the whole tower, small: where the team is, what is cleared; a tap goes to that floor */
-const mapHTML = (e: Env, at: number | null) => `<nav class="twr-map" aria-label="${esc(L('ทั้งหอคอย', 'The whole tower'))}"><i class="tw-roof" aria-hidden="true"></i>${T.TOWER_FLOORS_NOW.map(({ n }) => {
-  const c = e.r.tower.climb;
-  const lit = c ? c.floors.some((f) => f.n === n && f.ok) : n <= e.r.tower.top;
-  return `<button class="tw-w${lit ? ' lit' : ''}${T.isBoss(n) ? ' boss' : ''}${at === n ? ' at' : ''} ${wall(n)}" data-a="twFloor" data-i="${n}" aria-label="${esc(L(`ไปชั้น ${n}`, `Go to floor ${n}`))}"><b>${n}</b></button>`;
-}).reverse().join('')}</nav>`;
-
-/**
- * The team as it stands in the fight, left to right: back, middle, front, then the monster of floor `n`. `cell` = what is
- * under each hero. Choosing: every place is a button, and heroes can be dragged onto it.
- */
-function lineupHTML(n: number, cell: (i: number) => { cls: string; art: string; foot: string; key?: string | null; button: boolean }): string {
-  const m = monster(n, 224);
-  const tag = [L('โดนตีก่อน', 'Hit first'), '', L('ปลอดภัยสุด', 'Safest')];
-  return `<div class="twr-form rm-${zoneOf(n)}${T.isBoss(n) ? ' boss' : ''}">${ORDER.map((i) => {
-    const x = cell(i);
-    const body = `<span class="lu-p">${PLACE()[i]}${tag[i] ? `<small>${tag[i]}</small>` : ''}</span><span class="lu-a">${x.art}</span>${x.foot}`;
-    return x.button ? `<button class="lu ${x.cls}" data-a="twSlot" data-i="${i}" data-place="${i}" aria-pressed="${slot === i}"${x.key ? ` draggable="true" data-drag="${x.key}"` : ''}>${body}</button>` : `<div class="lu ${x.cls}">${body}</div>`;
-  }).join('')}<div class="lu foe"><span class="lu-p">${L(`ชั้น ${n}`, `Floor ${n}`)}</span><span class="lu-a">${m.src ? `<img src="${m.src}" alt="">` : ''}</span><b>${esc(m.name)}</b></div></div>`;
+// ---------- the left half: the party ----------
+const colorOf = (t: string) => LINE_COLORS[HEROES_BY_ID[t]?.line ?? 'none'];
+/** the stage: back, middle, front; the front stands next to the tower */
+function stageHTML(e: Env, c: Now | null): string {
+  const t = mine(e);
+  // they are in the tower: bare boards
+  const spots = c ? '' : `<div class="stg-3" role="group" aria-label="${esc(L('ทีม', 'Your team'))}">${ORDER.map((i) => {
+    const h = t[i] ? e.heroes.find((x) => G.keyOf(x) === t[i]) : undefined;
+    const key = h ? G.keyOf(h) : '';
+    const what = h ? `${PLACE()[i]}: ${e.nm(h)}` : L(`เลือกฮีโร่${PLACE()[i]}`, `Pick a hero for the ${PLACE()[i].toLowerCase()}`);
+    return `<button class="sp" id="sp-${i}" data-a="twSlot" data-i="${i}" data-place="${i}" aria-label="${esc(what)}" ${walking ? 'disabled' : h ? `draggable="true" data-drag="${key}"` : ''}${h ? ` style="--c:${colorOf(h.t)}"` : ''}>
+      <span class="sp-a" id="sa-${i}-${key}">${h ? e.art(key) : '<i>+</i>'}</span><span class="sp-t"><b>${PLACE()[i]}</b>${h ? `<small>${esc(e.nm(h))}</small>` : ''}</span></button>`;
+  }).join('')}</div>`;
+  return `<div class="stg${walking ? ' off' : ''}"><div class="stg-w" aria-hidden="true"></div>${spots}</div>`;
 }
-const crewHTML = (e: Env, c: Now, n: number) => {
-  const last = c.floors[c.floors.length - 1];
-  const hp = last && (c.over ? last.hp : T.rested(c.team, last));
-  return lineupHTML(n, (i) => {
-    const h = c.team[i];
-    const p = hp ? Math.round((100 * hp[i]) / last.max[i]) : 100;
-    return { cls: p ? '' : 'down', art: e.art(G.keyOf(h as G.Hero)), button: false, foot: `<b>${esc(e.nm(h))}</b><span class="bar hp" role="img" aria-label="HP ${p}%"><i style="width:${p}%"></i></span><small>${p ? `${p}%` : L('ล้ม', 'Down')}</small>` };
+/** they are on their way from the stage to the door of floor 1 */
+let walking = false;
+/** the doorway in the room's painting, in parts of the room: the fight's heroes come out of it too */
+const DOOR = { x: 0.229, y: 0.84, h: 0.34 };
+/**
+ * Start: the camera goes to the tower while they walk. The front hero first, they hop off the stage, walk to the door of floor 1, smaller the further they are, and go in.
+ * The climb is asked for when they are inside, so the fight's clock loses nothing. False = they are walking already.
+ * Call `walked` once the server has answered.
+ */
+export async function walkIn(e: Env, still: boolean): Promise<boolean> {
+  if (walking) return false;
+  const roomNow = () => document.querySelector('#panel #fl-1 .fl-room')?.getBoundingClientRect();
+  const far = roomNow();
+  walking = true;
+  // the page is laid out for the climb at once; the camera starts from the view of before
+  e.redraw();
+  jump('1', true);
+  const s = document.querySelector<HTMLElement>('#panel #tw-scr');
+  const twr = s?.querySelector<HTMLElement>('.twr');
+  const room = roomNow();
+  const grass = s?.querySelector('.tw-foot')?.getBoundingClientRect().top;
+  if (still || !s || !twr || !far || !room || grass === undefined) return true;
+  const K = zoom;
+  const world = twr.getBoundingClientRect();
+  const N = 48;
+  const all = [...ORDER].reverse().flatMap((w, k) => {
+    const el = document.querySelector<HTMLElement>(`#panel #sp-${w} .sp-a`);
+    if (!el) return [];
+    const r = el.getBoundingClientRect();
+    // over the grass to the spot under the door, a big hop up into the room, and in
+    const x = room.left + room.width * DOOR.x - r.left - r.width / 2;
+    const y1 = grass + room.height * 0.1 - r.bottom;
+    const y2 = room.top + room.height * DOOR.y - r.bottom;
+    const end = (room.height * DOOR.h) / r.height;
+    const frames = Array.from({ length: N + 1 }, (_, n) => {
+      const p = n / N;
+      const way = Math.min(1, p / 0.75);
+      const up = Math.max(0, Math.min(1, (p - 0.75) / 0.17));
+      const size = 1 + (end * 1.15 - 1) * way - end * 0.15 * up;
+      // eight steps, the first one a high hop off the boards
+      const step = way < 1 ? Math.abs(Math.sin(way * 8 * Math.PI)) * (way < 1 / 8 ? 0.3 : 0.08) : Math.sin(up * Math.PI) * 0.4;
+      const tilt = way < 1 ? Math.sin(way * 8 * Math.PI) * 5 : 0;
+      return { transform: `translate(${(x * way) / K}px, ${(y1 * way + (y2 - y1) * up - step * r.height * size) / K}px) rotate(${tilt}deg) scale(${size})`, opacity: p > 0.92 ? (1 - p) / 0.08 : 1 };
+    });
+    // nearer heroes walk in front of the ones behind them
+    el.parentElement!.style.zIndex = String(3 - k);
+    return [el.animate(frames, { duration: 2100, delay: k * 330, fill: 'forwards', easing: 'linear' })];
   });
-};
-const slotsHTML = (e: Env, n: number) => lineupHTML(n, (i) => {
-  const k = mine(e)[i];
-  const h = k ? e.heroes.find((x) => G.keyOf(x) === k) : undefined;
-  return { cls: `${slot === i ? 'on' : ''}${h ? '' : ' none'}`, key: k, button: true, art: h ? e.art(k!) : '<i>+</i>', foot: h ? `<b>${esc(e.nm(h))}</b><small>${L('พลัง', 'Power')} ${G.powerOf(h)}</small>` : `<b>${L('ว่าง', 'Empty')}</b>` };
-});
-
+  // the page keeps its length while the world is small: else the browser would pull the scroll up
+  s.style.setProperty('--hold', `${s.scrollHeight}px`);
+  const size = far.width / room.width;
+  const cam = twr.animate([{ transformOrigin: '0 0', transform: `translate(${far.left - world.left - (room.left - world.left) * size}px, ${far.top - world.top - (room.top - world.top) * size}px) scale(${size})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 2400, easing: 'cubic-bezier(0.45, 0, 0.25, 1)' });
+  all.push(cam);
+  // a hidden tab does not play animations: never wait for longer than they take
+  await Promise.race([Promise.allSettled(all.map((a) => a.finished)), new Promise((ok) => setTimeout(ok, 3100))]);
+  stopWalk = () => { all.forEach((a) => a.cancel()); s.style.removeProperty('--hold'); };
+  return true;
+}
+let stopWalk = () => {};
+/** the climb is on, or the server said no: then they stand on the stage again */
+export function walked(e: Env) {
+  walking = false;
+  stopWalk();
+  stopWalk = () => {};
+  e.redraw();
+  if (!e.r.tower.climb) jump('1', true);
+}
+/** what they carry so far: a number jumps when it grows */
+function poolHTML(l: T.Loot): string {
+  const eggs = l.eggs ?? [];
+  const rows = (['stardust', 'wood', 'ore', 'crystal'] as const).filter((k) => l[k]).map((k) => `<li id="po-${k}-${l[k]}">${FU.resIcon(k)}<b>${l[k]}</b></li>`);
+  if (eggs.length) rows.push(`<li id="po-egg-${eggs.length}">${eggs.map((k) => eggImg(k, 'twr-egg')).join('')}</li>`);
+  return `<ul class="fl-po" aria-label="${esc(L('ของที่ได้ตอนนี้', 'Rewards so far'))}">${rows.join('')}</ul>`;
+}
 export function towerPage(e: Env, title: string): P.Page {
   const t = e.r.tower;
-  const c = t.climb;
-  const at = c ? (c.over ? c.floors[c.floors.length - 1].n : c.floors.length + 1) : null;
-  const bossN = Math.min(T.FLOORS, Math.ceil((t.top + 1) / 5) * 5);
-  const boss = monster(bossN);
-  const won = c ? c.floors.filter((f) => f.ok).length : 0;
-  const names = boss.def.weak.map((l) => LINE_NAME[l]);
-  const full = !c && !!ready(e);
-  paintTower(at ?? Math.min(T.FLOORS, t.top + 1));
+  const c = seen(e.r);
+  const p = wanted(e.r);
+  // the fight on screen, else the room they are in
+  const at = p?.n ?? c?.floors[c.floors.length - 1]?.n ?? 1;
+  paintTower(at, !c);
   bindDrag(e);
   return {
     title: `${title}${t.best ? ` <small>${L(`สถิติ ชั้น ${t.best.floor}`, `Best: floor ${t.best.floor}`)}</small>` : ''}`,
-    cls: c ? 'climbing' : '',
-    hint: c ? (c.over ? (won >= T.FLOORS ? L('ถึงยอดหอแล้ว! เก่งมาก!', 'They reached the top! Amazing!') : won ? L(`ถึงชั้น ${won}! รับทีมกลับบ้านกัน`, `Floor ${won}! Let us bring them home.`) : L('ชั้นแรกยากไปหน่อย ฝึกเพิ่มกัน', 'That was hard. Let us train more.'))
-      : L('พวกเขาปีนเอง แม้คุณปิดเกม', 'They climb by themselves, even while the game is closed.'))
-      : slot !== null ? L('แตะฮีโร่ หรือแตะอีกที่เพื่อสลับ', 'Tap a hero, or another place to swap.')
-      : !full ? L('เลือกฮีโร่ 3 ตัว ตัวขวาสุดโดนตีก่อน', 'Choose 3 heroes. The one next to the monster is hit first.')
-      : t.top >= T.FLOORS ? L('พิชิตแล้ว! คราวนี้ลองให้เร็วขึ้น', 'You beat it all! Now try to be faster.')
-      : L(`บอสชั้น ${bossN} แพ้${names.join(' และ ')}`, `The boss on floor ${bossN} is weak to ${names.join(' and ')}.`),
-    stage: `${SKY}${mapHTML(e, at)}<div class="tw-scr" id="tw-scr" data-at="${at ?? Math.min(T.FLOORS, t.top + 1)}" tabindex="0" aria-label="${esc(L('ชั้นของหอคอย', 'Floors of the Tower'))}"><div class="twr"><div class="tw-roof" aria-hidden="true"></div><ol reversed>${T.TOWER_FLOORS_NOW.map((f) => floorHTML(e, f.n, at)).reverse().join('')}</ol><div class="tw-foot" aria-hidden="true"></div></div></div>`,
-    tray: c ? undefined : {
-      t: L('ฮีโร่มีดาว', 'Trained heroes'),
-      cards: trained(e).sort((a, b) => G.powerOf(b) - G.powerOf(a)).map((h) => { const k = G.keyOf(h); const on = mine(e).includes(k); return e.card(h, `data-a="twHero" data-i="${k}" draggable="true" data-drag="${k}" aria-pressed="${on}"`, `<small class="hc-s pw">${L('พลัง', 'Power')} ${G.powerOf(h)}</small>`, on); }),
-      none: L('ยังไม่มีฮีโร่มีดาว', 'No trained heroes yet'),
-    },
-    side: c ? `${crewHTML(e, c, at!)}<div class="twr-got"><h3>${L('ของที่ได้แล้ว', 'Found so far')}</h3>${won ? lootHTML(c.loot) : `<small>${L('ผ่านชั้นแรกก่อน', 'Clear a floor first')}</small>`}</div>
-        ${c.over ? '' : `<small class="nx">${L('ล้มแล้วไม่หาย กลับบ้านได้ทุกตัว', 'A hero who falls here still comes home.')}</small>`}
-        <button class="${c.over ? 'primary big' : ''}" data-a="twHome">${c.over ? L('รับกลับบ้าน', 'Bring them home') : sure ? L('หยุดปีนตรงนี้เลย?', 'Stop the climb here?') : L('กลับบ้านตอนนี้', 'Come home now')}</button>`
-      : `${slotsHTML(e, bossN)}<div class="tw-go"><button data-a="goto" data-i="board">${L('กระดานผู้นำ', 'Leaderboard')}</button>
-        <button class="primary big" data-a="twGo" ${full ? '' : 'disabled'}>${L('เริ่มปีน', 'Start the climb')}</button></div>`,
+    cls: c || walking ? 'climbing' : 'choosing',
+    stage: `${SKY}
+      <div class="tw-scr" id="tw-scr" style="${fit}" data-at="${at}" tabindex="0" aria-label="${esc(L('ชั้นของหอคอย', 'Floors of the Tower'))}"><div class="twr"><div class="tw-roof" aria-hidden="true"></div><ol reversed>${T.TOWER_FLOORS_NOW.map((f) => floorHTML(e, c, f.n, at)).reverse().join('')}</ol><div class="tw-foot"></div>${stageHTML(e, c)}</div><i class="tw-hold"></i></div>
+      <div class="tw-ms" aria-hidden="true"><i></i><i></i></div>
+      <div class="tv-cell"></div>`,
   };
 }
 /** the team is home: what they bring */
@@ -246,47 +390,95 @@ export function homeShow(e: Env, team: Now['team'], got: { floor: number; loot: 
 
 /** Once the page is drawn: a page just opened, and a team that moved up, bring their floor into view. */
 let seenAt = '';
-/** the floor just watched: the page opens there again */
-let backTo = '';
+let shown = false;
 export function afterTower(panel: HTMLElement, still: boolean) {
   const s = panel.querySelector<HTMLElement>(':scope > .gp #tw-scr');
-  if (!s) { seenAt = ''; return; }
+  if (!s) {
+    if (shown) {
+      // the page is closed: the town has its own music
+      if (play) music('town');
+      play = null;
+      shown = false;
+    }
+    seenAt = '';
+    return;
+  }
+  shown = true;
   layout(s);
   const at = s.dataset.at!;
   if (at !== seenAt) {
     const first = !seenAt;
     seenAt = at;
     if (!first) jump(at, still);
-    else if (backTo) jump(backTo, true);
     else {
-      // the camera comes up from a floor below
+      // the camera comes to its place from a floor away
       jump(at, true);
       if (!still) {
-        s.scrollTop += 360;
+        s.scrollTop -= 420;
         requestAnimationFrame(() => jump(at, false));
       }
     }
-    backTo = '';
   }
   moveSky(s);
+  placeStage();
+  if (!env) return;
+  void follow(env);
+  leaveInTime(env, still);
 }
-/** The tower fills the page behind the panels; its paddings keep it, and every floor, inside the free part (the stage's cell). */
+const cellOf = (s: HTMLElement) => s.parentElement!.querySelector('.tv-cell')!.getBoundingClientRect();
+/** how much bigger the tower is than while a team is chosen: the camera of the climb */
+let zoom = 1;
+/** those sizes, written into the page too: without them a redraw makes the page shorter for a moment and the browser pulls the scroll up */
+let fit = '';
+/** The sky fills the page and the tower scrolls over it; its paddings keep it, and every floor, inside the free part (.tv-cell). */
 function layout(s: HTMLElement) {
-  const cell = s.parentElement!.getBoundingClientRect();
+  const cell = cellOf(s);
   const all = s.getBoundingClientRect();
+  // where the stage's half and the tower's half are while a team is chosen, also during a climb (.tw-ms)
+  const [left, right] = [...s.parentElement!.querySelectorAll('.tw-ms i')].map((i) => i.getBoundingClientRect());
+  const upright = Math.abs(left.left - right.left) < 2;
   s.style.paddingLeft = `${cell.left - all.left}px`;
   s.style.paddingRight = `${all.right - cell.right}px`;
   s.style.setProperty('--pt', `${cell.top - all.top}px`);
-  s.style.setProperty('--pb', `${all.bottom - cell.bottom}px`);
+  // upright: the grass keeps its height when the party's half closes, so floor 1 and the stage stay where they are
+  s.style.setProperty('--pb', `${upright ? Math.round(all.height * 0.61) : all.bottom - cell.bottom}px`);
+  // the stage stands on the grass under the left half, in the tower's own world: it grows with the tower
+  const wide = Math.min(right.width, upright ? right.width : 780);
+  zoom = s.querySelector<HTMLElement>('.twr')!.offsetWidth / wide;
+  s.style.setProperty('--k', zoom.toFixed(4));
+  s.style.setProperty('--sl', `${(left.left - right.left - (right.width - wide) / 2) * zoom}px`);
+  s.style.setProperty('--sw', `${left.width}px`);
+  fit = s.style.cssText;
 }
-/** floor `n` into the middle of the free part */
+/** the camera's move that is on; a touch or the wheel stops it */
+let glide = 0;
+/** Floor `n` into the middle of the free part. Moved by hand: the browser's own smooth scroll stops when the page is redrawn on its way. */
 export function jump(n: string, still: boolean) {
-  const s = document.querySelector<HTMLElement>('#tw-scr');
-  const li = s?.querySelector<HTMLElement>(`#fl-${n}`);
-  if (!s || !li) return;
-  const cell = s.parentElement!.getBoundingClientRect();
-  const top = s.scrollTop + li.getBoundingClientRect().top - cell.top - (cell.height - li.offsetHeight) / 2;
-  s.scrollTo({ top, behavior: still ? 'auto' : 'smooth' });
+  const s = document.querySelector<HTMLElement>('#panel #tw-scr');
+  if (!s) return;
+  cancelAnimationFrame(glide);
+  const target = () => {
+    const end = s.scrollHeight - s.clientHeight;
+    // floor 1 from afar: all the way down, with the stage on the grass
+    const li = n === '1' && zoom < 1.05 ? null : s.querySelector<HTMLElement>(`#fl-${n}`);
+    if (!li) return end;
+    const cell = cellOf(s);
+    return Math.max(0, Math.min(end, s.scrollTop + li.getBoundingClientRect().top - cell.top - (cell.height - li.offsetHeight) / 2));
+  };
+  if (still) {
+    s.scrollTop = target();
+    return;
+  }
+  if (once(s, 'glide')) for (const ev of ['wheel', 'pointerdown', 'touchstart']) s.addEventListener(ev, () => cancelAnimationFrame(glide), { passive: true });
+  const from = s.scrollTop;
+  const t0 = performance.now();
+  const step = (now: number) => {
+    if (!s.isConnected) return;
+    const k = Math.max(0, Math.min(1, (now - t0) / 550));
+    s.scrollTop = from + (target() - from) * (1 - (1 - k) ** 3);
+    if (k < 1) glide = requestAnimationFrame(step);
+  };
+  glide = requestAnimationFrame(step);
 }
 /** the sky at this height: its colours blend floor by floor (towerTone.ts), what is far moves less than what is near */
 function moveSky(s: HTMLElement) {
@@ -304,36 +496,21 @@ function moveSky(s: HTMLElement) {
   const set = (k: string, v: string) => sky.style.setProperty(k, v);
   set('--s1', hex(up.sky));
   set('--s2', hex(down.sky));
-  set('--cl', hex(mid.cloud));
   set('--st', hex(mid.star));
   set('--gl', String(Math.max(0, Math.min(1, 1 - (floorAt(box.bottom) - 0.5) / 5))));
   const p = s.scrollTop / Math.max(1, s.scrollHeight - s.clientHeight);
   set('--p', p.toFixed(4));
 }
-/** into the room before its fight is shown */
-export async function zoomTo(n: string, still: boolean) {
-  backTo = n;
-  const s = document.querySelector<HTMLElement>('#tw-scr');
-  const li = s?.querySelector<HTMLElement>(`#fl-${n}`);
-  if (!s || !li || still) return;
-  const r = li.getBoundingClientRect();
-  const b = s.getBoundingClientRect();
-  s.style.transformOrigin = `${r.left + r.width / 2 - b.left}px ${r.top + r.height / 2 - b.top}px`;
-  for (const el of s.closest('.gp')!.querySelectorAll('.gp-side, .gp-tray, .gp-hint, .twr-map')) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
-  await s.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(1.5)', opacity: 1, offset: 0.7 }, { transform: 'scale(1.7)', opacity: 0 }], { duration: 480, easing: 'cubic-bezier(0.5, 0, 0.3, 1)', fill: 'forwards' }).finished.catch(() => {});
-}
 /** a mouse can drag heroes onto a place; everywhere a tap on two places swaps them */
 let env: Env | null = null;
 let bound = false;
-let redraw = () => {};
-export const onDrop = (f: () => void) => (redraw = f);
 function bindDrag(e: Env) {
   env = e;
   if (bound) return;
   bound = true;
   let key = '';
-  const place = (ev: Event) => (key ? ((ev.target as Element | null)?.closest?.<HTMLElement>('.twr-form [data-place]') ?? null) : null);
-  const mark = (el: Element | null) => { for (const x of document.querySelectorAll('.lu.over')) if (x !== el) x.classList.remove('over'); el?.classList.add('over'); };
+  const place = (ev: Event) => (key ? ((ev.target as Element | null)?.closest?.<HTMLElement>('.stg [data-place]') ?? null) : null);
+  const mark = (el: Element | null) => { for (const x of document.querySelectorAll('.sp.over')) if (x !== el) x.classList.remove('over'); el?.classList.add('over'); };
   document.addEventListener('dragstart', (ev) => {
     key = (ev.target as Element | null)?.closest?.<HTMLElement>('.gp-tower [data-drag]')?.dataset.drag ?? '';
     if (key) ev.dataTransfer?.setData('text/plain', key);
@@ -344,44 +521,49 @@ function bindDrag(e: Env) {
     if (!el || !env) return;
     ev.preventDefault();
     dropHero(env, key, Number(el.dataset.place));
-    redraw();
+    env.redraw();
   });
   let asked = 0;
-  const follow = () => {
+  const turn = () => {
     asked ||= requestAnimationFrame(() => {
       asked = 0;
       const s = document.querySelector<HTMLElement>('#tw-scr');
       if (s) moveSky(s);
     });
   };
-  document.addEventListener('scroll', (ev) => { if ((ev.target as Element).id === 'tw-scr') follow(); }, { capture: true, passive: true });
-  addEventListener('resize', () => { const s = document.querySelector<HTMLElement>('#tw-scr'); if (s) { layout(s); follow(); } });
+  document.addEventListener('scroll', (ev) => { if ((ev.target as Element).id === 'tw-scr') turn(); }, { capture: true, passive: true });
+  addEventListener('resize', () => { const s = document.querySelector<HTMLElement>('#tw-scr'); if (s) { layout(s); turn(); } });
   // the wheel turns the tower wherever the mouse is, except over something that scrolls by itself
   document.addEventListener('wheel', (ev) => {
     const el = ev.target as Element;
     const s = el.closest?.('.gp-tower') && !el.closest('#tw-scr') ? document.querySelector<HTMLElement>('#tw-scr') : null;
-    const side = el.closest?.('.gp-side');
-    if (s && !(side && side.scrollHeight > side.clientHeight + 1)) s.scrollTop += ev.deltaY;
+    if (s) s.scrollTop += ev.deltaY;
   }, { passive: true });
   document.addEventListener('dragend', () => { key = ''; mark(null); });
 }
 
 // ---------- a fight of this climb, for the scene ----------
-export function showOf(r: RosterView): ClimbShow & { keys: string[] } {
+/** the climb with the fight of floor `n` ready to play; the fight that is on is run here once, from its seed */
+function showOf(r: RosterView, n: number): ClimbShow {
   const c = r.tower.climb!;
-  const floors = c.floors.map((f, i) => {
-    const fight = T.floorFight(c.team, f.n, f.s, c.floors[i - 1]);
-    const out = towerFight(fight, { events: false });
-    return { n: f.n, mods: [], monster: fight.monster, kind: T.TOWER_FLOORS_NOW[f.n - 1].kind, cleared: f.ok, end: out.end, ticks: f.t, hp: [i ? T.rested(c.team, c.floors[i - 1]) : f.max, f.hp] as [number[], number[]], maxHp: f.max, foe: out.foeHp, foeMax: out.foeMax, tokens: [], fight };
+  const all = c.floors.slice();
+  if (c.now && c.now.n > all.length) {
+    const out = towerFight(T.floorFight(c.team, c.now.n, c.now.s, all[all.length - 1]), { events: false });
+    all.push({ n: c.now.n, ok: out.end === 'clear', s: c.now.s, t: out.ticks, hp: out.hp, max: out.maxHp });
+  }
+  const floors = all.map((f, i) => {
+    const fight = T.floorFight(c.team, f.n, f.s, all[i - 1]);
+    const out = f.n === n ? towerFight(fight, { events: false }) : null;
+    return { n: f.n, mods: [], monster: fight.monster, kind: T.TOWER_FLOORS_NOW[f.n - 1].kind, cleared: f.ok, end: out?.end ?? (f.ok ? 'clear' as const : 'ko' as const), ticks: f.t, hp: [i ? T.rested(c.team, all[i - 1]) : f.max, f.hp] as [number[], number[]], maxHp: f.max, foe: out?.foeHp ?? 0, foeMax: out?.foeMax ?? 1, tokens: [], fight };
   });
-  const loot = c.floors.filter((f) => f.ok).map((f): FloorLoot => {
+  const loot = all.filter((f) => f.ok).map((f): FloorLoot => {
     const l = T.lootOf([f], 1, r.tower.top);
     return { n: f.n, ore: l.ore ?? 0, stardust: l.stardust ?? 0, eggs: l.eggs ?? [], missed: 0, gear: 0, shards: 0, moonstone: 0, first: f.n > r.tower.top };
   });
-  const last = c.floors[c.floors.length - 1];
+  const last = all[all.length - 1];
   const climb = {
     day: 9, counted: true, seed: 0, floorsFull: [],
-    climb: { reached: c.floors.filter((f) => f.ok).length, floors, used: { ration: 0, spareHeart: 0 }, hp: last.hp },
+    climb: { reached: all.filter((f) => f.ok).length, floors, used: { ration: 0, spareHeart: 0 }, hp: last.hp },
     team: { heroes: floors[0].fight.heroes.map((h) => ({ build: h.build })) as unknown as TowerClimbView['team']['heroes'], supplyRule: 'none', supplies: { ration: 0, spareHeart: 0 } },
     rewards: { ore: 0, moonstone: 0, firstClear: [], floors: loot },
   } as Partial<TowerClimbView> as TowerClimbView;

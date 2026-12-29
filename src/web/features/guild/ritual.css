@@ -1,0 +1,92 @@
+/* The Ritual (ritual.ts): two heroes in a circle of moonlight, the traits between them. */
+.gp-ritual { --pl: #35255f; --pl2: #2c1e52; --ed: #b79bff; --lt: #ffe9b0; --tint: rgba(20, 10, 48, 0.72); }
+.gp-ritual .gp-b { grid-template-columns: minmax(0, 1fr) 320px; }
+.gp-ritual .gp-stage { align-items: flex-end; }
+.rt-m { display: none; position: absolute; left: 50%; top: 0; translate: -50% 0; opacity: 0.9; filter: drop-shadow(0 0 34px rgba(255, 233, 176, 0.45)); }
+.rt-c { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 330px) minmax(0, 1fr); align-items: end; gap: 10px; width: 100%; max-width: 940px; padding-bottom: 8px; }
+.rt-c::before { content: ''; position: absolute; left: 4%; right: 4%; bottom: -14px; height: 150px; border: 4px solid rgba(255, 233, 176, 0.5); border-radius: 50%; background: radial-gradient(ellipse, rgba(183, 155, 255, 0.4), rgba(53, 37, 95, 0.75) 70%); box-shadow: 0 0 40px rgba(183, 155, 255, 0.4), inset 0 0 0 10px rgba(255, 233, 176, 0.08); transition: border-color 0.4s, box-shadow 0.4s; }
+.rt-c.lit::before { border-color: #ffe9b0; box-shadow: 0 0 70px rgba(255, 233, 176, 0.65), inset 0 0 50px rgba(255, 233, 176, 0.35); }
+.rt-c .podium { justify-self: center; width: 240px; padding-bottom: 12px; gap: 5px; }
+.rt-c .podium::before { width: 240px; height: 300px; }
+.rt-c .pd-h .hero-art { width: 170px !important; height: 198px !important; }
+.rt-c .pd-h .who { width: 130px; height: 160px; font-size: 84px; }
+.rt-c .pd-b { width: 190px; height: 44px; }
+.rt-t { position: relative; z-index: 2; padding: 3px 16px; border-radius: 12px; background: #245c46; color: #c9ffe0; font-size: 17px; font-weight: 600; }
+.rt-from .rt-t { background: #7a1f3f; color: #ffd3dd; }
+:is(#panel, .gp-gone) .rt-n { --fill: rgba(27, 16, 46, 0.9); --sh: none; position: relative; z-index: 1; max-width: 100%; min-height: 44px; padding: 0 14px; border: 2px solid var(--ed); border-radius: 13px; background: rgba(27, 16, 46, 0.9); color: var(--m-cream); font-size: 18px; }
+.rt-n b { font-weight: 500; }
+.rt-n span { margin-left: 8px; color: #d8cff0; font-size: 15px; }
+.rt-s { position: relative; z-index: 1; display: grid; gap: 8px; align-self: center; }
+:is(#panel, .gp-gone) .rt-x { --fill: rgba(27, 16, 46, 0.92); --sh: none; display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); align-items: center; gap: 4px 6px; width: 100%; min-height: 72px; padding: 7px 10px 8px; border: 2.5px solid var(--ed); border-radius: 16px; background: rgba(27, 16, 46, 0.92); color: var(--m-cream); font-weight: 400; line-height: 1.25; text-align: center; }
+.rt-l { grid-column: 1 / -1; line-height: 0; }
+.rt-l .st5 i { width: 14px; height: 14px; }
+.rt-l .st5 i:not(.on) { display: none; }
+.rt-x i { font-style: normal; }
+.rt-x > i { color: var(--lt); font-size: 18px; }
+.rt-x .gt-tr { max-width: 100%; box-sizing: border-box; padding: 2px 8px; }
+.rt-x small { grid-column: 1 / -1; font-size: 14px; color: #e4dcf6; }
+:is(#panel, .gp-gone) .rt-x[aria-pressed='true'] { --fill: #4a3490; border-color: #ffe9b0; background: #4a3490 !important; box-shadow: 0 0 22px rgba(255, 233, 176, 0.55); color: var(--m-cream) !important; }
+.rt-x.on .rt-a { opacity: 0.5; text-decoration: line-through; }
+.rt-x.on > i { animation: rt-go 0.9s infinite ease-in-out; }
+#panel .rt-x:disabled { --fill: rgba(27, 16, 46, 0.72); background: rgba(27, 16, 46, 0.78); border-color: rgba(183, 155, 255, 0.35); color: #cfc3e6; opacity: 1; }
+@keyframes rt-go { 50% { transform: translateX(-6px); } }
+.rt-tr { display: grid; gap: 3px; width: 100%; margin-top: 3px; }
+.rt-tr .gt-tr { padding: 1px 4px; border-radius: 7px; font-size: 14px; }
+:is(#panel, .gp-gone) .gp-ritual .gp-tray .hc { width: 122px; }
+.gp-ritual .gp-tray .hc-lv { display: none; }
+.rt-r { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.rt-r small { font-size: 16px; font-weight: 500; color: var(--lt); }
+.rt-r s { opacity: 0.6; }
+.rt-r i { font-style: normal; color: var(--lt); }
+.rt-r .gt-tr { font-size: 19px; padding: 3px 16px; }
+.rt-r s .gt-tr { font-size: 16px; text-decoration: line-through; }
+.rt-r p { margin: 2px 0 0; font-size: 16px; line-height: 1.3; }
+.rt-how { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: s; }
+.rt-how li { display: flex; align-items: center; gap: 10px; font-size: 17px; counter-increment: s; }
+.rt-how li::before { content: counter(s); flex: none; width: 32px; border-radius: 50%; background: rgba(12, 7, 24, 0.55); font-weight: 600; line-height: 32px; text-align: center; }
+.rt-how li.ok::before { content: '✓'; background: var(--m-moon); color: var(--ink); }
+:is(#panel, .gp-gone) .gp-ritual .gp-side > button.rt-go { --fill: #c2365f; margin-top: auto; background: #c2365f; color: #fff; line-height: 1.2; }
+:is(#panel, .gp-gone) .gp-ritual .gp-side > button.rt-go.sure { background: #e8285d; box-shadow: 0 0 0 4px rgba(255, 143, 168, 0.55); }
+:is(#panel, .gp-gone) .gp-ritual .gp-side > button.rt-go:disabled { --fill: rgba(16, 9, 28, 0.55); background: rgba(16, 9, 28, 0.55); color: #cfc3e6; box-shadow: none; }
+.rt-mote { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle, #fff, #ffe9b0 45%, transparent 72%); box-shadow: 0 0 16px 5px rgba(255, 233, 176, 0.7); }
+.gp.in .rt-s { animation: gp-pop 0.4s 0.3s backwards; }
+.gp.in .rt-m { animation: gp-show 0.8s 0.1s backwards; }
+@media (--upright) {
+  .gp-ritual .gp-tray { order: 1; }
+  .gp-ritual .gp-side { order: 2; }
+  .gp-ritual .gp-stage { flex: none; }
+  .rt-m { display: block; height: 150px; }
+  .rt-c { grid-template: 'a b' auto 's s' auto / 1fr 1fr; gap: 6px; padding-top: 40px; }
+  .rt-c::before { bottom: auto; top: 200px; height: 90px; left: 0; right: 0; }
+  .rt-to { grid-area: a; } .rt-from { grid-area: b; } .rt-s { grid-area: s; gap: 6px; }
+  .rt-c .podium { width: 100%; }
+  .rt-c .podium::before { width: 150px; height: 200px; }
+  .rt-c .pd-h .hero-art { width: 112px !important; height: 130px !important; }
+  .rt-c .pd-h .who { width: 90px; height: 118px; font-size: 64px; }
+  .rt-c .pd-b { width: 130px; height: 32px; }
+  .rt-t { font-size: 15px; padding: 2px 11px; }
+  :is(#panel, .gp-gone) .rt-n { font-size: 16px; padding: 0 9px; }
+  :is(#panel, .gp-gone) .rt-x { min-height: 60px; }
+  .rt-how { grid-template-columns: repeat(3, 1fr); }
+  .rt-how li { flex-direction: column; gap: 4px; font-size: 14px; text-align: center; }
+}
+@media (--wide) and (--h-sm) {
+  .gp-ritual .gp-b { grid-template-columns: minmax(0, 1fr) 230px; }
+  .rt-c { grid-template-columns: minmax(0, 1fr) minmax(0, 270px) minmax(0, 1fr); padding-bottom: 0; }
+  .rt-c::before { height: 80px; }
+  .rt-c .podium { width: 130px; gap: 2px; padding-bottom: 2px; }
+  .rt-c .podium::before { width: 130px; height: 130px; }
+  .rt-c .pd-h .hero-art { width: 70px !important; height: 80px !important; }
+  .rt-c .pd-h .who { width: 60px; height: 74px; font-size: 48px; }
+  .rt-c .pd-b { width: 100px; height: 24px; margin-bottom: 8px; }
+  .rt-c .podium > .st5 { display: none; }
+  .rt-t { font-size: 14px; padding: 1px 9px; }
+  .rt-s { gap: 4px; }
+  :is(#panel, .gp-gone) .rt-x { min-height: 44px; padding: 2px 8px; }
+  .rt-x small { display: none; }
+  #panel .rt-x:disabled small { display: block; line-height: 1; }
+  .gp-ritual .gp-tray .hc .rt-tr { display: none; }
+  .rt-how li { font-size: 15px; }
+  .rt-how li::before { width: 26px; line-height: 26px; }
+  .rt-r .gt-tr { font-size: 16px; }
+}

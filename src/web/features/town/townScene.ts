@@ -56,8 +56,8 @@ const onCanvas = (p: Phaser.Input.Pointer) => (p.event?.target as Element | null
  * collect); badges mark an egg to hatch or a hero to unlock; tapping the arena goes straight to battle. The life
  * layer (townLife.ts) walks the working heroes, townsfolk and critters and tints the night by the local clock.
  */
-/** the places only the Guild's town has: the plaza, and the clearing past the Lumber Yard */
-const GUILD_AT: Record<'guild' | 'training', [number, number]> = { guild: [0, 0], training: [0, -7] };
+/** the places only the Guild's town has: the plaza, the clearing past the Lumber Yard, and the one behind the Shrine */
+const GUILD_AT: Record<'guild' | 'training' | 'ritual', [number, number]> = { guild: [0, 0], training: [0, -7], ritual: [-3, -5.6] };
 
 export class TownScene extends Phaser.Scene {
   onSelect?: (id: string) => void;
@@ -96,6 +96,7 @@ export class TownScene extends Phaser.Scene {
     this.load.image(TOWN_TEX.nest, img.tdNest);
     this.load.image(TOWN_TEX.hatchEgg, img.tdHatchEgg);
     this.load.svg('tdGuild', img.tdGuild, { width: 400, height: 380 });
+    this.load.image('tdRitual', img.monument);
     this.load.svg('tdTraining', img.tdTraining, { width: 400, height: 340 });
     for (const k of Object.values(RES_KEY)) this.load.image(k, img[k]);
     for (const id of new Set(PROPS_AT.map((p) => p.id))) this.load.image(`deco_${id}`, img[`deco${id[0].toUpperCase()}${id.slice(1)}`]);
@@ -333,7 +334,7 @@ export class TownScene extends Phaser.Scene {
   private guildKey = '';
   private arrow!: Phaser.GameObjects.Text;
   private makeGuild() {
-    for (const [id, tex, w] of [['guild', 'tdGuild', 78], ['training', 'tdTraining', 84]] as const) {
+    for (const [id, tex, w] of [['guild', 'tdGuild', 78], ['training', 'tdTraining', 84], ['ritual', 'tdRitual', 74]] as const) {
       const [x, y] = iso(...GUILD_AT[id]);
       const img = this.add.image(x, y + 12, tex).setOrigin(0.5, 0.86).setDepth(DEPTH.world + y + 12).setVisible(false);
       img.setScale(w / img.width).setInteractive({ useHandCursor: true });
@@ -350,7 +351,7 @@ export class TownScene extends Phaser.Scene {
     if (key === this.guildKey) return;
     this.guildKey = key;
     this.fountain?.setVisible(!on);
-    for (const [id, name] of [['guild', L('กิลด์', 'Guild')], ['training', L('ลานฝึก', 'Training')]]) {
+    for (const [id, name] of [['guild', L('กิลด์', 'Guild')], ['training', L('ลานฝึก', 'Training')], ['ritual', L('แท่นพิธี', 'Ritual')]]) {
       this.images.get(id)!.setVisible(on).setAlpha(locks[id] ? 0.4 : 1);
       this.labels.get(id)!.setVisible(on).setText(locks[id] ?? name).setAlpha(locks[id] ? 0.8 : 1);
     }

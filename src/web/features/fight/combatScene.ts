@@ -8,6 +8,7 @@ import { sceneFont } from '../../ui/sceneText';
 import { onBigText } from '../../ui/textSize';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
+import type { Team } from '../../../sim/pick/board';
 import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '../../../sim/types';
 import { hashSeed } from '../../../sim/rng';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, lookKey, myLook } from '../../art/chibi';
@@ -67,14 +68,15 @@ const CHEST = GROUND - Math.round(HERO_H * 0.45);
 
 /** Look seed of a fighter: the one saved in the build, else one made from the player name (old builds, AI). */
 /** seedName (the untranslated name) keeps a look stable when the language changes */
-const lookSeed = (side: { name: string; seedName?: string; build: Build }) => side.build.look ?? hashSeed(side.seedName ?? side.name, side.build.hero);
+export const lookSeed = (side: { name: string; seedName?: string; build: Build }) => side.build.look ?? hashSeed(side.seedName ?? side.name, side.build.hero);
 
+/** `team`: a Hex Arena side, with the board its skills stand on */
 export interface PlayData {
   result: CombatResult;
   /** `mine`: the player's own fight (their hero shows its Dressing Room look) */
   /** label: the player's own name, shown at the battle start and over the HP bar (`name` stays "You" in the log) */
-  left: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null; mine?: boolean };
-  right: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null };
+  left: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null; mine?: boolean; team?: Team };
+  right: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null; team?: Team };
   /** the end banner instead of Victory / Defeat / Draw (a Tower part that ended in a Finisher swap or on time) */
   endLabel?: string;
 }
@@ -535,7 +537,7 @@ export class CombatScene extends Phaser.Scene {
     this.strip.setBuilds(null);
     // the player's own hero wears its saved look (looks only: the fight itself never sees it)
     const seeds = [data.left.mine ? myLook(data.left.build.hero, lookSeed(data.left)) : lookSeed(data.left), lookSeed(data.right)];
-    hud.begin([data.left, data.right].map((side, i) => ({ name: side.name, label: side.label, hero: side.build.hero, look: seeds[i], build: side.build })));
+    hud.begin([data.left, data.right].map((side, i) => ({ name: side.name, label: side.label, hero: side.build.hero, look: seeds[i], build: side.build, team: side.team })));
     this.said = new Set();
     this.epicShown = new Set();
     [data.left, data.right].forEach((side, i) => {

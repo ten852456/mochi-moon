@@ -35,8 +35,8 @@ export const knightName = () => L('อัศวินโมจิ', 'Knight Moch
 const key = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
 export const hintHTML = (t: string) => `<div class="gp-hint" role="note" aria-label="${esc(knightName())}">${knight()}<p class="kn-b" id="kn-${key(t)}">${esc(t)}</p></div>`;
 /** the next goal, over the map */
-export const goalHTML = (g: { t: string; btn: string; go: string }) =>
-  `<section class="kn-goal" aria-label="${esc(L('เป้าหมาย', 'Goal'))}">${knight('idle')}<div class="kn-b" id="kn-${key(g.t)}"><b>${esc(g.t)}</b><button data-a="gtGo" data-i="${g.go}">${esc(g.btn)}</button></div></section>`;
+export const goalHTML = (g: { t: string; btn: string; go: string; at?: number; of?: number; tip?: string }) =>
+  `<section class="kn-goal" aria-label="${esc(L('เป้าหมาย', 'Goal'))}">${knight('idle')}<div class="kn-b" id="kn-${key(g.t)}">${g.of ? `<span class="sc-bar" role="img" aria-label="${esc(L(`${g.at} จาก ${g.of} ขั้น`, `${g.at} of ${g.of} steps`))}"><i style="width:${Math.round((100 * g.at!) / g.of)}%"></i></span>` : ''}<b>${esc(g.t)}</b>${g.tip ? `<small class="sc-tip">${esc(g.tip)}</small>` : ''}${g.btn ? `<button data-a="gtGo" data-i="${g.go}">${esc(g.btn)}</button>` : ''}</div></section>`;
 /** Knight Mochi stops the player to say something: a line at a time */
 export const talkHTML = (lines: string[], at: number, last: string) => `<div class="kn-talk" data-a="gtTalk" role="dialog" aria-modal="true" aria-label="${esc(knightName())}">
   ${knight(at % 2 ? 'cast' : 'happy')}<div class="kn-b" id="kt-${key(lines[at])}"><small>${esc(knightName())}</small><p aria-live="polite">${esc(lines[at])}</p>

@@ -917,3 +917,8 @@ dd em { color: var(--soft); font-style: normal; }
   .card, .hex path { transition: none; }
   .fresh .node:not(.lv1), .fresh .map > svg { animation: none; }
 }
+/* the showcase's first rounds: what to tap now is lit, the rest steps back */
+@keyframes guide-hot { to { filter: brightness(1.22) drop-shadow(0 0 12px #ffd75e); } }
+.hot { animation: guide-hot 0.8s infinite alternate ease-in-out; }
+button.hot { outline: 4px solid #ffe07a; outline-offset: 3px; }
+[data-guide] :is(.mkt, .ult, .fight, .offer .buy):not(.hot) { opacity: 0.4; }

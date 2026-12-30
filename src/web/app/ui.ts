@@ -76,6 +76,7 @@ import { coachDone, coachHTML as coachLine, type CoachKey } from '../features/sh
 import { saveBuildCard, type BuildCardImage } from '../features/run-end/shareCard';
 import * as FU from '../features/town/farmUI';
 import * as GT from '../features/guild/guild';
+import * as SL from '../features/guild/spotlight';
 import { aboutHTML } from '../features/guild/about';
 import { LINE_COLORS } from '../art/assets';
 import { lookSeed } from '../features/fight/combatScene';
@@ -920,7 +921,7 @@ function syncWindows() {
   if (view === 'title' && pickFocus) list.push({ key: 'hero', el: q('.pk-card.focused'), close: () => pickFocusDom(null), modal: false, focus: false });
   if (view === 'title' && pickFocus && pickPeek) list.push({ key: 'hero-peek', el: q('.pk-peek-box'), close: () => pickPeekDom(null), modal: false, focus: false });
   if (view === 'town' && GT.guildTown()) {
-    if (selected) list.push({ key: `place:${selected}`, el: q('.gp'), close: shut(() => { if (!GT.pageBack()) selected = null; }) });
+    if (selected) list.push({ key: `place:${selected}`, el: q('.gp'), close: shut(() => { if (SL.mayClose() && !GT.pageBack()) selected = null; }) });
     const over = GT.overKey();
     if (over) list.push({ key: over, el: q('.gt-show, .kn-talk'), close: shut(() => { const go = GT.overNext(); if (go) selected = go; }) });
   } else if (view === 'town' && (selected || restoreOpen))
@@ -1094,6 +1095,21 @@ function renderGuildTown() {
     page = GT.oldPage('wardrobe', RM.wardrobeHTML());
   }
   popped = selected;
+  if (GT.roster?.showcase)
+    SL.startSpotlight({
+      spot: () => (view === 'town' ? GT.nextSpot() : null),
+      tapped: GT.spotTapped,
+      rect: (id) => {
+        const v = stageView();
+        // with its name below it
+        const r = stage.town.worldRect(id);
+        return v && r ? new DOMRect(v.clipX + v.left + r.x * v.s, v.clipY + v.top + r.y * v.s, r.w * v.s, (r.h + 14) * v.s) : null;
+      },
+      pan: (id) => {
+        const r = stage.town.worldRect(id);
+        if (r) panToWorld(r.x + r.w / 2, r.y + r.h / 2);
+      },
+    });
   return GT.townHTML(townSlotHTML, page ?? '');
 }
 
@@ -1752,6 +1768,8 @@ let hexShow: { res: HexResult; run: HexRun; round: number; back: () => void; ter
 let hexPlays = 0;
 type HexRun = import('../../sim/pick/run').PickRun;
 type HexResult = import('../pick/game').FightResult;
+/** wins that finish this run (the showcase's is shorter) */
+const hexWins = (r: HexRun) => r.target ?? RULES.classic.winTarget;
 const hexOver = () => !!hexShow && hexShow.run.phase !== 'pick';
 
 function askHexRun() {
@@ -3494,7 +3512,7 @@ function hexArenaHTML({ res, run: r, terms, coins }: NonNullable<typeof hexShow>
   // the HUD is painted by the fight itself: after it, the page keeps the last picture
   const last = (sel: string, html: string) => (done && $panel.querySelector(`.hexf ${sel}`)?.outerHTML) || html;
   const pop = done && endPopHTML({
-    result: res.won ? 'w' : res.draw ? 'd' : 'l', hp: r.hp, lost: res.lost, maxHp: RULES.classic.startHp, wins: r.wins, target: RULES.classic.winTarget, coins,
+    result: res.won ? 'w' : res.draw ? 'd' : 'l', hp: r.hp, lost: res.lost, maxHp: RULES.classic.startHp, wins: r.wins, target: hexWins(r), coins,
     next: hexOver() ? L('ดูผลทั้งเกม', 'See how it ended') : L(`ไปรอบที่ ${r.round}`, `Go to round ${r.round}`),
   });
   return `<div class="fightv fv2 hexf${done ? ` done ${res.won ? 'w' : res.draw ? 'd' : 'l'}` : ''}" id="hexf-${hexPlays}">
@@ -5313,13 +5331,13 @@ export function startUI(st: Stage) {
   });
   // tapping the selected arena (or its "Enter" bubble) on the town map = the "Enter the Arena" button
   st.town.onEnter = (id) => {
-    if (view !== 'town' || id !== 'arena' || busy) return;
+    if (view !== 'town' || id !== 'arena' || busy || !SL.mayOpen(id)) return;
     if (GT.guildTown()) selected = 'arena';
     view = arenaView();
     render();
   };
   st.town.onCollect = (id) => {
-    if (view !== 'town') return;
+    if (view !== 'town' || !SL.mayOpen(id)) return;
     const fake = document.createElement('button');
     fake.dataset.i = id;
     void FU.farmAction('farmCollect', fake).then((msg) => {
@@ -5329,6 +5347,7 @@ export function startUI(st: Stage) {
     });
   };
   st.town.onSelect = (id) => {
+    if (!SL.mayOpen(id)) return;
     if (id === 'hall' && selected !== 'hall') vaultAsked = false; // fresh Seal tray each visit (offers expire)
     if (id === 'tower' && selected !== 'tower') towerAsked = vaultAsked = false; // fresh floors, climbs left and worn items
     if (id === 'market' && selected !== 'market') marketAsked = false; // fresh prices

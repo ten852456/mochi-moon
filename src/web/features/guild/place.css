@@ -382,3 +382,32 @@
   .sh-card { padding: 6px 16px 8px; gap: 2px; }
   :is(#panel, .gp-gone) .sh-in button { min-height: 44px; }
 }
+
+/* ---------- the showcase: the next step on every page, and what to tap breathes ---------- */
+.sc-bar { display: block; height: 8px; margin-bottom: 7px; border-radius: 99px; background: rgba(58, 43, 72, 0.18); overflow: hidden; }
+.sc-bar i { display: block; height: 100%; border-radius: 99px; background: #f0a92e; transition: width 0.5s; }
+.sc-next { position: fixed; z-index: 45; pointer-events: none; }
+.sc-next .kn-goal { position: static; pointer-events: auto; }
+/* on a page the card is one line in the header, so it never covers a hero */
+.sc-next { left: 50%; right: auto; top: 3px; bottom: auto; translate: -50% 0; }
+.sc-next .kn-goal { margin: 0; max-width: none; }
+.sc-next .kn-me { display: none; }
+.sc-next .kn-b { position: relative; display: flex; align-items: center; gap: 12px; margin: 0; padding: 3px 5px 5px 16px; border-radius: 14px; white-space: nowrap; }
+.sc-next .kn-b::before { display: none; }
+.sc-next .kn-b b { margin: 0; font-size: 16px; }
+.sc-next .sc-bar { position: absolute; left: 14px; right: 14px; bottom: 0; height: 3px; margin: 0; }
+:is(#panel, .gp-gone) .sc-next .kn-goal button { min-height: 36px; padding: 0 14px; font-size: 14px; }
+@media (--upright) {
+  .sc-next { top: auto; bottom: 6px; width: max-content; max-width: calc(100vw - 12px); }
+  .sc-next .kn-b { white-space: normal; box-shadow: 0 6px 20px rgba(16, 9, 32, 0.6); }
+  :is(#panel, .gp-gone) .sc-next .kn-goal button { min-height: 44px; flex: none; }
+  .gt.sc ~ .gp { padding-bottom: 64px; }
+}
+.sc-tip { color: #7a5a12; font-size: 15px; font-weight: 600; }
+.sc-next .kn-b { padding-right: 16px; }
+/* the light on what to tap (spotlight.ts) */
+.spotl { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 40; pointer-events: none; }
+.spotl-d { fill: rgba(12, 6, 28, 0.58); }
+.spotl-r { fill: none; stroke: #ffe07a; stroke-width: 5; filter: drop-shadow(0 0 9px #ffc93d); animation: spotl-glow 0.9s infinite alternate ease-in-out; }
+@keyframes spotl-glow { to { stroke: #fff6cf; stroke-width: 9; } }
+@media (--reduced-motion) { .spotl-r { animation: none; } }

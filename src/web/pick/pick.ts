@@ -6,7 +6,7 @@
  */
 import { L, getLang } from '../../shared/i18n';
 import { HEROES_BY_ID } from '../../sim/heroes';
-import { START_HP, WIN_TARGET } from '../../sim/run';
+import { START_HP } from '../../sim/run';
 import { SKILLS, VARIANTS, lvOf, nodeOf, upgradeDiff } from '../../sim/skills';
 import { lineIcon, LINE_COLORS, skillIcon } from '../art/assets';
 import { myLook, renderChibi, rollLook } from '../art/chibi';
@@ -120,9 +120,57 @@ const headHTML = (r: P.PickRun, size?: number) => renderChibi(lookOf(r), 'idle',
 /** the Ultimate's progress as light around the hero: nothing, a glow, a turning ring, golden rays. It turns on across renders */
 const auraHTML = (r: P.PickRun) => `<i class="aura l${r.uniques}" style="--at:${-Math.round(performance.now() % 24000)}ms" aria-hidden="true"><i></i><i></i></i>`;
 
+/** the showcase: the hero's own thing on sale can be bought now */
+const ownNow = (r: P.PickRun) => !P.ultOpen(r) && !r.out.includes('unique') && r.coins >= P.price(r, P.UNIQUE_COST[r.uniques]);
+const ultWhen = (r: P.PickRun) => HEROES_BY_ID[r.hero].ult.trigger.split(' · Lv2 ')[0];
+/** the showcase's short run teaches: one thing at a time, in the hero's own bubble (null = the usual line) */
+function coach(r: P.PickRun): string | null {
+  const market = view === 'market';
+  if (market && ownNow(r)) {
+    return r.uniques === 0 ? L('นี่คือตลาด! ของฮีโร่ 3 ชิ้น ปลดล็อกท่าไม้ตาย ซื้อชิ้นแรกกัน', 'This is the Market! My 3 hero items unlock my Ultimate. Buy the first.')
+      : r.uniques === 1 ? L('ของฮีโร่ชิ้นที่ 2 ซื้อเลย อีกชิ้นเดียวก็ได้ท่าไม้ตาย', 'My second hero item. After it, only one more for my Ultimate.')
+      : L('ชิ้นสุดท้าย! ซื้อแล้วใช้ท่าไม้ตายได้เลย', 'The last one! With it my Ultimate is ready.');
+  }
+  if (market && !P.ultOpen(r) && r.uniques === r.round) return L(`${r.uniques}/3 แล้ว! ซื้อได้รอบละ 1 ชิ้น กลับไปสู้กัน`, `${r.uniques} of 3! One a round. Back to the fight.`);
+  if (P.ultOpen(r) && r.picks === 0) return L(`ท่าไม้ตายพร้อม! ฉันใช้เองเมื่อ: ${ultWhen(r)}`, `My Ultimate is ready! I cast it myself when: ${ultWhen(r)}`);
+  if (market) return null;
+  if (r.picks === 0 && ownNow(r)) return r.uniques ? L('แวะตลาด ซื้อของฮีโร่ชิ้นต่อไป', 'To the Market, for my next hero item.') : L('เรามีเหรียญ! แวะตลาดก่อนสู้', 'We have coins! Visit the Market before the fight.');
+  if (r.round === 1) {
+    if (r.picks >= 3) return L(`แตะการ์ด 1 ใบ ฉันเก่งเรื่อง${T.typeName(P.lineOf(r))}ที่สุด`, `Tap a card. I am best with ${T.typeName(P.lineOf(r))} skills.`);
+    if (r.picks === 2) return L('ดี! หยิบอีกใบ วางติดกันเพื่อทำ Combo', 'Nice! One more. Put it beside the first for a Combo.');
+    if (r.picks === 1) return L('ใบสุดท้ายของรอบนี้!', 'Last card of this round!');
+    return L('พร้อมแล้ว! กดสู้ ไฟต์จะเล่นเอง', 'Ready! Press Fight. The fight plays by itself.');
+  }
+  if (r.round === 2 && r.picks > 0) return L('รอบใหม่ มีช่องเปิดเพิ่ม! หยิบการ์ดต่อ', 'New round, more open hexagons! Take cards.');
+  return null;
+}
+/** the showcase: what to tap now (null = free). Two rounds step by step, then only the way to the Ultimate. Lit in render, guarded in the click below */
+function hotNow(): string | null {
+  const r = s;
+  if (!r?.target || overlay || focus || explore) return null;
+  const early = r.round <= 2;
+  if (r.hand) return early && r.hand.do === 'place' ? '.hex.target' : null;
+  const market = view === 'market';
+  if (r.picks > 0) return early ? (market ? '[data-a="market"]' : '[data-a="card"]:not(.blocked)') : null;
+  if (ownNow(r)) return market ? '[data-f="b-unique"]' : '[data-a="market"]';
+  return early ? (market ? '[data-a="market"]' : '[data-a="fight"]') : null;
+}
+/** allowed beside it: reading, putting a card back, the menu */
+const FREE_TAPS = '[data-a="cancel"], [data-a="card"], [data-a="menu"], [data-a="lang"], [data-a="look"], [data-a="unlook"]';
+function wrongTap(t: Element): boolean {
+  const q = hotNow();
+  // nothing to light (a full board and no upgrade among the cards): everything is free
+  if (!q || !root.querySelector(q) || t.closest(q) || t.closest(FREE_TAPS) || !t.closest('[data-a], [data-hex]')) return false;
+  fightSfx('wrong');
+  if (!calm.matches)
+    for (const el of root.querySelectorAll(q)) el.animate([{ translate: '0' }, { translate: '-7px' }, { translate: '7px' }, { translate: '-4px' }, { translate: '0' }], { duration: 300 });
+  return true;
+}
 /** the one line of advice: what to do now */
 function advice(r: P.PickRun): string {
   if (say) return say;
+  const c = r.target && !r.hand && held === null ? coach(r) : null;
+  if (c) return c;
   if (r.hand?.do === 'place') return L('แตะช่องหกเหลี่ยมที่สว่าง เพื่อวาง skill', 'Tap a bright hexagon to place it');
   if (r.hand?.do === 'discard' && r.hand.sell !== undefined) return L('แตะ skill ที่จะขาย', 'Tap the skill to sell');
   if (r.hand?.do === 'discard') return r.hand.free === 'own' ? L(`แตะ skill ${T.typeName(P.lineOf(r))}ที่จะทิ้ง`, `Tap the ${T.typeName(P.lineOf(r))} skill to discard`) : L('แตะ skill ที่จะทิ้ง', 'Tap the skill to discard');
@@ -495,7 +543,7 @@ function topHTML(r: P.PickRun) {
   return `<header class="top">
     <span class="hp" aria-label="HP ${r.hp}/${START_HP}"><i aria-hidden="true">♥</i><b>${r.hp}</b><small>/${START_HP}</small></span>
     <span class="rd">${L('รอบที่', 'Round')} <b>${r.round}</b></span>
-    <span class="wn" aria-label="${esc(L(`ชนะ ${r.wins} จาก ${WIN_TARGET}`, `${r.wins} of ${WIN_TARGET} wins`))}"><i aria-hidden="true">★</i><b>${r.wins}</b><small>/${WIN_TARGET}</small></span>
+    <span class="wn" aria-label="${esc(L(`ชนะ ${r.wins} จาก ${P.winsNeeded(r)}`, `${r.wins} of ${P.winsNeeded(r)} wins`))}"><i aria-hidden="true">★</i><b>${r.wins}</b><small>/${P.winsNeeded(r)}</small></span>
     <span class="grow"></span>
     <span class="menu"><button class="plain" data-a="menu" data-f="menu" aria-expanded="${menu}" aria-label="${L('เมนู', 'Menu')}">☰</button>
       ${menu ? `<span class="menu-p"><button data-a="lang" data-f="lang">${getLang() === 'th' ? 'English' : 'ภาษาไทย'}</button>${hooks.own ? `<button data-a="giveUp" data-f="giveUp">${sureGiveUp ? L('ฮีโร่จะหายไปตลอดกาล แน่ใจไหม', 'The hero is gone forever. Sure?') : L('ยอมแพ้', 'Give up')}</button>` : `<button data-a="restart" data-f="restart">${L('เริ่มเกมใหม่', 'New game')}</button>`}${hooks.leave ? `<button data-a="leave" data-f="leave">${L('พักไว้ก่อน', 'Leave for now')}</button>` : ''}</span>` : ''}</span>
@@ -529,7 +577,7 @@ function overHTML(): string {
     const won = s.phase === 'won';
     const paid = [f.paid?.stardust ? L(`+${f.paid.stardust} ผงดาว`, `+${f.paid.stardust} stardust`) : '', f.paid?.eggs ? L(`+${f.paid.eggs} ไข่`, `+${f.paid.eggs} egg${f.paid.eggs > 1 ? 's' : ''}`) : ''].filter(Boolean).join(' · ');
     return `<div class="sheet small result ${won ? 'w' : 'l'}"><h1>${esc(won ? L(`${n} ฝึกสำเร็จแล้ว!`, `${n} is trained!`) : L(`${n} จากไปแล้ว`, `${n} is gone`))}</h1>
-      <p>${won ? L('build จากเกมนี้จะอยู่กับพวกเขาตลอดไป', 'The build from this run stays with them for good.') : L(`ชนะไป ${s.wins} จาก ${WIN_TARGET} ไฟต์ ฮีโร่ที่แพ้จะไม่กลับมาอีก`, `They won ${s.wins} of ${WIN_TARGET} fights. A hero who loses does not come back.`)}</p>${paid ? `<p class="gain">${paid}</p>` : ''}
+      <p>${won ? L('build จากเกมนี้จะอยู่กับพวกเขาตลอดไป', 'The build from this run stays with them for good.') : L(`ชนะไป ${s.wins} จาก ${P.winsNeeded(s)} ไฟต์ ฮีโร่ที่แพ้จะไม่กลับมาอีก`, `They won ${s.wins} of ${P.winsNeeded(s)} fights. A hero who loses does not come back.`)}</p>${paid ? `<p class="gain">${paid}</p>` : ''}
       <button class="go" data-a="leave" data-f="go">${L('กลับเมือง', 'Back to town')}</button></div>`;
   }
   return `<div class="sheet small result ${f.won ? 'w' : f.draw ? 'd' : 'l'}">
@@ -734,6 +782,9 @@ function render() {
   }
   markRisk();
   aim();
+  const next = hotNow();
+  root.toggleAttribute('data-guide', !!next && !!root.querySelector(next));
+  if (next) for (const el of root.querySelectorAll(next)) el.classList.add('hot');
   if (moves && now === 'tree' && !focus) cam.burst('out');
   else if (moves && came === 'market') cam.burst('up');
   say = '';
@@ -772,6 +823,13 @@ function cheer(r: P.PickRun) {
     fightSfx('pop');
   }, CHEER_MS);
 }
+/** the showcase: what the Ultimate is, once the first item's party is over */
+function tellUlt() {
+  if (!s || fighting || host.hidden || overlay) return;
+  overlay = 'ult';
+  render();
+}
+
 const faceOf = (r: P.PickRun) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(headHTML(r, 420))}`;
 /** the server's answer is in: show the run it holds. `quiet`: only take it over, or the next swap would change a run nobody sees */
 function sync(quiet = false) {
@@ -921,7 +979,7 @@ function act(a: string, d: DOMStringMap) {
     case 'buy': ask({ op: 'buy', i }, (x) => { if (x.gone) return lost(x); if (!fail(x.err)) { if (d.v === 'skillSale') return; sfx('buy'); mood = 'happy'; say = d.v === 'heartSale' ? L('ขอบคุณสำหรับหัวใจนะ...', 'Thank you for your heart…') : L('ขอบคุณจ้า!', 'Thank you!'); } }); break;
     // new skills land on the board: back to it, to place them or to see them
     case 'gift': ask({ op: 'gift', id: d.v as P.GiftId }, (x) => { if (!fail(x.err)) { mood = 'happy'; view = 'cards'; if (!game.run!.hand) say = L('ได้ skill ใหม่ 5 ใบ!', '5 new skills!'); } }); break;
-    case 'unique': ask({ op: 'unique' }, (x) => { if (!fail(x.err)) { mood = 'happy'; say = P.ultOpen(game.run!) ? L('ท่าไม้ตายปลดล็อกแล้ว!', 'Your Ultimate is unlocked!') : L('ใกล้ท่าไม้ตายแล้ว!', 'One step closer to your Ultimate!'); } }); break;
+    case 'unique': ask({ op: 'unique' }, (x) => { if (!fail(x.err)) { mood = 'happy'; if (game.run!.target) { if (game.run!.uniques === 1) setTimeout(tellUlt, calm.matches ? 0 : CHEER_MS); return; } say = P.ultOpen(game.run!) ? L('ท่าไม้ตายปลดล็อกแล้ว!', 'Your Ultimate is unlocked!') : L('ใกล้ท่าไม้ตายแล้ว!', 'One step closer to your Ultimate!'); } }); break;
     case 'dRandom': ask({ op: 'discard', how: 'random' }, lost); break;
     case 'dAgain': ask({ op: 'discard', how: 'again' }, (x) => { lost(x); if (x.gone) view = 'cards'; }); break;
     case 'dChosen': fail(game.now({ op: 'discard', how: 'chosen' })); break;
@@ -1062,6 +1120,7 @@ frame.addEventListener('click', (e) => {
     dragged = false;
     return;
   }
+  if (wrongTap(e.target as Element)) return;
   press(e.target as Element);
   // the page was drawn anew under the mouse: what it points at is read again at once
   const at = (e as PointerEvent).pointerType === 'mouse' ? shadow.elementFromPoint(e.clientX, e.clientY) : null;
@@ -1072,7 +1131,7 @@ document.addEventListener('keydown', (e) => {
   const el = e.composedPath()[0] as Element;
   if ((e.key === 'Enter' || e.key === ' ') && el instanceof Element && el.matches('[data-hex]')) {
     e.preventDefault();
-    press(el);
+    if (!wrongTap(el)) press(el);
   } else if (e.key === 'Escape' && s) {
     if (overlay && overlay !== 'heroes' && s.phase === 'pick') overlay = null;
     else if (focus) return act('unfocus', {});

@@ -12,7 +12,8 @@ import * as H from '../../shared/heroTower';
 import * as G from '../../shared/roster';
 import { ritual, RITUAL_COST } from '../../shared/heroRitual';
 import { marketOpen, sell } from '../../shared/heroMarket';
-import { TOWN_LOOP, dustOf, inArena, moveDust, peek, rosterRec } from '../game/roster';
+import { SHOW_DUST, SHOW_LATER, SHOW_GIFT, keepGoing, showClimb, welcomeFriends } from '../../shared/showcase';
+import { SHOWCASE, TOWN_LOOP, dustOf, inArena, moveDust, peek, rosterRec } from '../game/roster';
 import { ledgerAdd } from '../game/ledger';
 import { cleanId, cleanText, defaultName } from '../game/validate';
 import { bad, type Res } from '../http/http';
@@ -20,6 +21,9 @@ import { db, save } from '../store';
 import { buyHero, marketView, saleId } from './heroMarket';
 import { FARM_TIME_SCALE, farmOf, farmView, knownBeforeLaunch, newTownAllowed } from './farm';
 import { allow } from './site';
+
+/** the hero types on the Guild's posters: in the showcase's first run only those whose Ultimate is sure to be seen */
+const posters = (playerId: string, owned: readonly string[]) => (SHOWCASE && !rosterRec(playerId)?.wins ? owned.filter((t) => !SHOW_LATER.includes(t)) : owned);
 
 const ALL = HEROES.map((h) => h.id);
 /** a hero stops their town work (what they made is kept) */
@@ -75,7 +79,7 @@ function startClimb(r: G.Roster, f: F.FarmState, keys: unknown, now: number): st
     if (no) return no;
   }
   const climbers = (team as G.Hero[]).map(H.climberOf);
-  r.tower = { top: 0, runs: 0, ...r.tower, climb: { v: H.HERO_TOWER_V, at: now, team: climbers, floors: H.climb(climbers, newSeed()) } };
+  r.tower = { top: 0, runs: 0, ...r.tower, climb: { v: H.HERO_TOWER_V, at: now, team: climbers, floors: (SHOWCASE ? showClimb : H.climb)(climbers, newSeed()) } };
   r.tower.runs++;
   return null;
 }
@@ -120,7 +124,7 @@ export function handleHeroBoard(q: URLSearchParams): Res {
 export type HeroBoardView = { total: number; rows: { rank: number; name: string; best: H.Best; me?: true }[]; mine: { rank: number; name: string; best: H.Best; me?: true } | null };
 
 function view(playerId: string, f: F.FarmState, now: number) {
-  const r = peek(playerId, f.owned, now);
+  const r = peek(playerId, posters(playerId, f.owned), now);
   G.refill(r, now, FARM_TIME_SCALE);
   G.train(r, now, FARM_TIME_SCALE);
   const away = inArena(playerId);
@@ -128,7 +132,7 @@ function view(playerId: string, f: F.FarmState, now: number) {
   return {
     heroes: r.heroes, now, speed: FARM_TIME_SCALE, cap: G.capOf(r), next: G.HALL[r.hall + 1] ?? null,
     picks: r.picks, nextPickIn: G.nextPickIn(r, now, FARM_TIME_SCALE), offer: r.offer,
-    got: r.got, runs: r.runs, wins: r.wins, tower: towerView(r, now), five: !!r.five, sold: r.sold ?? [],
+    got: r.got, runs: r.runs, wins: r.wins, tower: towerView(r, now), five: !!r.five, sold: r.sold ?? [], ...(SHOWCASE ? { showcase: true as const } : {}),
     arena: run ? { hero: away!, round: run.round, wins: run.wins } : null,
     call: { cost: G.callCost(f.owned.length), odds: G.callOdds(ALL, f.owned, F.bkDay(now)) },
   };
@@ -163,11 +167,11 @@ export function handleRosterOp(raw: unknown, ip: string): Res {
   if (!Object.hasOwn(db.farms, playerId) && !newTownAllowed(ip)) return bad('too many new towns from here, try again later', 429);
   const now = Date.now();
   const f = farmOf(playerId, now)!;
-  const r = peek(playerId, f.owned, now);
+  const r = peek(playerId, posters(playerId, f.owned), now);
   G.train(r, now, FARM_TIME_SCALE);
   const extra: { got?: string; call?: string; market?: ReturnType<typeof marketView>; climbed?: Exclude<ReturnType<typeof endClimb>, string> } = {};
   if (op.op === 'pick') {
-    const h = G.takeOffer(r, op.i, f.owned, newSeed(), now, FARM_TIME_SCALE);
+    const h = G.takeOffer(r, op.i, posters(playerId, f.owned), newSeed(), now, FARM_TIME_SCALE);
     if (typeof h === 'string') return bad(h, h === 'bad op' ? 400 : 409);
     extra.got = G.keyOf(h);
     // a town from before the Guild: its workers were hero types; they go home and keep what they made
@@ -256,6 +260,7 @@ export function handleRosterOp(raw: unknown, ip: string): Res {
     moveDust(playerId, -RITUAL_COST, now);
     ledgerAdd('stardust', 'burn', RITUAL_COST);
   } else return bad('bad request');
+  if (SHOWCASE && keepGoing(r, f)) moveDust(playerId, Math.max(0, SHOW_DUST - dustOf(playerId)), now);
   r.t = f.updatedAt = now;
   db.rosters[playerId] = r;
   save();
@@ -282,6 +287,11 @@ export function leaveArena(playerId: string, key: string, won: boolean, wins: nu
   if (!r || !f || !G.endRun(r, key, won, build, newSeed())) return { stardust: 0, eggs: 0 };
   r.t = now;
   if (!won) forget(f, key);
+  if (SHOWCASE && won && r.wins === 1) {
+    welcomeFriends(r);
+    for (const k of ['wood', 'ore', 'crystal'] as const) f.res[k] += SHOW_GIFT[k];
+    moveDust(playerId, SHOW_GIFT.stardust, now);
+  }
   const stardust = wins * G.DUST_PER_WIN;
   if (stardust) {
     moveDust(playerId, stardust, now);

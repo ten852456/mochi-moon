@@ -26,6 +26,9 @@ import * as P from './place';
 import * as W from './tower';
 import * as MK from './market';
 import * as RT from './ritual';
+import * as SC from './showcase';
+import type { Spot } from './spotlight';
+import { SHOW_PICKS, SHOW_WINS } from '../../../shared/showcase';
 import { MARKET_FLOOR } from '../../../shared/heroMarket';
 import { hexBoard, hexSums } from '../../pick/hexView';
 import type { TowerScene } from '../tower/towerScene';
@@ -130,7 +133,7 @@ export function lockOf(b: string): string | null {
   if (b === 'board') return r?.runs ? null : L('จบเกมในสนามประลอง 1 ครั้ง', 'Finish an Arena run');
   if (b === 'hatch') return f && (f.eggs.length || f.machines.some(Boolean) || f.cosmetics.length) ? null : L('หาไข่ใบแรก', 'Get an egg');
   if (b === 'wardrobe') return f?.cosmetics.length ? null : L('ฟักไข่ใบแรก', 'Hatch an egg');
-  if (b === 'tower') return (r?.wins ?? 0) >= G.TOWER_TEAM ? null : L(`ฝึกฮีโร่ให้ครบ ${G.TOWER_TEAM} ตัว`, `Train ${G.TOWER_TEAM} heroes`);
+  if (b === 'tower') return (r?.showcase ? r.heroes.filter((h) => h.st).length : (r?.wins ?? 0)) >= G.TOWER_TEAM || r?.tower.runs ? null : L(`ฝึกฮีโร่ให้ครบ ${G.TOWER_TEAM} ตัว`, `Train ${G.TOWER_TEAM} heroes`);
   if (b === 'training') return r?.wins ? null : L('ฝึกฮีโร่ตัวแรก', 'Train a first hero');
   if (b === 'market') return (r?.tower.top ?? 0) >= MARKET_FLOOR ? null : L(`ชนะบอสชั้น ${MARKET_FLOOR} ในหอคอย`, `Beat the boss on Tower floor ${MARKET_FLOOR}`);
   if (b === 'ritual') return r?.five ? null : L('ฮีโร่ 5 ดาวตัวแรก', 'Raise a hero to 5 stars');
@@ -141,11 +144,38 @@ export const locks = (): Record<string, string> =>
   Object.fromEntries(['board', 'hatch', 'wardrobe', 'tower', 'market', 'training', 'ritual'].flatMap((b) => { const l = lockOf(b); return l ? [[b, l]] : []; }));
 
 // ---------- the goal card: one thing at a time ----------
-interface Goal { t: string; btn: string; go: string; }
+interface Goal { t: string; btn: string; go: string; /** the showcase: steps done, and all of them */ at?: number; of?: number; tip?: string }
+/** the showcase's current step (null = the usual town, or not loaded yet) */
+const showStep = () => (roster?.showcase && FU.farm ? SC.step({ r: roster, f: FU.farm, heroes: live(), did: once, nm, page: shownPage, free }) : null);
+/** the page on screen (null = the map) */
+let shownPage: string | null = null;
+/** the showcase: where to tap next (null = anything goes) */
+export function nextSpot(): Spot | null {
+  if (!roster?.showcase || !FU.farm || talk || show || !document.querySelector('#panel > .gt')) return null;
+  const sc = showStep()!;
+  const go = roster.arena ? 'arena' : sc.go;
+  if (go === SC.RESTART) return null;
+  const page = shownPage;
+  if (!page) return { key: `map-${go}`, place: go, hot: [], also: `[data-a="goto"][data-i="${go}"]${go === 'arena' ? ', [data-a="enterArena"]' : ''}` };
+  if (naming) return { key: 'name', place: null, hot: ['[data-a="gtNameOk"]'], also: '.tag-in' };
+  if (page !== go) return { key: `out-${page}`, place: null, hot: ['.gp-h [data-a="gtBack"]', '.gp-h [data-a="townClose"]'], also: '' };
+  const slot = page === 'tower' ? W.placing(env()) : null;
+  return { key: `${page}-${sc.id}`, place: null, ...SC.hot(roster.arena ? 'arena' : sc.id, live(), slot && { team: slot.team, open }) };
+}
+/** the showcase saw a tap: trying on clothes is its Dressing Room step */
+export const spotTapped = (a: string) => { if (/^wr(Random|Part|Col)$/.test(a)) mark('did-dress'); };
 function goal(): Goal | null {
   const f = FU.farm;
   const r = roster;
   if (!f || !r) return null;
+  const sc = showStep();
+  if (sc) {
+    // no button that goes there: the player finds the way, the spotlight shows it
+    const go = r.arena ? 'arena' : sc.go;
+    if (go === SC.RESTART) return sc;
+    const t = r.arena ? L('ไปแข่งต่อ', 'Go on with the run') : sc.t;
+    return { ...sc, go, t, btn: '', tip: shownPage ? L('แตะ ‹ เมือง', 'Tap ‹ Town') : L(`แตะ${bname(go)}`, `Tap: ${bname(go)}`) };
+  }
   const toGuild = L('ไปที่กิลด์', 'Go to the Guild');
   const toArena = L('ไปสนามประลอง', 'Go to the Arena');
   const toTraining = L('ไปลานฝึก', 'Go to training');
@@ -182,11 +212,14 @@ export function townHTML(slot: string, detail: string): string {
   refresh();
   // the Tower's pictures, a moment after the town is up
   if (roster && !lockOf('tower')) setTimeout(W.paintTower, 1500, (roster.tower.climb?.floors.length ?? 0) + 1, !roster.tower.climb);
+  const page = detail ? lastPage : null;
+  shownPage = page;
+  if (page && roster?.showcase) mark(`v-${page}`);
   const g = goal();
   const r = roster;
   const run = r?.arena;
   const lost = !r && failed;
-  return `<div class="tn gt" data-tab="none">
+  return `<div class="tn gt${r?.showcase ? ' sc' : ''}" data-tab="none">
     <div class="tn-top">
       <a class="tn-logo" href="/" title="${esc(L('หน้าแรกของ Mochi Moon', 'Mochi Moon home page'))}" aria-label="${esc(L('Mochi Moon · หน้าแรก', 'Mochi Moon · home page'))}">${icon('moon', 26)}<span class="tn-logo-t">Mochi Moon</span></a>
       <div class="tn-res">${FU.townResHTML()}</div>
@@ -209,7 +242,7 @@ export function townHTML(slot: string, detail: string): string {
     </div>
     ${g ? P.goalHTML(g) : ''}
     ${lost ? `<section class="gt-goal"><b>${L('ติดต่อเมืองไม่ได้', 'Could not reach the town')}</b><button data-a="gtRetry">${L('ลองใหม่', 'Retry')}</button></section>` : ''}
-  </div>${detail}${overHTML(!detail)}`;
+  </div>${detail}${page && r?.showcase && g && g.go !== page ? `<div class="sc-next">${P.goalHTML(g)}</div>` : ''}${overHTML(!detail)}`;
 }
 
 // ---------- hero cards: colour = type, stars, 3 pictures = the build ----------
@@ -310,8 +343,9 @@ export function sayLocked(b: string): boolean {
 export function pageOf(b: string): string | null {
   if (b !== lastPage) {
     lastPage = b;
+    const star = roster?.showcase && b === 'hall' ? SC.readyHero({ r: roster, heroes: live() }) : null;
     tab = 'pick';
-    open = null;
+    open = star ? G.keyOf(star) : null;
     if (b !== 'arena') chosen = null;
     naming = false;
     look = 0;
@@ -354,7 +388,7 @@ export const oldPage = (b: string, body: string) =>
 function guildPage(): P.Page {
   const r = roster!;
   const full = r.heroes.length >= r.cap;
-  const left = G.PICKS_MAX - r.got;
+  const left = (r.showcase ? SHOW_PICKS : G.PICKS_MAX) - r.got;
   const hint = full ? L('หอฮีโร่เต็มแล้ว ขยายหอ หรือไปสนามประลอง', 'The Hero Hall is full. Make it bigger, or visit the Arena.')
     : !r.picks ? L(`ฮีโร่ชุดใหม่จะมาใน ${wait()}`, `New heroes come in ${wait()}.`)
     : !r.runs && left > 0 ? (r.got ? L(`เยี่ยม! เลือกอีก ${left} ตัว`, `Great! ${left} more to go.`) : L('แตะดูฮีโร่ทีละตัว แล้วเลือกตัวที่ชอบ ฟรี!', 'Tap a hero to see how they fight. Then choose one, free!'))
@@ -536,7 +570,7 @@ function arenaPage(): P.Page {
   return {
     title: bname('arena'),
     hint: run ? L(`${name} รออยู่ สู้ต่อกัน!`, `${name} is waiting. Back to the fight!`) : !list.length ? L('ต้องมีมือใหม่ก่อน ไปที่กิลด์กัน', 'We need a rookie. Let us visit the Guild.') : !h ? L('แตะฮีโร่เพื่อดูวิธีสู้ ใครจะชิงดาวแรก', 'Tap a hero to see how they fight. Who will go?') : !free(h) ? L(`${name} ${status(h)} เรียกกลับก่อนนะ`, `${name} is ${status(h).toLowerCase()}. Call them back first.`) : r.wins ? L(`เอาเลย ${name}!`, `Go, ${name}!`) : L('ครั้งแรกคู่แข่งจะอ่อนกว่าปกติ', 'The first opponents are easier. Good luck!'),
-    stage: `<div class="stake w"><b>${L('ชนะ 10 ไฟต์', 'Win 10 fights')}</b>${P.starRow(1)}<span>${L('ดาวแรก', 'First star')}</span><span>${L('พรสวรรค์แรก', 'First trait')}</span><span>${L('เก็บ build ไว้ตลอด', 'Keeps the build')}</span></div>
+    stage: `<div class="stake w"><b>${L(`ชนะ ${r.showcase ? SHOW_WINS : 10} ไฟต์`, `Win ${r.showcase ? SHOW_WINS : 10} fights`)}</b>${P.starRow(1)}<span>${L('ดาวแรก', 'First star')}</span><span>${L('พรสวรรค์แรก', 'First trait')}</span><span>${L('เก็บ build ไว้ตลอด', 'Keeps the build')}</span></div>
       <div class="podium" id="pd-${h ? `${h.t}-${h.n}` : 'none'}" style="--c:${h ? LINE_COLORS[typeOf(h.t)] : '#8d83c4'}"><div class="pd-h">${h ? H.art(G.keyOf(h)) : '<span class="who">?</span>'}</div><div class="pd-b"></div>${h ? `<b>${esc(name)}</b>` : ''}${run ? `<small>${L(`รอบ ${run.round} · ชนะ ${run.wins}/10`, `Round ${run.round} · ${run.wins}/10 wins`)}</small>` : ''}</div>
       <div class="stake l"><b>${L('หัวใจหมด', 'No hearts left')}</b><i aria-hidden="true">${icon('heart', 30)}</i><span>${L('ฮีโร่หายไปตลอดกาล', 'Gone forever')}</span></div>`,
     tray: run ? undefined : { t: L('มือใหม่', 'Rookies'), cards: list.map((x) => pick(x, `data-a="gtChoose" data-i="${G.keyOf(x)}" aria-pressed="${G.keyOf(x) === chosen}"`, '', G.keyOf(x) === chosen, true)), none: L('ไม่มีมือใหม่', 'No rookies') },
@@ -598,6 +632,15 @@ function lesson(map: boolean) {
   const f = FU.farm;
   if (talk || show || !r || !f || document.querySelector('.st-root')) return;
   const go = L('ไปกัน', 'Let’s go');
+  const sc = showStep();
+  if (sc) {
+    // a step is told on the map, or at its own place when the player went there first
+    if (r.arena) return;
+    if (r.runs && !r.wins && !once('lost')) return say('lost', [L('พวกเขาจากไปแล้ว เสียใจด้วยนะ', 'They are gone. I am sorry.'), L('ลองอีกครั้งกับฮีโร่ตัวอื่น', 'Try again with another hero.')], L('ตกลง', 'OK'));
+    const here = !map && lastPage === sc.go;
+    if (sc.say.length && (map || here) && !once(`s-${sc.id}`)) say(`s-${sc.id}`, sc.say, L('ตกลง', 'OK'));
+    return;
+  }
   if (!r.got && !once('hello')) return say('hello', [L('สวัสดี! เราคืออัศวินโมจิ', 'Hi! I am Knight Mochi.'), L('คราสมืดทำเมืองเราพัง', 'The Dark Eclipse broke our town.'), L('เราต้องการฮีโร่มาช่วย ไปหาที่กิลด์กัน!', 'We need heroes to fix it. Let us find some at the Guild!')], go, 'guild');
   if (r.runs || r.arena) {
     if (r.arena) return;
@@ -684,7 +727,7 @@ export async function guildAction(a: string, i: string): Promise<{ goto?: string
   switch (a) {
     case 'gtRetry': loadRoster(H.render); void FU.loadFarm(H.render); return {};
     case 'gtTalk': case 'gtShown': return { goto: overNext() };
-    case 'gtGo': if (i === 'arena' && roster?.arena) { H.startRun(); return {}; } return { goto: i };
+    case 'gtGo': if (i === SC.RESTART) { location.assign('/showcase'); return {}; } if (i === 'arena' && roster?.arena) { H.startRun(); return {}; } return { goto: i };
     case 'gtTab': tab = i === 'call' ? 'call' : 'pick'; return {};
     case 'gtHero': open = i; naming = false; sfx('pickup'); return {};
     case 'gtName': naming = true; setTimeout(() => document.querySelector<HTMLInputElement>('#gt-name')?.focus(), 60); return {};
@@ -755,6 +798,7 @@ export async function guildAction(a: string, i: string): Promise<{ goto?: string
         if (!g) return {};
         const r = await op({ op: 'buy', id: i, price: g.price });
         MK.take(r.market);
+        mark('did-buy');
         const h = heroBy(r.got ?? '');
         if (h) show = MK.boughtShow(menv(), h);
         sfx('champion');
@@ -767,6 +811,7 @@ export async function guildAction(a: string, i: string): Promise<{ goto?: string
         if (!o) return {};
         const gone = nm(heroBy(o.from)!);
         await op({ op: 'ritual', ...o });
+        mark('did-ritual');
         sfx('unlock');
         await RT.play(reducedMotion());
         const h = heroBy(o.hero);
@@ -810,6 +855,12 @@ setInterval(() => {
     loadRoster(H.render);
   }
 }, 1000);
+// the showcase's clock is fast: yards fill and stars get ready while the player looks (a town of hours needs no such tick)
+setInterval(() => {
+  if (document.hidden || !roster?.showcase || talk || show || naming || !document.querySelector('#panel > .gt') || document.querySelector('#panel .toast, #panel > .gp-hatch, #panel > .gp-wardrobe, .gp-gone')) return;
+  if (document.querySelector('#panel > .gp') && lastPage && isYard(lastPage)) void FU.loadFarm(H.render);
+  else H.render();
+}, 2500);
 // training counts on while its page is open
 setInterval(() => {
   if (document.hidden || !document.querySelector('#panel > .gp-training') || document.querySelector('#panel .toast')) return;

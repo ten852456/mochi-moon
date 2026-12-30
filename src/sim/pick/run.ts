@@ -146,6 +146,8 @@ export type Hand =
   | { do: 'blind'; queue: Placed[]; now: Placed };
 
 export interface PickRun {
+  /** a shorter run needs this many wins (the showcase); none = WIN_TARGET */
+  target?: number;
   hero: string;
   /** the costume it was chosen in: a picture only, no rule reads it (types.ts Build.look) */
   look?: number;
@@ -809,6 +811,8 @@ export function foeRun(round: number, seed: number, heroes: readonly string[] = 
   return f;
 }
 
+/** wins that finish the run */
+export const winsNeeded = (s: Pick<PickRun, 'target'>) => s.target ?? WIN_TARGET;
 export const winCoins = (s: PickRun) => COINS_WIN + (has(s, 'bounty') ? NUM.bounty : 0);
 /** without a skill and without a pick there is no other way on: the fight is open, and probably lost */
 export const canFight = (s: PickRun) => s.picks <= 0 || s.board.some((k) => k?.kind === 'skill');
@@ -826,6 +830,8 @@ function questDone(s: PickRun, d: Deal, won: boolean, foe: string, ticks: number
   }
 }
 
+/** the seed of this round's fight */
+export const fightSeed = (s: Pick<PickRun, 'seed' | 'round'>) => hashSeed(s.seed, 'fight', s.round);
 /**
  * Fight this round's opponent and go on: HP, wins, coins, the next round or the end. `foe` is another player's saved
  * board of the same round; without one a bot that played the same rules stands in.
@@ -834,7 +840,7 @@ export function fight(s: PickRun, foe: Team = teamOf(foeRun(s.round, hashSeed(s.
   if (s.phase !== 'pick') return 'empty';
   if (s.hand) return 'busy';
   if (!canFight(s)) return 'empty';
-  const replay: Replay = { a: teamOf(s), b: foe, seed: hashSeed(s.seed, 'fight', s.round), round: s.round };
+  const replay: Replay = { a: teamOf(s), b: foe, seed: fightSeed(s), round: s.round };
   const r = teamFight(replay.a, foe, replay.seed, s.round);
   const won = r.winner === 0;
   const safe = r.winner === 1 ? deal(s, 'safeNight') : undefined;
@@ -862,7 +868,7 @@ export function fight(s: PickRun, foe: Team = teamOf(foeRun(s.round, hashSeed(s.
     return false;
   });
   const info: FightInfo = { won, draw: r.winner === -1, secs: Math.round(r.ticks / 10), foe: foe.hero, lost, ...(quests.length ? { quests } : {}), replay };
-  if (s.wins >= WIN_TARGET) s.phase = 'won';
+  if (s.wins >= winsNeeded(s)) s.phase = 'won';
   else if (s.hp <= 0) s.phase = 'dead';
   else beginRound(s);
   return info;

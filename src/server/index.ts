@@ -15,6 +15,8 @@ import { handleFarmGet, handleFarmOps, handleFeed, handleHatch } from './routes/
 import { handleRankedOffer } from './routes/ranked';
 import { handleSprintStart } from './routes/sprint';
 import { handlePickAct, handlePickGet, handlePickStart } from './routes/pick';
+import { SHOWCASE } from './game/roster';
+import { showcasePage } from './http/showcase';
 import { handleHeroBoard, handleHeroMarket, handleRosterGet, handleRosterOp } from './routes/roster';
 import { handleEventGet } from './routes/event';
 import { handleDefenseGet, handleDefenseSeen } from './routes/defense';
@@ -248,6 +250,12 @@ const server = createServer(async (req, res) => {
       const body = withKeyedRpc(await readFile(join(DIST, 'chain.json'), 'utf8'), process.env);
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       return res.end(body);
+    }
+    // the showcase opens in its town; /showcase is a new game for the next visitor
+    const show = SHOWCASE && req.method === 'GET' ? showcasePage(url) : null;
+    if (show) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(show);
     }
     await serveStatic(
       DIST, req, res, req.url ?? '/',

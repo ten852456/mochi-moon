@@ -259,9 +259,9 @@ export function linkChime(links = 1) {
  * bubble pop when a shield breaks, a heal chime and a rising chain note (+2 semitones per chain step).
  * Each is a handful of short-lived Web Audio nodes; throttled per kind and overall so fast forward stays light.
  */
-export type FightSound = 'squish' | 'thump' | 'bell' | 'crack' | 'shatter' | 'sizzle' | 'whoosh' | 'pop' | 'heal' | 'chain' | 'coin';
+export type FightSound = 'wrong' | 'squish' | 'thump' | 'bell' | 'crack' | 'shatter' | 'sizzle' | 'whoosh' | 'pop' | 'heal' | 'chain' | 'coin';
 const SYNTH_GAP: Record<FightSound, number> = {
-  squish: 45, thump: 70, bell: 90, crack: 90, shatter: 120, sizzle: 160, whoosh: 70, pop: 90, heal: 120, chain: 60, coin: 30,
+  wrong: 120, squish: 45, thump: 70, bell: 90, crack: 90, shatter: 120, sizzle: 160, whoosh: 70, pop: 90, heal: 120, chain: 60, coin: 30,
 };
 let noiseBuf: AudioBuffer | null = null;
 let synthRecent: number[] = [];
@@ -323,6 +323,13 @@ export function fightSfx(kind: FightSound, opts: { pitch?: number; vol?: number 
   };
   let len = 0.3;
   switch (kind) {
+    case 'wrong': // not here: two short low buzzes, the second one lower
+      for (const [f, at] of [[196, 0], [147, 0.13]] as const) {
+        tone('square', f, f * 0.94, at, 0.2, 0.14);
+        tone('triangle', f / 2, f / 2, at, 0.5, 0.16);
+      }
+      len = 0.4;
+      break;
     case 'squish': // soft mochi squish: a short dropping blob + a muffled pat
       tone('sine', 260, 95, 0, 0.55, 0.13, 0.1);
       tone('triangle', 520, 180, 0, 0.12, 0.07);

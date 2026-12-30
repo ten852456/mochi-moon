@@ -16,6 +16,7 @@ Needs **Node.js 22+**.
 npm install
 npm run dev          # game server on :8787 + live-reload client on :5173 → http://localhost:5173
 npm run build && npm start   # the way it is hosted: one server that also serves the built pages → :8787
+npm run build && npm run showcase   # the new town in ~15 minutes, taught by Knight Mochi (own saves) → :18490/showcase  (docs/SHOWCASE.md)
 ```
 
 Pages: `/` landing, `/play` the game, `/wiki` the game wiki, `/playtest` the guide for playtesters, `/admin` back

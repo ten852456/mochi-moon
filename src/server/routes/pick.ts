@@ -16,7 +16,8 @@ import { foeRound } from '../../shared/roster';
 import { cleanId, cleanName } from '../game/validate';
 import { bad, type Res } from '../http/http';
 import { PICK_TEAMS_PER_ROUND, db, save, type PickRec, type PickTeam } from '../store';
-import { TOWN_LOOP, rosterRec } from '../game/roster';
+import { SHOW_WINS, showFoe } from '../../shared/showcase';
+import { SHOWCASE, TOWN_LOOP, rosterRec } from '../game/roster';
 import { enterArena, leaveArena } from './roster';
 import { allow } from './site';
 
@@ -64,6 +65,7 @@ export function handlePickStart(raw: unknown, ip: string): Res {
     if (no) return bad(no, 409);
   }
   const r: PickRec = (db.pickRuns[playerId] = { id: randomUUID(), v: PICK_VERSION, n: 0, run: newPickRun(type, newSeed()), ...(TOWN_LOOP ? { hero: body.hero } : {}), met: [], t: Date.now() });
+  if (SHOWCASE) r.run.target = SHOW_WINS;
   // the costume is only a picture; the top numbers mean "worn look" in the client (chibi.ts MY_LOOK)
   const look = body.look;
   if (typeof look === 'number' && Number.isInteger(look) && look > 0 && look < 0xfffffff0) r.run.look = look;
@@ -99,8 +101,8 @@ export function handlePickAct(raw: unknown, ip: string): Res {
     // before the first trained hero the opponents are weaker (shared/roster.ts foeRound), and only bots
     const trained = r.hero ? (rosterRec(playerId)?.wins ?? 0) : 1;
     const at = foeRound(round, trained);
-    const foe = trained ? findTeam(playerId, r) : null;
-    const f = fight(s, foe?.team ?? teamOf(foeRun(at, newSeed())));
+    const foe = trained && !SHOWCASE ? findTeam(playerId, r) : null;
+    const f = fight(s, foe?.team ?? (SHOWCASE ? showFoe(s, newSeed()) : teamOf(foeRun(at, newSeed()))));
     if (!f || typeof f === 'string') return { status: 400, json: { error: 'not possible now', code: f, run: view(r) } };
     result = { ...f, name: foe?.name ?? '', ai: !foe };
     if (foe) r.met.push(foe.id);

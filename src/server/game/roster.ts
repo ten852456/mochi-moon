@@ -7,6 +7,8 @@ import { db } from '../store';
 
 /** the new town: single heroes, the Guild, Hex as the only Arena mode. Needs the Hex mode too */
 export const TOWN_LOOP = process.env.TOWN_LOOP === 'on' && process.env.PICK_MODE === 'on';
+/** the 15-minute showcase of that town (src/shared/showcase.ts, `npm run showcase`) */
+export const SHOWCASE = TOWN_LOOP && process.env.SHOWCASE === 'on';
 export const rosterRec = (playerId: string): Roster | undefined => (Object.hasOwn(db.rosters, playerId) ? db.rosters[playerId] : undefined);
 /** the hero whose Arena run is open */
 export function inArena(playerId: string): string | null {

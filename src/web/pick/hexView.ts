@@ -81,16 +81,18 @@ const comeFrom = (x: number, y: number) => {
  * A finished build on its hexagons, as large as its place allows: only the part of the board it stands on is shown.
  * Point at a hexagon (or tap it) to read it. Skills carry data-i, their number in the fight's build.
  * `live`: in a battle, with a cooldown ring around each skill (--p, 0 to 1) instead of the level dots.
+ * `full`: the whole board with its empty hexagons, as in the skill tree.
  * `ix`: a tap opens the full page of this build (inspectable() in features/guild/inspect.ts). `sel`: on that page, the
  * picked hexagon; each one is a button there.
  */
-export function hexBoard(t: Pick<Team, 'board' | 'cursedToo'>, { live = false, ix, sel }: { live?: boolean; ix?: string; sel?: number } = {}): string {
+export function hexBoard(t: Pick<Team, 'board' | 'cursedToo'>, { live = false, full = false, ix, sel }: { live?: boolean; full?: boolean; ix?: string; sel?: number } = {}): string {
   const on = HEXES.map((_, i) => i).filter((i) => t.board[i]);
   if (!on.length) return '';
   const links = linksOf(t.board, t.cursedToo);
   const runes = runesOf(links);
   const inRune = new Set(runes.flatMap((x) => x.hexes));
-  const [xs, ys] = [on.map((i) => hexPos(i)[0]), on.map((i) => hexPos(i)[1])];
+  const shown = full ? HEXES.map((_, i) => i) : on;
+  const [xs, ys] = [shown.map((i) => hexPos(i)[0]), shown.map((i) => hexPos(i)[1])];
   const [x0, x1, y0, y1] = [Math.min(...xs) - HW / 2, Math.max(...xs) + HW / 2, Math.min(...ys) - HH / 2, Math.max(...ys) + HH / 2];
   const [r, y] = live ? [31, 0] : [27, -8];
   askSky();

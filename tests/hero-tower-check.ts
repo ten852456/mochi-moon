@@ -94,9 +94,10 @@ ok(op({ op: 'climb', team: ['knight#1', 'witch#2', 'sage#9'] }).status === 409, 
 ok(op({ op: 'climb', team: ['knight#1', 'witch#2', 'nobody#1'] }).status === 409, 'a stranger in the Tower');
 ok(op({ op: 'home' }).status === 409, 'home from nowhere');
 op({ op: 'train', hero: 'witch#2' });
+ok(op({ op: 'climb', team: keys }).j.error === 'hero already in training' && !db.rosters[p].tower?.climb && db.rosters[p].heroes[1].at, 'up the Tower from training');
+op({ op: 'rest', hero: 'witch#2' });
 const go = op({ op: 'climb', team: keys });
 ok(go.status === 200 && go.j.roster.tower.climb.floors.length === 0 && !JSON.stringify(go.j).includes('"seed"'), 'the climb is shown before it happens');
-ok(!db.rosters[p].heroes[1].at, 'still at the Training Ground');
 ok(op({ op: 'climb', team: keys }).status === 409, 'two climbs');
 ok(op({ op: 'train', hero: 'witch#2' }).status === 409, 'training up in the Tower');
 const c = db.rosters[p].tower!.climb!;

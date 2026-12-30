@@ -58,6 +58,11 @@ function towerView(r: G.Roster, now: number) {
     } : null,
   };
 }
+/** One job at a time: why this hero cannot start something new now, or null. (The Arena takes rookies only, everything else here trained heroes.) */
+function busy(r: G.Roster, f: F.FarmState, h: G.Hero | undefined): string | null {
+  const d = h && G.doing(r, h, { arena: false, work: !!F.heroBusy(f, G.keyOf(h)) });
+  return d ? G.BUSY[d] : null;
+}
 /** Three trained heroes set off. Returns why not, or null. */
 function startClimb(r: G.Roster, f: F.FarmState, keys: unknown, now: number): string | null {
   if (!Array.isArray(keys) || keys.length !== H.TEAM || new Set(keys).size !== H.TEAM) return 'bad op';
@@ -65,10 +70,9 @@ function startClimb(r: G.Roster, f: F.FarmState, keys: unknown, now: number): st
   const team = keys.map((k) => G.heroAt(r, k));
   if (team.some((h) => !h)) return 'hero not owned';
   if (team.some((h) => !h!.st)) return 'hero not trained yet';
-  if (team.some((h) => h!.sale)) return 'hero is for sale';
   for (const h of team as G.Hero[]) {
-    delete h.at; // they leave the Training Ground; what they learned is counted
-    if (F.heroBusy(f, G.keyOf(h))) recall(f, G.keyOf(h), now);
+    const no = busy(r, f, h);
+    if (no) return no;
   }
   const climbers = (team as G.Hero[]).map(H.climberOf);
   r.tower = { top: 0, runs: 0, ...r.tower, climb: { v: H.HERO_TOWER_V, at: now, team: climbers, floors: H.climb(climbers, newSeed()) } };
@@ -189,9 +193,8 @@ export function handleRosterOp(raw: unknown, ip: string): Res {
     extra.call = G.rollCall(odds, randomInt(0, 2 ** 31) / 2 ** 31);
     f.owned.push(extra.call);
   } else if (op.op === 'train') {
-    const no = G.startTraining(r, op.hero, now);
+    const no = busy(r, f, G.heroAt(r, op.hero)) ?? G.startTraining(r, op.hero, now);
     if (no) return bad(no, 409);
-    if (F.heroBusy(f, op.hero as string)) recall(f, op.hero as string, now);
   } else if (op.op === 'rest') {
     const h = G.heroAt(r, op.hero);
     if (h?.at === undefined) return bad('hero not in training', 409);
@@ -236,9 +239,8 @@ export function handleRosterOp(raw: unknown, ip: string): Res {
       if (typeof got === 'string') return bad(got, 409);
       extra.got = G.keyOf(got);
     } else if (op.op === 'sell') {
-      const no = sell(r, op.hero, op.price, saleId(), now);
+      const no = busy(r, f, G.heroAt(r, op.hero)) ?? sell(r, op.hero, op.price, saleId(), now);
       if (no) return bad(no, 409);
-      if (F.heroBusy(f, op.hero as string)) recall(f, op.hero as string, now);
     } else {
       const h = G.heroAt(r, op.hero);
       if (!h?.sale) return bad('hero is not for sale', 409);
@@ -248,9 +250,8 @@ export function handleRosterOp(raw: unknown, ip: string): Res {
     if (!r.five) return bad('the Ritual is closed', 409);
     if (dustOf(playerId) < RITUAL_COST) return bad('not enough resources', 409);
     const from = op.from as string;
-    const no = ritual(r, op.hero, from, op.trait);
+    const no = busy(r, f, G.heroAt(r, op.hero)) ?? busy(r, f, G.heroAt(r, from)) ?? ritual(r, op.hero, from, op.trait);
     if (no) return bad(no, no === 'bad op' ? 400 : 409);
-    if (F.heroBusy(f, from)) recall(f, from, now);
     forget(f, from);
     moveDust(playerId, -RITUAL_COST, now);
     ledgerAdd('stardust', 'burn', RITUAL_COST);
@@ -262,7 +263,7 @@ export function handleRosterOp(raw: unknown, ip: string): Res {
   return { status: 200, json: { roster: view(playerId, f, now), farm: farmView(f, playerId, now), ...extra } };
 }
 
-/** The hero goes into the Arena: only a rookie, who stops working in town. Returns why not, or null. */
+/** The hero goes into the Arena: only a rookie, and not one who works in town now. Returns why not, or null. */
 export function enterArena(playerId: string, key: string): string | null {
   const now = Date.now();
   const r = rosterRec(playerId);
@@ -270,8 +271,7 @@ export function enterArena(playerId: string, key: string): string | null {
   const f = farmOf(playerId, now, false);
   if (!h || !f) return 'hero not owned';
   if (h.st) return 'hero already trained';
-  if (F.heroBusy(f, key)) recall(f, key, now);
-  return null;
+  return busy(r, f, h);
 }
 
 /** The hero's run is over (server only): trained or gone, and the run's stardust and egg. */

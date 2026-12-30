@@ -103,7 +103,9 @@ const ruined = (b: FarmBuilding) => (FU.farm?.lv[b] ?? 0) <= F.RUIN_LV;
 const jobOf = (key: string): FarmBuilding | null => YARDS.find((b) => FU.farm?.jobs[b].some((j) => j.hero === key)) ?? null;
 const away = (key: string) => roster?.arena?.hero === key;
 const climbs = (key: string) => !!roster?.tower.climb?.team.some((h) => `${h.t}#${h.n}` === key);
-const free = (h: G.Hero) => !jobOf(G.keyOf(h)) && !away(G.keyOf(h)) && !climbs(G.keyOf(h)) && h.at === undefined && !h.sale;
+/** what they do now, one job at a time (the server's own rule); null = free */
+const doing = (h: G.Hero): G.Doing | null => (climbs(G.keyOf(h)) ? 'tower' : G.doing({}, h, { arena: away(G.keyOf(h)), work: !!jobOf(G.keyOf(h)) }));
+const free = (h: G.Hero) => !doing(h);
 const rookies = () => (roster?.heroes ?? []).filter((h) => !h.st);
 /** the heroes as they are now: training goes on since the server's answer (the server counts for real) */
 function live(): G.Hero[] {
@@ -113,8 +115,8 @@ function live(): G.Hero[] {
   return heroes;
 }
 const heroBy = (key: string) => live().find((h) => G.keyOf(h) === key);
-/** trained, below 5 stars, not in training yet */
-const canTrain = () => live().filter((h) => h.st > 0 && h.st < G.MAX_STARS && h.at === undefined && !h.sale && !climbs(G.keyOf(h)));
+/** trained and below 5 stars, and free to start */
+const canTrain = () => live().filter((h) => h.st > 0 && h.st < G.MAX_STARS && free(h));
 const wait = () => FU.fmtDur(gotAt + (roster?.nextPickIn ?? 0) - Date.now());
 const SEEN = () => `mochi.gt2.${M.playerId()}`;
 const once = (k: string) => (mem(SEEN()) ?? '').split(' ').includes(k);
@@ -139,7 +141,7 @@ export const locks = (): Record<string, string> =>
   Object.fromEntries(['board', 'hatch', 'wardrobe', 'tower', 'market', 'training', 'ritual'].flatMap((b) => { const l = lockOf(b); return l ? [[b, l]] : []; }));
 
 // ---------- the goal card: one thing at a time ----------
-interface Goal { t: string; btn: string; go: string }
+interface Goal { t: string; btn: string; go: string; }
 function goal(): Goal | null {
   const f = FU.farm;
   const r = roster;
@@ -225,16 +227,32 @@ const fullOf = (h: G.Hero): Subject => ({
   ],
 });
 const traitHTML = (t: G.TraitId) => `<span class="gt-tr r${G.TRAITS[t].r}">${esc(G.TRAITS[t].name())}</span>`;
+const WORK: Record<FarmBuilding, () => string> = { lumber: () => L('ตัดไม้', 'chopping wood'), mine: () => L('ขุดแร่', 'mining ore'), shrine: () => L('เก็บคริสตัล', 'at the Shrine') };
+/** "Currently in the Tower", or "Free" */
 function status(h: G.Hero): string {
+  const d = doing(h);
+  if (!d) return L('ว่าง', 'Free');
+  const what = { arena: () => L('สู้ในสนามประลอง', 'in the Arena'), tower: () => L('ปีนหอคอย', 'in the Tower'), sale: () => L('วางขาย', 'for sale'), training: () => L('ฝึก', 'in training'), work: () => WORK[jobOf(G.keyOf(h))!]() }[d]();
+  return L(`กำลัง${what}`, `Currently ${what}`);
+}
+/** the button that frees them from what they do now (from the Arena and the Tower they come back by themselves) */
+function freeBtn(h: G.Hero): string {
   const k = G.keyOf(h);
-  const b = jobOf(k);
-  return away(k) ? L('อยู่ในสนามประลอง', 'In the Arena') : climbs(k) ? L('อยู่ในหอคอย', 'In the Tower') : h.sale ? L('วางขายอยู่', 'For sale') : h.at !== undefined ? L('กำลังฝึก', 'In training') : b ? L(`ทำงานที่${bname(b)}`, `At the ${bname(b)}`) : L('ว่าง', 'Free');
+  const d = doing(h);
+  return d === 'work' ? `<button class="primary" data-a="farmRecall" data-i="${k}">${L('เรียกกลับจากงาน', 'Call back from work')}</button>`
+    : d === 'training' ? `<button class="primary" data-a="gtRest" data-i="${k}">${L('หยุดฝึก', 'Stop training')}</button>`
+    : d === 'sale' ? `<button class="primary" data-a="gtSell">${L('ดูที่ตลาด', 'See it at the Market')}</button>` : '';
 }
 const levelText = (h: G.Hero) => (h.st >= G.MAX_STARS ? L('สูงสุด', 'Max') : h.st ? `Lv ${h.lv}` : '');
 /** a hero as a button: the same card on every page (`foot`: what this page adds) */
 function card(h: G.Hero, attr: string, foot = '', on = false): string {
   return `<button class="hc${h.st ? '' : ' rk'}${on ? ' on' : ''}" id="hc-${h.t}-${h.n}" style="--c:${LINE_COLORS[typeOf(h.t)]}" ${attr}><span class="hc-t">${esc(LINE_NAME[typeOf(h.t)])}</span>${H.art(G.keyOf(h))}<b>${esc(nm(h))}</b>${P.starRow(h.st)}${h.st ? `<small class="hc-lv">${levelText(h)}</small>` : ''}${foot}</button>`;
 }
+/** the same card where a hero is chosen for something: one who is busy is dimmed and says with what. `look`: they can still be looked at */
+const pick = (h: G.Hero, attr: string, foot = '', on = false, look = false): string =>
+  free(h) ? card(h, attr, foot, on) : card(h, `${attr} data-busy ${look ? '' : 'disabled'}`, `<small class="hc-s">${esc(status(h))}</small>`, on);
+/** free heroes first */
+const freeFirst = (a: G.Hero, b: G.Hero) => Number(!free(a)) - Number(!free(b));
 const byPower = (a: G.Hero, b: G.Hero) => b.st - a.st || G.powerOf(b) - G.powerOf(a) || a.n - b.n;
 const statName = (k: G.Stat) => ({ hp: L('เลือด', 'HP'), atk: L('โจมตี', 'Attack'), def: L('ป้องกัน', 'Defense') })[k];
 const STAT_ICON: Record<G.Stat, string> = { hp: '❤️', atk: '⚔️', def: '🛡️' };
@@ -276,7 +294,7 @@ let look = 0;
 let lookCall: string | null = null;
 let lastPage: string | null = null;
 const PLACES = ['guild', 'hall', 'arena', 'training', 'tower', 'board', 'market', 'ritual'];
-const env = (): W.Env => ({ r: roster!, gotAt, heroes: live(), nm: (h) => h.name ?? heroName(h.t), art: H.art, card, status, scene: H.tower, redraw: H.render });
+const env = (): W.Env => ({ r: roster!, gotAt, heroes: live(), nm: (h) => h.name ?? heroName(h.t), art: H.art, card: pick, free, scene: H.tower, redraw: H.render });
 const menv = (): MK.Env => ({ ...env(), stats: (h) => statsHTML(h), traits: traitsHTML, trait: traitHTML, skills: buildHTML });
 
 /** A landmark was tapped that has no page yet: Knight Mochi says why (true = handled). */
@@ -392,23 +410,23 @@ const traitsHTML = (h: G.Hero) => `<div class="trs">${G.TRAIT_STARS.map((s, k) =
 function hallPage(spot?: NonNullable<ReturnType<typeof W.placing>>): P.Page {
   const r = roster!;
   const f = FU.farm!;
-  const list = live().filter((x) => !spot || (x.st > 0 && !x.sale)).sort(byPower);
+  const list = live().filter((x) => !spot || x.st > 0).sort((a, b) => (spot ? freeFirst(a, b) : 0) || byPower(a, b));
   const h = list.find((x) => G.keyOf(x) === open) ?? list[0];
   const n = r.next;
   /** where a hero stands on the stage already, else what they do now */
-  const doing = (x: G.Hero) => (spot?.team.includes(G.keyOf(x)) ? L('อยู่ในทีม', 'In the team') : status(x));
+  const now = (x: G.Hero) => (spot?.team.includes(G.keyOf(x)) ? L('อยู่ในทีม', 'In the team') : status(x));
   const book = `<div class="picks"><b>${L('สมุดฮีโร่', 'Hero book')}</b>${spot ? '' : `<span class="bk-n">${list.length}/${r.cap}</span>`}</div>
-    <div class="shelf">${list.map((x) => card(x, `data-a="gtHero" data-i="${G.keyOf(x)}" aria-pressed="${x === h}"`, `<small class="hc-s">${esc(doing(x))}</small>`, x === h)).join('')}${'<span class="hc no" aria-hidden="true"></span>'.repeat(spot ? 0 : Math.max(0, r.cap - list.length))}</div>
+    <div class="shelf">${list.map((x) => (spot ? pick : card)(x, `data-a="gtHero" data-i="${G.keyOf(x)}" aria-pressed="${x === h}"`, `<small class="hc-s">${esc(now(x))}</small>`, x === h, true)).join('')}${'<span class="hc no" aria-hidden="true"></span>'.repeat(spot ? 0 : Math.max(0, r.cap - list.length))}</div>
     ${n && !spot ? `<button data-a="gtHall" ${Object.entries(n.cost).every(([k, v]) => f.res[k as F.Res] >= v) ? '' : 'disabled'}>${L(`ขยายเป็น ${n.cap}`, `Room for ${n.cap}`)}<span>${FU.costHTML(n.cost, f.res)}</span></button>` : ''}`;
   if (!h) return { title: bname('hall'), hint: L('เงียบจัง ไปหาฮีโร่ที่กิลด์กัน', 'So quiet. Let us find heroes at the Guild.'), side: book, stage: `<div class="hd none"><button class="primary" data-a="goto" data-i="guild">${L('ไปที่กิลด์', 'Go to the Guild')}</button></div>` };
   const key = G.keyOf(h);
-  const job = jobOf(key);
   const ready = G.starReady(h);
-  const work = spot || away(key) || climbs(key) || h.sale || h.at !== undefined || job ? [] : YARDS.filter((b) => !ruined(b) && f.jobs[b].length < f.slots[b]);
-  const main = spot ? `<button class="${key === spot.now ? '' : 'primary'}" data-a="twHero" data-i="${key}">${key === spot.now ? L('ออกจากเวที', 'Take off the stage') : L(`วางตำแหน่ง${spot.place}`, `Put in the ${spot.place.toLowerCase()}`)}</button>`
-    : h.sale ? `<button class="primary" data-a="gtSell">${L('ดูที่ตลาด', 'See it at the Market')}</button>`
+  const work = spot || !free(h) ? [] : YARDS.filter((b) => !ruined(b) && f.jobs[b].length < f.slots[b]);
+  const main = spot ? !free(h) ? freeBtn(h) : `<button class="${key === spot.now ? '' : 'primary'}" data-a="twHero" data-i="${key}">${key === spot.now ? L('ออกจากเวที', 'Take off the stage') : L(`วางตำแหน่ง${spot.place}`, `Put in the ${spot.place.toLowerCase()}`)}</button>`
+    : h.sale ? freeBtn(h)
     : ready ? starBtn(h, L('รับดาวใหม่', 'Take the new star'))
     : away(key) ? `<button class="primary" data-a="gtRun">${L('แข่งต่อ', 'Continue the run')}</button>`
+    : jobOf(key) ? freeBtn(h)
     : !h.st ? `<button class="primary" data-a="gtArena" data-i="${key}">${L('ไปสนามประลอง', 'Take to the Arena')}</button>`
     : climbs(key) ? `<button class="primary" data-a="goto" data-i="tower">${L('ไปที่หอคอย', 'Open the Tower')}</button>`
     : h.st < G.MAX_STARS && h.at === undefined ? `<button class="primary" data-a="gtTrain" data-i="${key}">${L('ส่งไปฝึก', 'Send to training')}</button>` : '';
@@ -426,8 +444,8 @@ function hallPage(spot?: NonNullable<ReturnType<typeof W.placing>>): P.Page {
         <div class="hd-t">${tag}<span class="hc-t">${esc(h.name ? `${heroName(h.t)} · ${LINE_NAME[typeOf(h.t)]}` : LINE_NAME[typeOf(h.t)])}</span></div>
         ${P.starRow(h.st, 'big')}${h.st ? xpBar(h) : ''}<small>${esc(status(h))}</small>
         <div class="hd-a">${main}
-          ${spot ? '' : h.at !== undefined ? `<button data-a="gtRest" data-i="${key}">${L('หยุดฝึก', 'Stop training')}</button>` : job ? `<button data-a="farmRecall" data-i="${key}">${L('เรียกกลับจากงาน', 'Call back from work')}</button>` : ''}
-          ${!spot && h.st && !h.sale && !climbs(key) && !lockOf('market') ? `<button data-a="gtSell" data-i="${key}">${L('ขายที่ตลาด', 'Sell at the Market')}</button>` : ''}
+          ${!spot && (h.at !== undefined || (ready && jobOf(key))) ? freeBtn(h).replace(' class="primary"', '') : ''}
+          ${!spot && h.st && free(h) && !lockOf('market') ? `<button data-a="gtSell" data-i="${key}">${L('ขายที่ตลาด', 'Sell at the Market')}</button>` : ''}
           ${work.length ? `<div class="to"><small>${L('ส่งไปทำงาน', 'Send to work')}</small>${work.map((b) => `<button data-a="farmSend" data-i="${b}" data-h="${key}" title="${esc(bname(b))}" aria-label="${esc(L(`ส่งไป${bname(b)}`, `Send to the ${bname(b)}`))}">${FU.resIcon(F.RES_OF[b])}</button>`).join('')}</div>` : ''}</div>
       </div>
       <div class="hd-r">
@@ -470,7 +488,8 @@ function yardPage(b: FarmBuilding): P.Page {
   const up = (label: string, first: boolean) => `<button ${first ? 'class="primary"' : ''} data-a="farmUpgrade" data-i="${b}" ${can ? '' : 'disabled'}>${label}<span>${FU.costHTML(cost, have)}</span></button>`;
   if (ruined(b)) return { title: bname(b), cls: 'ruin', hint: can ? L('พังหมดเลย! มาซ่อมกัน', 'What a mess! Let us repair it.') : L('ต้องมีไม้ก่อน ให้ฮีโร่ไปตัดไม้', 'We need wood first. Heroes at the Lumber Yard can get it.'), stage: house, side: `<p class="mk">${FU.resIcon(res)} ${MAKES[b]()}</p>${up(L('ซ่อม', 'Repair'), true)}` };
   const ready = jobs.reduce((a, j) => a + j.ready, 0);
-  const idle = live().filter(free);
+  const others = live().filter((h) => jobOf(G.keyOf(h)) !== b).sort((x, y) => freeFirst(x, y) || byPower(x, y));
+  const idle = others.filter(free);
   const room = f.slots[b] - jobs.length;
   return {
     title: `${bname(b)} <small>Lv ${lv}</small>`,
@@ -478,7 +497,7 @@ function yardPage(b: FarmBuilding): P.Page {
       : jobs.every((j) => j.fill >= 1) ? L('เต็มแล้ว! เก็บเลย', 'It is full. Collect it!') : ready ? L('เก็บได้แล้ว!', 'Something is ready!') : L('พวกเขาทำงานต่อ แม้คุณไม่อยู่', 'They keep working while you are away.'),
     stage: `${house}<div class="ws-row">${jobs.map((j) => spot(j.hero, H.art(j.hero), P.PROP[b], `<b>${FU.resIcon(res)} ${j.ready}</b><span class="bar"><i style="width:${Math.round(j.fill * 100)}%"></i></span><small>${j.fill >= 1 ? L('เต็ม', 'Full') : FU.fmtDur(j.fullIn)}</small>`,
       `<button data-a="farmRecall" data-i="${j.hero}" aria-label="${esc(L(`เรียก ${heroName(F.heroType(j.hero))} กลับ`, `Call ${heroName(F.heroType(j.hero))} back`))}">${L('เรียกกลับ', 'Call back')}</button>`, j.fill >= 1 ? 'full' : '')).join('')}${Array.from({ length: Math.max(0, room) }, (_, i) => freeSpot(i)).join('')}</div>`,
-    tray: { t: L('ฮีโร่ว่าง', 'Free heroes'), cards: idle.map((h) => card(h, `data-a="farmSend" data-i="${b}" data-h="${G.keyOf(h)}" ${room > 0 ? '' : 'disabled'}`)), none: L('ไม่มีฮีโร่ว่าง', 'No free hero') },
+    tray: { t: L('ส่งไปทำงาน', 'Send to work'), cards: others.map((h) => pick(h, `data-a="farmSend" data-i="${b}" data-h="${G.keyOf(h)}" ${room > 0 ? '' : 'disabled'}`)), none: L('ไม่มีฮีโร่ว่าง', 'No free hero') },
     side: `<p class="mk">${FU.resIcon(res)} ${MAKES[b]()}</p>
       <button class="primary big" data-a="farmCollect" data-i="${b}" ${ready ? '' : 'disabled'}>${L('เก็บ', 'Collect')}<span>${FU.resIcon(res)} ${ready}</span></button>
       ${lv < F.maxLvOf(b) ? up(L(`อัปเป็น Lv ${lv + 1}`, `Upgrade to Lv ${lv + 1}`), false) : ''}
@@ -489,38 +508,39 @@ function yardPage(b: FarmBuilding): P.Page {
 function trainingPage(): P.Page {
   const heroes = live();
   const here = G.training({ heroes });
-  const idle = canTrain().sort((a, b) => Number(!!jobOf(G.keyOf(a))) - Number(!!jobOf(G.keyOf(b))) || byPower(a, b));
+  const others = heroes.filter((h) => h.st > 0 && h.st < G.MAX_STARS && h.at === undefined).sort((a, b) => freeFirst(a, b) || byPower(a, b));
+  const idle = others.filter(free);
   const room = G.TRAIN_PLACES - here.length;
   const ready = here.find(G.starReady);
   return {
     title: bname('training'),
-    hint: ready ? L(`${nm(ready)} พร้อมแล้ว! แตะเพื่อรับดาว`, `${nm(ready)} is ready. Give them the star!`) : here.length ? L('เลเวล 10 ได้ดาวใหม่ แล้วเริ่มเลเวล 1 อีกครั้ง', 'Level 10 gives a new star. Then it starts again at level 1.') : idle.length ? L('แตะฮีโร่ ให้ไปซ้อมกับหุ่น', 'Tap a hero to train on a dummy.') : L('ที่นี่รับฮีโร่ที่มีดาวแล้ว ไปชิงดาวที่สนามประลอง', 'Heroes with a star train here. Win one in the Arena!'),
+    hint: ready ? L(`${nm(ready)} พร้อมแล้ว! แตะเพื่อรับดาว`, `${nm(ready)} is ready. Give them the star!`) : here.length ? L('เลเวล 10 ได้ดาวใหม่ แล้วเริ่มเลเวล 1 อีกครั้ง', 'Level 10 gives a new star. Then it starts again at level 1.') : idle.length ? L('แตะฮีโร่ ให้ไปซ้อมกับหุ่น', 'Tap a hero to train on a dummy.') : others.length ? L('ตอนนี้ไม่มีฮีโร่ว่าง', 'No hero is free right now.') : L('ที่นี่รับฮีโร่ที่มีดาวแล้ว ไปชิงดาวที่สนามประลอง', 'Heroes with a star train here. Win one in the Arena!'),
     stage: `<div class="ws-row">${here.map((h) => {
       const k = G.keyOf(h);
       const up = G.starReady(h);
       return spot(k, H.art(k), P.PROP.training, `${P.starRow(h.st)}${xpBar(h)}<small>${up ? L('พร้อมขึ้นดาว!', 'Star ready!') : L(`ดาวใหม่ใน ${FU.fmtDur(G.trainLeft(h, roster!.speed))}`, `New star in ${FU.fmtDur(G.trainLeft(h, roster!.speed))}`)}</small>`,
         up ? starBtn(h, L('ขึ้นดาว', 'Star up')) : `<button data-a="gtRest" data-i="${k}" aria-label="${esc(L(`ให้ ${nm(h)} หยุดฝึก`, `Stop training ${nm(h)}`))}">${L('หยุด', 'Stop')}</button>`, up ? 'done' : '', levelUp(h));
     }).join('')}${Array.from({ length: room }, (_, i) => freeSpot(i, P.PROP.training)).join('')}</div>`,
-    tray: { t: L('ฮีโร่ที่ฝึกได้', 'Can train'), cards: idle.map((h) => card(h, `data-a="gtTrain" data-i="${G.keyOf(h)}" ${room > 0 ? '' : 'disabled'}`, jobOf(G.keyOf(h)) ? `<small class="hc-s">${esc(status(h))}</small>` : '')), none: L('ไม่มีฮีโร่ที่ฝึกได้ตอนนี้', 'No other hero can train now') },
+    tray: { t: L('ฮีโร่มีดาว', 'Trained heroes'), cards: others.map((h) => pick(h, `data-a="gtTrain" data-i="${G.keyOf(h)}" ${room > 0 ? '' : 'disabled'}`)), none: L('ไม่มีฮีโร่ที่ฝึกได้ตอนนี้', 'No other hero can train now') },
     side: pathHTML(null),
   };
 }
 
 function arenaPage(): P.Page {
   const r = roster!;
-  const list = rookies().filter((h) => !away(G.keyOf(h))).sort((a, b) => Number(!free(a)) - Number(!free(b)) || a.n - b.n);
+  const list = rookies().filter((h) => !away(G.keyOf(h))).sort((a, b) => freeFirst(a, b) || a.n - b.n);
   if (chosen && !list.some((h) => G.keyOf(h) === chosen)) chosen = null;
   const run = r.arena;
   const h = run ? r.heroes.find((x) => G.keyOf(x) === run.hero) : list.find((x) => G.keyOf(x) === chosen);
   const name = h ? heroName(h.t) : '';
   return {
     title: bname('arena'),
-    hint: run ? L(`${name} รออยู่ สู้ต่อกัน!`, `${name} is waiting. Back to the fight!`) : !list.length ? L('ต้องมีมือใหม่ก่อน ไปที่กิลด์กัน', 'We need a rookie. Let us visit the Guild.') : !h ? L('แตะฮีโร่เพื่อดูวิธีสู้ ใครจะชิงดาวแรก', 'Tap a hero to see how they fight. Who will go?') : r.wins ? L(`เอาเลย ${name}!`, `Go, ${name}!`) : L('ครั้งแรกคู่แข่งจะอ่อนกว่าปกติ', 'The first opponents are easier. Good luck!'),
+    hint: run ? L(`${name} รออยู่ สู้ต่อกัน!`, `${name} is waiting. Back to the fight!`) : !list.length ? L('ต้องมีมือใหม่ก่อน ไปที่กิลด์กัน', 'We need a rookie. Let us visit the Guild.') : !h ? L('แตะฮีโร่เพื่อดูวิธีสู้ ใครจะชิงดาวแรก', 'Tap a hero to see how they fight. Who will go?') : !free(h) ? L(`${name} ${status(h)} เรียกกลับก่อนนะ`, `${name} is ${status(h).toLowerCase()}. Call them back first.`) : r.wins ? L(`เอาเลย ${name}!`, `Go, ${name}!`) : L('ครั้งแรกคู่แข่งจะอ่อนกว่าปกติ', 'The first opponents are easier. Good luck!'),
     stage: `<div class="stake w"><b>${L('ชนะ 10 ไฟต์', 'Win 10 fights')}</b>${P.starRow(1)}<span>${L('ดาวแรก', 'First star')}</span><span>${L('พรสวรรค์แรก', 'First trait')}</span><span>${L('เก็บ build ไว้ตลอด', 'Keeps the build')}</span></div>
       <div class="podium" id="pd-${h ? `${h.t}-${h.n}` : 'none'}" style="--c:${h ? LINE_COLORS[typeOf(h.t)] : '#8d83c4'}"><div class="pd-h">${h ? H.art(G.keyOf(h)) : '<span class="who">?</span>'}</div><div class="pd-b"></div>${h ? `<b>${esc(name)}</b>` : ''}${run ? `<small>${L(`รอบ ${run.round} · ชนะ ${run.wins}/10`, `Round ${run.round} · ${run.wins}/10 wins`)}</small>` : ''}</div>
       <div class="stake l"><b>${L('หัวใจหมด', 'No hearts left')}</b><i aria-hidden="true">${icon('heart', 30)}</i><span>${L('ฮีโร่หายไปตลอดกาล', 'Gone forever')}</span></div>`,
-    tray: run ? undefined : { t: L('มือใหม่', 'Rookies'), cards: list.map((x) => card(x, `data-a="gtChoose" data-i="${G.keyOf(x)}" aria-pressed="${G.keyOf(x) === chosen}"`, free(x) ? '' : `<small class="hc-s">${esc(status(x))}</small>`, G.keyOf(x) === chosen)), none: L('ไม่มีมือใหม่', 'No rookies') },
-    side: (h ? aboutHTML(h.t, '', ownStats(h)) : '') + (run ? `<button class="primary big" data-a="gtRun">${L('แข่งต่อ', 'Continue')}</button>` : list.length ? `<button class="primary big" data-a="gtStart" ${h ? '' : 'disabled'}>${h ? L(`${name} เข้าแข่ง`, `Enter with ${name}`) : L('เลือกฮีโร่', 'Choose a hero')}</button>` : `<button class="primary big" data-a="goto" data-i="guild">${L('ไปที่กิลด์', 'Go to the Guild')}</button>`),
+    tray: run ? undefined : { t: L('มือใหม่', 'Rookies'), cards: list.map((x) => pick(x, `data-a="gtChoose" data-i="${G.keyOf(x)}" aria-pressed="${G.keyOf(x) === chosen}"`, '', G.keyOf(x) === chosen, true)), none: L('ไม่มีมือใหม่', 'No rookies') },
+    side: (h ? aboutHTML(h.t, '', ownStats(h)) : '') + (run ? `<button class="primary big" data-a="gtRun">${L('แข่งต่อ', 'Continue')}</button>` : h && !free(h) ? freeBtn(h).replace('"primary"', '"primary big"') : list.length ? `<button class="primary big" data-a="gtStart" ${h ? '' : 'disabled'}>${h ? L(`${name} เข้าแข่ง`, `Enter with ${name}`) : L('เลือกฮีโร่', 'Choose a hero')}</button>` : `<button class="primary big" data-a="goto" data-i="guild">${L('ไปที่กิลด์', 'Go to the Guild')}</button>`),
   };
 }
 
@@ -628,7 +648,7 @@ export function backFromArena(then: (page: string | null) => void) {
 // ---------- buttons ----------
 const ERR_TH: Record<string, string> = {
   'no free training place': 'ที่ฝึกเต็มแล้ว', 'not level 10 yet': 'ยังไม่ถึงเลเวล 10', 'no Guild picks left': 'ใช้สิทธิ์เลือกครบแล้ว', 'Hero Hall is full': 'หอฮีโร่เต็มแล้ว', 'finish an Arena run first': 'จบเกมในสนามประลองก่อน 1 ครั้ง',
-  'already sold': 'ขายไปแล้ว', 'the price changed': 'ราคาเปลี่ยนแล้ว', 'too many heroes for sale': 'ที่ขายเต็มแล้ว', 'hero is for sale': 'ฮีโร่ตัวนี้วางขายอยู่', 'hero is not for sale': 'ฮีโร่ตัวนี้ไม่ได้วางขาย', 'hero is in the Tower': 'ฮีโร่อยู่ในหอคอย', 'price out of range': 'ตั้งราคานี้ไม่ได้',
+  'already sold': 'ขายไปแล้ว', 'the price changed': 'ราคาเปลี่ยนแล้ว', 'too many heroes for sale': 'ที่ขายเต็มแล้ว', 'hero is for sale': 'ฮีโร่ตัวนี้วางขายอยู่', 'hero is not for sale': 'ฮีโร่ตัวนี้ไม่ได้วางขาย', 'hero is in the Tower': 'ฮีโร่อยู่ในหอคอย', 'price out of range': 'ตั้งราคานี้ไม่ได้', 'hero already in training': 'ฮีโร่กำลังฝึกอยู่', 'hero is at work': 'ฮีโร่กำลังทำงานอยู่', 'hero already working': 'ฮีโร่กำลังทำงานอยู่', 'hero is in the Arena': 'ฮีโร่อยู่ในสนามประลอง',
 };
 const errText = (e: unknown) => {
   const m = FU.errText(e);

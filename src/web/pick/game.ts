@@ -29,7 +29,8 @@ export class PickGame {
   /** requests go one after the other; each one names the state it belongs to */
   private line: Promise<unknown> = Promise.resolve();
   private open = 0;
-  constructor(private seed: number | null, private changed: () => void) {}
+  /** `changed`: `run` is another object now. `quiet`: with nothing new in it, the screen already shows what it says */
+  constructor(private seed: number | null, private changed: (quiet: boolean) => void) {}
 
   private async call(path: string, body?: object): Promise<{ status: number; json: Json }> {
     try {
@@ -83,7 +84,7 @@ export class PickGame {
   now(op: Op): Err {
     const x = applyOp(this.run!, op);
     if (typeof x === 'string') return x;
-    if (this.seed === null) void this.send(op).then((a) => a.err && this.changed());
+    if (this.seed === null) void this.send(op).then((a) => this.changed(!a.err));
     return null;
   }
   /** an action the server decides; `then` gets its answer */
@@ -98,7 +99,7 @@ export class PickGame {
     void this.send(op).then((a) => {
       this.waiting = false;
       then(a);
-      this.changed();
+      this.changed(false);
     });
   }
 }

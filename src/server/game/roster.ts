@@ -2,7 +2,7 @@
 import { heroType } from '../../sim/farm';
 import type { Wear } from '../../sim/cosmetics';
 import { hashSeed } from '../../sim/rng';
-import { MAX_STARS, climbing, heroAt, keyOf, newRoster, rollStats, rollWear, wearOf, type Roster } from '../../shared/roster';
+import { BUSY, MAX_STARS, climbing, doing, heroAt, keyOf, newRoster, rollStats, rollWear, wearOf, type Roster } from '../../shared/roster';
 import { db } from '../store';
 
 /** the new town: single heroes, the Guild, Hex as the only Arena mode. Needs the Hex mode too */
@@ -19,6 +19,13 @@ export const crewOf = (playerId: string): string[] => {
   const r = rosterRec(playerId);
   return (r?.heroes ?? []).filter((h) => h.at === undefined && !h.sale).map(keyOf).filter((k) => k !== away && !climbing(r!, k));
 };
+/** why this hero cannot be sent to town work (null = they can, or they are nobody here) */
+export function notInTown(playerId: string, key: unknown): string | null {
+  const r = rosterRec(playerId);
+  const h = r && heroAt(r, key);
+  const d = h && doing(r, h, { arena: inArena(playerId) === key, work: false });
+  return d ? BUSY[d] : null;
+}
 /** what every hero wears; the type of the one in the Arena stands for them there (a run knows hero types only) */
 export function wearsOf(playerId: string): Record<string, Wear> {
   const r = rosterRec(playerId);

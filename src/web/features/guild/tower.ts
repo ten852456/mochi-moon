@@ -45,8 +45,9 @@ export interface Env {
   heroes: G.Hero[];
   nm: (h: { t: string; name?: string }) => string;
   art: (hero: string, wear?: G.Hero['w']) => string;
+  /** a hero to choose: one who is busy is dimmed, closed, and says with what */
   card: (h: G.Hero, attr: string, foot?: string, on?: boolean) => string;
-  status: (h: G.Hero) => string;
+  free: (h: G.Hero) => boolean;
   /** the Tower scene, built when it is first needed */
   scene: () => Promise<TowerScene>;
   redraw: () => void;
@@ -62,14 +63,16 @@ let team: (string | null)[] | null = null;
 /** the spot a hero is being picked for */
 let slot: number | null = null;
 const save = () => { try { localStorage.setItem(KEY(), JSON.stringify(team)); } catch { /* storage off */ } };
-const trained = (e: Env) => e.heroes.filter((h) => h.st > 0 && !h.sale);
-/** the last team, without heroes who are gone; the first time nobody */
+const able = (e: Env) => e.heroes.filter((h) => h.st > 0 && e.free(h));
+/** the last team, without heroes who are gone or busy with something else; the first time nobody */
 function mine(e: Env): (string | null)[] {
   if (!team) {
     try { team = JSON.parse(localStorage.getItem(KEY()) ?? 'null'); } catch { team = null; }
     if (!Array.isArray(team) || team.length !== T.TEAM) team = Array.from({ length: T.TEAM }, () => null);
   }
-  const have = new Set(trained(e).map(G.keyOf));
+  // while they climb they are busy too: the team is kept for the next time
+  if (e.r.tower.climb) return team;
+  const have = new Set(able(e).map(G.keyOf));
   team = team.map((k) => (k && have.has(k) ? k : null));
   return team;
 }
@@ -79,7 +82,7 @@ export const placing = (e: Env) => (slot === null || e.r.tower.climb ? null : { 
 export function openSlot(e: Env, i: number): string | null {
   slot = i;
   const t = mine(e);
-  const best = trained(e).filter((h) => !t.includes(G.keyOf(h))).sort((a, b) => G.powerOf(b) - G.powerOf(a))[0];
+  const best = able(e).filter((h) => !t.includes(G.keyOf(h))).sort((a, b) => G.powerOf(b) - G.powerOf(a))[0];
   return t[i] ?? (best ? G.keyOf(best) : null);
 }
 export const closeSlot = () => { const was = slot !== null; slot = null; return was; };

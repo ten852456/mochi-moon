@@ -5,6 +5,8 @@ import { RULES, rulesOf, type RulesId } from '../../sim/rules';
 import { explain, reflectEvents, skillDamage, type Explanation } from '../../sim/explain';
 import { explainView, resultCardHTML } from '../features/fight/explainView';
 import { fightHudHTML, wireHud } from '../features/fight/hud';
+import { endPopHTML } from '../features/fight/arenaEnd';
+import { curtain, curtainOn } from '../ui/curtain';
 import { fatigueStart } from '../../sim/combat';
 import * as M from '../features/records/meta';
 import * as P from '../features/records/pages';
@@ -33,7 +35,7 @@ import { KEYWORDS, LINE_ICON, LINE_NAME, ROLE_NAME, SKILLS, SKILL_ROLE, TIME_CAP
 import type { BlockStat, Bonus, Build, CombatEvent, CombatResult, Mark, SkillInstance } from '../../sim/types';
 import { lookKey, myLook, renderChibi, rollLook, setMyWear, wearLook } from '../art/chibi';
 import { api, type DuelResult, type FightResponse, type ReplayRecord } from './api';
-import { SPEED_KEY, type CombatScene } from '../features/fight/combatScene';
+import { SPEED_KEY, savedSpeed, type CombatScene } from '../features/fight/combatScene';
 import { BUILDING_BY_ID } from '../features/town/townData';
 import type { TownScene } from '../features/town/townScene';
 import type { TowerScene } from '../features/tower/towerScene';
@@ -1745,7 +1747,9 @@ let hexPage: typeof import('../pick/pick') | null = null;
 let hexSaved: { hero: string; look: number; round: number; wins: number } | null = null;
 let hexAsked = false;
 /** the Hex fight on screen: what the server fought, how it went, the run after it, and the way back to the run */
-let hexShow: { res: HexResult; run: HexRun; round: number; back: () => void } | null = null;
+let hexShow: { res: HexResult; run: HexRun; round: number; back: () => void; terms: string; coins: import('../pick/terms').CoinRow[] } | null = null;
+/** a new page for every battle, so its entrance plays each time */
+let hexPlays = 0;
 type HexRun = import('../../sim/pick/run').PickRun;
 type HexResult = import('../pick/game').FightResult;
 const hexOver = () => !!hexShow && hexShow.run.phase !== 'pick';
@@ -1800,12 +1804,16 @@ function leaveHex(failed = false) {
   render();
 }
 /** the server's fight, played in the arena from the same boards and seed */
-function hexFight(res: HexResult, after: HexRun, round: number, back: () => void) {
+function hexFight(res: HexResult, after: HexRun, round: number, back: () => void, about: { terms: string; coins: import('../pick/terms').CoinRow[] }) {
+  sfx('fight_start');
+  curtain(() => startHexFight({ res, run: after, round, back, ...about }), '⚔️', L(`รอบที่ ${round}`, `Round ${round}`));
+}
+function startHexFight(show: NonNullable<typeof hexShow>) {
+  const { res, round } = show;
   const { a, b, seed } = res.replay;
-  hexShow = { res, run: after, round, back };
+  hexShow = show;
   const side = (t: typeof a) => hexPage!.buildOf(t);
   replay = { id: '', v: SIM_VERSION, day: round, seed, winner: res.won ? 0 : res.draw ? -1 : 1, a: { name: playerName(), build: { ...side(a), look: a.look ?? 0 } }, b: { name: res.name || `AI · ${withLang('th', () => HEROES_BY_ID[b.hero].name)}`, ai: !res.name, build: side(b) } };
-  sfx('fight_start');
   setVoiceHero(a.hero);
   voice('fight');
   music('battle');
@@ -2790,14 +2798,8 @@ function renderFighting() {
       <span class="fv-stars" role="img" aria-label="${esc(L(`ชนะ ${wins} จาก ${R.winTargetOf(run)}`, `${wins} of ${R.winTargetOf(run)} wins`))}">${stars}<small>${wins}/${R.winTargetOf(run)}</small></span>
       <span class="fv-hearts" aria-label="${esc(L(`หัวใจ ${hearts} จาก ${R.startHpOf(run)}`, `Hearts ${hearts} of ${R.startHpOf(run)}`))}">❤ ${hearts}/${R.startHpOf(run)}</span>`;
   }
-  if (hexShow) {
-    // the numbers from before this fight, so the bar does not give the result away
-    const { res, run: r, round } = hexShow;
-    const wins = r.wins - (res.won ? 1 : 0);
-    top = `<span class="fv-day">${L('รอบที่', 'Round')} ${round}</span>
-      <span class="fv-stars" role="img" aria-label="${esc(L(`ชนะ ${wins} จาก ${RULES.classic.winTarget}`, `${wins} of ${RULES.classic.winTarget} wins`))}">${Array.from({ length: RULES.classic.winTarget }, (_, i) => `<i class="${i < wins ? 'on' : ''}"></i>`).join('')}<small>${wins}/${RULES.classic.winTarget}</small></span>
-      <span class="fv-hearts">❤ ${r.hp + res.lost}/${RULES.classic.startHp}</span>`;
-  }
+  // the Arena: only the arena, full screen (Back or Space goes to the result)
+  if (hexShow) return hexArenaHTML(hexShow);
   const ctl = view === 'fighting' && confirmConcede
     ? `<div class="fv-ctl fv-ctl-ask">${concedeHTML()}</div>`
     : `<div class="fv-ctl">
@@ -2805,7 +2807,7 @@ function renderFighting() {
     <button class="fv-sp speed-cycle" data-a="speed" data-i="${scene.speed}" aria-label="${esc(L(`ความเร็ว ${scene.speed}x (กดเพื่อเปลี่ยน)`, `Speed ${scene.speed}x (press to change)`))}">▶ ${L('เร็ว', 'Speed')} ${scene.speed}x</button>
     <button class="fv-sk" data-a="skip" data-key="Space Enter">${L('ข้าม »', 'Skip »')}</button>
   </div>`;
-  return `<div class="fightv fv2${hexShow ? ' hexf' : ''}">
+  return `<div class="fightv fv2">
   <div class="fv-arena">${stageSlot(false, 'fv-slot')}${h.over}${h.band}
   <details class="fv-logd info-det"><summary>${L('📜 บันทึกการสู้ทั้งหมด', '📜 Full fight log')}</summary><div id="fv-dots" class="fv-dots" aria-live="off"></div><ol id="log" class="log"></ol></details></div>
   <div class="fv-top">${top}${feedbackBtnHTML()}</div>
@@ -3483,27 +3485,27 @@ function hexSubject(k: 0 | 1, r: CombatResult): Subject {
   };
 }
 
-/** after a Hex fight: how it went, what it gave, and the way to the next round */
-function hexResultHTML({ res, run: r, round }: NonNullable<typeof hexShow>) {
-  const f = replay!;
-  const title = res.won ? L('ชนะ!', 'You won!') : res.draw ? L('เสมอ', 'Draw') : L('แพ้', 'You lost');
-  const got = res.won ? `+1 ★ · 🪙 +${hexPage!.winCoins(r)}` : `${res.lost ? `−${res.lost} ❤` : L('ไม่เสียเลือด', 'No HP lost')} · 🪙 +${hexPage!.COINS_LOSS}`;
-  return `<div class="resv hexv">
-  <div class="rv-side">
-  ${stageSlot(false, 'rv-slot')}
-  <div class="mm-result"><h2>${title}</h2><p><b>${got}</b></p>${hexPage!.questHTML(res)}
-  <p>${L(`รอบที่ ${round}`, `Round ${round}`)} · ★ ${r.wins}/${RULES.classic.winTarget} · ❤ ${r.hp}/${RULES.classic.startHp}</p>
-  <p><span class="who s0">${esc(names[0])}</span> <span class="muted">vs</span> <span class="who s1">${esc(names[1])}</span></p></div>
-  <div class="actions rv-actions"><button data-a="replayAgain" data-key="r">${L('▶ ดูอีกครั้ง', '▶ Watch again')}</button><button class="primary" data-a="hexNext" data-key="Enter">${hexOver() ? L('ดูผลทั้งเกม', 'See how it ended') : L(`ไปรอบที่ ${r.round}`, `Go to round ${r.round}`)} ▶</button></div>
-  </div>
-  <div class="rv-main glass"><h3>${L('สรุปการสู้', 'Fight summary')}</h3>${replayResult ? vsSummary(replayResult, [f.a.build, f.b.build], names) : ''}</div>
-  </div>`;
+/**
+ * An Arena battle: only the arena, full screen, with the HP on top, what the battle is about under it and the two
+ * boards in the lower corners. `done`: the same picture with how it went over it.
+ */
+function hexArenaHTML({ res, run: r, terms, coins }: NonNullable<typeof hexShow>, done = false) {
+  const h = fightHudHTML(true);
+  // the HUD is painted by the fight itself: after it, the page keeps the last picture
+  const last = (sel: string, html: string) => (done && $panel.querySelector(`.hexf ${sel}`)?.outerHTML) || html;
+  const pop = done && endPopHTML({
+    result: res.won ? 'w' : res.draw ? 'd' : 'l', hp: r.hp, lost: res.lost, maxHp: RULES.classic.startHp, wins: r.wins, target: RULES.classic.winTarget, coins,
+    next: hexOver() ? L('ดูผลทั้งเกม', 'See how it ended') : L(`ไปรอบที่ ${r.round}`, `Go to round ${r.round}`),
+  });
+  return `<div class="fightv fv2 hexf${done ? ` done ${res.won ? 'w' : res.draw ? 'd' : 'l'}` : ''}" id="hexf-${hexPlays}">
+  <div class="fv-arena">${stageSlot(false, 'fv-slot')}${last('.fh-qs', h.queues)}${terms}${h.over}${last('.fh-band', h.band)}</div>
+  ${pop || `<button class="hexf-skip" data-a="skip" data-key="Space Enter">${L('ข้าม', 'Skip')}</button>`}</div>`;
 }
 
 function renderReplayDone() {
   const f = replay!;
   const d = duelOut;
-  if (hexShow) return hexResultHTML(hexShow);
+  if (hexShow) return hexArenaHTML(hexShow, true);
   const x = replayResult ? explain(replayResult, [f.a.build, f.b.build], 0, names) : null;
   return `<div class="resv${d ? ' duelv' : ''}">
   <div class="rv-side">
@@ -4090,13 +4092,17 @@ function playReplay() {
   names = namesFn();
   seedNames = [f.a.name, f.b.name];
   view = 'replay';
+  if (hexShow) hexPlays++;
   render();
   beginLog(result, [f.a.build, f.b.build]);
   const left = { name: names[0], label: myFightLabel(names[0]), seedName: seedNames[0], build: f.a.build, ...(hexShow ? { mine: true, team: hexShow.res.replay.a } : {}) };
   if (hexShow) for (const k of [0, 1] as const) inspectable(`f${k}`, () => hexSubject(k, result));
   const right = { name: names[1], seedName: seedNames[1], build: f.b.build, ...(hexShow ? { team: hexShow.res.replay.b } : {}) };
   const endLabel = t?.end === 'swap' ? L('สลับตัว', 'Tag out') : t?.end === 'time' ? L('หมดเวลา', 'Time') : undefined;
-  scene.play({ result, left, right, ...(endLabel ? { endLabel } : {}) }, addLog, () => {
+  // an Arena fight has no buttons: always twice the speed (an Ultimate still plays at its own)
+  scene.speed = hexShow ? 2 : savedSpeed();
+  scene.play({ result, left, right, ...(endLabel ? { endLabel } : {}), ...(hexShow ? { arena: true } : {}) }, addLog, () => {
+    scene.speed = savedSpeed();
     view = 'replayDone';
     render();
   });
@@ -4720,11 +4726,14 @@ function onClick(ev: Event) {
       hexSaved = null;
       break;
     case 'hexNext': {
-      const back = hexShow?.back;
-      replay = null;
-      view = 'hexRun';
-      render();
-      back?.();
+      if (curtainOn() || !hexShow) return;
+      const { back, run: r } = hexShow;
+      curtain(() => {
+        replay = null;
+        view = 'hexRun';
+        render();
+        back();
+      }, '🌙', hexOver() ? '' : L(`รอบที่ ${r.round}`, `Round ${r.round}`));
       return;
     }
     case 'replayAgain':

@@ -247,6 +247,14 @@ export function endRun(r: Roster, key: string, won: boolean, build: Team, seed: 
   return true;
 }
 
+// ---------- one job at a time ----------
+/** What keeps a hero from doing anything else, until the player calls them back. */
+export type Doing = 'arena' | 'tower' | 'sale' | 'training' | 'work';
+/** `at`: what the roster does not know (their place in the Arena and in the yards) */
+export const doing = (r: Pick<Roster, 'tower'>, h: Hero, at: { arena: boolean; work: boolean }): Doing | null =>
+  at.arena ? 'arena' : climbing(r, keyOf(h)) ? 'tower' : h.sale ? 'sale' : h.at !== undefined ? 'training' : at.work ? 'work' : null;
+export const BUSY: Record<Doing, string> = { arena: 'hero is in the Arena', tower: 'hero is in the Tower', sale: 'hero is for sale', training: 'hero already in training', work: 'hero is at work' };
+
 // ---------- the Training Ground ----------
 export const training = (r: Pick<Roster, 'heroes'>) => r.heroes.filter((h) => h.at !== undefined);
 export const starReady = (h: Hero) => h.st > 0 && h.st < MAX_STARS && h.lv >= MAX_LV;

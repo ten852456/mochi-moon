@@ -104,7 +104,7 @@ export function portraitSVG(hero: string, look: number) {
 }
 
 /** The HUD markup of the fight screen: band (on the arena's top edge), overlay (cut-in), queues + feed (below). */
-export function fightHudHTML() {
+export function fightHudHTML(boards = false) {
   const fighter = (s: number) => `<div class="fh-f s${s}" id="fh-f${s}">
       <div class="fh-por" id="fh-por${s}"></div>
       <div class="fh-main">
@@ -123,8 +123,8 @@ export function fightHudHTML() {
     </div>`,
     over: `<div class="fh-over" id="fh-over" aria-hidden="true"><div class="fh-cut" id="fh-cut"></div></div>`,
     queues: `<div class="fh-qs">
-      <div class="fh-qw s0"><span class="fh-ql" id="fh-ql0"></span><div class="fh-q" id="fh-q0"></div></div>
-      <div class="fh-qw s1"><span class="fh-ql" id="fh-ql1"></span><div class="fh-q" id="fh-q1"></div></div>
+      <div class="fh-qw s0${boards ? ' hexb' : ''}"><span class="fh-ql" id="fh-ql0"></span><div class="fh-q" id="fh-q0"></div></div>
+      <div class="fh-qw s1${boards ? ' hexb' : ''}"><span class="fh-ql" id="fh-ql1"></span><div class="fh-q" id="fh-q1"></div></div>
     </div>`,
     feed: `<div class="fh-feedw"><span class="fh-fh">${L('เกิดอะไรขึ้น', 'What happened')}</span><ol class="fh-feed" id="fh-feed" aria-live="off"></ol></div>`,
     card: `<div class="fh-card" id="fh-card" role="dialog" hidden></div>`,
@@ -401,7 +401,7 @@ class FightHud {
       // Hex mode boards hold up to 19 skills: smaller icons, so the arena keeps its height
       q?.classList.toggle('many', !f.team && f.build.skills.length > 8);
       if (!q) continue;
-      q.innerHTML = f.team ? hexBoard(f.team, { live: true, ix: `f${s}` }) : f.build.skills
+      q.innerHTML = f.team ? hexBoard(f.team, { live: true, full: true, ix: `f${s}` }) : f.build.skills
           .map((k, i) => `<span class="fq" data-i="${i}" style="--c:${lineColor(k.id)}" title="${esc(nodeOf(k).name)}"><img src="${sIcon(k.id)}" alt="${esc(nodeOf(k).name)}"></span>`)
           .join('');
       this.cells[s] = [...q.querySelectorAll('[data-i]')];

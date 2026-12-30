@@ -10,7 +10,7 @@ import { HEROES_BY_ID } from '../../sim/heroes';
 import { cleanId, cleanName } from '../game/validate';
 import { FEED_CAP, SEASON, db, save, type MonumentRec } from '../store';
 import { rankedStartCheck, takeRankedOffer } from './ranked';
-import { TOWN_LOOP, crewOf, wearsOf } from '../game/roster';
+import { TOWN_LOOP, crewOf, notInTown, wearsOf } from '../game/roster';
 import { allow } from './site';
 import { bad, type Res } from '../http/http';
 import { ledgerAdd } from '../game/ledger';
@@ -177,6 +177,8 @@ export function handleFarmOps(body: any, ip: string): Res {
     // the Guild's town sends single heroes ("knight#12"); everything else still goes by hero type
     const crew = TOWN_LOOP && (ops[i] as { op?: unknown })?.op === 'send';
     const types = copy.owned;
+    const away = crew ? notInTown(playerId, (ops[i] as { hero?: unknown }).hero) : null;
+    if (away) return { status: 409, json: { error: away, at: i } };
     if (crew) copy.owned = crewOf(playerId);
     const r = F.applyOp(copy, ops[i], { ...ctx, stardust });
     copy.owned = types;

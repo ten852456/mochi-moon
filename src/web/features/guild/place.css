@@ -47,6 +47,10 @@
 :is(#panel, .gp-gone) .hc.on { box-shadow: 0 0 0 3px var(--m-moon); transform: translateY(-4px); }
 :is(#panel, .gp-gone) .hc.no { border: 2.5px dashed color-mix(in srgb, var(--ed) 55%, transparent); background: rgba(20, 13, 38, 0.35); min-height: 150px; }
 #panel .hc:disabled { --fill: #241a40; color: var(--m-cream); background: #241a40 !important; opacity: 0.55; }
+/* busy with something else: only what they do now is bright */
+#panel .hc[data-busy] { opacity: 1 !important; background: #241a40 !important; border-color: color-mix(in srgb, var(--c) 45%, #241a40); }
+.hc[data-busy] > :not(.hc-s) { opacity: 0.45; filter: saturate(0.4); }
+#panel .hc[data-busy] .hc-s { align-self: stretch; margin: auto -5px -7px; padding: 3px 4px 5px; background: #ffd98a; color: #3a2412 !important; font-weight: 600; line-height: 1.15; }
 .hc-t { align-self: stretch; margin: 0 -5px 3px; padding: 1px 4px; background: var(--c); color: var(--ink); font-size: 14px; font-weight: 600; }
 .gp .hero-art, .gt-show .hero-art { width: auto; height: auto; min-width: 0; margin: 0; padding: 0; background: none; }
 .gp .hero-art svg, .gt-show .hero-art svg { display: block; width: 100%; height: 100%; overflow: visible; }

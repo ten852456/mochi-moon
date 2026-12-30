@@ -87,6 +87,7 @@ Single heroes ("knight#12") instead of hero types. Rules: `src/shared/roster.ts`
 - `POST /api/roster` also takes `{ op: 'sell', hero, price }`, `{ op: 'unsell', hero }`, `{ op: 'buy', id, price }` (the price the buyer saw; 409 when it changed or the hero is sold) and `{ op: 'ritual', hero, from, trait }` (`src/shared/heroRitual.ts`: `from` is gone, `hero` gets their trait of the same star, 300 stardust; opens with the first 5-star hero).
 | `GET /api/roster/board?playerId` | The Tower's Leaderboard of the new town: the best climb of every player (highest floor, then the shortest time, then most heroes standing). At most 50 rows, and the player's own. 404 when `TOWN_LOOP` is off |
 - `POST /api/farm`: `send` and `recall` take a hero's own name; the answer has `crew`, the heroes who can work.
+- One job at a time: a hero in a yard, in training, in the Tower, for sale or in the Arena is refused (409, `hero is at work`, `hero already in training`, …) by `train`, `climb`, `sell`, `ritual`, `send` and `pick/start` until the player calls them back (`recall`, `rest`, `unsell`, `home`).
 - `POST /api/pick/start`: `hero` is one of the player's own untrained heroes. 409 with the open run while another hero is in the Arena.
 - `POST /api/pick/act`: also `{ op: 'giveUp' }`. A won run gives the hero 1 star, a first trait and its build; a lost or given up one removes the hero. The last fight's answer has `fight.paid`.
 

@@ -1,7 +1,7 @@
 // The Market of the Guild's town: trained heroes for stardust, from other players and from a trader who brings three a
 // day. A hero for sale stays in their player's Hero Hall (and keeps its place there) until somebody buys them; they
 // cannot work, train or climb meanwhile. Rules only, shared by the server (src/server/routes/heroMarket.ts) and the client.
-import { MAX_LV, TRAITS, climbing, grow, heroAt, keyOf, rollStats, rollWear, type Hero, type Roster } from './roster';
+import { BUSY, MAX_LV, TRAITS, climbing, grow, heroAt, keyOf, rollStats, rollWear, type Hero, type Roster } from './roster';
 import type { Team } from '../sim/pick/board';
 import { Rng, hashSeed } from '../sim/rng';
 
@@ -38,10 +38,10 @@ export function sell(r: Roster, key: unknown, price: unknown, id: string, now: n
   if (!h.st) return 'hero not trained yet';
   if (h.sale) return 'hero is for sale';
   if (climbing(r, keyOf(h))) return 'hero is in the Tower';
+  if (h.at !== undefined) return BUSY.training;
   if (r.heroes.filter((x) => x.sale).length >= SALES_MAX) return 'too many heroes for sale';
   const { min, max } = priceRange(h);
   if (!Number.isInteger(price) || (price as number) < min || (price as number) > max) return 'price out of range';
-  delete h.at; // they leave the Training Ground; what they learned is counted
   h.sale = { id, price: price as number, at: now };
   return null;
 }

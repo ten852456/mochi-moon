@@ -15,12 +15,14 @@ import { esc } from '../ui/html';
 import * as P from '../../sim/pick/run';
 import { PickGame, type Answer, type FightResult } from './game';
 import * as T from './pickText';
+import { battleTerms, coinRows, type CoinRow } from './terms';
 import { everyHTML, factsHTML, kwHTML } from './facts';
 import { HEX_PATH, bondsHTML, color, hexPos, picOf } from './hexView';
 import { mockIcon } from './mockIcons';
 import { ROOT_R, TREE_R, SkillTree, type Camera } from './tree';
 import { MEDIA } from '../app/breakpoints';
-import { sfx } from '../art/audio';
+import { fightSfx, sfx } from '../art/audio';
+import { curtainOn } from '../ui/curtain';
 import css from './pick.css?inline';
 
 const host = document.createElement('div');
@@ -29,7 +31,7 @@ host.hidden = true;
 const shadow = host.attachShadow({ mode: 'open' });
 shadow.innerHTML = `<style>${css}</style><div class="body">
   <div id="tree" aria-hidden="true"></div><div id="shop" aria-hidden="true"></div><div id="gone" aria-hidden="true" inert></div><div id="pick"></div><div id="layer"></div>
-  <div id="tip" role="tooltip" hidden></div><div id="over"></div></div>`;
+  <div id="tip" role="tooltip" hidden></div><div id="lvl" aria-hidden="true" inert></div><div id="over"></div></div>`;
 document.body.append(host);
 const frame = shadow.querySelector<HTMLElement>('.body')!;
 const $ = (id: string) => shadow.getElementById(id)!;
@@ -39,21 +41,26 @@ const tree = $('tree');
 const layer = $('layer');
 const gone = $('gone');
 const tip = $('tip');
+const lvl = $('lvl');
 const cam = new SkillTree(tree);
 if (import.meta.env.DEV) Object.assign(tree, { sky: cam }); // browser tests ask it where a skill is
 
 /** what the game around this screen does for it. On its own (/pick/) it has neither */
 export interface PickHooks {
   /** play the fight in the arena, then call `back` */
-  fight?: (f: FightResult, run: P.PickRun, round: number, back: () => void) => void;
+  fight?: (f: FightResult, run: P.PickRun, round: number, back: () => void, about: { terms: string; coins: CoinRow[] }) => void;
   /** back to the Arena (the run waits on the server) */
   leave?: (failed?: boolean) => void;
   /** the Guild's town: a won run trains the hero for good, a lost one takes them away; there is no "play again" */
   own?: boolean;
 }
 let hooks: PickHooks = {};
-let game = new PickGame(null, () => sync());
+let game = new PickGame(null, (quiet) => sync(quiet));
 let s: P.PickRun | null = null;
+/** a fight is on in the arena: this screen waits behind it as it was */
+let fighting = false;
+/** back from a fight: the cards and the board come in once */
+let arrive = false;
 /** the server did not answer when the page opened */
 let offline = false;
 let view: 'cards' | 'market' = 'cards';
@@ -147,7 +154,7 @@ function leftHTML(r: P.PickRun) {
       ${inMarket
         ? `<span>${L('กลับไปผังสกิล', 'Back to skill tree')}<small>${L('แต้มสกิลที่เหลือ', 'Skill points left')}</small></span><b class="purse">${pointDot}${r.picks}</b>`
         : `<span>${L('ตลาด', 'Market')}<small>${L('เหรียญที่ใช้ได้', 'Coins to spend')}</small></span><b class="purse">${coin}${r.coins}</b>`}</button>
-    <button class="ult l${r.uniques}${leveled ? ' up' : ''}" data-a="ult" data-f="ult" aria-label="${esc(L(`ท่าไม้ตาย: ปลดล็อก ${r.uniques} จาก 3`, `Ultimate: ${r.uniques} of 3 unlocked`))}">
+    <button class="ult l${r.uniques}" data-a="ult" data-f="ult" aria-label="${esc(L(`ท่าไม้ตาย: ปลดล็อก ${r.uniques} จาก 3`, `Ultimate: ${r.uniques} of 3 unlocked`))}">
       <span class="uh" aria-hidden="true">${auraHTML(r)}${headHTML(r)}</span>
       <span class="ult-l">${L('ท่าไม้ตาย', 'Ultimate')} <b>${open ? L('พร้อม!', 'Ready!') : `${r.uniques}/3`}</b></span>
       <span class="keys" aria-hidden="true">${[0, 1, 2].map((n) => `<i class="${n < r.uniques ? 'on' : ''}"></i>`).join('')}</span>
@@ -509,7 +516,7 @@ function overHTML(): string {
   if (overlay === 'ult') {
     const u = HEROES_BY_ID[s.hero].ult;
     const one = (t: string) => t.split(' · Lv2 ')[0];
-    return `<div class="sheet small"><h2>${esc(u.name)}</h2>
+    return `<div class="sheet small"><p class="sub">${L('ท่าไม้ตาย', 'Ultimate')} ${s.uniques}/3</p><h2>${esc(u.name)}</h2>
       <ol class="ulist">${[0, 1, 2].map((n) => { const [a, b] = T.uniqueText(s!.hero, n); return `<li class="${n < s!.uniques ? 'on' : ''}"><b>${esc(a)}</b> <span class="pr">${coin}${P.UNIQUE_COST[n]}</span><small>${esc(b)}</small></li>`; }).join('')}</ol>
       <p>${L('ซื้อครบ 3 อย่างในตลาด จึงใช้ท่าไม้ตายในไฟต์ได้', 'Buy all 3 in the market and your hero can use this in a fight.')}</p>
       <dl><dt>${L('ใช้เมื่อ', 'Cast when')}</dt><dd>${esc(one(u.trigger))}</dd><dt>${L('ผล', 'Effect')}</dt><dd>${esc(one(u.effect))}</dd><dt>${L('ใหม่', 'New')}</dt><dd>${esc(T.ultPlus(s.hero))}</dd></dl>
@@ -675,13 +682,17 @@ function render() {
   hideTip();
   const now = !s ? '' : front ? 'tree' : view;
   const moves = !!scene && !!now && scene !== now && !calm.matches;
-  const come = moves ? ` in-${scene}-${now}` : '';
+  const come = moves ? ` in-${scene}-${now}` : arrive && now && !calm.matches ? ' in-market-cards from-fight' : '';
+  arrive = false;
   const came = scene;
   if (moves && scene !== 'tree') leave(scene, now);
   scene = now;
   leveled = !!s && auraWas >= 0 && s.uniques > auraWas;
   auraWas = s?.uniques ?? -1;
-  if (leveled) sfx('unlock');
+  if (leveled) {
+    sfx('unlock');
+    if (s) cheer(s);
+  }
   if (s) {
     const now = P.runes(s).map((x) => x.rune);
     const woke = runesWas && now.filter((u) => !runesWas!.has(u.id)).pop();
@@ -729,10 +740,45 @@ function render() {
   mood = '';
 }
 
+/** how long the page celebrates a hero item, the flight to the Ultimate's button included (pick.css .lvl) */
+const CHEER_MS = 2300;
+/**
+ * A hero item was bought: the hero comes to the front with the three steps to the Ultimate, the new one drops into its
+ * place, and all of it flies to the Ultimate's button. It takes no tap away from the page.
+ */
+function cheer(r: P.PickRun) {
+  if (calm.matches) return;
+  const n = r.uniques;
+  const h = HEROES_BY_ID[r.hero];
+  const all = P.ultOpen(r);
+  lvl.innerHTML = `<div class="lvl l${n}"><div class="lvl-in"><i class="rays"></i><img class="face" src="${faceOf(r)}" alt="">
+    <div class="steps">${[0, 1, 2].map((i) => `<span class="${i < n ? 'on' : ''}${i === n - 1 ? ' new' : ''}"><img src="${skillIcon(h.unique)}" alt=""></span>`).join('')}</div>
+    <p>${all ? L('ปลดล็อกท่าไม้ตาย!', 'Ultimate unlocked!') : `${L('ท่าไม้ตาย', 'Ultimate')} ${n}/3`}</p><b>${esc(all ? h.ult.name : T.uniqueText(r.hero, n - 1)[0])}</b></div></div>`;
+  const box = lvl.firstElementChild as HTMLElement;
+  setTimeout(() => fightSfx('thump', { pitch: n * 3 }), 480);
+  if (all) setTimeout(() => fightSfx('bell', { pitch: 5 }), 700);
+  setTimeout(() => {
+    const to = root.querySelector('.ult')?.getBoundingClientRect();
+    const card = box.querySelector<HTMLElement>('.lvl-in')!;
+    const q = card.getBoundingClientRect();
+    // a phone's market has no such button: there it only fades
+    if (to?.width) card.style.transform = `translate(${to.left + to.width / 2 - q.left - q.width / 2}px, ${to.top + to.height / 2 - q.top - q.height / 2}px) scale(0.12)`;
+    box.classList.add('go');
+  }, CHEER_MS - 420);
+  setTimeout(() => {
+    box.remove();
+    if (host.hidden) return;
+    root.querySelector('.ult')?.classList.add('land');
+    fightSfx('pop');
+  }, CHEER_MS);
+}
 const faceOf = (r: P.PickRun) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(headHTML(r, 420))}`;
-/** the server's answer is in: show the run it holds */
-function sync() {
+/** the server's answer is in: show the run it holds. `quiet`: only take it over, or the next swap would change a run nobody sees */
+function sync(quiet = false) {
+  if (fighting) return; // what the fight changed is shown after it
+  if (quiet && !s) return;
   if (game.run) s = game.run;
+  if (quiet) return;
   render();
 }
 function begin() {
@@ -904,6 +950,7 @@ function act(a: string, d: DOMStringMap) {
       }
       sureFight = false;
       const round = r.round;
+      const before = structuredClone(r);
       game.ask({ op: 'fight' }, (x) => {
         if (fail(x.err) || !x.fight) return;
         const f = x.fight;
@@ -911,10 +958,13 @@ function act(a: string, d: DOMStringMap) {
         view = 'cards';
         explore = false;
         overlay = over ? { fight: f, round } : null;
+        fighting = !!hooks.fight;
         hooks.fight?.(f, game.run!, round, () => {
           camKey = '';
+          fighting = false;
+          arrive = true;
           sync();
-        });
+        }, { terms: battleTerms(before, f.foe), coins: coinRows(before, game.run!, f) });
       });
     }
   }
@@ -1018,7 +1068,7 @@ frame.addEventListener('click', (e) => {
   if (at?.closest('[data-hex]')) peek(at);
 });
 document.addEventListener('keydown', (e) => {
-  if (host.hidden) return;
+  if (host.hidden || fighting || curtainOn()) return;
   const el = e.composedPath()[0] as Element;
   if ((e.key === 'Enter' || e.key === ' ') && el instanceof Element && el.matches('[data-hex]')) {
     e.preventDefault();
@@ -1251,8 +1301,9 @@ export const showPick = (on: boolean) => {
 /** Open the screen: a new run with this hero, or the one that is waiting. `seed`: played in the browser only (tests) */
 export async function openPick(h: PickHooks, o: { hero?: string; own?: string; look?: number; seed?: number } = {}) {
   hooks = h;
-  if (o.seed !== undefined) game = new PickGame(o.seed, () => sync());
+  if (o.seed !== undefined) game = new PickGame(o.seed, (quiet) => sync(quiet));
   host.hidden = false;
+  fighting = false;
   s = null;
   overlay = null;
   overKey = '';

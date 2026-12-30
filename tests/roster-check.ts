@@ -143,13 +143,16 @@ ok((f1.j.jobs.mine[0] as { fits?: boolean }).fits === false && F.fits('knight', 
 for (const o of [{ op: 'collect' }, { op: 'collect', b: 'lumber' }]) ok(farm('p', o).j.jobs.lumber[0]?.hero === keys[0] && farm('p', o).j.jobs.mine[0]?.hero === keys[1], 'a collect sent the heroes home');
 for (const h of ['knight', 'knight#99', 'nobody#1', '__proto__']) ok(farm('p', { op: 'send', b: 'shrine', hero: h }).status === 409, `${h} was sent to work`);
 
-// the Arena: only an own rookie; they stop working; no second run while one is open
+// the Arena: only an own rookie; not one who works in town; no second run while one is open
 for (const h of ['knight', 'knight#99', 'constructor#1']) ok(start('p', h).status >= 400, `${h} entered the Arena`);
 ok(start('q', keys[0]).status === 409, "somebody else's hero entered the Arena");
+ok((start('p', keys[0]).j as { error?: string }).error === 'hero is at work' && farm('p', { op: 'collect' }).j.jobs.lumber.length === 1, 'they went to the Arena from work');
+farm('p', { op: 'recall', hero: keys[0] });
 const s1 = start('p', keys[0]);
 ok(s1.status === 200 && s1.j.run.run.hero === 'knight', 'the hero could not enter');
 ok(!farm('p', { op: 'collect' }).j.jobs.lumber.length && !farm('p', { op: 'collect' }).j.crew.includes(keys[0]), 'they still work in town');
 ok(farm('p', { op: 'send', b: 'lumber', hero: keys[0] }).status === 409, 'they went to work from the Arena');
+ok(farm('p', { op: 'send', b: 'lumber', hero: keys[0] }).j.error === 'hero is in the Arena', 'the reason is not told');
 const swap = start('p', keys[1]);
 ok(swap.status === 409 && swap.j.run.id === s1.j.run.id, 'a second hero while a run is open');
 
@@ -187,9 +190,11 @@ for (let n = 0; n < 40 && !won; n++) {
     ok(h.st === 1 && h.lv === 1 && h.tr.length === 1 && h.n === before.n && !!h.build && h.build.hero === h.t && now.wins === 1, 'a won run did not train the hero');
     ok(r.paid?.stardust === 10 * G.DUST_PER_WIN && r.paid.eggs > 0 && db.players[p].stardust === r.paid.stardust, 'the run paid nothing');
     ok(start(p, key).status === 409, 'a trained hero entered the Arena again');
-    // the Training Ground: leaves town work, cannot be sent back to work, comes home on request
+    // the Training Ground: not while they work in town, cannot be sent back to work, comes home on request
     db.farms[p].lv.lumber = 1;
     farm(p, { op: 'send', b: 'lumber', hero: key });
+    ok(op(p, { op: 'train', hero: key }).j.error === 'hero is at work' && db.farms[p].jobs.lumber.length === 1 && !db.rosters[p].heroes[0].at, 'to training from work');
+    farm(p, { op: 'recall', hero: key });
     ok(op(p, { op: 'train', hero: key }).status === 200 && !db.farms[p].jobs.lumber.length && !!db.rosters[p].heroes[0].at, 'to training');
     ok(farm(p, { op: 'send', b: 'lumber', hero: key }).status === 409, 'at work and in training');
     ok(op(p, { op: 'star', hero: key }).status === 409, 'a star at level 1');

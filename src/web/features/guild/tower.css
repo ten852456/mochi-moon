@@ -46,7 +46,8 @@
 .off .sp-a { will-change: transform; }
 
 /* the room they are in: the wait and what they carry */
-.fl-top.live { background: none; }
+.fl-top.live { background: none; justify-content: space-between; align-items: flex-start; }
+.fl-top.live .fl-po { justify-content: flex-end; }
 .fl-s { color: var(--m-cream); font-size: 16px; font-weight: 500; line-height: 1.2; }
 .fl-po { display: flex; flex-wrap: wrap; gap: 2px 14px; list-style: none; margin: 0; padding: 0; }
 .fl-po li { display: flex; align-items: center; gap: 5px; border-radius: 10px; animation: tv-in 0.55s cubic-bezier(0.2, 1.5, 0.4, 1); }

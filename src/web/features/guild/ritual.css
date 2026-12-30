@@ -17,14 +17,20 @@
 .rt-n b { font-weight: 500; }
 .rt-n span { margin-left: 8px; color: #d8cff0; font-size: 15px; }
 .rt-s { position: relative; z-index: 1; display: grid; gap: 8px; align-self: center; }
-:is(#panel, .gp-gone) .rt-x { --fill: rgba(27, 16, 46, 0.92); --sh: none; display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); align-items: center; gap: 4px 6px; width: 100%; min-height: 72px; padding: 7px 10px 8px; border: 2.5px solid var(--ed); border-radius: 16px; background: rgba(27, 16, 46, 0.92); color: var(--m-cream); font-weight: 400; line-height: 1.25; text-align: center; }
+:is(#panel, .gp-gone) .rt-x { --fill: rgba(27, 16, 46, 0.92); --sh: none; display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); align-items: center; gap: 4px 6px; width: 100%; min-height: 66px; padding: 4px 10px 5px; border: 2.5px solid var(--ed); border-radius: 16px; background: rgba(27, 16, 46, 0.92); color: var(--m-cream); font-weight: 400; line-height: 1.25; text-align: center; }
 .rt-l { grid-column: 1 / -1; line-height: 0; }
 .rt-l .st5 i { width: 14px; height: 14px; }
 .rt-l .st5 i:not(.on) { display: none; }
 .rt-x i { font-style: normal; }
 .rt-x > i { color: var(--lt); font-size: 18px; }
 .rt-x .gt-tr { max-width: 100%; box-sizing: border-box; padding: 2px 8px; }
-.rt-x small { grid-column: 1 / -1; font-size: 14px; color: #e4dcf6; }
+.rt-x > span { min-width: 0; }
+.rt-x small { display: inline-block; width: 100%; margin-top: 2px; font-size: 13px; line-height: 1.15; color: #e4dcf6; }
+.rt-x .rt-why { grid-column: 1 / -1; margin: 0; color: #ffc9d6; }
+.rt-ds { display: grid; align-content: start; gap: 4px; margin: 0 0 10px; min-height: 0; overflow: auto; }
+.rt-ds dt { width: max-content; max-width: 100%; }
+.rt-ds dd { margin: 0; font-size: 14px; line-height: 1.25; }
+.rt-ds .gt-tr { padding: 0 8px; font-size: 14px; }
 :is(#panel, .gp-gone) .rt-x[aria-pressed='true'] { --fill: #4a3490; border-color: #ffe9b0; background: #4a3490 !important; box-shadow: 0 0 22px rgba(255, 233, 176, 0.55); color: var(--m-cream) !important; }
 .rt-x.on .rt-a { opacity: 0.5; text-decoration: line-through; }
 .rt-x.on > i { animation: rt-go 0.9s infinite ease-in-out; }
@@ -41,10 +47,6 @@
 .rt-r .gt-tr { font-size: 19px; padding: 3px 16px; }
 .rt-r s .gt-tr { font-size: 16px; text-decoration: line-through; }
 .rt-r p { margin: 2px 0 0; font-size: 16px; line-height: 1.3; }
-.rt-how { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: s; }
-.rt-how li { display: flex; align-items: center; gap: 10px; font-size: 17px; counter-increment: s; }
-.rt-how li::before { content: counter(s); flex: none; width: 32px; border-radius: 50%; background: rgba(12, 7, 24, 0.55); font-weight: 600; line-height: 32px; text-align: center; }
-.rt-how li.ok::before { content: '✓'; background: var(--m-moon); color: var(--ink); }
 :is(#panel, .gp-gone) .gp-ritual .gp-side > button.rt-go { --fill: #c2365f; margin-top: auto; background: #c2365f; color: #fff; line-height: 1.2; }
 :is(#panel, .gp-gone) .gp-ritual .gp-side > button.rt-go.sure { background: #e8285d; box-shadow: 0 0 0 4px rgba(255, 143, 168, 0.55); }
 :is(#panel, .gp-gone) .gp-ritual .gp-side > button.rt-go:disabled { --fill: rgba(16, 9, 28, 0.55); background: rgba(16, 9, 28, 0.55); color: #cfc3e6; box-shadow: none; }
@@ -67,8 +69,7 @@
   .rt-t { font-size: 15px; padding: 2px 11px; }
   :is(#panel, .gp-gone) .rt-n { font-size: 16px; padding: 0 9px; }
   :is(#panel, .gp-gone) .rt-x { min-height: 60px; }
-  .rt-how { grid-template-columns: repeat(3, 1fr); }
-  .rt-how li { flex-direction: column; gap: 4px; font-size: 14px; text-align: center; }
+  .rt-ds { grid-template-columns: 1fr 1fr; overflow: visible; }
 }
 @media (--wide) and (--h-sm) {
   .gp-ritual .gp-b { grid-template-columns: minmax(0, 1fr) 230px; }
@@ -83,10 +84,8 @@
   .rt-t { font-size: 14px; padding: 1px 9px; }
   .rt-s { gap: 4px; }
   :is(#panel, .gp-gone) .rt-x { min-height: 44px; padding: 2px 8px; }
-  .rt-x small { display: none; }
-  #panel .rt-x:disabled small { display: block; line-height: 1; }
+  .rt-x small { font-size: 12px; line-height: 1.05; margin-top: 1px; }
+  .rt-ds { gap: 4px; } .rt-ds dd { font-size: 13px; }
   .gp-ritual .gp-tray .hc .rt-tr { display: none; }
-  .rt-how li { font-size: 15px; }
-  .rt-how li::before { width: 26px; line-height: 26px; }
   .rt-r .gt-tr { font-size: 16px; }
 }

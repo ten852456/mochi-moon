@@ -43,7 +43,7 @@ ok(first.length === K.TRADER_HEROES && JSON.stringify(goods('buyer').trader) ===
 ok(first.every((g) => g.hero.st >= 1 && g.hero.st <= 3 && g.hero.tr.length === G.TRAIT_STARS.filter((s) => s <= g.hero.st).length && g.hero.build?.hero === g.hero.t && g.price > K.guidePrice(g.hero)), 'a trader hero is not a proper trained hero');
 ok(JSON.stringify(goods('secret-seller').trader) !== JSON.stringify(first), 'every player meets the same trader heroes');
 
-// selling: trained heroes only, inside the price range, three at once; they stop working, training and climbing
+// selling: trained heroes only, inside the price range, three at once; not one who works or trains, and no work, training or climb while for sale
 const S = 'secret-seller';
 const knight = db.rosters[S].heroes[0];
 const g = K.guidePrice(knight);
@@ -53,6 +53,11 @@ for (const h of ['witch#3', 'knight#99', '__proto__', null]) ok(op(S, { op: 'sel
 db.farms[S].lv.lumber = 1;
 handleFarmOps({ playerId: S, ops: [{ op: 'send', b: 'lumber', hero: 'knight#1' }] }, 'x');
 ok(db.farms[S].jobs.lumber.length === 1, 'the test hero does not work');
+ok(op(S, { op: 'sell', hero: 'knight#1', price: g }).j.error === 'hero is at work' && db.farms[S].jobs.lumber.length === 1, 'sold from work');
+handleFarmOps({ playerId: S, ops: [{ op: 'recall', hero: 'knight#1' }] }, 'x');
+op(S, { op: 'train', hero: 'knight#1' });
+ok(op(S, { op: 'sell', hero: 'knight#1', price: g }).j.error === 'hero already in training', 'sold from training');
+op(S, { op: 'rest', hero: 'knight#1' });
 const put = op(S, { op: 'sell', hero: 'knight#1', price: g });
 ok(put.status === 200 && !db.farms[S].jobs.lumber.length && put.j.market, `for sale: ${put.j.error}`);
 ok(handleFarmOps({ playerId: S, ops: [{ op: 'send', b: 'lumber', hero: 'knight#1' }] }, 'x').status === 409, 'a hero for sale went to work');
@@ -112,6 +117,8 @@ ok(op('rite', rite).j.error === 'hero is for sale', 'a hero for sale was given u
 delete db.rosters.rite.heroes[1].sale;
 db.farms.rite.lv.lumber = 1;
 handleFarmOps({ playerId: 'rite', ops: [{ op: 'send', b: 'lumber', hero: 'pyro#2' }] }, 'x');
+for (const x of [rite, { ...rite, hero: 'pyro#2', from: 'knight#1' }]) ok(op('rite', x).j.error === 'hero is at work' && db.rosters.rite.heroes.length === 3, 'a hero at work took part in the Ritual');
+handleFarmOps({ playerId: 'rite', ops: [{ op: 'recall', hero: 'pyro#2' }] }, 'x');
 const done = op('rite', rite);
 ok(done.status === 200 && dust('rite') === 1000 - RITUAL_COST && done.j.roster.heroes.length === 2 && done.j.roster.heroes[0].tr[0] === 'wind' && !db.farms.rite.jobs.lumber.length, 'the Ritual');
 ok(op('rite', rite).status === 409, 'the same hero given up twice');

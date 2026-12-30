@@ -107,9 +107,8 @@ function buyPage(e: Env, title: string, sale: number): P.Page {
   };
 }
 function sellPage(e: Env, title: string, sale: G.Hero[]): P.Page {
-  const can = e.heroes.filter((h) => h.st > 0 && !h.sale).sort((a, b) => G.powerOf(a) - G.powerOf(b));
-  const climbing = (h: G.Hero) => !!e.r.tower.climb?.team.some((x) => G.keyOf(x as G.Hero) === G.keyOf(h));
-  const h = can.find((x) => G.keyOf(x) === mine && !climbing(x));
+  const can = e.heroes.filter((h) => h.st > 0 && !h.sale).sort((a, b) => Number(!e.free(a)) - Number(!e.free(b)) || G.powerOf(a) - G.powerOf(b));
+  const h = can.find((x) => G.keyOf(x) === mine && e.free(x));
   const full = sale.length >= K.SALES_MAX;
   const range = h && K.priceRange(h);
   const places = Array.from({ length: K.SALES_MAX }, (_, i) => {
@@ -123,7 +122,7 @@ function sellPage(e: Env, title: string, sale: G.Hero[]): P.Page {
     title, cls: 'selling',
     hint: h ? L('ตั้งราคาเลย ถูกกว่าขายไวกว่า', 'Name your price. A lower one sells faster.') : full ? L('ที่ขายเต็มแล้ว รอผู้ซื้อกัน', 'All places are taken. Now we wait for buyers.') : can.length ? L('แตะฮีโร่ที่อยากขาย', 'Tap the hero you want to sell.') : L('ขายได้เฉพาะฮีโร่ที่มีดาว', 'Only heroes with a star can be sold.'),
     stage: `${tabs(sale.length)}<div class="hm-counter">${places}</div>`,
-    tray: { t: L('ฮีโร่มีดาว', 'Trained heroes'), cards: can.map((x) => { const k = G.keyOf(x); return e.card(x, `data-a="hmMine" data-i="${k}" aria-pressed="${x === h}" ${full || climbing(x) ? 'disabled' : ''}`, `<small class="hc-s">${esc(e.status(x))}</small>`, x === h); }), none: L('ยังไม่มีฮีโร่มีดาว', 'No trained heroes yet') },
+    tray: { t: L('ฮีโร่มีดาว', 'Trained heroes'), cards: can.map((x) => { const k = G.keyOf(x); return e.card(x, `data-a="hmMine" data-i="${k}" aria-pressed="${x === h}" ${full ? 'disabled' : ''}`, '', x === h); }), none: L('ยังไม่มีฮีโร่มีดาว', 'No trained heroes yet') },
     side: h ? `${aboutHero(e, h, L('ชื่อและชุดที่เปลี่ยนให้จะอยู่กับคุณ', 'The name tag and changed clothes stay with you.'))}
         <p class="hm-get"><span>${L('ราคาแนะนำ', 'Guide price')}</span>${dust(K.guidePrice(h))}<span>${L(`คุณจะได้ (หัก ${K.FEE * 100}%)`, `You get (${K.FEE * 100}% fee)`)}</span>${dust(K.payout(price))}</p>
         <button class="primary big" data-a="hmSell" data-i="${G.keyOf(h)}">${L('วางขาย', 'Put up for sale')}</button>`

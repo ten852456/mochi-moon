@@ -17,8 +17,7 @@ let slot: number | null = null;
 /** the button was tapped once: the next tap is for real */
 let sure = false;
 export const leave = () => { to = from = slot = null; sure = false; };
-const by = (e: Env, k: string | null) => e.heroes.find((h) => G.keyOf(h) === k && h.st > 0 && !R.tiedUp({ tower: e.r.tower.climb ? { top: 0, runs: 0, climb: e.r.tower.climb as never } : undefined }, h));
-const tied = (e: Env, h: G.Hero) => !by(e, G.keyOf(h));
+const by = (e: Env, k: string | null) => e.heroes.find((h) => G.keyOf(h) === k && h.st > 0 && e.free(h));
 /** a hero from the row: first the one who gets the trait, then the one given up; again = off the circle */
 export function tap(k: string) {
   sure = false;
@@ -40,22 +39,28 @@ export function ready(e: Env): { hero: string; from: string; trait: number } | n
 
 const WHY = (why: string, i: number) => (why === 'trait not open yet' ? L(`ทั้งคู่ต้องมี ${G.TRAIT_STARS[i]} ดาว`, `Both need ${G.TRAIT_STARS[i]} ${G.TRAIT_STARS[i] > 1 ? 'stars' : 'star'}`) : L('มีอยู่แล้ว', 'Has it already'));
 function swapHTML(e: Env, a: G.Hero | undefined, b: G.Hero | undefined, i: number): string {
-  const chip = (h: G.Hero | undefined) => (h?.tr[i] ? e.trait(h.tr[i]) : '<span class="gt-tr off">–</span>');
+  const chip = (h: G.Hero | undefined) => (h?.tr[i] ? `${e.trait(h.tr[i])}<small>${esc(G.TRAITS[h.tr[i]].what())}</small>` : a && b && !h?.tr[i] ? `<small>${esc(WHY('trait not open yet', i))}</small>` : '<span class="gt-tr off">–</span>');
   const no = a && b ? R.swapBlock(a, b, i) : null;
   const on = slot === i;
-  const foot = no ? WHY(no, i) : a && b ? G.TRAITS[b.tr[i]].what() : '';
-  return `<button class="rt-x${on ? ' on' : ''}" data-a="rtTrait" data-i="${i}" aria-pressed="${on}" ${a && b && !no ? '' : 'disabled'}><span class="rt-l">${P.starRow(G.TRAIT_STARS[i])}</span><span class="rt-a">${chip(a)}</span><i aria-hidden="true">◀</i><span class="rt-b">${chip(b)}</span>${foot ? `<small>${esc(foot)}</small>` : ''}</button>`;
+  const foot = no && a?.tr[i] && b?.tr[i] ? WHY(no, i) : '';
+  return `<button class="rt-x${on ? ' on' : ''}" data-a="rtTrait" data-i="${i}" aria-pressed="${on}" ${a && b && !no ? '' : 'disabled'}><span class="rt-l">${P.starRow(G.TRAIT_STARS[i])}</span><span class="rt-a">${chip(a)}</span><i aria-hidden="true">◀</i><span class="rt-b">${chip(b)}</span>${foot ? `<small class="rt-why">${esc(foot)}</small>` : ''}</button>`;
 }
 const stand = (e: Env, h: G.Hero | undefined, side: 'to' | 'from') => {
   const label = side === 'to' ? L('ได้พรสวรรค์', 'Gets the trait') : L('หายไปตลอดกาล', 'Gone forever');
   return `<div class="podium rt-${side}" id="rt-${side}-${h ? `${h.t}-${h.n}` : 'none'}" style="--c:${h ? LINE_COLORS[HEROES_BY_ID[h.t]?.line ?? 'none'] : '#8d83c4'}"><span class="rt-t">${label}</span><div class="pd-h">${h ? e.art(G.keyOf(h)) : '<span class="who">?</span>'}</div><div class="pd-b"></div>${h ? `<button class="rt-n" data-a="rtPlace" data-i="${side}" aria-label="${esc(L(`เอา ${e.nm(h)} ออก`, `Take ${e.nm(h)} off`))}"><b>${esc(e.nm(h))}</b><span aria-hidden="true">✕</span></button>${P.starRow(h.st)}` : ''}</div>`;
 };
 
+/** every trait your heroes have, and what it does: the rarest first */
+const traitList = (e: Env, list: G.Hero[]) => {
+  const all = [...new Set(list.flatMap((h) => h.tr))].sort((x, y) => G.TRAITS[y].r - G.TRAITS[x].r);
+  return `<dl class="rt-ds" aria-label="${esc(L('พรสวรรค์ทำอะไร', 'What the traits do'))}">${all.map((t) => `<div><dt>${e.trait(t)}</dt><dd>${esc(G.TRAITS[t].what())}</dd></div>`).join('')}</dl>`;
+};
+
 export function ritualPage(e: Env, title: string): P.Page {
   const a = by(e, to), b = by(e, from);
   if (!a) to = null;
   if (!b) from = null;
-  const list = e.heroes.filter((h) => h.st > 0).sort((x, y) => Number(tied(e, x)) - Number(tied(e, y)) || y.st - x.st || G.powerOf(y) - G.powerOf(x));
+  const list = e.heroes.filter((h) => h.st > 0).sort((x, y) => Number(!e.free(x)) - Number(!e.free(y)) || y.st - x.st || G.powerOf(y) - G.powerOf(x));
   const pick = a && b && slot !== null && !R.swapBlock(a, b, slot) ? slot : null;
   const poor = (FU.farm?.stardust ?? 0) < R.RITUAL_COST;
   const none = a && b && [0, 1, 2].every((i) => R.swapBlock(a, b, i));
@@ -69,10 +74,10 @@ export function ritualPage(e: Env, title: string): P.Page {
     stage: `<img class="rt-m" src="${IMAGES.monument}" alt=""><div class="rt-c${pick !== null ? ' lit' : ''}">${stand(e, a, 'to')}<div class="rt-s">${[0, 1, 2].map((i) => swapHTML(e, a, b, i)).join('')}</div>${stand(e, b, 'from')}</div>`,
     tray: {
       t: L('ฮีโร่มีดาว', 'Trained heroes'), none: L('ยังไม่มีฮีโร่มีดาว', 'No trained heroes yet'),
-      cards: list.map((h) => { const k = G.keyOf(h); const on = k === to || k === from; return e.card(h, `data-a="rtHero" data-i="${k}" aria-pressed="${on}" ${tied(e, h) ? 'disabled' : ''}`, tied(e, h) ? `<small class="hc-s">${esc(e.status(h))}</small>` : `<span class="rt-tr">${h.tr.map((t) => e.trait(t)).join('')}</span>`, on); }),
+      cards: list.map((h) => { const k = G.keyOf(h); const on = k === to || k === from; return e.card(h, `data-a="rtHero" data-i="${k}" aria-pressed="${on}"`, `<span class="rt-tr">${h.tr.map((t) => e.trait(t)).join('')}</span>`, on); }),
     },
     side: `${pick !== null ? `<div class="rt-r"><small>${esc(e.nm(a!))}</small><s>${e.trait(a!.tr[pick])}</s><i aria-hidden="true">▼</i>${e.trait(b!.tr[pick])}<p>${esc(G.TRAITS[b!.tr[pick]].what())}</p></div>`
-        : `<ol class="rt-how"><li class="${a ? 'ok' : ''}">${L('เลือกตัวที่จะได้', 'Who gets it')}</li><li class="${b ? 'ok' : ''}">${L('เลือกตัวที่จะสละ', 'Who is given up')}</li><li>${L('เลือกพรสวรรค์', 'Which trait')}</li></ol>`}
+        : traitList(e, list)}
       <button class="big rt-go${sure ? ' sure' : ''}" data-a="rtGo" ${pick === null || poor ? 'disabled' : ''}>${sure && pick !== null ? L(`สละ ${esc(e.nm(b!))} ตลอดกาล`, `Give up ${esc(e.nm(b!))} forever`) : L('เริ่มพิธี', 'Begin the Ritual')}<span>${FU.costHTML({ stardust: R.RITUAL_COST }, { stardust: FU.farm?.stardust ?? 0 })}</span></button>`,
   };
 }

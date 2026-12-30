@@ -1305,8 +1305,7 @@ export async function openPick(h: PickHooks, o: { hero?: string; own?: string; l
   host.hidden = false;
   fighting = false;
   s = null;
-  overlay = null;
-  overKey = '';
+  overlay = null; // the render below takes the last run's window away (overKey says what is on the page: never reset it here)
   cam.clear();
   render();
   if (o.hero && P.PICK_HEROES.includes(o.hero)) {

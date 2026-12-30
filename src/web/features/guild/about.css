@@ -1,0 +1,73 @@
+/* About a hero (about.ts): three rows, always in this order: play style, main skill, ultimate. */
+.ab { display: grid; gap: 8px; min-width: 0; font-size: 15px; line-height: 1.28; text-align: left; animation: ab-in 0.3s backwards ease-out; }
+.ab.card { position: relative; z-index: 1; align-self: center; flex: 0 1 340px; max-height: 100%; box-sizing: border-box; padding: 14px; overflow-y: auto; border: 3px solid var(--c); border-radius: 18px; background: rgba(28, 18, 52, 0.94); }
+.ab p { margin: 0; }
+.ab small { display: block; font-size: 14px; color: #d8cff0; }
+.ab-h { display: flex; align-items: center; gap: 10px; }
+.ab-h b { font: 500 22px/1.1 Mitr, Kanit, sans-serif; }
+.ab-h .hc-t { flex: none; align-self: center; margin: 0; padding: 1px 12px; border-radius: 9px; }
+.ab-t { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
+.ab-t > b { font-weight: 600; font-size: 17px; }
+.sbars { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1px 18px; margin: 5px 0 0; padding: 0; list-style: none; }
+.sbars li { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 14px; white-space: nowrap; }
+.sbars i { display: flex; gap: 2px; }
+.sbars b { width: 11px; height: 9px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); }
+.sbars b.on { background: var(--c); }
+.ab-k { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 10px; padding: 8px 10px 9px; border-radius: 14px; background: rgba(14, 8, 28, 0.5); }
+.ab-k img, .ab-k > i { width: 46px; height: 46px; box-sizing: border-box; border: 2.5px solid var(--c); border-radius: 50%; }
+.ab-k > i { display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #fff3c4, #ffb93d); border-color: #fff3cf; color: #5a3410; font-style: normal; font-size: 24px; }
+.ab-k.u b { color: #ffe3a3; }
+.ab-w { color: #d8cff0; }
+.ab-w span { padding: 0 7px; border-radius: 7px; background: #ffe3a3; color: #33244a; font-size: 14px; font-weight: 600; }
+/* the skill's facts look as on the Hex cards (src/web/pick/pick.css) */
+.ab .facts { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.ab .fact { --f: #ffe3a3; display: inline-flex; gap: 4px; }
+.ab .fact > i { font-style: normal; }
+.ab .fact .v > span { display: block; }
+.ab .fact strong { font-weight: 600; color: var(--f); }
+.ab .fact.dmg { --f: #ffb0a8; }
+.ab .fact.burn { --f: #ffa04d; }
+.ab .fact.poison { --f: #c08bff; }
+.ab .fact.every { font-size: 14px; font-weight: 400; }
+.ab .sw { width: 1.42em; height: 1.42em; margin: -0.1em 0 -0.25em; vertical-align: middle; overflow: visible; }
+.ab .sw .bl { fill: #eef2ff; stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
+.ab .sw .gr { fill: none; stroke: #d9a860; stroke-width: 2.8; stroke-linecap: round; }
+.ab :is(.burn, .poison) .sw .bl { fill: var(--f); }
+.ab .sw .em { fill: var(--f); stroke: var(--ink); stroke-width: 2.6; paint-order: stroke; }
+#panel .ab .kw { padding: 0; border: 0; border-radius: 0; background: none; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.ab .kws { display: grid; margin-top: 2px; font-size: 14px; color: #d8cff0; }
+.ab .kws b { font-size: 14px; font-weight: 600; color: var(--m-cream); }
+/* the poster being looked at */
+:is(#panel, .gp-gone) .pst[aria-pressed='true'] { --fill: #fff3df; background: #fff8ea !important; color: var(--ink) !important; scale: 1.06; rotate: 0deg; z-index: 1; box-shadow: 0 0 0 5px var(--m-moon), 0 12px 22px rgba(30, 12, 12, 0.5) !important; }
+/* the button that decides stays in sight */
+.gp:is(.gp-guild, .gp-arena) .gp-side > button.primary { position: sticky; bottom: -8px; z-index: 2; box-shadow: 0 16px 0 var(--pl), 0 -5px 8px 2px var(--pl) !important; }
+.gp:is(.gp-guild, .gp-arena) .gp-b { grid-template-columns: minmax(0, 1fr) 360px; }
+.gp.call .gp-stage { gap: 18px; }
+.gp.call .ban { flex: 1 1 0; width: auto; }
+.odds li { padding: 0; border: 0; background: none; }
+:is(#panel, .gp-gone) .odds button { --fill: rgba(20, 12, 36, 0.5); --sh: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 2px 12px 2px 6px; border: 2px solid transparent; border-left: 5px solid var(--c); border-radius: 10px; background: rgba(20, 12, 36, 0.5); color: var(--m-cream); font-size: 16px; text-align: left; }
+:is(#panel, .gp-gone) .odds button[aria-pressed='true'] { background: rgba(20, 12, 36, 0.85) !important; border-color: var(--m-moon); color: var(--m-cream) !important; }
+.gp.still .ab { animation: none; }
+@keyframes ab-in { from { opacity: 0; transform: translateY(10px); } }
+@media (--upright) {
+  .gp:is(.gp-guild, .gp-arena) .gp-side { order: 2; overflow: visible; }
+  .gp-guild .gp-tray { order: 3; }
+  .gp-arena .gp-tray { order: 1; }
+  .gp.call .gp-stage { flex-direction: column; align-items: center; }
+  .ab.card { flex: none; width: 100%; max-height: none; }
+  .gp.call .ban { flex: none; width: 100%; }
+  :is(#panel, .gp-gone) .odds button { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 8px; height: 100%; }
+  .odds button .hero-art { grid-row: span 2; }
+}
+@media (--wide) and (--h-sm) {
+  .gp:is(.gp-guild, .gp-arena) .gp-b { grid-template-columns: minmax(0, 1fr) 300px; }
+  .ab { gap: 5px; font-size: 14px; }
+  .ab.card { flex-basis: 290px; padding: 8px; }
+  .ab .kws { display: none; }
+  .sbars { gap: 0 10px; }
+  .ban-t { left: 12px; right: 8px; bottom: 10px; }
+  .ban-t b { font-size: 21px; }
+  .sbars b { width: 8px; }
+  .ab-k { grid-template-columns: 34px minmax(0, 1fr); padding: 5px 8px; }
+  .ab-k img, .ab-k > i { width: 34px; height: 34px; }
+}

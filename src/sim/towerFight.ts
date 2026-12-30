@@ -11,7 +11,7 @@
 import {
   CTL_IMMUNE, CTL_MIN_T, ENGINE_GAP, MAX_CHAIN, MAX_FREEZE_TICKS, MAX_TICKS, NO_REFLECT, REACT_MIN, SHAKE_OFF, SLOW_CAP_P, THORNS_TICKS,
   TPS, TRIGGER_GAP, TRIGGER_GAP_MAX, ULT_MIN_T, FREEZE_DR_DECAY, dodgeCap, dotLeft, drOf, dps, emptyStat, freezeCap, hpFor, makeFighter,
-  mulAll, sum, type Block, type Dot, type Fighter, type SideStart,
+  PICK_NUM, mulAll, sum, type Block, type Dot, type Fighter, type PickSide, type SideStart,
 } from './combat';
 import { ONE, P, ceilDiv, mulP, rdiv } from './fixed';
 import { HEROES_BY_ID, ULT_LV2_POW, inLine, ultPow, ultTrig, type HookFighter } from './heroes';
@@ -76,6 +76,18 @@ export interface TowerHeroIn {
   gear?: GearFight;
   /** fell on an earlier floor: stays down (a Spare Heart can still raise them) */
   down?: boolean;
+  // ----- heroes of the new town (src/shared/heroTower.ts); the old Tower passes none of these, so its fights are unchanged -----
+  /** a Hexagon build: combos, runes, passives and the lasting effect of the Ultimate, as in the Hex Arena */
+  pick?: PickSide;
+  /**
+   * The hero's own stats. Then every number on a card grows with one of them (statScale): Hit, Burn and Poison with
+   * Attack, Shield and Reflect with Defense, Heal with HP. Control, Dodge and cooldowns never grow. A part of a hit that
+   * is a share of shield, reflect, burn or poison is not raised again (that already grew).
+   */
+  stats?: { hp: number; atk: number; def: number };
+  /** traits: every skill starts half charged; stands up once in each fight */
+  half?: boolean;
+  revive?: boolean;
 }
 export interface BreakSeal {
   /** the holder's slot (index in heroes); the Seal fires only while the holder stands */
@@ -95,7 +107,18 @@ export interface TowerFightIn {
   fatigueAt?: number;
   seals?: BreakSeal[];
   hearts?: number;
+  /** a hero's HP in stats, in place of the day's: the unit of the monster's numbers; and the monster's Defense */
+  unit?: number;
+  foeDef?: number;
 }
+
+/** 10 points of Attack or Defense, or 100 of HP, are worth the number on the card once */
+export const STAT_UNIT = { atk: 10, def: 10, hp: 100 };
+/** Defense that halves a hit; Burn and Poison meet half the Defense, a piercing hit only the share it does not pierce */
+export const DEF_HALF = 500;
+export const DOT_DEF = P(0.5);
+/** the revive trait: HP share they stand up with */
+export const REVIVE_HP = P(0.3);
 
 export interface TSnap {
   /** heroes 0..2, then the monster (index 3) */
@@ -170,14 +193,21 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
   if (!def) throw new Error(`tower: no monster ${input.monster}`);
   if (!input.heroes.length || input.heroes.length > 3) throw new Error('tower: 1 to 3 heroes');
   const day = input.day;
-  const base = hpFor(day); // a hero's base HP: the unit of monster numbers
+  const base = input.unit ?? hpFor(day); // a hero's base HP: the unit of monster numbers
   const mBase = mulP(base, MONSTER_ATK); // monster damage unit
   const rng = new Rng(input.seed);
   const keep = opts.events !== false;
   const events: TowerEvent[] = [];
   let t = 0;
 
-  const H: TF[] = input.heroes.map((h, i) => ({ ...(makeFighter(h.build, 0, day) as unknown as TF), w: i }));
+  const H: TF[] = input.heroes.map((h, i) => ({ ...(makeFighter(h.build, 0, day, h.pick) as unknown as TF), w: i }));
+  /** card number → fight number, ppm (ONE without stats) */
+  const scaleOf = (f: TF, k: 'atk' | 'def' | 'hp') => { const s = f.w < 3 ? input.heroes[f.w]?.stats : undefined; return s ? rdiv(s[k] * ONE, STAT_UNIT[k]) : ONE; };
+  const grow = (f: TF, k: 'atk' | 'def' | 'hp', n: number) => { const s = scaleOf(f, k); return s === ONE || n <= 0 ? n : Math.max(1, mulP(n, s)); };
+  const defOf = (f: TF) => (isM(f) ? input.foeDef : input.heroes[f.w]?.stats?.def) ?? 0;
+  /** max HP in card numbers, for effects that turn HP into a card number */
+  const cardHp = H.map((f) => f.maxHp);
+  const revives = new Set<number>(input.heroes.flatMap((h, i) => (h.revive ? [i] : [])));
   const M: TF = { ...(makeFighter({ hero: `m:${def.id}`, skills: [] }, 1, day) as unknown as TF), w: 3 };
   M.maxHp = M.hp = Math.max(1, mulP(mulP(base, P(def.hp)), MONSTER_HP));
   const ALL: TF[] = [...H, M];
@@ -239,10 +269,10 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
     flags: f.flags,
     grow(n) { f.growth.push({ v: n * ONE, idx: -1 }); },
     thorns(n, permanent = false) {
-      f.thorns.push({ v: n, idx: -1, ...(permanent ? {} : { until: t + THORNS_TICKS }) });
+      f.thorns.push({ v: grow(f, 'def', n), idx: -1, ...(permanent ? {} : { until: t + THORNS_TICKS }) });
       emit(f, { type: 'status', status: 'thorns', value: sum(f.thorns) });
     },
-    addShield(n) { giveShield(f, n, null, false); },
+    addShield(n) { giveShield(f, grow(f, 'def', n), null, false); },
     status(kind: StatusKind, value: number) { emit(f, { type: 'status', status: kind, value }); },
     dodge(n) { addDodge(f, n); },
     shedPoison() {
@@ -252,7 +282,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
       f.poisons.splice(k, 1);
       emit(f, { type: 'status', status: 'cleanse', value: 1 });
     },
-    poisonFoe(d, secs) { addPoison(foeOf(f), d, P(secs), -1, f); },
+    poisonFoe(d, secs) { addPoison(foeOf(f), grow(f, 'atk', d), P(secs), -1, f); },
     woundFoe(pct, secs) {
       const foe = foeOf(f);
       if (foe.hp <= 0) return;
@@ -299,9 +329,11 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
     }
     if (m !== ONE) amount = m > 0 ? Math.max(1, mulP(amount, m)) : 0;
     if (amount <= 0) return;
+    const share = shieldable === true ? ONE : shieldable === false ? 0 : shieldable;
+    const armour = kind === 'fatigue' ? 0 : mulP(defOf(target), kind === 'burn' || kind === 'poison' ? DOT_DEF : share);
+    if (armour > 0) amount = Math.max(1, rdiv(amount * DEF_HALF, DEF_HALF + armour));
     if (by && kind !== 'fatigue') by.dealtTotal += amount;
     let blocked = 0;
-    const share = shieldable === true ? ONE : shieldable === false ? 0 : shieldable;
     if (share > 0 && target.shield > 0) {
       blocked = Math.min(target.shield, mulP(amount, share));
       target.shield -= blocked;
@@ -323,6 +355,18 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
     if (undying) fireUlt(target);
     target.hooks.onDamaged?.(hookApi(target), amount - blocked, kind);
     if (isM(target) && by && !isM(by) && kind !== 'fatigue') fill(amount, line, by);
+    if (kind === 'hit' && by?.pick?.leech && by.hp > 0) pickHeal(by, mulP(amount, by.pick.leech));
+    if (target.pick?.wind && !target.windDone && target.hp > 0 && target.hp < mulP(target.maxHp, PICK_NUM.windAt)) {
+      target.windDone = true;
+      pickHeal(target, mulP(target.maxHp, PICK_NUM.windHeal));
+    }
+  }
+  /** the Hexagon passives give HP back to their owner only */
+  function pickHeal(f: TF, n: number) {
+    const h = Math.min(n, f.maxHp - f.hp);
+    if (h <= 0) return;
+    f.hp += h;
+    emit(f, { type: 'heal', amount: h });
   }
 
   // ---------- stagger ----------
@@ -502,7 +546,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
   }
   /** a freeze of tP ppm ticks (the caster's modifiers already in) lands on foe; returns the ticks added */
   function landFreeze(foe: TF, tP: number, st: BlockStat | null, line: string, by: TF | null): number {
-    if (!canControl(foe)) {
+    if (foe.after === 'berserker' || !canControl(foe)) {
       emit(foe, { type: 'status', status: 'freeze', value: 0 });
       return 0;
     }
@@ -532,7 +576,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
   function landSlow(foe: TF, pct: number, secs: number): number {
     const p = Math.min(SLOW_CAP_P, mulP(pct, foe.ctlKeep));
     foe.slowP = foe.slowT > 0 ? Math.max(foe.slowP, p) : p;
-    const room = shaking(foe) ? 0 : Math.max(0, Math.min(sCap, Math.floor(Math.max(t, CTL_MIN_T) / 2)) - foe.slowTotal - foe.slowT);
+    const room = shaking(foe) || foe.after === 'berserker' ? 0 : Math.max(0, Math.min(sCap, Math.floor(Math.max(t, CTL_MIN_T) / 2)) - foe.slowTotal - foe.slowT);
     const add = Math.min(room, Math.max(0, ceilDiv(secs * TPS, ONE) - foe.slowT));
     if (add <= 0 && foe.slowT <= 0) {
       foe.side_.resisted++;
@@ -584,7 +628,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
           emit(f, { type: 'heal', amount: h });
         }
         shareHeal(f, raw);
-        const g = Math.max(2, mulP(mulP(f.maxHp, P(T['ult.berserker.grow'])), f.ultLv >= 2 ? 1_500_000 : ONE));
+        const g = Math.max(2, mulP(mulP(input.heroes[f.w].stats ? cardHp[f.w] : f.maxHp, P(T['ult.berserker.grow'])), f.ultLv >= 2 ? 1_500_000 : ONE));
         f.growth.push({ v: g * ONE, idx: -1 });
         emit(f, { type: 'status', status: 'grow', value: rdiv(sum(f.growth), ONE) });
         break;
@@ -595,7 +639,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
       case 'thornguard':
         f.ultUntil = t + rdiv(pow * TPS, ONE);
         addWound(foe, ONE, pow);
-        addPoison(foe, T['ult.thornguard.poison'], pow, -1, f);
+        addPoison(foe, grow(f, 'atk', T['ult.thornguard.poison']), pow, -1, f);
         break;
       case 'witch': {
         let ticks = rdiv(mulP(pow * TPS, foe.ctlKeep), ONE);
@@ -621,7 +665,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
         break;
       }
       case 'luckycat': {
-        const n = Math.max(1, rdiv(Math.min(pow * f.worth, ultCapP(f, foe)), ONE));
+        const n = Math.max(1, rdiv(Math.min(grow(f, 'atk', pow * f.worth), ultCapP(f, foe)), ONE));
         deal(foe, n, true, 'ult', 'ult', -1, 0, f, line);
         giveShield(f, rdiv(n, 2), null);
         break;
@@ -642,6 +686,13 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
         break;
       }
     }
+    if (!f.pick) return;
+    f.after = f.hero; // the Hexagon Ultimate's lasting effect (combat.ts)
+    if (f.hero === 'assassin' && foe.dodge > 0) {
+      foe.dodge = 0;
+      emit(foe, { type: 'status', status: 'dodge', value: 0 });
+    }
+    if (f.hero === 'berserker') f.frozen = f.slowT = f.slowP = 0;
   }
   /** display only: how close a hero is to its ultimate's trigger, % */
   function ultPct(f: TF): number {
@@ -697,10 +748,29 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
     const st = f.stats[blk.idx];
     const ctl = Math.min(ONE, power);
     const thornsUntil = () => t + (f.hooks.thornsSecs ? f.hooks.thornsSecs * TPS : THORNS_TICKS);
+    /** a heal in fight numbers (a skill's own heal grows with HP first) */
+    const healBy = (n: number) => {
+      let m = f.relics.has('vitality') ? ONE + P(T['relic.vitality']) : ONE;
+      if (foe.thorns.length) m = mulP(m, foe.thornsHeal);
+      if (f.poisons.length) m = mulP(m, P(T['poison.heal']));
+      if (f.woundT > 0) m = mulP(m, ONE - f.woundP);
+      if (f.healP !== undefined) m = mulP(m, f.healP);
+      const raw = n;
+      if (m !== ONE) n = m > 0 ? Math.max(1, mulP(n, m)) : 0;
+      const h = Math.min(n, f.maxHp - f.hp);
+      if (h > 0) {
+        f.hp += h;
+        st.h += h;
+        emit(f, { type: 'heal', amount: h });
+      }
+      shareHeal(f, raw);
+      const over = mulP(n - Math.max(0, h), P(T['relic.overflow']));
+      if (over > 0 && f.relics.has('overflow')) giveShield(f, over, st, true, false);
+    };
     const ctx: Ctx = {
       inLine: inLine(f.hero, inst.id),
       power,
-      secsP: Math.min(TIME_CAP_S * ONE, mulP(t * (ONE / TPS), f.relics.has('sundial') ? ONE + P(T['relic.sundial']) : ONE)),
+      secsP: Math.min(f.after === 'sage' ? MAX_TICKS * ONE : TIME_CAP_S * ONE, mulP(t * (ONE / TPS), f.relics.has('sundial') ? ONE + P(T['relic.sundial']) : ONE)),
       worth: f.worth,
       accel(pct, min) { blk.cd = Math.max(mulP(blk.cd0, P(min)), blk.cd - mulP(blk.cd0, P(pct))); },
       v: (n) => Math.max(1, rdiv(P(n) * power, ONE * ONE)),
@@ -711,9 +781,14 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
         if (foe.hp <= 0 || f.hp <= 0) return 0;
         const useCharge = f.charge > ONE && n + bonusDmg >= T['charge.min'];
         const mult = useCharge ? f.charge : ONE;
-        let dmg = rdiv(((n + bonusDmg) * ONE + sum(f.growth)) * mult, ONE * ONE);
+        const atk = scaleOf(f, 'atk');
+        const own = atk === ONE ? 0 : mulP(n, o.grown ?? 0);
+        let dmg = atk === ONE
+          ? rdiv(((n + bonusDmg) * ONE + sum(f.growth)) * mult, ONE * ONE)
+          : mulP(own + rdiv(mulP((n - own + bonusDmg) * ONE + sum(f.growth), atk), ONE), mult);
         if (f.hooks.onHit) dmg = Math.max(0, f.hooks.onHit(hookApi(f), dmg));
         if (f.relics.size) dmg = mulP(dmg, relicHit(f, foe));
+        if (f.after === 'witch' && foe.frozen > 0) dmg = mulP(dmg, PICK_NUM.shatter);
         if (f.relics.has('glasscannon')) dmg = Math.min(mulP(dmg, ONE + P(T['relic.glassDmg'])), Math.max(dmg, dmg + mulP(foe.maxHp, P(T['relic.glassCap']))));
         const spend = () => {
           if (!useCharge) return;
@@ -747,37 +822,20 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
         const dealt = Math.max(0, hpBefore - Math.max(0, foe.hp));
         const leech = P(o.leech ?? 0) + f.leechNext;
         f.leechNext = 0;
-        if (leech > 0 && dealt > 0) ctx.heal(Math.max(1, mulP(dealt, leech)));
+        if (leech > 0 && dealt > 0) healBy(Math.max(1, mulP(dealt, leech)));
         let th = Math.min(sum(foe.thorns), ceilDiv(dmg * 3, 4));
         if (foe.hooks.thornsReflect) th = foe.hooks.thornsReflect(th, sum(foe.thorns), dmg);
         if (th > 0 && f.hp > 0) deal(f, th, true, 'thorns', 'thorns', -1, 0, foe);
         return dealt;
       },
       spendShield(n) { f.shield = Math.max(0, f.shield - n); },
-      shield(n) { giveShield(f, n, st); },
-      heal(n) {
-        let m = f.relics.has('vitality') ? ONE + P(T['relic.vitality']) : ONE;
-        if (foe.thorns.length) m = mulP(m, foe.thornsHeal);
-        if (f.poisons.length) m = mulP(m, P(T['poison.heal']));
-        if (f.woundT > 0) m = mulP(m, ONE - f.woundP);
-        if (f.healP !== undefined) m = mulP(m, f.healP);
-        const raw = n;
-        if (m !== ONE) n = m > 0 ? Math.max(1, mulP(n, m)) : 0;
-        const h = Math.min(n, f.maxHp - f.hp);
-        if (h > 0) {
-          f.hp += h;
-          st.h += h;
-          emit(f, { type: 'heal', amount: h });
-        }
-        shareHeal(f, raw);
-        const over = mulP(n - Math.max(0, h), P(T['relic.overflow']));
-        if (over > 0 && f.relics.has('overflow')) giveShield(f, over, st, true, false);
-      },
+      shield(n) { giveShield(f, grow(f, 'def', n), st); },
+      heal(n) { healBy(grow(f, 'hp', n)); },
       burn(d, secs) {
         const s2 = P(secs) + (f.relics.has('kindling') ? P(T['relic.kindling']) : 0);
-        addBurn(foe, d, f.hooks.burnSecs ? f.hooks.burnSecs(s2) : s2, blk.idx, f);
+        addBurn(foe, grow(f, 'atk', d), f.hooks.burnSecs ? f.hooks.burnSecs(s2) : s2, blk.idx, f);
       },
-      poison(d, secs) { addPoison(foe, d + (f.relics.has('virulence') ? T['relic.virulence'] : 0), P(secs), blk.idx, f); },
+      poison(d, secs) { addPoison(foe, grow(f, 'atk', d + (f.relics.has('virulence') ? T['relic.virulence'] : 0)), P(secs), blk.idx, f); },
       dodge(n) { addDodge(f, n); },
       haste(pct, secs) { addHaste(f, mulP(P(pct), Math.min(ONE, power)), P(secs)); },
       wound(pct, secs) { addWound(foe, P(pct), mulP(P(secs), ctl)); },
@@ -829,7 +887,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
         emit(f, { type: 'status', status: 'charge', value: mult / ONE });
       },
       thorns(n, perm, heal) {
-        f.thorns.push({ v: n, idx: blk.idx, ...(perm ? {} : { until: thornsUntil() }) });
+        f.thorns.push({ v: grow(f, 'def', n), idx: blk.idx, ...(perm ? {} : { until: thornsUntil() }) });
         if (heal !== undefined) f.thornsHeal = Math.min(f.thornsHeal, P(heal));
         emit(f, { type: 'status', status: 'thorns', value: sum(f.thorns) });
       },
@@ -897,6 +955,9 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
       emit(f, { type: 'cast', skill: inst.id, lv: lvOf(inst.v), idx: blk.idx, echo: true });
       runSkill(f, blk, rdiv(power, 2), mulP(blk.dmg, rdiv(q.mult, 2)));
     }
+    if (f.after === 'luckycat' && f.hp > 0 && line === 'gold') giveShield(f, mulP(f.maxHp, PICK_NUM.goldShield), st);
+    if (f.pick?.corrupt[blk.idx] && f.hp > 1 && foe.hp > 0) deal(f, Math.min(f.hp - 1, Math.max(1, mulP(f.maxHp, PICK_NUM.corruptHurt))), false, 'corrupted', 'fatigue');
+    if (f.pick?.castCost && f.hp > 1 && foe.hp > 0) deal(f, Math.min(f.hp - 1, Math.max(1, mulP(f.maxHp, f.pick.castCost))), false, 'bloodmoon', 'fatigue');
     if (inst.mark === 'burn' && foe.hp > 0 && q.from === undefined) addBurn(foe, 1 + Math.floor(day / 3), 4 * ONE, blk.idx, f);
     if ((inst.star ?? 0) >= 3 && lvOf(inst.v) >= 3 && foe.hp > 0 && f.hp > 0) {
       const extra = Math.floor(((f.dealtTotal - dealtBefore) * P(T['star.echo'])) / ONE);
@@ -988,6 +1049,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
       if (target.relics.has('counterstep')) target.flags.counter = 1;
       const graze = mulP(dmg, P(T['dodge.graze']));
       if (graze > 0) deal(target, graze, true, src, 'hit', -1, 0, M);
+      if (target.after === 'duelist' && target.hp > 0) deal(M, mulP(dmg, PICK_NUM.riposte), true, 'thorns', 'thorns', -1, 0, target, lineOf(target));
       return;
     }
     target.hitsTaken++;
@@ -996,7 +1058,7 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
     let th = Math.min(sum(target.thorns), ceilDiv(dmg * 3, 4));
     if (target.hooks.thornsReflect) th = target.hooks.thornsReflect(th, sum(target.thorns), dmg);
     if (th > 0) deal(M, th, true, 'thorns', 'thorns', target.thorns[0]?.idx ?? -1, 0, target, lineOf(target));
-    if (target.ultUntil > t) for (let i = 0; i < 2; i++) addPoison(M, 1, 4 * ONE, -1, target);
+    if (target.ultUntil > t) for (let i = 0; i < 2; i++) addPoison(M, grow(target, 'atk', 1), 4 * ONE, -1, target);
   }
   function doMove(id: string, e: MoveFx, times: number, ult: boolean) {
     if (M.hp <= 0) return;
@@ -1101,6 +1163,13 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
   // ---------- start ----------
   input.heroes.forEach((h, i) => {
     const f = H[i];
+    if (h.stats) {
+      // the type's HP is in the stats already; what passives and runes add to it stays
+      const k = rdiv(h.stats.hp * ONE, f.hooks.maxHp ? f.hooks.maxHp(hpFor(day)) : hpFor(day));
+      f.maxHp = f.hp = Math.max(1, mulP(f.maxHp, k));
+      f.shield = mulP(f.shield, k);
+    }
+    if (h.half) for (const b of f.blocks) b.prog = Math.max(b.prog, rdiv(b.cd * ONE, 2));
     if (h.start) applyStart(f, h.start);
     if (h.down) f.hp = 0;
   });
@@ -1169,10 +1238,10 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
             const mine = list.filter((x) => x.by === w);
             const d = dps(mine);
             if (by) for (const x of mine) if (by.stats[x.idx]) by.stats[x.idx].d += x.dps;
-            if (kind === 'burn') f.shield -= Math.min(f.shield, mulP(mulP(d, P(T['burn.scorch'])), by?.relics.has('meltdown') ? P(T['relic.meltdown']) : ONE));
+            if (kind === 'burn' && f.after !== 'knight') f.shield -= Math.min(f.shield, mulP(mulP(d, P(T['burn.scorch'])), by?.relics.has('meltdown') ? P(T['relic.meltdown']) : ONE));
             deal(f, d, false, kind, kind, -1, 0, by ?? null, kind);
           }
-          const left = list.map((x) => ({ ...x, t: x.t - TPS })).filter((x) => x.t > 0);
+          const left = list.map((x) => ({ ...x, t: kind === 'poison' && byW(x.by)?.after === 'thornguard' ? x.t : x.t - TPS })).filter((x) => x.t > 0);
           if (kind === 'burn') f.burns = left;
           else f.poisons = left;
         }
@@ -1197,6 +1266,16 @@ export function towerFight(input: TowerFightIn, opts: { events?: boolean; digest
       if (opts.digest) opts.digest(digestRow());
       break;
     }
+    if (revives.size)
+      for (const f of H) {
+        if (f.hp > 0 || !revives.has(f.w) || input.heroes[f.w].down) continue;
+        revives.delete(f.w);
+        f.hp = Math.max(1, mulP(f.maxHp, REVIVE_HP));
+        f.burns = [];
+        f.poisons = [];
+        f.frozen = 0;
+        emit(f, { type: 'heart' });
+      }
     if (standing().length === 0 && hearts > 0) {
       // Spare Heart: the hero with the most max HP stands up (the earliest slot on a tie)
       const up = [...H].sort((a, b) => b.maxHp - a.maxHp || a.w - b.w)[0];

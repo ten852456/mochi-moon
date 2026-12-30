@@ -8,6 +8,7 @@ import { sceneFont } from '../../ui/sceneText';
 import { onBigText } from '../../ui/textSize';
 import { HEROES_BY_ID } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
+import type { Team } from '../../../sim/pick/board';
 import type { Build, CombatEvent, CombatResult, CooldownTrace, Fx, Side } from '../../../sim/types';
 import { hashSeed } from '../../../sim/rng';
 import { CHIBI_ORIGIN_Y, chibiScale, ensureChibi, lookKey, myLook } from '../../art/chibi';
@@ -30,6 +31,10 @@ export const sceneReady = new Promise<CombatScene>((r) => (resolveReady = r));
 export const W = 640;
 export const H = 300;
 const GROUND = 250;
+/** the Arena's walk-in (ms): the page's gates open first, then so many hops */
+const WALK_WAIT = 320;
+const WALK_MS = 1100;
+const WALK_HOPS = 4;
 /** the fighters' places: closer together on a narrow screen (setView changes them in place) */
 const POS = [...WHOLE.pos];
 /** hero select: the hero stands this far forward on the floor, on a glowing platform (see setPodium) */
@@ -49,7 +54,7 @@ const ULT_CHARGE = 1200;
 /** width of the victory / defeat banner art in world units */
 const BANNER_W = 300;
 export const SPEED_KEY = 'mochi.speed';
-function savedSpeed() {
+export function savedSpeed() {
   try {
     const n = Number(localStorage.getItem(SPEED_KEY));
     return n === 1 || n === 2 || n === 4 ? n : 2;
@@ -67,16 +72,19 @@ const CHEST = GROUND - Math.round(HERO_H * 0.45);
 
 /** Look seed of a fighter: the one saved in the build, else one made from the player name (old builds, AI). */
 /** seedName (the untranslated name) keeps a look stable when the language changes */
-const lookSeed = (side: { name: string; seedName?: string; build: Build }) => side.build.look ?? hashSeed(side.seedName ?? side.name, side.build.hero);
+export const lookSeed = (side: { name: string; seedName?: string; build: Build }) => side.build.look ?? hashSeed(side.seedName ?? side.name, side.build.hero);
 
+/** `team`: a Hex Arena side, with the board its skills stand on */
 export interface PlayData {
   result: CombatResult;
   /** `mine`: the player's own fight (their hero shows its Dressing Room look) */
   /** label: the player's own name, shown at the battle start and over the HP bar (`name` stays "You" in the log) */
-  left: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null; mine?: boolean };
-  right: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null };
+  left: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null; mine?: boolean; team?: Team };
+  right: { name: string; label?: string; seedName?: string; build: Build; card?: NameCard | null; team?: Team };
   /** the end banner instead of Victory / Defeat / Draw (a Tower part that ended in a Finisher swap or on time) */
   endLabel?: string;
+  /** the Arena: the heroes walk in, and the end banner leaves the lower half to the page's box */
+  arena?: boolean;
 }
 
 /** Side-view replay: our hero left, enemy right, executing skill in the center. */
@@ -288,9 +296,13 @@ export class CombatScene extends Phaser.Scene {
     if (f) {
       const arena = f.slot.parentElement;
       const band = arena?.querySelector<HTMLElement>('.fh-band');
-      const hudPx = band ? band.offsetTop + band.offsetHeight : 0;
+      // the canvas may start under the band (the Arena on an upright phone)
+      const hudPx = band ? Math.max(0, band.offsetTop + band.offsetHeight - f.slot.offsetTop) : 0;
       arena?.style.setProperty('--fh-h', `${hudPx}px`);
-      v = fightView(f.w, f.h, hudPx);
+      // the Arena's boards stand on the canvas's lower corners, or under it on an upright phone
+      const box = arena?.querySelector<HTMLElement>('.hexb');
+      const side = box && box.offsetTop < f.slot.offsetTop + f.slot.offsetHeight - 8 ? box.offsetWidth : 0;
+      v = fightView(f.w, f.h, hudPx, side);
     }
     this.view = v;
     this.inFight = !!f;
@@ -325,7 +337,7 @@ export class CombatScene extends Phaser.Scene {
   /** where a fallen fighter's feet end up: far enough in that its body stays in the shot */
   private fallX(i: number) {
     const v = this.view;
-    return i === 0 ? Math.max(POS[0], v.x + FALLEN) : Math.min(POS[1], v.x + v.w - FALLEN);
+    return i === 0 ? Math.max(POS[0], v.x + v.side + FALLEN) : Math.min(POS[1], v.x + v.w - v.side - FALLEN);
   }
 
   /** the arena's sky layer and the mode it shows (setSky) */
@@ -493,6 +505,11 @@ export class CombatScene extends Phaser.Scene {
   private paintPlate() {
     const w = this.endWinner;
     this.banner.setScale(1).setVisible(true);
+    // the Arena's box (arenaEnd.ts) takes the lower half: the banner fits between it and the HP bars
+    const v = this.view;
+    const room = this.arena ? (v.y + v.h - v.hud) * 0.46 : 1e9;
+    const mid = this.arena ? v.hud + room / 2 : 150;
+    this.banner.setY(mid);
     const base = w === 0 ? 'banner_win' : 'banner_lose';
     const baked = `${base}_${getLang() === 'en' ? 'en' : 'th'}`;
     const key = this.textures.exists(baked) ? baked : base;
@@ -502,8 +519,9 @@ export class CombatScene extends Phaser.Scene {
       img.setTexture(key).setVisible(true).setAlpha(1);
       // the painted word is the banner: the typed one stays hidden (it still runs the slam-in tween)
       if (key === baked) this.banner.setVisible(false);
-      const bw = Math.min(BANNER_W, this.view.w - 16);
+      const bw = Math.min(BANNER_W, this.view.w - 16, (room * img.width) / img.height);
       const k = bw / img.width;
+      if (this.arena && w === 0) this.banner.setY(mid + 0.07 * img.height * k);
       // the ribbon's centre is 57% (victory) / 50% (defeat) down the art: the word sits there
       img.setScale(k).setPosition(W / 2, this.banner.y - ((w === 0 ? 0.57 : 0.5) - 0.5) * img.height * k);
       img.setData('k', k);
@@ -529,13 +547,14 @@ export class CombatScene extends Phaser.Scene {
     this.idle(null);
     this.loadBanners();
     this.endLabel = data.endLabel;
+    this.arena = !!data.arena;
     this.fighters.forEach((f) => f.setFlipX(f === this.fighters[1]));
     this.builds = [data.left.build, data.right.build];
     // the skill queues, HP bars, names, chips and clock are HTML around the arena now (hud.ts)
     this.strip.setBuilds(null);
     // the player's own hero wears its saved look (looks only: the fight itself never sees it)
     const seeds = [data.left.mine ? myLook(data.left.build.hero, lookSeed(data.left)) : lookSeed(data.left), lookSeed(data.right)];
-    hud.begin([data.left, data.right].map((side, i) => ({ name: side.name, label: side.label, hero: side.build.hero, look: seeds[i], build: side.build })));
+    hud.begin([data.left, data.right].map((side, i) => ({ name: side.name, label: side.label, hero: side.build.hero, look: seeds[i], build: side.build, team: side.team })));
     this.said = new Set();
     this.epicShown = new Set();
     [data.left, data.right].forEach((side, i) => {
@@ -563,7 +582,45 @@ export class CombatScene extends Phaser.Scene {
     this.onDone = onDone;
     this.drawQueue();
     this.playing = true;
-    this.startIntro(data);
+    if (this.arena) this.startWalk();
+    else this.startIntro(data);
+  }
+
+  private arena = false;
+  /** the Arena's walk-in: when it starts (scene ms), 0 = nobody walks */
+  private walkT0 = 0;
+
+  /**
+   * The Arena's battle start: both heroes hop in from the edges to their places while the HP bars come down and the
+   * boards come up (hud.css), then "Fight!". The replay clock waits for it. Skipped with prefers-reduced-motion.
+   */
+  private startWalk() {
+    this.endIntro();
+    if (this.still) return;
+    this.walkT0 = this.time.now + WALK_WAIT;
+    this.hold(WALK_WAIT + WALK_MS + 420);
+    const later = (ms: number, fn: () => void) => this.introTimers.push(this.time.delayedCall(ms, fn));
+    for (let n = 1; n <= WALK_HOPS; n++) later(WALK_WAIT + (WALK_MS * n) / WALK_HOPS, () => fightSfx('thump', { vol: n === WALK_HOPS ? 0.6 : 0.2, pitch: 6 }));
+    later(WALK_WAIT + WALK_MS, () => {
+      const v = this.view;
+      const go = this.add.text(W / 2, v.hud + (GROUND - v.hud) * 0.36, L('สู้!', 'FIGHT!'), { fontFamily: FONT, fontSize: '56px', fontStyle: 'bold', color: '#ffffff', stroke: '#c2304f', strokeThickness: 10 })
+        .setOrigin(0.5).setDepth(44).setScale(0.4);
+      this.intro.push(go);
+      this.tweens.add({ targets: go, scale: 1.1, duration: 170, ease: 'Back.Out' });
+      this.tweens.add({ targets: go, alpha: 0, scale: 1.4, delay: 380, duration: 200 });
+      fightSfx('bell', { pitch: -4, vol: 0.7 });
+      this.shake(4, 200);
+    });
+    later(WALK_WAIT + WALK_MS + 620, () => this.endIntro());
+  }
+
+  /** how far fighter i still has to walk (0 = in place), and how high it is in its hop */
+  private walkAt(i: number): [number, number] {
+    if (!this.walkT0) return [0, 0];
+    const u = Math.max(0, Math.min(1, (this.time.now - this.walkT0) / WALK_MS));
+    const v = this.view;
+    const from = i === 0 ? v.x - HERO_H * 0.6 - POS[0] : v.x + v.w + HERO_H * 0.6 - POS[1];
+    return [from * (1 - u), Math.abs(Math.sin(u * WALK_HOPS * Math.PI)) * 14];
   }
 
   /** intro length at the current fight speed (4x is about half) */
@@ -782,6 +839,10 @@ export class CombatScene extends Phaser.Scene {
 
   /** remove the intro (done, skipped, or a new fight) */
   private endIntro() {
+    if (this.walkT0) {
+      this.walkT0 = 0;
+      this.fighters.forEach((f) => f.setY(GROUND));
+    }
     this.introTimers.forEach((t) => t.remove(false));
     this.introTimers = [];
     this.intro.forEach((o) => {
@@ -887,7 +948,9 @@ export class CombatScene extends Phaser.Scene {
       // frozen: a tiny shiver inside the ice
       if (frozen) x += Math.sin(now / 22) * 0.5;
       if (this.still) x = POS[i];
-      f.setScale(HERO_S * sx, HERO_S * sy).setX(x);
+      const [away, hop] = this.walkAt(i);
+      f.setScale(HERO_S * sx, HERO_S * sy).setX(x + away);
+      if (this.walkT0) f.setY(GROUND - hop);
     });
     for (let s = 0; s < 2; s++) {
       const st = this.fstate[s];
@@ -902,7 +965,7 @@ export class CombatScene extends Phaser.Scene {
     this.ffx.update(vdt, this.fighters, this.fstate, this.speed);
     if (this.ei >= this.evs.length && !this.ending) {
       this.ending = true;
-      this.time.delayedCall(1400 + this.endDelay, () => {
+      this.time.delayedCall((this.arena ? 900 : 1400) + this.endDelay, () => {
         this.playing = false;
         this.onDone?.();
       });
@@ -1291,6 +1354,12 @@ export class CombatScene extends Phaser.Scene {
       case 'end': {
         const w = e.winner;
         this.endWinner = w;
+        const cheer = () => {
+          if (w !== 0 || this.quiet) return;
+          this.life.cheer();
+          confetti(this, POS[0], GROUND - HERO_H - 10, Math.round(46 * perf().confetti));
+          this.time.delayedCall(180, () => confetti(this, W / 2, 150, Math.round(30 * perf().confetti)));
+        };
         const showBanner = () => {
           this.banner.setText(this.bannerText()).setColor(w === 0 ? '#3fbf6a' : w === 1 ? '#ff5a72' : '#8f86b8').setStroke('#3a2b48', 6);
           this.paintPlate();
@@ -1313,11 +1382,7 @@ export class CombatScene extends Phaser.Scene {
             this.banner.setScale(0.5 * fit);
             this.bannerPlate.setScale(0.5);
           }
-          if (w === 0 && !this.quiet) {
-            this.life.cheer();
-            confetti(this, POS[0], GROUND - HERO_H - 10, Math.round(46 * perf().confetti));
-            this.time.delayedCall(180, () => confetti(this, W / 2, 150, Math.round(30 * perf().confetti)));
-          }
+          cheer();
           if (!art || this.quiet || this.still) {
             this.banner.setAlpha(1);
             this.tweens.add({ targets: this.banner, scale: fit, duration: 250, ease: 'Back.Out' });
@@ -1399,7 +1464,8 @@ export class CombatScene extends Phaser.Scene {
       if (kill) this.killBlow(s);
       return;
     }
-    if (e.src === 'fatigue') {
+    // (Hex mode: what a corrupted skill costs its owner looks the same)
+    if (e.src === 'fatigue' || e.kind === 'fatigue') {
       if (e.amount > 0) this.ffx.number(s, `-${e.amount}`, 'fatigue', 0.9);
       this.ffx.flash(s);
       fightSfx('squish', { pitch: -5, vol: 0.5 });

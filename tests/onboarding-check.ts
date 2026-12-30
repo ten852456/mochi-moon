@@ -98,9 +98,7 @@ const demoSrc = ['src/web/features/demo/demoSim.ts', 'src/web/features/demo/demo
 check('demo: imports nothing of the chain client or the server, sends nothing', !/features\/chain|src\/server|\/server\/|sim\/farm|fetch\(|WebSocket|XMLHttpRequest|sendBeacon/.test(demoSrc));
 check('demo: keeps its state in sessionStorage (mm.demo.run) and only a "seen" mark in localStorage', /sessionStorage\.setItem\(RUN_KEY/.test(demoSrc) && (demoSrc.match(/localStorage\.setItem\(/g) ?? []).length === 1 && demoSrc.includes("DEMO_DONE_KEY = 'mm.onboard.demoDone'"));
 check('demo: no Math.random in its rules', !fs.readFileSync('src/web/features/demo/demoSim.ts', 'utf8').includes('Math.random'));
-// (a new TOWER_FIGHT_VERSION alone is fine: floor numbers live in tower.ts, and the demo has its own floors)
-const fightDiff = await import('node:child_process').then((cp) => { try { return cp.execSync('git diff -U0 origin/main -- src/sim/towerFight.ts', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { return ''; } });
-check('demo: the Tower fight rules are untouched (no line of towerFight.ts but its version changed on this branch)', fightDiff.split('\n').filter((l) => /^[+-](?![+-]{2} )/.test(l)).every((l) => /^[+-]export const TOWER_FIGHT_VERSION = \d+;\s*$/.test(l)));
+// (the Tower fights it plays by stay as they are: tests/tower-golden.ts)
 
 // ================= the faucet panel's balance polling =================
 const P = await import('../src/web/features/chain/balancePoll');

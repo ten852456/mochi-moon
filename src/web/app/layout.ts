@@ -5,6 +5,8 @@
  *   slot and crops (the town fills the whole screen); a slot's CSS can ask for it too (`--stage-fit: cover`).
  *   `--stage-fit: fill` (the fight) makes the canvas itself the slot's size: the game picks the shot (setGameRefresh).
  *   No slot → the canvas is hidden.
+ *   `data-stage="room"` (the Guild's Tower, a slot over a painted 560×250 room of a page that scrolls): the canvas moves
+ *   into the slot and scrolls with the page; it shows exactly that room, so the page's painting goes on in it.
  * - body[data-view] tells the CSS which screen is up.
  * - A slot with `data-pan` (the town) can be dragged: the canvas moves inside the clip (CSS only, no Phaser camera),
  *   so a portrait phone shows part of the wide town at a readable size and the player drags to see the rest.
@@ -26,6 +28,8 @@ const GW = 640;
 const GH = 300;
 
 let clip: HTMLElement;
+/** where the clip lives when no room holds it */
+let home: HTMLElement;
 let stageEl: HTMLElement;
 let refreshGame = () => {};
 let observed: Element | null = null;
@@ -337,14 +341,51 @@ export function stageScale(): { s: number; moving: boolean } | null {
   return { s: placed.s, moving: dragging || zooming };
 }
 
+/** the canvas inside a page's room (data-stage="room"): the page's own scroll moves it */
+function rideStage(slot: HTMLElement) {
+  const w0 = slot.clientWidth;
+  const h0 = slot.clientHeight;
+  if (clip.parentElement !== slot) {
+    slot.append(clip);
+    last = '';
+  }
+  clip.className = 'stage-ride';
+  panOn = fillOn = false;
+  setStageShown(true);
+  if (w0 < 8 || h0 < 8) return;
+  const s = w0 / 560;
+  const w = Math.round(GW * s);
+  const h = Math.round(GH * s);
+  placed = { s, w, h, rw: w0, rh: h0, coverS: s, free: { x: 0, y: 0, w: w0, h: h0 } };
+  const key = `room,${w0},${h0}`;
+  if (key !== last) {
+    last = key;
+    laidS = s;
+    Object.assign(clip.style, { left: '0', top: '0', width: '100%', height: '100%' });
+    Object.assign(stageEl.style, { left: `${(w0 - w) / 2}px`, top: `${(h0 - h) / 2}px`, width: `${w}px`, height: `${h}px`, overflow: '', transform: '' });
+    const cv = stageEl.firstElementChild as HTMLElement | null;
+    if (cv?.style.transform) cv.style.transform = '';
+    stageFill(null);
+    refreshGame();
+  }
+  for (const fn of placedFns) fn();
+}
+
 /** Put the canvas over the current screen's slot. Cheap; safe to call often. */
 export function placeStage() {
   if (!clip) return;
-  const slot = document.querySelector<HTMLElement>('#panel .stage-slot');
+  // (the town's map stays under an open page: a room of that page goes first)
+  const slot = document.querySelector<HTMLElement>('#panel .stage-slot[data-stage="room"]') ?? document.querySelector<HTMLElement>('#panel .stage-slot');
   if (slot !== observed) {
     if (observed) ro?.unobserve(observed);
     if (slot) ro?.observe(slot);
     observed = slot;
+  }
+  if (slot?.dataset.stage === 'room') return rideStage(slot);
+  if (clip.parentElement !== home) {
+    clip.classList.remove('stage-ride');
+    home.insertBefore(clip, document.getElementById('panel'));
+    last = '';
   }
   const r = slot?.getBoundingClientRect();
   if (!slot || !r || r.width < 8 || r.height < 8) {
@@ -641,6 +682,7 @@ function mountRotateHint() {
 
 export function initLayout() {
   clip = document.getElementById('stage-clip') as HTMLElement;
+  home = clip.parentElement!;
   stageEl = document.getElementById('stage') as HTMLElement;
   if (typeof ResizeObserver === 'function') ro = new ResizeObserver(() => schedulePlace());
   bindPan();

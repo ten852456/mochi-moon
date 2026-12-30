@@ -1,5 +1,6 @@
 // JSON-file store (data/db.json). Fine for one Railway replica; swap for Postgres/Redis later.
 // Every collection has a cap so the file cannot grow without bound, and a failed write never stops the server.
+import type { Roster } from '../shared/roster';
 import type { EggKind } from '../sim/cosmetics';
 import { readFileSync } from 'node:fs';
 import { type FileHandle, mkdir, open, rename } from 'node:fs/promises';
@@ -8,6 +9,8 @@ import { simCarries } from '../sim/combat';
 import type { Build, Line } from '../sim/types';
 import { EVENT_KINDS, type DailyEvent, type EventKind } from '../sim/events';
 import { isEventKind, type EventPaid } from '../shared/eventReward';
+import { PICK_VERSION, type Team } from '../sim/pick/board';
+import type { PickRun } from '../sim/pick/run';
 import type { LastChoice } from './game/validate';
 import type { FarmState } from '../sim/farm';
 import type { Kit, Seal, SealOffer, Vault } from '../shared/vault';
@@ -25,6 +28,9 @@ export const FIGHT_CAP = 2000;
 export const TRACK_CAP = 5000;
 export const RUN_CAP = 5000;
 export const PLAYER_CAP = 20000;
+/** Pick mode (routes/pick.ts): open runs, one per player, and saved boards per round */
+export const PICK_RUN_CAP = 2000;
+export const PICK_TEAMS_PER_ROUND = 60;
 
 /** Leaderboard season; bump the env var to start a new season (old runs stay in profiles). */
 export const SEASON = (process.env.SEASON ?? 's1').slice(0, 16);
@@ -269,7 +275,38 @@ export interface MoonRec {
   /** the MOON_START it was made under; a record without one (or from before MOON_START) does not count */
   since?: number;
 }
+/** One player's pick mode run (routes/pick.ts). The server holds all of it; the player only gets a view without the seed */
+export interface PickRec {
+  id: string;
+  /** PICK_VERSION it was started with */
+  v: number;
+  /** actions done so far: every request names it, so a repeated or late one changes nothing */
+  n: number;
+  run: PickRun;
+  /** the player's own hero who fights it (game/roster.ts), "knight#12" */
+  hero?: string;
+  /** saved boards already met */
+  met: string[];
+  t: number;
+}
+/** A board that fought its round, for other players to meet. The player id is server-only. */
+export interface PickTeam {
+  id: string;
+  v: number;
+  playerId: string;
+  name: string;
+  round: number;
+  wins: number;
+  team: Team;
+  t: number;
+}
 export interface Db {
+  /** playerId → pick mode run (routes/pick.ts) */
+  pickRuns: Record<string, PickRec>;
+  /** playerId → their heroes, Hero Hall and Guild picks (routes/roster.ts) */
+  rosters: Record<string, Roster>;
+  /** pick mode boards other players can meet, oldest first */
+  pickTeams: PickTeam[];
   snapshots: Snapshot[];
   fights: FightRec[];
   tracks: Record<string, RunTrack>;
@@ -454,6 +491,10 @@ function loadDb(): Db {
     /* no file yet, or unreadable: start empty */
   }
   return {
+    // pick mode: another rules version cannot go on, so its runs and boards are dropped
+    pickRuns: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.pickRuns) ? d.pickRuns : {}).filter(([, r]) => isObj(r) && r.v === PICK_VERSION && isObj(r.run)))),
+    rosters: Object.assign(Object.create(null), Object.fromEntries(Object.entries(isObj(d.rosters) ? d.rosters : {}).filter(([, r]) => isObj(r) && Array.isArray(r.heroes) && Array.isArray(r.offer)))),
+    pickTeams: (Array.isArray(d.pickTeams) ? d.pickTeams : []).filter((x) => x?.v === PICK_VERSION && isObj(x.team)),
     // builds from an older combat version have another format: they can't fight or replay any more (a version the
     // sim says it carries, combat.ts SIM_CARRY, fights the same and stays)
     snapshots: (Array.isArray(d.snapshots) ? d.snapshots : []).filter((x) => simCarries(x?.v)),
@@ -583,11 +624,13 @@ export function enforceCaps() {
   if (db.fights.length > FIGHT_CAP) db.fights.splice(0, db.fights.length - FIGHT_CAP);
   if (db.runs.length > RUN_CAP) db.runs.splice(0, db.runs.length - RUN_CAP);
   capRecord(db.tracks, TRACK_CAP, (x) => x.t);
+  capRecord(db.pickRuns, PICK_RUN_CAP, (x) => x.t);
   const nPlayers = Object.keys(db.players).length;
   capRecord(db.players, PLAYER_CAP, (x) => x.updatedAt);
   if (Object.keys(db.players).length !== nPlayers) playersRev++;
   capRecord(db.tutorials, PLAYER_CAP, (x) => (typeof x === 'number' ? x : 0));
   capFarms();
+  for (const k of Object.keys(db.rosters)) if (!Object.hasOwn(db.farms, k)) delete db.rosters[k]; // the heroes live in the town
   capVaults();
   capRankedOffers(); // after capFarms: an evicted town's offer is loose
   capSprintStarts();

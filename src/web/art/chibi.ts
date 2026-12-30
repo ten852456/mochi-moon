@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { artRes } from '../app/perf';
 import { L as tr } from '../../shared/i18n';
 import * as C from '../../sim/cosmetics';
+import { heroType } from '../../sim/farm';
 
 /**
  * Mochi chibi heroes, built from layered SVG parts (ported from the chibi template).
@@ -430,7 +431,8 @@ function rng(seed: number) {
 
 /** The look for a hero and look seed. Seed 0 = the designed default; any other seed rolls everything non-iconic. */
 export function rollLook(hero: string, seed: number): Look {
-  if (seed === MY_LOOK) return wearLook(hero, myWear.get(hero) ?? {});
+  if (seed === MY_LOOK) return wearLook(heroType(hero), myWear.get(hero) ?? {});
+  hero = heroType(hero);
   const c = CLASSES[hero] ?? CLASSES.knight;
   if (!seed) return { hero, parts: { ...c.base.parts }, pal: { ...c.base.pal } };
   const pick = rng(seed);
@@ -531,7 +533,8 @@ const HEAD = 'M100 40 C 150 40 168 75 166 105 C 164 135 138 148 100 148 C 62 148
 /** viewBox: x 0..200, y -12..220; the feet stand on y = 207 */
 export const VIEW = { w: 200, h: 232, top: -12, feet: 207 };
 
-export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number) {
+/** `only: 'head'` = a portrait: ears, face and headgear, nothing under the chin */
+export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number, only?: 'head') {
   const p = look.pal;
   const q = look.parts;
   const hit = pose === 'hit';
@@ -566,6 +569,7 @@ export function renderChibi(look: Look, pose: ChibiPose = 'idle', size?: number)
     part('offhand'),
     part('fx'),
   ];
+  if (only) return `<svg viewBox="16 -14 168 168" width="${size ?? 168}" height="${size ?? 168}" xmlns="http://www.w3.org/2000/svg">${[1, 4, 5, 6].map((i) => layers[i]).join('')}</svg>`;
   let inner = `<ellipse cx="100" cy="207" rx="50" ry="7" fill="${L}" opacity=".14"/>`;
   if (pose === 'cast') inner += `<g transform="rotate(6 100 207)">${layers.join('')}</g>` + star4(178, 68, 16, p.accent) + star4(160, 40, 7, '#fff');
   else if (hit) inner += `<g transform="rotate(-6 100 207)">${layers.join('')}</g>`;
@@ -775,7 +779,7 @@ export function wearLook(hero: string, wear: C.Wear): Look {
   return Object.keys(pp).length ? { ...look, pp } : look;
 }
 
-/** what the player's own heroes wear (from the farm view); a hero not in it keeps its usual look */
+/** what the player's own heroes wear (from the farm view), by type, or by hero ("knight#12") in the Guild's town; a hero not in it keeps its usual look */
 const myWear = new Map<string, C.Wear>();
 let wearSig = '';
 /** look seed meaning "this player's worn look" (never a real look seed) */
@@ -792,7 +796,7 @@ export function setMyWear(w: Record<string, C.Wear> | undefined): boolean {
 /** The look seed to draw one of the player's own heroes with: its worn look when it has one, else `seed`. */
 export const myLook = (hero: string, seed: number) => (myWear.has(hero) ? MY_LOOK : seed);
 /** a cache key for a hero + look seed (saving a new worn look gives a new key) */
-export const lookKey = (hero: string, seed: number) => (seed === MY_LOOK ? `${hero}_w${hashStr(JSON.stringify(myWear.get(hero) ?? {}))}` : `${hero}_${seed >>> 0}`);
+export const lookKey = (hero: string, seed: number) => `${heroType(hero)}_${seed === MY_LOOK ? `w${hashStr(JSON.stringify(myWear.get(hero) ?? {}))}` : seed >>> 0}`;
 const texPrefix = (hero: string, seed: number) => `chibi_${lookKey(hero, seed)}`;
 function hashStr(x: string) {
   let h = 2166136261;

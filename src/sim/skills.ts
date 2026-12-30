@@ -193,7 +193,8 @@ export interface Ctx {
   readonly me: FighterView;
   readonly foe: FighterView;
   /** returns damage dealt, or -1 when the enemy dodged it. pierce = share of shield ignored. leech = share healed. sure = can't be dodged */
-  hit(amount: number, o?: { pierce?: number; leech?: number; sure?: boolean }): number;
+  /** grown = ppm of the amount that is a share of shield, reflect, burn or poison (read by the new Tower only) */
+  hit(amount: number, o?: { pierce?: number; leech?: number; sure?: boolean; grown?: number }): number;
   shield(n: number): void;
   /** lose this much of your own shield */
   spendShield(n: number): void;
@@ -248,6 +249,7 @@ export function execNode(node: SkillNode, c: Ctx) {
         for (let i = 0; i < times; i++) {
           // sim v22: integer ppm maths (same formula as v21)
           let nP = P(e.n) + P(e.perRemoved ?? 0) * removed;
+          const plain = nP;
           // a shield bash spends part of the shield it used (sim v15: before, it stayed, so bash after bash scaled forever)
           if (e.shieldPct) {
             const usedP = c.me.shield * P(e.shieldPct);
@@ -257,6 +259,7 @@ export function execNode(node: SkillNode, c: Ctx) {
           if (e.thornsX) nP += c.me.thorns * P(e.thornsX);
           if (e.burnPct) nP += c.foe.burnLeft * P(e.burnPct);
           if (e.poisonPct) nP += c.foe.poisonLeft * P(e.poisonPct);
+          const grown = nP - plain;
           if (e.perBurn) nP += c.foe.burnStacks * P(e.perBurn);
           if (e.perDodge) nP += c.me.dodge * P(e.perDodge);
           if (e.perSec) nP += mulP(c.secsP, P(e.perSec));
@@ -267,7 +270,7 @@ export function execNode(node: SkillNode, c: Ctx) {
           if (e.frozen && c.foe.frozen) m = mulP(m, P(e.frozen));
           if (e.noShield && c.foe.shield <= 0) m = mulP(m, P(e.noShield));
           hitsTried++;
-          const d = c.hit(c.vP(mulP(nP, m)), { pierce: e.pierce, leech: e.leech, sure: e.sure });
+          const d = c.hit(c.vP(mulP(nP, m)), { pierce: e.pierce, leech: e.leech, sure: e.sure, ...(grown > 0 ? { grown: Math.floor(grown / (nP / ONE)) } : {}) });
           if (d < 0) continue; // dodged: no burn / poison either
           hitsLanded++;
           if (e.burn) c.burn(c.v(e.burn[0]), e.burn[1]);

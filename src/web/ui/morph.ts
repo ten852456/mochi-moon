@@ -14,7 +14,7 @@
  */
 
 /** classes of the decorations (checked by class, not with matches(): this runs for every node of a screen) */
-const DECORATION = ['kb-hint', 'more-below', 'cg-fade', 'cg-spark', 'hud-float'];
+const DECORATION = ['stage-ride', 'kb-hint', 'more-below', 'cg-fade', 'cg-spark', 'hud-float'];
 const KEEP_ATTRS = new Set(['data-kb']);
 const LOOKAHEAD = 6;
 
@@ -90,7 +90,8 @@ export function morphChildren(from: Element | DocumentFragment, to: Element | Do
         patchAttrs(m, n);
         // <template> and <canvas> content is not morphed; an <svg> is replaced as a whole when it differs
         if (m.tagName === 'svg' || m.tagName === 'TEMPLATE') {
-          if (!m.isEqualNode(n)) {
+          // a hexagon board's name holds its whole build (hexView.ts): the same name is the same picture, whatever jumps on it now
+          if (!m.isEqualNode(n) && !m.parentElement?.classList.contains('hxb')) {
             m.replaceWith(n);
             cur = n.nextSibling;
             next = after;

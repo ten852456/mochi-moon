@@ -17,6 +17,8 @@
 import { L } from '../../../shared/i18n';
 import { HEROES_BY_ID, ultPow } from '../../../sim/heroes';
 import { SKILLS, nodeOf } from '../../../sim/skills';
+import type { Team } from '../../../sim/pick/board';
+import { fireCell, hexBoard } from '../../pick/hexView';
 import type { Build, CombatEvent, Fx, Side } from '../../../sim/types';
 import { lookKey, renderChibi, rollLook } from '../../art/chibi';
 import { skillIcon, SKILL_ICON_IDS } from '../../art/assets';
@@ -39,6 +41,8 @@ export interface HudFighter {
   hero: string;
   look: number;
   build: Build;
+  /** the Hex Arena: the board its skills stand on, shown instead of the row */
+  team?: Team;
 }
 
 /** what the scene knows each frame */
@@ -100,7 +104,7 @@ export function portraitSVG(hero: string, look: number) {
 }
 
 /** The HUD markup of the fight screen: band (on the arena's top edge), overlay (cut-in), queues + feed (below). */
-export function fightHudHTML() {
+export function fightHudHTML(boards = false) {
   const fighter = (s: number) => `<div class="fh-f s${s}" id="fh-f${s}">
       <div class="fh-por" id="fh-por${s}"></div>
       <div class="fh-main">
@@ -119,8 +123,8 @@ export function fightHudHTML() {
     </div>`,
     over: `<div class="fh-over" id="fh-over" aria-hidden="true"><div class="fh-cut" id="fh-cut"></div></div>`,
     queues: `<div class="fh-qs">
-      <div class="fh-qw s0"><span class="fh-ql" id="fh-ql0"></span><div class="fh-q" id="fh-q0"></div></div>
-      <div class="fh-qw s1"><span class="fh-ql" id="fh-ql1"></span><div class="fh-q" id="fh-q1"></div></div>
+      <div class="fh-qw s0${boards ? ' hexb' : ''}"><span class="fh-ql" id="fh-ql0"></span><div class="fh-q" id="fh-q0"></div></div>
+      <div class="fh-qw s1${boards ? ' hexb' : ''}"><span class="fh-ql" id="fh-ql1"></span><div class="fh-q" id="fh-q1"></div></div>
     </div>`,
     feed: `<div class="fh-feedw"><span class="fh-fh">${L('เกิดอะไรขึ้น', 'What happened')}</span><ol class="fh-feed" id="fh-feed" aria-live="off"></ol></div>`,
     card: `<div class="fh-card" id="fh-card" role="dialog" hidden></div>`,
@@ -145,6 +149,8 @@ class FightHud {
   private feedKey = '';
   private qKey = ['', ''];
   private nextIdx = [-1, -1];
+  /** the skills on screen, in the build's order */
+  private cells: Element[][] = [[], []];
   private hpShown = ['', ''];
   private root: Element | null = null;
   private cardFor: { st: StatusId; s: number; pinned: boolean } | null = null;
@@ -224,6 +230,8 @@ class FightHud {
           this.dirty.feed = true;
           break;
         }
+        // Hex mode: a corrupted skill or the Blood moon hurts its own side; it is not a hit of the other one
+        if (e.kind === 'fatigue' && e.src !== 'fatigue') break;
         if (e.src === 'fatigue') {
           const old = this.items.find((x) => x.k === 'fatigue');
           if (old && old.t === e.t) break; // both sides take it in the same tick: one line
@@ -390,10 +398,13 @@ class FightHud {
       const nm = $(`fh-nm${s}`);
       if (nm) nm.innerHTML = `${esc(f.label ?? f.name)}<small> · ${esc(HEROES_BY_ID[f.hero]?.name ?? '')}</small>`;
       const q = $(`fh-q${s}`);
-      if (q)
-        q.innerHTML = f.build.skills
+      // Hex mode boards hold up to 19 skills: smaller icons, so the arena keeps its height
+      q?.classList.toggle('many', !f.team && f.build.skills.length > 8);
+      if (!q) continue;
+      q.innerHTML = f.team ? hexBoard(f.team, { live: true, full: true, ix: `f${s}` }) : f.build.skills
           .map((k, i) => `<span class="fq" data-i="${i}" style="--c:${lineColor(k.id)}" title="${esc(nodeOf(k).name)}"><img src="${sIcon(k.id)}" alt="${esc(nodeOf(k).name)}"></span>`)
           .join('');
+      this.cells[s] = [...q.querySelectorAll('[data-i]')];
     }
   }
 
@@ -520,7 +531,7 @@ class FightHud {
         next = i;
       }
     }
-    const kids = q.children;
+    const kids = this.cells[s];
     for (let i = 0; i < n; i++) (kids[i] as HTMLElement | undefined)?.style.setProperty('--p', ps[i].toFixed(3));
     const frozen = st.frozen[s] && !st.dead[s];
     const key = `${next}:${frozen}:${st.dead[s]}`;
@@ -541,11 +552,7 @@ class FightHud {
 
   private flashQueue(s: number, i: number) {
     if (this.quiet) return;
-    const el = $(`fh-q${s}`)?.children[i];
-    if (!el) return;
-    el.classList.remove('fire');
-    void (el as HTMLElement).offsetWidth;
-    el.classList.add('fire');
+    fireCell(this.cells[s][i]);
   }
 
   private who(s: number) {

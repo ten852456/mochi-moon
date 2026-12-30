@@ -73,7 +73,7 @@ export function initTownWorld(n: Night) {
   // key, or under a window
   window.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'town' || e.repeat || e.defaultPrevented || typingOrModified(e)) return;
-    if (document.querySelector('.modal, .town-box, .st-root, .gd-root, .tut-backdrop, .vol-panel:not([hidden])')) return;
+    if (document.querySelector('.modal, .town-box, .gp, .kn-talk, .gt-show, .st-root, .gd-root, .tut-backdrop, .vol-panel:not([hidden])')) return;
     const c = e.code;
     const k =
       c === 'Equal' || c === 'NumpadAdd' || e.key === '+' ? 'in' : c === 'Minus' || c === 'NumpadSubtract' || e.key === '-' ? 'out' : c === 'Digit0' || c === 'Numpad0' ? 'reset' : null;

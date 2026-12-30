@@ -5,7 +5,9 @@ import { COLOUR_SETS, RARITY_COLOUR, renderChibi, setMyWear, wearLook, type Chib
 import { L } from '../../../shared/i18n';
 import * as C from '../../../sim/cosmetics';
 import { HEROES_BY_ID } from '../../../sim/heroes';
+import { heroType } from '../../../sim/farm';
 import { esc } from '../../ui/html';
+import * as GT from '../guild/guild';
 import * as FU from './farmUI';
 
 /** the hero in front of the mirror, the open slot tab, and the look being tried (not saved until Save) */
@@ -20,29 +22,32 @@ function art(h: string, w: C.Wear, pose: ChibiPose = 'idle'): string {
   let s = svgs.get(k);
   if (!s) {
     if (svgs.size > 400) svgs.clear();
-    svgs.set(k, (s = renderChibi(wearLook(h, w), pose)));
+    svgs.set(k, (s = renderChibi(wearLook(heroType(h), w), pose)));
   }
   return s;
 }
 
 const saved = (h: string): C.Wear => FU.farm?.wear?.[h] ?? {};
-const owned = () => FU.farm?.cosmetics ?? [];
-const name = (h: string) => HEROES_BY_ID[h]?.name ?? h;
+/** who can dress up: each single hero in the Guild's town, else each hero type owned */
+const cast = () => (FU.farm?.crew ? Object.keys(FU.farm.wear).filter((k) => k.includes('#')) : (FU.farm?.owned ?? []));
+/** what the hero in front of the mirror may wear: the player's pieces, and the costume they came with */
+const owned = () => [...(FU.farm?.cosmetics ?? []), ...GT.firstWear(hero)];
+const name = (h: string) => GT.nameTag(h) ?? HEROES_BY_ID[heroType(h)]?.name ?? h;
 const slotLabel = (s: C.CosSlot) => L(...C.slotName(s));
 const rarityLabel = (r: C.Rarity) => ({ common: L('ธรรมดา', 'Common'), rare: L('หายาก', 'Rare'), epic: L('มหากาพย์', 'Epic'), legendary: L('ตำนาน', 'Legendary') })[r];
 const colourName = (n: number) => L(COLOUR_SETS[n - 1].th, COLOUR_SETS[n - 1].en);
 const partName = (p: C.CosPart) => (p.cls ? `${L(C.slotName(p.slot)[0], C.slotName(p.slot)[1])} · ${esc(name(p.cls))}` : L(p.th, p.en));
-const locked = (h: string, s: C.CosSlot) => C.CLASS_LOCKS[h]?.includes(s) ?? false;
-const bare = (h: string, s: C.CosSlot) => C.BARE[h]?.includes(s) ?? false;
+const locked = (h: string, s: C.CosSlot) => C.CLASS_LOCKS[heroType(h)]?.includes(s) ?? false;
+const bare = (h: string, s: C.CosSlot) => C.BARE[heroType(h)]?.includes(s) ?? false;
 /** the parts a hero may put in a slot: the class part on a locked slot, every egg part of that slot otherwise */
 const partsFor = (h: string, s: C.CosSlot): C.CosPart[] =>
-  locked(h, s) ? (bare(h, s) ? [] : [C.partById(C.classPartId(h, s))!]) : C.PARTS.filter((p) => p.slot === s);
+  locked(h, s) ? (bare(h, s) ? [] : [C.partById(C.classPartId(heroType(h), s))!]) : C.PARTS.filter((p) => p.slot === s);
 const coloursOwned = (p: C.CosPart) => Array.from({ length: C.COLOURS }, (_, i) => i + 1).filter((n) => C.owns(owned(), C.variantId(p.id, n)));
 
 function syncDraft() {
   const f = FU.farm;
   if (!f) return;
-  if (!f.owned.includes(hero)) hero = f.owned[0];
+  if (!cast().includes(hero)) hero = cast()[0] ?? 'knight';
   if (draftHero !== hero) {
     draft = { ...saved(hero) };
     draftHero = hero;
@@ -54,13 +59,14 @@ export async function wardrobeAction(a: string, arg = ''): Promise<string> {
   const f = FU.farm;
   if (a === 'enter') {
     draftHero = '';
+    hero = GT.toDress() ?? hero;
     return '';
   }
   if (!f) return '';
   syncDraft();
   switch (a) {
     case 'wrHero':
-      if (f.owned.includes(arg)) hero = arg;
+      if (cast().includes(arg)) hero = arg;
       syncDraft();
       return '';
     case 'wrSlot':
@@ -81,7 +87,7 @@ export async function wardrobeAction(a: string, arg = ''): Promise<string> {
     }
     case 'wrCol': {
       const cur = draft[slot] ? C.parseVariant(draft[slot]) : null;
-      const p = cur?.part ?? (locked(hero, slot) && !bare(hero, slot) ? C.partById(C.classPartId(hero, slot)) : undefined);
+      const p = cur?.part ?? (locked(hero, slot) && !bare(hero, slot) ? C.partById(C.classPartId(heroType(hero), slot)) : undefined);
       const n = Number(arg);
       if (!p || !(n >= 1 && n <= C.COLOURS)) return '';
       if (p.cls && n === 1) delete draft[slot]; // a class part in its class colour is the default
@@ -109,7 +115,8 @@ export async function wardrobeAction(a: string, arg = ''): Promise<string> {
       for (const s of C.COS_SLOTS) if ((before[s] ?? null) !== (draft[s] ?? null)) look[s] = draft[s] ?? null;
       if (!Object.keys(look).length) return L('ไม่มีอะไรเปลี่ยน', 'Nothing changed');
       try {
-        await FU.sendFarmOps([{ op: 'wear', hero, look }]);
+        if (f.crew) await GT.dress(hero, look);
+        else await FU.sendFarmOps([{ op: 'wear', hero, look }]);
         draftHero = '';
         syncDraft();
         return L(`บันทึกชุดของ ${name(hero)} แล้ว ✨`, `${name(hero)}'s look is saved ✨`);
@@ -127,11 +134,12 @@ export function wardrobeHTML(): string {
   const f = FU.farm;
   if (!f) return FU.loadStateHTML();
   syncDraft();
+  if (!cast().length) return `<p class="wr-note">${L('ยังไม่มีฮีโร่ให้แต่งตัว ไปที่กิลด์ก่อน', 'Nobody to dress yet. Visit the Guild first.')}</p>`;
   setMyWear(f.wear);
   const heroName = esc(name(hero));
   const cost = C.wearCost(saved(hero), draft);
   const notMine = Object.values(draft).filter((id) => id && !C.owns(owned(), id)).length;
-  const heroes = f.owned
+  const heroes = cast()
     .map((h) => `<button class="wr-hero${h === hero ? ' sel' : ''}" data-a="wrHero" data-i="${h}" aria-pressed="${h === hero}">${art(h, saved(h))}<small>${esc(name(h))}</small></button>`)
     .join('');
   const tabs = C.COS_SLOTS.map((s) => {

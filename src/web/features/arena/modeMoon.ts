@@ -13,7 +13,8 @@ import { rulesOf } from '../../../sim/rules';
 import { esc } from '../../ui/html';
 import { rulesName } from '../shop/daySize';
 
-export type MoonMode = 'sprint' | 'classic' | 'ranked';
+export type MoonMode = 'hex' | 'sprint' | 'classic' | 'ranked';
+export const isMoonMode = (x: unknown): x is MoonMode => x === 'hex' || x === 'sprint' || x === 'classic' || x === 'ranked';
 /** off: the hero select · in: zooming into the moon · open: on the moon · out: zooming back out to the heroes */
 export type MoonPhase = 'off' | 'in' | 'open' | 'out';
 
@@ -36,6 +37,7 @@ export const pickvAttrs = (mode: MoonMode) =>
   ` data-mode="${mode}" data-moon="${phase}" style="--zx:${origin.x}px;--zy:${origin.y}px"`;
 
 const ICON: Record<MoonMode, string> = {
+  hex: '<path d="M12 2l8.6 5v10L12 22l-8.6-5V7z"/><path d="M12 8v8M8.5 10l7 4M15.5 10l-7 4"/>',
   sprint: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   classic: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
   ranked: '<path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4z"/><path d="M4 21h16"/>',
@@ -46,7 +48,7 @@ const modeIcon = (m: MoonMode) =>
 /** a run's mode: Ranked, or the Casual run's size */
 export const runModeOf = (r: { mode?: string; rules?: unknown }): MoonMode => (r.mode === 'ranked' ? 'ranked' : rulesOf(r).id);
 /** a mode's name: Sprint / Classic / Ranked */
-export const modeName = (m: MoonMode) => (m === 'ranked' ? L('แรงค์', 'Ranked') : rulesName(m));
+export const modeName = (m: MoonMode) => (m === 'ranked' ? L('แรงค์', 'Ranked') : m === 'hex' ? L('เฮกซ์', 'Hex') : rulesName(m));
 /**
  * The mode badge in a run (shop HUD, fight bar): the mode's icon and name in its colour, so a glance at any run screen
  * says Sprint, Classic or Ranked. The arena's sky and moon follow the mode too (combatScene setSky).

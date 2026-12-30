@@ -95,6 +95,8 @@
   --p: 0; width: 36px; height: 36px; border-radius: 50%; padding: 3px; box-sizing: border-box; flex: none;
   background: conic-gradient(var(--c) calc(var(--p) * 360deg), #3a2f63 0);
 }
+.fh-q.many { gap: 3px; }
+#panel .fh-q.many .fq { width: 27px; height: 27px; padding: 2px; }
 .fq img { width: 100%; height: 100%; border-radius: 50%; display: block; }
 .fq.next { background: conic-gradient(#ffe3a3 calc(var(--p) * 360deg), #3a2f63 0); box-shadow: 0 0 10px #ffe3a3; }
 .fh-q.frozen .fq { background: conic-gradient(#8fd8ff calc(var(--p) * 360deg), #3a2f63 0); box-shadow: none; }
@@ -198,12 +200,12 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
 #panel .fv2 .fv-logd .log { max-height: none; }
 
 .fv-top { display: flex; align-items: center; justify-content: center; gap: 12px; height: 30px; padding: 0 12px; border-radius: 12px; background: #150e27; font: 600 14px Kanit, sans-serif; }
-.fv-day { color: #ffe3a3; }
+.fv-day { color: #ffe3a3; white-space: nowrap; }
 .fv-stars { display: inline-flex; align-items: center; gap: 2px; }
 .fv-stars i { width: 9px; height: 9px; background: #4b4175; clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
 .fv-stars i.on { background: #ffd572; }
 .fv-stars small { color: #d4c8f7; font-size: 12px; margin-left: 4px; }
-.fv-hearts { color: #ffb3c7; }
+.fv-hearts { color: #ffb3c7; white-space: nowrap; }
 
 .fv-ctl { display: grid; grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
 .fv-ctl-ask { display: flex; }
@@ -315,3 +317,84 @@ body.info-detail #panel .fv2 .fv-logd { display: block; position: absolute; righ
   .fh-band .fh-por { flex: none; width: 32px; height: 32px; }
   .fh-band .fh-main { flex: 1 1 auto; min-width: 0; }
 }
+
+/* the Arena: the fight alone, from edge to edge (ui.ts renderFighting) */
+body:has(#panel .hexf) #panel { padding: 0; }
+body:has(#panel .hexf) #stage-clip { border-radius: 0; box-shadow: none; }
+body:has(#panel .hexf) #stage-clip::after { display: none; }
+#panel .fightv.fv2.hexf { display: block; height: 100%; }
+#panel .fv2.hexf .fv-arena { height: 100%; margin: 0; border-radius: 0; }
+#panel .hexf .fh-band { border-radius: 0; padding-inline: max(14px, 4vw); }
+#panel .hexf .fh-chips { display: none; }
+body:has(#panel .hexf) header { display: none; }
+/* the two boards, whole as in the skill tree, come up from the bottom: small and see-through, the arena stays in front */
+#panel .fv2.hexf .fh-qw { position: absolute; bottom: 6px; z-index: 3; width: min(20vw, 38dvh); height: min(20vw, 38dvh); padding: 0; background: none; opacity: 0.7; animation: hexb-up 0.55s 0.45s backwards cubic-bezier(0.2, 1.2, 0.4, 1); }
+#panel .fv2.hexf .fh-qw.s0 { left: 8px; }
+#panel .fv2.hexf .fh-qw.s1 { right: 8px; }
+#panel .hexf .hxb > .sky { display: none; }
+#panel .hexf .fh-ql { display: none; }
+#panel .hexf .fh-q { display: block; flex: 1; min-height: 0; width: 100%; }
+@keyframes hexb-up { from { transform: translateY(110%); } }
+#panel .hexf .fh-band { animation: hexb-down 0.5s 0.4s backwards cubic-bezier(0.2, 1.2, 0.4, 1); }
+@keyframes hexb-down { from { transform: translateY(-110%); } }
+/* what the battle is about: a win is green, a loss is red */
+#panel .hexf-terms { position: absolute; left: 0; top: calc(var(--fh-h, 70px) + 4px); z-index: 3; margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; max-width: min(27vw, 320px); pointer-events: none; }
+#panel .hexf-terms li { display: flex; align-items: center; gap: 7px; min-height: 28px; margin: 0; padding: 2px 11px 2px 9px; border-left: 5px solid var(--t); border-radius: 0 12px 12px 0; background: rgba(27, 20, 56, 0.82); color: #fff4e4; font-size: 14px; line-height: 1.2; animation: term-in 0.35s backwards ease-out; animation-delay: calc(0.75s + var(--n, 0) * 0.08s); }
+#panel .hexf-terms li:nth-child(2) { --n: 1; }
+#panel .hexf-terms li:nth-child(3) { --n: 2; }
+#panel .hexf-terms li:nth-child(n + 4) { --n: 3; }
+#panel .hexf-terms .t-win { --t: #7fe0a4; }
+#panel .hexf-terms .t-lose { --t: #ff8f9f; }
+#panel .hexf-terms .t-any { --t: #ffe3a3; }
+#panel .hexf-terms i { font-style: normal; color: var(--t); }
+#panel .hexf-terms span { flex: 1; min-width: 0; }
+#panel .hexf-terms b { color: var(--t); font-weight: 600; white-space: nowrap; }
+@keyframes term-in { from { opacity: 0; transform: translateX(-100%); } }
+/* what cannot happen in this battle, and after it what did not */
+#panel .hexf-terms .off, #panel .hexf.done:not(.w) .t-win, #panel .hexf.done:not(.l) .t-lose { opacity: 0.4; }
+/* the end: under the Victory banner of the arena, the hearts left, the wins and where the coins came from */
+#panel .hexf-pop { position: absolute; left: 50%; bottom: 10px; z-index: 6; translate: -50% 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 10px 18px; align-items: center; width: min(560px, calc(100% - 16px)); max-height: calc(100% - 20px); overflow: auto; padding: 14px 16px; border: 4px solid var(--c); border-radius: 24px; background: #261d4b; color: #fff4e4; box-shadow: 0 14px 40px rgba(10, 5, 30, 0.6); animation: pop-end 0.42s backwards cubic-bezier(0.3, 1.5, 0.5, 1); }
+#panel .hexf-pop.w { --c: #ffd572; }
+#panel .hexf-pop.l { --c: #ff8f9f; }
+#panel .hexf-pop.d { --c: #c9bde9; }
+#panel .hexf-pop p { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; font-size: 17px; }
+#panel .hexf-pop p b { font-size: 24px; }
+#panel .hexf-pop .hp { color: #ffb3c7; }
+#panel .hexf-pop .hp em { font-style: normal; font-weight: 600; color: #ff8f9f; }
+#panel .hexf-pop .bar { display: flex; height: 16px; margin: 4px 0 10px; overflow: hidden; border: 2px solid #150e27; border-radius: 9px; background: #150e27; }
+#panel .hexf-pop .bar i { background: linear-gradient(#ff9ab3, #f0638a); }
+#panel .hexf-pop .bar .lost { background: #fff4e4; transform-origin: left; animation: hp-lost 0.6s 0.6s forwards ease-in; }
+@keyframes hp-lost { to { transform: scaleX(0); } }
+#panel .hexf-pop .stars { display: flex; flex-wrap: wrap; justify-content: flex-end; font-size: 20px; line-height: 1; }
+#panel .hexf-pop .stars i { font-style: normal; color: #ffd572; }
+/* the star is a picture (icons.ts), so one still to win is a grey one */
+#panel .hexf-pop .stars i:not(.on) { filter: grayscale(1); opacity: 0.3; }
+#panel .hexf-pop .stars .new { animation: pop-end 0.45s 0.45s backwards cubic-bezier(0.3, 1.8, 0.5, 1); }
+#panel .hexf-pop ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.3; }
+#panel .hexf-pop li { display: flex; align-items: center; gap: 8px; margin: 0; }
+#panel .hexf-pop li i { flex: none; width: 20px; font-style: normal; text-align: center; }
+#panel .hexf-pop li span { flex: 1; min-width: 0; }
+#panel .hexf-pop li b { color: #ffd572; }
+#panel .hexf-pop li.no { opacity: 0.55; }
+#panel .hexf-pop .sum { margin-top: 3px; padding-top: 4px; border-top: 2px solid #4a3f7a; font-size: 17px; font-weight: 600; }
+#panel .hexf-pop .primary { grid-column: 1 / -1; width: 100%; min-height: 44px; }
+@keyframes pop-end { from { opacity: 0; transform: scale(0.5); } }
+/* a phone held upright: the arena in the middle, its sky above it (what the battle is about) and the boards under it */
+@media (--upright) {
+  #panel .fv2.hexf .fv-arena { --slot: max(200px, min(100% - 340px, 106vw)); --strip: calc((100% - var(--slot)) / 2); align-items: center; }
+  /* the canvas lies under the page: only the strips are painted */
+  #panel .hexf .fv-arena::before, #panel .hexf .fv-arena::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: calc(var(--strip) + 1px); background: #231c48; }
+  #panel .hexf .fv-arena::after { top: auto; bottom: 0; background: #ddd0ec; }
+  #panel .hexf .fh-over { inset: var(--strip) 0; border-radius: 0; }
+  #panel .fv2.hexf .fv-slot { flex: none; height: var(--slot); border-radius: 0; }
+  #panel .fv2.hexf .fh-qw { width: calc(50% - 16px); height: calc((var(--strip) - 12px) * 0.88); }
+  #panel .hexf-pop { grid-template-columns: minmax(0, 1fr); }
+  #panel .hexf-terms { top: 62px; max-width: 80%; }
+  #panel .hexf-terms li { min-height: 24px; font-size: 13px; }
+}
+/* a phone on its side: little height, so the list is tighter */
+@media (--wide) and (--h-sm) { #panel .hexf-terms li { min-height: 21px; padding-block: 0; font-size: 12px; } }
+@media (--reduced-motion) { #panel .hexf :is(.fh-qw, .fh-band, .hexf-terms li, .hexf-pop, .hexf-pop .stars .new) { animation: none; } }
+#panel .hexf-skip { --fill: transparent; --sh: none; position: absolute; left: 50%; bottom: 6px; translate: -50% 0; z-index: 5; min-height: 44px; padding: 0 16px; border: 0; background: none; box-shadow: none; color: #fff; font-size: 15px; opacity: 0.55; text-shadow: 0 1px 3px #150e27; }
+/* on an upright phone the boards take the lower edge */
+@media (--upright) { #panel .hexf-skip { left: auto; right: 2px; top: 58px; bottom: auto; translate: none; } }
